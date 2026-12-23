@@ -88,7 +88,8 @@ const stillWorks = -1
 // nothing it started runs and nothing waits to be sent.
 func stateOf(s web.SessionSummary) (string, int) {
 	// A queue that UAM sends by itself: a budget that is reached holds it.
-	goesOn := s.Sending || s.Queued > 0 && !s.QueuePaused && (s.Budget == nil || !s.Budget.Reached)
+	goesOn := s.Sending || s.Queued > 0 && !s.QueuePaused && (s.Budget == nil || !s.Budget.Reached) ||
+		s.Budget != nil && s.Budget.WrappingUp // its last turn, which sums up
 	switch s.State {
 	case web.StateStarting, web.StateWorking:
 		return stateWorking, stillWorks
@@ -422,7 +423,10 @@ func threadStart(ctx context.Context, args []string) error {
 			t = threads[0]
 		}
 	} else if *asJSON {
-		t, err = s.summary(ctx, t.ID)
+		var now web.SessionSummary
+		if now, err = s.summary(ctx, t.ID); err == nil {
+			t = now
+		}
 	}
 	if *asJSON {
 		if err := printJSON(s.info(t, projects)); err != nil {
@@ -468,7 +472,7 @@ func (s *service) submit(ctx context.Context, id, prompt, mode string) error {
 		return err
 	}
 	switch sub.Status {
-	case web.SubmissionRejected, web.SubmissionCancelled:
+	case web.SubmissionRejected, web.SubmissionCancelled, web.SubmissionUncertain:
 		return exitErrorf(exitFailed, "%s", cmp.Or(sub.Error, "the message was "+sub.Status))
 	}
 	return nil
@@ -613,6 +617,9 @@ func threadWait(ctx context.Context, args []string) error {
 		return exitErrorf(exitCall, "thread wait: --timeout is a time above zero")
 	}
 	threads, code, err := newService().wait(ctx, ids, *timeout)
+	if wrong := (*exitError)(nil); errors.As(err, &wrong) && wrong.code == exitCall {
+		threads = nil // a wrong call prints no states
+	}
 	for _, t := range threads {
 		state, _ := stateOf(t)
 		fmt.Printf("%s  %s\n", t.ID, state)

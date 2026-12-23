@@ -246,6 +246,9 @@ func TestThreadListShowAndSend(t *testing.T) {
 		t.Fatalf("wait for two = %d, %q", code, out)
 	}
 	<-done
+	if code, out, _ := uamThread(t, "wait", id, "missing"); code != exitCall || out != "" {
+		t.Fatalf("wait for one that is missing = %d, %q", code, out)
+	}
 }
 
 // The Thread starts with the defaults of the New thread page where a flag
@@ -525,6 +528,7 @@ func TestThreadStates(t *testing.T) {
 		{web.SessionSummary{State: web.StateIdle, Queued: 1}, stateWorking, stillWorks},
 		{web.SessionSummary{State: web.StateCompleted, Queued: 1, QueuePaused: true}, statePaused, exitPerson},
 		{web.SessionSummary{State: web.StateCompleted, Queued: 1, Budget: &web.BudgetView{Reached: true}}, statePaused, exitPerson},
+		{web.SessionSummary{State: web.StateCompleted, Budget: &web.BudgetView{Reached: true, WrappingUp: true}}, stateWorking, stillWorks},
 		{web.SessionSummary{State: web.StateIdle, Sending: true}, stateWorking, stillWorks},
 		{web.SessionSummary{State: web.StateFailed, Retry: &web.FailureRetry{}}, stateWorking, stillWorks},
 		{web.SessionSummary{State: web.StateFailed, Queued: 1}, stateWorking, stillWorks},
@@ -562,8 +566,16 @@ func TestThreadWaitHoldsAFollowUpTurn(t *testing.T) {
 	must(t, w.take(event("session", map[string]any{"session": th})))
 	th.State = web.StateCompleted
 	must(t, w.take(event("session", map[string]any{"session": th})))
-	if left, works := w.left(); works || left > 0 {
+	if left, works := w.left(); works || left > endWait {
 		t.Fatalf("after the follow-up turn = %v, %v; want the end", left, works)
+	}
+	// A queue that is paused for a moment, before UAM sends its next message.
+	th.State = web.StateWorking
+	must(t, w.take(event("session", map[string]any{"session": th})))
+	th.State, th.Queued, th.QueuePaused = web.StateFailed, 1, true
+	must(t, w.take(event("session", map[string]any{"session": th})))
+	if left, works := w.left(); works || left <= 0 || left > endWait {
+		t.Fatalf("at a paused queue = %v, %v; want a moment", left, works)
 	}
 	var coded *exitError
 	if err := w.take(event("session_removed", map[string]string{"session_id": "a"})); !errors.As(err, &coded) || coded.code != exitFailed {
@@ -573,6 +585,20 @@ func TestThreadWaitHoldsAFollowUpTurn(t *testing.T) {
 		if w.take(streamEvent{name, []byte("{")}) == nil {
 			t.Errorf("a broken %s event was taken", name)
 		}
+	}
+}
+
+// A message UAM could not confirm is no success.
+func TestThreadUnconfirmedMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(web.Submission{Status: web.SubmissionUncertain, Error: "not confirmed"})
+	}))
+	defer srv.Close()
+	s := newService()
+	s.state, s.cookies = web.DaemonState{Listen: strings.TrimPrefix(srv.URL, "http://")}, []*http.Cookie{{Name: "a", Value: "b"}}
+	var coded *exitError
+	if err := s.submit(t.Context(), "a", "work", web.ModeSend); !errors.As(err, &coded) || coded.code != exitFailed || coded.msg != "not confirmed" {
+		t.Fatalf("an unconfirmed message = %v", err)
 	}
 }
 

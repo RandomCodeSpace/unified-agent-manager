@@ -13,6 +13,9 @@ var (
 	// must stay finished: Copilot usually starts a turn of its own at once
 	// to report the command. The service's notices wait as long.
 	followUpWait = 3 * time.Second
+	// endWait is how long any other end must stay: UAM can pause a queue for a
+	// moment before it sends the next message by itself.
+	endWait = time.Second
 	// resumeWait is how long a Thread may stay interrupted after a restart
 	// while UAM continues interrupted turns (Settings) one after the other.
 	resumeWait = time.Minute
@@ -182,13 +185,15 @@ func (th *waited) gone() error {
 }
 
 func (w *waiting) update(th *waited, t web.SessionSummary) {
-	was, _ := stateOf(th.t)
-	now, _ := stateOf(t)
+	was, worked := stateOf(th.t)
+	now, works := stateOf(t)
 	switch {
 	case now == stateFinished && th.t.State == web.StateCompleted && th.t.BackgroundTasksRunning > 0:
 		th.until = time.Now().Add(followUpWait)
 	case now == stateInterrupted && w.restarted && w.resumes && was != stateInterrupted:
 		th.until = time.Now().Add(resumeWait)
+	case th.seen && worked == stillWorks && works != stillWorks:
+		th.until = time.Now().Add(endWait)
 	case now != was:
 		th.until = time.Time{}
 	}
