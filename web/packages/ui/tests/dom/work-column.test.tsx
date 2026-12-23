@@ -17,7 +17,7 @@ import {
   type TurnTiming,
   type TurnEvidence,
 } from '../../src/api';
-import { ChangesSection, TodosSection, openTodos, useCurrentTodos } from '../../src/components/WorkColumn';
+import { ChangesSection, TodosSection, WorkColumn, openTodos, useCurrentTodos } from '../../src/components/WorkColumn';
 import { openChanges, openMenu, openTask, openWork, wide, withUam } from './render';
 
 const start = Date.parse('2026-09-28T12:00:00Z');
@@ -440,6 +440,25 @@ test("a background command opens its output, and the count line opens the column
   await waitFor(() => expect(output.isConnected).toBe(false));
   await openChanges(user);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
+});
+
+test('in the sheet a row acts before it closes the sheet', async () => {
+  const user = userEvent.setup();
+  const order: string[] = [];
+  render(
+    <WorkColumn sheet onClose={() => order.push('close')}>
+      <button type="button" onClick={() => order.push('row')}>
+        a.txt
+      </button>
+      <button type="button" aria-expanded="false" onClick={() => order.push('fold')}>
+        1 done
+      </button>
+    </WorkColumn>,
+  );
+  await user.click(screen.getByRole('button', { name: 'a.txt' }));
+  expect(order).toEqual(['row', 'close']);
+  await user.click(screen.getByRole('button', { name: '1 done' }));
+  expect(order).toEqual(['row', 'close', 'fold']);
 });
 
 test('a subagent that fails is said once in a live region, also while the work column is closed', async () => {

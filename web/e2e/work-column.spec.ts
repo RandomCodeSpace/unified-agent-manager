@@ -64,4 +64,12 @@ test('the work column comes with the first change; its header button closes it f
   await page.getByRole('button', { name: 'Close changes' }).click();
   await expect(panel).toHaveCount(0);
   await expect(changes).toBeVisible();
+
+  // On a narrow window the column is a sheet, which gives way to what a row opens.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await count.click();
+  const sheet = page.getByRole('dialog', { name: 'Work' });
+  await sheet.getByRole('button', { name: /^b\.txt/ }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Changes', exact: true })).toBeVisible();
 });

@@ -1116,11 +1116,13 @@ export function WorkColumn({
             <X aria-hidden="true" className="size-4" />
           </button>
         </div>
+        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- The press is a button's or a link's inside it, which the keyboard presses too. */}
         <div
           data-work-column=""
           className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1"
           // A row that opens something elsewhere (a panel, the subagent's view) closes the sheet; a fold or a reader keeps it.
-          onClickCapture={(e) => {
+          // After the row's own action: without motion the sheet is gone at once, and the press would never reach the row.
+          onClick={(e) => {
             const control = (e.target as Element).closest('button, a');
             // A press in a reader or popover the column opened comes here too: it is drawn elsewhere, and the sheet stays.
             if (
