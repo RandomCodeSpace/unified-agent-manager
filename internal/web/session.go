@@ -618,6 +618,7 @@ type persistKey struct {
 	outcome                                                                                                          string
 	stopReason                                                                                                       string
 	failKind                                                                                                         agentapi.ErrorKind
+	retry                                                                                                            *FailureRetry // never changed once set
 	budget                                                                                                           store.Budget
 	handoff                                                                                                          store.WebHandoff
 	agent                                                                                                            string
@@ -720,7 +721,7 @@ func (s *webSession) durableState() string {
 
 func (s *webSession) key() persistKey {
 	k := persistKey{timingRevision: s.timingRevision, turn: s.durableState(), detail: s.detail, name: s.name, convID: s.convID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skillChoice), title: s.title, mode: s.mode, modeInherited: s.modeInherited,
-		stage: s.stage, settledAt: s.settledAt, archivedAt: s.archivedAt, settledBy: s.settledBy, outcome: s.outcome, stopReason: s.stopCode, failKind: s.failKind, budget: s.budget}
+		stage: s.stage, settledAt: s.settledAt, archivedAt: s.archivedAt, settledBy: s.settledBy, outcome: s.outcome, stopReason: s.stopCode, failKind: s.failKind, retry: s.retry, budget: s.budget}
 	if s.handoff != nil {
 		k.handoff = *s.handoff
 	}

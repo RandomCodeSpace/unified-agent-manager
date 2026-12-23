@@ -396,16 +396,24 @@ or settling the Thread cancels a running check.
 Read the failure and inspect partial work first. **Resend last prompt**
 puts the prompt and available attachments back in the composer for review.
 
-**Settings → Threads → Conversation → Retry failed turns** is off by
-default. When enabled, UAM asks the agent to continue before queued
-follow-ups. If the queue is full when the retry is due, UAM skips the
-retry and leaves those messages paused. For temporary rate limits UAM
-waits 30 seconds, then two minutes, then five minutes. Weekly limits are
-excluded. For a full context it compacts and continues once.
+**Settings → Threads → Conversation → Retry failed turns** is on by
+default. After a rate limit or a full context, UAM asks the agent to
+continue before queued follow-ups. It never sends your message again. If
+the queue is full when the retry is due, UAM skips the retry and leaves
+those messages paused.
 
-Stop, a new message, settlement, archiving, reaching the budget or a
-service restart cancels a pending retry. Once retries run out, the queue
-stays paused.
+- **Rate limit.** UAM waits until the limit lifts when Copilot reports the
+  time, plus up to 30 seconds so that Threads do not return together. It
+  does not wait for a reset more than 24 hours away. Without a reported
+  time it waits 30 seconds, then two minutes, then five minutes, and it
+  does not retry a weekly limit. After three failures in a row it stops.
+- **Full context.** UAM compacts the conversation and continues once.
+
+The last turn's line shows when the next try is due. The Thread does not
+alert you or count under **Needs you** while it waits. A parent Thread or a
+routine's run waits with it. The wait survives a restart of UAM. Stop, a
+new message, settlement, archiving or reaching the budget ends it. Once
+retries run out, the queue stays paused.
 
 **Settings → Threads → Conversation → Offer Fusion when a model is
 rate-limited** is off by default. When it is on and a model hits its rate

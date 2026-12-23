@@ -256,6 +256,8 @@ test('Ready for you holds the Threads whose last turn ended unseen and that ask 
   // It works again, or its subagents still do.
   assert.equal(row({ state: 'working' }), false);
   assert.equal(row({ state: 'completed', subagents_running: 1 }), false);
+  // UAM goes on with this one by itself.
+  assert.equal(row({ state: 'failed', retry: { at, attempt: 1, of: 3 } }), false);
   // Needs you lists these.
   assert.equal(row({ state: 'failed' }), false);
   assert.equal(row({ state: 'awaiting_answer' }), false);
@@ -316,6 +318,12 @@ test('the Tasks that need the user: a waiting request, or a failure not opened s
     s('held', 'p1', '7', { state: 'idle', messages_held: 1 }),
     s('failed*', 'p1', '3', { state: 'failed', unread: true }),
     s('failed-read', 'p1', '4', { state: 'failed' }),
+    // UAM goes on with this one by itself.
+    s('retries*', 'p1', '8', {
+      state: 'failed',
+      unread: true,
+      retry: { at: '2026-10-01T12:00:00Z', attempt: 1, of: 3 },
+    }),
     s('broke*', 'p1', '5', { state: 'interrupted', unread: true }),
     s('done*', 'p1', '6', { state: 'completed', unread: true }),
     s('work', 'p1', '9', { state: 'working' }),

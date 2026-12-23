@@ -192,10 +192,23 @@ func workInWords(work *store.WebWork) (what, list string, total int) {
 	return strings.Join(counts, " and "), list, total
 }
 
+// resumeAllowAll is the default of Settings.ResumeTurns as PATCH names it.
+const resumeAllowAll = "allow_all"
+
+// resumes reports whether an interrupted turn of s is continued. The caller
+// holds mu.
+func (s Settings) resumes(t *webSession) bool { return s.ResumesIn(string(t.mode), t.modeUnknown) }
+
+// ResumesIn reports whether an interrupted turn of a Thread in mode, which
+// may not be the runtime's when unknown, is continued.
+func (s Settings) ResumesIn(mode string, unknown bool) bool {
+	return s.ResumeTurns == store.ResumeAlways || s.ResumeTurns == "" && mode == string(store.ModeYolo) && !unknown
+}
+
 // The caller holds m.mu. Recheck after a slow provider open or git write.
 func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
 	s := r.s
-	return m.settings.ResumeInterrupted && !m.closed && !s.removed && s.stage == StageActive &&
+	return m.settings.resumes(s) && !m.closed && !s.removed && s.stage == StageActive &&
 		s.state() == StateInterrupted && s.turnSeq == r.seq && s.convID != "" &&
 		s.routineID == "" && s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil &&
 		m.uamSendGuardLocked(s) == nil

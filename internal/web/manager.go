@@ -534,7 +534,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = Settings{WebSwitches: cfg.WebSettings.WebSwitches, TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, DecisionModel: cfg.WebSettings.DecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit,
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch,
+		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, FailureRetry: suggestSetting(cfg.WebSettings.FailureRetry == nil || *cfg.WebSettings.FailureRetry), ResumeTurns: cfg.WebSettings.ResumeTurns, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
@@ -597,7 +597,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		// it waiting for the owner.
 		// A Thread whose spec step UAM may have sent as it stopped is never
 		// continued by itself: it shows that hold (loadSpec).
-		if m.settings.ResumeInterrupted && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
+		if m.settings.resumes(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
 			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed})
 			s.resuming = true
 		}
@@ -664,6 +664,7 @@ func (m *Manager) Start(ctx context.Context) error {
 			go m.checkSent(s, s.unconfirmed)
 		}
 		m.wakeCreatorLocked(s)
+		m.restoreRetryLocked(s)
 	}
 	m.mu.Unlock()
 	m.wg.Add(8)
@@ -791,7 +792,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			if !cut {
 				st = resumeBackground
 			}
-			if m.settings.ResumeInterrupted && mode != shutdownForceRestart {
+			if m.settings.resumes(s) && mode != shutdownForceRestart {
 				s.resumeTurn = st
 			}
 			if work != nil {

@@ -196,12 +196,12 @@ test('a pending retry counts down in the failure notice instead of asking to sen
   expect(screen.queryByText(/send your message again/)).toBeNull();
 });
 
-test('Retry failed turns is off by default and saves on', async () => {
+test('Retry failed turns is on by default and saves off', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
   const toggle = await screen.findByRole('switch', { name: 'Retry failed turns' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
     /never sends your message again/,
   );
@@ -210,11 +210,11 @@ test('Retry failed turns is off by default and saves on', async () => {
   await waitFor(() =>
     expect(
       fetch.mock.calls.some(
-        ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"failure_retry":true}',
+        ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"failure_retry":false}',
       ),
     ).toBe(true),
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
 });
 
 test('Offer Fusion when a model is rate-limited is off by default and saves on', async () => {
@@ -239,21 +239,28 @@ test('Offer Fusion when a model is rate-limited is off by default and saves on',
   await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
 });
 
-test('Resume interrupted turns is opt-in and sends the service setting', async () => {
+test('Resume interrupted turns is Never, In Allow all or Always, with In Allow all as the default', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
-  const toggle = await screen.findByRole('switch', { name: 'Resume interrupted turns' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  const choices = within(await screen.findByRole('radiogroup', { name: 'Resume interrupted turns' }));
+  expect(choices.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Never', 'In Allow all', 'Always']);
+  const chosen = () =>
+    choices.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true')?.textContent;
+  expect(chosen()).toBe('In Allow all');
   const fetch = vi.spyOn(window, 'fetch');
-  await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-  expect(fetch).toHaveBeenCalledWith(
-    '/api/settings',
-    expect.objectContaining({ method: 'PATCH', body: '{"resume_interrupted":true}' }),
-  );
-  await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  for (const [name, value] of [
+    ['Always', 'always'],
+    ['Never', 'never'],
+    ['In Allow all', 'allow_all'],
+  ]) {
+    await user.click(choices.getByRole('radio', { name }));
+    await waitFor(() => expect(chosen()).toBe(name));
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/settings',
+      expect.objectContaining({ method: 'PATCH', body: `{"resume_turns":"${value}"}` }),
+    );
+  }
 });
 
 test('retryText counts seconds under a minute, whole minutes above, and "now" once due', () => {
@@ -263,6 +270,10 @@ test('retryText counts seconds under a minute, whole minutes above, and "now" on
   expect(retryText(retry, at - 120_000)).toBe('Retrying in 2m (2 of 3)');
   expect(retryText(retry, at - 61_000)).toBe('Retrying in 2m (2 of 3)');
   expect(retryText(retry, at + 1)).toBe('Retrying now (2 of 3)');
+  // A long wait names the time of day too.
+  const clock = new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  expect(retryText(retry, at - 3 * 3_600_000)).toBe(`Retrying at ${clock}, in 3h (2 of 3)`);
+  expect(retryText(retry, at - 200 * 60_000)).toBe(`Retrying at ${clock}, in 3h 20m (2 of 3)`);
 });
 
 test.each([

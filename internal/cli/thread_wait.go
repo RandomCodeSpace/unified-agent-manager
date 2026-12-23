@@ -33,9 +33,11 @@ type waited struct {
 // waiting follows Threads on the event stream.
 type waiting struct {
 	threads []*waited
-	// restarted is set once the stream ended and came back, and resumes
-	// while the service continues interrupted turns by itself.
-	restarted, resumes bool
+	// restarted is set once the stream ended and came back.
+	restarted bool
+	// settings are the service's: they say which interrupted turns it
+	// continues by itself.
+	settings web.Settings
 }
 
 // wait waits until none of the Threads ids works any more, at most limit
@@ -130,14 +132,12 @@ func (w *waiting) take(e streamEvent) error {
 	case "snapshot":
 		var all struct {
 			Sessions []web.SessionSummary `json:"sessions"`
-			Settings struct {
-				Resume bool `json:"resume_interrupted"`
-			} `json:"settings"`
+			Settings web.Settings         `json:"settings"`
 		}
 		if err := json.Unmarshal(e.data, &all); err != nil {
 			return err
 		}
-		w.resumes = all.Settings.Resume
+		w.settings = all.Settings
 		byID := map[string]web.SessionSummary{}
 		for _, t := range all.Sessions {
 			byID[t.ID] = t
@@ -190,7 +190,7 @@ func (w *waiting) update(th *waited, t web.SessionSummary) {
 	switch {
 	case now == stateFinished && th.t.State == web.StateCompleted && th.t.BackgroundTasksRunning > 0:
 		th.until = time.Now().Add(followUpWait)
-	case now == stateInterrupted && w.restarted && w.resumes && was != stateInterrupted:
+	case now == stateInterrupted && w.restarted && w.settings.ResumesIn(t.Mode, t.ModeUnknown) && was != stateInterrupted:
 		th.until = time.Now().Add(resumeWait)
 	case th.seen && worked == stillWorks && works != stillWorks:
 		th.until = time.Now().Add(endWait)

@@ -29,7 +29,7 @@ func cutSendOf(t *testing.T, how, end string, resume bool, prepare func(m *Manag
 	t.Helper()
 	m, prov, st := newTestManager(t)
 	if resume {
-		_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": resume}})
+		_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
 		noErr(t, err)
 	}
 	sum, conv := busySession(t, m, prov)

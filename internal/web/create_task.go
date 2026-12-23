@@ -835,7 +835,7 @@ func spawnRoom(cfg *store.Config, rec store.SessionRecord) error {
 // is queued for a creator that is no longer active. The caller holds mu.
 func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 	ended, ran := s.turnEnded(before, after), s.turnRan || turnRunning(before.State)
-	s.turnRan = !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
+	s.turnRan = !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0 || after.Retry != nil))
 	parent := m.sessions[s.spawnedBy]
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
@@ -901,9 +901,10 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 // conversation (starting) is no turn, so a reopen the provider refuses ends
 // none, and neither does a send that was undone. A turn whose subagents
 // still run has not ended: its reply only says what it waits for, and it
-// ends when they have. childEndLocked, last to read it, keeps turnRan.
+// ends when they have. Nor has a failed turn uam continues by itself
+// (failure_retry.go). childEndLocked, last to read it, keeps turnRan.
 func (s *webSession) turnEnded(before, after SessionSummary) bool {
-	return !s.sendUndone && (s.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 &&
+	return !s.sendUndone && (s.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 && after.Retry == nil &&
 		after.State != StateIdle && after.State != StateClosed
 }
 

@@ -1753,6 +1753,9 @@ type TurnFailure struct {
 	Code        string    `json:"code,omitempty"`
 	Status      int       `json:"status,omitempty"`
 	Remediation string    `json:"remediation,omitempty"`
+	// ResetAt is when the provider said its rate limit lifts; zero when it
+	// did not say.
+	ResetAt time.Time `json:"-"`
 }
 
 // Turn reports a turn transition with evidence from the provider.

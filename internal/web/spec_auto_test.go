@@ -1491,7 +1491,7 @@ func TestSpecAutoRunResumedTurnOrigin(t *testing.T) {
 			s, err := m.lookup(sum.ID)
 			noErr(t, err)
 			m.mu.Lock()
-			m.settings.ResumeInterrupted = true
+			m.settings.ResumeTurns = store.ResumeAlways
 			s.turnTimings = append(s.turnTimings, TurnTiming{ID: "t0", State: StateInterrupted, Origin: origin})
 			s.setBase(StateInterrupted, interruptedDetail)
 			r := interruptedTurn{s: s, state: StateInterrupted, seq: s.turnSeq}
@@ -1717,7 +1717,11 @@ func restartSending(t *testing.T, resume bool) (*Manager, *agenttest.Provider, S
 		s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, State: specSending, Next: "clarify"}
 		m.persistLocked(s)
 	})
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": resume}})
+	turns := store.ResumeNever
+	if resume {
+		turns = store.ResumeAlways
+	}
+	_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: &turns})
 	noErr(t, err)
 	noErr(t, m.flush())
 	noErr(t, m.Shutdown(context.Background()))

@@ -466,3 +466,43 @@ func TestWebAutoRecoveryFollowsTheSwitch(t *testing.T) {
 		t.Fatalf("resume: recovery %v, flags %v", resume.Interaction.AutoModeRecovery, resume.Experiments.Flags)
 	}
 }
+
+// A turn's rate limit carries the reset the provider reported: with the
+// error, or with the Fusion offer that followed it. The next turn starts
+// without it.
+func TestRateLimitResetReachesTheFailedTurn(t *testing.T) {
+	t.Parallel()
+	limit := func(retryAfter *float64) *rpc.SessionErrorData {
+		return &rpc.SessionErrorData{ErrorType: "rate_limit", Message: "limited", ErrorCode: copilot.String("rate_limited"), RetryAfterSeconds: retryAfter}
+	}
+	check := func(h webHarness, want time.Duration) {
+		t.Helper()
+		got := lastTurn(h.sink)
+		if got.State != agentapi.TurnFailed || got.Failure == nil || got.Failure.Kind != agentapi.ErrorRateLimit {
+			t.Fatalf("turn = %+v, failure = %+v", got, got.Failure)
+		}
+		if at := got.Failure.ResetAt; want == 0 && !at.IsZero() || want != 0 && (time.Until(at) > want || time.Until(at) < want-time.Minute) {
+			t.Fatalf("reset at %v, want in %v", at, want)
+		}
+	}
+	h := openWeb(t)
+	startTurn(t, h)
+	h.fs.onEvent(ev("err1", limit(copilot.Float64(7200))))
+	h.fs.onEvent(ev("i1", &rpc.SessionIdleData{}))
+	check(h, 2*time.Hour)
+
+	h = openWeb(t)
+	startTurn(t, h)
+	h.fs.onEvent(ev("err1", limit(nil)))
+	done := autoAsync(autoHandler(t, h), copilot.AutoModeSwitchRequest{RetryAfterSeconds: copilot.Float64(3600)}, "s-1")
+	waitFor(t, "the Fusion question", func() bool { return h.sink.question() != nil })
+	mustOK(t, h.conv.Respond(context.Background(), h.sink.question().ID, agentapi.Answer{Answers: [][]string{{"No"}}}))
+	<-done
+	h.fs.onEvent(ev("i1", &rpc.SessionIdleData{}))
+	check(h, time.Hour)
+
+	startTurn(t, h)
+	h.fs.onEvent(ev("err2", limit(copilot.Float64(math.NaN()))))
+	h.fs.onEvent(ev("i2", &rpc.SessionIdleData{}))
+	check(h, 0)
+}

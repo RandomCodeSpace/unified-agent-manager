@@ -60,7 +60,10 @@ type SettingsPatch struct {
 	SuggestSettle       *bool
 	CompactionThreshold **int
 	SettleCheckMinutes  **int
-	AllowAllLaunch      *bool
+	FailureRetry        *bool
+	// ResumeTurns is store.ResumeNever, resumeAllowAll or store.ResumeAlways.
+	ResumeTurns    *string
+	AllowAllLaunch *bool
 	// GitLabMRPrompt sets the merge request description prompt; "" or the
 	// default itself puts the default back.
 	GitLabMRPrompt *string
@@ -454,6 +457,14 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.CoAuthor != nil {
 		next.CoAuthor = coauthor
 	}
+	if p.FailureRetry != nil {
+		next.FailureRetry = suggestSetting(*p.FailureRetry)
+	}
+	if p.ResumeTurns != nil {
+		if next.ResumeTurns = *p.ResumeTurns; next.ResumeTurns == resumeAllowAll {
+			next.ResumeTurns = ""
+		}
+	}
 	if p.AllowAllLaunch != nil {
 		next.AllowAllLaunch = *p.AllowAllLaunch
 	}
@@ -496,7 +507,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && next.WebSwitches == current.WebSwitches && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && next.WebSwitches == current.WebSwitches && next.retriesFailures() == current.retriesFailures() && next.ResumeTurns == current.ResumeTurns && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if investigate {
@@ -553,6 +564,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig
 		next.saveFirstSteps(&cfg.WebSettings)
 		cfg.WebSettings.Terminal = next.Terminal
+		cfg.WebSettings.FailureRetry = next.FailureRetry
+		cfg.WebSettings.ResumeTurns = next.ResumeTurns
 		cfg.WebSettings.AllowAllLaunch = suggestSetting(next.AllowAllLaunch)
 		cfg.WebSettings.GitLabMRPrompt = next.GitLabMRPrompt
 		cfg.WebSettings.CommitPrompt = next.CommitPrompt
@@ -608,6 +621,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: next} })
 	for s, sum := range before {
 		m.changedLocked(s, sum)
+	}
+	if !next.retriesFailures() {
+		m.endRetriesLocked()
 	}
 	// Spec auto-run turned on: the steps due go (spec_auto.go).
 	m.specEvaluateAllLocked()

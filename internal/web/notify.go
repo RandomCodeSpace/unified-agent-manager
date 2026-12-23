@@ -100,7 +100,9 @@ func noticeKind(s SessionSummary) string {
 	case StateAwaitingAnswer:
 		return noticeQuestion
 	case StateFailed:
-		return noticeFailed
+		if s.Retry == nil { // uam goes on by itself
+			return noticeFailed
+		}
 	case StateCompleted:
 		if s.SubagentsRunning == 0 && s.BackgroundTasksRunning == 0 && s.Queued == 0 {
 			return noticeFinished
@@ -170,6 +172,9 @@ func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
 	}
 	if kind == "" || kind == noticeKind(before) || m.closed {
 		return
+	}
+	if kind == noticeFailed && before.Retry != nil && !s.budget.Reached {
+		return // the owner ended the wait
 	}
 	if kind == noticeFinished && before.State == StateStarting {
 		// Opening a finished Thread's conversation again (a page viewing it
@@ -370,7 +375,7 @@ func (m *Manager) needsYouLocked() int {
 		switch st := s.state(); {
 		case st == StateAwaitingPermission || st == StateAwaitingAnswer:
 			n++
-		case failedOrInterrupted(st) && s.unseenEnd:
+		case failedOrInterrupted(st) && s.unseenEnd && s.retry == nil:
 			n++
 		}
 	}

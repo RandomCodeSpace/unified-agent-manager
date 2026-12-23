@@ -42,7 +42,7 @@ function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
 
 /**
  * Whether a Task needs the user (the Needs you count, Alt+J/K): a request or a held message waits (`needsYou` in api.ts), or the Task failed
- * or was interrupted and has not been opened since. Never the shelves.
+ * for good or was interrupted and has not been opened since. Never the shelves.
  */
 export function needsYouNow(s: SessionSummary): boolean {
   if (readOnly(s)) return false;
@@ -51,7 +51,7 @@ export function needsYouNow(s: SessionSummary): boolean {
     s.state === 'awaiting_answer' ||
     hasPending(s) ||
     (s.messages_held ?? 0) > 0 ||
-    ((s.state === 'failed' || s.state === 'interrupted') && !!s.unread)
+    ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !!s.unread)
   );
 }
 
@@ -67,7 +67,7 @@ export function isWorkingThread(s: SessionSummary): boolean {
 
 /** Whether a Thread's last turn ended unseen and asks nothing: Home's Ready for you, unless the Thread that started it reports for it. */
 export function endedUnread(s: SessionSummary): boolean {
-  return !!s.unread && !readOnly(s) && !needsYouNow(s) && !isWorkingThread(s);
+  return !!s.unread && !s.retry && !readOnly(s) && !needsYouNow(s) && !isWorkingThread(s);
 }
 
 /**

@@ -322,9 +322,8 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		s.stopReason, s.stopBy = "", ""
 		m.pauseQueueLocked(s)
 		m.kickSignedOutLocked(s, detail)
-		// A weekly limit does not lift within the retries' waits.
-		if turn.Failure == nil || !strings.Contains(turn.Failure.Code, "weekly") {
-			m.scheduleRetryLocked(s)
+		if turn.Failure != nil {
+			m.scheduleRetryLocked(s, *turn.Failure)
 		}
 	}
 	if finalizedTiming != nil {

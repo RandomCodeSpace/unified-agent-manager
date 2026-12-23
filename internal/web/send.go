@@ -769,9 +769,10 @@ func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
 // is not reserved: it is never retried by its request ID, and a restart ends it
 // as interrupted (loadPairsLocked).
 func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt) error {
-	if strings.HasPrefix(reqID, specRequestPrefix) {
+	if strings.HasPrefix(reqID, specRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) {
 		// A spec step's sending mark is saved before the send: a restart
-		// holds a step that may have gone (loadSpec).
+		// holds a step that may have gone (loadSpec). So is the end of a
+		// failed turn's wait: a restart does not continue the turn again.
 		return m.saveState()
 	}
 	if isPeerRequest(reqID) {

@@ -458,7 +458,16 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 		case StateInterrupted:
 			return m.failInterruptedLocked(s)
 		case StateFailed:
-			return RunFailed, cmp.Or(s.detail, "the turn failed"), false
+			if s.retry == nil {
+				return RunFailed, cmp.Or(s.detail, "the turn failed"), false
+			}
+			if now.Sub(run.started) < limit {
+				return "", "", false // uam continues the turn (failure_retry.go)
+			}
+			before := m.summaryLocked(s)
+			m.cancelRetryLocked(s, "")
+			m.changedLocked(s, before)
+			return RunTimeLimit, limitReason, false
 		case StateIdle:
 			if run.limited {
 				return RunTimeLimit, limitReason, false

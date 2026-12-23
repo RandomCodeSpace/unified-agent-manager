@@ -17,9 +17,6 @@ type WebSwitches struct {
 	// CheckGate runs a Project's check command after a turn that edited
 	// files and sends a failure back to the agent (check_gate.go).
 	CheckGate bool `json:"check_gate,omitempty"`
-	// FailureRetry continues a turn that failed on a rate limit or a full
-	// context by itself (failure_retry.go).
-	FailureRetry bool `json:"failure_retry,omitempty"`
 	// RetitleThreads has the Decision model check a Thread's title every
 	// third turn that ends with a reply, and the Utility model retitle it
 	// when it is out of date (titles.go).
@@ -27,9 +24,6 @@ type WebSwitches struct {
 	// AutoModeRecovery lets the provider offer to finish a rate-limited
 	// request on Fusion, after the owner agrees (agentapi.ProviderSettings).
 	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
-	// ResumeInterrupted asks agents to continue turns interrupted by the last
-	// service stop.
-	ResumeInterrupted bool `json:"resume_interrupted,omitempty"`
 	// SecretInput sends password prompts of agents' commands to the owner and
 	// gives Threads the uam_run_with_secret tool, whose value the agent does
 	// not see (secret_run.go).

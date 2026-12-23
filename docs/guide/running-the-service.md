@@ -243,9 +243,16 @@ retrying interrupted work.
 
 ## Resume interrupted turns
 
-Turn on **Settings → Threads → Conversation → Resume interrupted turns** to
-continue unfinished work when the web service starts. The setting is
-off by default. If your shell runs `uam web` in `.bashrc`, the first
+**Settings → Threads → Conversation → Resume interrupted turns** says
+whose unfinished work continues when the web service starts:
+
+- **Never** continues nothing.
+- **In Allow all**, the default, continues Threads in Allow all.
+- **Always** continues Threads in every permission mode.
+
+An earlier version had a switch here. If it was on, the setting is now
+**Always**. If it was off, the setting is now **In Allow all**: choose
+**Never** to keep it off. If your shell runs `uam web` in `.bashrc`, the first
 shell that starts UAM after a reboot triggers recovery. Opening another
 shell while the service is running does nothing to your turns.
 

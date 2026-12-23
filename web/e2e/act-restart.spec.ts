@@ -76,6 +76,8 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
+    // The cards are for a turn nobody continues.
+    await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_turns: 'never' } });
     await openHome(page);
     await newThread(page, own.project);
     await send(page, 'draw then wait');
@@ -184,6 +186,11 @@ test('subagents still running after their turn: a restart names them and marks t
     const row = page
       .getByRole('list', { name: 'Unsettled threads' })
       .getByRole('button', { name: rowName({ project: own.project.name, state: 'Interrupted' }) });
+    const resumeTurns = async (value: string) => {
+      const set = await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_turns: value } });
+      expect(set.ok()).toBe(true);
+    };
+    await resumeTurns('never');
     await openHome(page);
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
@@ -208,8 +215,7 @@ test('subagents still running after their turn: a restart names them and marks t
     await expect(row).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(0);
 
-    const on = await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_interrupted: true } });
-    expect(on.ok()).toBe(true);
+    await resumeTurns('allow_all');
     await send(page, 'delegate one more');
     await expect(conv.getByText('Second is at work.')).toBeVisible();
     await expect.poll(() => state()).toEqual(['completed', 1]);

@@ -182,7 +182,7 @@ test('the live mark pauses while Settings covers the working Thread and runs aga
   await expect(threadState(page, 'Stopped')).toBeVisible();
 });
 
-test('an upstream failure ends the turn with its error and the next prompt succeeds', async ({
+test('a rate limit ends the turn, says when UAM tries again, and the next prompt takes over', async ({
   page,
   project,
   model,
@@ -192,9 +192,8 @@ test('an upstream failure ends the turn with its error and the next prompt succe
   model.reply('recover please', 'Recovered after the failure.');
   await startThread(page, project, 'break please');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
-  await expect(conversation(page).getByRole('alert')).toHaveText(
-    'Rate limit reached; wait a moment, then send your message again.',
-  );
+  await expect(conversation(page).getByText(/Rate limit reached\. Retrying in \d+s \(1 of 3\)/)).toBeVisible();
+  await expect(conversation(page).getByRole('alert')).toHaveCount(0);
   await expect(conversation(page).getByText(/429 mock rate limit/)).toBeHidden();
   // A phone shows the whole cause, on more than one line where it has to.
   const desktop = page.viewportSize()!;

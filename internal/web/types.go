@@ -267,6 +267,14 @@ type Settings struct {
 	// a Task's conversation starts compacting; omitted for the provider
 	// default, store.DefaultCompactionThreshold.
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
+	// FailureRetry is false when a turn that failed on a rate limit or a full
+	// context is not continued by itself (failure_retry.go); omitted while
+	// it is, the default.
+	FailureRetry *bool `json:"failure_retry,omitempty"`
+	// ResumeTurns says whose turns, interrupted by the last service stop,
+	// uam asks the agents to continue (resume.go): store.ResumeNever or
+	// store.ResumeAlways; omitted for those of Threads in Allow all.
+	ResumeTurns string `json:"resume_turns,omitempty"`
 	// AllowAllLaunch lets an explicit owner command skip one launch card
 	// in an unbudgeted Allow all Thread. Send false to confirm every launch.
 	AllowAllLaunch bool `json:"allow_all_launch"`

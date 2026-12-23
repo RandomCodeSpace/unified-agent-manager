@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,8 +14,7 @@ import (
 func TestResumeInterruptedCleanStop(t *testing.T) {
 	t.Parallel()
 	m, provider, st := newTestManager(t)
-	on := true
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}})
+	_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
 	noErr(t, err)
 	session, conv := busySession(t, m, provider)
 	mustSubmit(t, m, session.ID, "later", mustUUID(t), ModeQueue, SubmissionQueued)
@@ -60,8 +60,7 @@ func TestResumeInterruptedCleanStop(t *testing.T) {
 func TestResumeInterruptedReasksAQuestionOnce(t *testing.T) {
 	t.Parallel()
 	m, provider, st := newTestManager(t)
-	on := true
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}})
+	_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
 	noErr(t, err)
 	session, conv := busySession(t, m, provider)
 	ask := func(c *agenttest.Conversation, id string) {
@@ -145,7 +144,7 @@ func TestResumeInterruptedCrash(t *testing.T) {
 	seedWebRecord(t, st, mustUUID(t), "uncertain", StateWorking)
 	seedWebRecord(t, st, mustUUID(t), "owner", StateWorking)
 	noErr(t, st.Update(func(cfg *store.Config) error {
-		cfg.WebSettings.ResumeInterrupted = true
+		cfg.WebSettings.ResumeTurns = store.ResumeAlways
 		for _, r := range cfg.Sessions {
 			switch r.ProviderSessionID {
 			case "routine":
@@ -184,7 +183,7 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 	s, err := m.lookup(sum.ID)
 	noErr(t, err)
 	m.mu.Lock()
-	m.settings.ResumeInterrupted = true
+	m.settings.ResumeTurns = store.ResumeAlways
 	s.setBase(StateInterrupted, interruptedDetail)
 	r := interruptedTurn{s: s, state: StateAwaitingPermission, seq: s.turnSeq}
 	// The tool asks again through the permission gate, never through ask_user.
@@ -203,5 +202,67 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 	m.resumeTurn(r)
 	if len(p.Last().Sends()) != 0 {
 		t.Fatal("sent a stale continuation")
+	}
+}
+
+// After a crash each setting resumes its Threads: the default those in
+// Allow all only, and the true of earlier versions every one.
+func TestResumeTurnsByMode(t *testing.T) {
+	t.Parallel()
+	for s, want := range map[*webSession]bool{{mode: store.ModeAssisted}: false, {mode: store.ModeYolo}: true, {mode: store.ModeYolo, modeUnknown: true}: false} {
+		if got := (Settings{}).resumes(s); got != want {
+			t.Errorf("default resumes %+v = %v", s.mode, got)
+		}
+	}
+	for name, c := range map[string]struct {
+		set  string
+		old  bool
+		want []string
+	}{
+		"default":              {"", false, []string{"yolo"}},
+		"always":               {store.ResumeAlways, false, []string{"safe", "yolo"}},
+		"never":                {store.ResumeNever, false, nil},
+		"on in a version ago":  {"", true, []string{"safe", "yolo"}},
+		"never over an old on": {store.ResumeNever, true, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := openTestStore(t)
+			modes := map[string]store.Mode{"safe": store.ModeSafe, "yolo": store.ModeYolo}
+			p := agenttest.NewProvider("fake", allCaps)
+			for conv := range modes {
+				seedWebRecord(t, st, mustUUID(t), conv, StateWorking)
+				p.AddConversation(conv, nil)
+			}
+			noErr(t, st.Update(func(cfg *store.Config) error {
+				cfg.WebSettings.ResumeTurns, cfg.WebSettings.LegacyResumeInterrupted = c.set, c.old
+				for key, r := range cfg.Sessions {
+					r.Mode = modes[r.ProviderSessionID]
+					cfg.Sessions[key] = r
+				}
+				return nil
+			}))
+			m := startManager(t, st, p)
+			waitUntil(t, "the resumes to end", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				for _, s := range m.sessions {
+					if s.resuming {
+						return false
+					}
+				}
+				return true
+			})
+			var got []string
+			for _, s := range m.List() {
+				if s.State == StateWorking || s.State == StateStarting {
+					got = append(got, s.ConversationID)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("resumed %v, want %v", got, c.want)
+			}
+		})
 	}
 }

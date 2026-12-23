@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
+import { pickMode } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
 const LOST = 'Connection lost, reconnecting. Work continues on the server.';
@@ -35,6 +36,35 @@ test('a service restart reconnects the open page and resends nothing', async ({ 
     await send(page, 'again after restart');
     await expect(conversation(page).getByText('ok after restart')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
+  } finally {
+    await own.stop();
+  }
+});
+
+test('a turn in Allow all goes on by itself after the service restarts, and its message is not sent again', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  model.reply('slow work in allow all', Array.from({ length: 60 }, (_, i) => `slow line ${i + 1}`).join('\n\n'), {
+    latency: 250,
+    chunkSize: 4,
+  });
+  model.reply('UAM restarted during your last turn', 'Went on after the restart.');
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    await openHome(page);
+    await newThread(page, own.project);
+    await pickMode(page, 'Allow all');
+    await send(page, 'slow work in allow all');
+    await expect(conversation(page).getByText('slow line 1', { exact: true })).toBeVisible();
+
+    await own.restart();
+    await expect(conversation(page).getByText('Went on after the restart.')).toBeVisible({ timeout: 30_000 });
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(model.served().filter((s) => s.fixture === 'reply slow work in allow all')).toHaveLength(1);
   } finally {
     await own.stop();
   }

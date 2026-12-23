@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -913,6 +914,18 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.SuggestSettle = new(bool)
 			if json.Unmarshal(raw, patch.SuggestSettle) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "suggest_settle must be true or false")
+				return
+			}
+		case "failure_retry":
+			patch.FailureRetry = new(bool)
+			if json.Unmarshal(raw, patch.FailureRetry) != nil || string(raw) == "null" {
+				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
+				return
+			}
+		case "resume_turns":
+			patch.ResumeTurns = new(string)
+			if json.Unmarshal(raw, patch.ResumeTurns) != nil || !slices.Contains([]string{store.ResumeNever, resumeAllowAll, store.ResumeAlways}, *patch.ResumeTurns) {
+				writeError(w, http.StatusBadRequest, fmt.Sprintf("resume_turns must be %q, %q or %q", store.ResumeNever, resumeAllowAll, store.ResumeAlways))
 				return
 			}
 		case "task_defaults":
