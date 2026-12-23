@@ -69,6 +69,9 @@ func sessionTools(task string, validate func(context.Context, string) (string, e
 	for i, tool := range tools {
 		name := tool.Name
 		if tool.MainAgentOnly {
+			// A subagent sees the tool too, and its call is refused: SDK 2.0.16
+			// hides a tool from subagents only together with the main agent
+			// (Tool.Exposure "explicit").
 			if gate.mainOnly == nil {
 				gate.mainOnly, gate.mainCalls = map[string]bool{}, map[string]string{}
 			}
