@@ -94,7 +94,7 @@ test('the page is a still picture that exists only near the reader', async () =>
   expect(frame.getAttribute('src')).toBe('/api/sessions/task/artifacts/0123456789abcdef/v/2/');
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
-  expect(frame.getAttribute('name')).toBe('uam-inline');
+  expect(frame.getAttribute('name')).toBe('uam-inline light');
   expect(frame.getAttribute('scrolling')).toBe('no');
   expect(frame.getAttribute('tabindex')).toBe('-1');
   expect(frame.hasAttribute('inert')).toBe(true);
@@ -113,6 +113,7 @@ test('the card keeps the height of its first draw; the measured height of a shor
       window.dispatchEvent(
         new MessageEvent('message', {
           source: source ?? frame.contentWindow!,
+          origin: 'null',
           data: { type: 'uam:page-height', height },
         }),
       );
@@ -162,16 +163,17 @@ test('a deleted version says it is gone', async () => {
 });
 
 /** The head of the panel for version 2, with what it was asked to do. */
-function showHead(published = { artifact: '0123456789abcdef', version: 2 }) {
+function showHead() {
   const opened: PreviewTarget[] = [];
   const asked = { reload: vi.fn(), source: vi.fn(), phone: vi.fn(), close: vi.fn() };
-  const Head = () => {
+  const Head = ({ version = 2, open = true }: { version?: number; open?: boolean }) => {
     const close = useRef<HTMLButtonElement>(null);
     return (
       <PublishedHead
         sessionId="task"
-        target={{ url: '/api/sessions/task/artifacts/0123456789abcdef/v/2/', name: 'Demo site' }}
-        published={published}
+        target={{ url: `/api/sessions/task/artifacts/0123456789abcdef/v/${version}/`, name: 'Demo site' }}
+        published={{ artifact: '0123456789abcdef', version }}
+        open={open}
         onReload={asked.reload}
         source={false}
         onSource={asked.source}
@@ -182,17 +184,18 @@ function showHead(published = { artifact: '0123456789abcdef', version: 2 }) {
       />
     );
   };
-  render(
+  const head = (now: { version?: number; open?: boolean }) => (
     <PreviewContext.Provider value={(target) => opened.push(target)}>
-      <Head />
-    </PreviewContext.Provider>,
+      <Head {...now} />
+    </PreviewContext.Provider>
   );
-  return { opened, asked };
+  const view = render(head({}));
+  return { opened, asked, now: (state: { version?: number; open?: boolean }) => view.rerender(head(state)) };
 }
 
 test("the panel's head opens another version and has the rare actions in its menu", async () => {
   const user = userEvent.setup();
-  const { opened, asked } = showHead();
+  const { opened, asked, now } = showHead();
   expect(screen.getByRole('link', { name: 'Open in new tab' }).getAttribute('href')).toBe(
     '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
   );
@@ -202,6 +205,12 @@ test("the panel's head opens another version and has the rare actions in its men
   expect(versions[0].getAttribute('aria-checked')).toBe('true');
   await user.click(versions[1]);
   expect(opened.map((t) => t.published)).toEqual([{ artifact: '0123456789abcdef', version: 1 }]);
+  // The keyboard stays at the menu of the versions.
+  now({ version: 1 });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Version 1, choose another' })),
+  );
+  now({});
 
   await user.click(screen.getByRole('button', { name: 'Page actions' }));
   expect((await screen.findByRole('menuitem', { name: 'Download' })).getAttribute('href')).toBe(
@@ -234,6 +243,54 @@ test('deleting a version asks first, then shows the newest one that is left, or 
   await remove();
   await waitFor(() => expect(only.asked.close).toHaveBeenCalledOnce());
   expect(only.opened).toEqual([]);
+});
+
+test('a deletion that ends late does nothing to a panel that shows another version or is closed', async () => {
+  const user = userEvent.setup();
+  let answer: (() => void)[] = [];
+  const plain = vi.mocked(fetch).getMockImplementation()!;
+  let refuse = false;
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (init?.method !== 'DELETE') return plain(input, init);
+    await new Promise<void>((done) => answer.push(done));
+    return refuse ? Response.json({ error: 'no' }, { status: 500 }) : plain(input, init);
+  });
+  const { opened, asked, now } = showHead();
+  const remove = async () => {
+    await screen.findByRole('button', { name: 'Version 2, choose another' });
+    await user.click(screen.getByRole('button', { name: 'Page actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete this version' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete version 2?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(answer).toHaveLength(1));
+  };
+  const end = () =>
+    act(async () => {
+      answer.forEach((done) => done());
+      answer = [];
+      await new Promise((done) => setTimeout(done, 20));
+    });
+  for (const elsewhere of [{ version: 1 }, { open: false }]) {
+    now({});
+    await remove();
+    now(elsewhere);
+    await end();
+    expect(opened).toEqual([]);
+    expect(asked.close).not.toHaveBeenCalled();
+  }
+  // A failure belongs to the version that it is about.
+  refuse = true;
+  now({});
+  await remove();
+  now({ version: 1 });
+  await end();
+  expect(screen.queryByRole('alert')).toBeNull();
+  now({});
+  await remove();
+  await end();
+  expect(screen.getByRole('alert').textContent).toMatch(/^Could not delete/);
+  now({ version: 1 });
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a version that was deleted elsewhere says so, and the others are still there', async () => {

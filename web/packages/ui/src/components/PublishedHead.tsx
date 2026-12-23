@@ -1,5 +1,5 @@
 import { AppWindow, ChevronDown, Download, Ellipsis, ExternalLink, RotateCw, Trash2, X } from 'lucide-react';
-import { useContext, useState, type RefObject } from 'react';
+import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError } from '../api';
 import { downloadUrl } from '../lib/preview';
@@ -20,6 +20,7 @@ export function PublishedHead({
   sessionId,
   target,
   published,
+  open,
   onReload,
   source,
   onSource,
@@ -31,6 +32,8 @@ export function PublishedHead({
   sessionId: string;
   target: PreviewTarget & { url: string };
   published: NonNullable<PreviewTarget['published']>;
+  /** False while the panel leaves. */
+  open: boolean;
   onReload?: () => void;
   /** Whether the page shows as its source; without `onSource` it has none. */
   source: boolean;
@@ -46,10 +49,19 @@ export function PublishedHead({
   const { list } = useArtifacts(sessionId, useContext(ArtifactsRevisionContext));
   const artifact = list?.find((a) => a.id === published.artifact);
   const versions = [...(artifact?.versions ?? [])].reverse();
-  const [failure, setFailure] = useState('');
-  const [deleting, setDeleting] = useState(0);
+  // What is said below belongs to one version. A React key would do the same, and take the focus from the version menu.
+  const version = `${published.artifact}/${published.version}`;
+  const [failure, setFailure] = useState({ version: '', text: '' });
+  const [deleting, setDeleting] = useState('');
+  const onScreen = useRef('');
+  useEffect(() => {
+    onScreen.current = open ? version : '';
+    return () => {
+      onScreen.current = '';
+    };
+  }, [open, version]);
   // Deleted elsewhere: the page on the screen is the last of it.
-  const gone = !!list && deleting !== published.version && !versions.some((v) => v.version === published.version);
+  const gone = !!list && deleting !== version && !versions.some((v) => v.version === published.version);
   // Deleting removes the snapshot for good, so it is confirmed first (DESIGN.md Confirmations).
   const confirm = useConfirm<number>();
   const show = (version?: number) => {
@@ -58,16 +70,18 @@ export function PublishedHead({
   };
   const remove = async () => {
     confirm.close();
-    setFailure('');
-    setDeleting(published.version);
+    setFailure({ version, text: '' });
+    setDeleting(version);
     try {
       await api.deleteArtifact(sessionId, published.artifact, published.version);
+      // The reader is somewhere else by now.
+      if (onScreen.current !== version) return;
       const rest = versions.find((v) => v.version !== published.version);
       if (rest) show(rest.version);
       else onClose();
     } catch (error) {
-      setDeleting(0);
-      setFailure(`Could not delete: ${describeError(error)}`);
+      setDeleting('');
+      if (onScreen.current === version) setFailure({ version, text: `Could not delete: ${describeError(error)}` });
     }
   };
   return (
@@ -173,9 +187,9 @@ export function PublishedHead({
           This version is no longer kept.
         </Note>
       )}
-      {failure && (
+      {failure.version === version && failure.text && (
         <Note tone="error" role="alert" className="px-3 pb-2">
-          {failure}
+          {failure.text}
         </Note>
       )}
       <AlertDialog

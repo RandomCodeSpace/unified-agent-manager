@@ -508,6 +508,7 @@ export function FilePreview({
           sessionId={sessionId}
           target={target}
           published={published}
+          open={open}
           onReload={onReload}
           source={view === 'source'}
           onSource={framed ? (on) => setView(on ? 'source' : 'preview') : undefined}
