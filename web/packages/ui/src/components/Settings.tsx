@@ -1,33 +1,33 @@
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Settings } from '../api';
 import { cn } from '../lib/cn';
 import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
 import { loadTheme } from '../lib/theme';
 import { BAR_BOX, Note, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
-import { SETTINGS_PAGES, SettingsRail, pageMatches, pagePath, settingSearch, type SettingsPage } from './SettingsNav';
-import { AlertsPage, searchAlerts } from './settings/alerts';
+import { SettingsRail, pageMatches, pagePath, type SETTINGS_PAGES, type SettingsPage } from './SettingsNav';
+import { AlertsPage } from './settings/alerts';
 import { ArchivedPage } from './settings/archived';
-import { BackgroundAIPage, searchBackgroundAI } from './settings/background-ai';
-import { BackupsPage, searchBackups } from './settings/backups';
-import { BrowserPage, searchBrowser } from './settings/browser';
-import { ComposerPage, searchComposer } from './settings/composer';
-import { CopilotPage, accountProviders } from './settings/copilot';
-import { FeaturesPage, featureHidden, searchFeatures } from './settings/features';
-import { GitPage, searchGit } from './settings/git';
+import { BackgroundAIPage } from './settings/background-ai';
+import { BackupsPage } from './settings/backups';
+import { BrowserPage } from './settings/browser';
+import { ComposerPage } from './settings/composer';
+import { CopilotPage } from './settings/copilot';
+import { FeaturesPage } from './settings/features';
+import { findSettings, offeredPages } from './settings/find';
+import { GitPage } from './settings/git';
 import { GitLabPage } from './settings/gitlab';
 import { HealthPage } from './settings/health';
-import { ModelsPage, searchModels } from './settings/models';
-import { NewTasksPage, searchNewTasks } from './settings/new-tasks';
-import { OutputStylesPage, searchOutputStyles } from './settings/output-styles';
-import { useSettingsSave, type Catalog } from './settings/parts';
-import { PipelinesPage, searchPipelines } from './settings/pipelines';
+import { ModelsPage } from './settings/models';
+import { NewTasksPage } from './settings/new-tasks';
+import { OutputStylesPage } from './settings/output-styles';
+import { useSettingsSave } from './settings/parts';
+import { PipelinesPage } from './settings/pipelines';
 import { ProvidersPage } from './settings/providers';
-import { SddPage, searchSdd } from './settings/sdd';
+import { SddPage } from './settings/sdd';
 import { SessionStatsPage } from './settings/session-stats';
 import { pageAttention, pageSummary } from './settings/summary';
-import { UamPage, searchUam } from './settings/uam';
-import { WorktreesPage, searchWorktrees, useProjectFolder } from './settings/worktrees';
+import { UamPage } from './settings/uam';
+import { WorktreesPage, useProjectFolder } from './settings/worktrees';
 import { FieldHelpProvider } from './TaskDefaults';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
@@ -36,32 +36,6 @@ import { restartOffered } from '../lib/restart';
 /** Minimum Settings pane width for the rail beside the page (keeps >= 512px for cards beside the 256px rail). */
 const WIDE_PX = 768;
 const WIDE = `(min-width: ${WIDE_PX}px)`;
-
-/** What Find a setting looks through, in the order it lists the settings. Each page names its own. */
-const SEARCHES = [
-  searchNewTasks,
-  searchComposer,
-  searchWorktrees,
-  searchSdd,
-  searchFeatures,
-  searchModels,
-  searchBackgroundAI,
-  searchPipelines,
-  searchGit,
-  searchOutputStyles,
-  searchUam,
-  searchAlerts,
-  searchBackups,
-  searchBrowser,
-];
-
-/** The pages this server can fill; the others are left out of the rail. */
-function offeredPages(meta: Catalog, settings: Settings): readonly (typeof SETTINGS_PAGES)[number][] {
-  return SETTINGS_PAGES.filter((p) => {
-    if (p.id === 'copilot') return !meta || accountProviders(meta).length > 0;
-    return !featureHidden(p.id, settings);
-  });
-}
 
 /** The pages mounted only while on screen. */
 const ON_SCREEN_ONLY: readonly SettingsPage[] = [
@@ -133,6 +107,7 @@ export function SettingsView({
   focusModels = false,
   focusSdd,
   focusPage,
+  focusSetting,
 }: Readonly<{
   onClose: () => void;
   onLogout?: () => void;
@@ -142,8 +117,10 @@ export function SettingsView({
   focusModels?: boolean;
   /** Opened on SDD with its extensions list on this Project (Manage in the Feature panel and Project settings). */
   focusSdd?: string;
-  /** Opened on this page (the full disk line's link). */
+  /** Opened on this page (the full disk line's link, a setting found in the sidebar's search). */
   focusPage?: SettingsPage;
+  /** Opened at this setting of the page. */
+  focusSetting?: string;
 }>) {
   const { settings, meta, loaded } = useApp();
   const { saving, error, save, saveList, saveChecked } = useSettingsSave();
@@ -244,7 +221,7 @@ export function SettingsView({
       document.querySelector<HTMLElement>(`[data-settings-page="${returnTo.current}"]`)?.focus();
     returnTo.current = null;
   }, [page, wide]);
-  const [jump, setJump] = useState<string>();
+  const [jump, setJump] = useState(focusSetting);
   useEffect(() => {
     const area = scrollArea.current;
     if (!jump || !area || searching || !shown) return;
@@ -288,9 +265,7 @@ export function SettingsView({
     motionNotice: motionDue && !visited.has('browser'),
   });
   const summary = pageSummary({ settings, meta, theme });
-  // Use only public labels and options. Reading mounted fields would miss unvisited pages and index private drafts.
-  const { results, add } = settingSearch(query, pages);
-  if (searching) for (const search of SEARCHES) search(add, { settings, meta, theme, motion, access: !!onLogout });
+  const results = findSettings(query, { settings, meta, theme, motion, access: !!onLogout });
   const matches = searching
     ? pages.filter((p) => results.some((r) => r.page === p.id) || pageMatches(p, query, summary[p.id]))
     : pages;

@@ -197,8 +197,8 @@ export default function App() {
   const [modelsFocus, setModelsFocus] = useState(false);
   // Settings opens on SDD with this Project's extensions (Manage in the Feature panel and Project settings), or null.
   const [sddFocus, setSddFocus] = useState<string | null>(null);
-  // Settings opens on this page (the full disk line's link), or null.
-  const [pageFocus, setPageFocus] = useState<SettingsPage | null>(null);
+  // Settings opens on this page (the full disk line's link), at a setting the search found, or null.
+  const [pageFocus, setPageFocus] = useState<{ page: SettingsPage; setting?: string } | null>(null);
   // Extension installs and removes in Settings → SDD send no event: open spec states read again on each.
   const [specChanges, setSpecChanges] = useState(0);
   const specChanged = useCallback(() => setSpecChanges((n) => n + 1), []);
@@ -572,7 +572,7 @@ export default function App() {
       setAccountFocus(null);
       setModelsFocus(false);
       setSddFocus(null);
-      setPageFocus(page);
+      setPageFocus({ page });
       setSettingsOpen(true);
       setRoutinesFor(null);
     });
@@ -933,7 +933,7 @@ export default function App() {
           setAccountFocus(null);
           setModelsFocus(false);
           setSddFocus(null);
-          setPageFocus(null);
+          setPageFocus(typeof target === 'object' ? target : null);
           setSettingsOpen((o) => (target ? true : !o));
           setRoutinesFor(null);
         });
@@ -1098,7 +1098,8 @@ export default function App() {
                 focusAccount={accountFocus ?? undefined}
                 focusModels={modelsFocus}
                 focusSdd={sddFocus ?? undefined}
-                focusPage={pageFocus ?? undefined}
+                focusPage={pageFocus?.page}
+                focusSetting={pageFocus?.setting}
               />
             </Suspense>
           </Contained>

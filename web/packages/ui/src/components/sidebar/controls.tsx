@@ -8,6 +8,7 @@ import { BUILD_VERSION, shortVersion } from '../../lib/update';
 import { diskLowText } from '../../lib/worktrees';
 import { Dot } from '../common/status';
 import { useApp } from '../common/primitives';
+import type { SettingsPage } from '../SettingsNav';
 import { useTaskActions } from '../taskActions';
 import { Button, iconBadgeClass, rowClass } from '../ui/button';
 import { Popover } from '../ui/popover';
@@ -37,8 +38,8 @@ export interface WorkspaceActions {
   /** Opens actionable Home without collapsing the desktop sidebar. */
   onHome: () => void;
   settingsOpen: boolean;
-  /** Opens Settings, or with a target on that page: Token costs' prices. */
-  onSettings: (target?: 'token-prices') => void;
+  /** Opens Settings, or with a target on that page: Token costs' prices, or a page at one of its settings. */
+  onSettings: (target?: 'token-prices' | { page: SettingsPage; setting?: string }) => void;
   /** Starts the settle check of every finished Thread not checked yet and resolves to how many it checks; rejects once the failure is shown. From the logo's right-click menu. */
   onSuggestSettle?: () => Promise<number>;
 }
@@ -154,7 +155,7 @@ export function SearchButton({
   project,
   rail = false,
 }: Readonly<{ actions: WorkspaceActions; project?: Project | null; rail?: boolean }>) {
-  const label = project ? `Search in ${project.name}` : 'Search projects, threads and conversations';
+  const label = project ? `Search in ${project.name}` : 'Search projects, threads, conversations and settings';
   return (
     <Tip label={label} side={rail ? 'right' : undefined}>
       <Button

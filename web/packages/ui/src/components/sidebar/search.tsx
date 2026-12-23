@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
@@ -15,11 +15,21 @@ import type { WorkspaceActions } from './controls';
 import { NAV, onListKeyDown } from './keys';
 import { ThreadLists } from './tree';
 
+/** The pages of Settings name what can be found, and are read with the first word typed here; without them the search goes on. */
+const SettingHits = lazy(() =>
+  import('./settingHits').then(
+    (m) => ({ default: m.SettingHits }),
+    () => ({ default: () => null }),
+  ),
+);
+
 /** The name matches the search shows; the status line counts the rest. */
 const SPOTLIGHT_CAP = 50;
 
 /** Words shorter than this search names only: a prefix that short matches nearly every conversation. */
 const CONVERSATION_QUERY = 3;
+/** And words shorter than this name nearly every setting. */
+const SETTINGS_QUERY = 2;
 
 /**
  * The Threads whose conversation holds the search words, under the name matches: the Copilot CLI's own index, read
@@ -165,6 +175,14 @@ export function SearchDialog({
         sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
         listed={new Set(named.map((s) => s.id))}
       />
+      {query.trim().length >= SETTINGS_QUERY && (
+        <Suspense fallback={null}>
+          <SettingHits
+            query={query}
+            onOpen={(page, setting) => leaveSearch(() => actions.onSettings({ page, setting }))}
+          />
+        </Suspense>
+      )}
     </>
   );
   const pickProject = (id: string | null) => {
@@ -230,7 +248,11 @@ export function SearchDialog({
           ref={search}
           type="search"
           aria-label="Search threads"
-          placeholder={chosen ? 'Search threads and conversations' : 'Search projects, threads and conversations'}
+          placeholder={
+            chosen
+              ? 'Search threads, conversations and settings'
+              : 'Search projects, threads, conversations and settings'
+          }
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={searchKeys}
