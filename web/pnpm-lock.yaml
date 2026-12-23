@@ -25,8 +25,8 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@copilotkit/aimock':
-        specifier: 1.59.1
-        version: 1.59.1(vitest@5.1.2)
+        specifier: 1.59.2
+        version: 1.59.2(vitest@5.1.2)
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0
@@ -136,8 +136,8 @@ importers:
         specifier: 3.3.0
         version: 3.3.0
       lucide-react:
-        specifier: 1.92.0
-        version: 1.92.0(@types/react@19.3.4)(react@19.3.1)
+        specifier: 1.93.0
+        version: 1.93.0(@types/react@19.3.4)(react@19.3.1)
       mermaid:
         specifier: 11.17.2
         version: 11.17.2
@@ -254,8 +254,8 @@ packages:
   '@chevrotain/types@11.1.2':
     resolution: {integrity: sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw==}
 
-  '@copilotkit/aimock@1.59.1':
-    resolution: {integrity: sha512-Xj/T9BwBlr/z9fF35ysQgP41I7JNg3qzNySB+Hrorhje++4OAlpx3olWlwqAt65sL02CK3HZY87J+tIaF3WQ3w==}
+  '@copilotkit/aimock@1.59.2':
+    resolution: {integrity: sha512-eqi+9r9Psl4WNszL7JA11jrskF7vH57kkjbsLH0VgqBLeoCzpbZit23LyUMRp/1hngNXQfwxzVleBwtDWUO8wg==}
     engines: {node: '>=20.15.0'}
     hasBin: true
     peerDependencies:
@@ -1712,8 +1712,8 @@ packages:
   lowlight@3.3.0:
     resolution: {integrity: sha512-0JNhgFoPvP6U6lE/UdVsSq99tn6DhjjpAj5MxG49ewd2mOBVtwWYIT8ClyABhq198aXXODMU6Ox8DrGy/CpTZQ==}
 
-  lucide-react@1.92.0:
-    resolution: {integrity: sha512-132BJrvYBJKRNpi7NKbtgc/Lop5ZUIHf4QgbAObkyl3BJm14dozoOuTwxqjOitOqmaPL826wo3705qgeJmbiDQ==}
+  lucide-react@1.93.0:
+    resolution: {integrity: sha512-/G3G0jHhAYLAvx693YoDupWHSZlheTIF66t25dnhxi8vfd2DrT6DcsuF1toZyst6iQLLGDp15Q6PKDb7tdwoyQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -2354,7 +2354,7 @@ snapshots:
 
   '@chevrotain/types@11.1.2': {}
 
-  '@copilotkit/aimock@1.59.1(vitest@5.1.2)':
+  '@copilotkit/aimock@1.59.2(vitest@5.1.2)':
     optionalDependencies:
       vitest: 5.1.2(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
 
@@ -3562,7 +3562,7 @@ snapshots:
       devlop: 1.1.0
       highlight.js: 11.11.2
 
-  lucide-react@1.92.0(@types/react@19.3.4)(react@19.3.1):
+  lucide-react@1.93.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
