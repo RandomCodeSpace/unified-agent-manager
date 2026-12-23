@@ -302,7 +302,28 @@ export interface TurnEvidence {
   claims: EvidenceClaim[];
   /** The files the turn's edit tools changed, relative to the repository as Changes lists them; counts when Changes lists them. */
   files: { path: string; additions?: number; deletions?: number }[];
+  /** The turn's record proves a claim of its last reply wrong (`TurnReceipts`). */
+  contradicted?: boolean;
   since?: { text: string; ids: string[] };
+}
+
+/** One claim of a reply that the transcript marks, with what the turn's record says of it. */
+export interface Receipt {
+  kind: 'path' | 'command' | 'tests';
+  /** What the reply said, as written. */
+  claim: string;
+  note: string;
+  /** The call that is the evidence, when one is. */
+  item_id?: string;
+  /** The subagent whose call it is, when not the main agent's. */
+  agent_id?: string;
+  agent_name?: string;
+}
+
+/** The claims of one reply its turn's record proves wrong, and the ones it does not show (GET /api/sessions/{id}/receipts). */
+export interface TurnReceipts {
+  contradicted: Receipt[];
+  unrecorded: Receipt[];
 }
 
 export interface FileDiff {

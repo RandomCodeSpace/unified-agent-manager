@@ -242,7 +242,11 @@ test('a command that completed with a non-zero exit counts as failed on the turn
   ]);
   assert.equal(line.tone, 'error');
   // A test run with failing tests is said once, by the sign-off's check: the counts keep it a command, as its step leaves out the exit.
-  const run = bash('c3', 'go test ./...', at(3), { exit_code: 1, tests: { passed: 3, failed: 1 } });
+  const run = bash('c3', 'go test ./...', at(3), {
+    exit_code: 1,
+    test_tool: 'go test',
+    tests: { passed: 3, failed: 1 },
+  });
   assert.equal(summarizeTurn(entries(run), { live: false }).label, '1 command');
   assert.equal(checkReceipt([run])?.text, 'go test: 1 failed');
   assert.equal(callWords(run, false).tone, 'error');

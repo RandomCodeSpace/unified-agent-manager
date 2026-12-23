@@ -63,6 +63,7 @@ import type {
   SurfaceAction,
   ThreadPlace,
   TurnEvidence,
+  TurnReceipts,
 } from './types-workspace.ts';
 
 export function sessionEndpoints({ call, slow, download, filePreview, uploadFile }: Transport) {
@@ -359,6 +360,12 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
         undefined,
         false,
         signal,
+      ),
+    /** The receipts of the replies named, at most 64, by the reply's item ID. */
+    receipts: (id: string, replies: readonly string[]) =>
+      call<Record<string, TurnReceipts>>(
+        'GET',
+        `/api/sessions/${enc(id)}/receipts?${replies.map((reply) => `reply=${enc(reply)}`).join('&')}`,
       ),
     changes: (id: string, scope: Scope, signal?: AbortSignal) =>
       call<Changes>('GET', `/api/sessions/${enc(id)}/changes?scope=${scope}`, undefined, false, signal),

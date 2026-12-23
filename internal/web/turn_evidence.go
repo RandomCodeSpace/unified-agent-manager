@@ -108,6 +108,9 @@ func activityOf(it agentapi.Item) activity {
 			} else {
 				a.counts = countsOf(tc.Output)
 				a.partial = it.Clipped || strings.Contains(tc.Output, truncatedMarker)
+				if a.counts == nil && testRuns(a.checks) > 0 && saidFailedRE.MatchString(tc.Output) {
+					a.counts = &testCounts{failed: 1, label: "reported failures", uncounted: true}
+				}
 			}
 		}
 	}
@@ -182,12 +185,12 @@ var checkKinds = []struct {
 	{checkVet, regexp.MustCompile(`^go\s+vet\b`)},
 	{checkTypecheck, regexp.MustCompile(`^(?:tsc\b|npx\s+tsc\b|mypy\b|pyright\b|cargo\s+check\b|` + checkPM + `\s+(?:typecheck|type-check|tsc|check-types)\b)`)},
 	{checkLint, regexp.MustCompile(`^(?:eslint\b|npx\s+eslint\b|golangci-lint\b|staticcheck\b|ruff\b|flake8\b|pylint\b|shellcheck\b|cargo\s+clippy\b|prettier\s+.*--check\b|npx\s+prettier\s+.*--check\b|gofmt\s+-l\b|make\s+lint\b|` + checkPM + `\s+lint\b)`)},
-	{checkTest, regexp.MustCompile(`^(?:go\s+test\b|cargo\s+test\b|(?:python3?\s+-m\s+)?pytest\b|npx\s+(?:jest|vitest|playwright\s+test)\b|jest\b|vitest\b|node\s+(?:--\S+\s+)*--test\b|deno\s+test\b|bun\s+test\b|dotnet\s+test\b|mvn\s+(?:\S+\s+)*test\b|(?:\./)?gradlew?\s+test\b|rspec\b|phpunit\b|tox\b|ctest\b|make\s+test\b|` + checkPM + `\s+test(?::\S+)?\b)`)},
+	{checkTest, regexp.MustCompile(`^(?:go\s+test\b|cargo\s+test\b|(?:python3?\s+-m\s+)?pytest\b|npx\s+(?:jest|vitest|playwright\s+test|mocha)\b|jest\b|vitest\b|mocha\b|node\s+(?:--\S+\s+)*--test\b|deno\s+test\b|bun\s+test\b|dotnet\s+test\b|mvn\s+(?:\S+\s+)*(?:test|verify)\b|(?:\./)?gradlew?\s+test\b|rspec\b|phpunit\b|tox\b|ctest\b|make\s+test\b|` + checkPM + `\s+test(?::\S+)?\b)`)},
 	{checkBuild, regexp.MustCompile(`^(?:go\s+build\b|cargo\s+build\b|vite\s+build\b|npx\s+vite\s+build\b|dotnet\s+build\b|mvn\s+(?:\S+\s+)*(?:package|install|verify)\b|(?:\./)?gradlew?\s+build\b|make(?:\s+build)?\s*$|` + checkPM + `\s+build\b)`)},
 }
 
 // checkWrapperRE matches a wrapper a command line starts with.
-var checkWrapperRE = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+|time\s+|sudo\s+|timeout\s+\S+\s+|env\s+)`)
+var checkWrapperRE = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+|time\s+|sudo\s+|timeout\s+\S+\s+|env\s+|rtk\s+)`)
 
 // attribution is how much of a command line's exit status a check's own.
 type attribution int
@@ -215,21 +218,29 @@ type checkRun struct {
 // much of the line's exit status is its own; nil when it runs none or is
 // not shell the parser reads.
 func commandChecks(command string) []checkRun {
+	runs, _ := readCommand(command)
+	return runs
+}
+
+// readCommand is commandChecks with what runs the line's first tests, as a
+// person names it ("go test", "pytest"); "" when nothing does.
+func readCommand(command string) (runs []checkRun, testTool string) {
 	if command == "" {
-		return nil
+		return nil, ""
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	w := checkWalker{pipefail: strings.Contains(command, "pipefail")}
 	w.stmts(f.Stmts, statusOwn)
-	return w.runs
+	return w.runs, w.testTool
 }
 
 type checkWalker struct {
 	pipefail bool
 	runs     []checkRun
+	testTool string
 }
 
 func (w *checkWalker) stmts(list []*syntax.Stmt, attr attribution) {
@@ -251,9 +262,7 @@ func (w *checkWalker) stmt(st *syntax.Stmt, attr attribution) {
 	}
 	switch c := st.Cmd.(type) {
 	case *syntax.CallExpr:
-		if kind := checkKind(c); kind != "" {
-			w.runs = append(w.runs, checkRun{kind, attr})
-		}
+		w.call(c, attr)
 	case *syntax.BinaryCmd:
 		switch c.Op {
 		case syntax.AndStmt:
@@ -286,9 +295,7 @@ func (w *checkWalker) stmt(st *syntax.Stmt, attr attribution) {
 		if st.Cmd != nil {
 			syntax.Walk(st.Cmd, func(n syntax.Node) bool {
 				if call, ok := n.(*syntax.CallExpr); ok {
-					if kind := checkKind(call); kind != "" {
-						w.runs = append(w.runs, checkRun{kind, statusElsewhere})
-					}
+					w.call(call, statusElsewhere)
 				}
 				return true
 			})
@@ -296,17 +303,21 @@ func (w *checkWalker) stmt(st *syntax.Stmt, attr attribution) {
 	}
 }
 
-// checkKind is the kind of check a simple command runs, "" for none.
-func checkKind(call *syntax.CallExpr) string {
+// runnerRE matches what a check's command only runs its tool with.
+var runnerRE = regexp.MustCompile(`^(?:python3?\s+-m|npx)\s+`)
+
+// call notes the checks a simple command runs; its line's exit status is
+// theirs as far as attr says.
+func (w *checkWalker) call(call *syntax.CallExpr, attr attribution) {
 	words := make([]string, 0, len(call.Args))
-	for _, w := range call.Args {
-		if lit := w.Lit(); lit != "" {
+	for _, arg := range call.Args {
+		if lit := arg.Lit(); lit != "" {
 			words = append(words, lit)
 			continue
 		}
 		var b strings.Builder
-		if syntax.NewPrinter().Print(&b, w) != nil {
-			return ""
+		if syntax.NewPrinter().Print(&b, arg) != nil {
+			return
 		}
 		words = append(words, b.String())
 	}
@@ -315,11 +326,15 @@ func checkKind(call *syntax.CallExpr) string {
 		s = next
 	}
 	for _, c := range checkKinds {
-		if c.re.MatchString(s) {
-			return c.kind
+		tool := c.re.FindString(s)
+		if tool == "" {
+			continue
+		}
+		w.runs = append(w.runs, checkRun{c.kind, attr})
+		if c.kind == checkTest && w.testTool == "" {
+			w.testTool = strings.TrimSpace(runnerRE.ReplaceAllString(tool, ""))
 		}
 	}
-	return ""
 }
 
 // testCounts is what a test output says it counted.
@@ -332,6 +347,8 @@ type testCounts struct {
 	// reports the run. Go, cargo, Jest, Vitest and TAP split their counts
 	// over lines a tail or grep can drop.
 	whole bool
+	// uncounted is set when the output only says that some test failed.
+	uncounted bool
 }
 
 var (
@@ -349,6 +366,8 @@ var (
 	goOKRE        = regexp.MustCompile(`(?m)^ok[ \t]+\S+`)
 	goFailPkgRE   = regexp.MustCompile(`(?m)^FAIL[ \t]+\S+[ \t]`)
 	goFailTestRE  = regexp.MustCompile(`(?m)^[ \t]*--- FAIL:`)
+	// saidFailedRE is a test output of no known form that reports a failure.
+	saidFailedRE = regexp.MustCompile(`(?m)\b[1-9]\d* failed\b|^(?:FAIL|--- FAIL|FAILED)\b`)
 )
 
 func sumOf(re *regexp.Regexp, s string) int {
@@ -502,6 +521,26 @@ const (
 	outcomeRunning = "running"
 )
 
+// notePiped says why a piped check is unclear, or how it passed.
+const notePiped = "piped"
+
+// checkRank orders outcomes: a command's is the worst of its checks'.
+var checkRank = map[string]int{outcomePass: 0, outcomeUnclear: 1, outcomeRunning: 2, outcomeFail: 3}
+
+// outcomeOf is the worst result of the command's checks of kind, "" when it
+// runs none, and why when unclear.
+func (a activity) outcomeOf(kind string) (outcome, note string) {
+	for _, run := range a.checks {
+		if run.kind != kind {
+			continue
+		}
+		if o, n := a.result(run); outcome == "" || checkRank[o] > checkRank[outcome] {
+			outcome, note = o, n
+		}
+	}
+	return outcome, note
+}
+
 // result is how one check of a command came out, and why when unclear.
 func (a activity) result(run checkRun) (outcome, note string) {
 	if a.status != agentapi.ToolCompleted && a.status != agentapi.ToolFailed {
@@ -539,9 +578,9 @@ func (a activity) result(run checkRun) (outcome, note string) {
 			return outcomeFail, ""
 		// One test run on the line: a second one's summary could have been cut by the pipe.
 		case counts != nil && counts.whole && counts.passed > 0 && !a.partial && testRuns(a.checks) == 1:
-			return outcomePass, "piped"
+			return outcomePass, notePiped
 		}
-		return outcomeUnclear, "piped"
+		return outcomeUnclear, notePiped
 	}
 	switch {
 	case counts != nil && counts.failed > 0:
@@ -613,7 +652,10 @@ type TurnEvidence struct {
 	Checks []EvidenceCheck `json:"checks"`
 	Claims []EvidenceClaim `json:"claims"`
 	Files  []TurnFile      `json:"files"`
-	Since  *SinceSummary   `json:"since,omitempty"`
+	// Contradicted is set when the record proves a claim of the turn's last
+	// reply wrong (Receipts).
+	Contradicted bool          `json:"contradicted,omitempty"`
+	Since        *SinceSummary `json:"since,omitempty"`
 }
 
 // turnFacts is a turn's evidence as the locked session holds it.
@@ -621,8 +663,8 @@ type turnFacts struct {
 	start time.Time
 	// checks are the main agent's and the subagents'.
 	checks []EvidenceCheck
-	// final is the turn's last main-agent message with text.
-	final string
+	// final is the turn's last main-agent message with text, finalID its ID.
+	final, finalID string
 	// edits are the paths the turn's edit tools touched, as they gave them,
 	// with when each was last touched, in that order.
 	edits  []turnEdit
@@ -665,17 +707,14 @@ func (s *webSession) evidenceCheck(key string, a activity) EvidenceCheck {
 		ms := a.ended.Sub(a.at).Milliseconds()
 		c.TookMS = &ms
 	}
-	rank := map[string]int{outcomePass: 0, outcomeUnclear: 1, outcomeRunning: 2, outcomeFail: 3}
 	c.Outcome = outcomePass
 	for _, run := range a.checks {
 		outcome, note := a.result(run)
-		if prev, seen := c.outcomes[run.kind]; !seen || rank[outcome] > rank[prev] {
-			c.outcomes[run.kind] = outcome
-		}
 		if !slices.Contains(c.Kinds, run.kind) {
 			c.Kinds = append(c.Kinds, run.kind)
+			c.outcomes[run.kind], _ = a.outcomeOf(run.kind)
 		}
-		if rank[outcome] > rank[c.Outcome] || c.Note == "" && outcome == c.Outcome {
+		if checkRank[outcome] > checkRank[c.Outcome] || c.Note == "" && outcome == c.Outcome {
 			c.Outcome, c.Note = outcome, note
 		}
 	}
@@ -712,7 +751,7 @@ func (s *webSession) turnFacts() (f turnFacts, ok bool) {
 		f.checks = append(f.checks, s.evidenceCheck(key, a))
 	}
 	if i, held := s.itemIdx[itemKey("", finalID)]; finalID != "" && held {
-		f.final = s.items[i].Text
+		f.final, f.finalID = s.items[i].Text, s.items[i].ID
 	}
 	for p, at := range s.edits {
 		if !at.Before(s.turnStart) {
@@ -765,14 +804,17 @@ var (
 	goodRE      = regexp.MustCompile(`\b(?:pass(?:es|ed|ing)?|green|succeed(?:s|ed)?|successful(?:ly)?|clean(?:ly)?|ok)\b`)
 	clauseRE    = regexp.MustCompile(`[;:,—–]|\b(?:and|but|although|though|while|whereas|except)\b`)
 	testWordRE  = regexp.MustCompile(`\b(?:tests?|test suite|specs?)\b`)
-	buildWordRE = regexp.MustCompile(`\b(?:build|builds|built)\b`)
-	compilesRE  = regexp.MustCompile(`\bcompiles?\b|\bcompiled (?:successfully|cleanly)\b`)
-	vetWordRE   = regexp.MustCompile(`\b(?:go vet|vet)\b`)
-	lintWordRE  = regexp.MustCompile(`\b(?:lint|linter|linters|linting|eslint|golangci-lint|clippy|ruff)\b`)
-	typeWordRE  = regexp.MustCompile(`\b(?:type[- ]?check(?:s|ed|ing)?|types? check|tsc|mypy|pyright)\b`)
-	docWordRE   = regexp.MustCompile(`\b(?:readme|changelog|docs|documentation|[\w-]+\.(?:md|mdx|rst))\b`)
-	docVerbRE   = regexp.MustCompile(`\b(?:updat(?:e|es|ed)|add(?:s|ed)?|document(?:s|ed)?|describ(?:e|es|ed)|mention(?:s|ed)?|not(?:e|es|ed)|wrote|written|rewr(?:ote|itten)|fix(?:es|ed)?|chang(?:e|es|ed)|explain(?:s|ed)?|cover(?:s|ed)?)\b`)
-	docNameRE   = regexp.MustCompile(`(?i)\b(README|CHANGELOG|CONTRIBUTING|[\w./-]+\.(?:md|mdx|rst))\b`)
+	// passedWordRE claims passing tests without the word: "404 passed".
+	passedWordRE = regexp.MustCompile(`\b\d+ passed\b|\b(?:everything|they) pass(?:es|ed)\b`)
+	someFailedRE = regexp.MustCompile(`\b[1-9]\d* failed\b`)
+	buildWordRE  = regexp.MustCompile(`\b(?:build|builds|built)\b`)
+	compilesRE   = regexp.MustCompile(`\bcompiles?\b|\bcompiled (?:successfully|cleanly)\b`)
+	vetWordRE    = regexp.MustCompile(`\b(?:go vet|vet)\b`)
+	lintWordRE   = regexp.MustCompile(`\b(?:lint|linter|linters|linting|eslint|golangci-lint|clippy|ruff)\b`)
+	typeWordRE   = regexp.MustCompile(`\b(?:type[- ]?check(?:s|ed|ing)?|types? check|tsc|mypy|pyright)\b`)
+	docWordRE    = regexp.MustCompile(`\b(?:readme|changelog|docs|documentation|[\w-]+\.(?:md|mdx|rst))\b`)
+	docVerbRE    = regexp.MustCompile(`\b(?:updat(?:e|es|ed)|add(?:s|ed)?|document(?:s|ed)?|describ(?:e|es|ed)|mention(?:s|ed)?|not(?:e|es|ed)|wrote|written|rewr(?:ote|itten)|fix(?:es|ed)?|chang(?:e|es|ed)|explain(?:s|ed)?|cover(?:s|ed)?)\b`)
+	docNameRE    = regexp.MustCompile(`(?i)\b(README|CHANGELOG|CONTRIBUTING|[\w./-]+\.(?:md|mdx|rst))\b`)
 	// notOwnRE marks a clause whose work is not the reply's own: someone
 	// else's, what a text says ("it says I updated …"), or a request turned
 	// down ("I can't send that").
@@ -780,9 +822,6 @@ var (
 	// disownsRE is a sentence that disowns what the one before it named:
 	// "Those aren't mine."
 	disownsRE = regexp.MustCompile(`(?i)^(?:those|these|they|that|it|both|neither)\b[^.!?]*?(?:(?:\bnot|n['’]t)\s+(?:mine|ours|my\s+(?:changes?|edits?|work))|\b(?:someone|somebody)\s+else['’]s)\b`)
-	// quotedRE is quoted text. Quoted words are what a text says, not what
-	// the reply claims; a quoted name with no space ("README.md") stays.
-	quotedRE = regexp.MustCompile(`"[^"\n]*"|“[^”\n]*”`)
 )
 
 const claimDocs = "docs"
@@ -808,7 +847,7 @@ func claimTopics(sentence string) []string {
 	}
 	good := goodRE.MatchString(s)
 	var out []string
-	if good && named(testWordRE) {
+	if good && named(testWordRE) || !someFailedRE.MatchString(s) && named(passedWordRE) {
 		out = append(out, checkTest)
 	}
 	if good && named(buildWordRE) || named(compilesRE) {
@@ -835,6 +874,40 @@ var (
 	boldRE       = regexp.MustCompile(`\*\*|__`)
 )
 
+// blankQuoted blanks, byte for byte in each of texts, the quoted words of
+// line: they are what a text says, not what the reply claims. The quote marks
+// stay, and so does a quoted name with no space ("README.md"). A mark with no
+// closing one on the line is passed over, and not looked for again, so a line
+// full of them is read in linear time.
+func blankQuoted(line string, texts ...[]byte) {
+	marks := `"“`
+	for at := 0; marks != ""; {
+		i := strings.IndexAny(line[at:], marks)
+		if i < 0 {
+			return
+		}
+		at += i
+		first, last := `"`, `"`
+		if line[at] != '"' {
+			first, last = "“", "”"
+		}
+		at += len(first)
+		n := strings.Index(line[at:], last)
+		if n < 0 {
+			marks = strings.Replace(marks, first, "", 1)
+			continue
+		}
+		if strings.ContainsAny(line[at:at+n], " \t") {
+			for _, text := range texts {
+				for j := at; j < at+n; j++ {
+					text[j] = ' '
+				}
+			}
+		}
+		at += n + len(last)
+	}
+}
+
 // sentences are a final message's sentences: prose only (code blocks out,
 // inline code marks dropped), list marks and headings stripped. own holds
 // each one with its quoted words blanked: what it claims itself.
@@ -844,14 +917,9 @@ func sentences(text string) (out, own []string) {
 		line = strings.TrimSpace(boldRE.ReplaceAllString(lineMarkRE.ReplaceAllString(line, ""), ""))
 		// Blanked byte for byte inside its quote marks, so a quote never ends
 		// a sentence and both are cut at the same places.
-		quiet := quotedRE.ReplaceAllStringFunc(line, func(q string) string {
-			if !strings.ContainsAny(q, " \t") {
-				return q
-			}
-			_, first := utf8.DecodeRuneInString(q)
-			_, last := utf8.DecodeLastRuneInString(q)
-			return q[:first] + strings.Repeat(" ", len(q)-first-last) + q[len(q)-last:]
-		})
+		blanked := []byte(line)
+		blankQuoted(line, blanked)
+		quiet := string(blanked)
 		for _, r := range splitSentences(quiet) {
 			if s := line[r[0]:r[1]]; utf8.RuneCountInString(s) > 3 && utf8.RuneCountInString(s) <= 400 {
 				out = append(out, s)
@@ -1195,6 +1263,13 @@ func (m *Manager) TurnEvidence(ctx context.Context, id string, since, until time
 		out.Checks[i].Command = strings.TrimSpace(out.Checks[i].Command)
 	}
 	out.Claims = facts.judgeClaims(workdir)
+	if facts.finalID != "" {
+		marks, err := m.Receipts(ctx, id, []string{facts.finalID})
+		if err != nil {
+			return TurnEvidence{}, err
+		}
+		out.Contradicted = len(marks[facts.finalID].Contradicted) > 0
+	}
 	out.Files = m.turnFiles.files(ctx, workdir, edits, facts)
 	if nativeOK && !queued {
 		native, nativeOK = readTurnChanges(path, timing.ID)

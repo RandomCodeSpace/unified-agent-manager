@@ -74,14 +74,9 @@ const modules = {
   './ReferenceCite': { ReferenceProse: ({ children }) => children },
   './References': { useReferenceLedger: () => ({ open: false, opened: false, toggle() {}, listId: '', list: null }) },
   './Receipts': {
-    useReceipts: (stamps) => ({ contradicted: stamps.filter((st) => st.verdict === 'contradicted'), unrecorded: [] }),
+    useReceipts: () => ({ contradicted: [], unrecorded: [] }),
     NoRecord: () => null,
-    Receipts: ({ stamps }) =>
-      React.createElement(
-        'ul',
-        { 'aria-label': 'Receipts' },
-        stamps.map((st) => React.createElement('li', { key: `${st.kind}:${st.claim}` }, `${st.verdict} ${st.claim}`)),
-      ),
+    Receipts: () => null,
   },
   // The subagent UI itself needs its Task scope; here it only reports what the transcript hands it.
   './Subagents': {

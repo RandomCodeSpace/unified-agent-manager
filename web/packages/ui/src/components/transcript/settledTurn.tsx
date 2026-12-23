@@ -1,7 +1,6 @@
 import { memo, useContext, type ReactNode } from 'react';
 import type { Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../api';
 import { PresentationAskContext } from '../../lib/presentationAsk';
-import type { Stamp } from '../../lib/receipts';
 import { proseOnly } from '../../lib/richMarkdown';
 import { namedSubagent, type IdentityTone } from '../../lib/subagents';
 import {
@@ -28,7 +27,6 @@ import {
   sameList,
   sameProps,
   sameTones,
-  stampsFor,
   thoughtEnds,
   turnChangeFor,
   type RenderContext,
@@ -266,7 +264,7 @@ export interface SettledTurnProps {
   planVersion?: number;
   planAvailable?: boolean;
   timing?: TurnTiming;
-  /** The turn has not ended: its reply has no receipts yet. */
+  /** The turn has not ended. */
   open: boolean;
   /** The Thread's running turn: its head says it works. */
   runs: boolean;
@@ -277,8 +275,6 @@ export interface SettledTurnProps {
   replyKey: string;
   /** The main agent's last reply in the turn. */
   lastReply?: Item;
-  /** The notices uam delivered as the turn began, logged just before its message: records for the reply's receipts. */
-  delivered?: Item[];
   /** The turn's end, once a reply ends it. */
   end?: ReplyEnd;
   /** The Thread's latest turn, at the live tail. */
@@ -322,7 +318,6 @@ export const SettledTurn = memo(
     streamingId,
     replyKey,
     lastReply,
-    delivered,
     end,
     latest,
     final,
@@ -345,14 +340,9 @@ export const SettledTurn = memo(
     const hooks = registered ? turnHooks(entries, registered) : null;
     const shown = hooks?.entries ?? entries;
     const items = entries.flatMap((e) => (e.item ? [e.item] : []));
-    const receipts = new Map<string, Stamp[]>();
     let refs: Item[] | undefined;
-    // The turn's last reply, once the turn is over, gets its receipts from the turn's calls (the main agent's, held here),
-    // and the GitLab items the turn touched, when the Thread's project is a signed-in GitLab one.
-    if (!agentId && !open && lastReply && end) {
-      if (lastReply.text) receipts.set(lastReply.id, stampsFor(lastReply, items, delivered));
-      if (gitlab) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
-    }
+    // The GitLab items the turn touched, once it is over, when the Thread's project is a signed-in GitLab one.
+    if (gitlab && !agentId && !open && lastReply && end) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
     const notes = progressNotes(shown, final);
     const steps: StepContext = {
       notes,
@@ -371,7 +361,6 @@ export const SettledTurn = memo(
       planVersion,
       planAvailable,
       thoughtEnd: thoughtEnds(items),
-      receipts,
       arrival,
     };
     // One Activity control opens the original steps and progress updates for the turn.
@@ -445,7 +434,6 @@ export const SettledTurn = memo(
               end={end}
               edits={edits}
               gitlab={refs}
-              stamps={lastReply ? receipts.get(lastReply.id) : undefined}
               ending={ending}
             />
           ) : null
@@ -462,7 +450,6 @@ export const SettledTurn = memo(
       entries: sameEntries,
       // Rebuilt with every history page (the identity index grows); only this reply's subagents and their tones draw here.
       spawned: sameList,
-      delivered: (x = [], y = []) => sameList(x, y),
       tones: (x, y) => sameTones(x, y, b.spawned),
     }),
 );

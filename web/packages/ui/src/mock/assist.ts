@@ -1,7 +1,7 @@
 // Development-only: the assist routes (suggested replies, Run again, Export as Markdown) for the
 // in-browser mock service (install.ts). Not part of the production bundle.
 
-import type { SessionSummary, Settings, TurnEvidence } from '../api';
+import type { SessionSummary, Settings, TurnEvidence, TurnReceipts } from '../api';
 import type { MockTask } from './data';
 
 type Json = Record<string, unknown>;
@@ -22,6 +22,14 @@ function json(status: number, body?: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 const fail = (status: number, error: string) => json(status, { error });
+
+/** The replies whose tests claim the turn's record does not show (GET /api/sessions/{id}/receipts), by Task and item. */
+const UNRECORDED: Record<string, { note: string; item_id?: string }> = {
+  't3/i4': { note: 'no test command ran this turn' },
+  't3/i6': { note: 'no test command ran this turn' },
+  't15/h-done': { note: 'no test command ran in the main agent’s work · 1 subagent ran' },
+  't20/f7': { note: 'no recorded test result', item_id: 'f5' },
+};
 
 /**
  * The service's reading of a turn (GET /api/sessions/{id}/evidence): t20's ran checks, t3's last
@@ -154,6 +162,20 @@ export function assistMock(host: AssistHost) {
           ids: fresh.map((i) => i.id),
         };
       return json(200, out);
+    }
+    if ((r = path.match(/^\/api\/sessions\/([^/]+)\/receipts$/)) && method === 'GET') {
+      const id = decodeURIComponent(r[1]);
+      if (!host.task(id)) return fail(404, 'session not found');
+      const none: TurnReceipts = { contradicted: [], unrecorded: [] };
+      return json(
+        200,
+        Object.fromEntries(
+          url.searchParams.getAll('reply').map((reply) => {
+            const note = UNRECORDED[`${id}/${reply}`];
+            return [reply, note ? { ...none, unrecorded: [{ kind: 'tests', claim: 'tests pass', ...note }] } : none];
+          }),
+        ),
+      );
     }
     if ((r = path.match(/^\/api\/sessions\/([^/]+)\/rerun$/)) && method === 'POST') {
       const t = host.task(decodeURIComponent(r[1]));

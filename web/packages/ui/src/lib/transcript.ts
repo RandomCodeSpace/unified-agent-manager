@@ -9,7 +9,6 @@ export {
   CHANGE_TOOLS,
   CHART_TOOL,
   FORM_TOOL,
-  PIPED,
   callProduct,
   changePaths,
   completedChanges,

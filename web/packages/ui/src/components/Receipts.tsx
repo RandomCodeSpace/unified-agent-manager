@@ -2,107 +2,43 @@ import { useEffect, useId, useState } from 'react';
 import { ChevronRight, CircleDashed, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { useApi } from '../ApiContext';
-import type { Item } from '../api';
-import { bySubagents, MAX_STAMPS, noRecord, settle, type Stamp } from '../lib/receipts';
-import { mainCall } from '../lib/subagents';
-import { useBodyRead } from './Details';
-import { useActions, useLocateItem, useScope } from './Subagents';
+import type { Receipt, TurnReceipts } from '../api';
+import { askReceipts } from '../lib/receipts';
+import { useActions, useLocateItem } from './Subagents';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
 // Receipts (DESIGN.md Receipts): the claims of a turn's last reply that its record proves wrong,
-// each stamped with what the record shows. Silent otherwise: a claim that holds, or one the turn
-// did not touch, says nothing. The turn's end line counts the contradicted claims in the error tone;
-// the stamps themselves are in the turn's details, where a stamp opens the call that is the evidence.
-// A stamp waiting on a call's whole output reads it here and settles, counting only if it settles
-// contradicted; the first MAX_STAMPS show, the rest on request. A claim the main agent's calls leave
-// unseen is judged again once the turn's subagents' transcripts are read; its stamp opens that subagent.
-// Once every stamp has settled, one collapsed line in the details counts the claims the turn's record
-// does not show (a reply often restates earlier turns' work, so it says "no record", never "false").
+// each stamped with what the record shows. Silent otherwise: a claim that holds says nothing. The
+// turn's end line counts the contradicted claims in the error tone; the stamps themselves are in the
+// turn's details, where a stamp opens the call that is the evidence, or the subagent that made it.
+// The first MAX_STAMPS show, the rest on request. One collapsed line in the details counts the claims
+// the turn's record does not show (a reply often restates earlier turns' work, so it says "no record",
+// never "false").
 
-/** `stamps`, those that ask for it judged again against the calls of the subagents the turn started, once read; as given until then, or outside a Thread. Second: whether that judgement is in (or there is none to wait for). */
-function useSubagentEvidence(stamps: readonly Stamp[]): [readonly Stamp[], boolean] {
+/** Stamps shown at first; the rest wait behind "Show N more" rather than crowd the reply. */
+const MAX_STAMPS = 12;
+const NONE: TurnReceipts = { contradicted: [], unrecorded: [] };
+
+/** The receipts of the reply that ended a turn, read once it ended and again when `version` changes; none until then. */
+export function useReceipts(session: string | undefined, reply: string | undefined, version: string): TurnReceipts {
   const api = useApi();
-  const calls = stamps.find((s) => s.subagentCalls)?.subagentCalls;
-  const sessionId = useScope((d) => d.task.id);
-  // The subagents those calls started (and the ones they spawned) as a string, so a session update that leaves them alone reads nothing again.
-  const spawned = useScope((d) =>
-    calls
-      ? JSON.stringify(
-          d.subagents
-            .filter((s) => calls.includes(mainCall(s, d.subagents) ?? ''))
-            .map((s) => [s.id, s.name, s.status]),
-        )
-      : '',
-  );
-  const [judged, setJudged] = useState<{ of: readonly Stamp[]; stamps: readonly Stamp[] } | null>(null);
+  const [read, setRead] = useState<{ reply: string; receipts: TurnReceipts } | null>(null);
   useEffect(() => {
-    const list = spawned ? (JSON.parse(spawned) as [string, string, string][]) : [];
-    if (!sessionId || !list.length) return;
-    const controller = new AbortController();
-    // A transcript that cannot be read is no evidence: its claims stay unseen.
-    void Promise.all(
-      list.map(([id]) =>
-        api.subagent(sessionId, id, controller.signal).then(
-          (d) => d.items,
-          (): Item[] => [],
-        ),
-      ),
-    ).then((lists) => {
-      if (!controller.signal.aborted)
-        setJudged({
-          of: stamps,
-          stamps: bySubagents(stamps, lists.flat(), new Map(list.map(([id, name]) => [id, name]))),
-        });
+    if (!session || !reply) return;
+    let current = true;
+    void askReceipts(api, session, reply).then((receipts) => {
+      if (current && receipts) setRead({ reply, receipts });
     });
-    return () => controller.abort();
-  }, [api, sessionId, spawned, stamps]);
-  const done = judged?.of === stamps;
-  return [done ? judged.stamps : stamps, done || !sessionId || !spawned];
-}
-
-/** The settled verdicts of a reply's stamps: the claims the record contradicts, and (once nothing is pending) those it does not show. */
-export function useReceipts(given: readonly Stamp[]): { contradicted: Stamp[]; unrecorded: Stamp[] } {
-  const [stamps, judged] = useSubagentEvidence(given);
-  const read = useBodyRead();
-  // Pending stamps by what they settled to, keyed by the pending stamp itself (stamps keep their identity while the turn's calls are unchanged).
-  const [settled, setSettled] = useState<ReadonlyMap<Stamp, Stamp>>(new Map());
-  useEffect(() => {
-    let alive = true;
-    for (const stamp of stamps) {
-      if (!stamp.awaits) continue;
-      const body = stamp.awaits;
-      (read ? read(body) : Promise.resolve(body))
-        .then(
-          (whole) => settle(stamp, whole),
-          // A read the Task's change aborted is not an answer; the stamp waits for the next render's.
-          (reason: unknown) =>
-            reason instanceof DOMException && reason.name === 'AbortError'
-              ? undefined
-              : { ...stamp, verdict: 'unseen' as const, note: 'test output could not be read', awaits: undefined },
-        )
-        .then(
-          (done) => {
-            if (alive && done) setSettled((held) => new Map(held).set(stamp, done));
-          },
-          () => {},
-        );
-    }
     return () => {
-      alive = false;
+      current = false;
     };
-  }, [stamps, read]);
-  const now = stamps.map((s) => settled.get(s) ?? s);
-  // Only once nothing is pending, so the line never shows and then leaves.
-  const unrecorded = judged && !now.some((s) => s.verdict === 'pending') ? noRecord(now) : [];
-  const wrong = now.filter((s) => s.verdict === 'contradicted');
-  // One failed test run is one stamp: "all tests pass" and "I ran `npm test`" are both wrong through the same call.
-  const tests = new Set(wrong.filter((s) => s.kind === 'tests').map((s) => s.itemId));
-  return { contradicted: wrong.filter((s) => s.kind === 'tests' || !s.itemId || !tests.has(s.itemId)), unrecorded };
+  }, [api, session, reply, version]);
+  return reply && read?.reply === reply ? read.receipts : NONE;
 }
 
 /** The contradicted claims, each stamped with what the record shows and opening its evidence; the first MAX_STAMPS, the rest on request. */
-export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Stamp[] }>) {
+export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Receipt[] }>) {
   const locate = useLocateItem();
   const show = useActions()?.show;
   const [all, setAll] = useState(false);
@@ -111,7 +47,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Stamp[] 
   return (
     <ul aria-label="Receipts" className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {(more ? shown.slice(0, MAX_STAMPS) : shown).map((s) => {
-        const note = s.by ? `${s.note} · by ${s.by.name}` : s.note;
+        const note = s.agent_id ? `${s.note} · by ${s.agent_name}` : s.note;
         // A test claim's stamp says what the record shows ("1 failed of 404 · exit 1"), not the reply's words beside a cross.
         const body =
           s.kind === 'tests' ? (
@@ -130,24 +66,24 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Stamp[] 
           'flex h-6 max-w-full items-center gap-1.5 rounded-sm bg-error-tint px-1.5 text-meta tabular-nums text-error';
         return (
           <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
-            {s.by && show ? (
+            {s.agent_id && show ? (
               <Tip label="Contradicted by the record. Show the subagent.">
                 <Button
                   variant="danger"
                   size="xs"
                   className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
-                  onClick={() => show(s.by!.agentId)}
+                  onClick={() => show(s.agent_id!)}
                 >
                   {body}
                 </Button>
               </Tip>
-            ) : s.itemId && locate ? (
+            ) : s.item_id && locate ? (
               <Tip label="Contradicted by the record. Show the call.">
                 <Button
                   variant="danger"
                   size="xs"
                   className={cn(className, 'justify-start font-normal pointer-coarse:min-h-11 [&_svg]:size-3')}
-                  onClick={() => void locate(s.itemId!)}
+                  onClick={() => void locate(s.item_id!)}
                 >
                   {body}
                 </Button>
@@ -179,7 +115,7 @@ export function Receipts({ stamps: shown }: Readonly<{ stamps: readonly Stamp[] 
 }
 
 /** The claims the turn's record does not show, behind one closed line. */
-export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Stamp[]; className?: string }>) {
+export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Receipt[]; className?: string }>) {
   const locate = useLocateItem();
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -213,12 +149,12 @@ export function NoRecord({ stamps, className }: Readonly<{ stamps: readonly Stam
             const className = 'flex h-6 max-w-full items-center gap-1.5';
             return (
               <li key={`${s.kind}:${s.claim}`} className="min-w-0 max-w-full">
-                {s.itemId && locate ? (
+                {s.item_id && locate ? (
                   <button
                     type="button"
                     className={cn(className, 'hover:text-ink pointer-coarse:min-h-11')}
                     title="Show the call."
-                    onClick={() => void locate(s.itemId!)}
+                    onClick={() => void locate(s.item_id!)}
                   >
                     {body}
                   </button>

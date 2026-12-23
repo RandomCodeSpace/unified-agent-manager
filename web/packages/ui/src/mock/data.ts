@@ -370,12 +370,14 @@ export function budgetTasks(dir: string): MockTask[] {
         tool('i3', 6, {
           name: 'bash',
           title: 'go test ./internal/vterm/ -run Pager',
+          test_tool: 'go test',
           status: 'completed',
           output: 'ok  internal/vterm 3.1s',
         }),
         tool('i4', 1, {
           name: 'bash',
           title: 'go test ./internal/vterm/...',
+          test_tool: 'go test',
           status: 'failed',
           output:
             'uam budget: this Thread reached the spending limit its owner set. Do not start new work and do not call tools. Reply now with a handoff for whoever continues this work.',
@@ -436,6 +438,7 @@ export function budgetTasks(dir: string): MockTask[] {
         tool('i3', 8, {
           name: 'bash',
           title: 'go test ./internal/tui/...',
+          test_tool: 'go test',
           status: 'failed',
           output: '--- FAIL: TestToneTableHasNoColourOnlyDatum (0.00s)\nFAIL',
         }),
@@ -661,6 +664,7 @@ export function perfTask(dir: string, count: number): MockTask {
           tool(id, min, {
             name: 'bash',
             title: `npm test -w pkg${turn}`,
+            test_tool: 'npm test',
             status: 'completed',
             input: JSON.stringify({ command: `npm test -w pkg${turn}` }),
             output: `${Array.from({ length: 8 }, (_, l) => `ok ${l + 1} - pkg${turn} case ${l + 1}`).join('\n')}\n# pass 8\n<shellId: ${n} completed with exit code 0>`,
@@ -1171,6 +1175,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         tool('i7', 1, {
           name: 'bash',
           title: 'go test ./internal/vterm/...',
+          test_tool: 'go test',
           status: 'running',
           input: 'go test ./internal/vterm/... -run Redraw -count=1',
           // The newest output lines, as the service keeps them for a running command: the strip's peek shows them.
@@ -1187,6 +1192,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
         tool('i8', 1, {
           name: 'bash',
           title: 'go test ./internal/attach/...',
+          test_tool: 'go test',
           status: 'failed',
           display_arg: 'go test ./internal/attach/...',
           has_input: true,
@@ -1308,7 +1314,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           status: 'completed',
           output: '@@ -30,4 +30,5 @@\n \tprintRow("shell", shell)\n+\tprintRow("terminal", term.Describe())',
         }),
-        tool('i3', 50, { name: 'bash', title: 'go test ./cmd/...', status: 'completed', output: 'ok  \tcmd\t0.41s' }),
+        tool('i3', 50, { name: 'bash', test_tool: 'go test', title: 'go test ./cmd/...', status: 'completed', output: 'ok  \tcmd\t0.41s' }),
         {
           id: 'i4',
           kind: 'assistant',
@@ -2798,6 +2804,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           ...tool('f5', 50, {
             name: 'bash',
             status: 'completed',
+            test_tool: 'go test',
             input: JSON.stringify({ command: 'go test ./internal/vterm/... -run Redraw' }),
             output:
               '=== RUN   TestRedrawReplaysModes\n--- PASS: TestRedrawReplaysModes (0.00s)\n=== RUN   TestRedrawReplaysFocusEvents\n--- PASS: TestRedrawReplaysFocusEvents (0.01s)\nok  \tgithub.com/example/uam/internal/vterm\t1.204s\n<shellId: 0 completed with exit code 0>',

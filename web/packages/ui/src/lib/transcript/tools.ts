@@ -530,7 +530,7 @@ export function toolKind(name: string): ActivityKind {
 export const BUDGET_STOPPED = 'stopped by budget';
 
 /** A single pipe: the shell reports the last command's exit, not the test runner's. */
-export const PIPED = /[^|]\|[^|]/;
+const PIPED = /[^|]\|[^|]/;
 
 /** What a finished step produced, as its row's result: test counts, line counts of its edits, its exit code, or that it failed. `piped`: exit 0 from a pipe's last command, which says nothing of the commands before it. */
 export type StepResult =

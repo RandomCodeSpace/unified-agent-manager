@@ -521,8 +521,9 @@ before sharing.
 
 ## Receipts
 
-UAM compares recognized claims about edits, commands and tests with the
-turn's recorded calls, including available subagent records. A result
+When a turn ends, the service compares recognized claims about edits,
+commands and tests with the turn's recorded calls, including available
+subagent records. The same rules judge the [[#Finish evidence]]. A result
 note from a Thread the agent started also counts when the note reached
 this turn: a claim that the started Thread's last reply makes has a
 record. A note from an earlier turn does not count. The turn's end line

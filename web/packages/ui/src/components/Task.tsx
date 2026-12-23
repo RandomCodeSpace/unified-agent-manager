@@ -37,7 +37,6 @@ import {
   PreviewContext,
   TempRootContext,
 } from '../lib/previewContext';
-import { lastTurnContradicted } from '../lib/receipts';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { changedTurns } from '../lib/todos';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
@@ -411,7 +410,7 @@ export const Task = memo(
     const finished = !historyLoading && showsFinish(session, liveItems, live);
     const turnEvidence = useTurnEvidence(session, panels.changes, finished);
     // The outcome line's failures, and a reply claim the turn's record contradicts (its receipts), for the header's state.
-    const contradicted = useMemo(() => state === 'completed' && lastTurnContradicted(liveItems), [state, liveItems]);
+    const contradicted = state === 'completed' && turnEvidence.evidence?.contradicted;
     const failures = [outcomeFailures(session.outcome), contradicted ? 'a claim contradicted' : '']
       .filter(Boolean)
       .join(', ');

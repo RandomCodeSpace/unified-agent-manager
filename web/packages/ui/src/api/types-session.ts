@@ -270,6 +270,8 @@ export interface ToolCall {
   has_output?: boolean;
   /** Parsed counts from a completed check command with complete output. */
   tests?: { passed: number; failed: number };
+  /** What a command runs its tests with ("go test", "pytest"), as the service read it; absent for one that runs none. */
+  test_tool?: string;
   /** A running shell call's newest output lines, oldest first, at most 10; absent once it ends. */
   tail?: OutputLine[];
   /** Recorded: its permission was denied because nobody could be asked; it stays failed. */
