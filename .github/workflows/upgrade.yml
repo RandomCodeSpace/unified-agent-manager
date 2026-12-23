@@ -7,8 +7,8 @@ name: Upgrade and back
 on:
   workflow_call:
     inputs:
-      ref:
-        description: Source to test. Empty for the commit of the run.
+      tag:
+        description: Release tag to test. Empty for the commit of the run.
         type: string
 
 env:
@@ -26,7 +26,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) }}
 
       - name: Set up the browser pack
         uses: ./.github/actions/browser-pack

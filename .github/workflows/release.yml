@@ -132,7 +132,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/upgrade.yml
     with:
-      ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      tag: ${{ inputs.tag || github.ref_name }}
 
   # Runs the whole CI only when the source commit has no passing CI run.
   quality:
