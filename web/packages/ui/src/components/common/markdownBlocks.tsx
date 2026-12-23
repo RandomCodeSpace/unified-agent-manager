@@ -25,7 +25,6 @@ import { type ExtraProps } from 'react-markdown';
 import { FLASH_MS } from '../ui/collapse';
 import { cn } from '../../lib/cn';
 import { SEVERITY_ORDER, STATUS_ORDER, type CalloutKind, type Outline } from '../../lib/richMarkdown';
-import { FileIcon } from '../FileIcon';
 import { Num } from './status';
 
 const CALLOUT: Record<CalloutKind, { title: string; Icon: LucideIcon }> = {
@@ -109,7 +108,7 @@ function ListCounts({ node }: Readonly<{ node?: HastNode }>) {
 }
 
 /**
- * A file row (remarkRich `fileList`): the file's icon, the item as written (its path a file link, its note muted),
+ * A file row (remarkRich `fileList`): the item as written (its path a file link, its note muted),
  * then its line counts without a zero side, with a bar on which each side that changed keeps at least 3px.
  */
 function FileItem({
@@ -117,12 +116,10 @@ function FileItem({
   className,
   children,
 }: Readonly<{ node: HastNode; className?: string; children?: ReactNode }>) {
-  const path = String(node.properties.dataPath);
   const add = node.properties.dataAdd == null ? null : Number(node.properties.dataAdd);
   const del = Number(node.properties.dataDel ?? 0);
   return (
     <li className={className}>
-      <FileIcon path={path} className="md-file-icon" />
       <span className="md-file-body min-w-0 flex-1">{children}</span>
       {add != null && (
         <span className="md-file-counts">

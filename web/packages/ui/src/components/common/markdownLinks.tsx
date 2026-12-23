@@ -81,18 +81,30 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   const base = useContext(MdBaseContext);
   const { streaming } = useContext(MdContext);
   const gitlab = useContext(GitLabItemsContext);
-  const temporary = !streaming && sessionId && preview ? tempFile(href, workdir, tempRoots) : null;
+  const temporary = sessionId && preview ? tempFile(href, workdir, tempRoots) : null;
   const named = temporary ? null : (taskFile(href, workdir, base) ?? outsideFile(href, workdir));
   const { eligible, waiting, answer } = useFileReference(named?.path, undefined, !streaming);
   // A subagent's name inside a link stays text: a button inside a link is not valid.
   const inner = <SubagentLinkContext.Provider value={null}>{children}</SubagentLinkContext.Provider>;
-  if (temporary)
-    return (
-      <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-1">
-        {inner}
-        <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />
-      </span>
+  if (temporary) {
+    // An image that links to a file stays the image, beside the file.
+    const image = containsImage(node);
+    const link = (
+      <FileLink
+        kind="temp"
+        path={temporary.path}
+        hash={temporary.hash}
+        label={image ? undefined : linkWords(node, href, temporary.path)}
+      />
     );
+    return image ? (
+      <>
+        {inner} {link}
+      </>
+    ) : (
+      link
+    );
+  }
   if (
     href &&
     gitlab &&
@@ -179,7 +191,7 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   const { streaming, plain } = useContext(MdContext);
   const hintedPath = sessionId && !plain && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
   const temporary =
-    !streaming && !plain && sessionId && preview && text.startsWith('/')
+    !plain && sessionId && preview && text.startsWith('/')
       ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots)
       : null;
   let file: ReturnType<typeof codeFile> = null;
@@ -189,7 +201,7 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   const subagent = useContext(SubagentLinkContext)?.(text, true);
   if (subagent && !plain) return subagent;
   if (temporary) return <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />;
-  // In a table a path that does not link (a deleted file) is drawn as the linked ones are, without the link's colour.
+  // In a table a path that does not link (a deleted file) breaks only after a "/", its folder muted.
   const code = (
     <code className={className}>
       {inTable && file && !text.endsWith('/') ? <TablePath path={text} name={text.split('/').pop()!} /> : text}
@@ -197,8 +209,7 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   );
   if (!file) return code;
   const asFolder = answer ? answer.kind === 'directory' : text.endsWith('/');
-  const linked =
-    (answer || (waiting && !inTable && certainFile(text, file.path))) && (preview || !(asFolder || answer?.matches));
+  const linked = (answer || (waiting && certainFile(text, file.path))) && (preview || !(asFolder || answer?.matches));
   return (
     <span key={file.path} data-file-reference={eligible ? file.path : undefined}>
       {linked ? (

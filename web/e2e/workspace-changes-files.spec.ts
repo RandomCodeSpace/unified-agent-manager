@@ -275,7 +275,7 @@ test("an edit call's recorded diff in the transcript shows 400 rows until Show a
   await expect(threadState(page, 'Finished')).toBeVisible();
   await toggleDetails(turnDetails(page));
   await conv.getByRole('button', { name: /^Created long\.txt , \+500/ }).click();
-  await conv.getByRole('button', { name: `${file} +500 create diff` }).click();
+  await conv.getByRole('button', { name: 'long.txt +500 create diff' }).click();
   const diff = conv.getByRole('region', { name: `Diff for ${file} +500` });
   // The hunk's head and 399 of its lines.
   await expect(diff.getByRole('row')).toHaveCount(400);

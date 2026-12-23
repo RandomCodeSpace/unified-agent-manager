@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { useRef } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -233,13 +231,16 @@ test("a mention has its link's box while its answer is to come; then it is the l
   const waiting = screen.getByTitle('src/wait.go:3');
   expect(waiting.tagName).toBe('SPAN');
   const before = [waiting.textContent, waiting.children.length];
-  expect(before).toEqual(['wait.go:3', 2]);
+  expect(before).toEqual(['wait.go:3', 3]);
+  // The place of the icon, without one.
+  expect(waiting.querySelector('svg')).toBeNull();
   expect(screen.getByTitle('docs/late.md').textContent).toBe('late.md');
   // What may well be no file reads as the code it is.
   expect(screen.getByText('origin/main').tagName).toBe('CODE');
   answer();
   const link = await screen.findByRole('link', { name: 'Open src/wait.go at line 3' });
   expect([link.textContent, link.children.length]).toEqual(before);
+  expect(link.querySelector('svg')).toBeTruthy();
   await waitFor(() => expect(screen.getByText('docs/late.md').tagName).toBe('CODE'));
 
   // The file comes later: the mention that shows stays code, a new one links.
@@ -394,7 +395,7 @@ for (const gone of [path, 'shots/view.png'])
     expect(screen.getByRole('link', { name: `Open ${gone}` })).toBeTruthy();
   });
 
-test('in a table every path is code with its folder, a link when the file exists, never a chip', async () => {
+test('in a table a file is the same chip, never cut; one that is gone is code with its folder muted', async () => {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);
     if (url.endsWith('/files/resolve'))
@@ -402,7 +403,7 @@ test('in a table every path is code with its folder, a link when the file exists
         files: [
           { path: 'fixtures/README.md', exists: true, kind: 'file' },
           { path: 'README.md', exists: true, kind: 'file' },
-          { path: 'docs/gone.md', exists: false, kind: 'file' },
+          { path: 'docs/gone.md', exists: false, kind: 'unavailable' },
         ],
       });
     throw new Error(`Unexpected request: ${url}`);
@@ -415,22 +416,19 @@ test('in a table every path is code with its folder, a link when the file exists
   const root = cells.getByRole('link', { name: 'Open README.md' });
   expect([nested.textContent, root.textContent]).toEqual(['fixtures/README.md', 'README.md']);
   for (const link of [nested, root]) {
-    expect(link.className).toBe('md-file');
-    expect(link.firstElementChild?.tagName).toBe('CODE');
-    expect(link.querySelector('svg')).toBeNull();
+    expect(link.querySelector('svg')).toBeTruthy();
+    expect(link.className).toContain('min-w-max');
   }
-  expect(within(nested).getByText('fixtures/').className).toContain('text-muted');
-  // A line breaks only after a "/", never inside a name ("review-" / "1201"): each piece is one unbreakable box.
-  expect(nested.querySelector('wbr')).toBeTruthy();
-  expect(within(nested).getByText('README.md').className).toBe('whitespace-nowrap');
-  // A deleted file is drawn as the linked ones are, its folder muted, without the link.
-  const gone = cells.getAllByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'docs/gone.md')[0];
+  await waitFor(() => expect(cells.getByText('docs/').closest('code')?.textContent).toBe('docs/gone.md'));
+  const gone = cells.getByText('docs/').closest('code')!;
   expect(gone.closest('a')).toBeNull();
   expect(within(gone).getByText('docs/').className).toContain('text-muted');
-  // In prose the same file is the short chip with its icon.
+  // A line breaks only after a "/", never inside a name ("review-" / "1201"): each piece is one unbreakable box.
+  expect(gone.querySelector('wbr')).toBeTruthy();
+  expect(within(gone).getByText('gone.md').className).toBe('whitespace-nowrap');
   const prose = screen.getAllByRole('link', { name: 'Open README.md' }).find((link) => !link.closest('table'))!;
   expect(prose.textContent).toBe('README.md');
-  expect(prose.querySelector('svg')).toBeTruthy();
+  expect(prose.className).not.toContain('min-w-max');
 });
 
 test('two files under one name in a reply show the shortest tail that tells them apart, on a chip whose fill shows', async () => {
@@ -454,11 +452,10 @@ test('two files under one name in a reply show the shortest tail that tells them
   // The folder reads muted beside the name; the root file keeps the bare name.
   expect([nested.textContent, root.textContent]).toEqual(['review-1201/README.md', 'README.md']);
   expect(within(nested).getByText('review-1201/').className).toContain('text-muted');
-  // A file named once keeps its short chip. Its fill is inline code's, so the comma after it reads as set against it.
+  // A file named once keeps its short chip on the quiet fill.
   const single = await screen.findByRole('link', { name: 'Open inventory.py' });
   expect(single.textContent).toBe('inventory.py');
-  expect(single.className.split(' ')).toContain('bg-sunken');
-  expect(single.className).not.toContain('bg-tint-well');
+  expect(single.className.split(' ')).toContain('bg-fill');
 });
 
 test("the owner's own message renders as written: no outline, no formula, no file chip", async () => {
@@ -563,6 +560,36 @@ test('a whole message too large for Markdown still links its files', async () =>
   expect(screen.getByText('it again')).toBeTruthy();
 });
 
+test('a finished step names its file with the same chip: a click on it opens the file, one beside it the details', async () => {
+  const answer = { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '10' } };
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.includes('/files/view/')) return new Response(init?.method === 'HEAD' ? null : 'package a\n', answer);
+    return Response.json({ files: [] });
+  });
+  const step = (id: string, name: string, path: string, status = 'completed') =>
+    ({
+      id,
+      kind: 'tool',
+      time: '2026-10-05T10:00:00Z',
+      tool: { name, status, file_paths: [`/repo/${path}`], input: JSON.stringify({ path: `/repo/${path}` }) },
+    }) as Item;
+  const user = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
+  const steps = [step('made', 'create', 'src/step.go'), step('none', 'view', 'src/none.go', 'failed')];
+  render(<Conversation entries={[user, ...steps, { ...items[1], text: 'Done.' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  const row = await screen.findByRole('button', { name: /^Created ?src\/step\.go/ });
+  const chip = row.querySelector<HTMLElement>('[data-row-file]')!;
+  expect([chip.title, within(chip).getByText('step.go').textContent]).toEqual(['src/step.go', 'step.go']);
+  // A call that failed names no file that is known to be there.
+  expect(document.querySelectorAll('[data-row-file]')).toHaveLength(1);
+  fireEvent.click(chip);
+  expect(await screen.findByRole('complementary', { name: 'Preview step.go' })).toBeTruthy();
+  expect(row.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(row);
+  expect(row.getAttribute('aria-expanded')).toBe('true');
+});
+
 test('a temporary image inside a file link opens its own exact file, not the link around it', async () => {
   const opened = vi.fn();
   const text = `[![shot](/tmp/owned.png)](${path}) and \`/tmp/run.log\``;
@@ -580,13 +607,15 @@ test('a temporary image inside a file link opens its own exact file, not the lin
     </FileReferencesProvider>,
   );
   await waitFor(() => expect(document.querySelector(`a[href$="${path}"]`)).toBeTruthy());
-  const image = screen.getByRole('button', { name: /owned\.png/ });
+  const image = screen.getByRole('button', { name: 'Open temporary file /tmp/owned.png' });
+  expect(image.textContent).toBe('shottemporary');
   expect(image.closest('a')).toBeTruthy();
   // False: the click's default, which is to follow the link around it, was stopped.
   expect(fireEvent.click(image)).toBe(false);
   const temp = (tempPath: string) => ({ tempPath, hash: '', name: tempPath.split('/').pop(), description: tempPath });
   expect(opened.mock.calls).toEqual([[temp('/tmp/owned.png'), image]]);
-  const log = screen.getByRole('button', { name: /run\.log/ });
+  const log = screen.getByRole('button', { name: 'Open temporary file /tmp/run.log' });
+  expect(log.textContent).toBe('run.logtemporary');
   fireEvent.click(log);
   expect(opened).toHaveBeenLastCalledWith(temp('/tmp/run.log'), log);
 });
@@ -660,23 +689,15 @@ test('a cited line range links the file and marks its first line', async () => {
   await waitFor(() => expect(document.querySelector('li[data-marked]')?.textContent).toBe('2'));
 });
 
-test('a file row draws one file icon: the chip inside it, wrapped for its reference, hides its own', async () => {
-  const css = readFileSync(join(import.meta.dirname, '../../src/index.css'), 'utf8');
-  const rule = /\/\* A resolved file\/folder link chip renders its own icon[^*]*\*\/\s*([^{]+)\{\s*display: none;/.exec(
-    css,
-  );
-  expect(rule).toBeTruthy();
-  const hidden = rule![1].trim();
+test("a file row draws one file icon, its chip's, with the note and side padding as set against it", async () => {
   render(<Conversation entries={[{ ...items[1], text: `- \`${path}\` — 12 lines\n- \`src/other.go\`` }]} />);
   const link = await screen.findByRole('link', { name: `Open ${path}` });
   const row = link.closest('li')!;
-  expect(row.querySelector('.md-file-icon')).toBeTruthy();
   expect(link.parentElement?.dataset.fileReference).toBe(path);
-  expect(link.querySelector('svg')!.matches(hidden)).toBe(true);
+  expect(row.querySelectorAll('svg')).toHaveLength(1);
   expect(row.querySelector('.md-file-note')?.textContent).toBe('12 lines');
-  // The chip's side padding is 4px, so punctuation after it does not float away.
+  // The chip's side padding is inline code's 4px, so punctuation after it does not float away.
   expect(link.className.split(' ')).toContain('px-1');
-  expect(link.className.split(' ')).not.toContain('px-1.5');
 });
 
 test('a message the owner wrote shows as typed: no rich blocks, no reordering', () => {
@@ -772,8 +793,8 @@ test('a folder reference opens its listing in the preview: files open, folders l
   fireEvent.click(chips[0]);
   const listing = await screen.findByRole('list', { name: 'Files in src' });
   expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
-  expect(listing.textContent).toContain('app.gomodified');
-  fireEvent.click(screen.getByRole('button', { name: 'lib/' }));
+  expect(within(listing).getByRole('button', { name: 'src/app.go modified' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'src/lib/' }));
   expect(await screen.findByRole('list', { name: 'Files in src/lib' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Up to src' }));
   await screen.findByRole('list', { name: 'Files in src' });

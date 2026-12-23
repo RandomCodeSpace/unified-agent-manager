@@ -1082,19 +1082,6 @@
     align-items: flex-start;
     gap: 8px;
   }
-  .md-file-icon {
-    flex-shrink: 0;
-    width: 16px;
-    height: 16px;
-    margin-top: 4px;
-  }
-  /* A resolved file/folder link chip renders its own icon; hide that leading duplicate inside a file-list row so each row keeps one gutter icon. */
-  .md-file-body > :is(p, strong):first-child > span[data-file-reference]:first-child > :is(a, button).text-file-link > svg:first-child,
-  .md-file-body > span[data-file-reference]:first-child > :is(a, button).text-file-link > svg:first-child,
-  .md-file-body > :is(a, button).text-file-link:first-child > svg:first-child,
-  .md-file-body > :is(p, strong):first-child > :is(a, button).text-file-link:first-child > svg:first-child {
-    display: none;
-  }
   .md-file-note {
     color: var(--color-muted);
   }
@@ -1307,12 +1294,12 @@
     text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
     text-underline-offset: 3px;
   }
-  .md a:hover {
-    text-decoration-line: underline;
+  .md a:not(.text-file-link):hover {
     text-decoration-color: currentColor;
   }
+  /* The box of a file link (fileLink.tsx) less its icon: 23px high, 4px at each side. */
   .md code {
-    padding: 1px 4px;
+    padding: 2.4px 4px;
     border-radius: var(--radius-xs);
     background: var(--color-sunken);
     color: var(--color-ink);
@@ -1322,10 +1309,6 @@
      the bubble is lighter than sunken, which stays (1.13:1; raised would be 1.06:1). */
   :root:not([data-theme='dark']) .md.md-own code {
     background: var(--color-raised);
-  }
-  /* Inline code that names a file of the Task: same box, the link's colour. */
-  .md a.md-file > code {
-    color: inherit;
   }
   .md pre {
     margin: 10px 0;

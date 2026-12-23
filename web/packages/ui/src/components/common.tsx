@@ -58,7 +58,7 @@ export {
   SubagentLinkContext,
   WorkdirContext,
 } from './common/codeBlock';
-export { FileLink, IMAGE_FILE } from './common/fileLink';
+export { FileLink, IMAGE_FILE, onRowFile, useOpenFile } from './common/fileLink';
 export { FileRef, PlainText } from './common/markdownLinks';
 export { FileMedia } from './common/markdownImages';
 export { Markdown } from './common/markdown';

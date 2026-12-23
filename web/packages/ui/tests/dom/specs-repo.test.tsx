@@ -169,7 +169,7 @@ describe('a Thread with a specs repo', () => {
     await openFromMenu(user, /^Spec Kit: Tasks/);
     const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
     expect(panel.getByText(/^specs repo · team-specs\/unified-agent-manager\//)).toBeTruthy();
-    const file = panel.getByTitle(/^Open team-specs\/unified-agent-manager\/specs\/.+\/spec\.md$/);
+    const file = panel.getByTitle(/^team-specs\/unified-agent-manager\/specs\/.+\/spec\.md$/);
     await user.click(file);
     expect(await screen.findByText('specs repo')).toBeTruthy();
     expect(await screen.findByText('# Feature: CSV export')).toBeTruthy();

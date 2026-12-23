@@ -1,35 +1,37 @@
-import { Fragment, useContext, useRef, type ReactNode } from 'react';
+import { Fragment, useContext, useRef, type MouseEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { tailOf } from '../../lib/filePaths';
 import { fileLabel, previewClick } from '../../lib/preview';
-import { usePreview, type PreviewTarget } from '../../lib/previewContext';
+import { usePreview } from '../../lib/previewContext';
 import { InTableContext } from '../DataTable';
 import { FileIcon } from '../FileIcon';
-import { chipVariants } from '../ui/chip';
 import { Menu } from '../ui/menu';
 import { FileTailsContext, SessionContext } from './codeBlock';
 
 /** A file name the preview opens as an image, larger at once. */
 export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i;
 
-/** A chip of 20px in its line, whose side padding is inline code's, so punctuation after it reads as set against it. */
-const CHIP = cn(chipVariants(), 'max-w-full min-w-0 bg-sunken px-1 align-middle');
-
 /**
- * A file's or folder's link: pressed over 24px (44px on a coarse pointer) through `after:`, so the line keeps its height.
- * Its fill is inline code's, so its edge shows.
+ * The box of a file link: 23px high on the line's own baseline, so the line keeps its height, with the type, the height and
+ * the side padding of inline code (index.css). When a mention links, only the icon and the colour come. A full stop still
+ * fits behind one as wide as its line.
  */
+const BOX =
+  'inline-flex max-w-[calc(100%-1em)] min-w-0 items-baseline gap-1 rounded-xs px-1 font-mono text-[0.92em] leading-[23px]';
+
+/** The link: pressed over 44px on a coarse pointer through `after:`. */
 const LINK = cn(
-  CHIP,
-  'relative text-file-link after:absolute after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3',
+  BOX,
+  'relative cursor-pointer bg-fill text-left text-file-link transition-colors duration-100 forced-edge after:absolute after:inset-0 pointer-coarse:after:-inset-y-[10.5px]',
+  'hover:bg-fill-strong focus-visible:bg-fill-strong active:bg-fill-press data-popup-open:bg-fill-strong',
 );
 
 /** The tooltip's second line for a file that the Thread's worktree does not have; the panel says why. */
 const FROM_PROJECT = "\nIn the project's folder";
 
 /** A path in a table cell: its folder muted, and a line breaks only after a `/`, never inside a name ("review-" / "1201"). */
-export function TablePath({ path, name, line }: Readonly<{ path: string; name: string; line?: ReactNode }>) {
+export function TablePath({ path, name }: Readonly<{ path: string; name: string }>) {
   const folders = path
     .slice(0, path.length - name.length)
     .split('/')
@@ -42,26 +44,78 @@ export function TablePath({ path, name, line }: Readonly<{ path: string; name: s
           <wbr />
         </Fragment>
       ))}
-      <span className="whitespace-nowrap">
-        {name}
-        {line}
-      </span>
+      <span className="whitespace-nowrap">{name}</span>
     </>
   );
 }
 
+/** A name on one line that is cut in its middle when it does not fit, so its extension stays. */
+function Name({ parent, name }: Readonly<{ parent?: string; name: string }>) {
+  const dot = name.lastIndexOf('.');
+  const kept = dot > 0 ? Math.min(name.length - dot + 3, 14) : 5;
+  const cut = name.length > kept + 8 ? name.length - kept : 0;
+  const folder = parent && <span className="text-muted">{parent}</span>;
+  if (!cut)
+    return (
+      <span className="min-w-0 truncate whitespace-pre">
+        {folder}
+        {name}
+      </span>
+    );
+  return (
+    <span className="flex min-w-0">
+      <span className="min-w-0 truncate whitespace-pre">
+        {folder}
+        {name.slice(0, cut)}
+      </span>
+      <span className="shrink-0 whitespace-pre">{name.slice(cut)}</span>
+    </span>
+  );
+}
+
+/** Opens a file of the Thread's folder, or that one file of another Project, in the preview. */
+export function useOpenFile() {
+  const api = useApi();
+  const sessionId = useContext(SessionContext);
+  const preview = usePreview();
+  const url = (path: string, hash = '', project?: { id: string }) =>
+    api.viewFileUrl(sessionId!, path, { project: project?.id }) + hash;
+  const open =
+    sessionId && preview
+      ? (path: string, opener: HTMLElement, hash?: string, project?: { id: string; name: string }) =>
+          preview(
+            {
+              url: url(path, hash, project),
+              name: fileLabel(path).name,
+              description: path,
+              frameable: true,
+              image: IMAGE_FILE.test(path),
+              ...(project ? { badge: project.name, alone: true } : { path }),
+            },
+            opener,
+          )
+      : undefined;
+  return { url, open };
+}
+
+/** Whether a click in a row landed on the file it names (`row`), which opens the file in place of the row's own action. */
+export const onRowFile = (event: MouseEvent) =>
+  (event.target as Element).closest?.('[data-row-file]') != null && previewClick(event);
+
 /**
- * The one drawing of a file or folder that opens in the preview: in a reply, and wherever else a file is named. Its path is
- * its identity and accessible name; the name shows, with the lines that `hash` cites (`#L12`), or the words that a
- * Markdown link gives it (`label`).
+ * The one drawing of a file or folder that opens in the preview: a chip with its icon and its name, in a reply and wherever
+ * else a file is named. Its whole path is in the tooltip and the accessible name. Two files under one name in a reply
+ * show the shortest path that tells them apart, and the lines that `hash` cites (`#L12`) stand behind the name; a
+ * Markdown link keeps its own words (`label`).
  *
  * - `file` is a file of the Thread's folder, and `temp` one of the temporary folder, by its absolute path: only a click on
  *   it asks for its access.
  * - `folder` lists in the preview panel.
  * - `project` is the other Project whose folder has the file `path`.
  * - `matches` are the files that the name can mean: a click offers them.
- * - `waiting` is a mention whose answer is to come: the link's box with the place of its icon, so nothing moves when it
- *   links.
+ * - `waiting` is a mention whose answer is to come: it reads as the code it is, with the place of its icon.
+ * - `row` names the file inside a row that is itself the control (`onRowFile`).
+ * - `onOpen` opens it in another way than the Thread's file view, and `title` then says what it opens.
  */
 export function FileLink({
   path,
@@ -69,10 +123,14 @@ export function FileLink({
   matches,
   more = false,
   waiting = false,
+  row = false,
   hash = '',
   label: words,
   fromProject = false,
   project,
+  onOpen,
+  title: said,
+  className,
 }: Readonly<{
   path: string;
   kind?: 'file' | 'folder' | 'temp';
@@ -80,98 +138,87 @@ export function FileLink({
   /** There are other files of that name. */
   more?: boolean;
   waiting?: boolean;
+  row?: boolean;
   hash?: string;
   label?: ReactNode;
   fromProject?: boolean;
   project?: { id: string; name: string };
+  onOpen?: (opener: HTMLElement) => void;
+  title?: string;
+  className?: string;
 }>) {
-  const api = useApi();
-  const sessionId = useContext(SessionContext);
+  const file = useOpenFile();
   const preview = usePreview();
   const trigger = useRef<HTMLButtonElement>(null);
-  // In a table the whole path shows in code, its folder muted, with no chip or icon: two README.md read apart, and a column of paths alike.
+  // A cell is as wide as the name, so a column of files is read down and never cut.
   const inTable = useContext(InTableContext);
-  const label = fileLabel(path);
-  // Two files under one name in a reply: each shows the shortest tail of its path that tells it apart.
+  const { name } = fileLabel(path);
+  const folder = kind === 'folder';
   const tail = tailOf(useContext(FileTailsContext), path);
-  const parent = tail && tail !== label.name ? tail.slice(0, tail.length - label.name.length) : '';
+  const parent = tail && tail !== name ? tail.slice(0, tail.length - name.length) : '';
   const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(hash) ?? [];
   // A cited range shows whole ("25-30"); the label names its first line, where the preview opens.
   const lines = end ? `${line}-${end}` : line;
-  const lineText = line && <span className="text-muted">:{lines}</span>;
   const title =
+    said ??
     (line ? `${path}:${lines}` : path) +
-    (fromProject ? FROM_PROJECT : '') +
-    (project ? `\nIn the project ${project.name}` : '');
-  const open = (target: PreviewTarget, opener: HTMLElement) => preview?.(target, opener);
+      (fromProject ? FROM_PROJECT : '') +
+      (project ? `\nIn the project ${project.name}` : '');
+  const box = cn(waiting ? cn(BOX, 'bg-sunken text-ink') : LINK, inTable && 'min-w-max', className);
 
-  if (kind === 'temp')
-    return (
-      <button
-        type="button"
-        className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-xs text-left text-link underline decoration-link/40 underline-offset-2 hover:decoration-current transition-[scale] duration-100 active:scale-[0.97]"
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          open({ tempPath: path, hash, name: label.name, description: path }, event.currentTarget);
-        }}
-      >
-        <span>Open temp file</span>
-        <code className="break-all">{path}</code>
-      </button>
-    );
-
-  const folder = kind === 'folder';
   const content = (
     <>
-      {waiting ? (
-        <span aria-hidden="true" className="size-3.5 shrink-0" />
-      ) : (
-        <FileIcon path={path} folder={folder} className="size-3.5" />
-      )}
-      <span className="min-w-0 truncate">
-        {words ?? (
-          <>
-            {!folder && parent && <span className="text-muted">{parent}</span>}
-            {label.name}
-            {folder && '/'}
-            {lineText}
-          </>
-        )}
+      <span aria-hidden="true" className="flex size-3.5 shrink-0 self-center">
+        {!waiting && <FileIcon path={path} folder={folder} className="size-3.5" />}
       </span>
+      {words === undefined ? (
+        <Name parent={parent} name={name + (folder ? '/' : '')} />
+      ) : (
+        <span className="min-w-0 truncate font-sans">{words}</span>
+      )}
+      {words === undefined && line && <span className="shrink-0 text-muted">:{lines}</span>}
+      {kind === 'temp' && <span className="shrink-0 font-sans text-meta leading-[inherit] text-muted">temporary</span>}
     </>
   );
   if (waiting)
     return (
-      <span title={title} className={cn(CHIP, 'text-ink')}>
+      <span title={title} className={box}>
         {content}
       </span>
     );
-  if (folder)
+  if (row)
     return (
-      <button
-        type="button"
-        title={title}
-        aria-label={`Open folder ${path}`}
-        className={LINK}
-        onClick={(event) => open({ folder: path, name: label.name, description: path }, event.currentTarget)}
-      >
-        {content}
-      </button>
+      <span title={title} data-row-file={path} className={box}>
+        <span aria-hidden="true" className="contents">
+          {content}
+        </span>
+        <span className="sr-only">{path + (folder ? '/' : '')}</span>
+      </span>
     );
-  const viewUrl = (path: string) => api.viewFileUrl(sessionId!, path, { project: project?.id }) + hash;
-  const openFile = (path: string, opener: HTMLElement) =>
-    preview?.(
-      {
-        url: viewUrl(path),
-        name: fileLabel(path).name,
-        description: path,
-        frameable: true,
-        image: IMAGE_FILE.test(path),
-        ...(project ? { badge: project.name, alone: true } : { path }),
-      },
-      opener,
+  const button = (label: string, open: (opener: HTMLElement) => void) => (
+    <button
+      type="button"
+      title={title}
+      aria-label={label}
+      className={box}
+      onClick={(event) => {
+        // A temporary image can stand inside a link of its own.
+        event.preventDefault();
+        event.stopPropagation();
+        open(event.currentTarget);
+      }}
+    >
+      {content}
+    </button>
+  );
+  if (onOpen) return button(`Open ${path}`, onOpen);
+  if (kind === 'temp')
+    return button(`Open temporary file ${path}`, (opener) =>
+      preview?.({ tempPath: path, hash, name, description: path }, opener),
     );
+  if (folder)
+    return button(`Open folder ${path}`, (opener) => preview?.({ folder: path, name, description: path }, opener));
+
   if (matches)
     return (
       <Menu.Root modal={false}>
@@ -179,7 +226,7 @@ export function FileLink({
           ref={trigger}
           title={`${more ? 'More than ' : ''}${matches.length} files have this name`}
           aria-label={`Open ${path}, one of ${more ? 'more than ' : ''}${matches.length} files`}
-          className={LINK}
+          className={box}
         >
           {content}
         </Menu.Trigger>
@@ -194,7 +241,7 @@ export function FileLink({
                 label: path,
                 icon: <FileIcon path={path} />,
                 takesFocus: true,
-                onSelect: () => trigger.current && openFile(path, trigger.current),
+                onSelect: () => trigger.current && file.open?.(path, trigger.current, hash),
               }))}
             />
           </Menu.Group>
@@ -203,19 +250,19 @@ export function FileLink({
     );
   return (
     <a
-      href={viewUrl(path)}
+      href={file.url(path, hash, project)}
       target="_blank"
       rel="noopener noreferrer"
       title={title}
       aria-label={`Open ${path}${line ? ` at line ${line}` : ''}${project ? ` of the project ${project.name}` : ''}`}
-      className={inTable ? 'md-file' : LINK}
+      className={box}
       onClick={(event) => {
-        if (!preview || !previewClick(event)) return;
+        if (!file.open || !previewClick(event)) return;
         event.preventDefault();
-        openFile(path, event.currentTarget);
+        file.open(path, event.currentTarget, hash, project);
       }}
     >
-      {inTable ? <code>{words ?? <TablePath path={path} name={label.name} line={lineText} />}</code> : content}
+      {content}
     </a>
   );
 }

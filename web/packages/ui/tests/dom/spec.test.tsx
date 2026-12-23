@@ -1020,7 +1020,7 @@ describe('the steps', () => {
     const { user } = await openSpec('#task=t3', 'clarify');
     await openFromMenu(user, 'Spec Kit: Clarify · 3/8');
     const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
-    await user.click(panel.getAllByRole('button', { name: 'spec.md' })[0]);
+    await user.click(panel.getAllByRole('button', { name: /^Open .+\/spec\.md$/ })[0]);
     await waitFor(() => expect(screen.queryByRole('region', { name: "The feature's steps" })).toBeNull());
     expect(await screen.findByRole('dialog', { name: 'Preview spec.md' })).toBeTruthy();
   });

@@ -152,14 +152,23 @@ const MENTION = /`([^`\n]{1,300})`|\]\(([^)\s]{1,2048})\)/g;
 
 /**
  * For the files a reply names that share a base name, the shortest tail of each path that tells it apart from the
- * others (`review-1201/README.md` beside `README.md`), by the path as written. Names that appear once are not listed.
+ * others (`review-1201/README.md` beside `README.md`), by the path as written; `plain` are those in its plain text. Names
+ * that appear once are not listed.
  */
-export function sameNameTails(text: string): Map<string, string> {
-  const byName = new Map<string, Set<string>>();
+export function sameNameTails(text: string, plain: readonly string[] = []): Map<string, string> {
+  const written: string[] = [];
   for (const [, code, href] of text.matchAll(MENTION)) {
-    const written = code !== undefined ? (looksLikePath(code) ? code : null) : localPath(href);
-    if (!written) continue;
-    const path = splitLine(written)
+    const path = code !== undefined ? (looksLikePath(code) ? code : null) : localPath(href);
+    if (path) written.push(path);
+  }
+  return nameTails([...written, ...plain]);
+}
+
+/** `sameNameTails` for a list of files. */
+export function nameTails(files: readonly string[]): Map<string, string> {
+  const byName = new Map<string, Set<string>>();
+  for (const file of files) {
+    const path = splitLine(file)
       .ref.replace(/[?#].*/s, '')
       .replace(/^(?:\.\/)+/, '')
       .replace(/\/$/, '');

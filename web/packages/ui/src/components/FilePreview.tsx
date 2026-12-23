@@ -21,7 +21,7 @@ import { usePreview, type PreviewTarget } from '../lib/previewContext';
 import { useFilePreview, type PreviewSelection as Selection } from '../lib/useFilePreview';
 export { useFilePreview };
 import { Lightbox } from './Attachments';
-import { FileMedia, IMAGE_FILE, Note, Spinner } from './common';
+import { FileLink, FileMedia, IMAGE_FILE, Note, Spinner } from './common';
 import { CodeView } from './CodeView';
 import { FileIcon } from './FileIcon';
 import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
@@ -144,10 +144,8 @@ function FolderList({
                       );
                   }}
                 >
-                  <FileIcon path={f.path} folder={folder} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {name}
-                    {folder && '/'}
+                  <span className="-my-0.5 flex min-w-0 flex-1">
+                    <FileLink row path={f.path} kind={folder ? 'folder' : 'file'} />
                   </span>
                   {f.status && <span className="shrink-0 text-caption text-muted">{f.status}</span>}
                 </button>

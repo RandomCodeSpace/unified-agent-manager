@@ -9,7 +9,7 @@ import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { Lightbox } from '../Attachments';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { buttonVariants } from '../ui/button';
-import { MdBaseContext, MdContext, SessionContext, WorkdirContext } from './codeBlock';
+import { MdBaseContext, SessionContext, WorkdirContext } from './codeBlock';
 import { FileLink } from './fileLink';
 import { keptMap } from '../../lib/kept';
 
@@ -214,19 +214,12 @@ export function MdImage({ src, alt }: Readonly<{ src?: string; alt?: string }>) 
   const sessionId = useContext(SessionContext);
   const workdir = useContext(WorkdirContext);
   const base = useContext(MdBaseContext);
-  const { streaming } = useContext(MdContext);
   const text = alt ?? '';
   const path = localPath(src);
   const file = taskFile(src, workdir, base);
-  const temporary = !streaming && sessionId && preview ? tempFile(src, workdir, tempRoots) : null;
+  const temporary = sessionId && preview ? tempFile(src, workdir, tempRoots) : null;
   // A temporary path is an explicit owner choice, never an image or discovery request.
-  if (temporary)
-    return (
-      <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-1">
-        {text && <span>{text}</span>}
-        <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />
-      </span>
-    );
+  if (temporary) return <FileLink kind="temp" path={temporary.path} hash={temporary.hash} label={text || undefined} />;
   if (path)
     return sessionId && file ? (
       <LocalImage sessionId={sessionId} path={file.path} alt={text} />

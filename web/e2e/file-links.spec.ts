@@ -1,7 +1,7 @@
 // The file links in a reply: when they come, that they stay, and that nothing moves when they do.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
 import { yolo } from './transcript-helpers';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 
@@ -235,8 +235,127 @@ test('a path in plain text is a link only when exactly that file is there', asyn
   await startThread(page, project, 'name files');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const line = conversation(page).locator('p', { hasText: 'I changed' });
-  await expect(line).toHaveText('I changed gen.py:1, not lib/gen.py or docs/later.md.');
+  // The other gen.py in the reply is no file, but the names are told apart all the same.
+  await expect(line).toHaveText('I changed tools/lib/gen.py:1, not lib/gen.py or docs/later.md.');
   await expect(line.getByRole('link')).toHaveCount(1);
   await line.getByRole('link', { name: 'Open tools/lib/gen.py at line 1' }).click();
   await expect(page.getByRole('complementary', { name: 'Preview gen.py' })).toContainText('print(1)');
+});
+
+test('every file link is one chip that keeps the height of its line: in prose, a table, a step row and the work column', async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  const long = 'a-component-with-a-rather-long-name-that-does-not-fit-in-the-column-beside-it.test.tsx';
+  for (const name of ['web/index.ts', 'store/index.ts', `src/${long}`]) {
+    fs.mkdirSync(path.join(workdir, path.dirname(name)), { recursive: true });
+    fs.writeFileSync(path.join(workdir, name), 'export {};\n');
+  }
+  const store = path.join(workdir, 'store', 'store.go');
+  model.toolRound(
+    'write the store',
+    [{ id: 'call_store', name: 'create', arguments: { path: store, file_text: 'package store\n\nfunc A() {}\n' } }],
+    [
+      'Plain words on one line.',
+      'The code `x := 1` on one line.',
+      'The file `store/store.go:3` on one line.',
+      'The folder `store/`, the log `/tmp/uam-run.log` and [the guide](README.md) on one line.',
+      'Two entries: `web/index.ts` and `store/index.ts`.',
+      `The long one is \`src/${long}\`.`,
+      '| File | State |\n| --- | --- |\n| `store/store.go` | new |',
+    ].join('\n\n'),
+  );
+  await startThread(page, project, 'write the store');
+  await yolo(page, uam.api);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const conv = conversation(page);
+  const line = (text: string) => conv.locator('p', { hasText: text });
+  const height = (text: string) => line(text).evaluate((el) => el.getBoundingClientRect().height);
+  const chip = line('The file').getByRole('link', { name: 'Open store/store.go at line 3' });
+  await expect(chip).toHaveText('store.go:3');
+  await expect(chip).toHaveAttribute('title', 'store/store.go:3');
+
+  // The name in the link colour on the quiet fill, 23px high, and no line is higher than one of words alone.
+  const box = (await chip.boundingBox())!;
+  expect(Math.round(box.height)).toBe(23);
+  const plain = await height('Plain words');
+  for (const text of ['The code', 'The file', 'The folder', 'Two entries'])
+    expect(await height(text), text).toBe(plain);
+  await expect(chip).toHaveCSS('text-decoration-line', 'none');
+  await expect(chip).toHaveCSS('border-radius', '6px');
+  const fill = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await chip.hover();
+  await expect.poll(() => chip.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(fill);
+  await expect(chip).toHaveCSS('text-decoration-line', 'none');
+  // Inline code has the same box less the icon.
+  const code = line('The code').locator('code');
+  const [codeHeight, codePadding] = await code.evaluate((el) => [
+    el.getBoundingClientRect().height,
+    getComputedStyle(el).paddingLeft,
+  ]);
+  expect(Math.abs(codeHeight - box.height)).toBeLessThan(1);
+  await expect(chip).toHaveCSS('padding-left', codePadding as string);
+
+  await expect(line('The folder').getByRole('button')).toHaveText(['store/', 'uam-run.logtemporary']);
+  await expect(line('The folder').getByRole('link', { name: 'Open README.md' })).toHaveText('the guide');
+  await expect(line('Two entries').getByRole('link')).toHaveText(['web/index.ts', 'store/index.ts']);
+  await expect(conv.getByRole('table').getByRole('link', { name: 'Open store/store.go' })).toHaveText('store.go');
+
+  // The step that made the file names it with the same chip, in a row of the same height as its neighbours.
+  await toggleDetails(turnDetails(page));
+  const step = conv.getByRole('button', { name: /^Created store\/store\.go/ });
+  expect((await step.boundingBox())!.height).toBe(24);
+  await step.locator('[data-row-file]').click();
+  const panel = page.getByRole('complementary', { name: 'Preview store.go' });
+  await expect(panel).toContainText('func A()');
+  await expect(step).toHaveAttribute('aria-expanded', 'false');
+  await panel.getByRole('button', { name: 'Close preview' }).click();
+  await step.click({ position: { x: 4, y: 12 } });
+  await expect(step).toHaveAttribute('aria-expanded', 'true');
+
+  // On a phone a long name is cut in its middle, and a finger has 44px, with the line as high as before.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cut = line('The long one').getByRole('link');
+  await expect(cut).toHaveText(long);
+  const [head, tail] = [cut.getByText(/^a-component/), cut.getByText(/\.tsx$/).last()];
+  expect(await head.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await tail.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+  expect((await cut.boundingBox())!.width).toBeLessThanOrEqual((await line('The long one').boundingBox())!.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(chip).toHaveCSS('outline-style', 'solid');
+});
+
+test('a finger has 44px on a file link, and the line keeps its height', async ({
+  browser,
+  page: desktop,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.mkdirSync(path.join(workdir, 'store'));
+  fs.writeFileSync(path.join(workdir, 'store', 'store.go'), 'package store\n');
+  model.reply('name files', 'Plain words on one line.\n\nThe file `store/store.go` on one line.\n\nMore words.');
+  await startThread(desktop, project, 'name files');
+  await expect(threadState(desktop, 'Finished')).toBeVisible();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  expect((await context.request.post(`${uam.url}/api/login`, { data: { token: uam.token } })).status()).toBe(204);
+  const page = await context.newPage();
+  await page.goto(desktop.url());
+  const line = (text: string) => conversation(page).locator('p', { hasText: text });
+  const link = line('The file').getByRole('link');
+  await expect(link).toHaveText('store.go');
+  expect((await line('The file').boundingBox())!.height).toBe((await line('Plain words').boundingBox())!.height);
+  const box = (await link.boundingBox())!;
+  // The link itself answers 10px above and below what is drawn.
+  for (const y of [box.y - 10, box.y + box.height + 10])
+    expect(await link.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [box.x + 10, y])).toBe(
+      true,
+    );
+  await context.close();
 });

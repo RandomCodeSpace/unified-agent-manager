@@ -46,7 +46,7 @@ import {
 } from '../../lib/transcript';
 import { hookLabel, hookSkillCommand, type HookStep } from '../../lib/specHooks';
 import { openCall } from '../../lib/turnState';
-import { Highlighted, Markdown } from '../common';
+import { FileLink, Highlighted, Markdown } from '../common';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
 import { APPROVAL_ICONS } from '../interactions/parts';
 import { LiveOutput } from '../LiveOutput';
@@ -216,6 +216,9 @@ const StepCall = memo(function StepCall({
       )}
     </>
   );
+  // "Read redraw.go": the name is the file's link.
+  const name = actions.file?.split('/').pop();
+  const file = name && words.label.endsWith(` ${name}`) ? actions.file : undefined;
   const button = (
     <StepButton
       buttonRef={actions.anchor}
@@ -235,13 +238,16 @@ const StepCall = memo(function StepCall({
             />
             {words.uam.arg && ` · ${words.uam.arg}`}
           </>
+        ) : file ? (
+          words.label.slice(0, -name!.length).trimEnd()
         ) : (
           words.label
         )
       }
+      file={file && <FileLink row path={file} className="-my-0.5" />}
       result={words.result}
       open={open}
-      onClick={toggle}
+      onClick={actions.onRowClick}
       intent={words.intent}
       ink={running}
       title={title}

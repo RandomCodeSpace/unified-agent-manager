@@ -15,7 +15,7 @@ import {
   stepWord,
 } from '../../lib/spec';
 import { Button } from '../ui/button';
-import { useApp, useSettings } from '../common';
+import { FileLink, useApp, useSettings } from '../common';
 import { Meter } from '../ui/meter';
 import { PanelFoot } from '../ui/panel';
 import { PanelHeader, PanelWidthButton, SidePanel } from '../ui/side-panel';
@@ -361,15 +361,13 @@ function StepItem({
         {(files.length > 0 || step.summary) && (
           <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted">
             {files.map((path) => (
-              <button
+              <FileLink
                 key={path}
-                type="button"
-                title={`Open ${specs ? `${specs}/` : ''}${path}`}
-                className="rounded-xs bg-tint-well px-1 font-mono text-code-sm text-file-link hover:underline focus-visible:outline-2 focus-visible:outline-focus"
-                onClick={(e) => onOpenFile(path, e.currentTarget, specs)}
-              >
-                {path.slice(path.lastIndexOf('/') + 1)}
-              </button>
+                path={path}
+                title={`${specs ? `${specs}/` : ''}${path}`}
+                className="-my-0.5"
+                onOpen={(opener) => onOpenFile(path, opener, specs)}
+              />
             ))}
             {step.summary && (
               <span>

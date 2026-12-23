@@ -402,7 +402,12 @@ export function Markdown({
   const outline = useMemo(() => (streaming || !rich ? null : outlineOf(text)), [text, streaming, rich]);
   // Files named under one base name show the shortest tail that tells them apart.
   const tails = useMemo(() => {
-    const found = rich ? sameNameTails(text) : null;
+    const found = rich
+      ? sameNameTails(
+          text,
+          plainPaths(text).map((path) => path.text),
+        )
+      : null;
     return found?.size ? found : null;
   }, [text, rich]);
   const root = useRef<HTMLDivElement | null>(null);
