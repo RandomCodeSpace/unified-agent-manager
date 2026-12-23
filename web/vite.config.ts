@@ -186,9 +186,12 @@ function diagramFrame(): Plugin {
                   (f): f is Rollup.OutputChunk => f.type === 'chunk' && f.isEntry,
                 );
                 if (!entry) throw new Error('diagram frame: no entry chunk');
+                // The minifier writes a \0 escape in a string or template as a raw NUL. \x00 is the same
+                // character there; after a backslash it is not, and the check below stops the build.
+                const code = entry.code.replace(/(?<!\\)\0/g, String.raw`\x00`);
                 // A script tag would end or nest the element early; a CR or NUL is rewritten by the
                 // HTML parser, so the browser would hash other text than the service does.
-                const unsafe = /<\/?script|[\r\0]/i.exec(entry.code);
+                const unsafe = /<\/?script|[\r\0]/i.exec(code);
                 if (unsafe)
                   throw new Error(`diagram frame: cannot inline the script, it contains ${JSON.stringify(unsafe[0])}`);
                 delete bundle[entry.fileName];
@@ -199,7 +202,7 @@ function diagramFrame(): Plugin {
                   throw new Error(
                     `diagram frame: the frame build also made ${extra.join(', ')}, which the inline document would drop`,
                   );
-                html = frameHtml(`<script>${entry.code}</script>`);
+                html = frameHtml(`<script>${code}</script>`);
               },
             },
           ],
