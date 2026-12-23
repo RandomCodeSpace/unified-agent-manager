@@ -5,7 +5,7 @@ let alerts: Alerts = {
   on: false,
   host: '',
   format: 'json',
-  notices: ['question', 'permission', 'failed', 'finished', 'disk'],
+  notices: ['question', 'permission', 'failed', 'finished', 'ship', 'disk'],
 };
 
 /** GET and PATCH /api/alerts. */

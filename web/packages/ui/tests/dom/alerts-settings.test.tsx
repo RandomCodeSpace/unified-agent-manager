@@ -11,7 +11,7 @@ const off: Alerts = {
   on: false,
   host: '',
   format: 'json',
-  notices: ['question', 'permission', 'failed', 'finished', 'disk'],
+  notices: ['question', 'permission', 'failed', 'finished', 'ship', 'disk'],
 };
 const saved: Alerts = { ...off, host: 'ntfy.example.com' };
 
@@ -69,10 +69,10 @@ describe('Settings → Alerts', () => {
     expect(changeAlerts).toHaveBeenLastCalledWith({ format: 'ntfy' });
     const finished = screen.getByRole('checkbox', { name: 'A Thread finished' });
     await user.click(finished);
-    expect(changeAlerts).toHaveBeenLastCalledWith({ notices: ['question', 'permission', 'failed', 'disk'] });
+    expect(changeAlerts).toHaveBeenLastCalledWith({ notices: ['question', 'permission', 'failed', 'ship', 'disk'] });
     await user.click(finished);
     expect(changeAlerts).toHaveBeenLastCalledWith({
-      notices: ['question', 'permission', 'failed', 'disk', 'finished'],
+      notices: ['question', 'permission', 'failed', 'ship', 'disk', 'finished'],
     });
   });
 
