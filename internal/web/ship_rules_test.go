@@ -58,7 +58,7 @@ func TestShipSwitch(t *testing.T) {
 		t.Fatalf("off again: ship = %+v into %q", sum.Ship, sum.ShipBase)
 	}
 	h.openRequest()
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v != (ShipView{}) || h.merges() != 0 {
 		t.Fatalf("ship = %+v, %d merges", v, h.merges())
 	}
@@ -138,7 +138,7 @@ func TestShipWaitsWhileChangesAreRequested(t *testing.T) {
 		t.Fatal("merged over a review that asks for changes")
 	}
 	h.set(func(h *shipHost) { h.asks = "APPROVED" })
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
 	}
@@ -179,9 +179,9 @@ func TestShipAsksAboutCommitsOfOthers(t *testing.T) {
 		h.want(shipNeedsYou, "1 new commit on the request is not from this Thread")
 		h.ship(true)
 		h.later(shipGrace)
-		h.m.shipPass(t.Context())
+		h.pass()
 		h.later(shipGrace)
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipMerged {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -236,7 +236,7 @@ func TestShipTellsAnUpdateFromOtherCommits(t *testing.T) {
 					h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
 					h.status = "need_rebase"
 				})
-				h.m.shipPass(t.Context())
+				h.pass()
 				h.set(func(h *shipHost) { h.onHost(h.branch, func(dir string) { more(t, dir) }) })
 				h.want(shipNeedsYou, "1 new commit on the request is not from this Thread")
 				if h.local() != before {
@@ -258,7 +258,7 @@ func TestShipAsksOnceAboutChangedFiles(t *testing.T) {
 		writeRepoFile(t, h.wt, "docs/guide.md", "changed\n")
 		writeRepoFile(t, h.wt, "junk.log", "junk\n")
 		h.set(func(h *shipHost) { h.checks = "success" })
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipFixing || v.Reason != "files" || v.Round != 1 || h.merges() != 0 {
 			t.Fatalf("ship = %+v, %d merges", v, h.merges())
 		}
@@ -266,7 +266,7 @@ func TestShipAsksOnceAboutChangedFiles(t *testing.T) {
 		if !strings.Contains(text, "These changed files are not in the request") || !strings.Contains(text, "\n> README.md\n> docs/guide.md") || strings.Contains(text, "junk.log") {
 			t.Fatalf("message = %s", text)
 		}
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipMerged || len(sentTexts(h.conv)) != 2 {
 			t.Fatalf("ship = %+v, messages %q", v, sentTexts(h.conv))
 		}
@@ -277,7 +277,7 @@ func TestShipAsksOnceAboutChangedFiles(t *testing.T) {
 		h.opened("running")
 		writeRepoFile(t, h.wt, "junk.log", "junk\n")
 		h.set(func(h *shipHost) { h.checks = "success" })
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipMerged || len(sentTexts(h.conv)) != 1 {
 			t.Fatalf("ship = %+v, messages %q", v, sentTexts(h.conv))
 		}
@@ -298,7 +298,7 @@ func TestShipWaitsForTheHeadsOwnChecks(t *testing.T) {
 		t.Fatal("merged before the other checks could start")
 	}
 	h.later(shipGrace)
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
 	}
@@ -315,7 +315,7 @@ func TestShipWaitsForTheHeadsOwnChecks(t *testing.T) {
 		t.Fatal("merged on another commit's pipeline")
 	}
 	lab.set(func(h *shipHost) { h.other = "" })
-	lab.m.shipPass(t.Context())
+	lab.pass()
 	if v := lab.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
 	}
@@ -333,7 +333,7 @@ func TestShipWaitsForAReviewerOnGitLab(t *testing.T) {
 		t.Fatal("merged over a reviewer who asked for changes")
 	}
 	h.set(func(h *shipHost) { h.wants = "approved" })
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
 	}
@@ -382,7 +382,7 @@ func TestShipReadsAgainWhenGitDidNotRun(t *testing.T) {
 				h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
 				h.status = "need_rebase"
 			})
-			h.m.shipPass(t.Context()) // the host updates the branch
+			h.pass() // the host updates the branch
 			before := h.local()
 			h.set(func(h *shipHost) { h.broken, h.skip = tc.broken, tc.skip })
 			h.m.shipPass(t.Context())
@@ -429,7 +429,7 @@ func TestShipKeepsIgnoredFiles(t *testing.T) {
 				}
 				h.later(shipGrace)
 				h.set(func(h *shipHost) { h.checks = "success" })
-				h.m.shipPass(t.Context())
+				h.pass()
 				if v := h.view(); v.State != shipMerged {
 					t.Fatalf("ship = %+v", v)
 				}
@@ -458,7 +458,7 @@ func TestShipLosesNoCommitToAnUpdate(t *testing.T) {
 		h.set(func(h *shipHost) { h.lose = true })
 		behind(h)
 		before := h.local()
-		h.m.shipPass(t.Context())
+		h.pass()
 		h.want(shipNeedsYou, "1 commit here is not in the request after its update")
 		if h.local() != before {
 			t.Fatal("left a commit behind")
@@ -508,7 +508,7 @@ func TestShipLosesNoCommitToAnUpdate(t *testing.T) {
 		gitIn(t, h.wt, "push", "-q", "origin", h.branch)
 		behind(h)
 		before := h.local()
-		h.m.shipPass(t.Context())
+		h.pass()
 		h.want(shipNeedsYou, "1 commit here is not in the request after its update")
 		if h.local() != before {
 			t.Fatal("left a merge behind")
@@ -711,7 +711,7 @@ func TestShipAllowsOnlyInItsOwnTurns(t *testing.T) {
 		}
 	})
 	h.set(func(h *shipHost) { h.status = "conflict" })
-	h.m.shipPass(t.Context())
+	h.pass()
 	h.turn(3, func() {
 		if !h.ask("round", push, h.wt) {
 			t.Error("not allowed in a round")
@@ -931,7 +931,7 @@ func TestShipSaysAMergeWasRefused(t *testing.T) {
 	h.want(shipMerging, "refused")
 	h.set(func(h *shipHost) { h.fail["mr merge"] = nil })
 	h.later(shipGrace)
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.State != shipMerged || h.merges() != 2 {
 		t.Fatalf("ship = %+v, %d merges", v, h.merges())
 	}
@@ -946,7 +946,7 @@ func TestCIPromptQuotesJobNames(t *testing.T) {
 		h.set(func(h *shipHost) { h.job = bad })
 		h.opened("running")
 		h.set(func(h *shipHost) { h.checks = "failed" })
-		h.m.shipPass(t.Context())
+		h.pass()
 		text := h.turn(2, nil)
 		words, block, ok := strings.Cut(text, "BEGIN FAILED JOB LOGS\n")
 		if !ok || strings.Contains(words, "unit") || strings.Contains(words, "://") {

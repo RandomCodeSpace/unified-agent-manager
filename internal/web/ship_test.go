@@ -56,6 +56,7 @@ type shipHost struct {
 	job    string // the failed job's name; unit when empty
 	going  bool   // GitHub's list still has a run that has not finished
 	slow   bool   // a merge the host took is not finished
+	down   bool   // git cannot reach the host: a read is meant to fail
 	lists  int    // how often a Ship read GitLab's list of requests
 	refuse string // the status GitLab answers with instead, and its Retry-After
 	after  string
@@ -386,9 +387,30 @@ func (h *shipHost) ship(merge bool) {
 
 func (h *shipHost) view() ShipView { return summaryOf(h.t, h.m, h.id).Ship }
 
+// pass reads the Ship once. A read that failed though the host did not refuse
+// it, as a git command can on a busy machine, is made again at once.
+func (h *shipHost) pass() {
+	for range 3 {
+		h.m.shipPass(h.t.Context())
+		h.mu.Lock()
+		refused := h.refuse != "" || h.fail["pr list"] != nil || h.down
+		h.mu.Unlock()
+		h.m.mu.Lock()
+		s := h.m.sessions[h.id]
+		again := !refused && s != nil && s.shipErrs > 0
+		if again {
+			s.shipErrs, s.shipHoldUntil = 0, time.Time{}
+		}
+		h.m.mu.Unlock()
+		if !again {
+			return
+		}
+	}
+}
+
 func (h *shipHost) want(state, reason string) {
 	h.t.Helper()
-	h.m.shipPass(h.t.Context())
+	h.pass()
 	h.m.reviewPass(h.t.Context())
 	if v := h.view(); v.State != state || !strings.Contains(v.Reason, reason) || reason == "" && v.Reason != "" {
 		h.t.Fatalf("ship = %+v, want %s %q", v, state, reason)
@@ -476,7 +498,7 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 		}
 		h.set(func(h *shipHost) { h.checks = "success" })
 		h.later(shipGrace)
-		h.m.shipPass(t.Context())
+		h.pass()
 		got := summaryOf(t, h.m, h.id)
 		if got.Ship.State != shipMerged || got.Stage != StageSettled || got.SettledBy != settledByMerged || got.ShipBase != "" {
 			t.Fatalf("after the merge = %+v, stage %q by %q", got.Ship, got.Stage, got.SettledBy)
@@ -507,7 +529,7 @@ func TestShipOpenOnlyAndWithoutAMessage(t *testing.T) {
 		h.set(func(h *shipHost) { h.state = "opened" })
 		h.ship(false)
 		h.later(shipGrace)
-		h.m.shipPass(t.Context())
+		h.pass()
 		h.later(shipGrace)
 		h.want(shipReady, "")
 		if len(sentTexts(h.conv)) != 0 || h.ran("pr merge")+h.ran("mr merge") != 0 {
@@ -537,7 +559,7 @@ func TestShipFixesChecksForTwoRounds(t *testing.T) {
 		h.ship(true)
 		h.openRequest()
 		for round := 1; round <= maxCIRounds; round++ {
-			h.m.shipPass(t.Context())
+			h.pass()
 			if v := h.view(); v.State != shipFixing || v.Round != round || v.Of != maxCIRounds || v.needsYou() {
 				t.Fatalf("round %d = %+v", round, v)
 			}
@@ -577,7 +599,7 @@ func TestShipFixesChecksForTwoRounds(t *testing.T) {
 			t.Fatalf("while the owner's turn runs = %+v", v)
 		}
 		h.turn(2+maxCIRounds, nil)
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipFixing || v.Round != 1 {
 			t.Fatalf("after the owner's message = %+v", v)
 		}
@@ -619,7 +641,7 @@ func TestShipBringsTheBranchUpToDate(t *testing.T) {
 		}
 		h.set(func(h *shipHost) { h.checks = "success" })
 		h.later(shipGrace)
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipMerged {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -653,7 +675,7 @@ func TestShipNeverMovesOverLocalWork(t *testing.T) {
 		// The agent committed without a push.
 		commitFile(t, h.wt, "notes.txt", "mine\n")
 		local := gitOutput(t, h.wt, "rev-parse", "HEAD")
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipFixing || v.Reason != shipCommits || v.Round != 1 {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -673,7 +695,7 @@ func TestShipSendsAConflictOnce(t *testing.T) {
 		h.set(func(h *shipHost) { h.status = "conflict" })
 		h.ship(true)
 		h.openRequest()
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipConflict || v.Round != 1 || v.Of != maxCIRounds {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -689,7 +711,7 @@ func TestShipSendsAConflictOnce(t *testing.T) {
 		h.push("work.txt", "solved\n")
 		h.want(shipChecks, "")
 		h.later(shipGrace)
-		h.m.shipPass(t.Context())
+		h.pass()
 		if text := h.turn(3, nil); !strings.Contains(text, "It is behind main and the host could not update it.") {
 			t.Fatalf("message = %s", text)
 		}
@@ -722,7 +744,7 @@ func TestShipWaitsForPeople(t *testing.T) {
 		h.later(shipGrace)
 		h.want(shipWaiting, shipPolicy)
 		h.set(func(h *shipHost) { h.status, h.open = "mergeable", true })
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipFixing || v.Reason != shipDiscussions || v.Round != 1 {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -803,7 +825,7 @@ func TestShipNeedsYou(t *testing.T) {
 		h.want(shipChecks, "")
 		h.set(func(h *shipHost) { h.fail["pr list"] = errors.New("not signed in") })
 		for range shipReadTries {
-			h.m.shipPass(t.Context())
+			h.pass()
 			h.later(shipHoldMax)
 		}
 		h.want(shipNeedsYou, "the request could not be read")
@@ -821,7 +843,7 @@ func TestShipHoldsAndStops(t *testing.T) {
 	h.set(func(h *shipHost) { h.checks = "failed" })
 	h.ship(true)
 	h.openRequest()
-	h.m.shipPass(t.Context())
+	h.pass()
 	waitUntil(t, "the round", func() bool { return len(sentTexts(h.conv)) == 2 })
 	h.conv.EmitTurn(agentapi.TurnWorking, "")
 	if _, err := h.m.Cancel(h.id); err != nil {
@@ -829,7 +851,7 @@ func TestShipHoldsAndStops(t *testing.T) {
 	}
 	h.conv.EmitTurn(agentapi.TurnCancelled, "")
 	calls := len(h.calls)
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.Held != "stopped" || v.needsYou() || len(h.calls) != calls {
 		t.Fatalf("stopped = %+v, calls %q", v, h.calls[calls:])
 	}
@@ -930,7 +952,7 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 	}
 	h.set(func(h *shipHost) { h.checks = "success" })
 	h.later(shipGrace)
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
 	}
@@ -1163,7 +1185,7 @@ func TestShipMergedOnTheHostWhileHeld(t *testing.T) {
 	h.m.sessions[h.id].ownerStop = 1
 	h.m.mu.Unlock()
 	h.set(func(h *shipHost) { h.merge() })
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.State != shipChecks || v.Held != "stopped" {
 		t.Fatalf("held = %+v", v)
 	}
@@ -1202,7 +1224,7 @@ func TestShipClickOnAHeldThread(t *testing.T) {
 	}
 	h.set(func(h *shipHost) { h.checks = "success" })
 	h.later(shipGrace)
-	h.m.shipPass(t.Context())
+	h.pass()
 	if v := h.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
 	}
@@ -1223,7 +1245,7 @@ func TestShipFollowsTheHost(t *testing.T) {
 		h.want(shipChecks, "")
 		h.set(func(h *shipHost) { h.checks, h.slow = "success", true })
 		h.later(shipGrace)
-		h.m.shipPass(t.Context())
+		h.pass()
 		h.want(shipMerging, "")
 		h.want(shipMerging, "")
 		if n := h.ran("pr merge") + h.ran("mr merge"); n != 1 {
@@ -1237,7 +1259,7 @@ func TestShipFollowsTheHost(t *testing.T) {
 			t.Fatalf("%d merges", n)
 		}
 		h.set(func(h *shipHost) { h.slow = false; h.merge() })
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipMerged {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -1250,7 +1272,7 @@ func TestShipFollowsTheHost(t *testing.T) {
 			h.push("work.txt", "work\n")
 			h.set(func(h *shipHost) { h.state = "opened"; h.merge() })
 		})
-		h.m.shipPass(t.Context())
+		h.pass()
 		if v := h.view(); v.State != shipMerged || v.Ref != "pull request #12" {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -1266,16 +1288,17 @@ func TestShipFollowsTheHost(t *testing.T) {
 			h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
 			h.status = "need_rebase"
 		})
-		h.m.shipPass(t.Context())
+		h.pass()
 		gitIn(t, h.repo, "config", "core.sshCommand", "false")
+		h.set(func(h *shipHost) { h.down = true })
 		for range shipReadTries {
-			h.m.shipPass(t.Context())
+			h.pass()
 			h.later(shipHoldMax)
 		}
 		h.want(shipNeedsYou, "the request could not be read")
 		h.set(func(h *shipHost) { h.merge() })
 		h.later(shipHoldMax)
-		h.m.shipPass(t.Context())
+		h.pass()
 		if sum := summaryOf(t, h.m, h.id); sum.Ship.State != shipMerged || sum.Stage != StageActive {
 			t.Fatalf("merged without the proof here = %+v, stage %q", sum.Ship, sum.Stage)
 		}
