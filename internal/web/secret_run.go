@@ -124,7 +124,7 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 		m.mu.Unlock()
 		return none, err
 	}
-	use := agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": a.Command}, Workdir: s.workdir, PermissionKind: "shell", ToolCallID: call.CallID}
+	use := agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": a.Command}, Workdir: s.workdir, ToolCallID: call.CallID}
 	switch {
 	case !m.settings.SecretInput:
 		err = errors.New("the owner turned secret input off in Settings")
@@ -134,10 +134,6 @@ func (m *Manager) secretRun(ctx context.Context, id string, call agentapi.HostTo
 		err = errors.New("another command already waits for a secret or runs with one. Wait for it to end")
 	case s.declinedApprovals[key]:
 		err = errors.New("the owner already declined this command. Do not retry or work around it")
-	default:
-		if deny := m.editScopeDenyLocked(s, use); deny != "" {
-			err = errors.New(deny)
-		}
 	}
 	if err != nil {
 		m.mu.Unlock()

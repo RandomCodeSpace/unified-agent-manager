@@ -51,7 +51,6 @@ type toolGate struct {
 	ready      bool
 	closed     bool
 
-	permissionKinds map[string]string // verified MCP names; invalidated with ready
 	// mainOnly names the host tools only the main agent may call, and
 	// mainCalls maps the call IDs the preToolUse hook allowed the main agent
 	// to make to their tool.
@@ -336,8 +335,7 @@ func (a sdkSessionAdapter) DeselectAgent(ctx context.Context) error {
 
 // catalog reads the session's tool catalog without changing it: each of
 // originals must be listed exactly once and from no MCP server, so no MCP
-// tool shadows it. The MCP tools it lists are kept for permission
-// classification.
+// tool shadows it.
 func (d *toolGate) catalog(ctx context.Context, session sdkSession, originals ...copilot.Tool) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -352,11 +350,7 @@ func (d *toolGate) catalog(ctx context.Context, session sdkSession, originals ..
 	for _, tool := range originals {
 		matches[tool.Name] = 0
 	}
-	kinds := make(map[string]string)
 	for _, tool := range tools {
-		if tool.MCPServerName != nil && tool.MCPToolName != nil {
-			kinds[tool.Name] = "mcp"
-		}
 		if _, own := matches[tool.Name]; !own {
 			continue
 		}
@@ -375,7 +369,6 @@ func (d *toolGate) catalog(ctx context.Context, session sdkSession, originals ..
 	if d.closed || d.changes != changes || ctx.Err() != nil {
 		return errors.New("uam tool catalog observation was invalidated")
 	}
-	d.permissionKinds = kinds
 	d.session, d.ready = session.ID(), true
 	return nil
 }
@@ -433,17 +426,4 @@ func (d *toolGate) stop() {
 	d.closed, d.ready = true, false
 	d.mu.Unlock()
 	d.stopCancel()
-}
-
-// permissionKind uses only the catalog already proved for this session.
-func (d *toolGate) permissionKind(name string) string {
-	if d == nil {
-		return ""
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !d.ready || d.closed {
-		return ""
-	}
-	return d.permissionKinds[name]
 }

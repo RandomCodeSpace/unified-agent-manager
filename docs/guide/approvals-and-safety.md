@@ -100,10 +100,10 @@ The plan keeps the Thread's permission mode. **Implement in autopilot** and
 Linux account, files and credentials.** They can run commands, change files, read
 outside the Project and open web pages without asking.
 
-- In a Thread that you started, the main agent can also work and use Git in other Projects, add Projects, make folders,
-  and [[#Launch confirmations|start Threads]], also outside your home folder. Its
-  subagents can read there, but not write. Child Threads and routines stay in their own
-  Project.
+- In a Thread that you started, the main agent can also add Projects, make folders,
+  and [[#Launch confirmations|start Threads]], also outside your home folder.
+- All agents can work and use Git in other Projects, also subagents, child Threads and
+  routines.
 - **When you switch to Allow all, UAM can approve waiting requests at once**, also
   those under [[#Never automatic]] and [[#Leaving the sandbox]]. Answer or deny
   them first. If you switch back, these approvals stay.
@@ -208,10 +208,11 @@ choice.
 
 ## Git guard
 
-UAM refuses Git commands that often lose work: `git add .`, hard resets, wide
-restores, a stash without paths, `git push --force`, `-f` or `+branch`, deleting a
-branch on a remote, `--no-verify` and an empty `core.hooksPath`. The refusal names a
-safer command. This applies in every mode. `--force-with-lease` is allowed.
+UAM refuses Git commands that often lose work: hard resets, `git clean -f`, wide
+restores, a forced checkout, a stash without a tag, deleting a branch with commits
+that are not merged, `git push --force`, `-f` or `+branch`, and deleting a branch on
+a remote. The refusal names a safer command. This applies in every mode and in every
+folder. `--force-with-lease` is allowed.
 
 **A merged branch on a remote** may go. In an Allow all Thread that you started,
 the main agent can run `git push <remote> --delete <branch>`, for one or more
@@ -241,13 +242,12 @@ The card shows what gets lost. **View command and affected work** lists the file
 or commits. **Allow once** counts for this command in this turn only. If the
 files or the branch change before it runs, the approval ends.
 
-**Threads in one folder** share the branch and the staged files. Tell them to
-commit only their own files. A Thread in its own worktree stays on its branch. A
-child Thread commits there and does not push: its parent merges.
-
-In Allow all, the main agent of a Thread you started can use Git in other
-folders with `git -C <folder>`. UAM still protects a folder where another Thread
-works. Subagents can only read there.
+**Threads in one folder** share the branch and the staged files. While another
+Thread works in a folder, UAM also refuses what takes in its edits or changes its
+branch: `git add .`, `git add -A`, `git commit -a`, a stash of all files, and a
+switch. In all other folders, `git add .` is allowed. A Thread in its own worktree
+stays on its branch. A child Thread is told to commit there and not to push,
+because its parent merges.
 
 The guard reads the text of a command. A script or a computed folder can get
 past it.
@@ -266,15 +266,8 @@ covers one request. To give access for longer:
 load the skills and agents in it. **Revoke** ends the access while no Thread
 works. It does not undo changes.
 
-In Safe and Assisted, an agent cannot edit files of another Project, also not
-with such access. Ask for a Thread in that Project. **Shell commands can still
-write across Project boundaries.** Such changes can be missing from **Changes**.
-
-## Blocked web hosts
-
-When a page answers with 401, 403, 407 or 451, UAM does not ask it again for four
-days. After a 429, it waits ten minutes. This applies to the first part of the
-address, in all Threads. After two such parts, it applies to the whole host.
+This is also true for the folder of another Project: in Safe you answer the request,
+in Assisted the reviewer judges it. Changes there can be missing from **Changes**.
 
 ## Terminal
 

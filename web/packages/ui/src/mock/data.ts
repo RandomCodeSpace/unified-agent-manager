@@ -1327,12 +1327,12 @@ export function seed(): MockState {
 
 The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the upstream tracker has the [original report](https://example.com/issue/56.png).`,
         },
-        tool('fuse-i6', 2, {
+        tool('fetch-i6', 2, {
           name: 'web_fetch',
           title: 'Fetch reference documentation',
           status: 'failed',
           input: '{"url":"https://example.com/docs/reference"}',
-          output: 'uam fuse: example.com/docs refused 403 at 14:02 UTC; reopens 20:02 UTC',
+          output: 'Error: Failed to fetch https://example.com/docs/reference - status code 403',
         }),
         tool('i7', 1, {
           name: 'bash',

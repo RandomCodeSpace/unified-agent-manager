@@ -131,10 +131,7 @@ export const bash = (id: string, command: string): ToolCall => ({
   arguments: { command, description: `Run ${id}` },
 });
 
-/**
- * Commits `files` from an agent shell. uam's git guard refuses blanket staging
- * (`git add -A`), and the service's HOME has no git identity.
- */
+/** Commits `files` from an agent shell; the service's HOME has no git identity. */
 export const commit = (message: string, ...files: string[]) =>
   `git add ${files.join(' ')} && git -c user.name=agent -c user.email=agent@example.invalid commit -q -m '${message}'`;
 

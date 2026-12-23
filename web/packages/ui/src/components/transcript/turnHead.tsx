@@ -95,14 +95,12 @@ const EARLY_TONE = {
 } as const;
 
 /**
- * Text uam writes for the agent ("uam budget: …", "uam fuse: …") is not an error of the owner's: say what happened in
- * plain words, or nothing.
+ * Text uam writes for the agent ("uam budget: …") is not an error of the owner's: say what happened in plain words, or
+ * nothing.
  */
 export function ownerReason(reason: string | undefined): string | undefined {
   if (!reason) return undefined;
   if (/^uam budget:/i.test(reason)) return 'the thread reached its budget, so uam held the call';
-  const fuse = /^uam fuse: (\S+) refused (\d{3})\b[^;]*;\s*reopens (.+)$/i.exec(reason);
-  if (fuse) return `uam paused calls to ${fuse[1]} after it refused them (${fuse[2]}); they open again at ${fuse[3]}`;
   return /^uam [\w-]+:/i.test(reason) ? undefined : reason;
 }
 

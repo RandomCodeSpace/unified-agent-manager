@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -59,7 +60,7 @@ func readRemoteDelete(use agentapi.ToolUse, folder string) (d remoteDelete, ok b
 	for i, w := range call.Args {
 		words[i] = glabLiteral(w.Parts)
 	}
-	if slices.Contains(words, "") || !isGitWord(words[0]) {
+	if slices.Contains(words, "") || path.Base(words[0]) != "git" {
 		return d, false
 	}
 	d.dir, words = folder, words[1:]

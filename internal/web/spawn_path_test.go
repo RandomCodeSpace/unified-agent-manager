@@ -14,125 +14,6 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Both sides of a move and link targets belong to their resolved Project.
-func TestEditScopeProtectsOtherProjects(t *testing.T) {
-	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
-	m, prov, _ := newTestManager(t)
-	sum, _ := createSession(t, m, prov)
-	s := budgetSession(t, m, sum.ID)
-	outside := t.TempDir()
-	addProject(t, m, outside)
-	if err := os.Symlink(outside, filepath.Join(s.workdir, "escape")); err != nil {
-		t.Fatal(err)
-	}
-	noErr(t, os.Symlink(filepath.Join(outside, "new.go"), filepath.Join(s.workdir, "pending")))
-	noErr(t, os.Symlink("pending", filepath.Join(s.workdir, "indirect")))
-	noErr(t, os.Symlink("new.go", filepath.Join(s.workdir, "local")))
-	noErr(t, os.Symlink("loop", filepath.Join(s.workdir, "loop")))
-	m.mu.Lock()
-	state := m.sessionStateDirLocked(s)
-	m.mu.Unlock()
-	for name, tc := range map[string]struct {
-		use  agentapi.ToolUse
-		deny bool
-	}{
-		"read other project": {agentapi.ToolUse{Tool: "view", Args: map[string]any{"path": filepath.Join(outside, "b.go")}}, false},
-		"external edit":      {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": filepath.Join(t.TempDir(), "other.go")}}, false},
-		"relative edit":      {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": "src/a.go"}}, false},
-		"absolute inside":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": filepath.Join(s.workdir, "new.go")}}, false},
-		"temporary file":     {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": filepath.Join(os.TempDir(), "scratch-uam-test.txt")}}, false},
-		"session folder":     {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": filepath.Join(state, "files", "notes.md")}}, false},
-		"shell is not known": {agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": "echo x > /etc/x"}}, false},
-		"absolute outside":   {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": filepath.Join(outside, "b.go")}}, true},
-		"climbs out":         {agentapi.ToolUse{Tool: "edit", Args: map[string]any{"path": "../elsewhere/c.go"}}, false},
-		"patch outside":      {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a.go\n*** Add File: " + filepath.Join(outside, "d.go") + "\n*** End Patch"}}, true},
-		"link out":           {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "escape/e.go"}}, true},
-		"dangling outside":   {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "pending"}}, true},
-		"link to dangling":   {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "indirect"}}, true},
-		"unresolved link":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "loop"}}, true},
-		"dangling inside":    {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "local"}}, false},
-		"climbs from a link": {agentapi.ToolUse{Tool: "create", Args: map[string]any{"path": "escape/../h.go"}}, false},
-		"patch deletes out":  {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Delete File: " + filepath.Join(outside, "f.go") + "\n*** End Patch"}}, true},
-		"move into sibling":  {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Update File: a.go\n*** Move to: escape/g.go"}}, true},
-		"patch moves out":    {agentapi.ToolUse{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a.go\n*** Move to: ../g.go\n*** End Patch"}}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			tc.use.Workdir = s.workdir
-			v := m.preToolUse(t.Context(), s, tc.use)
-			if got := v.Deny != ""; got != tc.deny {
-				t.Fatalf("deny = %q", v.Deny)
-			}
-			other := strings.Contains(v.Deny, "belongs to project")
-			if tc.deny && (!strings.Contains(v.Deny, "uam scope:") || other && (!strings.Contains(v.Deny, "if the owner explicitly requested") || strings.Contains(v.Deny, "without asking the owner first"))) {
-				t.Fatalf("deny = %q", v.Deny)
-			}
-		})
-	}
-	// A subagent has no uam_create_task: it reports to its main agent.
-	if v := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "edit", AgentID: "sub", Workdir: s.workdir, Args: map[string]any{"path": filepath.Join(outside, "b.go")}}); !strings.Contains(v.Deny, "Report it to the main agent") || strings.Contains(v.Deny, createTaskToolName) {
-		t.Fatalf("subagent's deny = %q", v.Deny)
-	}
-	// A Thread another started has no uam_create_task either.
-	m.mu.Lock()
-	s.spawnedBy = "parent"
-	m.mu.Unlock()
-	if v := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "edit", Workdir: s.workdir, Args: map[string]any{"path": filepath.Join(outside, "b.go")}}); !strings.Contains(v.Deny, "Ask your parent thread parent") {
-		t.Fatalf("spawned thread's deny = %q", v.Deny)
-	}
-}
-
-// A Safe Thread in its Project's folder may run git anywhere but in another
-// Project: -C, --git-dir, --work-tree and GIT_DIR into one are refused, in
-// Safe. A refusal must not direct an unsolicited launch.
-func TestGitScopeKeepsAProjectFolderThreadOutOfOtherProjects(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	m, prov, _ := newTestManager(t)
-	sum, _ := createTask(t, m, prov, "safe")
-	s := budgetSession(t, m, sum.ID)
-	other := filepath.Join(home, "lib")
-	noErr(t, os.MkdirAll(filepath.Join(s.workdir, "sub"), 0o755))
-	noErr(t, os.MkdirAll(other, 0o755))
-	addProject(t, m, other)
-	plain := t.TempDir()
-	rel, err := filepath.Rel(s.workdir, other)
-	noErr(t, err)
-	run := func(command string) string {
-		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Workdir: s.workdir, Args: map[string]any{"command": command}}).Deny
-	}
-	for command, deny := range map[string]bool{
-		"git status":                                  false,
-		"git -C sub status":                           false,
-		"git -C " + s.workdir + " log":                false,
-		"git -C " + plain + " status":                 false,
-		"cd " + other + " && git status":              false, // it reads
-		"cd " + other + " && git commit -m x a.go":    true,
-		"git -C " + other + " cherry-pick abc":        true,
-		"git -C " + rel + " status":                   true,
-		"git -C sub -C ../" + rel + " status":         true,
-		"git --git-dir=" + other + "/.git log":        true,
-		"git --work-tree " + other + " checkout -- .": true,
-		"GIT_DIR=" + other + "/.git git log":          true,
-		"git -c core.worktree=" + other + " status":   true,
-		"git -C ~/lib status":                         true,
-		"timeout 5 git -C " + other + " commit -m x":  true,
-		"bash -c 'git -C " + other + " reset --hard'": true,
-		"git -C ~ status":                             false,
-	} {
-		got := run(command)
-		if (got != "") != deny || deny && (!strings.Contains(got, `is in project "lib"`) || !strings.Contains(got, "if the owner explicitly requested")) {
-			t.Errorf("%q: deny = %q", command, got)
-		}
-	}
-	// A worktree Thread keeps its own, stricter refusal.
-	m.mu.Lock()
-	s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
-	m.mu.Unlock()
-	if got := run("git -C " + other + " status"); !strings.Contains(got, "outside this thread's worktree") {
-		t.Fatalf("worktree thread: deny = %q", got)
-	}
-}
-
 func TestEditScopeFollowsProjectAcrossWorktrees(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, _ := createTask(t, m, prov, "yolo")
@@ -354,128 +235,60 @@ func TestCreateTaskPathAsksBeforeAddingAProject(t *testing.T) {
 	spawnRefused(t, m, prov, conv, fmt.Sprintf(`{"path":%q,"prompt":"p"}`, t.TempDir()), "only inside the home folder")
 }
 
-// A Thread in its own worktree runs git only on that worktree: -C,
-// --git-dir and --work-tree naming another folder are refused. A Thread in
-// the Project's folder is not limited.
-func TestGitScopeKeepsAWorktreeThreadInItsWorktree(t *testing.T) {
-	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, _ := createSession(t, m, prov)
-	s := budgetSession(t, m, sum.ID)
-	if err := os.MkdirAll(filepath.Join(s.workdir, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	main := t.TempDir()
-	run := func(command string) string {
-		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Workdir: s.workdir, Args: map[string]any{"command": command}}).Deny
-	}
-	if deny := run("git switch -q -c feat/d"); deny != "" {
-		t.Fatalf("a Thread in the Project folder may make a branch: %q", deny)
-	}
-	if deny := run("git -C " + main + " status"); deny != "" {
-		t.Fatalf("a Thread in the Project folder was limited: %q", deny)
-	}
-	m.mu.Lock()
-	s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
-	m.mu.Unlock()
-	for command, deny := range map[string]bool{
-		"git status":           false,
-		"git -C sub status":    false,
-		"git -C sub -C .. log": false,
-
-		"git -C " + s.workdir + " commit -m 'a b'":   false,
-		"cd " + main + " && git status":              false, // shell is not followed
-		"git -C " + main + " status":                 true,
-		"git -C sub -C ../.. status":                 true,
-		"git --git-dir=" + main + "/.git log":        true,
-		"git --work-tree " + main + " checkout -- .": true,
-		"echo ok; git -C ../ switch other":           true,
-		"git -C ~/elsewhere status":                  true,
-		"GIT_DIR=" + main + "/.git git log":          true,
-		"GIT_WORK_TREE=" + main + " git status":      true,
-		"git -c core.worktree=" + main + " status":   true,
-		"GIT_DIR=.git git log":                       false,
-		"git -c user.name=x commit -m y":             false,
-		"git switch -c other":                        true,
-	} {
-		if got := run(command); (got != "") != deny || deny && !strings.Contains(got, "uam scope: git ") && !strings.HasPrefix(got, gitGuardLead) {
-			t.Errorf("%q: deny = %q", command, got)
-		}
-	}
-	// Without the call's folder, relative values are read from the worktree.
-	noDir := func(command string) string {
-		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}}).Deny
-	}
-	if noDir("git -C sub status") != "" || noDir("git -C .. status") == "" {
-		t.Fatal("a call without its folder is not read from the worktree")
-	}
-}
-
-// A child can inherit Allow all, and a subagent shares the session. Neither
-// gets the main agent's write access. Dropping Allow all is immediate.
-func TestAllowAllProjectAccessRequiresOwnerAgent(t *testing.T) {
+// UAM refuses no edit and no git command for being in another Project, whoever
+// makes it: Copilot asks for a folder outside the Thread's own, and the mode
+// answers. The rules for lost work and for the Thread's own branch go with it.
+func TestEditsAndGitInAnotherProjectAreNotRefused(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, _ := createTask(t, m, prov, "yolo")
 	s := budgetSession(t, m, sum.ID)
 	other := t.TempDir()
 	addProject(t, m, other)
 	noErr(t, os.Symlink(other, filepath.Join(s.workdir, "linked")))
+	git := "git -C " + other + " "
 	for _, tc := range []struct {
 		name, agent, parent, routine string
 		mode                         store.Mode
-		unknown, allow               bool
+		unknown                      bool
 	}{
-		{"owner", "", "", "", store.ModeYolo, false, true},
-		{"subagent", "sub", "", "", store.ModeYolo, false, false},
-		{"child", "", "parent", "", store.ModeYolo, false, false},
-		{"routine", "", "", "scheduled", store.ModeYolo, false, false},
-		{"unknown", "", "", "", store.ModeYolo, true, false},
-		{"assisted", "", "", "", store.ModeAssisted, false, false},
-		{"safe", "", "", "", store.ModeSafe, false, false},
+		{"owner", "", "", "", store.ModeYolo, false},
+		{"subagent", "sub", "", "", store.ModeYolo, false},
+		{"child", "", "parent", "", store.ModeYolo, false},
+		{"routine", "", "", "scheduled", store.ModeYolo, false},
+		{"unknown", "", "", "", store.ModeYolo, true},
+		{"assisted", "", "", "", store.ModeAssisted, false},
+		{"safe", "", "", "", store.ModeSafe, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			setSession(m, sum.ID, func(s *webSession) {
-				s.mode, s.modeUnknown, s.spawnedBy, s.routineID, s.place = tc.mode, tc.unknown, tc.parent, tc.routine, nil
-			})
-			for _, use := range []agentapi.ToolUse{
-				{Tool: "edit", Args: map[string]any{"path": filepath.Join(other, "file")}},
-				{Tool: "create", Args: map[string]any{"path": "linked/new"}},
-				{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a\n*** Move to: linked/b\n*** End Patch"}},
-				shellUse("git -C " + other + " add file"),
-			} {
-				use.AgentID, use.Workdir = tc.agent, s.workdir
-				if v := m.preToolUse(t.Context(), s, use); (v.Deny == "") != tc.allow {
-					t.Errorf("%+v: denial %q", use, v.Deny)
-				}
-			}
-			for _, worktree := range []bool{false, true} {
-				if worktree {
-					setSession(m, sum.ID, func(s *webSession) {
+		for _, worktree := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s worktree=%v", tc.name, worktree), func(t *testing.T) {
+				setSession(m, sum.ID, func(s *webSession) {
+					s.mode, s.modeUnknown, s.spawnedBy, s.routineID, s.place = tc.mode, tc.unknown, tc.parent, tc.routine, nil
+					if worktree {
 						s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: s.workdir}
-					})
+					}
+				})
+				deny := func(use agentapi.ToolUse) string {
+					use.AgentID, use.Workdir, use.ToolCallID = tc.agent, s.workdir, mustUUID(t)
+					return m.preToolUse(t.Context(), s, use).Deny
 				}
-				git := "git -C " + other + " "
-				for _, cmd := range []string{git + "status", git + "log --oneline -5", git + "diff --stat HEAD", git + "show HEAD:main.go", "GIT_DIR=" + other + "/.git git log"} {
-					use := shellUse(cmd)
-					use.AgentID = tc.agent
-					if v := m.preToolUse(t.Context(), s, use); (v.Deny == "") != (tc.allow || tc.name == "subagent") {
-						t.Errorf("%s worktree=%v: denial %q", cmd, worktree, v.Deny)
+				for _, use := range []agentapi.ToolUse{
+					{Tool: "edit", Args: map[string]any{"path": filepath.Join(other, "file")}},
+					{Tool: "create", Args: map[string]any{"path": "linked/new"}},
+					{Tool: "apply_patch", Args: map[string]any{"patch": "*** Begin Patch\n*** Update File: a\n*** Move to: linked/b\n*** End Patch"}},
+					shellUse(git + "status"), shellUse(git + "add -A"), shellUse(git + "commit -m x"), shellUse(git + "diff --output=result"),
+					shellUse("GIT_DIR=" + other + "/.git git log"), shellUse("cd " + other + " && git commit -am x"),
+				} {
+					if got := deny(use); got != "" {
+						t.Errorf("%+v: denial %q", use, got)
 					}
 				}
-				for _, cmd := range []string{git + "diff --output=result", git + "log --out=result", git + "show --ext-diff", git + "-c core.pager=cmd log", git + "status && " + git + "add a", git + "log $options"} {
-					use := shellUse(cmd)
-					use.AgentID = tc.agent
-					if v := m.preToolUse(t.Context(), s, use); (v.Deny == "") != tc.allow {
-						t.Errorf("write or unknown %s worktree=%v: denial %q", cmd, worktree, v.Deny)
+				for cmd, want := range map[string]bool{git + "reset --hard": true, git + "clean -f": true, git + "push -f": true, "git switch other": worktree} {
+					if got := deny(shellUse(cmd)); (got != "") != want {
+						t.Errorf("%s: denial %q, want refused %v", cmd, got, want)
 					}
 				}
-			}
-			for _, cmd := range []string{"git switch other", "git -C " + other + " reset --hard"} {
-				if v := m.preToolUse(t.Context(), s, shellUse(cmd)); v.Deny == "" {
-					t.Errorf("allowed %s", cmd)
-				}
-			}
-		})
+			})
+		}
 	}
 }
 

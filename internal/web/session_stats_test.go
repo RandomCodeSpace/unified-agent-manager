@@ -292,7 +292,8 @@ func TestUAMCountsRoundTrip(t *testing.T) {
 	m.count("forks")
 	m.countN("trail_notes", 3)
 	m.countN("nothing", 0)
-	m.count("drawing.save") // an older version's count
+	m.count("drawing.save") // older versions' counts
+	m.count("fuse_permission")
 	m.counts.save()
 
 	var back uamCounts
@@ -348,7 +349,7 @@ func TestSessionStatsCostCounts(t *testing.T) {
 		failed("03", "f1", "Error: Failed to fetch https://Blocked.test/news - status code 403"),
 		usage("04", "opus", "", 10, 2e9, 1),
 		fetch("05", "f2", "https://blocked.test/index", ""),
-		failed("06", "f2", "Denied by preToolUse hook: uam fuse: blocked.test/* refused 403"),
+		failed("06", "f2", "Error: Failed to fetch https://blocked.test/index - status code 429"),
 		usage("07", "opus", "", 10, 1e9, 0),
 		fetch("08", "f3", "https://slow.test/x", "a1"),
 		failed("09", "f3", "TimeoutError: The operation was aborted due to timeout"),
@@ -388,7 +389,7 @@ func TestSessionStatsCostCounts(t *testing.T) {
 		"web_fetch.blocked_hosts":                   "2",
 		"web_fetch.blocked_hosts_in_2plus_sessions": "1",
 		"web_fetch.failure_status_403":              "2",
-		"web_fetch.failure_refused_by_fuse":         "1",
+		"web_fetch.failure_status_429":              "1",
 		"web_fetch.failure_timeout":                 "1",
 	})
 	assertStatsFileExcludes(t, got.Path, "blocked.test")

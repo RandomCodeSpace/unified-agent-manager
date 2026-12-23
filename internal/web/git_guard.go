@@ -3,10 +3,8 @@ package web
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -450,15 +448,15 @@ func shellScriptAt(words []string) int {
 	return 0
 }
 
-// The main agent in Allow all can target other folders. It still follows
-// the branch, shared checkout and destructive command rules. known reports
-// a folder of a Project or of a Thread's worktree: a git command that a cd
-// takes there is outside worktree, and one in a throwaway folder is not.
+// gitGuard is what the rules need to know of a Thread: its own worktree, "" for
+// none, the folder it works in, and whether the owner can approve what they
+// refuse (approvable). shared reports a folder that another unfinished Thread
+// works in, and otherCheckout one outside the Thread's own checkout.
 type gitGuard struct {
-	worktree, folder   string
-	across, readAcross bool
-	shared, known      func(dir string) bool
-	otherCheckout      func(dir string) bool
+	worktree, folder string
+	approvable       bool
+	shared           func(dir string) bool
+	otherCheckout    func(dir string) bool
 }
 
 // gitGuardToolUse checks direct Git calls. It cannot interpret every shell command.
@@ -466,11 +464,6 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 	return walkShellCalls(use, cmp.Or(use.Workdir, g.folder, g.worktree), func(call shellCall) string {
 		words := call.words
 		sub, args := gitSubcommand(words)
-		if g.worktree != "" && !g.across && (!g.readAcross || !gitInspection(call)) {
-			if deny := gitScopeCall(call, g); deny != "" {
-				return deny
-			}
-		}
 		// The branch and the edits here are safe from a command that acts on
 		// another checkout.
 		shared := gitSharedCall(sub, args)
@@ -479,7 +472,7 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 			return gitGuardLead + "this thread's worktree stays on its own branch. In another checkout, use " + elsewhere + ". To bring a file back here, use git restore <file>."
 		}
 		if deny := gitGuardCall(words, call.env); deny != "" {
-			if g.across {
+			if g.approvable {
 				switch sub {
 				case "reset", "restore", "branch", "worktree":
 					return deny + " Inspect what would be lost. If the owner's goal requires it, use uam_request_approval for a supported action. Respect a refusal."
@@ -496,14 +489,12 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 			if !other && g.worktree == "" && g.shared(folder) {
 				return deny
 			}
-			if g.across {
-				return gitTargets(call, func(_, value, target string) string {
-					if target = gitTargetDir(value, target); target != "" && g.shared(target) {
-						return deny
-					}
-					return ""
-				})
-			}
+			return gitTargets(call, func(_, value, target string) string {
+				if target = gitTargetDir(value, target); target != "" && g.shared(target) {
+					return deny
+				}
+				return ""
+			})
 		}
 		return ""
 	})
@@ -564,7 +555,8 @@ func gitChangesBranch(sub string, args []string) bool {
 }
 
 // gitSharedCall refuses, in a folder another unfinished Thread works in, the
-// git commands that commit or stash its edits or move the branch under it.
+// git commands that stage, commit or stash its edits or move the branch under
+// it.
 func gitSharedCall(sub string, args []string) string {
 	const lead = gitGuardLead + "another thread is working in this folder. "
 	opts := gitCommandOptions(sub, args)
@@ -572,71 +564,15 @@ func gitSharedCall(sub string, args []string) string {
 	paths := len(args) > len(opts)+1 || slices.ContainsFunc(opts, func(a string) bool { return !strings.HasPrefix(a, "-") })
 	switch {
 	case sub == "commit" && (shortFlag(opts, 'a', commitValued) || longOption(opts, "--all")),
-		sub == "add" && !paths && (shortOption(opts, 'u') || longOption(opts, "--update")):
-		return lead + "Commit only your own files: git add <file>..., then git commit without -a; -a and add -u take in its edits too."
+		sub == "add" && !paths && (shortOption(opts, 'u') || longOption(opts, "--update")),
+		sub == "add" && (shortOption(opts, 'A') || longOption(opts, "--all") || slices.ContainsFunc(args, isBlanketPath)):
+		return lead + "Commit only your own files: git add <file>..., then git commit without -a; -a, add -u, add -A and add . take in its edits too."
 	case sub == "stash" && (len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "push" || args[0] == "save") && len(opts)+1 >= len(args):
 		return lead + "A stash without paths takes its edits too: use git stash push -m <unique tag> -- <file>..., or commit your own files."
 	case gitChangesBranch(sub, args):
 		return lead + "Changing the branch here moves it too: stay on this branch, or in a checkout no thread works in use " + elsewhere + ". To bring a file back, use git restore <file>."
 	}
 	return ""
-}
-
-// noPushToolUse refuses shell calls running git push, gh pr create or glab mr
-// create for a Thread whose branch is merged by the Thread that started it.
-func noPushToolUse(use agentapi.ToolUse, branch string) string {
-	if branch == "" {
-		return ""
-	}
-	return walkShellCalls(use, use.Workdir, func(call shellCall) string {
-		return noPushCall(call.words, branch)
-	})
-}
-
-func noPushCall(words []string, branch string) string {
-	if len(words) == 0 {
-		return ""
-	}
-	refuse := func() string {
-		return fmt.Sprintf("uam: this thread's branch %s is merged by the thread that started it, so it is not pushed; commit and say what you committed.", branch)
-	}
-	if sub, _ := gitSubcommand(words); sub == "push" {
-		return refuse()
-	}
-	switch path.Base(words[0]) {
-	case "gh":
-		if hasTwoSubcommands(words[1:], "pr", "create") || hasTwoSubcommands(words[1:], "pr", "new") {
-			return refuse()
-		}
-	case "glab":
-		if hasTwoSubcommands(words[1:], "mr", "create") || hasTwoSubcommands(words[1:], "mr", "new") {
-			return refuse()
-		}
-	}
-	return ""
-}
-
-// hasTwoSubcommands reports whether args starts with first followed by second,
-// skipping -R/--repo flags accepted by gh and glab.
-func hasTwoSubcommands(args []string, first, second string) bool {
-	skip := func(i int) int {
-		for i < len(args) {
-			if args[i] == "-R" || args[i] == "--repo" {
-				i += 2
-			} else if strings.HasPrefix(args[i], "--repo=") || (strings.HasPrefix(args[i], "-R") && len(args[i]) > 2) {
-				i++
-			} else {
-				break
-			}
-		}
-		return i
-	}
-	i := skip(0)
-	if i >= len(args) || args[i] != first {
-		return false
-	}
-	i = skip(i + 1)
-	return i < len(args) && args[i] == second
 }
 
 func gitSubcommand(words []string) (string, []string) {
@@ -774,28 +710,13 @@ func gitGuardCall(words, env []string) string {
 	if sub == "" {
 		return ""
 	}
-	settings := gitSettings(words[1:len(words)-len(args)-1], env)
 	sets := func(prefix string) bool {
-		return slices.ContainsFunc(settings, func(s string) bool { return strings.HasPrefix(s, prefix) })
-	}
-	if sets("alias.") {
-		return gitGuardLead + "run the git command itself, not an alias set with -c alias.*: uam cannot read what an alias runs."
-	}
-	// Another folder of hooks is fine; one that holds none is --no-verify.
-	if (slices.Contains(settings, "core.hookspath=") || slices.Contains(settings, "core.hookspath=/dev/null")) && slices.Contains([]string{"commit", "push", "merge", "rebase", "am"}, sub) {
-		return gitGuardLead + "an empty core.hooksPath skips the checks the hooks run; use git " + sub + " without it and fix what they report."
+		return slices.ContainsFunc(gitSettings(words[1:len(words)-len(args)-1], env), func(s string) bool { return strings.HasPrefix(s, prefix) })
 	}
 	opts := gitCommandOptions(sub, args)
 	short := func(flag byte) bool { return shortOption(opts, flag) }
 	long := func(name string) bool { return longOption(opts, name) }
-	if long("--no-verify") || sub == "commit" && shortFlag(opts, 'n', commitValued) {
-		return gitGuardLead + "--no-verify skips the checks the hooks run; fix what they report instead."
-	}
 	switch sub {
-	case "add":
-		if short('A') || long("--all") || slices.ContainsFunc(args, isBlanketPath) {
-			return gitGuardLead + "stage explicit paths (git add <file>...), not everything: blanket staging sweeps in unrelated and secret files."
-		}
 	case "reset":
 		if long("--hard") || long("--merge") {
 			return gitGuardLead + "git reset --hard or --merge discards uncommitted work, including other Threads' in a shared folder; use git restore <file> for your own files, or commit first."
@@ -866,73 +787,6 @@ func gitGlobalTakesValue(word string) bool {
 	return false
 }
 
-func isGitWord(w string) bool { return path.Base(w) == "git" }
-
-// gitReadRule is what a git command that only reads may take: options that
-// must match exactly, and options that take a value (the next word, or
-// --name=value for a long one).
-type gitReadRule struct{ flags, values []string }
-
-var gitReadRules = map[string]gitReadRule{
-	"status":   {flags: []string{"-s", "--short", "-b", "--branch", "-sb", "--porcelain", "--porcelain=v1", "--porcelain=v2", "-uno", "--untracked-files=no"}},
-	"diff":     {flags: []string{"--stat", "--cached", "--staged", "--name-only", "--name-status", "--no-color", "--check", "-w"}},
-	"log":      {flags: []string{"--oneline", "--stat", "-p", "--name-only", "--name-status", "--no-color", "--graph", "--decorate"}, values: []string{"-n", "--max-count"}},
-	"show":     {flags: []string{"--stat", "--name-only", "--name-status", "--oneline", "--no-color", "--no-patch", "-s"}},
-	"ls-files": {flags: []string{"-m", "--modified", "-o", "--others", "-d", "--deleted", "-c", "--cached", "--exclude-standard"}},
-	"blame":    {flags: []string{"-w", "-s"}, values: []string{"-L"}},
-}
-
-// logCount is git log's -<number>.
-var logCount = regexp.MustCompile(`^-[0-9]{1,6}$`)
-
-// gitReads reports whether git sub with args only reads: a command of
-// gitReadRules with no option it does not list, a shortened one included. A
-// command name alone is insufficient: even git diff can write a file with
-// --output.
-func gitReads(sub string, args []string) bool {
-	rule, ok := gitReadRules[sub]
-	for i := 0; ok && i < len(args) && args[i] != "--"; i++ {
-		a := args[i]
-		if !strings.HasPrefix(a, "-") || a == "-" || slices.Contains(rule.flags, a) || sub == "log" && logCount.MatchString(a) {
-			continue
-		}
-		name, _, inline := strings.Cut(a, "=")
-		switch {
-		case inline && strings.HasPrefix(name, "--") && slices.Contains(rule.values, name):
-		case !inline && slices.Contains(rule.values, a) && i+1 < len(args):
-			i++
-		default:
-			return false
-		}
-	}
-	return ok
-}
-
-// gitInspection reports whether call is a git command that only reads.
-func gitInspection(call shellCall) bool {
-	words := call.words
-	if len(words) == 0 || !isGitWord(words[0]) || slices.Contains(words, "") {
-		return false
-	}
-	for _, e := range call.env {
-		if name, _, _ := strings.Cut(e, "="); !slices.Contains(gitScopeEnv, name) {
-			return false
-		}
-	}
-	for i := 1; i < len(words); i++ {
-		switch words[i] {
-		case "-C", "--git-dir", "--work-tree":
-			i++
-		case "--no-pager", "--no-optional-locks":
-		default:
-			if !strings.HasPrefix(words[i], "--git-dir=") && !strings.HasPrefix(words[i], "--work-tree=") {
-				return gitReads(words[i], words[i+1:])
-			}
-		}
-	}
-	return false
-}
-
 // gitScopeEnv are the environment variables that point git at another
 // repository or working tree.
 var gitScopeEnv = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}
@@ -963,30 +817,13 @@ func gitSettings(global, env []string) (settings []string) {
 	return settings
 }
 
-// gitScopeCall refuses a git command whose -C, --git-dir, --work-tree,
-// -c core.worktree or GIT_DIR-like variable names a folder outside g's
-// worktree, or that a cd takes to one of UAM's other folders; relative
-// values are read from the call's folder, after any earlier -C. A value
-// starting with ~ is taken as outside: the shell expands it to the home
-// folder.
-func gitScopeCall(call shellCall, g gitGuard) string {
-	scope := resolvedPath(g.worktree)
-	return gitTargets(call, func(flag, value, target string) string {
-		if target != "" && withinOwnDir(scope, target) ||
-			flag == gitMoved && (g.known == nil || !g.known(target)) {
-			return ""
-		}
-		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree: git -C %s <command>. Report additional work to your parent or main agent if delegated.", flag, value, scope, scope)
-	})
-}
-
 // gitMoved is the flag gitTargets gives for the folder a cd changed to.
 const gitMoved = "in"
 
 // gitTargets calls check with each folder a git command's -C, --git-dir,
 // --work-tree, -c core.worktree or GIT_DIR-like variable names, and with the
-// one a cd before it changed to when no -C follows and it does more than
-// read there; it returns the first refusal. target is the value read from the call's folder, after any
+// one a cd before it changed to when no -C follows; it returns the first
+// refusal. target is the value read from the call's folder, after any
 // earlier -C, with its links resolved; it is "" for a value starting with
 // ~, which the shell expands. Empty values are skipped.
 func gitTargets(call shellCall, check func(flag, value, target string) string) string {
@@ -995,7 +832,7 @@ func gitTargets(call shellCall, check func(flag, value, target string) string) s
 		return ""
 	}
 	_, args := gitSubcommand(words)
-	if call.moved && !slices.Contains(words[:len(words)-len(args)], "-C") && !gitInspection(call) {
+	if call.moved && !slices.Contains(words[:len(words)-len(args)], "-C") {
 		if deny := check(gitMoved, dir, dir); deny != "" {
 			return deny
 		}

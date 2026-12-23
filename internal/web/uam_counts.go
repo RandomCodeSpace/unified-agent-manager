@@ -79,8 +79,11 @@ func (c *uamCounts) loadLocked(st *store.Store) {
 	if err == nil && json.Unmarshal(data, &c.n) != nil {
 		c.n = map[string]int{}
 	}
-	// The counts of the removed diagram editor.
-	maps.DeleteFunc(c.n, func(name string, _ int) bool { return strings.HasPrefix(name, "drawing.") })
+	// The counts of the removed diagram editor, and of the removed refusals
+	// after a denied permission or web fetch.
+	maps.DeleteFunc(c.n, func(name string, _ int) bool {
+		return strings.HasPrefix(name, "drawing.") || strings.HasPrefix(name, "fuse_")
+	})
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Warn("read the uam counts failed", "error", err)
 	}
