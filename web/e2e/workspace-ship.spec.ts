@@ -8,7 +8,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { conversation, expect, openHome, test, threadState } from './harness';
+import { conversation, expect, lastUserText, openHome, test, threadState } from './harness';
 import { threadId } from './settings-helpers';
 import { ownService } from './shell-helpers';
 import { bash, chain, commit, git, startWorktreeThread, worktrees } from './workspace-helpers';
@@ -117,7 +117,7 @@ async function fakeGitLab(source: string) {
   };
 }
 
-test('one click ships a Thread: the agent pushes and opens the request, its row says each state, and the merge cleans up', async ({
+test('one click ships a Thread: the agent pushes and opens the request, a second model reads it, its row says each state, and the merge cleans up', async ({
   browser,
   uam,
   model,
@@ -132,9 +132,23 @@ test('one click ships a Thread: the agent pushes and opens the request, its row 
   try {
     const { page } = own;
     const saved = await page.request.patch('/api/settings', {
-      data: { ship: true, gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] },
+      data: { ship: true, ship_review: true, gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] },
     });
     expect(saved.ok()).toBe(true);
+    // The review is a background call: no tools, and a system prompt of its own. Its answer takes a while.
+    const reviews: string[] = [];
+    uam.scripts.push({
+      match: {
+        predicate: (req) =>
+          !req.tools?.length &&
+          req.messages.some((m) => m.role === 'system' && JSON.stringify(m.content).includes('You review a change')),
+      },
+      response: (req) => {
+        reviews.push(lastUserText(req));
+        return { content: '{"faults":[]}' };
+      },
+      chaos: { latencyMs: 4000 },
+    });
     chain(model, 'add a greeting', [[bash('write', 'echo hello > greeting.txt')]], 'Added greeting.txt.');
     const tree = await startWorktreeThread(page, own.project, 'add a greeting', true);
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -160,7 +174,10 @@ test('one click ships a Thread: the agent pushes and opens the request, its row 
     // The end of the turn has the request read at once; the owner's Refresh does it again.
     const column = page.getByRole('complementary', { name: 'Work' });
     const row = (state: string) => column.getByRole('link', { name: `Merge request !1: ${state}`, exact: true });
-    await expect(row('checks running')).toHaveAttribute('href', `${gitlab.web}/-/merge_requests/1`);
+    await expect(row('reviewing')).toHaveAttribute('href', `${gitlab.web}/-/merge_requests/1`);
+    await expect(row('checks running')).toBeVisible();
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toContain('+hello');
     expect(git(tree.path, 'rev-parse', '@{upstream}')).toBe(git(tree.path, 'rev-parse', 'HEAD'));
     const refresh = () => page.request.post(`/api/sessions/${id}/gitlab/refresh`, { data: {} });
     Object.assign(gitlab.mr, { pipeline: 'success', status: 'discussions_not_resolved' });

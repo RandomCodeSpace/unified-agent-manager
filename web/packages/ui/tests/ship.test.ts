@@ -11,10 +11,12 @@ test('a Ship says where it is in few words', () => {
   for (const [state, words] of [
     [{ state: 'opening' }, 'Opening'],
     [{ state: 'checks' }, 'Checks running'],
+    [{ state: 'checks', reason: 'review' }, 'Reviewing'],
     [{ state: 'fixing', ...round }, 'Fixing checks (round 1 of 2)'],
     [{ state: 'fixing', reason: 'discussions', ...round }, 'Answering review (round 1 of 2)'],
     [{ state: 'fixing', reason: 'commits', ...round }, 'Pushing commits (round 1 of 2)'],
     [{ state: 'fixing', reason: 'files', ...round }, 'Checking changed files (round 1 of 2)'],
+    [{ state: 'fixing', reason: 'review', ...round }, 'Checking findings (round 1 of 2)'],
     [{ state: 'fixing' }, 'Working on it'],
     [{ state: 'conflict', round: 2, of: 2 }, 'Conflict (round 2 of 2)'],
     [{ state: 'waiting', reason: 'approval' }, 'Waiting for approval'],

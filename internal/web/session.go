@@ -466,6 +466,10 @@ type webSession struct {
 	shipClick                 *shipClick // being saved; nil for none
 	shipErrs                  int
 	shipReadAt, shipHoldUntil time.Time
+	// shipReview is the last review of a Ship's request (ship_review.go), and
+	// shipReviewStop ends the one that runs in this service, nil when none does.
+	shipReview     *store.WebShipReview
+	shipReviewStop context.CancelFunc
 	// shipDropped is the request ID of a stopped Ship's message that was on
 	// its way: it is not sent (send).
 	shipDropped string

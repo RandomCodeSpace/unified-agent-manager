@@ -475,6 +475,23 @@ type WebShip struct {
 	Files []string `json:"files,omitempty"`
 }
 
+// WebShipReview is the look of a second model at the request of a Ship
+// (internal/web/ship_review.go). It outlives the Ship, so that a new click does
+// not have the same commit reviewed again.
+type WebShipReview struct {
+	// ShipAt is the StartedAt of the Ship it is the review of, and Head the
+	// commit it read.
+	ShipAt time.Time `json:"ship_at"`
+	Head   string    `json:"head"`
+	// State is running, found, sent, unsolved or done, or says why it was not
+	// done: limit, time or failed.
+	State string `json:"state"`
+	// Faults are what it found, one line each, and Left names the changed
+	// files it did not see, as a message does.
+	Faults []string `json:"faults,omitempty"`
+	Left   []string `json:"left,omitempty"`
+}
+
 // MaxShipUpdated bounds the updated heads a Ship remembers.
 const MaxShipUpdated = 50
 
@@ -699,6 +716,7 @@ type WebState struct {
 	Retries    int            `json:"retries,omitempty"`
 	Review     *WebReviewLoop `json:"review,omitempty"`
 	Ship       *WebShip       `json:"ship,omitempty"`
+	ShipReview *WebShipReview `json:"ship_review,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
