@@ -4,7 +4,6 @@
 // step as its badge, and the Settings switch turns the offer off. No specify CLI
 // runs: the folder holds the files Spec Kit 1.5.1 writes.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {
   binary,
@@ -16,6 +15,7 @@ import {
   send,
   startService,
   stopService,
+  tempRoot,
   test,
   threadState,
   type Project,
@@ -150,7 +150,7 @@ test('the SDD constitution from a local file is written into a Project that Set 
   uam,
 }) => {
   // Its own service, whose PATH has the stub: UAM looks the CLI up when it starts.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-sdd-'));
+  const root = tempRoot('sdd');
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'specify'), SPECIFY_STUB, { mode: 0o755 });
@@ -238,7 +238,7 @@ test('SDD lists the extensions built into specify, installs and removes one in a
   browser,
   uam,
 }) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-sdd-ext-'));
+  const root = tempRoot('sdd-ext');
   const bin = path.join(root, 'bin');
   const core = path.join(root, 'core-pack', 'extensions');
   fs.mkdirSync(bin);

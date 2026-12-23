@@ -41,13 +41,14 @@ func noJobStarts(t *testing.T, m *Manager) {
 	}
 }
 
-// reach waits until the work is inside the provider.
-func reach(t *testing.T, entered chan struct{}) {
+// reach waits until the work entered the provider. Work that ends first, with
+// what it gives to done, never will; one that hangs ends with the test binary.
+func reach[T any](t *testing.T, entered <-chan struct{}, done <-chan T) {
 	t.Helper()
 	select {
 	case <-entered:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the work did not reach the provider")
+	case got := <-done:
+		t.Fatalf("the work ended before it reached the provider: %v", got)
 	}
 }
 
@@ -146,7 +147,7 @@ func TestAJobAndWorkThatChangesDataExcludeEachOther(t *testing.T) {
 			})
 			done := make(chan error, 1)
 			go func() { done <- work() }()
-			reach(t, entered)
+			reach(t, entered, done)
 			noJobStarts(t, m)
 			close(release)
 			noErr(t, <-done)
@@ -215,7 +216,7 @@ func TestNoJobStartsBetweenARewindAndItsMessage(t *testing.T) {
 		}
 		done <- out
 	}()
-	reach(t, entered)
+	reach(t, entered, done)
 	noJobStarts(t, m)
 	close(release)
 	if out := <-done; out.Submission == nil || out.Submission.Status != SubmissionAccepted {
@@ -238,7 +239,7 @@ func TestNoJobStartsWhileAMessageOpensItsThread(t *testing.T) {
 		_, err := m.Submit(sum.ID, PromptRequest{Text: "go on", RequestID: mustUUID(t), Mode: ModeSend})
 		done <- err
 	}()
-	reach(t, entered)
+	reach(t, entered, done)
 	noJobStarts(t, m)
 	close(release)
 	noErr(t, <-done)
@@ -321,7 +322,7 @@ func TestARoutineRunAndAJobExcludeEachOther(t *testing.T) {
 	prov.SetOpenHook(func(*agenttest.Conversation) { close(entered); <-release })
 	_, err := m.RunRoutine("r")
 	noErr(t, err)
-	reach(t, entered)
+	reach[any](t, entered, nil)
 	noJobStarts(t, m)
 	prov.SetOpenHook(nil)
 	close(release)

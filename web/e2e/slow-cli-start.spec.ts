@@ -1,7 +1,6 @@
 // A Copilot CLI that answers too late, as on a busy machine: UAM starts, says what it waits for, and goes on by itself.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {
   binary,
@@ -12,6 +11,7 @@ import {
   openHome,
   startService,
   stopService,
+  tempRoot,
   test,
   threadState,
   type Project,
@@ -24,7 +24,7 @@ test('while Copilot is slow to start the page says so and keeps a typed message,
   workdir,
 }) => {
   // Its own service, whose PATH starts with a copilot that does not answer while the file is there.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-slow-'));
+  const root = tempRoot('slow');
   const bin = path.join(root, 'bin');
   const slow = path.join(root, 'slow');
   fs.mkdirSync(bin);

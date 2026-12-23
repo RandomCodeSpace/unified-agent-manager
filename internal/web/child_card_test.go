@@ -173,7 +173,11 @@ func TestWakeTurnNamesEveryDeliveredChild(t *testing.T) {
 	two, second := spawnOK(t, m, prov, conv, "call-2", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true,"name":"Two"}`, target))
 	first.EmitTurn(agentapi.TurnWorking, "")
 	second.EmitTurn(agentapi.TurnWorking, "")
+	// The fake lists a send before its hook runs, so the second note is waited
+	// for on its own.
+	noted := make(chan struct{})
 	conv.SetSendHook(func(context.Context, string) error {
+		defer close(noted)
 		second.EmitTurn(agentapi.TurnCompleted, "")
 		waitUntil(t, "the second end note", func() bool {
 			m.mu.Lock()
@@ -184,6 +188,7 @@ func TestWakeTurnNamesEveryDeliveredChild(t *testing.T) {
 	})
 	first.EmitTurn(agentapi.TurnCompleted, "")
 	waitSends(t, conv, 1)
+	<-noted
 	if note := conv.Request().Hooks.Prompt(t.Context()); strings.Count(note, "ended its turn: completed") != 2 {
 		t.Fatalf("the wake turn got %q", note)
 	}

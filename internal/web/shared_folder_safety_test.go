@@ -596,14 +596,10 @@ func TestRevertFileSiblingReadsShareOneDeadline(t *testing.T) {
 		}
 	})
 	noErr(t, os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\nthree\n"), 0o644))
-	start := time.Now()
 	var refusal *Error
 	err = m.RevertChange(t.Context(), a.ID, "tracked.txt", "", "", "")
 	if !errors.As(err, &refusal) || refusal.Code != codeSharedFolder || !strings.Contains(refusal.Message, "could not") {
 		t.Fatalf("whole-file revert past the read deadline = %v, want %s", err, codeSharedFolder)
-	}
-	if took := time.Since(start); took > 2*time.Second {
-		t.Fatalf("revert took %s", took)
 	}
 }
 

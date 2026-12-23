@@ -71,7 +71,14 @@ function chips() {
 
 describe('/btw', () => {
   test("is the first command and asks aside: the answer lands in the Task's asides and nothing goes to the agent", async () => {
-    const ask = vi.spyOn(api, 'askAside');
+    // The answer waits until the test has seen that it is waited for.
+    const askAside = api.askAside.bind(api);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const ask = vi.spyOn(api, 'askAside').mockImplementation(async (...args) => {
+      await held;
+      return askAside(...args);
+    });
     const prompt = vi.spyOn(api, 'prompt');
     const command = vi.spyOn(api, 'command');
     const { user } = await openTask('t3');
@@ -89,6 +96,7 @@ describe('/btw', () => {
     expect(shown.getByText('Waiting for the answer…')).toBeTruthy();
     // The wait is words here; the ring is the chip's alone.
     expect(dialog.querySelector('[data-spinner]')).toBeNull();
+    answer();
     expect(await shown.findByText(/TestDoctorDumbTerminal/)).toBeTruthy();
     expect(shown.getByRole('button', { name: 'About Asides', description: 'Never sent to the agent.' })).toBeTruthy();
     expect(questions(dialog)).toEqual([...KEPT, 'did the tests pass?']);

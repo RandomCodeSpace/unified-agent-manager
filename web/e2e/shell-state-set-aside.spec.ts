@@ -1,12 +1,11 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { binary, expect, startService, stopService, test } from './harness';
+import { binary, expect, startService, stopService, tempRoot, test } from './harness';
 
 const DRAFT_KEY = 'uam.draft.thread-from-before';
 
 test('a state file that cannot be read at start is reported and the drafts stay', async ({ browser }) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-set-aside-'));
+  const root = tempRoot('set-aside');
   const config = path.join(root, 'config');
   fs.mkdirSync(config, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(config, 'sessions.json'), '{"sessions": ');

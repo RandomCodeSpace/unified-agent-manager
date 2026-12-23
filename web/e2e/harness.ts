@@ -189,7 +189,9 @@ export class Model {
 
 // Keep E2E worker homes under os.tmpdir() (/tmp) rather than /dev/shm: Copilot CLI treats
 // paths outside /tmp differently when expanding ~/ and adds an extra workspace-access gate.
-const workerRoot = (index: number) => fs.mkdtempSync(path.join(os.tmpdir(), `uam-e2e-w${index}-`));
+/** A new folder for a test, by its real path: on a Mac the temporary folder is a link, and uam and Copilot name real paths. */
+export const tempRoot = (name: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `uam-e2e-${name}-`)));
+const workerRoot = (index: number) => tempRoot(`w${index}`);
 
 export function binary(): string {
   const bin = process.env.UAM_E2E_BIN;
@@ -252,11 +254,8 @@ export async function startService(
   ready.on('data', (chunk: string) => {
     report += chunk;
   });
-  await Promise.race([
-    once(ready, 'end'),
-    once(proc, 'exit'),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('uam did not report ready within 30s')), 30_000)),
-  ]);
+  // It reports, or it ends. How long that takes on a busy machine is the service's own matter; the test's time ends a hang.
+  await Promise.race([once(ready, 'end'), once(proc, 'exit')]);
   if (report.trim() !== 'ok') {
     throw new Error(
       `uam did not start: ${report.trim() || 'exited'}\n${fs.readFileSync(path.join(root, 'stdout.log'), 'utf8')}`,
@@ -570,6 +569,38 @@ export const enterOnRequest = (page: Page, done: (timeout: number) => Promise<vo
     await page.keyboard.press('Enter');
     await done(500);
   }).toPass();
+
+/**
+ * A popup in its place: open, and past the frame it starts in and the movement that follows. Before that it can stand
+ * elsewhere and take no press, so its measures say nothing.
+ */
+export async function opened(popup: Locator) {
+  await expect(popup).toBeVisible();
+  await expect(popup).not.toHaveAttribute('data-starting-style');
+  await popup.evaluate((el) =>
+    Promise.allSettled(
+      el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    ),
+  );
+}
+
+/**
+ * The key that opens the menu of the focused element. Chromium on a Mac has none, so there the element gets the event
+ * that the key sends elsewhere.
+ */
+export async function pressMenuKey(page: Page) {
+  if (process.platform !== 'darwin') return page.keyboard.press('Shift+F10');
+  await page.evaluate(() => {
+    const el = document.activeElement!;
+    const { left, bottom } = el.getBoundingClientRect();
+    el.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom }),
+    );
+  });
+}
 
 /** The open Thread's conversation. */
 export const conversation = (page: Page) => page.getByRole('region', { name: 'Conversation' });

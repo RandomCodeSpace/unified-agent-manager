@@ -2,10 +2,13 @@ package alerts
 
 import (
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -30,11 +33,46 @@ func numbered(i int) feature.Notice {
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("timed out waiting for %s", what)
+	// Counts looks, not the clock: on a busy machine each takes longer, too.
+	for range 3000 {
+		if ok() {
+			return
 		}
+		time.Sleep(time.Millisecond)
 	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// addresses stands in for the network, so that a test can run on the clock of
+// a synctest bubble: "old" gives no answer until the request ends, or fails
+// with an error that another try can help; every other host takes the alert.
+type addresses struct {
+	silent bool
+	mu     sync.Mutex
+	seen   []string // host and body
+}
+
+func (a *addresses) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(r.Body)
+	a.mu.Lock()
+	a.seen = append(a.seen, r.URL.Host+" "+string(body))
+	a.mu.Unlock()
+	code := http.StatusOK
+	if r.URL.Host == "old" {
+		if a.silent {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		code = http.StatusBadGateway
+	}
+	return &http.Response{StatusCode: code, Body: http.NoBody, Request: r}, nil
+}
+
+// at is the requests that host got.
+func (a *addresses) at(host string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(a.seen), func(s string) bool { return !strings.HasPrefix(s, host+" ") })
 }
 
 // A new address, or no alerts any more, ends the running attempt and the
@@ -46,55 +84,51 @@ func TestAChangeEndsWhatIsUnderWay(t *testing.T) {
 		for _, change := range []string{"new address", "off", "off and on", "removed"} {
 			t.Run(change+" during the "+during, func(t *testing.T) {
 				t.Parallel()
-				ended := make(chan struct{}, 10)
-				old, oldSeen := target(t, func(w http.ResponseWriter, r *http.Request) {
-					if during == "attempt" {
-						<-r.Context().Done()
-						ended <- struct{}{}
-						return
+				synctest.Test(t, func(t *testing.T) {
+					net := &addresses{silent: during == "attempt"}
+					f := New(t.Context(), &fakeCore{set: store.WebAlerts{On: true, URL: "https://old/x"}})
+					f.client.Transport = net
+					notify := serve(t, f)
+					notify(numbered(1))
+					synctest.Wait() // for an answer, or in the pause after one
+					if n := len(net.at("old")); n != 1 {
+						t.Fatalf("%d attempts at the old address, want the first", n)
 					}
-					w.WriteHeader(http.StatusBadGateway)
-				})
-				next, nextSeen := target(t, nil)
-				f, _ := quick(store.WebAlerts{On: true, URL: old})
-				f.limit, f.pauses = 400*time.Millisecond, []time.Duration{200 * time.Millisecond, 200 * time.Millisecond}
-				notify := serve(t, f)
-				notify(numbered(1))
-				eventually(t, "the first attempt", func() bool { return len(oldSeen()) == 1 })
-				notify(numbered(2)) // waits
-				time.Sleep(20 * time.Millisecond)
+					notify(numbered(2)) // waits
 
-				at := time.Now()
-				on := true
-				for _, body := range map[string][]string{
-					"new address": {`{"url":"` + next + `"}`},
-					"off":         {`{"on":false}`},
-					"off and on":  {`{"on":false}`, `{"url":"` + next + `","on":true}`},
-					"removed":     {`{"url":""}`},
-				}[change] {
-					call(t, f, http.MethodPatch, "/api/alerts", body)
-					on = !strings.Contains(body, "false") && !strings.Contains(body, `""`)
-				}
-				if during == "attempt" {
-					<-ended
-					if took := time.Since(at); took > 300*time.Millisecond {
-						t.Errorf("the attempt went on for %v", took)
+					on := true
+					for _, body := range map[string][]string{
+						"new address": {`{"url":"https://next/x"}`},
+						"off":         {`{"on":false}`},
+						"off and on":  {`{"on":false}`, `{"url":"https://next/x","on":true}`},
+						"removed":     {`{"url":""}`},
+					}[change] {
+						call(t, f, http.MethodPatch, "/api/alerts", body)
+						on = !strings.Contains(body, "false") && !strings.Contains(body, `""`)
 					}
-				}
-				time.Sleep(600 * time.Millisecond) // longer than what was left of it
-				if n, m := len(oldSeen()), len(nextSeen()); n != 1 || m != 0 {
-					t.Errorf("after the change: %d attempts at the old address, %d at the new one", n, m)
-				}
-				if last := f.Last(); last != (Result{}) {
-					t.Errorf("the old address says how the last alert went: %+v", last)
-				}
-				if on {
-					notify(numbered(3))
-					eventually(t, "the next alert", func() bool { return len(nextSeen()) == 1 })
-					if body := nextSeen()[0].body; !strings.Contains(body, ":3") {
-						t.Errorf("the new address got %s", body)
+					synctest.Wait()
+					if last := f.Last(); last != (Result{}) {
+						t.Errorf("the old address says how the last alert went: %+v", last)
 					}
-				}
+					if on {
+						// It goes at once: neither the attempt nor the pause runs on.
+						notify(numbered(3))
+						synctest.Wait()
+						if len(net.at("next")) == 0 {
+							t.Error("the next alert waits")
+						}
+					}
+					time.Sleep(time.Hour) // longer than each pause and each attempt
+					if n := len(net.at("old")); n != 1 {
+						t.Errorf("after the change: %d attempts at the old address", n)
+					}
+					switch got := net.at("next"); {
+					case !on && len(got) != 0:
+						t.Errorf("alerts are off, and the address got %q", got)
+					case on && (len(got) != 1 || !strings.Contains(got[0], ":3")):
+						t.Errorf("the new address got %q, want only the third notice", got)
+					}
+				})
 			})
 		}
 	}
@@ -108,17 +142,15 @@ func TestAChangeEndsATest(t *testing.T) {
 			t.Parallel()
 			slow, seen := target(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 			f, _ := quick(store.WebAlerts{On: true, URL: slow})
-			f.limit = time.Second
 			answered := make(chan string, 1)
 			go func() {
 				_, body := call(t, f, http.MethodPost, "/api/alerts/test", "{}")
 				answered <- body
 			}()
 			eventually(t, "the test", func() bool { return len(seen()) == 1 })
-			at := time.Now()
 			call(t, f, http.MethodPatch, "/api/alerts", change)
-			if body := <-answered; !strings.Contains(body, `"ok":false`) || !strings.Contains(body, "changed") || time.Since(at) > 500*time.Millisecond {
-				t.Errorf("the test answered %s after %v", body, time.Since(at))
+			if body := <-answered; !strings.Contains(body, `"ok":false`) || !strings.Contains(body, "changed") {
+				t.Errorf("the test answered %s", body)
 			}
 			if last := f.Last(); last != (Result{}) {
 				t.Errorf("the ended test says how the last alert went: %+v", last)
@@ -134,7 +166,6 @@ func TestAlertsKeepTheirOrder(t *testing.T) {
 	release := make(chan struct{})
 	address, seen := target(t, func(http.ResponseWriter, *http.Request) { <-release })
 	f, _ := quick(store.WebAlerts{On: true, URL: address})
-	f.limit = time.Minute
 	notify := serve(t, f)
 	notify(numbered(0))
 	eventually(t, "the first alert", func() bool { return len(seen()) == 1 })

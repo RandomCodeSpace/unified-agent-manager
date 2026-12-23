@@ -50,10 +50,14 @@ const nodes = (region: Locator) =>
 /** The box that scrolls the diff. */
 const scroller = (region: Locator) => region.locator('.overflow-y-auto', { has: region.page().locator('.diff') });
 
-/** Scrolls the diff to its start or its end. */
+/** Scrolls the diff to its start or its end, which moves on while the rows near it are laid out. */
 const scrollTo = (region: Locator, end: 'start' | 'end') =>
-  scroller(region).evaluate((el, to) => {
-    el.scrollTop = to === 'end' ? el.scrollHeight : 0;
+  scroller(region).evaluate(async (el, to) => {
+    const there = () => (to === 'end' ? el.scrollTop + el.clientHeight >= el.scrollHeight - 1 : el.scrollTop === 0);
+    do {
+      el.scrollTop = to === 'end' ? el.scrollHeight : 0;
+      await new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown)));
+    } while (!there());
   }, end);
 
 /** The comment button of the line that holds value `n`. */
@@ -105,10 +109,11 @@ test('find, selection and copy reach the lines of a long diff that are not drawn
   const find = (text: string) =>
     scroller(region).evaluate(async (el, t) => {
       if (!(window as unknown as { find: (t: string) => boolean }).find(t)) throw new Error(`${t} was not found`);
-      // Lines that wrap move the match on as those above it are laid out.
-      for (let i = 0; i < 4; i++) {
+      // Lines that wrap move the match on as those above it are laid out, until it rests in the middle.
+      for (let from = NaN; from !== el.scrollTop;) {
+        from = el.scrollTop;
         const match = document.getSelection()!.getRangeAt(0).getBoundingClientRect();
-        el.scrollTop += match.top - el.getBoundingClientRect().top - el.clientHeight / 2;
+        el.scrollTop += Math.round(match.top - el.getBoundingClientRect().top - el.clientHeight / 2);
         await new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown)));
       }
     }, text);
@@ -135,15 +140,17 @@ test('find, selection and copy reach the lines of a long diff that are not drawn
   });
   await expect(row(/value4730 = compute\(/)).toBeInViewport();
   expect((await match()).text).toBe('value4730');
-  expect(Math.abs((await match()).top - top)).toBeLessThan(4);
+  // The rows take the place of the texts one screen at a time; the line ends where it was.
+  await expect.poll(async () => Math.abs((await match()).top - top)).toBeLessThan(4);
 
   // From one line to another 3,000 rows on: a drag over the first lines, then Shift and a press in the last.
   await scrollTo(region, 'start');
-  const from = (await row(/value7 = compute\(/)
+  const first = row(/value7 = compute\(/)
     .locator('td')
-    .last()
-    .boundingBox())!;
-  await page.mouse.move(from.x + 60, from.y + 10);
+    .last();
+  // hover waits until the line stands still.
+  await first.hover({ position: { x: 60, y: 10 } });
+  const from = (await first.boundingBox())!;
   await page.mouse.down();
   await page.mouse.move(from.x + 90, from.y + 50, { steps: 4 });
   await page.mouse.up();

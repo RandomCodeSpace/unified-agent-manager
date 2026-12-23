@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -56,11 +57,12 @@ func (c *fakeCore) Address() string { return "https://uam.example.com/" }
 // secret is in each test address; nothing but the request may have it.
 const secret = "synthetic-topic-0001"
 
-// quick is a feature whose tries follow each other at once.
+// quick is a feature whose tries follow each other at once, and have the time
+// that a busy machine needs.
 func quick(set store.WebAlerts) (*Feature, *fakeCore) {
 	core := &fakeCore{set: set}
 	f := New(context.Background(), core)
-	f.limit, f.pauses = 200*time.Millisecond, []time.Duration{time.Millisecond, 2 * time.Millisecond}
+	f.limit, f.pauses = time.Hour, []time.Duration{time.Millisecond, 2 * time.Millisecond}
 	return f, core
 }
 
@@ -167,8 +169,6 @@ func TestSendToABadAddress(t *testing.T) {
 		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
 	}
 	var flaky atomic.Int32
-	hold := make(chan struct{})
-	defer close(hold)
 	for _, tc := range []struct {
 		name   string
 		answer http.HandlerFunc
@@ -180,12 +180,6 @@ func TestSendToABadAddress(t *testing.T) {
 		{"refused", status(http.StatusForbidden), 1, "The address answered with error 403."},
 		{"redirect to another host", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other, http.StatusTemporaryRedirect) }, 1, "The address leads to another one. Enter that one."},
 		{"redirect to itself", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusFound) }, 1, "The address leads to another one. Enter that one."},
-		{"slow", func(_ http.ResponseWriter, r *http.Request) {
-			select {
-			case <-hold:
-			case <-r.Context().Done():
-			}
-		}, 3, "The address did not answer in 15 seconds."},
 		{"cut", func(w http.ResponseWriter, _ *http.Request) {
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 				_ = conn.Close()
@@ -213,6 +207,19 @@ func TestSendToABadAddress(t *testing.T) {
 	if n := len(otherSeen()); n != 0 {
 		t.Fatalf("a redirect took %d alerts to another host", n)
 	}
+	synctest.Test(t, func(t *testing.T) {
+		silent := &addresses{silent: true}
+		f := New(t.Context(), &fakeCore{set: store.WebAlerts{On: true, URL: "https://old/" + secret}})
+		f.client.Transport = silent
+		started := time.Now()
+		deliver(f, finished)
+		if n := len(silent.at("old")); n != 3 || f.Last().Failure != "The address did not answer in 15 seconds." {
+			t.Errorf("slow: %d tries and %q", n, f.Last().Failure)
+		}
+		if took, want := time.Since(started), 3*sendTime+f.pauses[0]+f.pauses[1]; took != want {
+			t.Errorf("slow: the tries took %v, want %v", took, want)
+		}
+	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +236,6 @@ func TestSendToABadAddress(t *testing.T) {
 		"https://alerts.example.invalid/\x7f" + secret: unusableText,
 	} {
 		f, _ := quick(store.WebAlerts{On: true, URL: address})
-		f.limit = 5 * time.Second
 		deliver(f, finished)
 		if got := f.Last().Failure; got != want {
 			t.Errorf("%s = %q, want %q", strings.ReplaceAll(address, secret, "…"), got, want)

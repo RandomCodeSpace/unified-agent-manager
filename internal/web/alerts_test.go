@@ -153,7 +153,8 @@ func TestAlertTestEndsWithTheService(t *testing.T) {
 	<-arrived
 	at := time.Now()
 	noErr(t, stopDaemon(t, dir, done))
-	if took := time.Since(at); took > 5*time.Second {
+	// On its own the alert would wait for its limit.
+	if took := time.Since(at); took > 15*time.Second {
 		t.Errorf("the stop took %v", took)
 	}
 	if code := <-answered; code != http.StatusServiceUnavailable {

@@ -36,7 +36,8 @@ test('Health says what needs a look and opens the page for it; Check again reads
   expect(text).toContain('[look at this] GitHub Copilot sign-in: Signed out. Only custom models can run.');
   expect(text).toMatch(/\n {2}terminal: (true|false)\n/);
   expect(text).toMatch(/\n {2}Projects: \d+\n/);
-  expect(text).toMatch(/ INFO uam web started pid=\d+\n/);
+  // The report ends with the newest log lines: one that this test caused, its Project left out, not one from the start.
+  expect(text).toContain(' INFO web project added\n');
   for (const secret of [
     uam.token,
     uam.home,

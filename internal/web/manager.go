@@ -364,7 +364,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		ctx:            ctx,
 		cancel:         cancel,
 		wake:           make(chan struct{}, 1),
-		review:         reviewState{wake: make(chan struct{}, 1), first: 5 * time.Second, every: time.Minute},
+		review:         reviewState{wake: make(chan struct{}, 1), first: gitHubFirstPass, every: time.Minute},
 		referenceScans: make(chan struct{}, referenceScanLimit),
 		infos:          map[string]ProviderInfo{},
 		modelsAt:       map[string]time.Time{},

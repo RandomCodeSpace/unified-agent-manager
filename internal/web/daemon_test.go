@@ -21,6 +21,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -74,6 +75,9 @@ func serveDaemon(t *testing.T, cfg DaemonConfig) (dir string, done <-chan error,
 	dir = ownerOnlyDir(t)
 	t.Setenv("UAM_SESSION_DIR", dir)
 	t.Setenv("UAM_CONFIG_DIR", t.TempDir())
+	// The service counts the usage of the tools in the home folder: with the
+	// developer's own it writes to the settings folder all through a test.
+	t.Setenv("HOME", t.TempDir())
 	logs = &lockedBuffer{}
 	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { uamlog.SetLogger(previous) })
@@ -352,12 +356,14 @@ func TestStopReturnsWhenTheCallerGivesUp(t *testing.T) {
 	}
 }
 
-// folderFiles reads every file under dir, so a test can prove none changed.
+// folderFiles reads every file under dir, so a test can prove none changed. It
+// leaves out the memory that the readers of the usage database share: a running
+// service changes it when it only reads.
 func folderFiles(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	noErr(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || strings.HasSuffix(path, ".db-shm") {
 			return err
 		}
 		info, err := d.Info()
@@ -487,4 +493,72 @@ func TestPortInUseNamesTheNextPort(t *testing.T) {
 			t.Errorf("portInUse(%s) = %q, want %q", listen, err, want)
 		}
 	}
+}
+
+// pipes is a listener whose connections are in memory, so they run on the
+// clock of a synctest bubble.
+type pipes struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (p *pipes) Accept() (net.Conn, error) {
+	select {
+	case c := <-p.conns:
+		return c, nil
+	case <-p.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (p *pipes) Close() error { p.once.Do(func() { close(p.closed) }); return nil }
+
+func (p *pipes) Addr() net.Addr { return &net.UnixAddr{Name: "pipe"} }
+
+func (p *pipes) dial() net.Conn {
+	client, server := net.Pipe()
+	p.conns <- server
+	return client
+}
+
+// The stop does not wait for a connection that a browser opened ahead, but
+// does for a request that is being answered.
+func TestStopClosesConnectionsWithoutARequest(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const work = 2 * time.Second
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(work)
+			_, _ = io.WriteString(w, "done")
+		})}
+		closeUnasked(srv)
+		ln := &pipes{conns: make(chan net.Conn), closed: make(chan struct{})}
+		served := make(chan error, 1)
+		go func() { served <- srv.Serve(ln) }()
+
+		ahead, asked := ln.dial(), ln.dial()
+		answer := make(chan string, 1)
+		go func() {
+			_, _ = io.WriteString(asked, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+			data, _ := io.ReadAll(asked)
+			answer <- string(data)
+		}()
+		synctest.Wait()
+
+		started := time.Now()
+		noErr(t, srv.Shutdown(t.Context()))
+		if took := time.Since(started); took < work || took > work+time.Second {
+			t.Errorf("the stop took %v, want the %v of the request", took, work)
+		}
+		if n, err := ahead.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
+			t.Errorf("the unused connection read %d bytes, %v; want its end", n, err)
+		}
+		if got := <-answer; !strings.HasSuffix(got, "done") {
+			t.Errorf("the request got %q", got)
+		}
+		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("Serve = %v", err)
+		}
+	})
 }

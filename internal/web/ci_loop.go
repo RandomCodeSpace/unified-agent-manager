@@ -252,6 +252,10 @@ func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGat
 	return m.queueCIRound(id, f)
 }
 
+// gitHubFirstPass is how long after the start githubLoop first polls; a var
+// for tests.
+var gitHubFirstPass = 5 * time.Second
+
 // githubLoop reads GitHub Actions every minute (gitHubCIPass), and every
 // other minute the review comments and merge state of both hosts' pull and
 // merge requests (reviewPass). A Ship is read when it is due (shipDue), and

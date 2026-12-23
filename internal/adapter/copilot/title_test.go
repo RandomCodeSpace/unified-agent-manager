@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -261,65 +261,67 @@ func TestTitleAlwaysDeletesItsSession(t *testing.T) {
 // aborts the model request before its session goes.
 func TestUtilityTimeoutSaysWhichStageWaited(t *testing.T) {
 	t.Parallel()
-	// Long enough for the fake CLI to start under -race, so the deadline
-	// lands while the model is answering.
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	p, fc := titleProvider(func(ctx context.Context, _ copilot.MessageOptions) (string, error) {
-		<-ctx.Done()
-		return "", errors.New("waiting for session.idle: " + ctx.Err().Error())
+	// The clock of the bubble only moves while everything waits, so the
+	// deadline lands while the model is answering, however slow the machine is.
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		p, fc := titleProvider(func(ctx context.Context, _ copilot.MessageOptions) (string, error) {
+			<-ctx.Done()
+			return "", errors.New("waiting for session.idle: " + ctx.Err().Error())
+		})
+		defer func() { _ = p.Shutdown(context.Background()) }()
+		_, err := p.Title(ctx, agentapi.TitleRequest{Model: "gpt-5-mini", Text: "x"})
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.HasPrefix(err.Error(), "the Utility model did not answer within 45 s (its session was open after 0.0 s)") {
+			t.Fatalf("timeout error = %v", err)
+		}
+		fs := fc.sessions[0]
+		fs.mu.Lock()
+		aborts := fs.aborts
+		fs.mu.Unlock()
+		if aborts != 1 || len(fc.deleted) != 1 {
+			t.Fatalf("timed-out call: %d aborts, deleted %v", aborts, fc.deleted)
+		}
 	})
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	_, err := p.Title(ctx, agentapi.TitleRequest{Model: "gpt-5-mini", Text: "x"})
-	if !errors.Is(err, context.DeadlineExceeded) || !regexp.MustCompile(`^the Utility model did not answer within 0\.\d s \(its session was open after 0\.\d s\)`).MatchString(err.Error()) {
-		t.Fatalf("timeout error = %v", err)
-	}
-	fs := fc.sessions[0]
-	fs.mu.Lock()
-	aborts := fs.aborts
-	fs.mu.Unlock()
-	if aborts != 1 || len(fc.deleted) != 1 {
-		t.Fatalf("timed-out call: %d aborts, deleted %v", aborts, fc.deleted)
-	}
 }
 
 // A Utility session whose detach the CLI never answers is still deleted,
 // and the call ends without holding the CLI busy.
 func TestUtilityCleanupDoesNotWaitOnAHungDetach(t *testing.T) {
-	orig := titleDeleteTimeout
-	titleDeleteTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { titleDeleteTimeout = orig })
-	block := make(chan struct{})
-	t.Cleanup(func() { close(block) })
-	var fc *fakeClient
-	var p *webProvider
-	p, fc = titleProvider(func(context.Context, copilot.MessageOptions) (string, error) {
+	// On a fake clock the call takes only what it waits.
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		t.Cleanup(func() { close(block) })
+		var fc *fakeClient
+		var p *webProvider
+		p, fc = titleProvider(func(context.Context, copilot.MessageOptions) (string, error) {
+			fc.mu.Lock()
+			s := fc.sessions[len(fc.sessions)-1]
+			fc.mu.Unlock()
+			s.mu.Lock()
+			s.disconnectHook = func() error { <-block; return nil }
+			s.mu.Unlock()
+			return "Fix the build", nil
+		})
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		start := time.Now()
+		title, err := p.Title(context.Background(), agentapi.TitleRequest{Model: "gpt-5-mini", Text: "x"})
+		if err != nil || title != "Fix the build" {
+			t.Fatalf("Title = %q, %v", title, err)
+		}
+		if d := time.Since(start); d != titleDeleteTimeout {
+			t.Fatalf("Title took %s, want %s for the detach", d, titleDeleteTimeout)
+		}
 		fc.mu.Lock()
-		s := fc.sessions[len(fc.sessions)-1]
+		deleted := len(fc.deleted)
 		fc.mu.Unlock()
-		s.mu.Lock()
-		s.disconnectHook = func() error { <-block; return nil }
-		s.mu.Unlock()
-		return "Fix the build", nil
+		p.mu.Lock()
+		running := p.utilities
+		p.mu.Unlock()
+		if deleted != 1 || running != 0 {
+			t.Fatalf("deleted %d, utilities running %d", deleted, running)
+		}
 	})
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	start := time.Now()
-	title, err := p.Title(context.Background(), agentapi.TitleRequest{Model: "gpt-5-mini", Text: "x"})
-	if err != nil || title != "Fix the build" {
-		t.Fatalf("Title = %q, %v", title, err)
-	}
-	if d := time.Since(start); d > titleDeleteTimeout+2*time.Second {
-		t.Fatalf("Title took %s", d)
-	}
-	fc.mu.Lock()
-	deleted := len(fc.deleted)
-	fc.mu.Unlock()
-	p.mu.Lock()
-	running := p.utilities
-	p.mu.Unlock()
-	if deleted != 1 || running != 0 {
-		t.Fatalf("deleted %d, utilities running %d", deleted, running)
-	}
 }
 
 func TestSecondsReadsAsTimeTaken(t *testing.T) {

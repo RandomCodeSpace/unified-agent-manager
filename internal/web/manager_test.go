@@ -99,15 +99,17 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	waitUntilFor(t, 5*time.Second, what, cond)
 }
 
-// waitUntilFor is waitUntil with its own bound.
+// waitUntilFor is waitUntil with its own bound, which only ends a hang. It
+// counts looks at cond, not the clock: on a busy machine each look takes
+// longer, and so does what the test waits for.
 func waitUntilFor(t *testing.T, bound time.Duration, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(bound)
-	for time.Now().Before(deadline) {
+	const pause = 5 * time.Millisecond
+	for range bound / pause {
 		if cond() {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(pause)
 	}
 	t.Fatalf("timed out waiting for %s", what)
 }
@@ -165,12 +167,9 @@ func TestEmitNeverBlocksOnAbsentOrStalledSubscribers(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
 
-	start := time.Now()
+	// An emit that waits for a reader never returns: nobody reads here.
 	for i := range 20000 {
 		conv.EmitDelta("a1", agentapi.ItemAssistant, fmt.Sprintf("tok%d ", i))
-	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("emitting with no subscribers took %s", elapsed)
 	}
 
 	stalled, _, err := m.Subscribe(sum.ID) // never read
@@ -178,14 +177,10 @@ func TestEmitNeverBlocksOnAbsentOrStalledSubscribers(t *testing.T) {
 	global, _, err := m.Subscribe("") // never read either
 	noErr(t, err)
 	payload := strings.Repeat("x", 1024)
-	start = time.Now()
 	for i := range 5000 {
 		conv.EmitItem(agentapi.Item{ID: fmt.Sprintf("i%d", i), Kind: agentapi.ItemAssistant, Text: payload})
 	}
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Fatalf("emitting with a stalled subscriber took %s", elapsed)
-	}
 	select {
 	case <-stalled.Gone():
 	default:

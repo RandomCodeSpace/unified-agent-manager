@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -90,51 +91,54 @@ func TestWebStopUnconfirmedDetachesOnlyThisConversation(t *testing.T) {
 		{"abort hangs", func(h webHarness) { useSession(h.conv, hangingAbortSession{h.fs}) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			shortStop(t)
-			h := openWeb(t)
-			otherSink := &recSink{}
-			other, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "other", Events: otherSink})
-			mustOK(t, err)
-			startTurn(t, h)
-			tc.abort(h)
-			began := time.Now()
-			if err := h.conv.Cancel(context.Background()); err != nil {
-				t.Fatalf("Stop = %v; the turn ends either way", err)
-			}
-			if took := time.Since(began); took > time.Second {
-				t.Fatalf("Stop took %v", took)
-			}
-			waitFor(t, "the detached exit", func() bool { return exitOf(h.sink) != nil })
-			exit := exitOf(h.sink)
-			if !exit.Detached || exit.Error != stopUnconfirmed {
-				t.Fatalf("exit = %+v", exit)
-			}
-			if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled || turn.Error != stopUnconfirmed {
-				t.Fatalf("turn = %+v", turn)
-			}
-			waitFor(t, "the session detach", h.fs.isDisconnected)
-			if started, forced := h.fc.counts(); started != 1 || forced != 0 || h.fc.pingCount() != 1 {
-				t.Fatalf("CLI started %d, force-stopped %d, pinged %d", started, forced, h.fc.pingCount())
-			}
-			if other.(*conversation).isClosed() || exitOf(otherSink) != nil {
-				t.Fatal("another conversation on the CLI ended")
-			}
-			if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "late"}); !errors.Is(err, agentapi.ErrClosed) {
-				t.Fatalf("send on the detached conversation = %v", err)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				shortStop(t)
+				h := openWeb(t)
+				otherSink := &recSink{}
+				other, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "other", Events: otherSink})
+				mustOK(t, err)
+				startTurn(t, h)
+				tc.abort(h)
+				began := time.Now()
+				if err := h.conv.Cancel(context.Background()); err != nil {
+					t.Fatalf("Stop = %v; the turn ends either way", err)
+				}
+				// On a fake clock Stop takes only what it waits for the abort.
+				if took := time.Since(began); took > webStopLockWait+webStopRPCWait {
+					t.Fatalf("Stop took %v", took)
+				}
+				waitFor(t, "the detached exit", func() bool { return exitOf(h.sink) != nil })
+				exit := exitOf(h.sink)
+				if !exit.Detached || exit.Error != stopUnconfirmed {
+					t.Fatalf("exit = %+v", exit)
+				}
+				if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled || turn.Error != stopUnconfirmed {
+					t.Fatalf("turn = %+v", turn)
+				}
+				waitFor(t, "the session detach", h.fs.isDisconnected)
+				if started, forced := h.fc.counts(); started != 1 || forced != 0 || h.fc.pingCount() != 1 {
+					t.Fatalf("CLI started %d, force-stopped %d, pinged %d", started, forced, h.fc.pingCount())
+				}
+				if other.(*conversation).isClosed() || exitOf(otherSink) != nil {
+					t.Fatal("another conversation on the CLI ended")
+				}
+				if err := h.conv.Send(context.Background(), agentapi.Prompt{Text: "late"}); !errors.Is(err, agentapi.ErrClosed) {
+					t.Fatalf("send on the detached conversation = %v", err)
+				}
 
-			// The next message resumes the conversation on the same CLI.
-			sink := &recSink{}
-			again, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "s-1", Events: sink})
-			if err != nil {
-				t.Fatalf("reopen: %v", err)
-			}
-			if err := again.Send(context.Background(), agentapi.Prompt{Text: "next"}); err != nil {
-				t.Fatalf("send after reopen: %v", err)
-			}
-			if started, _ := h.fc.counts(); started != 1 || len(h.fc.resume) != 1 {
-				t.Fatalf("reopen started %d CLIs, resumed %d", started, len(h.fc.resume))
-			}
+				// The next message resumes the conversation on the same CLI.
+				sink := &recSink{}
+				again, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "s-1", Events: sink})
+				if err != nil {
+					t.Fatalf("reopen: %v", err)
+				}
+				if err := again.Send(context.Background(), agentapi.Prompt{Text: "next"}); err != nil {
+					t.Fatalf("send after reopen: %v", err)
+				}
+				if started, _ := h.fc.counts(); started != 1 || len(h.fc.resume) != 1 {
+					t.Fatalf("reopen started %d CLIs, resumed %d", started, len(h.fc.resume))
+				}
+			})
 		})
 	}
 }
@@ -500,36 +504,36 @@ func TestWebReopenWaitsForADetachStillAnsweringPermissions(t *testing.T) {
 // A detach that never returns delays a reopen only until it is due: release
 // stops waiting for it then too.
 func TestWebReopenStopsWaitingWhenTheDetachIsDue(t *testing.T) {
-	wait := webDetachWait
-	webDetachWait = 100 * time.Millisecond
-	t.Cleanup(func() { webDetachWait = wait })
-	h := openWeb(t)
-	never := make(chan struct{})
-	t.Cleanup(func() { close(never) })
-	h.fs.mu.Lock()
-	h.fs.disconnectHook = func() error {
-		<-never
-		return nil
-	}
-	h.fs.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if err := h.conv.Close(ctx); err == nil {
-		t.Fatal("Close did not give up waiting for the detach")
-	}
-	reopen := func() time.Duration {
-		began := time.Now()
-		if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "s-1", Events: &recSink{}}); err != nil {
-			t.Fatal(err)
+	// On a fake clock a reopen takes only what it waits.
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		never := make(chan struct{})
+		t.Cleanup(func() { close(never) })
+		h.fs.mu.Lock()
+		h.fs.disconnectHook = func() error {
+			<-never
+			return nil
 		}
-		return time.Since(began)
-	}
-	if took := reopen(); took > time.Second {
-		t.Fatalf("first reopen waited %v", took)
-	}
-	if took := reopen(); took > 50*time.Millisecond {
-		t.Fatalf("a later reopen waited %v for a detach long due", took)
-	}
+		h.fs.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		if err := h.conv.Close(ctx); err == nil {
+			t.Fatal("Close did not give up waiting for the detach")
+		}
+		reopen := func() time.Duration {
+			began := time.Now()
+			if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: "s-1", Events: &recSink{}}); err != nil {
+				t.Fatal(err)
+			}
+			return time.Since(began)
+		}
+		if took := reopen(); took <= 0 || took > webDetachWait {
+			t.Fatalf("first reopen waited %v, want what is left of %v", took, webDetachWait)
+		}
+		if took := reopen(); took != 0 {
+			t.Fatalf("a later reopen waited %v for a detach long due", took)
+		}
+	})
 }
 
 // A reopen waits for every detach of the session in flight, not only the

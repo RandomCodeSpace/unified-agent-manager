@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -410,7 +411,11 @@ func TestCacheDirFallbacks(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("HOME", dir)
-	if got := cacheDir(); got != filepath.Join(dir, ".cache", "uam") {
+	home := filepath.Join(dir, ".cache", "uam")
+	if runtime.GOOS == "darwin" {
+		home = filepath.Join(dir, "Library", "Caches", "uam")
+	}
+	if got := cacheDir(); got != home {
 		t.Fatalf("home cache dir = %s", got)
 	}
 	UseStderr(nil)

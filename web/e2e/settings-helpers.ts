@@ -1,10 +1,9 @@
 // Helpers of the settings cases (settings-*.spec.ts).
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { binary } from './harness';
+import { binary, tempRoot } from './harness';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
 
@@ -74,6 +73,17 @@ export async function quietBackground(uam: Api): Promise<() => Promise<void>> {
   const restore = await keepSettings(uam, ['title_model', 'suggest_replies']);
   await uam.api('PATCH', '/api/settings', { title_model: { copilot: 'none' }, suggest_replies: false });
   return restore;
+}
+
+/** Stops what runs on the worker's service, which its cases share: some end with a turn still running. */
+export async function stopThreads(uam: Api) {
+  const running = async () =>
+    ((await uam.api('GET', '/api/sessions')) as { id: string; state: string }[]).filter((s) =>
+      ['starting', 'working'].includes(s.state),
+    );
+  // One that ended a moment ago refuses the stop.
+  for (const { id } of await running()) await uam.api('POST', `/api/sessions/${id}/cancel`).catch(() => {});
+  await expect.poll(running).toEqual([]);
 }
 
 /** Turns Settings → Autopilot on, which a Thread needs to offer Autopilot, until the returned function puts the setting back. */
@@ -185,7 +195,7 @@ export async function mockMcpServer(
  * startService gives it, for ownService. `remove` deletes it.
  */
 export function binaryWith(env: Record<string, string>): { bin: string; remove: () => void } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-env-'));
+  const dir = tempRoot('env');
   const bin = path.join(dir, 'uam');
   const exports = Object.entries(env)
     .map(([k, v]) => `export ${k}='${v}'\n`)

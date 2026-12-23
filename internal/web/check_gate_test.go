@@ -400,3 +400,16 @@ func TestCheckGateSettingsAndCommands(t *testing.T) {
 		t.Fatalf("cleared = %s", got)
 	}
 }
+
+// A file is named as its folder spells it.
+func TestNameInSpellsAFileAsItsFolderDoes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRepoFile(t, dir, "README.md", "")
+	writeRepoFile(t, dir, "Makefile", "")
+	for name, want := range map[string]string{"makefile": "Makefile", "Makefile": "Makefile", "GNUmakefile": "GNUmakefile"} {
+		if got := nameIn(dir, name); got != want {
+			t.Errorf("nameIn(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

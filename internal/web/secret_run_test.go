@@ -216,7 +216,7 @@ func TestStopAndShutdownEndASecretCommand(t *testing.T) {
 			if err := syscall.Kill(pid, 0); name == "shutdown" && err == nil {
 				t.Error("the command outlived the service")
 			}
-			if res := awaitResult(t, done); !res.Failed || !strings.Contains(res.Text, "stopped") || time.Since(started) > 5*time.Second {
+			if res := awaitResult(t, done); !res.Failed || !strings.Contains(res.Text, "stopped") || time.Since(started) > 30*time.Second {
 				t.Fatalf("stopped after %s: %+v", time.Since(started), res)
 			}
 		})

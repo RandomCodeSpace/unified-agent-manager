@@ -1,10 +1,9 @@
 // Threads from the open issues of a Project's repository (docs/guide/git-and-gitlab.md, "Threads from open issues").
 // glab is a stub on the service's PATH: nothing here reaches a GitLab host.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, lastUserText, newThread, openHome, test, threadState } from './harness';
+import { conversation, expect, lastUserText, newThread, openHome, tempRoot, test, threadState } from './harness';
 import { ownService } from './shell-helpers';
 import { git, worktrees } from './workspace-helpers';
 
@@ -44,7 +43,7 @@ test('ticked issues each start a Thread with the title and link, one that fails 
   model,
   workdir,
 }) => {
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-glab-'));
+  const bin = tempRoot('glab');
   fs.writeFileSync(path.join(bin, 'glab'), GLAB, { mode: 0o755 });
   git(workdir, 'remote', 'add', 'origin', 'https://git.example.test/team/app.git');
   for (const n of [12, 9, 15]) model.reply(`## GitLab issue #${n}`, `Looked at issue ${n}.`);

@@ -169,6 +169,16 @@ func TestCLIReleaseReadsInstalledLatestAndManual(t *testing.T) {
 		}
 	})
 
+	t.Run("npm that fails", func(t *testing.T) {
+		npm := filepath.Join(f.bin, "npm")
+		writeFile(t, npm, "#!/bin/sh\necho 'npm is broken' >&2\nexit 1\n", 0o755)
+		t.Cleanup(func() { writeFile(t, npm, fmt.Sprintf(npmScript, f.dir), 0o755) })
+		rel, err := p.CLIRelease(ctx)
+		if err == nil || !strings.Contains(err.Error(), "npm root -g: npm is broken") || rel.Installed != "1.1.93-1" {
+			t.Fatalf("CLIRelease = %+v, %v; want the installed version, and why there is no newest one", rel, err)
+		}
+	})
+
 	t.Run("global folder not writable", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root writes anywhere")

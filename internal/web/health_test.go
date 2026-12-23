@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -411,26 +412,28 @@ func TestHealthOfTheInstalledUAM(t *testing.T) {
 // panics is a line of its own that holds up no other.
 func TestHealthProbesAreBounded(t *testing.T) {
 	t.Parallel()
-	hang := make(chan struct{})
-	defer close(hang)
-	line := func(name string) healthProbe {
-		return healthProbe{name, func(context.Context) []HealthCheck { return []HealthCheck{{Name: name, State: healthOK}} }}
-	}
-	started := time.Now()
-	got := runProbes(t.Context(), time.Second, []healthProbe{
-		line("a"), {"hangs", func(context.Context) []HealthCheck { <-hang; return nil }},
-		{"panics", func(context.Context) []HealthCheck { panic("x") }}, line("b"),
+	synctest.Test(t, func(t *testing.T) {
+		hang := make(chan struct{})
+		defer close(hang)
+		line := func(name string) healthProbe {
+			return healthProbe{name, func(context.Context) []HealthCheck { return []HealthCheck{{Name: name, State: healthOK}} }}
+		}
+		started := time.Now()
+		got := runProbes(t.Context(), time.Second, []healthProbe{
+			line("a"), {"hangs", func(context.Context) []HealthCheck { <-hang; return nil }},
+			{"panics", func(context.Context) []HealthCheck { panic("x") }}, line("b"),
+		})
+		var names []string
+		for _, c := range got {
+			names = append(names, c.Name+" "+c.State)
+		}
+		if want := []string{"a ok", "hangs look", "panics look", "b ok"}; !slices.Equal(names, want) || time.Since(started) != time.Second {
+			t.Fatalf("checks = %q after %s, want %q after one second", names, time.Since(started), want)
+		}
+		if !strings.Contains(got[1].Text, "No answer in 1 seconds.") {
+			t.Fatalf("hung probe = %+v", got[1])
+		}
 	})
-	var names []string
-	for _, c := range got {
-		names = append(names, c.Name+" "+c.State)
-	}
-	if want := []string{"a ok", "hangs look", "panics look", "b ok"}; !slices.Equal(names, want) || time.Since(started) > 4*time.Second {
-		t.Fatalf("checks = %q after %s, want %q", names, time.Since(started), want)
-	}
-	if !strings.Contains(got[1].Text, "No answer in 1 seconds.") {
-		t.Fatalf("hung probe = %+v", got[1])
-	}
 }
 
 // The page's route runs the checks on each request, signed in only; the

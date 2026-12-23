@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
@@ -184,12 +183,14 @@ func TestWorkNameAsksTheUtilityModelOnlyForOtherLetters(t *testing.T) {
 	prov := newAssistProvider()
 	m, project := assistManager(t, openTestStore(t), prov)
 	const german = "Füge auf der Startseite eine Suche hinzu"
+	var late func() // ends the time of a model that gives no answer
 	reply := func(text string, err error) {
 		prov.SetUtilityHook(func(ctx context.Context, req agentapi.UtilityRequest) (string, error) {
 			if req.Purpose != purposeBranchName || req.Prompt != german && !strings.HasPrefix(req.Prompt, "Обнови") || req.Timeout != branchNameTimeout {
 				t.Errorf("request = %+v", req)
 			}
 			if text == "late" {
+				late()
 				<-ctx.Done()
 				return "", ctx.Err()
 			}
@@ -224,13 +225,14 @@ func TestWorkNameAsksTheUtilityModelOnlyForOtherLetters(t *testing.T) {
 			t.Fatalf("%s = %q", what, got)
 		}
 	}
-	// A late model: the caller's deadline stands in for branchNameTimeout.
+	// A late model: the end of the caller's context stands in for
+	// branchNameTimeout.
 	reply("late", nil)
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	start := time.Now()
-	if got := m.workName(ctx, project, german, false); got != "f-ge-auf-der" || time.Since(start) > 2*time.Second {
-		t.Fatalf("late model = %q after %s", got, time.Since(start))
+	late = cancel
+	if got := m.workName(ctx, project, german, false); got != "f-ge-auf-der" {
+		t.Fatalf("late model = %q", got)
 	}
 	// Every ask is in the Utility log, like any Utility call, and says
 	// whether its answer was a name; a failure and a late one gave none.

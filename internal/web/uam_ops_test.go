@@ -153,10 +153,12 @@ func TestUAMReadSenseFiltersAndPaging(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	caller, conv := createSession(t, m, prov)
-	at := time.Now()
+	// A page also ends at 16 KiB: the folder and the time are fixed, so that
+	// the rows of 50 Threads fit whatever this machine's paths and clock are.
+	at := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
 	m.mu.Lock()
 	for i := 0; i < 57; i++ {
-		s := newSession(fmt.Sprintf("row-%03d", i), prov.Name(), fmt.Sprintf("Task %d", i), caller.Workdir, "", at)
+		s := newSession(fmt.Sprintf("row-%03d", i), prov.Name(), fmt.Sprintf("Task %d", i), "/work", "", at)
 		s.projectID = caller.ProjectID
 		s.stage = StageArchived
 		s.base = StateCompleted

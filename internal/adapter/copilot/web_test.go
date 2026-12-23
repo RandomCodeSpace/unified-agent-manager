@@ -654,15 +654,19 @@ func mustOK(t testing.TB, err error) {
 	}
 }
 
+// waitFor waits until cond holds. Its bound only ends a hang, so it counts
+// looks at cond, not the clock: on a busy machine each look takes longer, and
+// so does what the test waits for.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+	const pause = 2 * time.Millisecond
+	for range 3 * time.Second / pause {
+		if cond() {
+			return
 		}
-		time.Sleep(2 * time.Millisecond)
+		time.Sleep(pause)
 	}
+	t.Fatalf("timed out waiting for %s", what)
 }
 
 type webHarness struct {
@@ -2824,8 +2828,15 @@ func TestWebCheckStopsTheLoadersChild(t *testing.T) {
 	script := "#!/bin/sh\necho \"$@\" >" + argsFile + "\nsleep 60 >/dev/null 2>&1 &\necho $! >" + pidFile + "\nwait\n"
 	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o755))
 	p := newWebProvider(func() (sdkClient, error) { return nil, errors.New("no runtime in this test") }, time.Hour)
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go func() { // the time of the check is up once the loader and its child run
+		for ; ctx.Err() == nil; time.Sleep(5 * time.Millisecond) {
+			if raw, _ := os.ReadFile(pidFile); strings.HasSuffix(string(raw), "\n") {
+				cancel()
+			}
+		}
+	}()
 	if err := p.Check(ctx); err == nil {
 		t.Fatal("a hung check passed")
 	}
