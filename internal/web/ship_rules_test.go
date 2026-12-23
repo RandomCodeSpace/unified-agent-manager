@@ -639,6 +639,13 @@ func TestShipLeavesAPolicysRequestToTheOwner(t *testing.T) {
 			if h.ask("sandbox", push, h.wt, func(ix *agentapi.Interaction) { ix.LeavesSandbox = true }) {
 				t.Error("allowed to leave the sandbox")
 			}
+			// The same words can come with a question about a path or an address.
+			if h.ask("path", "git add /srv/other/notes.md", h.wt, func(ix *agentapi.Interaction) { ix.PathAccess = "shell" }) {
+				t.Error("allowed a path outside the folder")
+			}
+			if h.ask("address", push, h.wt, func(ix *agentapi.Interaction) { ix.URLs = []string{"https://example.com/x"} }) {
+				t.Error("allowed an address")
+			}
 		})
 	}
 }
@@ -669,14 +676,13 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 				}{
 					{"git push -u origin " + h.branch, h.wt, true},
 					{"git push -u origin " + h.branch, filepath.Join(h.wt, "docs"), true},
-					// Copilot CLI 1.0.129 names no folder: each command starts in the
-					// Thread's.
-					{"git push -u origin " + h.branch, "", true},
-					{"cd docs && git push -u origin " + h.branch, "", false},
-					{"git -C docs push -u origin " + h.branch, "", false},
-					{"pushd docs && git push -u origin " + h.branch, "", false},
-					{"GIT_DIR=docs/.git git push -u origin " + h.branch, "", false},
-					{"(cd docs; git push -u origin " + h.branch + ")", "", false},
+					// Where it runs is not known.
+					{"git push -u origin " + h.branch, "", false},
+					{"cd docs && git push -u origin " + h.branch, h.wt, false},
+					{"git -C docs push -u origin " + h.branch, h.wt, false},
+					{"pushd docs && git push -u origin " + h.branch, h.wt, false},
+					{"GIT_DIR=docs/.git git push -u origin " + h.branch, h.wt, false},
+					{"(cd docs; git push -u origin " + h.branch + ")", h.wt, false},
 					{"git push -u origin " + h.branch, h.repo, false},
 					{"git push -u origin " + h.branch, outside, false},
 					{"git push -u origin " + h.branch, filepath.Join(h.wt, "away"), false},

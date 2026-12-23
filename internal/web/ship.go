@@ -478,7 +478,7 @@ func shipNames(names ...string) error {
 // forked from.
 func (m *Manager) shipRepo(ctx context.Context, dir, remote, path string) string {
 	if gate, ok := m.glab.originOf(ctx, dir, remote); ok {
-		return gate.repoArg()
+		return m.glab.withWeb(ctx, gate).repoArg()
 	}
 	return path
 }
@@ -906,13 +906,13 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 			v.checks = checksRunning
 		}
 	}
+	// Until GitLab has tried the new head, a conflict is that of the one before.
+	recheck := strings.HasPrefix(view.Check, "cannot_be_merged_recheck")
 	switch view.Status {
 	case "mergeable":
 	case "conflict":
 		v.hold = holdConflict
-		// Until GitLab has tried the new head, this is the conflict of the one
-		// before.
-		if strings.HasPrefix(view.Check, "cannot_be_merged_recheck") {
+		if recheck {
 			v.hold = holdChecking
 		}
 	case "need_rebase":
@@ -928,7 +928,7 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 	default:
 		v.hold = shipPolicy
 	}
-	if view.Conflicts {
+	if view.Conflicts && !recheck {
 		v.hold = holdConflict
 	}
 	return v, nil
@@ -1642,14 +1642,16 @@ func fetchBranch(ctx context.Context, dir, branch string) error {
 // request ix, whatever s's mode: only in a turn one of the Ship's own messages
 // started, not in one of the owner's or of another Thread. To leave the
 // provider's sandbox is more than the click gave: the repository's hooks would
-// leave it too. Nor does the click hold for a turn the owner stops. While
-// ix.judged it is not known yet (judgeShipLocked). The caller holds mu.
+// leave it too. So is a question about another path or an address, and a command
+// in a folder that is not known. Nor does the click hold for a turn the owner
+// stops. While ix.judged it is not known yet (judgeShipLocked). The caller holds
+// mu.
 func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
-	if !s.shipping() || s.stopping() || s.activeTiming < 0 || s.turnOrigin != turnShip || ix.Kind != agentapi.InteractionPermission || ix.LeavesSandbox {
+	if !s.shipping() || s.stopping() || s.activeTiming < 0 || s.turnOrigin != turnShip || ix.Kind != agentapi.InteractionPermission || ix.LeavesSandbox || ix.Cwd == "" || ix.PathAccess != "" || len(ix.URLs) > 0 {
 		ix.ship = nil
 		return false
 	}
-	l := shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: cmp.Or(ix.Cwd, s.workdir)}
+	l := shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}
 	if v := ix.ship; v == nil || v.limits != l || v.command != ix.Command {
 		m.judgeShipLocked(s, ix, l)
 	}

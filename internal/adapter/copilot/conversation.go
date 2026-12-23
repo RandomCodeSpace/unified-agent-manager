@@ -50,14 +50,16 @@ type conversation struct {
 	// with their callbacks by request ID.
 	links            requestLinks
 	stoppedSubagents map[string]bool
-	assistedRules    string // OpenRequest.AssistedInstructions
-	assistedModel    string // the reviewer of the assisted mode last applied, "" in manual
-	tr               *transcript
-	subs             *subagentLog
-	turnErr          string
-	turnFailure      agentapi.TurnFailure // what came with turnErr; read only while it is set
-	rateReset        time.Time            // the reset a Fusion offer of this turn reported; zero for none
-	idles            int
+	// shellDirs has the folder a shell call starts in, by the call (noteShellDir).
+	shellDirs     map[string]string
+	assistedRules string // OpenRequest.AssistedInstructions
+	assistedModel string // the reviewer of the assisted mode last applied, "" in manual
+	tr            *transcript
+	subs          *subagentLog
+	turnErr       string
+	turnFailure   agentapi.TurnFailure // what came with turnErr; read only while it is set
+	rateReset     time.Time            // the reset a Fusion offer of this turn reported; zero for none
+	idles         int
 	// Once the provider reports foreground idle, session.idle is only its
 	// broader background-work boundary and must not end another turn.
 	assistantIdleSeen bool

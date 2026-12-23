@@ -101,9 +101,7 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	switch r := d.PermissionRequest.(type) {
 	case *rpc.PermissionRequestShell:
 		in.Command = r.FullCommandText
-		if r.ResolvedWorkingDirectory != nil {
-			in.Cwd = *r.ResolvedWorkingDirectory
-		}
+		in.Cwd = cmp.Or(deref(r.ResolvedWorkingDirectory), c.shellDirs[in.ToolCallID])
 	case *rpc.PermissionRequestURL:
 		in.URLs = []string{r.URL}
 	case *rpc.PermissionRequestHook:
@@ -135,6 +133,33 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	add(agentapi.Option{ID: "reject", Label: "Deny", Reject: true}, &rpc.PermissionDecisionReject{})
 	c.pending[d.RequestID] = in
 	c.emitInteractionLocked(in)
+}
+
+// shellStartArgs are the arguments of a bash call that change nothing in where
+// its command starts.
+var shellStartArgs = []string{"command", "description", "mode", "initial_wait"}
+
+// noteShellDir keeps the folder that the main agent's shell call in starts in,
+// because the CLI does not put it into the permission request (1.0.129). The CLI
+// starts each command afresh in the session's folder, which the hook names. A
+// call that names a shell (shellId) can run where that one was made, and what an
+// argument not known here does is not known: then the request has no folder.
+func (c *conversation) noteShellDir(in copilot.PreToolUseHookInput) {
+	args, _ := in.ToolArgs.(map[string]any)
+	if in.ToolName != "bash" || in.AgentID != "" || in.ToolCallID == "" || args == nil {
+		return
+	}
+	for arg := range args {
+		if !slices.Contains(shellStartArgs, arg) {
+			return
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.shellDirs == nil || len(c.shellDirs) >= maxToolCalls {
+		c.shellDirs = map[string]string{}
+	}
+	c.shellDirs[in.ToolCallID] = in.WorkingDirectory
 }
 
 // approveOnce is the option that allows one request and nothing more.

@@ -325,7 +325,7 @@ func (h *shipHost) glab(args []string) (string, error) {
 	defer h.mu.Unlock()
 	line := strings.Join(args, " ")
 	h.calls = append(h.calls, line)
-	const repo = "gitlab.example.com/" + shipRepoPath
+	const repo = "https://gitlab.example.com/" + shipRepoPath
 	for name, err := range h.fail {
 		if err != nil && strings.HasPrefix(line, name) {
 			return "", err
@@ -1972,6 +1972,7 @@ func TestReadGitLabShipStates(t *testing.T) {
 		`{"state":"opened","detailed_merge_status":"requested_changes","head_pipeline":{"id":9,"status":"manual"}}`:                   {state: "open", hold: shipDiscussions, checks: checksFailed, failed: []string{"pipeline #9 waits for a manual job"}},
 		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged","has_conflicts":true}`:                {state: "open", hold: holdConflict},
 		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged_recheck","has_conflicts":false}`:       {state: "open", hold: holdChecking},
+		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged_recheck","has_conflicts":true}`:        {state: "open", hold: holdChecking},
 		`{"state":"opened","detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}}`:                   {state: "open", hold: holdChecking, checks: checksRunning},
 		`{"state":"opened","detailed_merge_status":"not_approved","has_conflicts":true,"head_pipeline":{"id":9,"status":"canceled"}}`: {state: "open", hold: holdConflict, checks: checksFailed, failed: []string{"pipeline #9 canceled"}},
 		`{"state":"opened","detailed_merge_status":"security_policy_violations","head_pipeline":{"id":9,"status":"success"}}`:         {state: "open", hold: shipPolicy, checks: checksPassed},
