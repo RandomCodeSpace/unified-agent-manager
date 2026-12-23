@@ -80,6 +80,8 @@ type Feature struct {
 	// changing is held over a change of the settings and over a read of them,
 	// so a read gets the settings with the term they are of.
 	changing sync.Mutex
+	// testing is held while a test alert is on its way.
+	testing sync.Mutex
 
 	// mu guards what follows. Its holder calls nothing of core and does not
 	// wait: the service hands notices over under its own lock (Notify).
@@ -359,6 +361,11 @@ type TestResult struct {
 // handleTest sends one alert to the saved address now, once, also while
 // alerts are off.
 func (f *Feature) handleTest(w http.ResponseWriter, r *http.Request) {
+	if !f.testing.TryLock() {
+		feature.WriteError(w, http.StatusConflict, "a test alert is on its way; wait for its result")
+		return
+	}
+	defer f.testing.Unlock()
 	a, t, err := f.current()
 	if err != nil {
 		feature.WriteFailure(w, err)
