@@ -352,3 +352,28 @@ func TestAStartOnAFullDiskContinuesOnceThereIsSpace(t *testing.T) {
 		})
 	}
 }
+
+// A command whose request cannot be saved does not run and leaves no record:
+// sent again with the same request ID it runs.
+func TestACommandThatCannotBeReservedRunsWhenSentAgain(t *testing.T) {
+	t.Parallel()
+	m, prov, st, sum, _, conv := commandManager(t)
+	prov.SetCommands([]agentapi.Command{{Name: "usage"}}, nil)
+	ran := 0
+	conv.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
+		ran++
+		return &agentapi.CommandResult{Kind: "text", Text: "used"}, nil
+	}
+	last := detail(t, m, sum.ID).LastSubmission
+	free := fillDisk(t, st)
+	req := CommandRequest{RequestID: mustUUID(t), Name: "usage"}
+	_, err := m.Command(sum.ID, req)
+	wantNoSpace(t, "a command", err)
+	if got := detail(t, m, sum.ID).LastSubmission; !reflect.DeepEqual(got, last) || ran != 0 {
+		t.Fatalf("last = %+v, ran %d times", got, ran)
+	}
+	free()
+	if sub, err := m.Command(sum.ID, req); err != nil || sub.Status != SubmissionAccepted || ran != 1 {
+		t.Fatalf("sent again = %+v, %v, ran %d times", sub, err, ran)
+	}
+}

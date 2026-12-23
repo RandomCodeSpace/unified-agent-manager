@@ -139,7 +139,19 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	}
 	// Reserve before either native invocation or local settings mutation.
 	reserved := Submission{RequestID: req.RequestID, Status: SubmissionUncertain, Error: "command outcome has not been confirmed; it will not be repeated", Time: m.now()}
+	m.mu.Lock()
+	last := s.last
+	m.mu.Unlock()
 	if err = m.saveCommandSubmission(s, reserved, false); err != nil {
+		// Nothing ran: a retry with the same request ID may run it.
+		m.mu.Lock()
+		before := m.summaryLocked(s)
+		s.ledgerLocked(req.RequestID, nil)
+		s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == req.RequestID })
+		s.last = last
+		m.persistLocked(s)
+		m.changedLocked(s, before)
+		m.mu.Unlock()
 		return Submission{}, newError(http.StatusServiceUnavailable, "could not reserve the command request: %s", shortError(err))
 	}
 	var result *agentapi.CommandResult
