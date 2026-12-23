@@ -347,7 +347,7 @@ func sameTool(a, b *agentapi.ToolCall) bool {
 	return a.Status == b.Status && sameText(a.Output, b.Output) && sameSlice(a.Tail, b.Tail) && a.Name == b.Name &&
 		a.Title == b.Title && a.Input == b.Input && a.EditEventID == b.EditEventID && sameSlice(a.FileEdits, b.FileEdits) &&
 		a.FileEditsTruncated == b.FileEditsTruncated && a.Progress == b.Progress && samePtr(a.ExitCode, b.ExitCode) &&
-		samePtr(a.Declaration, b.Declaration) && a.Unasked == b.Unasked
+		samePtr(a.Declaration, b.Declaration) && a.Unasked == b.Unasked && a.SavedOutput == b.SavedOutput
 }
 
 func sameCompletion(a, b *agentapi.TaskCompletion) bool {

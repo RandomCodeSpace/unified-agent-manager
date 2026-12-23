@@ -600,6 +600,18 @@ func TestAimockSavedOutputGetsDigest(t *testing.T) {
 	if tool := th.tool("call_shell"); tool == nil || tool.ExitCode == nil || *tool.ExitCode != 3 {
 		t.Fatalf("the shell item lost its exit code: %+v", tool)
 	}
+	// The item names the file for the web's own reading of it, and nobody
+	// else can open it: neither the file nor, in a shared temp folder, the
+	// CLI's folder.
+	saved := th.tool("call_shell").SavedOutput
+	if text, whole, err := agentapi.ReadSavedOutput(saved, 1<<20); err != nil || !whole || !strings.Contains(text, "\n3000\nlast-line\n") {
+		t.Fatalf("saved output %q: %d bytes, whole %v, %v", saved, len(text), whole, err)
+	}
+	for _, path := range []string{saved, filepath.Dir(saved)} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o077 != 0 && path != filepath.Clean(os.TempDir()) {
+			t.Fatalf("others can open %s: %v, %v", path, info, err)
+		}
+	}
 }
 
 // An on-demand host tool stays out of the requests until the model searches

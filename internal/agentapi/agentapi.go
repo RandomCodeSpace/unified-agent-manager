@@ -1684,6 +1684,10 @@ type ToolCall struct {
 	// because nobody could be asked (no client attached). It stays failed; a
 	// client may read it as never run only when uam's stop cut that turn.
 	Unasked bool `json:"unasked,omitempty"`
+	// SavedOutput is the file the provider saved the whole output of this
+	// call to, as the provider itself named it when the call ended. Only a
+	// live completion has it; a path in Output's text proves nothing.
+	SavedOutput string `json:"-"`
 }
 
 // FileEdit is a native committed mutation, including edits from a failed call.

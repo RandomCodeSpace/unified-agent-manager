@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -104,7 +103,7 @@ func activityOf(it agentapi.Item) activity {
 		}
 		a.exit, a.output = exitOf(tc), tc.Output != ""
 		if a.checks != nil {
-			if counts, whole, ok := spilledCounts(tc.Output); ok {
+			if counts, whole, ok := spilledCounts(it.ID, tc); ok {
 				a.counts, a.partial = counts, !whole
 			} else {
 				a.counts = countsOf(tc.Output)
@@ -438,26 +437,26 @@ func countsOf(output string) *testCounts {
 	return &testCounts{passed: ok, failed: failedPkgs + failedTests, label: strings.Join(parts, ", ")}
 }
 
-var (
-	// spillNoteRE matches the note Copilot gives in place of an output over
-	// its cap: the size, the saved file and a 500-character preview.
-	spillNoteRE = regexp.MustCompile(`^Output too large to read at once \([\d.]+ KB\)\. Saved to: (\S+)\n`)
-	// spillFileRE matches the names of the files it saves in the temp folder.
-	spillFileRE = regexp.MustCompile(`^\d+-copilot-tool-output-[\w-]+\.txt$`)
-)
+// spillNoteRE matches the note Copilot gives in place of an output over its
+// cap: the size, the saved file and a 500-character preview.
+var spillNoteRE = regexp.MustCompile(`^Output too large to read at once \([\d.]+ KB\)\. Saved to: (\S+)\n`)
 
 // maxSpillRead bounds how much of a saved output spilledCounts reads.
 const maxSpillRead = 4 << 20
 
-// spillCache keeps what spilledCounts read from each saved output, by path.
-// Copilot never rewrites a saved output, and a replay of the item must not
-// read the file again while it holds Manager.mu.
+// spillCache keeps what spilledCounts read of each call's saved output, by
+// the call's ID and the file. Copilot never rewrites a saved output, and a
+// replay of the item, which no longer names the file, must not read it again
+// while it holds Manager.mu.
 var spillCache sync.Map
 
-type spillRead struct {
-	counts *testCounts
-	whole  bool
-}
+type (
+	spillKey  struct{ call, path string }
+	spillRead struct {
+		counts *testCounts
+		whole  bool
+	}
+)
 
 // primeSpill reads a finished command's saved output, if any, before the
 // event that carries it takes Manager.mu.
@@ -466,36 +465,32 @@ func primeSpill(ev agentapi.Event) {
 		return
 	}
 	if tc := ev.Item.Tool; tc.Status == agentapi.ToolCompleted || tc.Status == agentapi.ToolFailed {
-		spilledCounts(tc.Output)
+		spilledCounts(ev.Item.ID, tc)
 	}
 }
 
 // spilledCounts reads the counts of an output Copilot saved to a file
 // instead of the preview its note holds; ok is false for any other output.
-// whole is false when the file is gone, and the counts say they are
-// unavailable, or longer than maxSpillRead, and the counts are partial.
-func spilledCounts(output string) (counts *testCounts, whole, ok bool) {
-	m := spillNoteRE.FindStringSubmatch(output)
+// whole is false when the file cannot be read, and the counts say they are
+// unavailable, or is longer than maxSpillRead, and the counts are partial.
+// Only the file the provider named with the call is opened (SavedOutput): the
+// text is the command's, and can name any other.
+func spilledCounts(call string, tc *agentapi.ToolCall) (counts *testCounts, whole, ok bool) {
+	m := spillNoteRE.FindStringSubmatch(tc.Output)
 	if m == nil {
 		return nil, false, false
 	}
-	unavailable := &testCounts{label: "counts unavailable, output truncated"}
-	path := m[1]
-	if !spillFileRE.MatchString(filepath.Base(path)) || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
-		return unavailable, false, true
-	}
-	if r, hit := spillCache.Load(path); hit {
+	key := spillKey{call, m[1]}
+	if r, hit := spillCache.Load(key); hit {
 		read := r.(spillRead)
 		return read.counts, read.whole, true
 	}
-	f, err := os.Open(path) // #nosec G304 -- Copilot's saved output: a name of its pattern in the temp folder.
+	text, whole, err := agentapi.ReadSavedOutput(tc.SavedOutput, maxSpillRead)
 	if err != nil {
-		return unavailable, false, true
+		return &testCounts{label: "counts unavailable, output truncated"}, false, true
 	}
-	defer func() { _ = f.Close() }()
-	data, _ := io.ReadAll(io.LimitReader(f, maxSpillRead+1))
-	read := spillRead{countsOf(string(data[:min(len(data), maxSpillRead)])), len(data) <= maxSpillRead}
-	spillCache.Store(path, read)
+	read := spillRead{countsOf(text), whole}
+	spillCache.Store(key, read)
 	return read.counts, read.whole, true
 }
 

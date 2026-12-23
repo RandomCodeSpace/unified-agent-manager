@@ -15,7 +15,8 @@ import (
 )
 
 // Every Task session, created or resumed, saves tool output over
-// toolOutputCap to a file instead of the context.
+// toolOutputCap to a file instead of the context, where the CLI saves by
+// default: a folder only the owner can open.
 func TestWebLargeOutputCapOnCreateAndResume(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
@@ -23,7 +24,7 @@ func TestWebLargeOutputCapOnCreateAndResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, got := range map[string]*copilot.LargeToolOutputConfig{"create": h.fc.create[0].Tools.LargeOutput, "resume": h.fc.resume[0].Tools.LargeOutput} {
-		if got == nil || got.MaxSizeBytes == nil || *got.MaxSizeBytes != 8192 || got.Enabled != nil {
+		if got == nil || got.MaxSizeBytes == nil || *got.MaxSizeBytes != 8192 || got.OutputDirectory != "" || got.Enabled != nil {
 			t.Errorf("%s LargeOutput = %+v", name, got)
 		}
 	}
@@ -144,26 +145,37 @@ func TestDigestOutput(t *testing.T) {
 	if got := text(hook("call_1", spilled(saved))); got != "Output too large to read at once (13.6 KB). Saved to: "+saved+"\n\nthe digest" {
 		t.Fatalf("direct call = %q", got)
 	}
-	if len(got) != 1 || got[0].exit != 1 || got[0].output != "whole output" || got[0].use.Tool != "bash" || got[0].use.Args["command"] != "go test ./..." || got[0].use.ToolCallID != "call_1" {
+	// Where only the owner may write, the CLI saves in the temp folder itself;
+	// in a shared one, in its own folder there.
+	own := filepath.Join(tmp, "copilot-4df5fb9c-d484-4564-950a-bf5b064b08c0", filepath.Base(saved))
+	mustOK(t, os.Mkdir(filepath.Dir(own), 0o700))
+	mustOK(t, os.WriteFile(own, []byte("own output"), 0o600))
+	if text(hook("call_0", spilled(own))) == "" || got[1].output != "own output" {
+		t.Fatalf("a file in the CLI's own folder: digest was given %+v", got)
+	}
+	if got[0].exit != 1 || got[0].output != "whole output" || got[0].use.Tool != "bash" || got[0].use.Args["command"] != "go test ./..." || got[0].use.ToolCallID != "call_1" {
 		t.Fatalf("digest was given %+v", got)
 	}
 	// A small result, and a file that is not the CLI's own, are left alone.
-	other := filepath.Join(t.TempDir(), filepath.Base(saved))
+	other, link := filepath.Join(t.TempDir(), filepath.Base(saved)), filepath.Join(tmp, "1-copilot-tool-output-link.txt")
+	mustOK(t, os.Symlink(saved, link))
 	for name, result := range map[string]map[string]any{
 		"small":          {"textResultForLlm": "ok", "contents": []any{map[string]any{"type": "shell_exit", "exitCode": float64(0)}}},
 		"another folder": spilled(other),
 		"another name":   spilled(filepath.Join(tmp, "notes.txt")),
+		"a link":         spilled(link),
 	} {
 		if out := hook("call_2", result); out != nil {
 			t.Errorf("%s: hook answered %q", name, text(out))
 		}
 	}
+	got = nil
 	// Inside a program the hook saves the result itself and digests what it was given.
 	big := strings.Repeat("m", 20000)
 	if got := text(hook("call_1:program:1", map[string]any{"textResultForLlm": big})); !strings.HasPrefix(got, "Output too large to read at once (19.5 KB). Saved to: ") || !strings.HasSuffix(got, strings.Repeat("m", 500)+"\n\nthe digest") {
 		t.Fatalf("program call = %.200q", got)
 	}
-	if last := got[len(got)-1]; len(got) != 2 || last.output != big || last.exit != -1 {
+	if last := got[len(got)-1]; len(got) != 1 || last.output != big || last.exit != -1 {
 		t.Fatalf("program digest was given %d calls, exit %d, %d bytes", len(got), last.exit, len(last.output))
 	}
 	digest = ""
