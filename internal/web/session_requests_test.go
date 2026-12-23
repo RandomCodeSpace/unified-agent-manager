@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -326,25 +327,23 @@ func TestEndedSignInGetsNoFirstAnswer(t *testing.T) {
 func TestLogoutEndsABlockedSocketWrite(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
-	blocked, ended := make(chan struct{}), make(chan struct{})
+	started, ended := make(chan struct{}), make(chan struct{})
+	var written atomic.Int64
 	stream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		defer close(ended)
 		w.Header().Set("Content-Type", "text/event-stream")
 		rc := http.NewResponseController(w)
 		_ = rc.SetWriteDeadline(time.Now().Add(time.Minute))
-		chunk := make([]byte, 1<<20)
-		for i := 0; ; i++ {
-			if i == 512 { // far more than the connection's buffers hold
-				t.Error("the page read the stream")
-				return
-			}
-			if i == 1 {
-				close(blocked)
-			}
-			if _, err := w.Write(chunk); err != nil {
+		chunk := make([]byte, 64<<10)
+		close(started)
+		for written.Load() < 512<<20 { // far more than the connection's buffers hold
+			n, err := w.Write(chunk)
+			written.Add(int64(n))
+			if err != nil {
 				return
 			}
 		}
+		t.Error("the page read the stream")
 	})
 	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
@@ -365,8 +364,12 @@ func TestLogoutEndsABlockedSocketWrite(t *testing.T) {
 	conn, _, err := websocket.Dial(context.Background(), "ws://"+u.Host, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookieName + "=" + validCookie(ts.srv, u.Host)}}})
 	noErr(t, err)
 	defer func() { _ = conn.CloseNow() }()
-	<-blocked
-	time.Sleep(200 * time.Millisecond)
+	<-started
+	// How much goes before a write blocks depends on the system: wait until no
+	// more does.
+	for before := int64(-1); before != written.Load(); time.Sleep(200 * time.Millisecond) {
+		before = written.Load()
+	}
 	ts.srv.open.end(errSignedOut, func(*openRequest) bool { return true })
 	select {
 	case <-ended:
