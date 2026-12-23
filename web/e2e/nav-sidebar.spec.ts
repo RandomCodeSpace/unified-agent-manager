@@ -284,14 +284,15 @@ test('a Thread is one line of 31px that no state, hover or name moves: 14 fit at
   // A state that changes moves no row and no title.
   await asking.scrollIntoViewIfNeeded();
   const waiting = await parts(asking);
-  const heading = await page.getByRole('heading', { level: 1 }).innerText();
+  const id = page.url().split('#task=')[1];
   await page.getByRole('radio', { name: '8080' }).click();
   await page.getByRole('textbox', { name: 'Your answer' }).focus();
   await enterOnRequest(page, (timeout) =>
     expect(page.getByRole('radio', { name: '8080' })).toHaveCount(0, { timeout }),
   );
   await expect(threadState(page, 'Finished')).toBeVisible();
-  const done = await parts(rowOf(page, heading));
+  // By its ID: a Thread of another case can have the same title.
+  const done = await parts(page.locator(`button[data-nav="${id}"]`));
   expect(done.title.left).toBe(waiting.title.left);
   expect(done.title.top).toBe(waiting.title.top);
 
