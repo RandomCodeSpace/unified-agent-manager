@@ -643,7 +643,8 @@ test('Search and New thread share one header row on desktop and in the phone dra
   await idleThread(uam.api, project, 'Header thread');
   await openHome(page);
   const named = (name: string) => threads(page).getByRole('button', { name, exact: true });
-  const search = named('Search threads');
+  // With a project chosen, its name follows.
+  const search = threads(page).getByRole('button', { name: /^Search threads/ });
   const create = named('New thread');
   const check = async () => {
     await expect(search).toHaveText('Search');
