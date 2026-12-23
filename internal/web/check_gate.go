@@ -228,15 +228,15 @@ func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 	}()
 }
 
-// endCheckGateLocked cancels s's running check, as a turn starts with the
-// prompt reqID; an owner's message starts the gate's rounds again. The
-// caller holds mu.
-func (m *Manager) endCheckGateLocked(s *webSession, reqID string) {
+// endCheckGateLocked cancels s's running check, as a turn starts or the
+// Thread ends. anew starts the gate's rounds again: the owner's message does,
+// and the Thread's end. The caller holds mu.
+func (m *Manager) endCheckGateLocked(s *webSession, anew bool) {
 	if s.gate != nil {
 		s.gate.cancel()
 		s.gate = nil
 	}
-	if !isPeerRequest(reqID) {
+	if anew {
 		s.gateRounds, s.gateFailed = 0, false
 	}
 }

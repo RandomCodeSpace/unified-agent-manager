@@ -577,7 +577,7 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	if s.conv != nil {
 		conv = m.suspendLocked(s, false)
 	}
-	m.cancelRetryLocked(s, "")
+	m.cancelRetryLocked(s, false)
 	m.cancelHistoryLocked(s)
 	m.dropHistoryLocked(s)
 	m.expireOwnLocked(s, "the conversation was rewound")

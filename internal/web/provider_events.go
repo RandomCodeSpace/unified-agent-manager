@@ -289,7 +289,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 			break
 		}
 		s.setBase(StateWorking, "")
-		m.cancelRetryLocked(s, "") // this turn takes its place
+		m.cancelRetryLocked(s, false) // this turn takes its place
 		if s.shipping() && s.ship.State == shipNeedsYou {
 			// The turn may solve it: the read after it says what is left.
 			m.setShipLocked(s, shipFixing, "")

@@ -850,7 +850,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			}
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
-			m.cancelRetryLocked(s, "")
+			m.cancelRetryLocked(s, false)
 			if failedOrInterrupted(before.State) {
 				// The end of its work is new. noteEndLocked marks the first
 				// end of a Thread only.

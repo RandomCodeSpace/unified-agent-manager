@@ -125,6 +125,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		if web.FailureKind != "" && s.base == StateFailed {
 			s.failKind = agentapi.ErrorKindOf(web.FailureKind)
 		}
+		s.gateRounds, s.retries = max(0, web.GateRounds), max(0, web.Retries)
 		if s.retry = loadedRetry(web.Retry, s.base, s.failKind); s.retry != nil {
 			s.retries = s.retry.Attempt - 1
 			s.turnRan = true // the failed turn has not ended (childEndLocked)

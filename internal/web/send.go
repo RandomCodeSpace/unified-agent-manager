@@ -63,6 +63,15 @@ type turnInput struct {
 	step     *specStep
 }
 
+// fromOwner reports whether the prompt, sent as reqID, is the owner's: their
+// message, also one a stop kept from the agent and uam sends again, or their
+// Ship's. It alone starts again what uam counts since the owner's last message
+// (pipeline and check rounds, retries). A continuation after a restart and the
+// wrap-up at a budget have plain request IDs, and are uam's.
+func (in turnInput) fromOwner(reqID string) bool {
+	return in.resume == nil && !in.wrap && !isPeerRequest(reqID)
+}
+
 // uamPrompt names the prompt uam sends on its own, for its turn's timing
 // (TurnTiming.UAMPrompt): "" for any other prompt.
 func (in turnInput) uamPrompt() string {
@@ -478,8 +487,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	// A wake send no turn started from leaves nothing armed for this one.
 	s.wokeArm, s.wokeTook = in.woke, false
-	m.endCheckGateLocked(s, reqID)
-	m.cancelRetryLocked(s, reqID)
+	owner := in.fromOwner(reqID)
+	m.endCheckGateLocked(s, owner)
+	m.cancelRetryLocked(s, owner)
 	s.ciArm, s.specArm = in.ci, nil
 	switch {
 	case in.resume != nil:
@@ -489,12 +499,12 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.specArm, s.originArm = &in.spec.auto, turnSpec
 	case s.ships(reqID):
 		s.originArm = turnShip
-	case !isPeerRequest(reqID):
+	case owner:
 		s.originArm = turnOwner
 	default:
 		s.originArm = turnOther
 	}
-	if in.resume == nil && in.spec == nil && !isPeerRequest(reqID) && s.spec != nil && s.spec.Pending != nil {
+	if owner && s.spec != nil && s.spec.Pending != nil {
 		// The owner's message, or their Ship's, takes over from the step that
 		// was due.
 		s.spec.Pending = nil
@@ -505,7 +515,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	switch {
 	case strings.HasPrefix(reqID, peerRequestPrefix), strings.HasPrefix(reqID, replyRequestPrefix), strings.HasPrefix(reqID, wakeRequestPrefix):
 		s.setPeerLed(m, true)
-	case s.originArm == turnOwner && in.resume == nil && !in.wrap:
+	case s.originArm == turnOwner && owner:
 		s.setPeerLed(m, false)
 	}
 	s.promptArm = in.uamPrompt()
@@ -520,8 +530,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.reasked = reask
 		m.dirty[s.id] = struct{}{}
 	}
-	if !isPeerRequest(reqID) && s.ciLoop != nil {
-		// The owner's message starts the failed-pipeline rounds again.
+	if owner && s.ciLoop != nil {
+		// It starts the failed-pipeline rounds again.
 		s.ciLoop.Rounds = 0
 	}
 	s.setBase(StateWorking, "")

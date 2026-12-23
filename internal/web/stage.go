@@ -167,8 +167,8 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		}
 		m.releaseClosedHistoryLocked(s)
 		m.kickWorktreeRemoveLocked(s)
-		m.endCheckGateLocked(s, "")
-		m.cancelRetryLocked(s, "")
+		m.endCheckGateLocked(s, true)
+		m.cancelRetryLocked(s, false)
 		m.forgetStartLocked(s)
 		// Settling or archiving ends the owner's allowance; a denial stays.
 		m.dropPairsLocked(s.id, false)

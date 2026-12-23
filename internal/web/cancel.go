@@ -62,7 +62,7 @@ func (m *Manager) cancelBecause(id, by, reason string) (SessionSummary, error) {
 		tree = m.ownerStopTreeLocked(root)
 		if root.retry != nil {
 			before := m.summaryLocked(root)
-			m.cancelRetryLocked(root, "")
+			m.cancelRetryLocked(root, false)
 			m.changedLocked(root, before)
 			stoppedRetry = true
 		}
@@ -237,7 +237,7 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		m.holdStopLocked(s)
 	}
 	before := m.summaryLocked(s)
-	m.cancelRetryLocked(s, "")
+	m.cancelRetryLocked(s, false)
 	s.stopStartLocked()
 	m.unmarkResumeLocked(s) // no continuation goes
 	if !foreground && (!busy(state) || opening && onWay) {

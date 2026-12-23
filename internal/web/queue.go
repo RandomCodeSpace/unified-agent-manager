@@ -104,7 +104,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 	}
 	before := m.summaryLocked(s)
 	// The owner's new message replaces a pending continuation.
-	m.cancelRetryLocked(s, reqID)
+	m.cancelRetryLocked(s, in.fromOwner(reqID))
 	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark, step: in.step, Waits: waits, Launch: in.launch, Routine: in.routine}
 	at := len(s.queue)
 	if waits {

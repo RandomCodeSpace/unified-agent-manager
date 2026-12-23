@@ -157,7 +157,7 @@ func (m *Manager) endRetriesLocked() {
 	for _, s := range m.sessions {
 		if s.retry != nil {
 			before := m.summaryLocked(s)
-			m.cancelRetryLocked(s, "")
+			m.cancelRetryLocked(s, false)
 			m.changedLocked(s, before)
 		}
 	}
@@ -279,7 +279,7 @@ func (m *Manager) compactForRetry(s *webSession) error {
 // caller holds mu.
 func (m *Manager) giveUpRetryLocked(s *webSession) {
 	before := m.summaryLocked(s)
-	m.cancelRetryLocked(s, "")
+	m.cancelRetryLocked(s, false)
 	s.gaveUp = true
 	m.changedLocked(s, before)
 	s.gaveUp = false
@@ -287,14 +287,14 @@ func (m *Manager) giveUpRetryLocked(s *webSession) {
 
 // cancelRetryLocked drops s's pending continuation for the owner's action or
 // for the turn that takes its place; giveUpRetryLocked is for uam's own
-// decision. reqID is the prompt that takes its place, if any: one not from uam
-// starts the retries in a row again. The caller holds mu.
-func (m *Manager) cancelRetryLocked(s *webSession, reqID string) {
+// decision. The owner's message starts the retries in a row again. The caller
+// holds mu.
+func (m *Manager) cancelRetryLocked(s *webSession, owner bool) {
 	if s.retryTimer != nil {
 		s.retryTimer.Stop()
 	}
 	s.retry, s.retryTimer, s.retryDue = nil, nil, false
-	if reqID != "" && !isPeerRequest(reqID) {
+	if owner {
 		s.retries = 0
 	}
 }

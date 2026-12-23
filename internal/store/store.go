@@ -691,8 +691,13 @@ type WebState struct {
 	ChildNotes   []WebChildNote   `json:"child_notes,omitempty"`
 	ChildThreads []WebChildThread `json:"child_threads,omitempty"`
 	CILoop       *WebCILoop       `json:"ci_loop,omitempty"`
-	Review       *WebReviewLoop   `json:"review,omitempty"`
-	Ship         *WebShip         `json:"ship,omitempty"`
+	// GateRounds counts the failed checks sent back since the owner's last
+	// message, and Retries the continuations of a failed turn sent in a row, so
+	// a restart starts neither again.
+	GateRounds int            `json:"gate_rounds,omitempty"`
+	Retries    int            `json:"retries,omitempty"`
+	Review     *WebReviewLoop `json:"review,omitempty"`
+	Ship       *WebShip       `json:"ship,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`
