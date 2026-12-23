@@ -1,11 +1,13 @@
 // The bar at text selected in a reply (components/QuoteBar.tsx): Quote, Ask aside, Copy. Where it stands is in
 // web/e2e/transcript-quote.spec.ts.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type Submission } from '../../src/api';
 import { forgetAsides } from '../../src/lib/asides';
+import { pass, stopClock } from './clock';
 import { composer, openTask, renderApp, sidebar, type User } from './render';
 
+beforeEach(stopClock);
 afterEach(() => {
   document.getSelection()?.removeAllRanges();
   vi.restoreAllMocks();
@@ -34,7 +36,7 @@ async function selectReply(n = 0, length = 8) {
   return node.textContent!.slice(0, length).trimEnd();
 }
 /** Long enough for a bar that would come. */
-const settled = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+const settled = () => pass(300);
 
 test('Quote puts the text after the draft and goes to the message box', async () => {
   const { user } = await openTask('t3');
@@ -217,7 +219,7 @@ test('a Copy that fails leaves the bar as it works: it still follows the selecti
   await selectReply();
   await user.click(within(bar()!).getByRole('button', { name: 'Copy' }));
   // The selection of the press itself does not count.
-  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)));
+  await pass(600);
   expect(within(bar()!).getByRole('button', { name: 'Copy' })).toBeTruthy();
   act(() => document.getSelection()!.removeAllRanges());
   await waitFor(() => expect(bar()).toBeNull());

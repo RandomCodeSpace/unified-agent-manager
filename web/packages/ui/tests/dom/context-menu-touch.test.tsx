@@ -9,7 +9,7 @@ vi.hoisted(() => {
   Object.defineProperty(navigator, 'platform', { configurable: true, get: () => 'MacIntel' });
 });
 
-// Time passes only where a test says so.
+// Time passes only where a test says so. Not clock.ts: it has the code of the menu.
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));

@@ -26,7 +26,8 @@ export const withUam = (expected: string | RegExp) => (_: string, el: Element | 
 export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
   const mock = install();
-  const user = userEvent.setup();
+  // Under a stopped clock (clock.ts) its presses move the clock themselves.
+  const user = userEvent.setup({ advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)) });
   const view = render(
     strict ? (
       <StrictMode>

@@ -1,15 +1,15 @@
 // Settle and Archive with nothing to lose act at once, and a line gives the way back (components/UndoLine.tsx).
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type ApiClient, type SessionSummary } from '../../src/api';
 import { useUndoLine } from '../../src/components/UndoLine';
 import * as data from '../../src/mock/data';
+import { pass, stopClock } from './clock';
 import { renderApp, sidebar, wide, type User } from './render';
 
-afterEach(() => {
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-});
+// The line stands for 5 seconds.
+beforeEach(stopClock);
+afterEach(() => vi.restoreAllMocks());
 
 /** The line on screen, once it is there. */
 const line = () => screen.findByRole('group', { name: 'Undo' });
@@ -100,8 +100,12 @@ describe('nothing to lose', () => {
   test('the line goes after 5 seconds, not while the pointer or the focus is on it, and with a thread that moved on', async () => {
     renderApp();
     const side = await sidebar();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+    /** As from another tab. */
+    const reopened = async () => {
+      const done = api.stage('t10', 'reopen');
+      await pass(50);
+      await done;
+    };
     const settle = async () => {
       fireEvent.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
       return line();
@@ -120,10 +124,10 @@ describe('nothing to lose', () => {
     await pass(1500);
     expect(shown.isConnected).toBe(false);
 
-    await act(async () => void (await api.stage('t10', 'reopen')));
+    await reopened();
     shown = await settle();
     // Reopened in another tab: there is nothing left to undo.
-    await act(async () => void (await api.stage('t10', 'reopen')));
+    await reopened();
     await noLine();
   });
 
@@ -132,8 +136,6 @@ describe('nothing to lose', () => {
     const { user } = renderApp();
     await user.click(await screen.findByRole('button', { name: /^Show sidebar/ }));
     const side = await sidebar();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
     fireEvent.click(side.getByRole('button', { name: 'Settle Bump dependencies' }));
     const shown = await line();
     // The line's own 5 seconds start with the first step.
