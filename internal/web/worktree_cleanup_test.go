@@ -84,6 +84,40 @@ func TestPromptReopensASettledThread(t *testing.T) {
 	}
 }
 
+// A settled Thread whose branch the owner deleted has nothing to come back
+// from: the @ list and a prompt say so, and the Thread stays settled.
+func TestASettledThreadWithoutItsBranchSaysSo(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "")
+	if _, err := ts.m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "worktree removed", func() bool { return worktreeGone(sum.Worktree.Path) })
+	if list, err := ts.m.Files(t.Context(), sum.ID, "README", 10); err != nil || list.Reason != "" || len(list.Files) != 1 {
+		t.Fatalf("files of the branch = %+v, %v", list, err)
+	}
+	gitIn(t, repo, "branch", "-D", sum.Worktree.Branch)
+	want := "branch " + sum.Worktree.Branch + " is gone"
+	if list, err := ts.m.Files(t.Context(), sum.ID, "README", 10); err != nil || !strings.Contains(list.Reason, want) || len(list.Files) != 0 {
+		t.Errorf("files without the branch = %+v, %v", list, err)
+	}
+	_, err := ts.m.Submit(sum.ID, PromptRequest{Text: "go on", RequestID: mustUUID(t), Reopen: true})
+	if statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), want) {
+		t.Errorf("a prompt without the branch = %v", err)
+	}
+	if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageSettled {
+		t.Errorf("the thread is %q", got.Stage)
+	}
+	if err := os.Rename(filepath.Join(repo, ".git"), filepath.Join(repo, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := ts.m.Files(t.Context(), sum.ID, "README", 10); err != nil || list.Reason == "" || len(list.Files) != 0 {
+		t.Errorf("files without the repository = %+v, %v", list, err)
+	}
+}
+
 // Settling removes a clean worktree, keeps its branch, and logs the
 // removal; using the Thread again recreates it from the branch.
 func TestSettleRemovesTheWorktreeAndReopenRecreatesIt(t *testing.T) {
