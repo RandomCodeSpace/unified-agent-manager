@@ -124,6 +124,15 @@ permissions over all Copilot sessions of the machine. It has no text, commands o
 paths, but names of models and tools. **Scan again** updates it. Its cost units add up
 Copilot's price factor of each call's model. They are not AI credits.
 
+To share the counts from a computer that lets no file out, select **QR codes** and take one
+picture of the four codes. They hold the same lines as **Copy**, compressed but not
+encrypted. On the other computer, `uam stats read` turns the text of the codes back into
+the lines:
+
+```sh
+uam stats read < codes.txt
+```
+
 ## Background AI
 
 UAM makes some model calls of its own. They cost credits too. Two models do them:
