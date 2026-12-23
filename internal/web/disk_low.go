@@ -270,12 +270,16 @@ func (d *DiskLow) reads(other *DiskLow) bool {
 }
 
 // fullDisks are the disks whose full notice went and that had no space since:
-// both when the record is from before they had names, or cannot be read, as no
-// push goes then.
+// both when the record is from before they had names. When the record cannot be
+// read, they are those of this start: no push goes, and the web address of the
+// alerts still gets the notice.
 func (p *pushStore) fullDisks() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.loadLocked(); err != nil || p.file.DiskFull {
+	if err := p.loadLocked(); err != nil {
+		return slices.Clone(p.unsaved)
+	}
+	if p.file.DiskFull {
 		return []string{diskSettings, diskWorktrees}
 	}
 	return slices.Clone(p.file.FullDisks)
@@ -286,7 +290,11 @@ func (p *pushStore) fullDisks() []string {
 func (p *pushStore) setFullDisks(disks []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.loadLocked(); err != nil || !p.file.DiskFull && slices.Equal(p.file.FullDisks, disks) {
+	if err := p.loadLocked(); err != nil {
+		p.unsaved = disks
+		return
+	}
+	if !p.file.DiskFull && slices.Equal(p.file.FullDisks, disks) {
 		return
 	}
 	p.file.DiskFull, p.file.FullDisks = false, disks

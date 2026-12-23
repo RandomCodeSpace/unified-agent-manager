@@ -496,6 +496,8 @@ type pushStore struct {
 	path   string
 	loaded bool
 	file   pushFile
+	// unsaved is file.FullDisks while the file cannot be read (disk_low.go).
+	unsaved []string
 	// client sends to push services; tests replace it.
 	client webpush.HTTPClient
 }
