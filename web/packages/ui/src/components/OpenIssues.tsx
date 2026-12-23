@@ -10,7 +10,14 @@ import {
   type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
-import { findIssues, issueFailureText, issueThreads, MAX_ISSUES, type IssueFailure } from '../lib/issues';
+import {
+  findIssues,
+  issueFailureText,
+  issuesWaitText,
+  issueThreads,
+  MAX_ISSUES,
+  type IssueFailure,
+} from '../lib/issues';
 import { COMPOSER_FORM, type FirstMessage } from './composer/shared';
 import { dateTime, Note, Skeleton, timeAgo, useApp } from './common';
 import { TaskList, useTaskActions } from './taskActions';
@@ -140,6 +147,7 @@ export function useOpenIssues({
     starting,
     /** UAM picked the worktree each of several issues gets. */
     worktreeEach: !!ownPlace && chosen.length > 1,
+    waits: issuesWaitText(chosen.length, settings.thread_limit ?? 0, sessions),
     /** The owner picks the place: it stays as picked. */
     keepPlace: () => setOwnPlace(null),
   };
@@ -293,6 +301,7 @@ export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
   const { chosen, failures, starting } = control;
   const lines = [
     control.worktreeEach && 'Each Thread gets its own worktree.',
+    control.waits,
     chosen.length >= MAX_ISSUES && `At most ${MAX_ISSUES} at once.`,
   ].filter(Boolean);
   if (starting)

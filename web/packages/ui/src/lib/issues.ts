@@ -23,6 +23,15 @@ export function findIssues(issues: readonly OpenIssue[], query: string): readonl
   return issues.filter((i) => [`#${i.number}`, i.title, ...(i.labels ?? [])].some((t) => t.toLowerCase().includes(q)));
 }
 
+/** How many of the `chosen` issues' Threads wait to start, as the line says it: '' when each has a place (Settings: Threads that work at the same time), or for one, whose own page says it. */
+export function issuesWaitText(chosen: number, limit: number, sessions: readonly SessionSummary[]): string {
+  const works = sessions.filter((s) => s.state === 'starting' || s.state === 'working').length;
+  const waits = chosen - Math.max(limit - works, 0);
+  if (!limit || chosen < 2 || waits < 1) return '';
+  const who = waits === chosen ? `these ${waits} wait` : `${waits} of these ${waits === 1 ? 'waits' : 'wait'}`;
+  return `At most ${limit === 1 ? '1 thread works' : `${limit} threads work`} at a time, so ${who} to start.`;
+}
+
 /** An issue whose Thread did not start, or started without its first message (`started`), and why. */
 export interface IssueFailure {
   number: number;
