@@ -81,7 +81,8 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   workdir,
 }) => {
   heldTurn(model, workdir, 'run the first turn', 'call_first', { content: 'First turn done.' });
-  model.reply('queued follow-up', 'Follow-up answered.');
+  // The second turn takes a second, so that the header has the time to show it.
+  model.reply('queued follow-up', 'Follow-up answered.', { latency: 1000, chunkSize: 100 });
   heldTurn(model, workdir, 'run the second turn', 'call_second', { content: 'Never reached.' });
   model.reply('queued behind a stop', 'Resumed and answered.');
   // After its write the third turn's model call fails: a 401 ends the turn, and UAM does not retry it by itself.
