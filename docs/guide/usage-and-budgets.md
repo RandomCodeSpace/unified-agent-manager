@@ -17,173 +17,139 @@ covers:
 
 # Usage and budgets
 
-The **Tools** panel opens from the context ring in the composer, or from
-**…** before the first context report. Use **Tools → Context** to see how
-much the model can still read, **Tools → Usage** to manage one Thread's
-spending, and **Usage** beside Settings to compare token costs across
-models. The **Usage** button shows your remaining allowance, active AI
-calls and the number of Threads running local tools.
+Part of [[guide/index]].
+
+Copilot's work costs AI credits. This page tells where you see the cost and how
+you limit it.
+
+- **To limit one Thread**, open **Tools → Usage** and set a [[#Budget]].
+- **To see what is left on your account**, look at the **Usage** button beside
+  Settings.
+- **To see how full the conversation is**, open **Tools → Context**.
+- **To limit UAM's own model calls**, see [[#Background AI]].
+
+The **Tools** panel opens from the last rows of the settings chip below the
+message box.
 
 ## Context usage
 
-Open **Tools → Context** for the latest token count. **Cached in latest
-call** shows the cached share and **Compacts at** shows the point at which
-Copilot expects to compact. After reopening a conversation or
-restarting UAM, the meter can show the last saved reading. Changing
-models clears it until Copilot reports again. An empty meter can mean
-usage is unknown.
+The context is all that the model reads with each request: the conversation, the
+instructions and the tools. A large context costs more for each request.
 
-If a short conversation already uses much of the window, check **MCP tool
-cost** and **Instruction files** when available. Tool definitions and
-instructions can accompany every request. Disable an unused server for this
-Thread under **MCP servers…**, or shorten instructions you control. On-demand
-tools cost no space up front.
+**Tools → Context** shows its size. **Compacts at** is the size at which Copilot
+makes it smaller. If a short conversation is already large, look at **MCP tool
+cost** and **Instruction files** there. Turn off servers that you do not need, or
+shorten your instructions. An empty meter means that Copilot reported nothing yet.
 
 ## Compacting
 
-Run `/compact` to make room for more work. Copilot replaces older context
-with a summary. You can still read the history, but the agent may lose
-details. Restate critical constraints, file names or decisions after
-compaction if the summary missed them.
+Compacting replaces the old part of the conversation with a summary. The next
+requests are smaller, but the agent can forget details. You can still read
+everything.
 
-Copilot can also compact automatically while work continues. **Settings →
-Threads → New threads** lets you override Copilot's default threshold.
-Reopen an existing Thread to pick up a change. Check the conversation for
-completion or a failure reason before relying on the extra space.
+- Run `/compact` to do it now.
+- Copilot does it by itself at 80% of the context. **Settings → Threads → New
+  threads** changes this value. Open Threads get it when they reopen.
+- After it, say important limits, file names and decisions again.
 
 ## Compact first
 
-After the prompt cache expires, sending a long conversation again can be
-expensive. **Compact first** trades a wait and some detail for a shorter
-prompt. It's offered for an idle Thread with an empty queue once context
-reaches half the model's window and the cache has expired. A custom model
-needs to report expiry.
+Copilot keeps a long conversation in a cache for a short time. After that, the
+next message costs the full price again. **Compact first** compacts before it
+sends such a message.
 
-It's on by default for every message: while it's offered, Send and Enter
-compact the conversation, then send. To send the whole conversation
-without compacting, type your message, open **More send options**, the
-arrow beside Send, and choose **Send without compacting**.
+It is on by default when the Thread is idle, the context is at least half full and
+the cache ended. The message waits in the queue until the compaction is done. To
+send without it, open **More send options**, the arrow beside Send, and choose
+**Send without compacting**.
 
-The message waits in the queue, where you can edit or remove it. Closing
-the browser leaves it there. **Stop** pauses delivery but lets a compaction
-already underway finish. After a service restart, resume the paused queue.
-**If compaction fails, UAM still sends the message** and tells you what
-happened.
+**If compaction fails, UAM still sends the message** and tells you.
 
 ## Memory across compactions
 
-When [[#Background AI]] is available, UAM can save quoted constraints,
-decisions and facts from the main conversation. After compaction, open the
-memory note to see what UAM restored alongside open work and file changes.
-Only a selection survives. A restart before the next tool call can prevent
-delivery until another compaction.
+While [[#Background AI]] is on, UAM saves rules, decisions and facts from the
+conversation and gives some of them back to the agent after a compaction. The
+memory note in the conversation shows which ones. Do not rely on it for a rule
+that matters: say the rule again.
 
 ## Usage and credits
 
-The remaining allowance on the sidebar's **Usage** button belongs to the
-Copilot account. A stale reading is the last successful check. Other
-clients can spend against the same quota. For this Thread's consumption,
-including subagents, open **Tools → Usage**.
+The **Usage** button shows what is left on your Copilot account. Other programs
+use the same account. **Tools → Usage** shows what this Thread spent, with its
+subagents.
 
-The estimate in **Tools → Context** and the model picker prices the input
-for **one request** at the current context and cached share. A prompt can
-trigger many requests plus output charges. Without prices or a context
-reading, UAM leaves the estimate blank.
+The estimate in the model menu is the price of the input of **one request**. One
+message can make many requests, and the output costs too. Without a known price,
+there is no estimate.
 
 ## Budget
 
-Open **Tools → Usage**, even during a turn. Set either limit or both.
-A new Thread's draft takes a budget too, and the Thread starts with it.
-UAM starts stopping work when it detects either limit.
+A budget stops a Thread before it spends too much. Set it in **Tools → Usage**, also
+during a turn or before the first message.
 
-- **AI credits** allows that many more credits from the time you set the
-  budget. Setting it again starts the count afresh.
-- **Account quota** uses the highest percentage used across the account's
-  limited quotas. Work elsewhere can bring this Thread to its limit.
+- **AI credits**: the Thread can spend this many more credits from now on.
+- **Account quota**: the Thread stops when your account has used this share. Other
+  work counts too.
 
-Allow headroom. Copilot reports credits after a call and quota readings
-can lag. At the limit UAM blocks new tools and lets work in flight finish.
-The agent can still spend credits writing a handoff. UAM requests a stop
-if a third handoff call starts. Spending can exceed the limit. Autopilot
-between turns stops without a wrap-up.
+**A Thread can spend more than its budget.** Copilot reports the cost after a call.
+At the limit, UAM refuses new tools, lets running ones finish, and asks the agent
+for a short handoff. Set the limit lower than what you can lose.
 
-Subagent calls count toward the Thread as reported by Copilot. Background
-AI has its own limit. A new Thread has a separate budget. Approving
-**Start thread outside this thread's budget** permits that one launch
-without a limit. Choose **Use subagents instead** to keep work within the
-current budget. For [[guide/agents-and-automation#Routines]], set **Budget
-for each run**.
+What counts:
 
-In an Allow all Thread you started, the main agent can request a higher
-limit before it runs out. The card shows the current limit, the proposed
-total and the reason. **Allow once** changes only that limit. Credits
-already spent still count. **Decline** keeps the existing limit. Agents
-cannot remove limits or approve increases themselves.
+| Work | Counts for the Thread |
+|---|---|
+| Its subagents | Yes |
+| Threads that it starts | No. UAM asks you before the agent starts one. |
+| [[#Background AI]] and [[guide/conversation#Ask aside (`/btw`)|asides]] | No |
+| Routines | They have their own **Budget for each run**. |
 
-At the limit, drafts and queued messages wait. New prompts, model commands
-and asides are blocked. Choose **Change budget** to raise or remove the
-limit. Raising it during wrap-up lets the turn continue and cancels the
-handoff.
+At the limit, messages wait. **Change budget** raises or removes the limit. In an
+Allow all Thread that you started, the agent can ask you for more before that. The
+card shows the amount and the reason. An agent cannot raise or remove a limit
+itself.
 
-To pass work on, review the handoff before resuming. If the agent couldn't
-reply, UAM still lists available facts such as open tasks, changed files,
-commits and failed tools. A shared checkout can include others' commits.
-**Continue in a new Thread** prepares an editable draft in the same Project.
-Review it and send to start work. The handoff clears when the original
-Thread works again.
+**Continue in a new Thread** puts the handoff into a new draft. Read it before you
+send. In a shared folder, it can list commits of others.
 
 ## Time split
 
-In **Tools → Usage**, compare **Model time** with **Local time**. Open
-**Local time by tool** to find slow commands. Overlapping tools count once
-and time spent waiting for your approvals or answers is separate. Older
-Copilot sessions may lack model timing.
+**Tools → Usage** also shows **Model time** and **Local time**. **Local time by
+tool** finds slow commands. Time that waits for you does not count.
 
 ## Session stats
 
-**Settings → Server → Session stats** aggregates local Copilot session
-journals and UAM activity. Use **Scan again** to refresh counts of
-prompts, tool failures, permission decisions and more. The saved
-statistics omit conversation text, commands and paths. Model IDs and tool
-names can appear.
+**Settings → Server → Session stats** counts messages, tools, failures and
+permissions over all Copilot sessions of the machine. It has no text, commands or
+paths, but names of models and tools. **Scan again** updates it.
 
 ## Background AI
 
-**Settings → Models & AI → Background AI** lets you choose the Utility model
-and the [[guide/copilot#Decision model|Decision model]], and limit the calls
-of both across Threads. The Utility model is **Cheapest** by default.
-Choose **None** to disable Utility model calls. Titles, suggested replies, memory
-notes and decisions such as classifying a CI failure or checking a title
-can spend credits.
-**Show log** lists purposes, outcomes and reported usage for the last 30
-days. Token counts can be estimates.
+UAM makes some model calls of its own. They cost credits too. Two models do them:
 
-The default is 400 calls a day. Set zero to turn Background AI off, or
-empty **Daily limit** to keep counting without pausing. At the limit, new
-Threads keep their first message as the title and suggestions stop.
-Raise the limit to resume immediately or wait until midnight on the server.
-If just one feature stops, check for a separate pause after repeated
-unusable answers. It resets the next day.
+- the **Utility model** writes titles, suggested replies, names, notes and drafts,
+  and investigates failed GitLab pipelines;
+- the [[guide/copilot#Decision model|Decision model]] answers small questions.
+
+**Settings → Models & AI → Background AI** has both models and one daily limit.
+
+- The Utility model is **Cheapest** by default. **None** turns its calls off.
+- The limit is 400 calls a day. 0 turns Background AI off. **No daily limit**
+  counts without a stop.
+- At the limit, new Threads keep their first message as the title. Work continues
+  at midnight on the server, or when you raise the limit.
+- After repeated answers that UAM cannot use, one kind of call stops until the next
+  day.
+- **Show log** lists the calls of the last 30 days.
 
 ## Token usage and estimated cost
 
-**Usage** includes UAM and supported local session records from Copilot,
-Claude Code, Codex and OpenCode. **Lifetime** covers recorded history only.
-Deleting a Thread leaves usage totals intact. Check for collection failures
-or incomplete coverage before interpreting a low total. Existing telemetry
-settings still apply, including any content capture you configured.
-Remote-only exports supply no local history.
+**Usage** beside Settings compares tokens and cost over time and by model. It
+includes UAM and the local records of Copilot, Claude Code, Codex and OpenCode on
+this machine. Deleting a Thread does not change the totals.
 
-UAM reads these records when you open **Usage**, at most once a minute
-while it stays open, and otherwise once a day. The last totals show at
-once, and **Updated** says when UAM read them. Only what is new since then
-is read. The first reading of a long history takes minutes, because it
-gives way to your Threads.
-
-Under **Settings → Models & AI → Models → Token costs**, enter USD per
-million tokens. A blank cache rate uses the input rate. Enter zero for
-free cache reads or writes. Removing an override restores the bundled
-price where available. Today's rates apply even to older periods. Without
-a rate, UAM uses a reported cost if available. Unpriced usage can leave
-totals partial. Estimates exclude non-token fees and special pricing. Use
-your provider's billing records for actual charges.
+**The cost is an estimate, not a bill.** It uses the prices of today, also for the
+past. Models without a price are missing from it. Set prices in **Settings → Models
+& AI → Models → Token costs**, in USD for one million tokens. An empty cache price
+means the input price. Enter 0 if it is free. The bill of your provider is what
+counts.
