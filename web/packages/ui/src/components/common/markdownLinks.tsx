@@ -3,7 +3,7 @@ import { type ExtraProps } from 'react-markdown';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl } from '../../lib/gitlabRefs';
-import { codeFile, decodePath, localPath, looksLikePath, taskFile, hintPath } from '../../lib/filePaths';
+import { codeFile, decodePath, localPath, looksLikePath, outsideFile, taskFile, hintPath } from '../../lib/filePaths';
 import { certainFile, previewClick, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { useFileDemand, useFileReference } from '../FileReferences';
@@ -81,9 +81,9 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   const base = useContext(MdBaseContext);
   const { streaming } = useContext(MdContext);
   const gitlab = useContext(GitLabItemsContext);
-  const named = taskFile(href, workdir, base);
-  const { eligible, waiting, answer } = useFileReference(named?.path, undefined, !streaming);
   const temporary = !streaming && sessionId && preview ? tempFile(href, workdir, tempRoots) : null;
+  const named = temporary ? null : (taskFile(href, workdir, base) ?? outsideFile(href, workdir));
+  const { eligible, waiting, answer } = useFileReference(named?.path, undefined, !streaming);
   // A subagent's name inside a link stays text: a button inside a link is not valid.
   const inner = <SubagentLinkContext.Provider value={null}>{children}</SubagentLinkContext.Provider>;
   if (temporary)
@@ -126,12 +126,13 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
           hash={named.hash}
           label={linkWords(node, href, path)}
           fromProject={!!answer?.from_project}
+          project={answer?.project}
         />
       );
   } else if (named && sessionId && answer && answer.kind === 'file') {
     // An image that links to a file stays the image.
     const path = answer.target ?? named.path;
-    const url = api.viewFileUrl(sessionId, path) + named.hash;
+    const url = api.viewFileUrl(sessionId, path, { project: answer.project?.id }) + named.hash;
     link = (
       <a
         href={url}
@@ -141,7 +142,13 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
           if (!preview || !previewClick(event)) return;
           event.preventDefault();
           preview(
-            { url, name: path.split('/').pop() || path, description: path, path, frameable: true },
+            {
+              url,
+              name: path.split('/').pop() || path,
+              description: path,
+              frameable: true,
+              ...(answer.project ? { badge: answer.project.name, alone: true } : { path }),
+            },
             event.currentTarget,
           );
         }}
@@ -171,13 +178,14 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   // The owner's own words are looked up as nothing, and a mention that is still arriving is not asked for yet.
   const { streaming, plain } = useContext(MdContext);
   const hintedPath = sessionId && !plain && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
-  let file: ReturnType<typeof codeFile> = null;
-  if (sessionId && !plain) file = codeFile(text, workdir) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
-  const { eligible, waiting, answer } = useFileReference(file?.path, text, !streaming);
   const temporary =
     !streaming && !plain && sessionId && preview && text.startsWith('/')
       ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots)
       : null;
+  let file: ReturnType<typeof codeFile> = null;
+  if (sessionId && !plain && !temporary)
+    file = codeFile(text, workdir, true) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
+  const { eligible, waiting, answer } = useFileReference(file?.path, text, !streaming);
   const subagent = useContext(SubagentLinkContext)?.(text, true);
   if (subagent && !plain) return subagent;
   if (temporary) return <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />;
@@ -203,6 +211,7 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
           waiting={waiting}
           hash={file.hash}
           fromProject={!!answer?.from_project}
+          project={answer?.project}
         />
       ) : (
         code

@@ -147,3 +147,73 @@ func TestAFolderOfARemovedWorktreeListsFromTheProject(t *testing.T) {
 		t.Fatal("unknown Thread listed")
 	}
 }
+
+func TestAFileOfAnotherProjectOpensAlone(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	id, projectDir, _ := worktreeTask(t, ts)
+	otherDir, scratch := t.TempDir(), t.TempDir()
+	for _, name := range []string{"docs/page.html", "docs/style.css", worktreesFolder + "/uam-y/a.txt", "inner/b.txt"} {
+		noErr(t, os.MkdirAll(filepath.Join(otherDir, filepath.Dir(name)), 0o755))
+		noErr(t, os.WriteFile(filepath.Join(otherDir, name), []byte(name), 0o600))
+	}
+	noErr(t, os.WriteFile(filepath.Join(scratch, "c.txt"), []byte("x"), 0o600))
+	other := addProject(t, ts.m, otherDir)
+	inner := addProject(t, ts.m, filepath.Join(otherDir, "inner"))
+	ts.m.mu.Lock()
+	own := ts.m.sessions[id].projectID
+	names := map[string]string{}
+	for id, p := range ts.m.projects {
+		names[id] = p.Name
+	}
+	ts.m.projects["none"] = &Project{ID: "none", Dir: scratch, Scratch: true}
+	ts.m.mu.Unlock()
+
+	in := func(project, target string) resolvedFile {
+		return resolvedFile{Kind: "file", Target: target, Project: &fileProject{project, names[project]}}
+	}
+	none := resolvedFile{Kind: "unavailable"}
+	for path, want := range map[string]resolvedFile{
+		filepath.Join(otherDir, "docs/page.html"):               in(other, "docs/page.html"),
+		otherDir + "/docs/../docs/page.html":                    in(other, "docs/page.html"),
+		filepath.Join(otherDir, "inner/b.txt"):                  in(inner, "b.txt"),
+		filepath.Join(projectDir, "notes.txt"):                  in(own, "notes.txt"),
+		filepath.Join(otherDir, "docs"):                         none,
+		filepath.Join(otherDir, "docs/none.html"):               none,
+		filepath.Join(projectDir, "outside-link.x"):             none,
+		filepath.Join(otherDir, worktreesFolder, "uam-y/a.txt"): none,
+		filepath.Join(scratch, "c.txt"):                         none,
+	} {
+		want.Path = path
+		got, err := ts.m.resolveFiles(t.Context(), id, []string{path}, false)
+		noErr(t, err)
+		if !reflect.DeepEqual(got[0], want) {
+			t.Errorf("%s: %+v, want %+v", path, got[0], want)
+		}
+	}
+
+	auth := withCookie(ts)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, viewURL(id, "docs/page.html?project="+other), "")
+	w := ts.want(t, http.StatusFound, http.MethodGet, viewURL(id, "docs/page.html?download=1&project="+other), "", auth)
+	loc := w.Header().Get("Location")
+	if w := ts.want(t, http.StatusOK, http.MethodGet, loc, ""); w.Body.String() != "docs/page.html" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("download = %q, %v", w.Body, w.Header())
+	}
+	thread := ts.want(t, http.StatusFound, http.MethodGet, viewURL(id, "only.txt"), "", auth).Header().Get("Location")
+	for name, target := range map[string]string{
+		"a file beside the page":               strings.Replace(loc, "page.html", "style.css", 1),
+		"a file beside the page, as it asks":   strings.Replace(strings.SplitN(loc, "?", 2)[0], "page.html", "style.css", 1),
+		"the same path in the Thread's folder": strings.SplitN(loc, "?", 2)[0],
+		"the same path in another Project":     strings.Replace(loc, other, inner, 1),
+		"the Thread's own key":                 strings.Replace(thread, "only.txt", "docs/page.html?project="+other, 1),
+	} {
+		if w := ts.do(http.MethodGet, target, ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s = %d", name, w.Code)
+		}
+	}
+	for _, target := range []string{"c.txt?project=none", "notes.txt?project=nope", worktreesFolder + "/uam-y/a.txt?project=" + other} {
+		if w := authenticatedFileView(t, ts)(http.MethodGet, viewURL(id, target)); w.Code != http.StatusNotFound {
+			t.Errorf("%s = %d", target, w.Code)
+		}
+	}
+}

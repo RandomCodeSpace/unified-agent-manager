@@ -778,6 +778,8 @@ export interface ResolvedFile {
   search?: boolean;
   /** The file or folder is in the Project's folder, not in the Thread's. */
   from_project?: FromProject;
+  /** The absolute path names the file `target` of this Project's folder. */
+  project?: { id: string; name: string };
 }
 
 export interface FileGrant {

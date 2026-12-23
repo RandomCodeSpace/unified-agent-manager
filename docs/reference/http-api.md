@@ -56,6 +56,10 @@ For a Thread in a worktree, the Project's folder answers for a file that the
 worktree does not have. `from_project`, and `Uam-From-Project` on the file
 itself, then say `removed` or `missing`. A file key opens one of the two folders.
 
+For an absolute path into another Project's folder, `project` names the Project
+and `target` the file there. `files/view/{target}?project={id}` opens it with a
+key for that one file.
+
 ### Sign-out and the access token
 
 `POST /api/logout` ends the caller's sign-in. `POST /api/logout/others` ends

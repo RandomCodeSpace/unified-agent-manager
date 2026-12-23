@@ -310,6 +310,40 @@ test("the panel and the tooltip name the place of a file of the project's folder
   expect(within(await screen.findByRole('dialog')).getByText(removed)).toBeTruthy();
 });
 
+test('an absolute path into another project links to that file, named with its project; any other stays code', async () => {
+  const asked: string[] = [];
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/files/resolve')) {
+      const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
+      asked.push(...paths);
+      const project = { id: 'p 2', name: 'Shop' };
+      return Response.json({
+        files: paths.map((path) =>
+          path.startsWith('/shop/')
+            ? { path, exists: false, kind: 'file', target: path.slice('/shop/'.length), project }
+            : { path, exists: false, kind: 'unavailable' },
+        ),
+      });
+    }
+    return new Response(init?.method === 'HEAD' ? null : '<h1>Shop</h1>', {
+      headers: { 'Content-Type': 'text/html', 'Content-Length': '13' },
+    });
+  });
+  const text = 'See `/shop/web/page.html:4`, [the logo](/shop/logo.png), `/etc/hosts.txt` and `/shop/../x.go`.';
+  render(<Conversation entries={[{ ...items[1], text }]} />);
+  const link = await screen.findByRole('link', { name: 'Open web/page.html at line 4 of the project Shop' });
+  expect(link.getAttribute('href')).toBe('/api/sessions/task/files/view/web/page.html?project=p%202#L4');
+  expect(link.title).toBe('web/page.html:4\nIn the project Shop');
+  expect(screen.getByRole('link', { name: 'Open logo.png of the project Shop' }).textContent).toBe('the logo');
+  expect(screen.getByText('/etc/hosts.txt').tagName).toBe('CODE');
+  expect(asked).toEqual(['/shop/web/page.html', '/shop/logo.png', '/etc/hosts.txt']);
+  fireEvent.click(link);
+  const panel = await screen.findByRole('complementary', { name: 'Preview page.html' });
+  expect(within(panel).getByRole('heading').textContent).toBe('page.htmlShop');
+  expect(await within(panel).findByText(/^Only this file is open\./)).toBeTruthy();
+});
+
 for (const gone of [path, 'shots/view.png'])
   test(`the panel says in one sentence that ${gone} is gone, and the link stays`, async () => {
     vi.mocked(fetch).mockImplementation(async (input) => {

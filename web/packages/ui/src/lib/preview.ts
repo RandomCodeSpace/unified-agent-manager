@@ -81,9 +81,11 @@ export function fileLabel(path: string): { path: string; name: string; format: F
 
 /**
  * Whether `text`, which names the file at `path`, is certain enough to stand as its link while the answer is to come: it
- * ends in an extension known here, or as a folder does. `console.log` and `process.env` are what code says.
+ * ends in an extension known here, or as a folder does. `console.log` and `process.env` are what code says, and few
+ * paths outside the Thread's folder are a file of another Project.
  */
 export function certainFile(text: string, path: string): boolean {
+  if (path.startsWith('/')) return false;
   return text.endsWith('/') || (fileLabel(path).format !== 'file' && !/^(console\.log|process\.env)$/.test(text));
 }
 

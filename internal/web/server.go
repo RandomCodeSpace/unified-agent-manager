@@ -1045,17 +1045,21 @@ func (s *Server) handleRawImage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	specs, project := r.URL.Query().Get("specs") == "1", false
+	// other is the Project of a file that a reply names by its absolute path.
+	scope, other := id, r.URL.Query().Get("project")
+	if other != "" {
+		scope = otherFileScope(id, other, r.PathValue("path"))
+	}
 	if key := r.PathValue("key"); key != "" {
-		project = s.validFileKey(key, r.Host, projectFileScope(id))
-		if !project && !s.validFileKey(key, r.Host, id) || (s.secureRequest(r) && !s.validFileCookie(r, id)) {
+		project = other == "" && s.validFileKey(key, r.Host, projectFileScope(id))
+		if !project && !s.validFileKey(key, r.Host, scope) || (s.secureRequest(r) && !s.validFileCookie(r, id)) {
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
 	} else {
 		exp := time.Now().Add(fileKeyTTL).Unix()
 		session := s.requestFileSession(r)
-		scope := id
-		if roots, err := s.m.fileRoots(id); err == nil && !specs && roots.viewFromProject(r.PathValue("path")) {
+		if roots, err := s.m.fileRoots(id); err == nil && !specs && other == "" && roots.viewFromProject(r.PathValue("path")) {
 			scope = projectFileScope(id)
 		}
 		key := fileKey(s.keyFor(session), r.Host, session, scope, exp)
@@ -1070,6 +1074,9 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 				query.Set(name, "1")
 			}
 		}
+		if other != "" {
+			query.Set("project", other)
+		}
 		if len(query) > 0 {
 			target += "?" + query.Encode()
 		}
@@ -1078,7 +1085,9 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 	}
 	var f *ServedFile
 	var err error
-	if specs && !project {
+	if other != "" {
+		f, err = s.m.ViewProjectFile(other, r.PathValue("path"))
+	} else if specs && !project {
 		f, err = s.m.ViewSpecsFile(id, r.PathValue("path"))
 	} else {
 		f, err = s.m.ViewFile(id, r.PathValue("path"), project)
@@ -1092,6 +1101,12 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 // projectFileScope is what a file key for the Project's folder is made for,
 // in place of the Task id.
 func projectFileScope(id string) string { return "project-files|" + id }
+
+// otherFileScope is what a file key for one file of another Project is made
+// for: a page opened with it can read no other file there.
+func otherFileScope(id, project, path string) string {
+	return "project-file|" + id + "|" + project + "|" + path
+}
 
 // serveView answers a view or artifact route with f, opened with err, under
 // policy's Content-Security-Policy for its type: a folder named without its

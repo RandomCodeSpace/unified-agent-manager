@@ -188,3 +188,37 @@ test('a name that several files have offers them in a menu, and nothing opens be
   await panel.getByRole('button', { name: 'Close preview' }).click();
   await expect(chip).toBeFocused();
 });
+
+test('a file of another project opens from its absolute path, and only that file', async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  // Not in the temporary folder, whose files open in their own way.
+  const outside = fs.mkdtempSync('/var/tmp/uam-e2e-shop-');
+  const shop = path.join(outside, path.basename(outside));
+  fs.mkdirSync(shop);
+  fs.writeFileSync(
+    path.join(shop, 'page.html'),
+    '<!doctype html><link rel="stylesheet" href="a.css"><h1>Shop page</h1>\n',
+  );
+  fs.writeFileSync(path.join(shop, 'a.css'), 'h1 { color: rgb(200, 0, 0) }\n');
+  const loose = path.join(outside, 'loose.txt');
+  fs.writeFileSync(loose, 'in no project\n');
+  const other = (await uam.api('POST', '/api/projects', { dir: shop })) as { name: string };
+  model.reply('name files', `See \`${shop}/page.html\` and \`${loose}\`.`);
+  await startThread(page, project, 'name files');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const conv = conversation(page);
+  await conv.getByRole('link', { name: `Open page.html of the project ${other.name}` }).click();
+  const panel = page.getByRole('complementary', { name: 'Preview page.html' });
+  await expect(panel.getByRole('heading', { name: 'page.html' })).toContainText(other.name);
+  const title = panel.locator('iframe').contentFrame().getByRole('heading', { name: 'Shop page' });
+  await expect(title).toBeVisible();
+  // The page asked for the style sheet beside it, and did not get it.
+  await expect(title).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await expect(panel.getByText('Only this file is open. The page does not have the files beside it.')).toBeVisible();
+  await expect(conv.locator('code', { hasText: loose })).toBeVisible();
+  fs.rmSync(outside, { recursive: true, force: true });
+});

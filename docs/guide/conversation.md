@@ -149,6 +149,9 @@ offers them.
 When a Thread's worktree is gone, or does not have the file, the same file of the
 Project's folder opens. The preview then says so.
 
+The absolute path of a file in another Project opens that file only. A page then
+does not have its style sheets, scripts and images.
+
 A preview shows the file as it is now, also from an old reply. It has the first
 64 KiB. **Open in new tab** and **Download** give the whole file. Markdown and
 HTML have a **Preview** and a **Source**.

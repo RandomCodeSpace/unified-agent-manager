@@ -9,6 +9,7 @@ import {
   codeFile,
   localPath,
   looksLikePath,
+  outsideFile,
   registerRealWorkdir,
   sameNameTails,
   tailOf,
@@ -186,6 +187,26 @@ test('inline code looks like a path when it has a slash or a file extension, and
   ]) {
     assert.equal(looksLikePath(other), false, other);
   }
+});
+
+test('an absolute path outside the Task folder names a file only as itself', () => {
+  const dir = '/home/dev/proj';
+  assert.deepEqual(outsideFile('/srv/shop/a%20b.go:12', dir), { path: '/srv/shop/a b.go', hash: '#L12' });
+  assert.deepEqual(outsideFile('file:///srv/shop/a.md#top', dir), { path: '/srv/shop/a.md', hash: '#top' });
+  assert.deepEqual(codeFile('/srv/shop/a.go:3', dir, true), { path: '/srv/shop/a.go', hash: '#L3' });
+  assert.deepEqual(codeFile('src/a.go', dir, true), { path: 'src/a.go', hash: '' });
+  for (const other of [
+    'src/a.go',
+    '/home/dev/proj/a.go',
+    '/srv/shop/',
+    '/srv/../a.go',
+    '/srv/./a.go',
+    '//host/a.go',
+    '/',
+    'https://a.b/c.go',
+  ])
+    assert.equal(outsideFile(other, dir), null, other);
+  assert.equal(outsideFile('/srv/a.go', undefined), null);
 });
 
 test('inline code names a file of the Task folder only when it is inside it', () => {

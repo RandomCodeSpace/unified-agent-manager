@@ -112,3 +112,46 @@ func (r fileRoots) viewFromProject(rel string) bool {
 	}
 	return r.project != "" && !has(false) && has(true)
 }
+
+// fileProject names the Project a file is in when that is not the Thread's
+// own folder.
+type fileProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ofProject finds the file that the absolute path p names in the folder of
+// one of projects, the innermost one, less the worktrees there.
+func ofProject(projects []Project, p string) (*fileProject, string) {
+	p = filepath.Clean(p)
+	var in *Project
+	inDir, target := "", ""
+	for i := range projects {
+		if projects[i].Scratch { // the folders of the Threads without a Project
+			continue
+		}
+		for _, dir := range []string{projects[i].Dir, resolvedPath(projects[i].Dir)} {
+			rel, err := filepath.Rel(dir, p)
+			if err == nil && rel != "." && filepath.IsLocal(rel) && !inWorktreesFolder(rel) && len(dir) > len(inDir) {
+				in, inDir, target = &projects[i], dir, filepath.ToSlash(rel)
+			}
+		}
+	}
+	if in == nil || !readableTaskFile(in.Dir, target) {
+		return nil, ""
+	}
+	return &fileProject{in.ID, in.Name}, target
+}
+
+// ViewProjectFile opens one file of the Project id, for a reply that names it
+// by its absolute path.
+func (m *Manager) ViewProjectFile(id, rel string) (*ServedFile, error) {
+	m.mu.Lock()
+	p := m.projects[id]
+	roots := fileRoots{}
+	if p != nil && !p.Scratch {
+		roots.project = p.Dir
+	}
+	m.mu.Unlock()
+	return roots.view(rel, true)
+}

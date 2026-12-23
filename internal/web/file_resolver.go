@@ -33,7 +33,8 @@ const (
 // request with "search" does. Matches are the first files that a name can
 // mean when it means several, with Kind "unavailable", and More says that
 // there are others. FromProject says that the file or folder is in
-// the Project's folder, and why (worktreeRemoved, worktreeLacks).
+// the Project's folder, and why (worktreeRemoved, worktreeLacks). Project says
+// that an absolute path names the file Target of that Project's folder.
 type resolvedFile struct {
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
@@ -44,7 +45,8 @@ type resolvedFile struct {
 	Matches []string `json:"matches,omitempty"`
 	More    bool     `json:"more,omitempty"`
 
-	FromProject string `json:"from_project,omitempty"`
+	FromProject string       `json:"from_project,omitempty"`
+	Project     *fileProject `json:"project,omitempty"`
 }
 
 func validResolvePath(path string) bool { return toolargs.ValidPath(path) }
@@ -110,6 +112,7 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 	}
 	in := s.nameSearchLocked()
 	roots := m.fileRootsLocked(s)
+	projects := m.projectsLocked()
 	m.mu.Unlock()
 	why := ""
 	if roots.project != "" {
@@ -139,6 +142,11 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 				file.Exists, file.Kind, file.FromProject = true, "file", why
 			case taskFolder(roots.project, same):
 				file.Kind, file.FromProject = "directory", why
+			}
+			if file.Kind == "unavailable" && filepath.IsAbs(path) {
+				if file.Project, file.Target = ofProject(projects, path); file.Project != nil {
+					file.Kind = "file"
+				}
 			}
 		}
 		files = append(files, file)

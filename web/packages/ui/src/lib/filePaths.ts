@@ -53,6 +53,30 @@ export function registerRealWorkdir(workdir: string, real: string | undefined) {
   if (real && real !== workdir) realWorkdirs.set(workdir.replace(/(?<!\/)\/+$/, ''), real.replace(/(?<!\/)\/+$/, ''));
 }
 
+/** The path a markdown link names, as written, and its `#fragment` or `:line`; null when it is a web address. */
+function refPath(ref: string | undefined): { path: string; hash: string } | null {
+  if (!ref || !localPath(ref)) return null;
+  const line = splitLine(ref);
+  ref = line.ref;
+  // Cut before decoding, so an escaped `%23` stays in the name.
+  const path = /^file:/i.test(ref) ? localPath(ref)! : decodePath(ref.replace(/[?#].*/s, ''));
+  return { path, hash: /#.*/s.exec(ref)?.[0] ?? line.hash };
+}
+
+/**
+ * The absolute path outside the Task's folder `workdir` that a markdown link names, for a file of another Project; null
+ * when `taskFile` has it, or when it is no such path.
+ */
+export function outsideFile(
+  ref: string | undefined,
+  workdir: string | undefined,
+): { path: string; hash: string } | null {
+  const named = refPath(ref);
+  if (!workdir || !named?.path.startsWith('/') || taskFile(ref, workdir)) return null;
+  // A folder, an empty part, "." and ".." name no file by its own path.
+  return /\/(\.{0,2}(\/|$)|$)/.test(named.path) ? null : named;
+}
+
 /**
  * The file a markdown link names, as a "/"-separated path relative to the Task's folder
  * `workdir` with the link's `#fragment` (a `:line` suffix becomes `#L<line>`), or null when it is a web address or lies outside
@@ -65,13 +89,10 @@ export function taskFile(
   workdir: string | undefined,
   base = '',
 ): { path: string; hash: string } | null {
-  if (!ref || !localPath(ref)) return null;
-  const line = splitLine(ref);
-  ref = line.ref;
-  let p = localPath(ref)!;
-  const hash = /#.*/s.exec(ref)?.[0] ?? line.hash;
-  // Cut before decoding, so an escaped `%23` stays in the name.
-  if (!/^file:/i.test(ref)) p = decodePath(ref.replace(/[?#].*/s, ''));
+  const named = refPath(ref);
+  if (!named) return null;
+  let p = named.path;
+  const hash = named.hash;
   if (p.startsWith('/')) {
     const dir = workdir?.replace(/(?<!\/)\/+$/, '');
     const real = dir && realWorkdirs.get(dir);
@@ -110,16 +131,20 @@ export function looksLikePath(text: string): boolean {
 
 /**
  * The file of the Task folder `workdir` an inline code span names, as `taskFile` maps a
- * link, or null when the text does not look like a path. Code is literal: a `%` is part of
+ * link, or with `outside` one outside it (`outsideFile`), or null when the text does not look like a path. Code is literal: a `%` is part of
  * the name, never an escape, and so is a `#` unless what precedes it ends in an extension
  * (`docs/README.md#install`), as in `a#b.txt`.
  */
-export function codeFile(text: string, workdir: string | undefined): { path: string; hash: string } | null {
+export function codeFile(
+  text: string,
+  workdir: string | undefined,
+  outside = false,
+): { path: string; hash: string } | null {
   if (!looksLikePath(text)) return null;
   let ref = text.replaceAll('%', '%25');
   const at = ref.indexOf('#');
   if (at >= 0 && !/\.[A-Za-z0-9]{1,10}$/.test(ref.slice(0, at))) ref = ref.replaceAll('#', '%23');
-  return taskFile(ref, workdir);
+  return taskFile(ref, workdir) ?? (outside ? outsideFile(ref, workdir) : null);
 }
 
 /** Paths in inline code and link targets, as written. */

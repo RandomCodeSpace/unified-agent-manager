@@ -16,6 +16,8 @@ interface PreviewDetails {
   from?: string;
   /** A short tag after the name, such as "specs repo" for a file outside the Thread's folder. */
   badge?: string;
+  /** Its link opens this one file, so a page has none of the files beside it. */
+  alone?: boolean;
 }
 
 export type PreviewTarget = PreviewDetails &

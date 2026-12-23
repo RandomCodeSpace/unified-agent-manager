@@ -58,6 +58,7 @@ export function TablePath({ path, name, line }: Readonly<{ path: string; name: s
  * - `file` is a file of the Thread's folder, and `temp` one of the temporary folder, by its absolute path: only a click on
  *   it asks for its access.
  * - `folder` lists in the preview panel.
+ * - `project` is the other Project whose folder has the file `path`.
  * - `matches` are the files that the name can mean: a click offers them.
  * - `waiting` is a mention whose answer is to come: the link's box with the place of its icon, so nothing moves when it
  *   links.
@@ -71,6 +72,7 @@ export function FileLink({
   hash = '',
   label: words,
   fromProject = false,
+  project,
 }: Readonly<{
   path: string;
   kind?: 'file' | 'folder' | 'temp';
@@ -81,6 +83,7 @@ export function FileLink({
   hash?: string;
   label?: ReactNode;
   fromProject?: boolean;
+  project?: { id: string; name: string };
 }>) {
   const api = useApi();
   const sessionId = useContext(SessionContext);
@@ -96,7 +99,10 @@ export function FileLink({
   // A cited range shows whole ("25-30"); the label names its first line, where the preview opens.
   const lines = end ? `${line}-${end}` : line;
   const lineText = line && <span className="text-muted">:{lines}</span>;
-  const title = (line ? `${path}:${lines}` : path) + (fromProject ? FROM_PROJECT : '');
+  const title =
+    (line ? `${path}:${lines}` : path) +
+    (fromProject ? FROM_PROJECT : '') +
+    (project ? `\nIn the project ${project.name}` : '');
   const open = (target: PreviewTarget, opener: HTMLElement) => preview?.(target, opener);
 
   if (kind === 'temp')
@@ -153,15 +159,16 @@ export function FileLink({
         {content}
       </button>
     );
+  const viewUrl = (path: string) => api.viewFileUrl(sessionId!, path, { project: project?.id }) + hash;
   const openFile = (path: string, opener: HTMLElement) =>
     preview?.(
       {
-        url: api.viewFileUrl(sessionId!, path) + hash,
+        url: viewUrl(path),
         name: fileLabel(path).name,
         description: path,
-        path,
         frameable: true,
         image: IMAGE_FILE.test(path),
+        ...(project ? { badge: project.name, alone: true } : { path }),
       },
       opener,
     );
@@ -194,14 +201,13 @@ export function FileLink({
         </Menu.Content>
       </Menu.Root>
     );
-  const url = api.viewFileUrl(sessionId!, path) + hash;
   return (
     <a
-      href={url}
+      href={viewUrl(path)}
       target="_blank"
       rel="noopener noreferrer"
       title={title}
-      aria-label={`Open ${path}${line ? ` at line ${line}` : ''}`}
+      aria-label={`Open ${path}${line ? ` at line ${line}` : ''}${project ? ` of the project ${project.name}` : ''}`}
       className={inTable ? 'md-file' : LINK}
       onClick={(event) => {
         if (!preview || !previewClick(event)) return;

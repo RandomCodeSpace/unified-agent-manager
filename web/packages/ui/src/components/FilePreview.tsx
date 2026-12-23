@@ -550,6 +550,7 @@ export function FilePreview({
         </p>
         {temporary && <Note>{limitation}</Note>}
         {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
+        {target.alone && framed && <Note>Only this file is open. The page does not have the files beside it.</Note>}
         {body}
       </div>
       {lens && lens.changes.length > 0 && (
