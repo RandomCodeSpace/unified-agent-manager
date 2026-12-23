@@ -791,7 +791,7 @@ func runGitEnv(ctx context.Context, git, dir string, env []string, stdin io.Read
 	stdout := &cappedBuffer{limit: limit}
 	stderr := &cappedBuffer{limit: 4096}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	cmd.WaitDelay = time.Second
+	cmd.WaitDelay = 5 * time.Second // longer than a busy machine needs to close the output
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, 0, "", newError(http.StatusGatewayTimeout, "git did not finish in time")

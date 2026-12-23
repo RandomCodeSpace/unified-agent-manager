@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -268,5 +270,28 @@ func TestTaskFilesIgnoreEditsInOtherRepositories(t *testing.T) {
 	noErr(t, err)
 	if mine, others := g.m.taskFiles(target.session, repo); len(mine) != 0 || len(others) != 0 {
 		t.Fatalf("files attributed from another repository: mine %v, others %v", mine, others)
+	}
+}
+
+// A commit whose hook leaves a helper running, which holds git's output open,
+// is made, and is no failure.
+func TestACommitWhoseHookLeavesAHelperIsMade(t *testing.T) {
+	gitIdentity(t)
+	dir := t.TempDir()
+	gitOutput(t, dir, "init", "-q")
+	noErr(t, os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-commit"), []byte("#!/bin/sh\nsleep 20 &\necho $! >helper\n"), 0o755)) // #nosec G306 -- a hook runs.
+	noErr(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600))
+	gitOutput(t, dir, "add", "a.txt")
+	_, err := runGitWrite(t.Context(), dir, nil, "commit", "-m", "with a helper")
+	pid, readErr := os.ReadFile(filepath.Join(dir, "helper"))
+	noErr(t, readErr)
+	if id, _ := strconv.Atoi(strings.TrimSpace(string(pid))); id > 1 {
+		_ = syscall.Kill(id, syscall.SIGKILL)
+	}
+	if err != nil {
+		t.Errorf("commit = %v", err)
+	}
+	if subject := gitOutput(t, dir, "log", "-1", "--format=%s"); subject != "with a helper" {
+		t.Errorf("last commit = %q", subject)
 	}
 }

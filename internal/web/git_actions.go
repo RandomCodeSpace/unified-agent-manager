@@ -327,7 +327,7 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 	tail := &tailBuffer{limit: maxGitOutput}
 	cmd.Stdout, cmd.Stderr = tail, tail
 	cmd.WaitDelay = time.Second
-	err = cmd.Run()
+	err = ended(cmd.Run())
 	out := strings.TrimSpace(displaytext.SanitizeText(tail.String()))
 	if ctx.Err() != nil {
 		return out, newError(http.StatusGatewayTimeout, "git did not finish within %s", gitWriteTimeout)
@@ -340,6 +340,18 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 		return out, newError(http.StatusBadGateway, "git failed: %s", shortError(err))
 	}
 	return out, nil
+}
+
+// ended is the outcome of a command with a WaitDelay. A command that did its
+// work is no failure because something it started in the background, such as
+// a helper of a commit hook, still holds its output open. That output can miss
+// its end, so git's answers that decide what is kept go by runGit, which does
+// not use this.
+func ended(err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil // only after a successful exit
+	}
+	return err
 }
 
 // gitNotInstalled says what a host without git needs.
