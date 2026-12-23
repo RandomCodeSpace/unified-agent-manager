@@ -31,7 +31,7 @@ export function GitSettings({
       <Instructions
         id="git-mr-prompt"
         label="Pull and merge requests"
-        help="Also what the Utility model writes a description with when an agent runs glab mr create without one. Empty uses the default."
+        help="When an agent opens a merge request without a description, the Utility model writes one with these instructions too. Empty uses the default."
         placeholder={DEFAULT_MR_PROMPT}
         saved={settings.gitlab_mr_prompt ?? ''}
         saving={saving}
