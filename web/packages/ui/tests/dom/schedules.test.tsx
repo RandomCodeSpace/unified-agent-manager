@@ -8,12 +8,23 @@ import { runTime } from '../../src/lib/routines';
 afterEach(() => vi.restoreAllMocks());
 
 const next = '2026-10-09T12:00:00Z';
+const nextIn = (timeZone: string) =>
+  new Date(next).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone,
+  });
+// A zone whose time is not this machine's, wherever the test runs.
+const elsewhere = nextIn('Asia/Singapore') === runTime(next) ? 'America/New_York' : 'Asia/Singapore';
 const known: ScheduleSnapshot = {
   supported: true,
   known: true,
   entries: [
     { id: '7', recurring: true, interval_ms: 300000, next_run_at: next },
-    { id: '9', recurring: true, cron: '0 9 * * 1-5', timezone: 'Asia/Singapore', next_run_at: next },
+    { id: '9', recurring: true, cron: '0 9 * * 1-5', timezone: elsewhere, next_run_at: next },
     { id: '11', recurring: false, next_run_at: next },
     { id: '12', recurring: true, self_paced: true },
   ],
@@ -32,16 +43,8 @@ test('a known list shows its count and opens a read-only list of cadence, timezo
   expect(within(dialog).getByText('Self-paced')).toBeTruthy();
   expect(within(dialog).getByText('Next run not set')).toBeTruthy();
   // The next run is in the zone the line names, not the browser's.
-  const singapore = new Date(next).toLocaleString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Singapore',
-  });
-  expect(singapore).not.toBe(runTime(next));
-  expect(within(dialog).getByText(`Next run ${singapore} · Asia/Singapore`)).toBeTruthy();
+  expect(nextIn(elsewhere)).not.toBe(runTime(next));
+  expect(within(dialog).getByText(`Next run ${nextIn(elsewhere)} · ${elsewhere}`)).toBeTruthy();
   // Display only: nothing to create, cancel or re-arm, and no reads of its own.
   expect(within(dialog).queryAllByRole('button')).toHaveLength(0);
   expect(fetch).not.toHaveBeenCalled();
