@@ -5,6 +5,7 @@ import { Button } from './ui/button';
 import { AlertDialog } from './ui/dialog';
 
 const VERB = { settle: 'Settle', archive: 'Archive' } as const;
+const BACK = { settle: 'Reopen', archive: 'Unarchive' } as const;
 const WHERE = {
   settle: 'Settling moves this thread out of Active (Reopen brings it back)',
   archive: 'Archiving moves this thread to Settings → Archived (Unarchive brings it back)',
@@ -31,22 +32,20 @@ export function SettleGuard({
   onConfirm: () => void;
 }>) {
   if (!target) return null;
-  const { kind, pending: p, paths, openChanges, anchor } = target;
+  const { kind, pending: p, ships, paths, openChanges, anchor } = target;
   const more = (p?.uncommitted ?? 0) - paths.length;
-  // One popover: an Archive refused while it asks plainly fills this one in place, never a second.
+  // One popover: a request refused while it asks plainly fills this one in place, never a second.
   return (
     <AlertDialog
       open={open}
       onOpenChange={onOpenChange}
       onClosed={onClosed}
       anchor={anchor}
-      title={p ? `${VERB[kind]} with unsaved work?` : 'Archive this thread?'}
-      description={
-        p
-          ? `${WHERE[kind]}; this work is not saved anywhere else.`
-          : 'The thread moves to Settings → Archived with its full conversation, and Unarchive returns it to Finished.'
-      }
-      confirmLabel={p ? `${VERB[kind]} anyway` : 'Archive thread'}
+      title={`${VERB[kind]} ${p ? 'with unsaved work' : 'this thread'}?`}
+      description={`${WHERE[kind]}${p ? '; this work is not saved anywhere else' : ''}.${
+        ships ? ` This ends its Ship. ${BACK[kind]} does not start it again.` : ''
+      }`}
+      confirmLabel={`${VERB[kind]} ${p ? 'anyway' : 'thread'}`}
       danger={!!p}
       busy={busy}
       onConfirm={onConfirm}

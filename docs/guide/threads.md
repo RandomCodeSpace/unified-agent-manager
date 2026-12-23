@@ -279,6 +279,12 @@ Thread's menu.
 | **Archive** | Moves the Thread to **Settings → Threads → Archived**. | **Unarchive** |
 | **Delete** | Removes an archived Thread for good, with its attachments and tool images. Copilot keeps its own record. | No |
 
+Without unsaved work, both act at once. A line at the top of the page then
+offers **Undo** for 5 seconds.
+
+When the Thread ships, both ask first, because they end the Ship. There is no
+**Undo** after that: **Reopen** and **Unarchive** do not start the Ship again.
+
 A Thread that you reopen or unarchive does not start to work. It comes back
 without Autopilot.
 

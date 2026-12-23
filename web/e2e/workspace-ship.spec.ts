@@ -191,7 +191,13 @@ test('one click ships a Thread: the agent pushes and opens the request, a second
     await expect(row('waiting for approval')).toBeVisible();
     await page.getByRole('button', { name: 'Thread actions' }).click();
     await expect(page.getByRole('menuitem', { name: 'Stop shipping' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    // Settle, as Archive, would end the Ship: it asks first.
+    await page.getByRole('menuitem', { name: 'Settle…' }).click();
+    const settle = page.getByRole('alertdialog', { name: 'Settle this thread?' });
+    await expect(settle).toContainText('This ends its Ship. Reopen does not start it again.');
+    await settle.getByRole('button', { name: 'Cancel' }).click();
+    await expect(settle).toBeHidden();
+    await expect(row('waiting for approval')).toBeVisible();
 
     // The approval came and a person merged it on the host, while no page shows the Thread.
     const thread = page.url();

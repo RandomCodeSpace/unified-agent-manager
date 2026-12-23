@@ -51,6 +51,7 @@ import {
   tasksOf,
   threadActivity,
 } from './lib/tasks';
+import { shipping } from './lib/ship';
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { clearKept } from './lib/kept';
@@ -86,6 +87,7 @@ import { COMPOSER_ID, useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
 import { DiskNotice } from './components/DiskNotice';
 import type { SettingsPage } from './components/SettingsNav';
+import { UndoLine, bringBack, useUndoLine } from './components/UndoLine';
 import { UnreadableNotice } from './components/UnreadableNotice';
 import { Contained } from './components/VisualBoundary';
 import { editing, keysTaken, sessionsUpdate } from './lib/overlays';
@@ -317,7 +319,7 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
-  const { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
+  const { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
   const { askShip, shipConfirm } = useShipConfirm();
   const dialogWaits = paletteOpen || searchOpen || !!tryModel || guard.open || shipConfirm.open;
   const viewWaits = state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
@@ -716,6 +718,7 @@ export default function App() {
       (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>): UnsavedTarget => ({
         kind,
         ...refused,
+        ships: latestSessions.current.some((s) => s.id === id && shipping(s)),
         force: () => runTask(id, () => api.stage(id, kind, { force: true }), `${kind} the thread`),
         openChanges: () => {
           setUnsavedOpen(false);
@@ -725,20 +728,41 @@ export default function App() {
       }),
     [runTask, api, select, setUnsavedOpen, setChangesRequest],
   );
+  const { last: lastPutAway, show: offerUndo, close: closeUndo } = useUndoLine(api, state.sessions);
   const putAway = useCallback(
-    (id: string, kind: UnsavedTarget['kind']) =>
-      runTask(
+    async (id: string, kind: UnsavedTarget['kind'], anchor?: Element | null) => {
+      const was = latestSessions.current.find((s) => s.id === id);
+      let done = false;
+      await runTask(
         id,
-        () =>
-          askUnsaved(
-            putAwayWork(latestSessions.current.find((s) => s.id === id)),
+        async () => {
+          const s = await askUnsaved(
+            putAwayWork(was),
             () => api.stage(id, kind),
             localTarget(id, kind),
             () => api.changes(id, 'workspace'),
-          ),
+            anchor,
+          );
+          done = !!s;
+          return s;
+        },
         `${kind} the thread`,
+      );
+      // It ended a Ship, which was asked about: Undo would not start that again.
+      if (done && was && !shipping(was)) offerUndo(kind, was);
+    },
+    [runTask, askUnsaved, api, localTarget, offerUndo],
+  );
+  /** Asks first where the dry run finds unsaved work, and where the Thread ships. */
+  const checkedPutAway = useCallback(
+    (id: string, kind: UnsavedTarget['kind'], ships: boolean) =>
+      askPutAway(
+        () => api.archiveCheck(id),
+        localTarget(id, kind),
+        (anchor) => putAway(id, kind, anchor),
+        ships,
       ),
-    [runTask, askUnsaved, api, localTarget],
+    [askPutAway, api, localTarget, putAway],
   );
 
   /** Run again and Try with another model: the new Task opens; a refusal becomes the notice line. */
@@ -789,7 +813,12 @@ export default function App() {
         const project = state.projects.find((p) => p.id === projectId);
         if (project) openDialog({ kind: 'edit', project });
       },
-      settle: (id) => void putAway(id, 'settle').catch(() => {}),
+      // Known unsaved work goes straight to its confirmation, which says too that it ends the Ship.
+      settle: (id) => {
+        const s = latestSessions.current.find((x) => x.id === id);
+        if (s && shipping(s) && !putAwayWork(s)) checkedPutAway(id, 'settle', true);
+        else void putAway(id, 'settle').catch(() => {});
+      },
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
       ship: (id) => {
         const session = latestSessions.current.find((s) => s.id === id);
@@ -811,16 +840,10 @@ export default function App() {
           },
           'unarchive the thread',
         ).catch(() => {}),
-      // Known unsaved work goes straight to its confirmation; otherwise the dry run decides which one opens.
       archive: (id) => {
         const s = latestSessions.current.find((x) => x.id === id);
         if (s && putAwayWork(s)) void putAway(id, 'archive').catch(() => {});
-        else
-          askArchive(
-            () => api.archiveCheck(id),
-            localTarget(id, 'archive'),
-            () => putAway(id, 'archive'),
-          );
+        else checkedPutAway(id, 'archive', !!s && shipping(s));
       },
       remove: (id) => openTaskDialog({ kind: 'delete', id }),
       close: (id) => openTaskDialog({ kind: 'close', id }),
@@ -865,8 +888,7 @@ export default function App() {
       rerun,
       markLooked,
       putAway,
-      askArchive,
-      localTarget,
+      checkedPutAway,
       latestStartTask,
       state.projects,
       openDialog,
@@ -1422,6 +1444,24 @@ export default function App() {
                               </>
                             )}
                           </p>
+                          <UndoLine
+                            last={lastPutAway}
+                            covered={drawerOpen || laidOver}
+                            busy={!!lastPutAway && !!busyTasks[lastPutAway.was.id]}
+                            onClose={closeUndo}
+                            onUndo={(last) => {
+                              let missed: string | undefined;
+                              const undo = async () => {
+                                const done = await bringBack(last);
+                                missed = done.missed;
+                                return done.back;
+                              };
+                              void runTask(last.was.id, undo, 'bring the thread back').then(
+                                () => missed && setNotice(missed),
+                                () => {},
+                              );
+                            }}
+                          />
                           {stale && state.previousCached && (
                             <output className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-muted shadow-float animate-fade-in">
                               <Dot tone="accent" /> Refreshing thread…

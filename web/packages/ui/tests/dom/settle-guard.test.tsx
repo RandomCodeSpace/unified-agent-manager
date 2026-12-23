@@ -118,20 +118,21 @@ describe('settling or archiving with unsaved git work', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  test('an older archive check cannot replace the action in the current confirmation', async () => {
+  test('an older archive check cannot replace the action in the current confirmation; with nothing to ask it still archives', async () => {
     const { result } = renderHook(useUnsavedGuard);
-    const first = vi.fn(async () => {});
-    const second = vi.fn(async () => {});
+    const [asks, clean, second] = [vi.fn(async () => {}), vi.fn(async () => {}), vi.fn(async () => {})];
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     await act(async () => {
-      result.current.askArchive(() => held, vi.fn(), first);
-      result.current.askArchive(async () => {}, vi.fn(), second);
+      result.current.askPutAway(() => held, vi.fn(), asks, true);
+      result.current.askPutAway(() => held, vi.fn(), clean, false);
+      result.current.askPutAway(async () => {}, vi.fn(), second, true);
     });
     expect(result.current.guard.open).toBe(true);
     await act(async () => release());
+    expect(clean).toHaveBeenCalledOnce();
     await act(async () => result.current.guard.onConfirm());
-    expect(first).not.toHaveBeenCalled();
+    expect(asks).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledOnce();
   });
 
@@ -170,7 +171,7 @@ describe('settling or archiving with unsaved git work', () => {
     expect(stage.mock.calls).toEqual([['t3', 'archive', { force: true }]]);
   });
 
-  test('a clean-looking Archive refused over new work asks in the same popover, anchored to the control that asked', async () => {
+  test('a clean-looking Archive refused over new work asks once, anchored to the control that asked', async () => {
     const { user } = renderApp('#task=t10');
     await screen.findByRole('region', { name: 'Conversation' });
     const real = api.stage.bind(api);
@@ -189,12 +190,8 @@ describe('settling or archiving with unsaved git work', () => {
     // Floating UI measures the element a popover hangs from.
     const measured = vi.spyOn(trigger, 'getBoundingClientRect');
     await user.click(archive);
-    const dialog = await screen.findByRole('alertdialog', { name: 'Archive this thread?' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' });
     expect(dialog.hasAttribute('data-side')).toBe(true);
-    expect(within(dialog).getByText(/Unarchive returns it to Finished/)).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Archive thread' }));
-    // The refusal fills the open popover in place: one popover, never a second one elsewhere.
-    expect(await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' })).toBe(dialog);
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
     expect(within(dialog).getByText('2 not pushed')).toBeTruthy();
     expect(within(dialog).getByText(/Unarchive brings it back/)).toBeTruthy();

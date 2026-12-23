@@ -4,13 +4,15 @@ import { rowAnchor } from '../components/ui/dialog';
 
 /**
  * A Settle or Archive the service refused over unsaved git work (`unsaved_work`): the Thread's own changes, or all its own worktree's work.
- * An Archive not refused yet has no `pending`: the same popover asks plainly, and a refusal fills it in place.
+ * One that asks for another reason (a Ship, a dry run that failed) has no `pending`: the same popover asks plainly, and a refusal fills it in place.
  */
 export interface UnsavedTarget {
   kind: 'settle' | 'archive';
   /** Where the confirmation hangs: the sidebar row or the control that asked, read as it was activated (`rowAnchor`). */
   anchor: Element | null;
   pending: GitPending | null;
+  /** The Thread ships: putting it away ends that, which nothing starts again. */
+  ships: boolean;
   /** The first changed files, as the service named them. */
   paths: string[];
   /** Puts the Thread away anyway (`force`); without `pending`, the plain request, whose refusal fills this target in. */
@@ -20,7 +22,7 @@ export interface UnsavedTarget {
 }
 
 /**
- * The state behind `SettleGuard` (components/SettleGuard.tsx). `askUnsaved` and `askArchive` open the confirmation when a Settle or an Archive
+ * The state behind `SettleGuard` (components/SettleGuard.tsx). `askUnsaved` and `askPutAway` open the confirmation when a Settle or an Archive
  * meets unsaved work; `guard` is what the popover takes.
  */
 export function useUnsavedGuard() {
@@ -32,10 +34,10 @@ export function useUnsavedGuard() {
   const [changesRequest, setChangesRequest] = useState<{ id: string; at: number } | null>(null);
   // Counts openings: a confirm whose request reopened the popover with a refusal leaves it open.
   const unsavedAsked = useRef(0);
-  const archiveCheck = useRef(0);
+  const checks = useRef(0);
   /** Opens the confirmation; `list` reads the folder's first changed files when no refusal named them. */
   const openUnsaved = useCallback((t: UnsavedTarget, list?: () => Promise<ChangesData>) => {
-    archiveCheck.current += 1;
+    checks.current += 1;
     unsavedAsked.current += 1;
     setUnsaved(t);
     setUnsavedOpen(true);
@@ -54,6 +56,7 @@ export function useUnsavedGuard() {
    * confirmation at once, with no request; otherwise `request` runs, and a refusal over work the summary did not know
    * (a shared folder's Thread's own changes) opens it instead of failing.
    * The anchor is read now, as the control is activated: the row stays on screen while its hover Settle leaves it.
+   * Resolves with what `request` did, or nothing where the confirmation opened.
    */
   const askUnsaved = useCallback(
     async <T>(
@@ -61,9 +64,9 @@ export function useUnsavedGuard() {
       request: () => Promise<T>,
       target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
       list: () => Promise<ChangesData>,
+      // Read now; a refusal while the plain question is open keeps that popover and its anchor.
+      anchor: Element | null = rowAnchor(),
     ): Promise<T | void> => {
-      // Read now; a refusal while the plain Archive asks keeps that popover and its anchor.
-      const anchor = rowAnchor();
       if (known) return openUnsaved(target({ pending: known, paths: [], anchor }), list);
       try {
         return await request();
@@ -76,28 +79,30 @@ export function useUnsavedGuard() {
     [openUnsaved],
   );
   /**
-   * Archive asks once: its dry run (`check`) reads the Thread's unsaved work before the popover opens, so it opens as
-   * the plain question or with the files. Any other failure (an older instance's 405) opens the plain one, whose
-   * request still meets the service's refusal in place.
+   * Archive, and Settle of a Thread that ships, ask only where something can get lost: the dry run (`check`) reads the
+   * Thread's unsaved work. Without any the Thread is put away at once (`go`), and a line offers Undo (UndoLine). With
+   * some the popover opens with the files. `ask`, and any other failure of the dry run (a running turn, an older
+   * instance's 405), opens it as the plain question, whose request still meets the service's refusal in place.
    */
-  const askArchive = useCallback(
+  const askPutAway = useCallback(
     (
       check: () => Promise<unknown>,
       target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
-      plain: () => Promise<unknown>,
+      go: (anchor?: Element | null) => Promise<unknown>,
+      ask: boolean,
     ) => {
       const anchor = rowAnchor();
-      const checkId = ++archiveCheck.current;
-      void check()
-        .then(() => null, unsavedRefusal)
-        .then((refused) => {
-          if (checkId !== archiveCheck.current) return;
-          openUnsaved(
-            refused
-              ? target({ ...refused, anchor })
-              : { kind: 'archive', anchor, pending: null, paths: [], force: plain },
-          );
-        });
+      const checkId = ++checks.current;
+      const question = (e?: unknown) => {
+        if (checkId !== checks.current) return;
+        const refused = unsavedRefusal(e);
+        openUnsaved(
+          refused
+            ? target({ ...refused, anchor })
+            : { ...target({ pending: null, paths: [], anchor }), force: () => go() },
+        );
+      };
+      void check().then(() => (ask ? question() : void go(anchor).catch(() => {})), question);
     },
     [openUnsaved],
   );
@@ -120,5 +125,5 @@ export function useUnsavedGuard() {
         });
     },
   };
-  return { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen };
+  return { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen };
 }

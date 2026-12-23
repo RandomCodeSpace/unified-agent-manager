@@ -61,7 +61,7 @@ export interface TaskActions {
   pin?: (id: string, pinned: boolean) => void;
   /** Restores an archived Task as Finished; absent on older instances. */
   unarchive?: (id: string) => void;
-  /** Opens the archive confirmation. */
+  /** Archives at once, with a line to undo it, as Settle does; with unsaved work or a Ship its confirmation opens first. */
   archive: (id: string) => void;
   /** Opens the delete confirmation; only an archived Task can be deleted. */
   remove: (id: string) => void;
@@ -263,7 +263,7 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
   if (stage === 'active')
     items.push({
       key: 'settle',
-      label: putAwayWork(s) ? 'Settle…' : 'Settle',
+      label: putAwayWork(s) || shipping(s) ? 'Settle…' : 'Settle',
       icon: <CheckCheck />,
       detail: blocked ? undefined : 'Moves it under Settled in the sidebar. Reopen it to write again.',
       disabled: busy || !!blocked,

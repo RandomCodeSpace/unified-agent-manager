@@ -127,10 +127,6 @@ test("Archive counts only the Thread's own files in a shared folder", async ({ p
   await page.goto(quiet);
   await expect(page.getByRole('heading', { level: 1, name: 'Quiet thread' })).toBeVisible();
   await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
-  const plain = page.getByRole('alertdialog', { name: 'Archive this thread?' });
-  await expect(plain).toBeVisible();
-  await plain.getByRole('button', { name: 'Archive thread' }).click();
-  await expect(plain).toBeHidden();
   await expect(unsettled(page).getByRole('button', { name: rowName({ title: 'Quiet thread' }) })).toHaveCount(0);
 
   await page.goto(writer);
@@ -184,10 +180,6 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
   await expect(threadState(page, 'Finished')).toBeVisible();
   const archive = async () => {
     await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
-    await page
-      .getByRole('alertdialog', { name: 'Archive this thread?' })
-      .getByRole('button', { name: 'Archive thread' })
-      .click();
     await expect(unsettled(page).getByRole('button', { name: rowName({ title: 'Zeta thread' }) })).toHaveCount(0);
   };
   await archive();
@@ -270,4 +262,89 @@ test('Rename opens with the generated title, and saving it unchanged leaves it a
   await expect(input).toBeHidden();
   const id = url.split('#task=')[1];
   expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ name: '', title: 'Generated name' });
+});
+
+test('Archive and Settle with nothing unsaved ask nothing: a line offers Undo, also on a phone, where it waits under the open drawer', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.title('put me away', 'Away thread').reply('put me away', 'Ready to go.');
+  await startThread(page, project, 'put me away');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const line = page.getByRole('group', { name: 'Undo' });
+  await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(line).toHaveText(/^Archived\s*·\s*Undo$/);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+  await line.getByRole('button', { name: 'Undo' }).click();
+  await expect(row(page, project, 'Away thread', 'Finished')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  await expect(line).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Threads' });
+  await drawer
+    .getByRole('button', { name: rowName({ title: 'Away thread', state: 'Finished' }) })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
+  await expect(line).toBeAttached();
+  // Longer than the line stays by itself: under the drawer nobody has seen it yet.
+  await page.clock.install();
+  await page.clock.fastForward('00:20');
+  await expect(line).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(line).toBeInViewport();
+  const undo = line.getByRole('button', { name: 'Undo' });
+  const box = (await undo.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await undo.click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+
+  // Between a phone and 760 px the opened sidebar lies over the page, and part of the line.
+  await page.setViewportSize({ width: 700, height: 844 });
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await unsettled(page)
+    .getByRole('button', { name: rowName({ title: 'Away thread' }) })
+    .hover();
+  await page.getByRole('button', { name: 'Settle Away thread' }).click();
+  await expect(line).toBeVisible();
+  await page.clock.fastForward('00:20');
+  await expect(line).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
+  await page.clock.fastForward('00:06');
+  await expect(line).toHaveCount(0);
+});
+
+test('an Undo that fails keeps its line for another try; one that cannot pin again brings the Thread back and says so', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.title('put me back', 'Back thread').reply('put me back', 'Ready to go.');
+  await startThread(page, project, 'put me back');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await (await menu(page)).getByRole('menuitem', { name: 'Pin', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Pinned threads' })).toBeVisible();
+  await (await menu(page)).getByRole('menuitem', { name: 'Archive' }).click();
+  const line = page.getByRole('group', { name: 'Undo' });
+  const refuse = (action: string) =>
+    page.route(
+      `**/api/sessions/*/${action}`,
+      (route) => route.fulfill({ status: 500, json: { error: 'the disk is full' } }),
+      { times: 1 },
+    );
+  await refuse('unarchive');
+  await line.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not bring the thread back: the disk is full');
+  await expect(line).toBeVisible();
+
+  await refuse('pin');
+  await line.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('alert')).toContainText('The thread is back. It was not pinned again: the disk is full');
+  await expect(row(page, project, 'Back thread', 'Finished')).toBeVisible();
+  await expect(line).toHaveCount(0);
 });
