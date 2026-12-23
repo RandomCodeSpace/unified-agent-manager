@@ -1,8 +1,8 @@
 // The thread's menu (components/taskActions taskMenuItems): few rows, always in one order, with two submenus; and what a
 // thread is asked seldom, each in its own place: the name's field, the state in the header, the composer's Tools.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { InlineName } from '../../src/components/common';
 import { SettleChip } from '../../src/components/task/SettleChip';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
@@ -201,6 +201,33 @@ test('Suggest a title ends the edit without a save, also of what is half typed; 
   await user.tab();
   await user.tab();
   expect(calls.save).toHaveBeenCalledExactlyOnceWith('New name');
+});
+
+test('a tap on Suggest a title that takes the focus from the field before its click saves nothing (iOS)', () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const calls = { save: vi.fn(), cancel: vi.fn(), suggest: vi.fn() };
+  const tap = (click: boolean) => {
+    const view = render(
+      <InlineName initial="Old name" onSave={calls.save} onCancel={calls.cancel} onSuggest={calls.suggest} />,
+    );
+    const button = screen.getByRole('button', { name: 'Suggest a title' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'half' } });
+    fireEvent.pointerDown(button, { pointerType: 'touch' });
+    fireEvent.pointerUp(button, { pointerType: 'touch' });
+    fireEvent.blur(screen.getByRole('textbox', { name: 'Name' }), { relatedTarget: null });
+    if (click) fireEvent.click(button);
+    act(() => void vi.advanceTimersByTime(1000));
+    view.unmount();
+  };
+  tap(true);
+  expect(calls.suggest).toHaveBeenCalledTimes(1);
+  expect(calls.cancel).toHaveBeenCalledTimes(1);
+  expect(calls.save).not.toHaveBeenCalled();
+  // A finger that left the button before it was lifted: the field was left, as by any other press.
+  tap(false);
+  expect(calls.suggest).toHaveBeenCalledTimes(1);
+  expect(calls.save).toHaveBeenCalledExactlyOnceWith('half');
 });
 
 test('the row of the sidebar suggests a title in its own field', async () => {

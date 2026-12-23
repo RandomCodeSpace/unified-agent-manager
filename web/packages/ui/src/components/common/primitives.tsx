@@ -7,6 +7,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
@@ -269,6 +270,9 @@ export function useMinuteTick(): number {
   return tick;
 }
 
+/** How long after it took the focus from the field a tap may take to click, in ms. */
+const TAP_MS = 300;
+
 /**
  * In-place rename (T3 Code): an input that takes the row's place, selects its text,
  * saves on Enter or blur and cancels on Esc. IME composition is left alone. An empty
@@ -297,6 +301,7 @@ export function InlineName({
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
+  const pressed = useRef(false);
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
@@ -306,6 +311,13 @@ export function InlineName({
     done.current = true;
     if (save) onSave(value.trim());
     else onCancel();
+  };
+  const onBlur = (e: FocusEvent<HTMLElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    if (!pressed.current) return finish(true);
+    // On iOS a tap on the button takes the focus from the field, to nowhere, and then clicks: the click goes first.
+    pressed.current = false;
+    window.setTimeout(() => finish(true), TAP_MS);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -324,7 +336,7 @@ export function InlineName({
     <span
       className={cn('relative flex min-w-0 flex-1 items-center', className)}
       onKeyDown={onKeyDown}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && finish(true)}
+      onBlur={onBlur}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -345,8 +357,12 @@ export function InlineName({
             aria-disabled={suggesting || undefined}
             className="absolute right-0.5 text-muted"
             // The press leaves the focus in the field, so nothing is saved before the click.
+            onPointerDown={() => {
+              pressed.current = true;
+            }}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
+              pressed.current = false;
               if (suggesting || done.current) return;
               finish(false);
               onSuggest();
