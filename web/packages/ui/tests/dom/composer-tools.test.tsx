@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type ContextInfo, type SessionDetail, type TaskUsageMetrics } from '../../src/api';
@@ -102,6 +102,27 @@ test('the Tools panel opens on a tab per tool, switched with the arrow keys', as
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(button));
+});
+
+test('a dialog picked just before the conversation changed does not open at a later Escape', async () => {
+  const withMcp = { ...session, capabilities: { ...session.capabilities, mcp: true } } as SessionDetail;
+  const { rerender, onAgent } = draw(withMcp);
+  const open = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    return within(await screen.findByRole('dialog', { name: 'Tools' }));
+  };
+  await userEvent.click((await open()).getByRole('tab', { name: 'Agent' }));
+  act(() => {
+    screen.getByRole('button', { name: 'MCP servers…' }).click();
+    rerender(toolsTree({ session: { ...withMcp, model: 'other' }, onAgent }));
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await open();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tools' })));
+  await act(async () => void (await vi.dynamicImportSettled()));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 test('a tool the Task cannot show has no tab, and a Task with no tools has no row', async () => {

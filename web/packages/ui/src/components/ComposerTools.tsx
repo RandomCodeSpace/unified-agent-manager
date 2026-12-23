@@ -188,8 +188,11 @@ export function ComposerTools({
     },
   }));
   const close = () => setReader((r) => r && { ...r, open: false });
-  // A dialog that a row opens comes once the panel is gone and has given its focus back.
+  // A dialog that a row opens comes once the panel is gone and has given its focus back; never for another conversation.
   const next = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    next.current = null;
+  }, [scope, api]);
   const closed = () => {
     setReader(null);
     next.current?.();
