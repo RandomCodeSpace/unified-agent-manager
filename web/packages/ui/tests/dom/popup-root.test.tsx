@@ -5,7 +5,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { Menu } from '../../src/components/ui/menu';
 import { Popover } from '../../src/components/ui/popover';
 import { Select } from '../../src/components/ui/select';
-import { onSheetsPopstate } from '../../src/lib/sheetHistory';
+import { onSheetsPopstate, writeView } from '../../src/lib/sheetHistory';
 import { renderApp } from './render';
 
 const entries = () => (history.state as { sheets?: number } | null)?.sheets ?? 0;
@@ -65,6 +65,76 @@ test.each([
   await waitFor(() => expect(entries()).toBe(1));
   await back();
   await waitFor(() => expect(screen.queryByRole(role)).toBeNull());
+});
+
+/** The tab's history from the view on; a step in it lands later, as a browser's does. */
+function tab() {
+  const stack: unknown[] = ['home', 'view'];
+  let at = 1;
+  vi.spyOn(history, 'state', 'get').mockImplementation(() => stack[at]);
+  vi.spyOn(history, 'pushState').mockImplementation((state) => {
+    stack.splice(++at, Infinity, state);
+  });
+  vi.spyOn(history, 'go').mockImplementation((by = 0) => {
+    setTimeout(() => {
+      at += by;
+      onSheetsPopstate();
+    }, 5);
+  });
+  return { ahead: () => stack.slice(0, at + 1) };
+}
+const settled = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 150)));
+
+/** The menu with one choice, which the page leaves with when `go` says so. */
+const choices = (onOpenChange?: Parameters<typeof Menu.Root>[0]['onOpenChange'], go = () => {}) => (
+  <Menu.Root onOpenChange={onOpenChange}>
+    <Menu.Trigger>Permissions</Menu.Trigger>
+    <Menu.Content>
+      <Menu.Item onClick={go}>Allow all</Menu.Item>
+    </Menu.Content>
+  </Menu.Root>
+);
+
+test.each(['a choice', 'Escape', 'a press outside', 'the end of its part of the page'])(
+  'a menu that closes by %s takes its history entry back',
+  async (by) => {
+    touch();
+    const { ahead } = tab();
+    const user = userEvent.setup();
+    const page = render(<main>{choices()}</main>);
+    await user.click(screen.getByText('Permissions'));
+    const item = await screen.findByRole('menuitem', { name: 'Allow all' });
+    await waitFor(() => expect(ahead()).toEqual(['home', 'view', { sheets: 1 }]));
+    if (by === 'a choice') await user.click(item);
+    else if (by === 'Escape') await user.keyboard('{Escape}');
+    else if (by === 'a press outside') await user.click(document.body);
+    else page.rerender(<main />);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await settled();
+    expect(ahead()).toEqual(['home', 'view']);
+  },
+);
+
+test('a choice that goes to another view puts that view in the place of the entry', async () => {
+  touch();
+  const { ahead } = tab();
+  const user = userEvent.setup();
+  render(<main>{choices(undefined, () => writeView(() => history.pushState('next', '')))}</main>);
+  await user.click(screen.getByText('Permissions'));
+  await user.click(await screen.findByRole('menuitem', { name: 'Allow all' }));
+  await settled();
+  expect(ahead()).toEqual(['home', 'view', 'next']);
+});
+
+test('a menu that its owner refuses to open has no entry', async () => {
+  touch();
+  const { ahead } = tab();
+  const user = userEvent.setup();
+  render(<main>{choices((_, details) => details.cancel())}</main>);
+  await user.click(screen.getByText('Permissions'));
+  await settled();
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(ahead()).toEqual(['home', 'view']);
 });
 
 test('on a phone Back goes from a Settings page to the list, on the row of the page', async () => {

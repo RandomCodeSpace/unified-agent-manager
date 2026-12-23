@@ -10,7 +10,7 @@ interface Popup {
  * What the roots of menus, lists and popovers share: on a phone Back closes the open one before it leaves the view.
  * Spread the result on the Base UI root.
  */
-export function usePopupRoot<Details>(
+export function usePopupRoot<Details extends { isCanceled: boolean }>(
   { open, defaultOpen = false }: Popup,
   onOpenChange?: (open: boolean, details: Details) => void,
 ) {
@@ -20,8 +20,9 @@ export function usePopupRoot<Details>(
   return {
     actionsRef,
     onOpenChange: (next: boolean, details: Details) => {
-      setOwn(next);
       onOpenChange?.(next, details);
+      // An owner that refuses the change leaves the popup as it was.
+      if (!details.isCanceled) setOwn(next);
     },
   };
 }
