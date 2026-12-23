@@ -123,7 +123,8 @@ func (m *Manager) noteEndLocked(s *webSession, before, after SessionSummary) {
 	ended := s.turnEnded(before, after) && after.StopReason != stopOwner && after.Denied == ""
 	if failedOrInterrupted(after.State) {
 		// Also without a turn, when the conversation does not open.
-		ended = !failedOrInterrupted(before.State)
+		// A retry uam gave up is news too: the wait had no notice.
+		ended = !failedOrInterrupted(before.State) || s.gaveUp
 	}
 	if !ended {
 		return
@@ -173,7 +174,7 @@ func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
 	if kind == "" || kind == noticeKind(before) || m.closed {
 		return
 	}
-	if kind == noticeFailed && before.Retry != nil && !s.budget.Reached {
+	if kind == noticeFailed && before.Retry != nil && !s.gaveUp && !s.budget.Reached {
 		return // the owner ended the wait
 	}
 	if kind == noticeFinished && before.State == StateStarting {

@@ -2,9 +2,9 @@ package web
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"time"
 
@@ -97,7 +97,12 @@ func afterReset(reset, now time.Time) time.Time {
 // mu.
 func (m *Manager) armRetryLocked(s *webSession, r *FailureRetry) {
 	s.retry = r
-	s.retryTimer = time.AfterFunc(min(r.At.Sub(m.now()), time.Minute), func() {
+	m.retryTimerLocked(s, r, min(r.At.Sub(m.now()), time.Minute))
+}
+
+// retryTimerLocked has r looked at after wait. The caller holds mu.
+func (m *Manager) retryTimerLocked(s *webSession, r *FailureRetry, wait time.Duration) {
+	s.retryTimer = time.AfterFunc(wait, func() {
 		defer log.Recover("failure retry", &m.mu)
 		m.mu.Lock()
 		early := s.retry == r && !m.closed && m.now().Before(r.At)
@@ -129,8 +134,7 @@ func (m *Manager) restoreRetryLocked(s *webSession) {
 		return
 	}
 	if !m.settings.retriesFailures() || !m.retryOpenLocked(s) || m.uamSendGuardLocked(s) != nil {
-		m.cancelRetryLocked(s, "")
-		m.persistLocked(s)
+		m.giveUpRetryLocked(s)
 		return
 	}
 	if now := m.now(); r.At.Before(now) {
@@ -158,33 +162,114 @@ func (m *Manager) retryOpenLocked(s *webSession) bool {
 	return !m.closed && !s.removed && s.stage == StageActive && s.state() == StateFailed && s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil
 }
 
-// sendRetry puts the continuation r stands for at the head of s's queue and
-// lets the queue go on, so what the owner queued follows it as it would
-// have followed the failed turn.
+// sendRetry sends the continuation r stands for and lets the queue go on
+// after it, so what the owner queued follows it as it would have followed the
+// failed turn. It never enters the queue, and s.retry stays until the send is
+// committed (send): until then the failed turn has not ended, for the Thread's
+// row, its notices and its creator.
 func (m *Manager) sendRetry(s *webSession, r *FailureRetry) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if s.retry != r {
+	if m.closed || s.retry != r {
+		m.mu.Unlock() // a stopping service keeps r for the next start
+		return
+	}
+	m.wg.Add(1)
+	m.mu.Unlock()
+	defer m.wg.Done()
+	s.op.Lock()
+	defer s.op.Unlock()
+	over := m.routineOverLimit(s)
+	m.mu.Lock()
+	switch {
+	case m.closed || s.retry != r:
+		m.mu.Unlock()
+		return
+	case over:
+		// The run ends at its limit, and this wait with it (runOutcome).
+		m.retryTimerLocked(s, r, time.Minute)
+		m.mu.Unlock()
+		m.kickRoutines()
+		return
+	case !m.retryOpenLocked(s):
+		m.giveUpRetryLocked(s)
+		m.mu.Unlock()
 		return
 	}
 	before := m.summaryLocked(s)
-	s.retry, s.retryTimer = nil, nil
-	defer m.changedLocked(s, before)
-	id, err := newUUID()
-	if err != nil || !m.settings.retriesFailures() || !m.retryOpenLocked(s) || len(s.queue) >= maxQueue {
+	detail, kind := s.detail, s.failKind
+	s.retries++
+	s.queueChanged = s.queuePaused
+	s.queuePaused = false // before the send: a turn that fails at once pauses it again
+	m.changedLocked(s, before)
+	m.mu.Unlock()
+	m.count("failure_retries")
+
+	var sub Submission
+	signedOut := m.refuseSignedOut(s, nil)
+	err := signedOut
+	if err == nil && kind == agentapi.ErrorContextLimit {
+		err = m.compactForRetry(s)
+	}
+	if err == nil {
+		var id string
+		if id, err = newUUID(); err == nil {
+			sub, err = m.send(s, turnInput{text: fmt.Sprintf(retryPrompt, retryCause(kind)), retry: r}, retryRequestPrefix+id)
+		}
+	}
+	if err == nil && sub.Status == SubmissionAccepted {
 		return
 	}
-	s.retries++
-	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: retryRequestPrefix + id, Text: fmt.Sprintf(retryPrompt, retryCause(s.failKind)), QueuedAt: m.now(),
-		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, CompactFirst: s.failKind == agentapi.ErrorContextLimit})
-	s.queuePaused, s.queueChanged = false, true
-	m.count("failure_retries")
-	m.kickDrainLocked(s)
+	log.Warn("could not continue a failed turn", "session", s.id, "status", sub.Status, "error", cmp.Or(err, errors.New(sub.Error)))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	before = m.summaryLocked(s)
+	m.pauseQueueLocked(s)
+	switch {
+	case s.retry != r: // the owner ended it, or a turn runs
+		m.changedLocked(s, before)
+	case signedOut != nil || sub.Status == SubmissionUncertain || s.retries >= r.Of || !m.retryOpenLocked(s):
+		m.giveUpRetryLocked(s)
+	default:
+		// Another try. The Thread still failed for the reason it waits for.
+		s.setBase(StateFailed, detail)
+		s.failKind = kind
+		m.armRetryLocked(s, &FailureRetry{At: m.now().Add(retryWaits[s.retries]).Round(0), Attempt: s.retries + 1, Of: r.Of})
+		m.changedLocked(s, before)
+	}
 }
 
-// cancelRetryLocked drops s's pending continuation. reqID is the prompt
-// that takes its place, if any: one not from uam starts the retries in a
-// row again. The caller holds mu.
+// compactForRetry compacts s's full context before its continuation, which
+// would fail again without it. The caller holds s.op.
+func (m *Manager) compactForRetry(s *webSession) error {
+	id, err := newUUID()
+	if err != nil {
+		return err
+	}
+	sub, err := m.executeCommandLocked(s, CommandRequest{RequestID: id, Name: "compact"}, 0)
+	if err == nil && sub.Status != SubmissionAccepted {
+		err = errors.New(sub.Error)
+	}
+	return err
+}
+
+// giveUpRetryLocked ends s's wait because uam cannot go on with it: the turn
+// has failed for good, which the owner and the Thread's creator hear now. The
+// caller holds mu.
+func (m *Manager) giveUpRetryLocked(s *webSession) {
+	before := m.summaryLocked(s)
+	m.cancelRetryLocked(s, "")
+	s.gaveUp = true
+	m.changedLocked(s, before)
+	s.gaveUp = false
+}
+
+// cancelRetryLocked drops s's pending continuation for the owner's action or
+// for the turn that takes its place; giveUpRetryLocked is for uam's own
+// decision. reqID is the prompt that takes its place, if any: one not from uam
+// starts the retries in a row again. The caller holds mu.
 func (m *Manager) cancelRetryLocked(s *webSession, reqID string) {
 	if s.retryTimer != nil {
 		s.retryTimer.Stop()

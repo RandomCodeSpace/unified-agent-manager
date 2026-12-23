@@ -414,7 +414,10 @@ type webSession struct {
 	// sends it, and retries counts those sent in a row (failure_retry.go).
 	retry      *FailureRetry
 	retryTimer *time.Timer
-	retries    int
+	// gaveUp is set while uam reports that it ended the wait itself
+	// (giveUpRetryLocked).
+	gaveUp  bool
+	retries int
 	// wokeArm names the started Threads a wake turn's send delivers the
 	// notes of, until that turn starts (turn_timing.go).
 	wokeArm []store.TurnWoke

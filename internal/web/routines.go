@@ -464,9 +464,7 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 			if now.Sub(run.started) < limit {
 				return "", "", false // uam continues the turn (failure_retry.go)
 			}
-			before := m.summaryLocked(s)
-			m.cancelRetryLocked(s, "")
-			m.changedLocked(s, before)
+			m.giveUpRetryLocked(s)
 			return RunTimeLimit, limitReason, false
 		case StateIdle:
 			if run.limited {
@@ -484,6 +482,19 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 	}
 	run.limited, run.cancelAt = true, now.Add(routineCancelRetry)
 	return "", "", true
+}
+
+// routineOverLimit reports whether s is the Thread of a routine's run that
+// has reached its time limit. The caller holds neither routines.mu nor mu.
+func (m *Manager) routineOverLimit(s *webSession) bool {
+	m.mu.Lock()
+	id := s.routineID
+	m.mu.Unlock()
+	rs := &m.routines
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	run, r := rs.active[id], rs.list[id]
+	return run != nil && r != nil && run.taskID == s.id && m.now().Sub(run.started) >= time.Duration(r.MaxMinutes)*time.Minute
 }
 
 // endRun records how r's run runID ended.

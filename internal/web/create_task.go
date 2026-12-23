@@ -835,7 +835,7 @@ func spawnRoom(cfg *store.Config, rec store.SessionRecord) error {
 // is queued for a creator that is no longer active. The caller holds mu.
 func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 	ended, ran := s.turnEnded(before, after), s.turnRan || turnRunning(before.State)
-	s.turnRan = !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0 || after.Retry != nil))
+	s.turnRan = after.Retry != nil || !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
 	parent := m.sessions[s.spawnedBy]
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return

@@ -29,6 +29,9 @@ type turnInput struct {
 	// resend is resume for the owner's message a stop kept from the agent,
 	// which continues that turn in uam's place (Manager.resend).
 	resend *interruptedTurn
+	// retry is the wait a failed turn's continuation ends (failure_retry.go);
+	// a wait that ended meanwhile cancels it.
+	retry *FailureRetry
 	// woke names the started Threads whose notes a wake turn delivers.
 	woke []store.TurnWoke
 	// ci names the failed pipeline a ci turn sends back (ci_loop.go).
@@ -400,7 +403,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
 	}
-	if r := cmp.Or(in.resume, in.resend); r != nil && !m.canResumeLocked(r) {
+	if r := cmp.Or(in.resume, in.resend); r != nil && !m.canResumeLocked(r) || in.retry != nil && (s.retry != in.retry || !m.retryOpenLocked(s)) {
 		m.mu.Unlock()
 		return Submission{}, errStoppedFirst
 	}
@@ -583,6 +586,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if s.turnSeq == mark {
 		s.base, s.detail, s.failKind = prevBase, prevDetail, prevKind
+		s.retry = in.retry // sendRetry decides on it
 	}
 	if in.spec != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		// The step never went: a stop meanwhile leaves no turn to continue.

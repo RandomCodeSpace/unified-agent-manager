@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,33 +217,39 @@ func TestFailureRetryKeepsTheQueueBehindIt(t *testing.T) {
 	}
 }
 
-func TestFailureRetryLeavesAFullQueuePausedAndIntact(t *testing.T) {
+// The continuation takes no place in the owner's queue, so a full one does
+// not hold it.
+func TestFailureRetryGoesAheadOfAFullQueue(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := createSession(t, m, prov)
-	retryOn(t, m, true)
-	_, err := m.Submit(sum.ID, PromptRequest{Text: "first", RequestID: mustUUID(t)})
-	noErr(t, err)
+	mustSubmit(t, m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	waitUntil(t, "the turn", func() bool { return mustSummary(t, m, sum.ID).State == StateWorking })
-	var ids []string
 	for range maxQueue {
-		id := mustUUID(t)
-		_, err := m.Submit(sum.ID, PromptRequest{Text: "follow-up", RequestID: id, Mode: ModeQueue})
-		noErr(t, err)
-		ids = append(ids, id)
+		mustSubmit(t, m, sum.ID, "follow-up", mustUUID(t), ModeQueue, SubmissionQueued)
 	}
 	failTurn(conv, agentapi.ErrorRateLimit)
-	waitUntil(t, "the retry", func() bool { return pendingRetry(m, sum.ID) != nil })
 	fireRetry(t, m, sum.ID)
-	d := detail(t, m, sum.ID)
-	if d.Retry != nil || !d.QueuePaused || len(d.Queue) != len(ids) || len(conv.Sends()) != 1 {
-		t.Fatalf("retry %v, paused %v, queued %d, sent %d", d.Retry, d.QueuePaused, len(d.Queue), len(conv.Sends()))
+	if sends := waitSends(t, conv, 2); sends[1] != rateContinuation {
+		t.Fatalf("sends = %q", sends)
 	}
-	for i, q := range d.Queue {
-		if q.RequestID != ids[i] {
-			t.Fatalf("queued request %d changed from %s to %s", i, ids[i], q.RequestID)
-		}
+	if d := detail(t, m, sum.ID); d.QueuePaused || len(d.Queue) != maxQueue {
+		t.Fatalf("paused %v, queued %d", d.QueuePaused, len(d.Queue))
+	}
+}
+
+// Without the compaction the continuation would fail the same way.
+func TestFailureRetryEndsWhenTheCompactionFails(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, conv, wrapped := commandManager(t)
+	prov.SetCommands([]agentapi.Command{{Name: "compact"}}, nil)
+	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
+		return nil, errors.New("too large")
+	}
+	failTurn(conv, agentapi.ErrorContextLimit)
+	waitUntil(t, "the alert", func() bool { return countOf(m, "notices_"+noticeFailed) == 1 })
+	if d := detail(t, m, sum.ID); d.Retry != nil || d.State != StateFailed || len(conv.Sends()) != 0 {
+		t.Fatalf("retry %+v, state %s, sends %q", d.Retry, d.State, conv.Sends())
 	}
 }
 
@@ -519,5 +527,198 @@ func TestWaitingRetryKeepsARoutineRunGoing(t *testing.T) {
 	m.checkRoutines()
 	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunTimeLimit || mustSummary(t, m, run.TaskID).Retry != nil {
 		t.Fatalf("past its limit the run is %+v, retry %+v", got, mustSummary(t, m, run.TaskID).Retry)
+	}
+}
+
+// needs is how many Threads need the owner.
+func needs(m *Manager) int { m.mu.Lock(); defer m.mu.Unlock(); return m.needsYouLocked() }
+
+// told is what a creator was told and is yet to be told of the Threads it
+// started.
+func told(t *testing.T, m *Manager, id string) string {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var notes []string
+	for _, n := range m.sessions[id].childNotes {
+		notes = append(notes, n.Text)
+	}
+	return strings.Join(notes, "|")
+}
+
+// A continuation on its way, or refused with tries left, is still the retry:
+// the Thread has not failed for its row, its notices or its creator.
+func TestARetryOnItsWayHasNotEndedTheTurn(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	caller, conv := createSession(t, m, prov)
+	child, childConv := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","name":"One"}`, namedProject(t, m, "Target")))
+	mustSubmit(t, m, child.ID, "mine", mustUUID(t), ModeQueue, SubmissionQueued)
+	failTurn(childConv, agentapi.ErrorRateLimit)
+	waits := func(when string, attempt int) {
+		t.Helper()
+		d := detail(t, m, child.ID)
+		if d.Retry == nil || d.Retry.Attempt != attempt || queueTexts(d) != "mine" || told(t, m, caller.ID) != "" || needs(m) != 0 || countOf(m, "notices_"+noticeFailed) != 0 {
+			t.Fatalf("%s: retry %+v, queue %q, creator told %q, %d need the owner, %d alerts", when, d.Retry, queueTexts(d), told(t, m, caller.ID), needs(m), countOf(m, "notices_"+noticeFailed))
+		}
+	}
+	waits("waiting", 1)
+	s := mustLookup(t, m, child.ID)
+	s.op.Lock() // as a commit or a slow open holds it
+	r, sent := pendingRetry(m, child.ID), make(chan struct{})
+	go func() { defer close(sent); m.sendRetry(s, r) }()
+	for range 20 {
+		waits("on its way", 1)
+		time.Sleep(5 * time.Millisecond)
+	}
+	childConv.SetSendHook(func(context.Context, string) error { return errors.New("not now") })
+	s.op.Unlock()
+	<-sent
+	quiet(m, child.ID)
+	waits("refused", 2)
+	if d := detail(t, m, child.ID); d.State != StateFailed || d.FailureKind != string(agentapi.ErrorRateLimit) || !d.QueuePaused {
+		t.Fatalf("state %s, kind %q, paused %t", d.State, d.FailureKind, d.QueuePaused)
+	}
+	childConv.SetSendHook(nil)
+	fireRetry(t, m, child.ID)
+	waitUntil(t, "the continuation", func() bool { return mustSummary(t, m, child.ID).State == StateWorking })
+	finishTurn(childConv, "c", "Done.")
+	waitUntil(t, "the end", func() bool { return strings.Count(told(t, m, caller.ID), "ended its turn") == 1 })
+	if got := told(t, m, caller.ID); !strings.Contains(got, "ended its turn: completed") {
+		t.Fatalf("the creator was told %q", got)
+	}
+}
+
+// A retry that waiting cannot help, or without tries left, ends as a failed
+// turn: the owner and the creator hear it once, and the owner's queue is as
+// it was, paused.
+func TestARetryUAMGivesUpIsAFailedTurn(t *testing.T) {
+	t.Parallel()
+	for _, why := range []string{"signed out", "refused each time", "maybe sent"} {
+		t.Run(why, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			caller, conv := createSession(t, m, prov)
+			child, childConv := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","name":"One"}`, namedProject(t, m, "Target")))
+			mustSubmit(t, m, child.ID, "mine", mustUUID(t), ModeQueue, SubmissionQueued)
+			before := len(childConv.Sends())
+			failTurn(childConv, agentapi.ErrorRateLimit)
+			tries := 1
+			switch why {
+			case "signed out":
+				m.mu.Lock()
+				info := m.infos[prov.Name()]
+				info.Available, info.SignedOut = false, true
+				m.infos[prov.Name()] = info
+				m.mu.Unlock()
+				prov.SetCheckError(agentapi.ErrSignedOut)
+			case "refused each time":
+				tries = len(retryWaits)
+				childConv.SetSendHook(func(context.Context, string) error { return errors.New("not now") })
+			case "maybe sent":
+				childConv.SetSendHook(func(context.Context, string) error { return agentapi.ErrSubmissionUncertain })
+			}
+			m.MarkRead([]string{child.ID})
+			for i := range tries {
+				if n := countOf(m, "notices_"+noticeFailed); n != 0 {
+					t.Fatalf("%d alerts before try %d", n, i+1)
+				}
+				fireRetry(t, m, child.ID)
+				quiet(m, child.ID)
+			}
+			d := detail(t, m, child.ID)
+			if d.Retry != nil || d.State != StateFailed || queueTexts(d) != "mine" || !d.QueuePaused {
+				t.Fatalf("retry %+v, state %s, queue %q, paused %t", d.Retry, d.State, queueTexts(d), d.QueuePaused)
+			}
+			if why == "signed out" && len(childConv.Sends()) != before {
+				t.Fatalf("sent %q while signed out", childConv.Sends())
+			}
+			if n := countOf(m, "notices_"+noticeFailed); n != 1 || needs(m) != 1 {
+				t.Errorf("%d alerts, %d need the owner", n, needs(m))
+			}
+			if got := told(t, m, caller.ID); strings.Count(got, "ended its turn: failed") != 1 {
+				t.Errorf("the creator was told %q", got)
+			}
+		})
+	}
+}
+
+// A timer that fires while uam stops leaves the wait for the next start.
+func TestARetryDueWhileUAMStopsIsKept(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	failTurn(conv, agentapi.ErrorRateLimit)
+	s, r := mustLookup(t, m, sum.ID), pendingRetry(m, sum.ID)
+	conv.SetCloseHook(func(context.Context) { m.sendRetry(s, r) })
+	noErr(t, m.Shutdown(context.Background()))
+	if rec, _ := loadRecord(t, st, prov.Name(), sum.ID); rec.Web.Retry == nil || rec.Web.Retry.Attempt != 1 {
+		t.Fatalf("saved wait = %+v", rec.Web.Retry)
+	}
+}
+
+// The creator hears the end of a turn whose wait ended after a restart,
+// dropped by uam at the start or stopped by the owner.
+func TestARetryThatEndsAfterARestartTellsTheCreator(t *testing.T) {
+	t.Parallel()
+	for _, dropped := range []bool{true, false} {
+		t.Run(fmt.Sprintf("dropped=%t", dropped), func(t *testing.T) {
+			t.Parallel()
+			m, prov, st := newTestManager(t)
+			caller, conv := createSession(t, m, prov)
+			child, childConv := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","name":"One"}`, namedProject(t, m, "Target")))
+			failTurn(childConv, agentapi.ErrorRateLimit)
+			noErr(t, m.Shutdown(context.Background()))
+			if dropped {
+				noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.FailureRetry = new(false); return nil }))
+			}
+			next := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+			if !dropped {
+				if got := told(t, next, caller.ID); got != "" || mustSummary(t, next, child.ID).Retry == nil {
+					t.Fatalf("while waiting the creator was told %q", got)
+				}
+				_, err := next.Cancel(child.ID)
+				noErr(t, err)
+			}
+			if got := told(t, next, caller.ID); strings.Count(got, "ended its turn: failed") != 1 {
+				t.Fatalf("the creator was told %q", got)
+			}
+		})
+	}
+}
+
+// A routine's time limit comes before a retry: none is sent past it, also
+// right after a start, and the owner hears that the run failed.
+func TestNoRetryPastARoutinesTimeLimit(t *testing.T) {
+	t.Parallel()
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart=%t", restart), func(t *testing.T) {
+			t.Parallel()
+			m, prov, st, project := newRoutineManager(t)
+			r := mustRoutine(t, m, project, hourly("Deps check"))
+			run := runNow(t, m, project, r.ID)
+			conv := taskConv(t, prov, run.TaskID)
+			failTurn(conv, agentapi.ErrorRateLimit)
+			waitUntil(t, "the retry", func() bool { return pendingRetry(m, run.TaskID) != nil })
+			late := time.Now().Add(time.Duration(r.MaxMinutes+1) * time.Minute)
+			if restart {
+				m, prov = restartWaiting(t, m, st, conv.ID(), late)
+			} else {
+				setNow(m, late)
+			}
+			if w := pendingRetry(m, run.TaskID); w != nil {
+				m.sendRetry(mustLookup(t, m, run.TaskID), w)
+			}
+			m.checkRoutines()
+			if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunTimeLimit || mustSummary(t, m, run.TaskID).Retry != nil {
+				t.Fatalf("past its limit the run is %+v", got)
+			}
+			if c := prov.Last(); c != nil && slices.Contains(c.Sends(), rateContinuation) {
+				t.Fatalf("sends = %q", c.Sends())
+			}
+			if n := countOf(m, "notices_"+noticeFailed); n != 1 {
+				t.Errorf("%d alerts", n)
+			}
+		})
 	}
 }

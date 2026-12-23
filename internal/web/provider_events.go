@@ -285,6 +285,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 			break
 		}
 		s.setBase(StateWorking, "")
+		m.cancelRetryLocked(s, "") // this turn takes its place
 		if s.wrap != nil && s.wrap.prompted {
 			s.wrap.started = true
 		}

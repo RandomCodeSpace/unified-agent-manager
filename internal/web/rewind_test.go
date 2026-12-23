@@ -346,7 +346,7 @@ func TestRewindCancelsFailureRetry(t *testing.T) {
 			r := pendingRetry(m, sum.ID)
 			rc.rewind = func(string, string) (agentapi.RewindResult, error) {
 				if when == "during" {
-					m.sendRetry(s, r)
+					go m.sendRetry(s, r) // it waits for the rewind
 				}
 				return rewindResult("success"), nil
 			}
