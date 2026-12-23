@@ -339,17 +339,16 @@ func TestThreadLimitTwoPlacesAtOnce(t *testing.T) {
 			}
 			return n
 		}
-		waitUntil(t, "two working Threads", func() bool { return working() == 2 })
+		started := func() (n int) {
+			for _, s := range wait {
+				n += len(sentIn(prov, s))
+			}
+			return n
+		}
+		waitUntil(t, "two started Threads", func() bool { return working() == 2 && started() == 2 })
 		pause()
-		if n := working(); n != 2 {
-			t.Fatalf("%d Threads work, want 2", n)
-		}
-		started := 0
-		for _, s := range wait {
-			started += len(sentIn(prov, s))
-		}
-		if started != 2 {
-			t.Fatalf("%d Threads started, want 2", started)
+		if working() != 2 || started() != 2 {
+			t.Fatalf("%d Threads work and %d started, want 2", working(), started())
 		}
 	}
 }
