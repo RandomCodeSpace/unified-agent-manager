@@ -459,7 +459,7 @@ describe('subagents', () => {
     for (const turn of [/^“Yes, run the rest/, /^“Retry the failed ones/]) {
       expect(
         within(index.getByRole('region', { name: turn })).getByRole('button', {
-          name: /^Follow-up to Audit package internal\/store · from turn 1( \d+\w+)* ?, (finished|running)\. Show where it started$/,
+          name: /^Follow-up to Audit package internal\/store · from turn 1[\d hms]*, (finished|running)\. Show where it started$/,
         }),
       ).toBeTruthy();
     }
