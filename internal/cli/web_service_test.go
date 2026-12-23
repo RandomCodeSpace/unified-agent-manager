@@ -149,8 +149,7 @@ func TestWebStartSaysWhatCopilotNeeds(t *testing.T) {
 	}
 	want := `
 Copilot is not ready: GitHub Copilot CLI (copilot) is not installed or not on PATH.
-  Install Node.js 22 or newer: https://nodejs.org/en/download
-  npm install -g @github/copilot
+  curl -fsSL https://gh.io/copilot-install | bash
 Then start uam web again from this shell: uam web stop && uam web
 `
 	if !strings.HasSuffix(out, want) {
@@ -293,6 +292,27 @@ func TestWebStartupNeedsItsDirectories(t *testing.T) {
 		}
 		if _, running := web.ReadRunning(sessionDir); running {
 			t.Fatalf("uam %s left a service running", tc.command)
+		}
+	}
+}
+
+// Where the settings folder cannot be written, for example in a read-only
+// home, uam web says what to change and the commands that start it.
+func TestWebStartSaysHowToUseAnotherSettingsFolder(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+	home := t.TempDir()
+	must(t, os.Chmod(home, 0o500)) // #nosec G302 -- a home folder that this test may not write.
+	t.Setenv("UAM_SESSION_DIR", secureSessionDir(t))
+	t.Setenv("UAM_CONFIG_DIR", filepath.Join(home, ".config", "uam"))
+	err := Run(context.Background(), []string{"web", "--listen", "127.0.0.1:0"})
+	if err == nil {
+		t.Fatal("uam web started without a settings folder")
+	}
+	for _, want := range []string{home, "permission denied", "export UAM_CONFIG_DIR=/path/to/settings UAM_CACHE_DIR=/path/to/log\n  uam web"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("uam web = %q, want %q", err, want)
 		}
 	}
 }

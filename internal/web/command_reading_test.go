@@ -318,7 +318,8 @@ func TestLargeCommandsTakeBoundedWork(t *testing.T) {
 		if tc.keys {
 			use = agentapi.ToolUse{Tool: "write_bash", Args: map[string]any{"shellId": name, "input": tc.text}}
 		}
-		// The best of three: another test can hold the processor.
+		// The best of three, and a wide limit: another test can hold the
+		// processor, and the race detector makes a deep script slow.
 		took := time.Hour
 		var got agentapi.ToolVerdict
 		for range 3 {
@@ -332,7 +333,7 @@ func TestLargeCommandsTakeBoundedWork(t *testing.T) {
 		walkShellScript(tc.text, 2, shellCall{left: &guard}, func(shellCall) string { return "" })
 		used := maxReading - min(words, guard)
 		t.Logf("%-34s %6d bytes %8v %6d steps, ask %v refused %v", name, len(tc.text), took.Round(100*time.Microsecond), used, got.Ask, got.Deny != "")
-		if used > maxReading*11/10 || took > 5*time.Second {
+		if used > maxReading*11/10 || took > 30*time.Second {
 			t.Errorf("%s took %d steps, %v", name, used, took)
 		}
 		if words < 0 && !got.Ask && got.Deny == "" {

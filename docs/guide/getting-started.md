@@ -44,6 +44,13 @@ reboot. Add the lines to `~/.profile` to have them in later shells.
 
 ## 2. Install UAM
 
+The commands need `curl`. Debian and Ubuntu can be without it. Install
+`git` too, because UAM needs it for changes and branches.
+
+```sh
+sudo apt install curl git   # Fedora: sudo dnf install git
+```
+
 Copy these commands. They get the newest release and put `uam` in
 `~/.local/bin`.
 
@@ -65,25 +72,33 @@ You can also download the file in a browser from
 Take `linux_amd64` for Intel and AMD, or `linux_arm64` for ARM. Then run
 the commands from `tar` on.
 
-With Go installed, you can use this command instead. It puts `uam` in
+With Go installed, you can use these commands instead. They put `uam` in
 `~/go/bin`.
 
 ```sh
 go install -tags copilot_no_inprocess github.com/RandomCodeSpace/unified-agent-manager/cmd/uam@latest
+export PATH="$HOME/go/bin:$PATH"
 ```
 
 ## 3. Install the Copilot CLI
 
-The npm package needs [Node.js](https://nodejs.org/en/download) 22 or
-newer. Check it with `node --version`. Then install the CLI.
+GitHub's script puts `copilot` in `~/.local/bin`. It needs no Node.js.
 
 ```sh
-npm install -g @github/copilot
+curl -fsSL https://gh.io/copilot-install | bash
 copilot --version
 ```
 
+You can use npm instead. The package needs
+[Node.js](https://nodejs.org/en/download) 22 or newer. Check it with
+`node --version`.
+
+```sh
+npm install -g @github/copilot
+```
+
 If npm reports `EACCES`, let it install in your home folder. Then run the
-two commands again.
+command again.
 
 ```sh
 npm config set prefix ~/.local
@@ -100,6 +115,10 @@ uam web
 UAM runs in the background. It prints its address and your access token.
 **Keep the access token private.** Run `uam web` again to see both again.
 `uam web status` shows the address and version without the token.
+
+If another program uses the port, UAM prints the command that takes the next
+one. This can occur on a computer that you share. Then use that port in the
+steps below.
 
 ## 5. Open UAM and sign in
 
@@ -141,7 +160,7 @@ See [[guide/copilot#GitHub Copilot sign-in]] for a token or a problem.
 
 A Project is one folder on the Linux machine.
 
-1. On the first page, choose **Open a project**.
+1. Close Settings. On the first page, choose **Open a project**.
 2. Select the folder of your repository. Choose **Continue**.
 3. Check the name. Choose **Add project**.
 
@@ -151,7 +170,7 @@ To try UAM without a repository, choose **Start without a project**.
 
 A Thread is one conversation with Copilot in a Project.
 
-1. Choose **New thread**.
+1. Choose **New thread**. Select your Project.
 2. Keep the model. Keep **Default · Safe**.
 3. Type "Explain what this project does" and press Enter.
 
@@ -226,7 +245,8 @@ Update the Copilot CLI in **Settings → Accounts → GitHub Copilot**.
 With a systemd user manager, `uam web` also enables `uam-web.service`. UAM
 then starts at boot with the binary and flags you used. UAM asks systemd to
 keep it running without a login (lingering). If the system refuses, UAM
-starts at login and stops at the last logout. Without a user manager, run `uam web` after each
+starts at login and stops at the last logout. UAM then prints the command
+with which an administrator changes that. Without a user manager, run `uam web` after each
 reboot. `uam web status` shows which case applies. See also
 [[guide/limitations]].
 
@@ -247,3 +267,21 @@ is.
 running service and lingering stay. To install the unit again, remove
 `boot-service-removed` beside the token and start UAM. Use
 `loginctl disable-linger` only if no other user service needs it.
+
+## Remove UAM
+
+1. Stop UAM and remove its boot service. If you turned on lingering only
+   for UAM, turn it off with `loginctl disable-linger`.
+
+   ```sh
+   uam web service remove
+   uam web stop
+   ```
+
+2. Delete the program, `~/.local/bin/uam` or `~/go/bin/uam`.
+3. **This deletes your Threads, settings and backups.** To delete the data
+   too, remove `~/.config/uam`, `~/.cache/uam` and the folder `uam-<user id>`
+   in `/tmp`. Threads without a Project have their files in
+   `~/.config/uam/scratch`.
+
+The Copilot CLI stays, with its sign-in and conversations in `~/.copilot`.

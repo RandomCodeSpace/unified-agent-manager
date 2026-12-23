@@ -75,6 +75,20 @@ describe('changes', () => {
     await waitFor(() => expect(reads()).toBe(1), { timeout: 3000 });
   });
 
+  test('a server without git says how to install it', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't6')!;
+    state.projects.find((p) => p.id === task.project_id)!.no_git = 'not_installed';
+    const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => seed.mockRestore());
+    const { user } = await openTask('t6');
+    await user.click(await screen.findByRole('button', { name: 'Git not installed' }));
+    expect(
+      await screen.findByText(/Install it there, for example with sudo apt install git or sudo dnf install git\.$/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Set up git here' })).toBeNull();
+  });
+
   test('Set up git here reads Changes again at once, without waiting for a poll', async () => {
     const { user } = await openTask('t6');
     // The mock refuses while p2's Threads work; the service's answer is not what this checks.

@@ -91,8 +91,7 @@ schedule.
 
 ## Get started
 
-You need Linux, a GitHub account with Copilot, and
-[Node.js](https://nodejs.org/en/download) 22 or newer for the Copilot CLI.
+You need Linux with `curl` and `git`, and a GitHub account with Copilot.
 
 1. **Install UAM.** Get the release file with the commands in
    [getting started](docs/guide/getting-started.md#2-install-uam), or install
@@ -100,13 +99,14 @@ You need Linux, a GitHub account with Copilot, and
 
    ```sh
    go install -tags copilot_no_inprocess github.com/RandomCodeSpace/unified-agent-manager/cmd/uam@latest
+   export PATH="$HOME/go/bin:$PATH"
    ```
 
 2. **Install the [GitHub Copilot CLI](https://github.com/github/copilot-cli).**
    If it is too old later, UAM shows the version you need.
 
    ```sh
-   npm install -g @github/copilot
+   curl -fsSL https://gh.io/copilot-install | bash
    ```
 
 3. **Start UAM.** Behind a company proxy,
@@ -170,10 +170,13 @@ and [`--log-headers`](docs/guide/running-the-service.md#log-request-headers).
 
 ## Build from source
 
-Source builds need Go 1.26.12 or newer, Node.js and pnpm (`corepack enable`
-gives the pinned version).
+Source builds need Git, make, Go 1.26.12 or newer, Node.js 22 or newer and
+pnpm. `corepack enable` gives the pinned pnpm. Node.js 25 and newer and
+Fedora's package have no Corepack: run `npm install -g corepack` first.
 
 ```sh
+git clone https://github.com/RandomCodeSpace/unified-agent-manager.git
+cd unified-agent-manager
 make build      # build the UI and the uam binary
 make test-e2e
 make test-ui

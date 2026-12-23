@@ -41,6 +41,7 @@ func Main() {
 	}
 
 	closer, err := log.Init()
+	logged := err == nil
 	if err != nil {
 		log.UseStderr(os.Stderr)
 		fmt.Fprintf(os.Stderr, "uam: failed to initialize logger: %v\n", err)
@@ -54,7 +55,11 @@ func Main() {
 		if errors.As(err, &exitCoder) {
 			os.Exit(exitCoder.ExitCode())
 		}
-		log.Error("run exited with error", "err", err)
+		// Without the log file the logger writes to standard error, where the
+		// next line says the same.
+		if logged {
+			log.Error("run exited with error", "err", err)
+		}
 		fmt.Fprintf(os.Stderr, "uam: %v\n", err)
 		os.Exit(1)
 	}

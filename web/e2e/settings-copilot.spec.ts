@@ -121,7 +121,7 @@ test('a Copilot CLI too old for this uam says so in plain words and offers the u
   expect(updates).toBe(1);
 });
 
-test('without a Copilot CLI on the server, the first Send and Settings give the exact command and how to start again', async ({
+test('without a Copilot CLI on the server, the first page, the first Send and Settings give the exact command and how to start again', async ({
   browser,
   uam,
   workdir,
@@ -130,8 +130,11 @@ test('without a Copilot CLI on the server, the first Send and Settings give the 
   try {
     const { page, project } = service;
     const next =
-      'GitHub Copilot CLI (copilot) is not installed or not on PATH. On the server, run npm install -g @github/copilot, then start uam web again from that shell (uam web stop, then uam web)';
+      'GitHub Copilot CLI (copilot) is not installed or not on PATH. On the server, run curl -fsSL https://gh.io/copilot-install | bash, then start uam web again from that shell (uam web stop, then uam web)';
     await openHome(page);
+    // The first page already says so, before a Thread is refused.
+    const banner = page.getByRole('status').filter({ hasText: next });
+    await expect(banner.getByRole('button', { name: 'Open Settings' })).toBeVisible();
     await newThread(page, project);
     await send(page, 'first message without a CLI');
     await expect(page.getByRole('alert').filter({ hasText: next })).toBeVisible();

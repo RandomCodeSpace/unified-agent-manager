@@ -75,8 +75,8 @@ type CLISetup struct {
 	Installed, Minimum string
 	TooOld             bool
 	Err                error
-	// NodeMinimum is the oldest Node.js the CLI runs on, or is installed with
-	// while it is not found; "" when it needs none. Node is the version on PATH, "" without one.
+	// NodeMinimum is the oldest Node.js the CLI runs on, "" when it needs none.
+	// Node is the version on PATH, "" without one.
 	NodeMinimum, Node string
 	NodeTooOld        bool
 }

@@ -258,6 +258,18 @@ func folderInUse(dir string) error {
 	return fmt.Errorf("%s uses the settings folder %s. %s and start UAM again, or set UAM_CONFIG_DIR to another folder for this service", name, dir, stop)
 }
 
+// portInUse says that another program has listen's port, and the command that
+// takes the next one.
+func portInUse(listen string) error {
+	host, port, _ := net.SplitHostPort(listen)
+	used, _ := strconv.Atoi(port)
+	next := used + 1
+	if used == 65535 {
+		next = 8261
+	}
+	return fmt.Errorf("listen on %s: another program uses this port; on a shared computer it can be the UAM of another user. Take another port: uam web --listen %s", listen, net.JoinHostPort(host, strconv.Itoa(next)))
+}
+
 // lockFree reports whether no service holds the lock (it is released when
 // the service process exits, however it exits).
 func lockFree(dir string) bool {
@@ -499,6 +511,9 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	}
 	defer func() { _ = folderLock.Close() }()
 	ln, err := net.Listen(listenNetwork(listen), listen)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return portInUse(listen)
+	}
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", listen, err)
 	}

@@ -466,12 +466,25 @@ func TestDaemonTakesThePortBeforeItWrites(t *testing.T) {
 	busyPort, err := net.Listen("tcp4", "127.0.0.1:0")
 	noErr(t, err)
 	defer func() { _ = busyPort.Close() }()
-	if err := runDaemon(DaemonConfig{Listen: busyPort.Addr().String(), Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}}, nil); err == nil || !strings.Contains(err.Error(), "listen on") {
+	if err := runDaemon(DaemonConfig{Listen: busyPort.Addr().String(), Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}}, nil); err == nil || err.Error() != portInUse(busyPort.Addr().String()).Error() {
 		t.Fatalf("start on a taken port = %v", err)
 	}
 	after := folderFiles(t, config)
 	delete(after, filepath.Join(config, folderLockName))
 	if !maps.Equal(after, before) {
 		t.Fatalf("a start on a taken port changed the settings folder:\n%v\n%v", before, after)
+	}
+}
+
+// A start on a used port names the command that takes the next one.
+func TestPortInUseNamesTheNextPort(t *testing.T) {
+	for listen, want := range map[string]string{
+		"127.0.0.1:8260": "uam web --listen 127.0.0.1:8261",
+		"[::1]:8260":     "uam web --listen [::1]:8261",
+		"0.0.0.0:65535":  "uam web --listen 0.0.0.0:8261",
+	} {
+		if err := portInUse(listen); !strings.Contains(err.Error(), "listen on "+listen+": another program uses this port") || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("portInUse(%s) = %q, want %q", listen, err, want)
+		}
 	}
 }

@@ -147,8 +147,12 @@ func withFeatureFlag(env []string, flag string) []string {
 
 const (
 	cliMissing = "GitHub Copilot CLI (copilot) is not installed or not on PATH"
-	// cliInstallCommand installs the CLI, and updates the one npm installed.
-	cliInstallCommand = "npm install -g " + copilotPackage
+	// cliInstallCommand installs the CLI in the user's home with GitHub's own
+	// script. Unlike the npm package it needs no Node.js, and no root where
+	// npm's global folder belongs to the system.
+	cliInstallCommand = "curl -fsSL https://gh.io/copilot-install | bash"
+	// cliUpdateCommand updates the CLI npm installed.
+	cliUpdateCommand = "npm install -g " + copilotPackage
 	// minNodeMajor is the oldest Node.js the CLI's npm package supports
 	// (docs.github.com, "Installing GitHub Copilot CLI").
 	minNodeMajor = 22
@@ -170,26 +174,22 @@ func resolveCopilot() (string, error) {
 	return path, nil
 }
 
-// CheckSetup looks on PATH for the Copilot CLI and the Node.js its npm
-// package needs, for uam web to report at start. It returns what is missing
+// CheckSetup looks on PATH for the Copilot CLI and, when npm installed it, the
+// Node.js it needs, for uam web to report at start. It returns what is missing
 // or too old and the steps that fix it, or "" when the CLI is ready.
 func CheckSetup(ctx context.Context) (problem string, fix []string) {
 	ctx, cancel := context.WithTimeout(ctx, webCheckTimeout)
 	defer cancel()
 	path, err := exec.LookPath("copilot")
-	missing := err != nil
-	fromNPM := !missing && nodeScript(path)
-	if missing || fromNPM {
+	if err != nil {
+		return cliMissing, []string{cliInstallCommand}
+	}
+	fromNPM := nodeScript(path)
+	if fromNPM {
 		if node := nodeProblem(ctx); node != "" {
-			problem = fmt.Sprintf("the GitHub Copilot CLI needs Node.js %d or newer, and %s", minNodeMajor, node)
-			fix = append(fix, fmt.Sprintf("Install Node.js %d or newer: https://nodejs.org/en/download", minNodeMajor))
+			return fmt.Sprintf("the GitHub Copilot CLI needs Node.js %d or newer, and %s", minNodeMajor, node),
+				[]string{fmt.Sprintf("Install Node.js %d or newer: https://nodejs.org/en/download", minNodeMajor)}
 		}
-	}
-	if missing {
-		return cliMissing, append(fix, cliInstallCommand)
-	}
-	if problem != "" {
-		return problem, fix
 	}
 	installed, err := cliVersion(ctx, path)
 	switch {
@@ -198,7 +198,7 @@ func CheckSetup(ctx context.Context) (problem string, fix []string) {
 	case !belowMinimum(installed):
 		return "", nil
 	case fromNPM:
-		fix = []string{cliInstallCommand}
+		fix = []string{cliUpdateCommand}
 	default:
 		fix = []string{"copilot update"}
 	}
