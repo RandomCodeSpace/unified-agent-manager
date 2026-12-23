@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +38,8 @@ type shipHost struct {
 	branch string
 	bare   string // the repository on the host
 	host   string // a checkout of it, for what others push
+	// now is what later moved uam's clock to, nil for the real time.
+	now atomic.Pointer[time.Time]
 
 	mu     sync.Mutex
 	calls  []string
@@ -53,7 +56,7 @@ type shipHost struct {
 	job    string // the failed job's name; unit when empty
 	going  bool   // GitHub's list still has a run that has not finished
 	slow   bool   // a merge the host took is not finished
-	lists  int    // how often GitLab's list of requests was read
+	lists  int    // how often a Ship read GitLab's list of requests
 	refuse string // the status GitLab answers with instead, and its Retry-After
 	after  string
 	// tip is the request's head once merged, when its branch may be gone.
@@ -104,6 +107,7 @@ func newShipHost(t *testing.T, github bool) *shipHost {
 func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
 	m := NewManager(st, []agentapi.Provider{prov})
 	m.review.first, m.review.every = 0, 0
+	m.now = h.clock
 	h.m = m
 	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) { return h.gh(args) })
 	m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
@@ -276,7 +280,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	endpoint := strings.TrimPrefix(r.URL.RequestURI(), "/api/v4/")
 	send := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	project := "projects/o%2Fr"
-	if strings.Contains(endpoint, "/merge_requests?") {
+	if strings.HasPrefix(endpoint, project+"/merge_requests?") {
 		h.lists++
 	}
 	if h.refuse != "" {
@@ -380,13 +384,17 @@ func (h *shipHost) push(name, text string) {
 	h.set(func(h *shipHost) { h.run++ })
 }
 
-// later moves uam's clock.
-func (h *shipHost) later(d time.Duration) {
-	h.m.mu.Lock()
-	now := h.m.now().Add(d)
-	h.m.mu.Unlock()
-	setNow(h.m, now)
+// clock is uam's clock. It is set before the Manager starts, as its loops
+// read it.
+func (h *shipHost) clock() time.Time {
+	if now := h.now.Load(); now != nil {
+		return *now
+	}
+	return time.Now()
 }
+
+// later moves uam's clock.
+func (h *shipHost) later(d time.Duration) { h.now.Store(new(h.clock().Add(d))) }
 
 func bothHosts(t *testing.T, test func(t *testing.T, h *shipHost)) {
 	for name, github := range map[string]bool{"GitHub": true, "GitLab": false} {
@@ -853,7 +861,9 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 	restart()
 	waitUntil(t, "the interrupted turn to go on", func() bool {
 		h.conv = h.ts.prov.Last()
-		return h.conv != nil && len(sentTexts(h.conv)) == 1
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		return h.m.sessions[h.id].resuming == nil && h.conv != nil && len(sentTexts(h.conv)) == 1
 	})
 	h.set(func(h *shipHost) { h.checks = "running" })
 	if v := h.view(); v.State != shipOpening {
