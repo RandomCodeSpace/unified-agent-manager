@@ -1,7 +1,9 @@
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines.go).
 import type { Locator, Page } from '@playwright/test';
-import { conversation, expect, openHome, openRoutines, test } from './harness';
+import { conversation, expect, newThread, openHome, openRoutines, send, test } from './harness';
+import { script } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
+import { startYoloThread } from './workspace-helpers';
 
 /** Opens or closes a routine's row: its limits, place, prompt and history. */
 const toggleRow = (row: Locator, name: string) => row.getByRole('button', { name, exact: true }).click();
@@ -273,5 +275,53 @@ test('a Project is one card with a two-line row per routine: a press anywhere on
   } finally {
     const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
     for (const r of routines.filter((x) => names.includes(x.name))) await uam.api('DELETE', `/api/routines/${r.id}`);
+  }
+});
+
+test("an agent in Allow all makes a routine of its Project without a card; in Safe the owner's one card makes it", async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 6);
+  const routine = (id: string, name: string) => [
+    {
+      id,
+      name: 'uam',
+      arguments: {
+        op: 'routine',
+        args: { do: 'create', name, prompt: 'check deps', schedule: { kind: 'daily', time: '02:00' } },
+      },
+    },
+  ];
+  script(model, { userMessage: 'check nightly from now on' }, [
+    routine('call_free', `Free ${suffix}`),
+    'It runs every night.',
+  ]);
+  script(model, { userMessage: 'and check it safely' }, [
+    routine('call_asked', `Asked ${suffix}`),
+    'It runs every night too.',
+  ]);
+  try {
+    await startYoloThread(page, project, 'check nightly from now on');
+    await expect(conversation(page).getByText('It runs every night.')).toBeVisible();
+
+    await newThread(page, project);
+    await send(page, 'and check it safely');
+    const card = page.getByRole('group', { name: /^Create the routine "Asked / });
+    await expect(card).toHaveAccessibleName(
+      `Create the routine "Asked ${suffix}" in this Project? It runs every day at 02:00, in Safe mode, on Mock, at most 24 times a day. Its first message: check deps`,
+    );
+    await card.getByRole('radio', { name: 'Create routine' }).check();
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await expect(conversation(page).getByText('It runs every night too.')).toBeVisible();
+
+    await openRoutines(page);
+    await expect(page.getByRole('region', { name: `Free ${suffix}` })).toContainText('Allow all');
+    await expect(page.getByRole('region', { name: `Asked ${suffix}` })).toContainText('Safe');
+  } finally {
+    const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
+    for (const r of routines.filter((x) => x.name.endsWith(suffix))) await uam.api('DELETE', `/api/routines/${r.id}`);
   }
 });

@@ -242,7 +242,7 @@ export function ComposerPage({
           id="allow-all-launch"
           label="Skip confirmation for direct Thread requests in Allow all"
           helpVisible
-          help="A direct command like “Start thread” can start one Thread without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
+          help="A direct command like “Start thread” or “Start 3 threads” starts that many without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
           checked={!!settings.allow_all_launch}
           disabled={saving}
           onChange={(allow_all_launch) => void save({ allow_all_launch })}

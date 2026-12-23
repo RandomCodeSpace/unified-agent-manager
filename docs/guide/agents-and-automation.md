@@ -63,9 +63,15 @@ home and skips this confirmation.
 Subagents have read-only access through the UAM tool. A Thread's main
 agent can rename its own Thread, add or tighten its budget, pin or
 unpin its own charts and end a message link. Only you can raise or remove
-the budget or start a routine manually. In Allow all, the main agent of a
-Thread you started can request a specific increase before it reaches the
+the budget. In Allow all, the main agent of a Thread you started can request a specific increase before it reaches the
 limit. You decide on the card.
+
+Ask the main agent of a Thread you started to create, change, pause, start
+or delete a [[#Routines|routine]] of its Project. In Allow all it does so
+without a card, unless the Thread has a budget: routine runs spend outside
+it. In Safe and Assisted, one card shows the schedule, mode, model and first
+message. A routine it creates or changes never gets a higher mode than the
+Thread.
 
 An agent can settle or archive Threads it started. If unsaved Git work
 blocks that action, inspect the changes yourself before deciding what to
@@ -85,9 +91,11 @@ its parent for help, but it cannot start a Thread or delegate further.
 
 In **Allow all**, the main agent in a Thread you started can make changes
 across Projects directly. A standalone command such as "Start thread" or
-"Start a new thread in docs" can skip one launch card. A longer request,
-a different destination or a request relayed by another agent still needs
-your confirmation. A budget always requires your approval to start a
+"Start a new thread in docs" can skip the launch card. "Start 3 threads",
+"Start threads in web and docs", or "Start new threads:" over a list with
+one item for each Thread skips it for that many launches, up to the limit
+of five active children. A longer request, a different destination or a
+request relayed by another agent still needs your confirmation. A budget always requires your approval to start a
 Thread outside it. See [[guide/approvals-and-safety#Launch confirmations]].
 
 In **Safe** and **Assisted**, you review every requested launch. When a

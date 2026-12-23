@@ -103,7 +103,11 @@ func TestUAMOperationContract(t *testing.T) {
 	help := uamReadCall(t, conv, `{"op":"missing"}`)
 	for _, op := range ops {
 		shape := uamShapes[op]
-		if !strings.Contains(args, op+" "+shape) || !help.Failed || !strings.Contains(help.Text, op+" "+shape) {
+		short := shape
+		if op == "routine" { // every request carries the definition
+			short = uamRoutineHelp
+		}
+		if !strings.Contains(args, op+" "+short) || !help.Failed || !strings.Contains(help.Text, op+" "+short) {
 			t.Errorf("missing argument help for %s %s", op, shape)
 		}
 		bad := uamReadCall(t, conv, fmt.Sprintf(`{"op":%q,"args":{"unexpected":1}}`, op))
