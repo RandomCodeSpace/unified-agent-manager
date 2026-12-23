@@ -36,6 +36,8 @@ type fakeRuntime struct {
 	errs     map[string]string
 	events   map[string][]copilot.SessionEvent
 	requests map[string][]map[string]any
+	holds    map[string]chan struct{}
+	open     int // connections that are not closed
 }
 
 func startFakeRuntime(t *testing.T) *fakeRuntime {
@@ -51,6 +53,7 @@ func startFakeRuntime(t *testing.T) *fakeRuntime {
 		errs:     map[string]string{},
 		events:   map[string][]copilot.SessionEvent{},
 		requests: map[string][]map[string]any{},
+		holds:    map[string]chan struct{}{},
 	}
 	go func() {
 		for {
@@ -60,6 +63,7 @@ func startFakeRuntime(t *testing.T) *fakeRuntime {
 			}
 			r.mu.Lock()
 			r.conns = append(r.conns, conn)
+			r.open++
 			r.mu.Unlock()
 			go r.serve(conn)
 		}
@@ -89,6 +93,29 @@ func (r *fakeRuntime) hangUp() {
 	}
 }
 
+// hold has the runtime answer no request for method until release is called.
+func (r *fakeRuntime) hold(method string) (release func()) {
+	held := make(chan struct{})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.holds[method] = held
+	return sync.OnceFunc(func() { close(held) })
+}
+
+// count is the number of requests for method.
+func (r *fakeRuntime) count(method string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.requests[method])
+}
+
+// live is the number of connections that are not closed.
+func (r *fakeRuntime) live() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.open
+}
+
 // last returns the params of the latest request for method.
 func (r *fakeRuntime) last(method string) map[string]any {
 	r.mu.Lock()
@@ -101,7 +128,12 @@ func (r *fakeRuntime) last(method string) map[string]any {
 }
 
 func (r *fakeRuntime) serve(conn net.Conn) {
-	defer func() { _ = conn.Close() }()
+	defer func() {
+		_ = conn.Close()
+		r.mu.Lock()
+		r.open--
+		r.mu.Unlock()
+	}()
 	in := bufio.NewReader(conn)
 	for {
 		body, err := readFrame(in)
@@ -129,8 +161,11 @@ func (r *fakeRuntime) serve(conn net.Conn) {
 		} else {
 			reply["result"] = json.RawMessage(`{}`)
 		}
-		events := r.events[req.Method]
+		events, held := r.events[req.Method], r.holds[req.Method]
 		r.mu.Unlock()
+		if held != nil {
+			<-held
+		}
 		if writeFrame(conn, reply) != nil {
 			return
 		}
@@ -267,37 +302,108 @@ func TestSDKClientAdapterCallsAfterExit(t *testing.T) {
 	}
 }
 
-// TestSDKClientAdapterExitDuringACall: a runtime that exits between the check
-// and the call has the SDK connect again. The call fails all the same, and
-// what it started is stopped.
+// TestSDKClientAdapterExitDuringACall: a runtime that exits or is stopped
+// between the check and the call has the SDK connect again. The call fails all
+// the same, and what it started is stopped, also when the caller's time is over
+// by then.
 func TestSDKClientAdapterExitDuringACall(t *testing.T) {
 	t.Parallel()
-	rt := startFakeRuntime(t)
-	rt.set("session.create", `{"sessionId":"s-1"}`)
-	a := startFakeSDK(t, rt)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	err := a.sameCLI(ctx, func() error {
-		rt.hangUp()
-		for {
-			// The call only fails until the SDK has seen the exit.
-			_, err := a.c.CreateSession(ctx, &copilot.CreateSessionOptions{SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
-			if err == nil || ctx.Err() != nil {
-				return err
-			}
-			time.Sleep(time.Millisecond)
+	for name, end := range map[string]func(*fakeRuntime, sdkClientAdapter){
+		"exit":      func(rt *fakeRuntime, _ sdkClientAdapter) { rt.hangUp() },
+		"stop":      func(_ *fakeRuntime, a sdkClientAdapter) { _ = a.Stop() },
+		"forceStop": func(_ *fakeRuntime, a sdkClientAdapter) { a.ForceStop() },
+	} {
+		for _, over := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, over=%t", name, over), func(t *testing.T) {
+				t.Parallel()
+				rt := startFakeRuntime(t)
+				rt.set("session.create", `{"sessionId":"s-1"}`)
+				a := startFakeSDK(t, rt)
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				err := a.sameCLI(ctx, func() error {
+					end(rt, a)
+					for {
+						// The call only fails until the SDK has seen the exit.
+						_, err := a.c.CreateSession(ctx, &copilot.CreateSessionOptions{SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
+						if err == nil && over {
+							cancel()
+						}
+						if err == nil || ctx.Err() != nil {
+							return err
+						}
+						time.Sleep(time.Millisecond)
+					}
+				})
+				if err == nil {
+					t.Fatal("a session on another runtime was reported as one of this")
+				}
+				if a.rpc.Load() != nil {
+					t.Fatal("the runtime that is gone is still in use")
+				}
+				if connects := rt.count("connect"); connects != 2 {
+					t.Fatalf("connects = %d: the call was to connect again", connects)
+				}
+				waitFor(t, "the end of the other runtime", func() bool { return rt.live() == 0 })
+			})
 		}
+	}
+}
+
+// TestSDKClientAdapterKeepsALivingCLI: the CLI is shared, so a call whose ping
+// it answers with an error, or not in time, leaves it running.
+func TestSDKClientAdapterKeepsALivingCLI(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*testing.T, *fakeRuntime){
+		"an error":  func(_ *testing.T, rt *fakeRuntime) { rt.fail("ping", "busy") },
+		"no answer": func(t *testing.T, rt *fakeRuntime) { t.Cleanup(rt.hold("ping")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rt := startFakeRuntime(t)
+			a := startFakeSDK(t, rt)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if err := a.sameCLI(ctx, func() error {
+				change(t, rt)
+				return nil
+			}); err != nil || ctx.Err() != nil {
+				t.Fatalf("the call = %v, the caller's time %v", err, ctx.Err())
+			}
+			if a.rpc.Load() == nil || rt.live() != 1 {
+				t.Fatalf("the CLI was stopped: %d connections", rt.live())
+			}
+		})
+	}
+}
+
+// TestSDKClientAdapterCallDuringAStop: a call that a stop ends does not cut the
+// stop short: the sessions still detach.
+func TestSDKClientAdapterCallDuringAStop(t *testing.T) {
+	t.Parallel()
+	rt := startFakeRuntime(t)
+	a := startFakeSDK(t, rt)
+	rt.set("session.create", `{"sessionId":"s-1"}`)
+	if _, err := a.CreateSession(t.Context(), &copilot.CreateSessionOptions{SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}}); err != nil {
+		t.Fatal(err)
+	}
+	answer := rt.hold("session.detach")
+	stopped := make(chan error, 1)
+	err := a.sameCLI(t.Context(), func() error {
+		go func() { stopped <- a.Stop() }()
+		waitFor(t, "the detach", func() bool { return rt.count("session.detach") == 1 })
+		_, err := a.c.ListSessions(t.Context(), nil)
+		return err
 	})
 	if err == nil {
-		t.Fatal("a session on another runtime was reported as one of this")
+		t.Fatal("a call during the stop succeeded")
 	}
-	if a.rpc.Load() != nil {
-		t.Fatal("the other runtime was not stopped")
+	answer()
+	if err := <-stopped; err != nil {
+		t.Fatalf("Stop = %v", err)
 	}
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if connects := len(rt.requests["connect"]); connects != 2 {
-		t.Fatalf("connects = %d: the call was to connect again", connects)
+	if connects := rt.count("connect"); connects != 1 {
+		t.Fatalf("connects = %d", connects)
 	}
 }
 
@@ -354,10 +460,6 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 	if err := a.Ping(ctx); err == nil {
 		t.Fatal("Ping hid a failed ping")
 	}
-	if _, err := a.ListSessions(ctx, "/work"); err == nil || rt.last("session.list") != nil {
-		t.Fatalf("ListSessions on a CLI that does not answer = %v", err)
-	}
-	rt.set("ping", `{}`)
 
 	rt.set("models.list", `{"models":[{"id":"gpt-5","name":"GPT-5","capabilities":{}}],"auto":{"defaultTier":"balance","tiers":[{"id":"hydrafusion","fusionTier":"high","displayName":"High","description":"","type":"fusion","status":{"enabled":true}}]}}`)
 	if list, err := a.ListModels(ctx); err != nil || len(list.Models) != 1 || list.Models[0].ID != "gpt-5" || list.Auto == nil || len(list.Auto.Tiers) != 1 || *list.Auto.Tiers[0].FusionTier != "high" {
