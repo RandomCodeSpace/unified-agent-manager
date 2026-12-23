@@ -13,7 +13,7 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
 import { Tip } from '../ui/tooltip';
-import { ownQueued, queuedLabel, sizeWords } from './shared';
+import { ownQueued, queuedFrom, queuedLabel, sizeWords } from './shared';
 import { QueuedText } from './UamMentions';
 
 /** Such a message waits for the owner: sending it again may repeat it. */
@@ -195,10 +195,7 @@ function ComposerQueueView({
                     {q.from ? (
                       <details>
                         <Summary className="text-caption text-muted">
-                          <span className="truncate">
-                            {q.from.reply ? 'Reply from ' : 'Message from '}
-                            {q.from.from_name || 'another thread'}
-                          </span>
+                          <span className="truncate">{queuedFrom(q.from)}</span>
                         </Summary>
                         <div className="max-h-40 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
                           {peerText(q.text)}

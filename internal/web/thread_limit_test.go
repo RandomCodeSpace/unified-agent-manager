@@ -224,7 +224,7 @@ func TestThreadLimitLetsWaitedForWorkGoOn(t *testing.T) {
 	waitWorks(t, m, other)
 
 	m.mu.Lock()
-	m.enqueuePeerLocked(p, &store.TurnPeer{Pair: "none", Message: mustUUID(t), From: other.ID}, "message", "message")
+	m.enqueuePeerLocked(p, &store.TurnPeer{Message: mustUUID(t), From: other.ID}, "message", "message")
 	wait := m.mayStartLocked(p, &p.queue[len(p.queue)-1])
 	reply := m.mayStartLocked(p, &QueuedPrompt{RequestID: replyRequestPrefix + "x"}) // above the limit
 	m.mu.Unlock()
@@ -563,12 +563,12 @@ func TestThreadLimitKeepsUAMsPromptsOverARestart(t *testing.T) {
 	waitWorks(t, m, busy)
 	quiet, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "quiet"})
 	noErr(t, err)
-	pair := store.WebMessagePair{ID: "pair", A: min(busy.ID, quiet.ID), B: max(busy.ID, quiet.ID), EndedThrough: "an earlier one", State: store.PairAllowed, Limit: 6, Used: 2,
-		Messages: []store.WebPeerMessage{{ID: mustUUID(t), From: busy.ID, To: quiet.ID, Status: peerQueued, At: m.now(), UpdatedAt: m.now()}}}
+	msg := store.WebPeerMessage{ID: mustUUID(t), To: quiet.ID, Status: peerQueued, At: m.now(), UpdatedAt: m.now()}
 	m.mu.Lock()
 	m.settings.ThreadMessages = true
-	m.setPairLocked(pair)
-	m.enqueuePeerLocked(m.sessions[quiet.ID], m.peerFromLocked(pair.ID, pair.Messages[0].ID, m.sessions[busy.ID], false), "a message", "a message")
+	m.sessions[busy.ID].outbox = []store.WebPeerMessage{msg}
+	m.persistLocked(m.sessions[busy.ID])
+	m.enqueuePeerLocked(m.sessions[quiet.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], false), "a message", "a message")
 	m.mu.Unlock()
 	waitUntil(t, "the message to wait", func() bool { return mustSummary(t, m, quiet.ID).Waiting.Reason == "limit" })
 	noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.ThreadMessages = true; return nil }))
@@ -582,10 +582,7 @@ func TestThreadLimitKeepsUAMsPromptsOverARestart(t *testing.T) {
 	if sent := sentIn(p, quiet); len(sent) != 1 || sent[0] != "a message" {
 		t.Fatalf("sent = %q", sent)
 	}
-	next.mu.Lock()
-	status := next.pairs["pair"].Messages[0].Status
-	next.mu.Unlock()
-	if status == peerInterrupted {
+	if onlyMessage(t, next).Status == peerInterrupted {
 		t.Fatal("the message that waited is recorded as interrupted")
 	}
 	if rec, _ := loadRecord(t, st, "fake", quiet.ID); len(rec.Web.Queue) != 0 {

@@ -80,6 +80,15 @@ func checkItem(it agentapi.Item, now time.Time) agentapi.Item {
 		it.Completion = nil
 	}
 	it.Plan = clampPlanReview(it.Plan, false)
+	if e := it.SubagentEnd; e != nil {
+		if it.Kind != agentapi.ItemNotice || !validDetailID(e.ID, false) {
+			it.SubagentEnd = nil
+		} else {
+			end := *e
+			end.Name = clipRunes(displaytext.Sanitize(end.Name), maxNameRunes)
+			it.SubagentEnd = &end
+		}
+	}
 	if it.Tool != nil {
 		tool := *it.Tool
 		if !validDetailID(tool.EditEventID, false) || len(tool.EditEventID) > 256 {
@@ -149,6 +158,9 @@ func itemSize(it agentapi.Item) int {
 		if c.Blocker != nil {
 			n += len(c.Blocker.Kind) + len(c.Blocker.Reason)
 		}
+	}
+	if e := it.SubagentEnd; e != nil {
+		n += len(e.ID) + len(e.Name)
 	}
 	if it.Plan != nil {
 		n += len(it.Plan.RequestID) + len(it.Plan.Summary) + len(it.Plan.Recommended)
@@ -343,7 +355,7 @@ func (m *Manager) upsertItemLocked(s *webSession, it agentapi.Item, publish bool
 func sameItem(a, b agentapi.Item) bool {
 	return a.ID == b.ID && a.Kind == b.Kind && a.Partial == b.Partial && sameText(a.Text, b.Text) &&
 		samePtrFunc(a.Tool, b.Tool, sameTool) && samePtrFunc(a.Completion, b.Completion, sameCompletion) &&
-		samePtrFunc(a.Plan, b.Plan, samePlan) && sameTime(a.Time, b.Time) && sameTime(a.EndedAt, b.EndedAt) && a.AgentID == b.AgentID &&
+		samePtrFunc(a.Plan, b.Plan, samePlan) && samePtr(a.SubagentEnd, b.SubagentEnd) && sameTime(a.Time, b.Time) && sameTime(a.EndedAt, b.EndedAt) && a.AgentID == b.AgentID &&
 		a.Delivery == b.Delivery && a.SteerStatus == b.SteerStatus && sameSlice(a.Attachments, b.Attachments) &&
 		sameSliceFunc(a.Images, b.Images, sameImage) && a.ImagesNote == b.ImagesNote && a.Clipped == b.Clipped
 }

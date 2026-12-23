@@ -31,7 +31,7 @@ const newerState = `{
     "r4": {"id": "r4", "project_id": "removed", "name": "left over", "prompt": "go", "provider": "copilot", "model": "", "schedule": {"kind": "tag_pushed"}, "enabled": true, "mode": "safe", "max_runs_per_day": 1, "max_minutes": 30, "created_at": "2026-12-01T00:00:00Z"}
   },
   "web_message_pairs": {
-    "a:b": {"id": "a:b", "a": "a", "b": "b", "state": "allowed", "used": 0, "limit": 3, "messages": [], "updated_at": "2026-12-01T00:00:00Z"},
+    "a:b": {"id": "a:b", "a": "a", "b": "b", "state": "denied", "limit": 3, "messages": [], "updated_at": "2026-12-01T00:00:00Z"},
     "c:d": {"id": "c:d", "a": "c", "b": "d", "state": "scheduled", "used": 0, "limit": 3, "messages": [], "updated_at": "2026-12-01T00:00:00Z", "until": "2027-01-01T00:00:00Z"}
   },
   "web_branches": {"/work/one/.git": ["uam/a", "uam/new kind"]},

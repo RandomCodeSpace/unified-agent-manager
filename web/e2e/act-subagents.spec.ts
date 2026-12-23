@@ -1,7 +1,18 @@
 // Subagents that need the owner, and the subagent sheet the strip opens.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+} from './harness';
 import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked, subagentEnded } from './activity-helpers';
 
 const task = (id: string, name: string, prompt: string) => [
@@ -316,6 +327,78 @@ test('a subagent runs in the background: the Thread reads Working after its turn
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(agentRow(page, 'Run counter', 'running')).toHaveCount(0);
   await expect(agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
+});
+
+test('what the main agent writes to a working subagent shows in its view at once, and waits for its next step', async ({
+  page,
+  project,
+  model,
+}) => {
+  delegate(
+    model,
+    { userMessage: 'delegate the count' },
+    [task('call_task', 'counter', 'Count slowly'), 'Counter is at work.'],
+    'counter',
+    'Counter said 3.',
+  );
+  script(
+    model,
+    subagentAsked('Count slowly'),
+    [
+      [{ id: 'call_sub_count', name: 'bash', arguments: { command: 'sleep 12; echo 3', description: 'Count' } }],
+      'There are 3 files.',
+    ],
+    {},
+    'subagent',
+  );
+  await openHome(page);
+  await newThread(page, project);
+  await pickMode(page, 'Allow all');
+  await send(page, 'delegate the count');
+  await agentRow(page, 'Run counter', 'running').click();
+  await expect(page).toHaveURL(/&agent=/);
+  const agentUrl = page.url();
+  await page.goBack();
+  const message = 'Count the folders too.';
+  model.toolRound(
+    'tell the counter',
+    [
+      {
+        id: 'call_write',
+        name: 'write_agent',
+        arguments: { agent_id: decodeURIComponent(agentUrl.split('&agent=')[1]), message },
+      },
+    ],
+    'I told it.',
+  );
+  await send(page, 'tell the counter');
+  await expect(conversation(page).getByText('I told it.')).toBeVisible();
+  await page.goto(agentUrl);
+  const view = page.getByRole('region', { name: /^Transcript of / });
+  const waits = view.getByText(/ · waits for its next step$/);
+  await expect(waits).toBeVisible();
+  await expect(view.getByText(message)).toBeVisible();
+  // Read, it is a message of the subagent's own transcript, once.
+  await expect(waits).toHaveCount(0, { timeout: 30_000 });
+  await expect(view.getByText(message)).toHaveCount(1);
+});
+
+test("a message to a subagent that is gone is a failed step in the turn's details", async ({
+  page,
+  project,
+  model,
+}) => {
+  model.toolRound(
+    'tell the lost one',
+    [{ id: 'call_lost', name: 'write_agent', arguments: { agent_id: 'no-such-agent', message: 'Hello' } }],
+    'I told it.',
+  );
+  await startThread(page, project, 'tell the lost one');
+  const conv = conversation(page);
+  await expect(conv.getByText('I told it.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await toggleDetails(turnDetails(page));
+  await expect(conv.getByText(/^1 failed/)).toBeVisible();
 });
 
 test('Stop while a background subagent waits on permission finishes the Thread without a reload', async ({

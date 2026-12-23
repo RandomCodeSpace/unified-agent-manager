@@ -1,13 +1,4 @@
-import type {
-  ChildThread,
-  Interaction,
-  MessagePair,
-  PeerMessage,
-  QueuedPrompt,
-  Submission,
-  TurnPeer,
-  TurnTiming,
-} from './types-interactions.ts';
+import type { ChildThread, Interaction, QueuedPrompt, Submission, TurnPeer, TurnTiming } from './types-interactions.ts';
 import type { AccountUsage, DiskLow, Settings } from './types-platform.ts';
 import type {
   BackgroundTasks,
@@ -75,9 +66,6 @@ export interface SnapshotData extends Representation {
   settings: Settings;
   usage: AccountUsage;
   model_calls: ModelCalls;
-  message_pairs: MessagePair[];
-  /** Messages that settling or archiving a Thread of their pair left undelivered. */
-  message_outcomes: PeerMessage[];
   /** Why saving the Threads failed, until a save succeeds; absent while saves succeed. */
   save_error?: string;
   /** Saved entries this version keeps but cannot use, such as "1 routine and 2 custom models"; absent for none. */
@@ -123,7 +111,6 @@ export type UpdateData =
   | { name: 'settings'; seq: number; settings: Settings }
   | { name: 'usage'; seq: number; usage: AccountUsage }
   | { name: 'model_calls'; seq: number; model_calls: ModelCalls }
-  | { name: 'message_pairs'; seq: number; message_pairs: MessagePair[]; message_outcomes: PeerMessage[] }
   | { name: 'save_status'; seq: number; save_error?: string }
   | { name: 'disk_status'; seq: number; disk_low?: DiskLow }
   | { name: 'next_runs'; seq: number; next_runs: NextRun[] }
@@ -171,7 +158,6 @@ export const UPDATE_EVENTS = [
   'settings',
   'usage',
   'model_calls',
-  'message_pairs',
   'save_status',
   'disk_status',
   'next_runs',

@@ -234,6 +234,9 @@ func compactItemBytes(it compactItem) int {
 	if it.Compact != nil {
 		size += field("compact", 64+field("has_reasoning", 4)+field("has_text", 4))
 	}
+	if e := it.SubagentEnd; e != nil {
+		size += field("subagent_end", 64+str("id", e.ID, false)+str("name", e.Name, true)+field("failed", 4))
+	}
 	if c := it.Completion; c != nil {
 		completion := 64 + str("decision", string(c.Decision), false) + str("user_item_id", c.UserItemID, true) + str("summary", c.Summary, true) + str("reason", c.Reason, true)
 		if b := c.Blocker; b != nil {

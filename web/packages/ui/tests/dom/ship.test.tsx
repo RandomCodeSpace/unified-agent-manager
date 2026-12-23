@@ -158,7 +158,7 @@ function links(ship: Partial<Ship>, requests: GitLabPipelineState['merge_request
         value={{ sessionId: 't', origin: { host: 'gitlab.example.com', path: 'group/repo' }, state, update: noop }}
       >
         <LinksSection
-          session={{ id: 't' } as Parameters<typeof LinksSection>[0]['session']}
+          sessionId="t"
           links={{ pages: 0, charts: 0, ship: { state: 'checks', base: 'main', ...ship } }}
           actions={{
             openChanges: noop,

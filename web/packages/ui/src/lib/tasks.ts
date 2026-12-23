@@ -86,7 +86,7 @@ function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
 }
 
 /**
- * Whether a Task needs the user (the Needs you count, Alt+J/K): a request or a held message waits (`needsYou` in api.ts), its Ship is stuck, or the Task failed
+ * Whether a Task needs the user (the Needs you count, Alt+J/K): a request waits (`needsYou` in api.ts), its Ship is stuck, or the Task failed
  * for good or was interrupted and has not been opened since, unless it waits to start again. Never the shelves.
  */
 export function needsYouNow(s: SessionSummary): boolean {
@@ -95,7 +95,6 @@ export function needsYouNow(s: SessionSummary): boolean {
     s.state === 'awaiting_permission' ||
     s.state === 'awaiting_answer' ||
     hasPending(s) ||
-    (s.messages_held ?? 0) > 0 ||
     shipStuck(s) ||
     ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !s.waiting && !!s.unread)
   );
@@ -502,7 +501,7 @@ export interface ThreadBranch {
 /**
  * First activity in the existing order places the whole branch. A filter can
  * include a parent for context, but never adds siblings that didn't match.
- * Only the original creator counts. Message links and subagents are unrelated.
+ * Only the original creator counts. Messages and subagents are unrelated.
  */
 export function threadTree(threads: SessionSummary[], context: readonly SessionSummary[] = threads) {
   const parents = new Map<string, SessionSummary>();

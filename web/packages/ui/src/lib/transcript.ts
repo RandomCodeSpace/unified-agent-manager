@@ -110,3 +110,12 @@ export {
   type TimelineRow,
   type WordTone,
 } from './transcript/timeline.ts';
+export {
+  endsOf,
+  joinEnds,
+  readBefore,
+  runBefore,
+  threadArrival,
+  unquote,
+  type ThreadArrival,
+} from './transcript/arrivals.ts';

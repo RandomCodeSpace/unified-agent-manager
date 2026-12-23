@@ -174,8 +174,7 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		m.endCheckGateLocked(s, true)
 		m.cancelRetryLocked(s, false)
 		m.forgetStartLocked(s)
-		// Settling or archiving ends the owner's allowance; a denial stays.
-		m.dropPairsLocked(s.id, false)
+		m.endMessagesLocked(s, stageVerb(s.stage))
 	}
 	if by != "" {
 		// updated_at stays the Task's last activity.

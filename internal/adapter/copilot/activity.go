@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -183,6 +184,11 @@ var remedies = map[rpc.RemediationAction]string{
 	rpc.RemediationActionReviewSandboxPolicy:  "Review the Copilot sandbox policy.",
 }
 
+// uamNoteRE matches a notice of uam's own notes (logNotice): about other
+// Threads, the folder, the budget, what a compaction dropped, and what the
+// owner changed in a drawing with an earlier uam.
+var uamNoteRE = regexp.MustCompile(`^(?:uam (?:thread|trail|budget|memory|place): |The user (?:edited|selected in) )`)
+
 // noticeText words a session.info or session.warning event as a notice, or
 // reports false when it is not shown. Both are recorded, so live events and
 // history share this.
@@ -192,6 +198,10 @@ func noticeText(data rpc.SessionEventData) (string, bool) {
 		text := displaytext.Sanitize(d.Message)
 		if !shownInfo[d.InfoType] || text == "" {
 			return "", false
+		}
+		if uamNoteRE.MatchString(text) {
+			// Its lines stay: a note starts a line, and what it quotes does not.
+			text = displaytext.TrimBlock(displaytext.SanitizeText(d.Message))
 		}
 		if d.Tip != nil && displaytext.Sanitize(*d.Tip) != "" {
 			text = sentence(text) + " " + displaytext.Sanitize(*d.Tip)

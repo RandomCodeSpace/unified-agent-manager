@@ -178,14 +178,14 @@ function ParentCrumb({
         </Menu.Trigger>
         <Menu.Content align="start" className="max-w-72">
           <Menu.Item onClick={open}>
-            <span className="truncate">{name || 'Untitled thread'}</span>
+            <span className="truncate">{name || 'New thread'}</span>
           </Menu.Item>
         </Menu.Content>
       </Menu.Root>
     );
   } else {
     crumb = (
-      <Tip label={`Started by ${name || 'an untitled thread'}. Open it`}>
+      <Tip label={`Started by ${name || 'New thread'}. Open it`}>
         <Button
           variant="ghost"
           size="sm"
@@ -193,7 +193,7 @@ function ParentCrumb({
           onClick={open}
         >
           {badge && <ProjectBadge badge={badge} />}
-          <span className="truncate">{name || 'Untitled thread'}</span>
+          <span className="truncate">{name || 'New thread'}</span>
         </Button>
       </Tip>
     );

@@ -1810,13 +1810,9 @@ func TestChildCardFollowsTheOwnersSends(t *testing.T) {
 // nor does a restart; the owner's next turn does.
 func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
 	m, prov, st, a, ca, b, cb := twoThreads(t)
-	_, err := m.SetMode(a.ID, "yolo")
-	noErr(t, err)
-	pair := func() store.WebMessagePair {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		p, _ := m.pairOfLocked(a.ID, b.ID)
-		return p
+	for _, id := range []string{a.ID, b.ID} {
+		_, err := m.SetMode(id, "yolo")
+		noErr(t, err)
 	}
 	calls := 0
 	launch := func(what string, want bool) {
@@ -1838,8 +1834,6 @@ func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
 	ca.EmitTurn(agentapi.TurnCompleted, "")
 
 	sendTo(t, cb, "m1", a.ID, "start a Thread for me")
-	_, err = m.MessagePairAction(pair().ID, "allow", true, nil)
-	noErr(t, err)
 	waitSends(t, ca, 2)
 	ca.EmitTurn(agentapi.TurnWorking, "")
 	launch("a turn a message started", true)
@@ -1851,7 +1845,7 @@ func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
 	sendTo(t, cb, "m2", a.ID, "and one for me")
 	waitUntil(t, "the steer", func() bool { return len(ca.Steers()) == 1 })
 	launch("the owner's turn a message joined", true)
-	msg := pair().Messages
+	msg := outboxOf(m, b.ID)
 	if res := ca.Request().CallTool(t.Context(), agentapi.HostToolCall{TaskID: a.ID, Name: sendToolName, CallID: "reply", Arguments: json.RawMessage(fmt.Sprintf(`{"id":%q,"message":"no","reply_to":%q}`, b.ID, msg[len(msg)-1].ID))}); res.Failed {
 		t.Fatalf("reply = %+v", res)
 	}

@@ -165,7 +165,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.handoff = web.Handoff
 		s.memoryNotes = loadMemoryNotes(web.MemoryNotes)
 		s.subagentLabels = loadSubagentLabels(web.SubagentLabels)
-		s.messageOutcomes = loadMessageOutcomes(web.MessageOutcomes)
+		s.outbox, s.endOwed = keptSent(slices.Clone(web.SentMessages)), web.EndOwed
 		if web.NativePaths != nil {
 			s.nativePaths, s.nativePathsAt = web.NativePaths.Paths, web.NativePaths.At
 		}

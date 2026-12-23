@@ -579,37 +579,53 @@ func TestChildFailedAutomaticApprovalReachesTheCreator(t *testing.T) {
 	}
 }
 
-// Notes a wake turn's prompt and a tool call before the turn starts deliver
-// all name their Threads.
-func TestWakeTurnAddsLaterDeliveries(t *testing.T) {
+// A wake turn names the Threads whose notes its prompt delivered, whether the
+// turn's start is known before the prompt or after it. A note that a tool call
+// delivers came while the turn worked, and is none of what started it.
+func TestWakeTurnNamesOnlyWhatItsPromptDelivered(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	caller, conv := createSession(t, m, prov)
-	target := namedProject(t, m, "Target")
-	one, first := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true,"name":"One"}`, target))
-	two, second := spawnOK(t, m, prov, conv, "call-2", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true,"name":"Two"}`, target))
-	first.EmitTurn(agentapi.TurnWorking, "")
-	second.EmitTurn(agentapi.TurnWorking, "")
-	first.EmitTurn(agentapi.TurnCompleted, "")
-	waitSends(t, conv, 1)
-	if note := conv.Request().Hooks.Prompt(t.Context()); !strings.Contains(note, "One") {
-		t.Fatalf("the prompt got %q", note)
+	for _, startsFirst := range []bool{false, true} {
+		t.Run(fmt.Sprint("start first ", startsFirst), func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			caller, conv := createSession(t, m, prov)
+			target := namedProject(t, m, "Target")
+			var kids []SessionSummary
+			end := map[string]func(){}
+			for _, name := range []string{"One", "Two", "Three"} {
+				kid, kc := spawnOK(t, m, prov, conv, "call-"+name, fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true,"name":%q}`, target, name))
+				kc.EmitTurn(agentapi.TurnWorking, "")
+				kids = append(kids, kid)
+				end[name] = func() { kc.EmitTurn(agentapi.TurnCompleted, "") }
+			}
+			end["One"]()
+			waitSends(t, conv, 1)
+			waitUntil(t, "the send", func() bool { return !queueSends(m, caller.ID) })
+			end["Two"]()
+			if startsFirst {
+				conv.EmitTurn(agentapi.TurnWorking, "")
+			}
+			if note := conv.Request().Hooks.Prompt(t.Context()); strings.Count(note, "ended its turn: completed") != 2 {
+				t.Fatalf("the prompt got %q", note)
+			}
+			end["Three"]()
+			if v := conv.Request().Hooks.Pre(t.Context(), agentapi.ToolUse{Tool: "view"}); !strings.Contains(v.Context, "Three") {
+				t.Fatalf("the tool call got %q", v.Context)
+			}
+			conv.EmitTurn(agentapi.TurnWorking, "")
+			tt := detail(t, m, caller.ID).TurnTimings
+			want := []store.TurnWoke{{Thread: kids[0].ID, Name: "One", End: "finished"}, {Thread: kids[1].ID, Name: "Two", End: "finished"}}
+			if got := tt[len(tt)-1].Woke; !slices.Equal(got, want) {
+				t.Fatalf("woke = %+v, want %+v", got, want)
+			}
+		})
 	}
-	second.EmitTurn(agentapi.TurnCompleted, "")
-	waitUntil(t, "the second end note", func() bool {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		return len(m.sessions[caller.ID].childNotes) == 1
-	})
-	if v := conv.Request().Hooks.Pre(t.Context(), agentapi.ToolUse{Tool: "view"}); !strings.Contains(v.Context, "Two") {
-		t.Fatalf("the tool call got %q", v.Context)
-	}
-	conv.EmitTurn(agentapi.TurnWorking, "")
-	tt := detail(t, m, caller.ID).TurnTimings
-	want := []store.TurnWoke{{Thread: one.ID, Name: "One", End: "finished"}, {Thread: two.ID, Name: "Two", End: "finished"}}
-	if got := tt[len(tt)-1].Woke; !slices.Equal(got, want) {
-		t.Fatalf("woke = %+v, want %+v", got, want)
-	}
+}
+
+// queueSends reports whether a prompt from the queue of id is on its way.
+func queueSends(m *Manager, id string) (sending bool) {
+	setSession(m, id, func(s *webSession) { sending = s.queueSending != nil })
+	return sending
 }
 
 // A turn that fails while a closed Thread opens again ends on its creator's

@@ -464,13 +464,6 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 	// Announce the new session. Events that arrived during Open may have
 	// changed its state before the record existed; this also persists that.
 	m.changedLocked(s, SessionSummary{})
-	if spawn := m.spawns[s.id]; spawn != nil && spawn.linkCreator && m.settings.ThreadMessages {
-		if parent := m.sessions[spawn.creator]; parent != nil && !parent.removed && parent.stage == StageActive {
-			if err := m.linkChildLocked(parent.id, s.id); err != nil {
-				log.Warn("could not link the new thread to its creator", "session", s.id, "error", err)
-			}
-		}
-	}
 	return nil
 }
 

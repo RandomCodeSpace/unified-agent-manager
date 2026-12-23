@@ -66,11 +66,6 @@ type snapshotEvent struct {
 	Sessions  []SessionSummary `json:"-"`
 	summaries *summaryJSON
 	Session   *SessionDetail `json:"session"`
-	// MessagePairs are the pairs of Threads that message each other
-	// (messages.go).
-	MessagePairs []store.WebMessagePair `json:"message_pairs"`
-	// MessageOutcomes are the messages dropped pairs did not deliver.
-	MessageOutcomes []store.WebPeerMessage `json:"message_outcomes"`
 	// SaveError is why saving the Threads failed, until a save succeeds.
 	SaveError string `json:"save_error,omitempty"`
 	// Unreadable counts the saved entries of a newer version that this one
@@ -361,7 +356,7 @@ func (m *Manager) captureSubscription(sessionID, stream string, toolDeltas, rece
 		}
 		detail = m.streamDetailLocked(s, recentHistory, compact)
 	}
-	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError, Unreadable: m.store.Unreadable(), DiskLow: m.diskLow, NextRuns: m.nextRuns, Stream: stream}
+	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, SaveError: m.saveError, Unreadable: m.store.Unreadable(), DiskLow: m.diskLow, NextRuns: m.nextRuns, Stream: stream}
 	for i := range snapshot.Sessions {
 		snapshot.Sessions[i] = snapshotSummary(snapshot.Sessions[i])
 	}

@@ -52,7 +52,7 @@ func cloneWebState(w *WebState) {
 			changes = append(changes, *t.Changes)
 			t.Changes = &changes[len(changes)-1]
 		}
-		t.Peer = cloneDeep(t.Peer, cloneTurnPeer)
+		t.Peer = clonePtr(t.Peer)
 		t.Woke = slices.Clone(t.Woke)
 		t.CI = cloneDeep(t.CI, func(c *TurnCI) { c.Jobs = slices.Clone(c.Jobs) })
 		t.SpecAuto = clonePtr(t.SpecAuto)
@@ -60,7 +60,7 @@ func cloneWebState(w *WebState) {
 	w.CommandResult = slices.Clone(w.CommandResult)
 	w.CommandSubmissions = slices.Clone(w.CommandSubmissions)
 	w.Skills = cloneDeep(w.Skills, cloneStrings)
-	w.SteeredPeers = cloneSlice(w.SteeredPeers, func(p *SteeredPeer) { cloneTurnPeer(&p.Peer) })
+	w.SteeredPeers = slices.Clone(w.SteeredPeers)
 	w.ChildNotes = cloneSlice(w.ChildNotes, func(n *WebChildNote) { n.Answers = slices.Clone(n.Answers) })
 	w.ChildThreads = cloneSlice(w.ChildThreads, func(c *WebChildThread) { c.Events = cloneSlice(c.Events, CloneChildEvent) })
 	w.CILoop = cloneDeep(w.CILoop, func(c *WebCILoop) { c.Sent = slices.Clone(c.Sent) })
@@ -96,13 +96,11 @@ func cloneWebState(w *WebState) {
 		s.ConvTotal = clonePtr(s.ConvTotal)
 		s.Pending = cloneDeep(s.Pending, func(p *WebSpecPending) { p.TasksDone, p.ConvTotal = clonePtr(p.TasksDone), clonePtr(p.ConvTotal) })
 	})
-	w.MessageOutcomes = slices.Clone(w.MessageOutcomes)
+	w.SentMessages = slices.Clone(w.SentMessages)
 	w.Queue = slices.Clone(w.Queue)
 }
 
 func cloneBudget(b *Budget) { b.QuotaFrom = clonePtr(b.QuotaFrom) }
-
-func cloneTurnPeer(p *TurnPeer) { p.UnlinkReplyLinked = clonePtr(p.UnlinkReplyLinked) }
 
 func cloneForkLineage(l *ForkLineage) {
 	l.Wakes = cloneSlice(l.Wakes, func(w *ForkWake) { w.Woke = slices.Clone(w.Woke) })

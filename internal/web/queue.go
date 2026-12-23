@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,7 +20,7 @@ func (s *webSession) queueSnapshot() []QueuedPrompt {
 
 // savedQueue is the part of the queue that is saved with the Task: the
 // owner's prompts and what waits to start. Any other message of another
-// Thread ends as interrupted when the service starts again (loadPairsLocked),
+// Thread ends as interrupted when the service starts again (loadMessagesLocked),
 // so it is left out. The head a drain took stays first until its request is
 // in the ledger (reservePrompt), which then saves it as sent: a crash loses
 // nothing on either side.
@@ -238,6 +237,18 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	before := m.summaryLocked(s)
+	if s.heldForAnswer(&s.queue[0]) {
+		// The owner's message goes at once all the same, past what waits.
+		i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return !s.heldForAnswer(&q) && (q.Waits || !s.queuePaused) })
+		if i < 0 {
+			m.mu.Unlock()
+			return
+		}
+		q := s.queue[i]
+		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
+		s.queueChanged = true
+		m.changedLocked(s, before)
+	}
 	if s.ownerStop > s.queue[0].stopMark {
 		// The owner stopped the Thread: what was queued before that, and
 		// whatever uam or another Thread queued, waits, paused, until the
@@ -257,6 +268,7 @@ func (m *Manager) drain(s *webSession) {
 		s.queue = slices.Delete(s.queue, 0, 1)
 		s.queueChanged = true
 		m.changedLocked(s, before)
+		m.childEndOwedLocked(s)
 		m.kickDrainLocked(s)
 		m.mu.Unlock()
 		return
@@ -417,9 +429,8 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	if err != nil {
-		// Nothing was sent. Keep the head unless its pair was revoked, or it is
-		// a wake and the budget was reached meanwhile (dropWakeLocked).
-		if head.From != nil && !m.peerExchangeCurrentLocked(head.From) || head.wakes() && s.budget.Reached {
+		// Nothing was sent. Keep the head unless its message ended.
+		if head.From != nil && !m.peerOpenLocked(head.From) {
 			m.kickDrainLocked(s)
 			return
 		}
@@ -435,6 +446,9 @@ func (m *Manager) drain(s *webSession) {
 			if s.base == StateClosed || !wait {
 				m.pauseQueueLocked(s)
 			}
+			if s.budget.Reached {
+				m.dropAtBudgetLocked(s)
+			}
 			m.changedLocked(s, before)
 			if errors.Is(err, errSettingUp) {
 				// The setup may have ended while the queue was empty.
@@ -442,13 +456,6 @@ func (m *Manager) drain(s *webSession) {
 			}
 		}
 	}
-}
-
-// A rejected dispatch can wait again only while its pair still exists
-// and no Unlink occurred during the provider call.
-func (m *Manager) peerExchangeCurrentLocked(from *store.TurnPeer) bool {
-	p, ok := m.pairs[from.Pair]
-	return ok && p.EndedThrough == from.AfterUnlink
 }
 
 // steerablePeerLocked is the request ID of the first peer prompt in s's
@@ -647,6 +654,9 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	case s.budget.Reached:
 		m.mu.Unlock()
 		return errBudgetReached
+	case s.shipTurn():
+		m.mu.Unlock()
+		return newError(http.StatusConflict, "this thread's Ship is working; the message is sent next")
 	}
 	if automatic && m.steerablePeerLocked(s) != reqID {
 		m.mu.Unlock()
@@ -706,7 +716,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	defer m.specAutoEvaluateLocked(s)
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.setPeerLed(m, wasPeerLed)
-		if !s.removed && m.peerExchangeCurrentLocked(q.From) {
+		if !s.removed && m.peerOpenLocked(q.From) {
 			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
 			s.queueChanged = true
 			// The turn may have ended while the queue was empty. Never
@@ -715,6 +725,9 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 				m.kickDrainLocked(s)
 			} else if !busy(s.state()) {
 				m.pauseQueueLocked(s)
+			}
+			if s.budget.Reached {
+				m.dropAtBudgetLocked(s)
 			}
 		}
 		if errors.Is(err, agentapi.ErrUnsupported) {
@@ -727,7 +740,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		m.peerStatusLocked(q.From, peerReplied, "")
 	case !turnRunning(s.state()):
 		// The turn ended during the steer, before a reply could come.
-		m.peerEndLocked(q.From, peerStopped, "the turn ended without a uam_send reply")
+		m.peerEndLocked(q.From, peerStopped, "its turn ended without an answer")
 	default:
 		m.peerStatusLocked(q.From, peerWorking, "steered into a running turn; waiting for a uam_send reply")
 		s.peerSteered = append(s.peerSteered, q.From)
@@ -773,6 +786,7 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 	if err != nil {
 		restore()
 	}
+	m.childEndOwedLocked(s) // the wake it waited for may be gone
 	m.specAutoEvaluateLocked(s)
 	m.startWaitingLocked()
 	if s.shipping() {
@@ -789,7 +803,7 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 // holds mu, also for restore.
 func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore func(), err error) {
 	queue, paused, placed, after := slices.Clone(s.queue), s.queuePaused, s.placed, s.startAfter
-	resume, notes, pairs := resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, slices.Clone(s.childNotes), maps.Clone(m.pairs)
+	resume, notes := resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, slices.Clone(s.childNotes)
 	if err := remove(); err != nil {
 		return nil, err
 	}
@@ -813,7 +827,7 @@ func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore 
 			case q.resume != nil:
 				s.resumeTurn, s.stoppedWork, s.resuming = resume.turn, resume.work, resume.of
 			case q.From != nil:
-				m.peerWaitsAgainLocked(q.From, pairs[q.From.Pair])
+				m.peerWaitsAgainLocked(q.From)
 			case q.wakes():
 				for n := range s.childNotes {
 					note := &s.childNotes[n]
@@ -826,6 +840,9 @@ func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore 
 			s.placed, s.startAfter = placed, cmp.Or(s.startAfter, after)
 		}
 		m.lineUsed, s.queueChanged = true, true
+		if s.budget.Reached {
+			m.dropAtBudgetLocked(s) // it was reached meanwhile
+		}
 		m.persistLocked(s)
 		m.changedLocked(s, before)
 		if !busy(s.state()) {

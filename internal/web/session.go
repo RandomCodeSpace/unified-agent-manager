@@ -479,8 +479,8 @@ type webSession struct {
 	// shipDropped is the request ID of a stopped Ship's message that was on
 	// its way: it is not sent (send).
 	shipDropped string
-	// wokeTook is set once a delivery replaced wokeArm with the Threads it
-	// delivered: later ones before the turn starts add theirs.
+	// wokeTook is set once the wake turn's prompt delivered its notes, and the
+	// turn names their Threads (takeChildNotes).
 	wokeTook bool
 	// peerArm is the peer message a send is starting a turn with, and
 	// peerTurn the one the running turn answers, once the turn starts
@@ -534,9 +534,12 @@ type webSession struct {
 	// ID (subagent_labels.go).
 	subagentLabels map[string]string
 
-	// messageOutcomes are the messages of this Thread's dropped pairs that
-	// were not delivered (messages.go).
-	messageOutcomes []store.WebPeerMessage
+	// outbox are the messages this Thread's agent sent to other Threads
+	// (messages.go).
+	outbox []store.WebPeerMessage
+	// endOwed is set when the Thread ended its turn to wait for its creator's
+	// answer: the creator was not told (childEndLocked). It is saved.
+	endOwed bool
 
 	// edits maps each file the Task's edit tools touched, as the tool gave
 	// its path, to when it was last touched, and turnStart is when the

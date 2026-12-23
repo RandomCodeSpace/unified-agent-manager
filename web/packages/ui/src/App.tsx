@@ -103,7 +103,6 @@ import {
   usePaneLoad,
   useTerminalDock,
 } from './components/Panes';
-import { MessageOutcomesContext, MessagePairsContext } from './lib/messageContexts';
 import { useShipConfirm } from './lib/useShipConfirm';
 import { useUnsavedGuard, type UnsavedTarget } from './lib/useUnsavedGuard';
 
@@ -1257,396 +1256,392 @@ export default function App() {
   return (
     <AppProvider value={app} usage={state.usage} onCodeLost={onCodeLost}>
       <ModelCallsContext.Provider value={state.modelCalls}>
-        <MessagePairsContext.Provider value={state.messagePairs}>
-          <MessageOutcomesContext.Provider value={state.messageOutcomes}>
-            <TaskList.Provider value={taskList}>
-              <TaskActionsContext.Provider value={taskActions}>
-                <TooltipProvider delay={400} closeDelay={0}>
-                  {/* The first stop for the keyboard: past the sidebar to the conversation, else the main pane (a button, not a link: the fragment holds the view). */}
-                  <button
-                    type="button"
-                    className="sr-only z-60 rounded-sm bg-raised px-3 py-2 text-ui text-ink shadow-float focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2"
-                    onClick={() => conversation()?.focus()}
+        <TaskList.Provider value={taskList}>
+          <TaskActionsContext.Provider value={taskActions}>
+            <TooltipProvider delay={400} closeDelay={0}>
+              {/* The first stop for the keyboard: past the sidebar to the conversation, else the main pane (a button, not a link: the fragment holds the view). */}
+              <button
+                type="button"
+                className="sr-only z-60 rounded-sm bg-raised px-3 py-2 text-ui text-ink shadow-float focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2"
+                onClick={() => conversation()?.focus()}
+              >
+                Skip to main content
+              </button>
+              <div ref={sidebarResize.shellRef} className={cn(SHELL, phone ? 'grid-cols-1' : columns)}>
+                {/* The column steps to the collapsed rail's width at once (its width never animates); the sidebar keeps its width inside, fades in when it opens, and is inert once collapsed, under the rail that fades in. */}
+                {!phone && (
+                  <aside
+                    ref={aside}
+                    inert={settingsOpen || (expanded && sheetInline && taskPane)}
+                    data-over={laidOver ? '' : undefined}
+                    className={cn('relative min-h-0', laidOver ? 'z-30' : 'rail-edge overflow-clip')}
                   >
-                    Skip to main content
-                  </button>
-                  <div ref={sidebarResize.shellRef} className={cn(SHELL, phone ? 'grid-cols-1' : columns)}>
-                    {/* The column steps to the collapsed rail's width at once (its width never animates); the sidebar keeps its width inside, fades in when it opens, and is inert once collapsed, under the rail that fades in. */}
-                    {!phone && (
-                      <aside
-                        ref={aside}
-                        inert={settingsOpen || (expanded && sheetInline && taskPane)}
-                        data-over={laidOver ? '' : undefined}
-                        className={cn('relative min-h-0', laidOver ? 'z-30' : 'rail-edge overflow-clip')}
-                      >
-                        <div
-                          className={cn(
-                            'h-full transition-opacity duration-150 ease-app',
-                            over
-                              ? 'absolute inset-y-0 left-0 box-content w-rail border-r border-hairline shadow-float'
-                              : 'w-[var(--sidebar-w,var(--spacing-rail))]',
-                            !sidebarOpen && 'opacity-0',
-                          )}
-                          inert={!sidebarOpen}
-                          aria-hidden={!sidebarOpen}
-                        >
-                          {sidebar}
-                        </div>
-                        {sidebarOpen && !over && (
-                          <div
-                            {...sidebarResize.handleProps}
-                            className="group/handle absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize items-center justify-end focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
-                            title="Drag to resize sidebar · double-click to reset"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="h-full w-px flex-none bg-transparent transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-active/handle:scale-x-200 group-active/handle:bg-accent"
-                            />
-                          </div>
-                        )}
-                        {!sidebarOpen && (
-                          <div className="absolute inset-y-0 left-0 animate-fade-in">
-                            <SidebarRail
-                              activity={activity}
-                              selectedId={routinesFor ? null : state.selectedId}
-                              actions={actions}
-                              connection={connection}
-                              count={needsYouTasks}
-                            />
-                          </div>
-                        )}
-                      </aside>
-                    )}
-                    {!phone && (
+                    <div
+                      className={cn(
+                        'h-full transition-opacity duration-150 ease-app',
+                        over
+                          ? 'absolute inset-y-0 left-0 box-content w-rail border-r border-hairline shadow-float'
+                          : 'w-[var(--sidebar-w,var(--spacing-rail))]',
+                        !sidebarOpen && 'opacity-0',
+                      )}
+                      inert={!sidebarOpen}
+                      aria-hidden={!sidebarOpen}
+                    >
+                      {sidebar}
+                    </div>
+                    {sidebarOpen && !over && (
                       <div
-                        ref={sidebarResize.previewRef}
-                        aria-hidden="true"
-                        data-sidebar-resize-preview=""
-                        className="pointer-events-none absolute inset-y-0 left-0 z-40 hidden w-0.5 translate-x-(--sidebar-preview-x) bg-accent"
-                      />
-                    )}
-                    {phone && (
-                      <Sheet
-                        open={drawerOpen}
-                        onOpenChange={setDrawerOpen}
-                        side="left"
-                        label="Threads"
-                        className="w-rail"
-                        backdropClassName={DRAWER_BACKDROP}
-                        keepMounted
-                        ref={drawer}
-                        initialFocus={drawer}
+                        {...sidebarResize.handleProps}
+                        className="group/handle absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize items-center justify-end focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+                        title="Drag to resize sidebar · double-click to reset"
                       >
-                        {drawerKept && sidebar}
-                      </Sheet>
-                    )}
-                    <main tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-col bg-canvas outline-hidden">
-                      {connection !== 'connected' && (
-                        <output
-                          className={cn(
-                            'flex items-center gap-2 px-4 py-1.5 text-caption animate-fade-in',
-                            connection === 'offline' ? 'bg-error-wash text-error' : 'bg-warning-wash text-warning',
-                          )}
-                        >
-                          <Dot tone={connection === 'offline' ? 'error' : 'warning'} />
-                          <ConnectionWords connection={connection} />
-                        </output>
-                      )}
-                      {slowToStart.map((p) => (
-                        <output
-                          key={p.name}
-                          className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in"
-                        >
-                          <Dot tone="warning" />
-                          {p.reason}
-                        </output>
-                      ))}
-                      {unavailable.map((p) => (
-                        <output
-                          key={p.name}
-                          className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in"
-                        >
-                          <Dot tone="warning" />
-                          <span className="flex-1">
-                            {p.reason || `${p.display_name} is signed out. Sign in in Settings.`}
-                          </span>
-                          {!settingsOpen && (
-                            <Button size="sm" variant="secondary" onClick={() => openAccount(p.name)}>
-                              Open Settings
-                            </Button>
-                          )}
-                        </output>
-                      ))}
-                      {state.saveError && (
-                        <output className="flex items-center gap-2 bg-error-wash px-4 py-1 text-caption text-error animate-fade-in">
-                          <Dot tone="error" />
-                          {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
-                          <span className="flex-1">
-                            Threads could not be saved: {state.saveError}.
-                            {state.saveError.includes('was set aside') ? '' : ' UAM tries again every 30 seconds.'}
-                          </span>
-                        </output>
-                      )}
-                      <DiskNotice disk={state.loaded ? state.diskLow : undefined} onOpen={openSettingsPage} />
-                      <UnreadableNotice entries={state.unreadable} />
-                      <RemoteNotice
-                        due={state.loaded && !!state.settings.remote_notice}
-                        onOpen={() => openSettingsPage('worktrees', 'delete-remote-branches')}
-                      />
-                      {notice && (
-                        <p
-                          className="flex items-center gap-2 bg-error-wash px-4 py-1.5 text-caption text-error animate-fade-in"
-                          role="alert"
-                        >
-                          <span className="flex-1">{notice}</span>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Dismiss"
-                            className="text-error hover:bg-error-wash hover:text-error"
-                            onClick={() => setNotice(null)}
-                          >
-                            <X />
-                          </Button>
-                        </p>
-                      )}
-                      <div className="relative flex min-h-0 flex-1 flex-col">
-                        {/* Notices float over the pane under the header bar, so nothing above them moves. */}
-                        <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
-                          {updated && (
-                            <output
-                              className={cn(
-                                'flex items-center gap-3 bg-raised py-1 pr-1 pl-3 text-caption text-body shadow-float animate-fade-in',
-                                corner.md,
-                              )}
-                            >
-                              <Dot tone="accent" />
-                              UAM was updated.
-                              <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
-                                Reload
-                              </Button>
-                            </output>
-                          )}
-                          <NotifyOffer
-                            sessions={state.sessions}
-                            connected={state.connection === 'connected'}
-                            onError={setNotice}
-                          />
-                          {/* One polite live region stays mounted; a Regenerate title toast changes its text in place. */}
-                          <p
-                            data-title-toast=""
-                            role="status"
-                            aria-live="polite"
-                            aria-atomic="true"
-                            className={cn(
-                              titleToast.toast
-                                ? 'flex min-w-0 items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-body shadow-float animate-fade-in'
-                                : 'sr-only',
-                            )}
-                          >
-                            {titleToast.toast && (
-                              <>
-                                <Dot tone={titleToast.toast.kept ? 'muted' : 'success'} />
-                                <span className="truncate">
-                                  {titleToast.toast.kept ? 'Title kept' : 'Title updated'}
-                                  {titleToast.toast.title && `: ${titleToast.toast.title}`}
-                                </span>
-                              </>
-                            )}
-                          </p>
-                          <UndoLine
-                            last={lastPutAway}
-                            covered={drawerOpen || laidOver}
-                            busy={!!lastPutAway && !!busyTasks[lastPutAway.was.id]}
-                            onClose={closeUndo}
-                            onUndo={(last) => {
-                              let missed: string | undefined;
-                              const undo = async () => {
-                                const done = await bringBack(last);
-                                missed = done.missed;
-                                return done.back;
-                              };
-                              void runTask(last.was.id, undo, 'bring the thread back').then(
-                                () => missed && setNotice(missed),
-                                () => {},
-                              );
-                            }}
-                          />
-                          {stale && state.previousCached && (
-                            <output className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-muted shadow-float animate-fade-in">
-                              <Dot tone="accent" /> Refreshing thread…
-                            </output>
-                          )}
-                        </div>
-                        {selected &&
-                          !view &&
-                          !newTask &&
-                          !mismatched &&
-                          !asks &&
-                          !(taskPane && own) &&
-                          !readOnly(selected) && <EarlyText key={selected.id} id={selected.id} focusTask={focusTask} />}
-                        {/* Settings dims the workspace. Only Routines fully covers it and can skip its paint. */}
-                        <WorkspacePane
-                          className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
-                          stale={stale}
-                          own={own}
-                          covered={!!view}
-                        >
-                          <CoveredContext.Provider value={!!view}>
-                            <Contained what="This view" of={shown?.id ?? newTask?.projectId ?? mismatched}>
-                              <Suspense fallback={<ViewLoading leading={leading} />}>{pane}</Suspense>
-                            </Contained>
-                          </CoveredContext.Provider>
-                        </WorkspacePane>
-                        {settingsOpen && view}
-                        <Suspense
-                          fallback={
-                            <div className="absolute inset-0 flex flex-col bg-canvas">
-                              <ViewLoading leading={leading} />
-                            </div>
-                          }
-                        >
-                          {!settingsOpen && view && (
-                            <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
-                              <Contained what="This view" of={routinesFor}>
-                                {view}
-                              </Contained>
-                            </div>
-                          )}
-                        </Suspense>
-                        {/* Settings, routines and a new Task do not wait on the stream; the skeleton's own loading line is its one ring. */}
-                        <LoadingVeil
-                          show={loading && !skeletonPane && !settingsOpen && !mismatched && !routinesShown && !newTask}
+                        <span
+                          aria-hidden="true"
+                          className="h-full w-px flex-none bg-transparent transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-active/handle:scale-x-200 group-active/handle:bg-accent"
                         />
                       </div>
-                      {TerminalDock && terminalDock.mounted && docked && (
-                        <TerminalDock
-                          key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
-                          project={docked.project}
-                          thread={
-                            docked.task
-                              ? {
-                                  id: docked.task,
-                                  dir: state.sessions.find((s) => s.id === docked.task)?.workdir ?? docked.project.dir,
-                                }
-                              : undefined
-                          }
-                          open={!!terminalProject}
-                          hidden={!taskPane}
-                          panel={terminalPanel}
-                          onClose={closeTerminal}
-                          onClosed={terminalDock.onClosed}
+                    )}
+                    {!sidebarOpen && (
+                      <div className="absolute inset-y-0 left-0 animate-fade-in">
+                        <SidebarRail
+                          activity={activity}
+                          selectedId={routinesFor ? null : state.selectedId}
+                          actions={actions}
+                          connection={connection}
+                          count={needsYouTasks}
                         />
+                      </div>
+                    )}
+                  </aside>
+                )}
+                {!phone && (
+                  <div
+                    ref={sidebarResize.previewRef}
+                    aria-hidden="true"
+                    data-sidebar-resize-preview=""
+                    className="pointer-events-none absolute inset-y-0 left-0 z-40 hidden w-0.5 translate-x-(--sidebar-preview-x) bg-accent"
+                  />
+                )}
+                {phone && (
+                  <Sheet
+                    open={drawerOpen}
+                    onOpenChange={setDrawerOpen}
+                    side="left"
+                    label="Threads"
+                    className="w-rail"
+                    backdropClassName={DRAWER_BACKDROP}
+                    keepMounted
+                    ref={drawer}
+                    initialFocus={drawer}
+                  >
+                    {drawerKept && sidebar}
+                  </Sheet>
+                )}
+                <main tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-col bg-canvas outline-hidden">
+                  {connection !== 'connected' && (
+                    <output
+                      className={cn(
+                        'flex items-center gap-2 px-4 py-1.5 text-caption animate-fade-in',
+                        connection === 'offline' ? 'bg-error-wash text-error' : 'bg-warning-wash text-warning',
                       )}
-                    </main>
-
-                    {NewTaskPalette && (
-                      <NewTaskPalette
-                        open={paletteOpen && !mismatched}
-                        onOpenChange={setPaletteOpen}
-                        projects={state.projects}
+                    >
+                      <Dot tone={connection === 'offline' ? 'error' : 'warning'} />
+                      <ConnectionWords connection={connection} />
+                    </output>
+                  )}
+                  {slowToStart.map((p) => (
+                    <output
+                      key={p.name}
+                      className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in"
+                    >
+                      <Dot tone="warning" />
+                      {p.reason}
+                    </output>
+                  ))}
+                  {unavailable.map((p) => (
+                    <output
+                      key={p.name}
+                      className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in"
+                    >
+                      <Dot tone="warning" />
+                      <span className="flex-1">
+                        {p.reason || `${p.display_name} is signed out. Sign in in Settings.`}
+                      </span>
+                      {!settingsOpen && (
+                        <Button size="sm" variant="secondary" onClick={() => openAccount(p.name)}>
+                          Open Settings
+                        </Button>
+                      )}
+                    </output>
+                  ))}
+                  {state.saveError && (
+                    <output className="flex items-center gap-2 bg-error-wash px-4 py-1 text-caption text-error animate-fade-in">
+                      <Dot tone="error" />
+                      {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
+                      <span className="flex-1">
+                        Threads could not be saved: {state.saveError}.
+                        {state.saveError.includes('was set aside') ? '' : ' UAM tries again every 30 seconds.'}
+                      </span>
+                    </output>
+                  )}
+                  <DiskNotice disk={state.loaded ? state.diskLow : undefined} onOpen={openSettingsPage} />
+                  <UnreadableNotice entries={state.unreadable} />
+                  <RemoteNotice
+                    due={state.loaded && !!state.settings.remote_notice}
+                    onOpen={() => openSettingsPage('worktrees', 'delete-remote-branches')}
+                  />
+                  {notice && (
+                    <p
+                      className="flex items-center gap-2 bg-error-wash px-4 py-1.5 text-caption text-error animate-fade-in"
+                      role="alert"
+                    >
+                      <span className="flex-1">{notice}</span>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Dismiss"
+                        className="text-error hover:bg-error-wash hover:text-error"
+                        onClick={() => setNotice(null)}
+                      >
+                        <X />
+                      </Button>
+                    </p>
+                  )}
+                  <div className="relative flex min-h-0 flex-1 flex-col">
+                    {/* Notices float over the pane under the header bar, so nothing above them moves. */}
+                    <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
+                      {updated && (
+                        <output
+                          className={cn(
+                            'flex items-center gap-3 bg-raised py-1 pr-1 pl-3 text-caption text-body shadow-float animate-fade-in',
+                            corner.md,
+                          )}
+                        >
+                          <Dot tone="accent" />
+                          UAM was updated.
+                          <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
+                            Reload
+                          </Button>
+                        </output>
+                      )}
+                      <NotifyOffer
                         sessions={state.sessions}
-                        selectedId={state.selectedId}
-                        filter={filter}
-                        onPick={startTask}
-                        onAddProject={actions.onAddProject}
-                        onNewRoutine={() =>
-                          showRoutines(
-                            filteredProject(state.projects, filter)?.id ?? ALL_ROUTINES,
-                            true,
-                            sidebarOpener.current,
-                          )
-                        }
-                        onAllRoutines={() => showRoutines(ALL_ROUTINES, false, sidebarOpener.current)}
+                        connected={state.connection === 'connected'}
+                        onError={setNotice}
                       />
-                    )}
-                    {dialog?.kind === 'add' && (
-                      <Suspense fallback={null}>
-                        <AddProjectDialog
-                          open={dialogOpen}
-                          onClose={() => setDialogOpen(false)}
-                          onClosed={() => setDialog(null)}
-                          onAdded={(p) => {
-                            dispatch({ type: 'upsert_project', project: p });
-                            select(null);
-                          }}
-                          onExisting={showProject}
-                        />
-                      </Suspense>
-                    )}
-                    {dialog?.kind === 'edit' && (
-                      <Suspense fallback={null}>
-                        <EditProjectDialog
-                          open={dialogOpen}
-                          onClose={() => setDialogOpen(false)}
-                          onClosed={() => setDialog(null)}
-                          project={dialog.project}
-                          liveBadge={state.projects.find((p) => p.id === dialog.project.id)?.badge}
-                          tasks={tasksOf(state.sessions, dialog.project.id)}
-                          onRoutines={() => showRoutines(dialog.project.id)}
-                          onUpdated={(p) => dispatch({ type: 'upsert_project', project: p })}
-                          onRemoved={(id) => {
-                            sweptMembership.current = null;
-                            recentTasks.removeProject(id);
-                            if (confirmedDetail.current?.project_id === id) confirmedDetail.current = null;
-                            dispatch({ type: 'remove_project', id });
-                          }}
-                        />
-                      </Suspense>
-                    )}
-
-                    <AlertDialog
-                      open={taskDialogOpen && taskDialog?.kind === 'delete'}
-                      onOpenChange={(o) => !o && setTaskDialogOpen(false)}
-                      onClosed={() => setTaskDialog(null)}
-                      title={`Delete ${dialogTaskName}?`}
-                      description={
-                        dialogScratch
-                          ? 'This removes the thread from UAM, with its folder unless another thread works there, and cannot be undone; the provider conversation on the host is untouched.'
-                          : 'This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched.'
+                      {/* One polite live region stays mounted; a Regenerate title toast changes its text in place. */}
+                      <p
+                        data-title-toast=""
+                        role="status"
+                        aria-live="polite"
+                        aria-atomic="true"
+                        className={cn(
+                          titleToast.toast
+                            ? 'flex min-w-0 items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-body shadow-float animate-fade-in'
+                            : 'sr-only',
+                        )}
+                      >
+                        {titleToast.toast && (
+                          <>
+                            <Dot tone={titleToast.toast.kept ? 'muted' : 'success'} />
+                            <span className="truncate">
+                              {titleToast.toast.kept ? 'Title kept' : 'Title updated'}
+                              {titleToast.toast.title && `: ${titleToast.toast.title}`}
+                            </span>
+                          </>
+                        )}
+                      </p>
+                      <UndoLine
+                        last={lastPutAway}
+                        covered={drawerOpen || laidOver}
+                        busy={!!lastPutAway && !!busyTasks[lastPutAway.was.id]}
+                        onClose={closeUndo}
+                        onUndo={(last) => {
+                          let missed: string | undefined;
+                          const undo = async () => {
+                            const done = await bringBack(last);
+                            missed = done.missed;
+                            return done.back;
+                          };
+                          void runTask(last.was.id, undo, 'bring the thread back').then(
+                            () => missed && setNotice(missed),
+                            () => {},
+                          );
+                        }}
+                      />
+                      {stale && state.previousCached && (
+                        <output className="flex items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-muted shadow-float animate-fade-in">
+                          <Dot tone="accent" /> Refreshing thread…
+                        </output>
+                      )}
+                    </div>
+                    {selected &&
+                      !view &&
+                      !newTask &&
+                      !mismatched &&
+                      !asks &&
+                      !(taskPane && own) &&
+                      !readOnly(selected) && <EarlyText key={selected.id} id={selected.id} focusTask={focusTask} />}
+                    {/* Settings dims the workspace. Only Routines fully covers it and can skip its paint. */}
+                    <WorkspacePane
+                      className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
+                      stale={stale}
+                      own={own}
+                      covered={!!view}
+                    >
+                      <CoveredContext.Provider value={!!view}>
+                        <Contained what="This view" of={shown?.id ?? newTask?.projectId ?? mismatched}>
+                          <Suspense fallback={<ViewLoading leading={leading} />}>{pane}</Suspense>
+                        </Contained>
+                      </CoveredContext.Provider>
+                    </WorkspacePane>
+                    {settingsOpen && view}
+                    <Suspense
+                      fallback={
+                        <div className="absolute inset-0 flex flex-col bg-canvas">
+                          <ViewLoading leading={leading} />
+                        </div>
                       }
-                      confirmLabel="Delete thread"
-                      busy={dialogBusy}
-                      onConfirm={() => void confirmTaskDialog()}
+                    >
+                      {!settingsOpen && view && (
+                        <div data-view="" className="absolute inset-0 flex flex-col bg-canvas">
+                          <Contained what="This view" of={routinesFor}>
+                            {view}
+                          </Contained>
+                        </div>
+                      )}
+                    </Suspense>
+                    {/* Settings, routines and a new Task do not wait on the stream; the skeleton's own loading line is its one ring. */}
+                    <LoadingVeil
+                      show={loading && !skeletonPane && !settingsOpen && !mismatched && !routinesShown && !newTask}
                     />
-                    <AlertDialog
-                      open={taskDialogOpen && taskDialog?.kind === 'close'}
-                      onOpenChange={(o) => !o && setTaskDialogOpen(false)}
-                      onClosed={() => setTaskDialog(null)}
-                      title="Close this conversation?"
-                      description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
-                      confirmLabel="Close conversation"
-                      danger={false}
-                      busy={dialogBusy}
-                      onConfirm={() => void confirmTaskDialog()}
-                    />
-                    {SettleGuard && <SettleGuard {...guard} />}
-                    {ShipDialog && (
-                      <ShipDialog
-                        {...shipConfirm}
-                        onShip={(id, merge, accept) =>
-                          void runTask(id, () => api.ship(id, merge, accept), 'ship the thread').catch(async () => {
-                            if (!accept) return;
-                            // The question was older than the Ship: it is asked again as things are now.
-                            const now = await api.session(id).catch(() => null);
-                            if (now && now.ship?.accept_review !== accept) askShip(now);
-                          })
-                        }
-                      />
-                    )}
-                    {TryModelDialog && (
-                      <TryModelDialog
-                        session={state.sessions.find((s) => s.id === tryModel) ?? null}
-                        onClose={() => setTryModel(null)}
-                        onRun={(model) => rerun(tryModel ?? '', model)}
-                      />
-                    )}
                   </div>
-                </TooltipProvider>
-              </TaskActionsContext.Provider>
-            </TaskList.Provider>
-          </MessageOutcomesContext.Provider>
-        </MessagePairsContext.Provider>
+                  {TerminalDock && terminalDock.mounted && docked && (
+                    <TerminalDock
+                      key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
+                      project={docked.project}
+                      thread={
+                        docked.task
+                          ? {
+                              id: docked.task,
+                              dir: state.sessions.find((s) => s.id === docked.task)?.workdir ?? docked.project.dir,
+                            }
+                          : undefined
+                      }
+                      open={!!terminalProject}
+                      hidden={!taskPane}
+                      panel={terminalPanel}
+                      onClose={closeTerminal}
+                      onClosed={terminalDock.onClosed}
+                    />
+                  )}
+                </main>
+
+                {NewTaskPalette && (
+                  <NewTaskPalette
+                    open={paletteOpen && !mismatched}
+                    onOpenChange={setPaletteOpen}
+                    projects={state.projects}
+                    sessions={state.sessions}
+                    selectedId={state.selectedId}
+                    filter={filter}
+                    onPick={startTask}
+                    onAddProject={actions.onAddProject}
+                    onNewRoutine={() =>
+                      showRoutines(
+                        filteredProject(state.projects, filter)?.id ?? ALL_ROUTINES,
+                        true,
+                        sidebarOpener.current,
+                      )
+                    }
+                    onAllRoutines={() => showRoutines(ALL_ROUTINES, false, sidebarOpener.current)}
+                  />
+                )}
+                {dialog?.kind === 'add' && (
+                  <Suspense fallback={null}>
+                    <AddProjectDialog
+                      open={dialogOpen}
+                      onClose={() => setDialogOpen(false)}
+                      onClosed={() => setDialog(null)}
+                      onAdded={(p) => {
+                        dispatch({ type: 'upsert_project', project: p });
+                        select(null);
+                      }}
+                      onExisting={showProject}
+                    />
+                  </Suspense>
+                )}
+                {dialog?.kind === 'edit' && (
+                  <Suspense fallback={null}>
+                    <EditProjectDialog
+                      open={dialogOpen}
+                      onClose={() => setDialogOpen(false)}
+                      onClosed={() => setDialog(null)}
+                      project={dialog.project}
+                      liveBadge={state.projects.find((p) => p.id === dialog.project.id)?.badge}
+                      tasks={tasksOf(state.sessions, dialog.project.id)}
+                      onRoutines={() => showRoutines(dialog.project.id)}
+                      onUpdated={(p) => dispatch({ type: 'upsert_project', project: p })}
+                      onRemoved={(id) => {
+                        sweptMembership.current = null;
+                        recentTasks.removeProject(id);
+                        if (confirmedDetail.current?.project_id === id) confirmedDetail.current = null;
+                        dispatch({ type: 'remove_project', id });
+                      }}
+                    />
+                  </Suspense>
+                )}
+
+                <AlertDialog
+                  open={taskDialogOpen && taskDialog?.kind === 'delete'}
+                  onOpenChange={(o) => !o && setTaskDialogOpen(false)}
+                  onClosed={() => setTaskDialog(null)}
+                  title={`Delete ${dialogTaskName}?`}
+                  description={
+                    dialogScratch
+                      ? 'This removes the thread from UAM, with its folder unless another thread works there, and cannot be undone; the provider conversation on the host is untouched.'
+                      : 'This removes the thread from UAM and cannot be undone; the provider conversation on the host is untouched.'
+                  }
+                  confirmLabel="Delete thread"
+                  busy={dialogBusy}
+                  onConfirm={() => void confirmTaskDialog()}
+                />
+                <AlertDialog
+                  open={taskDialogOpen && taskDialog?.kind === 'close'}
+                  onOpenChange={(o) => !o && setTaskDialogOpen(false)}
+                  onClosed={() => setTaskDialog(null)}
+                  title="Close this conversation?"
+                  description="Closing disconnects the provider conversation. The thread and its conversation ID are kept, so nothing is deleted; sending another prompt reopens the same conversation. To interrupt the current turn without closing, use Stop instead."
+                  confirmLabel="Close conversation"
+                  danger={false}
+                  busy={dialogBusy}
+                  onConfirm={() => void confirmTaskDialog()}
+                />
+                {SettleGuard && <SettleGuard {...guard} />}
+                {ShipDialog && (
+                  <ShipDialog
+                    {...shipConfirm}
+                    onShip={(id, merge, accept) =>
+                      void runTask(id, () => api.ship(id, merge, accept), 'ship the thread').catch(async () => {
+                        if (!accept) return;
+                        // The question was older than the Ship: it is asked again as things are now.
+                        const now = await api.session(id).catch(() => null);
+                        if (now && now.ship?.accept_review !== accept) askShip(now);
+                      })
+                    }
+                  />
+                )}
+                {TryModelDialog && (
+                  <TryModelDialog
+                    session={state.sessions.find((s) => s.id === tryModel) ?? null}
+                    onClose={() => setTryModel(null)}
+                    onRun={(model) => rerun(tryModel ?? '', model)}
+                  />
+                )}
+              </div>
+            </TooltipProvider>
+          </TaskActionsContext.Provider>
+        </TaskList.Provider>
       </ModelCallsContext.Provider>
     </AppProvider>
   );

@@ -61,9 +61,9 @@ agent of a Thread you started can add any folder without a question.
 
 The main agent can also change these things in UAM. Subagents can only read.
 
-- **Its own Thread:** the name, the pins of its charts and a message link. It can add a
-  budget or make it smaller. Only you can raise or remove one. In an Allow all Thread
-  that you started, it can ask you for more before the limit. You decide on the card.
+- **Its own Thread:** the name and the pins of its charts. It can add a budget or make
+  it smaller. Only you can raise or remove one. In an Allow all Thread that you started,
+  it can ask you for more before the limit. You decide on the card.
 - **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
   change, pause, start and delete them. In Allow all this needs no card, except where
   [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
@@ -112,13 +112,20 @@ What to know about a child Thread:
   others.
 - **Number.** One creator can have five active children. A finished child counts
   until you settle, archive or delete it.
-- **Limits.** A child cannot start Threads or subagents. It can ask its creator
-  for help.
+- **Limits.** A child cannot start Threads or subagents.
+- **Questions.** With [[#Messages between Threads|Thread messaging]] on, it can write to
+  its creator, if the creator does not have more permissions. If not, its question is in
+  its last reply.
 
 The creator gets a note about questions of the child and about its result. By
 default, the note waits for the creator's next step. If the agent asked for it,
-the result starts a new turn. Open the child's entry in the conversation to
-follow it or to answer it.
+the result starts a new turn. A child that waits for an answer of its creator is not
+finished: UAM sends no note until it is.
+
+The conversation shows the end of a child in one line: its name, how it ended and the
+first words of its last reply. Select the name to open the child. Select the rest of the
+line to read the reply. Open the child's entry in the conversation to follow it or to
+answer it.
 
 **Settings → Threads → Conversation → Report child threads' checks and merge
 conflicts** adds failed checks, conflicting files and a merge order to that note.
@@ -126,24 +133,45 @@ It changes no branch. It is off by default.
 
 ## Messages between Threads
 
-Threads can send each other messages.
+Agents in different Threads can ask each other questions.
 
 1. Turn on **Settings → Features → Thread messaging**. It is off by default.
-2. Reopen the conversations that are to use it.
-3. Tell the agent which Thread to write to.
+2. A conversation that is open now gets this when it opens again. UAM closes a
+   conversation that is idle, so normally you do nothing.
+3. Tell the agent which Thread to ask.
 
-A Thread and the child it started are linked at once. For other pairs, UAM asks
-you at the first message. Choose **Allow**. If one of the Threads works without
-you, choose **Link and allow**.
+UAM does not ask you about each message. One rule applies: **an agent can write only to
+a Thread that has the same or fewer permissions than its own Thread.** The order is
+Safe, Assisted, Allow all.
 
-A pair can send six messages, replies included. Then UAM asks you again. You can
-change this number (even, 2 to 40), end the pair with **Unlink** or block it with
-**Deny** in **Linked threads**.
+| From | It can write to |
+|---|---|
+| Safe | Safe |
+| Assisted | Safe, Assisted |
+| Allow all | Safe, Assisted, Allow all |
 
-**Each Thread pays for its own work.** A message that starts a turn gets the last
-reply of that turn by itself. If no reply comes, look at **Linked threads** and at
-the queue and the budget of the other Thread. Settling or archiving a Thread ends
-its links.
+If the rule does not permit a message, UAM does not send it, and the agent reads why. UAM
+looks at the rule again when it delivers the message, because you can change the
+permissions while it waits.
+
+What to know:
+
+- **The answer always comes back**, also to a Thread with more permissions. The last
+  reply of the turn that a message started is the answer.
+- **No answer.** If the other Thread is stopped, fails or reaches its budget, the
+  sender gets a note that says so.
+- **A message gives no authority.** The agent reads that it comes from another agent and
+  not from you.
+- **Limits.** Only main agents send. A Thread that you stopped, or that is at its budget,
+  cannot send. No agent can write to a settled Thread: only your message opens it again.
+- **Each Thread pays for its own work.**
+- **Pairs that you declined** in an earlier version stay refused. This ends when you
+  settle, archive or delete one of the two Threads.
+
+In the conversation, a message and an answer are one line each: the name of the other
+Thread, **asked** or **answered**, and the first words. Select the name to open that
+Thread. Select the rest of the line to read all of it. A message that waits is above the
+message box, with the name of its sender. You can cancel it there.
 
 ## Subagents
 
@@ -153,10 +181,19 @@ talk to the main agent while they work.
 - Open **Agents** in the work column to see each one: its task, its steps, its
   permissions and its result.
 - **Stop** on a subagent ends only that one.
-- To change its task, tell the main agent.
+- To change its task, tell the main agent. What the main agent writes to the subagent
+  shows in the subagent's view at once. It has the note **waits for its next step** until
+  the subagent reads it.
 
 When a subagent finishes, the main agent can start a new turn. So a Thread can
 work again after its reply.
+
+Where the main agent gets the result, the conversation shows one line: the name of the
+subagent, **finished**, **failed** or **stopped**, the first words of the result, and how
+long it worked. Select the name to open the subagent's view. Select the rest of the line
+to read the result. If more than one ended at the same time, the line gives their number
+and opens to one line for each. There is no line for a result that the main agent waited
+for.
 
 ## Background tasks
 

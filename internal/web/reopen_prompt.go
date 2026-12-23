@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -71,7 +72,8 @@ func (m *Manager) reopenForPromptLocked(s *webSession) error {
 
 // settleAgainLocked settles s as it was before the prompt that reopened it
 // and was not taken, and returns the conversation to close outside mu, or nil.
-// It does nothing for any other Thread. The caller holds mu.
+// The messages other Threads sent it meanwhile end as at a settling. It does
+// nothing for any other Thread. The caller holds mu.
 func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 	was := s.reopening
 	if was == nil {
@@ -96,15 +98,27 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 	s.setBase(was.base, was.detail)
 	s.failKind, s.interruptedAt, s.stopCode, s.unseenEnd = was.failKind, was.interruptedAt, was.stopCode, was.unseenEnd
 	s.model, s.effort, s.contextSize, s.context = was.model, was.effort, was.contextSize, was.context
-	s.stage, s.settledAt, s.settledBy, s.updatedAt = StageSettled, was.settledAt, was.settledBy, was.updatedAt
+	s.stage, s.settledAt, s.settledBy = StageSettled, was.settledAt, was.settledBy
 	// The pages that saw it active hear of it. No turn ended and nobody settled
 	// it just now, so it is no news to the owner or to its creator.
 	before.Stage, before.State = s.stage, s.state()
+	s.sendUndone = true
+	if n := len(s.queue); n > 0 {
+		// What another Thread or uam put there meanwhile does not wait in a
+		// settled Thread. The note a wake was for stays for the next prompt.
+		s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool { return !validRequestID(q.RequestID) })
+		if len(s.queue) < n {
+			s.queueChanged, s.queuePaused = true, s.queuePaused && len(s.queue) > 0
+			m.forgetStartLocked(s)
+			m.changedLocked(s, before)
+		}
+	}
+	s.updatedAt = was.updatedAt // last: a changed queue is activity
 	s.persisted = s.key()
 	m.persistLocked(s)
-	s.sendUndone = true
 	m.changedLocked(s, before)
 	s.sendUndone = false
+	m.endMessagesLocked(s, stageVerb(s.stage))
 	log.Info("web task stage changed", "session", s.id, "stage", stageName(StageSettled), "by", "a prompt that was not taken")
 	return conv
 }

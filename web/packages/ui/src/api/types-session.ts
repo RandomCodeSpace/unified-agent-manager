@@ -234,8 +234,6 @@ export interface SessionSummary {
   interrupted_at?: string;
   open: boolean;
   pending: number;
-  /** Messages to or from this Thread that wait for the owner to allow them (`message_pairs`); absent when none. */
-  messages_held?: number;
   /** Pages the Thread published with `uam_publish`. */
   artifacts?: number;
   /** Changes whenever the Thread's published pages change, a version added or deleted included; absent until one does. */
@@ -347,6 +345,8 @@ export interface TaskCompletion {
 
 export interface Item {
   plan?: PlanReview;
+  /** Set on the notice that a subagent ended, where the agent that started it took the news; `text` is its last message. */
+  subagent_end?: { id: string; name?: string; failed?: boolean };
   compact?: { has_reasoning: boolean; has_text: boolean };
   id: string;
   kind: ItemKind;

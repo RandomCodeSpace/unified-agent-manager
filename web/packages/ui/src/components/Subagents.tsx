@@ -162,6 +162,8 @@ interface ScopeData {
   outline: readonly OutlineItem[];
   /** The user messages held, for the list's quotes. */
   messages: readonly Item[];
+  /** The main agent's messages to its subagents (`write_agent`) held, which each shows until it read them. */
+  sent: readonly Item[];
   replies: Replies;
   /** Each reply's follow-ups (lib/subagents `followUps`). */
   follow: ReadonlyMap<string, FollowUp[]>;
@@ -319,6 +321,7 @@ export function SubagentScope({
   const held = [...session.items, ...(session.recent_items ?? [])];
   const calls = useKept(held.filter((item) => isSubagentCall(item) || byParent.has(item.id)));
   const messages = useKept(held.filter((item) => item.kind === 'user'));
+  const sent = useKept(held.filter((item) => item.tool?.name === 'write_agent' && item.tool.status === 'completed'));
   const outline = useKept(
     mergeOutline(
       session.outline,
@@ -352,6 +355,7 @@ export function SubagentScope({
       summaries,
       outline,
       messages,
+      sent,
       replies,
       follow,
       fusion,
@@ -370,6 +374,7 @@ export function SubagentScope({
       summaries,
       outline,
       messages,
+      sent,
       replies,
       follow,
       fusion,

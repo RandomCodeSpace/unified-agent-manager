@@ -29,7 +29,7 @@ export function ThreadLists({
     const waiting = closed ? children.filter((child) => needsYouNow(child)).length : 0;
     const running = closed ? children.filter(isWorkingThread).length : 0;
     const shown = closed ? [] : mounted ? children.filter((child) => mounted.has(child.id)) : children;
-    const title = taskName(thread) || 'Untitled thread';
+    const title = taskName(thread) || 'New thread';
     return (
       <li key={thread.id} data-branch={thread.id}>
         <div className={cn('flex items-stretch rounded-xs', selected && 'bg-tint-selected')}>

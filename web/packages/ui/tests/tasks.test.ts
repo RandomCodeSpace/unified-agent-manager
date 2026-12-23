@@ -261,7 +261,6 @@ test('Ready for you holds the Threads whose last turn ended unseen and that ask 
   // Needs you lists these.
   assert.equal(row({ state: 'failed' }), false);
   assert.equal(row({ state: 'awaiting_answer' }), false);
-  assert.equal(row({ state: 'completed', messages_held: 1 }), false);
 });
 
 test('a Thread is reported above only while the Thread that started it works, or once that one ended a turn after it', () => {
@@ -350,7 +349,6 @@ test('the Tasks that need the user: a waiting request, or a failure not opened s
   const list = [
     s('ask', 'p1', '1', { state: 'awaiting_answer' }),
     s('pending', 'p1', '2', { state: 'working', pending: 1 }),
-    s('held', 'p1', '7', { state: 'idle', messages_held: 1 }),
     s('failed*', 'p1', '3', { state: 'failed', unread: true }),
     s('failed-read', 'p1', '4', { state: 'failed' }),
     // UAM goes on with this one by itself.
@@ -365,9 +363,9 @@ test('the Tasks that need the user: a waiting request, or a failure not opened s
   ];
   assert.deepEqual(
     list.filter(needsYouNow).map((t) => t.id),
-    ['ask', 'pending', 'held', 'failed*', 'broke*'],
+    ['ask', 'pending', 'failed*', 'broke*'],
   );
-  assert.equal(needsYouCount(list), 5);
+  assert.equal(needsYouCount(list), 4);
   assert.equal(needsYouCount([s('x*', 'p1', '1', { state: 'failed', stage: 'settled', unread: true })]), 0);
 });
 

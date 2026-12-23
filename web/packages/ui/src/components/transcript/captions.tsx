@@ -1,51 +1,10 @@
-// The captions of the turns uam starts on its own: a started Thread's end, a restart or the budget, and a pipeline or a review.
-import { ChevronRight, Gauge, RotateCw, Ship, Zap } from 'lucide-react';
-import { Fragment, useContext, useId, useState } from 'react';
+// The captions of the turns uam starts on its own: a restart or the budget, and a pipeline or a review.
+import { ChevronRight, Gauge, RotateCw, Ship } from 'lucide-react';
+import { useId, useState } from 'react';
 import type { TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { clockTime, dateTime } from '../common';
-import { TaskList, useTaskActions } from '../taskActions';
 import { Uam } from '../ui/uam';
-import type { Wake } from './shared';
-
-/** The turn uam started to deliver a started Thread's end note (DESIGN.md wake caption): a caption, not the owner's message, so it has no Edit. */
-export function WakeCaption({ timing, className }: Readonly<{ timing: Wake; className?: string }>) {
-  const actions = useTaskActions();
-  const { sessions } = useContext(TaskList);
-  return (
-    <div role="note" className={cn('flex min-h-7 items-start gap-1.5 text-caption text-muted', className)}>
-      <Zap aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-faint" />
-      <span className="py-1">
-        <Uam /> woke this thread:{' '}
-        {(timing.woke ?? []).map((w, i) => {
-          const live = sessions.find((s) => s.id === w.thread);
-          const name = live?.name || live?.title || w.name || 'a thread it started';
-          return (
-            <Fragment key={i}>
-              {i > 0 && ' and '}
-              {w.thread ? (
-                <button
-                  type="button"
-                  className="font-medium text-body underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-                  onClick={() => actions.select(w.thread)}
-                >
-                  {name}
-                </button>
-              ) : (
-                name
-              )}
-              {w.end === 'finished' ? ' finished' : ` was ${w.end}`}
-            </Fragment>
-          );
-        })}
-        <span className="text-faint"> · </span>
-        <time dateTime={timing.started_at} title={dateTime(timing.started_at)} className="text-meta">
-          {clockTime(timing.started_at)}
-        </time>
-      </span>
-    </div>
-  );
-}
 
 /** A prompt uam sent on its own, and when: its turn's timing and the text the agent got. */
 export interface UamPromptTurn {
@@ -75,8 +34,8 @@ const UAM_PROMPTS: Record<NonNullable<TurnTiming['uam_prompt']>, { one: string; 
 };
 
 /**
- * The prompts uam sent on its own: the note after a restart, the budget's wrap-up and a Ship's. A muted caption as the
- * wake caption is, never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a row fold
+ * The prompts uam sent on its own: the note after a restart, the budget's wrap-up and a Ship's. A muted caption,
+ * never the owner's message, so it has no Edit; its chevron opens the exact text the agent got. Restarts in a row fold
  * into one caption with their count, which opens to one row per restart.
  */
 export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamPromptTurn[]; className?: string }>) {

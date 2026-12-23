@@ -308,12 +308,10 @@ test('a new snapshot keeps equal workspace fields, so a Thread switch does not w
     settings: { motion: 'minimal', autopilot: false },
     usage: { quotas: [{ provider: 'copilot', remaining_percent: 88 }], stale: false },
     model_calls: { active: 0, recent: [] },
-    message_pairs: [{ id: 'pair', from: 'a', to: 'b' }],
-    message_outcomes: [{ id: 'out', state: 'delivered' }],
   });
   const first = reducer(initialState, { type: 'snapshot', data: data() });
   const next = reducer(first, { type: 'snapshot', data: { ...data(), seq: 11 } });
-  for (const key of ['settings', 'usage', 'modelCalls', 'messagePairs', 'messageOutcomes']) {
+  for (const key of ['settings', 'usage', 'modelCalls']) {
     assert.equal(next[key], first[key], key);
   }
   const changed = reducer(next, { type: 'snapshot', data: { ...data(), seq: 12, usage: { quotas: [], stale: true } } });

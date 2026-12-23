@@ -491,8 +491,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		return Submission{}, errBudgetReached
 	}
 	if in.peer != nil {
-		// The delivery's commit point (peerBlockedLocked): the pair must
-		// still allow it after the open and the git wait.
+		// The delivery's commit point (peerBlockedLocked): it must still be
+		// allowed after the open and the git wait.
 		if why := m.peerBlockedLocked(s, in.peer); why != "" {
 			m.mu.Unlock()
 			return Submission{}, peerBlockedError(why)
@@ -607,8 +607,15 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		// check before the provider has the prompt: a Stop after it finds
 		// sending set, and the turn that starts is stopped.
 		m.mu.Lock()
+		blocked := ""
+		if in.peer != nil {
+			// So did it a change of the mode of one of the two Threads.
+			blocked = m.peerBlockedLocked(s, in.peer)
+		}
 		if s.ownerStop != 0 {
 			err = errStoppedFirst
+		} else if blocked != "" {
+			err = peerBlockedError(blocked)
 		} else if reqID == s.shipDropped {
 			err = errShipStopped
 		} else if in.spec != nil && !m.specStillSendingLocked(s, in.spec, mark) {
@@ -621,7 +628,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			// From here on the provider may have it: the Thread is active.
 			reopening, s.reopening = s.reopening, nil
 			// The turn's events can arrive before the send returns.
-			m.armPeerLocked(s, in.peer)
+			if in.retry == nil {
+				m.armPeerLocked(s, in.peer)
+			}
 			s.restartNote = ""
 			if in.resend != nil {
 				s.restartNote = in.resend.note()
@@ -744,8 +753,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.closeConversation(closing)
 	}
 	log.Warn("web prompt submission failed", "session", s.id, "error", err)
+	var blocked peerBlockedError
 	switch {
-	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken), errors.Is(err, errShuttingDown):
+	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
 		m.unreserve(s, reqID)
 		return Submission{}, err
 	case reserveErr != nil:
@@ -931,7 +941,7 @@ func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
 // saved with it, for the next start to decide on (sent_prompt.go).
 // An error means nothing is reserved and nothing may be sent. A peer message
 // is not reserved: it is never retried by its request ID, and a restart ends it
-// as interrupted (loadPairsLocked). reopen is set for a prompt that reopens a
+// as interrupted (loadMessagesLocked). reopen is set for a prompt that reopens a
 // settled Thread: it is refused when a stop settled the Thread again.
 func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved, reopen bool) error {
 	if strings.HasPrefix(reqID, specRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) {

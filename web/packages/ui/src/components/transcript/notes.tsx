@@ -1,19 +1,17 @@
 // uam's notes to the agent in the conversation: about started Threads, edited files and drawings, a resume, and the check gate.
 import { useContext, useState } from 'react';
+import type { Item, TurnWoke } from '../../api';
 import { cn } from '../../lib/cn';
+import { threadArrival, unquote, type Entry, type ThreadArrival } from '../../lib/transcript';
 import { FileRef, Markdown, Summary } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Uam } from '../ui/uam';
+import { ThreadLine } from './arrivals';
 import { CardedThreads } from './shared';
 
-/**
- * A `uam thread:` note (create_task.go): the Thread's quoted name, its ID, then what happened; an end
- * note's last reply follows "Its last reply:". The journal hands notices back with line breaks as
- * spaces, so the reply is cut at that marker, not at a line break.
- */
-const THREAD_NOTE =
-  /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\), which you started, (.*?)(?: Its last reply:[\s\S]*| uam data \([\s\S]*|\n[\s\S]*)?$/;
+/** A `uam thread:` note (create_task.go) that is no arrival: the Thread's quoted name, its ID, then what happened. */
+const THREAD_NOTE = /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\), which you started, ([\s\S]*)$/;
 
 /** A `uam trail:` note (trails.go): the running Thread's quoted name and ID, the file it edited and when; the agent's instruction after it is not shown. */
 const TRAIL_NOTE =
@@ -29,22 +27,100 @@ const SELECTION_TAIL = '. Their message refers to these.';
 /** A `uam memory:` note (memory.go): its first sentence, then what uam pinned after a compaction. */
 const MEMORY_NOTE = /^uam memory: ([^.]*\.)\s*([\s\S]*)$/;
 
-/** Where each uam note of a notice starts, the line breaks between them gone or not. */
-// One whitespace character, and a file name without spaces: patterns that cannot backtrack (Sonar S8786).
+/**
+ * Where each uam note of a notice starts: at the start of a line, where no words stand that a note only quotes (a
+ * Thread's reply is quoted line by line, a name has no line break).
+ */
 const NOTE_START =
-  /\s(?=uam (?:thread|trail|budget|memory|place): |The user edited [^\s()]+ since your version \(v\d+ → v\d+\):|The user selected in [^\s()]+: )/;
+  /^(?:uam (?:thread|trail|budget|memory|place): |The user edited [^\s()]+ since your version \(v\d+ → v\d+\):|The user selected in [^\s()]+: )/;
 
-/** A notice that starts with a uam note UamNotes shows. */
-export const UAM_NOTES = /^(?:uam (?:thread|trail|memory|place): |The user edited |The user selected in )/;
+/** The start of a notice with a uam note UamNotes shows. */
+const UAM_NOTES = /^(?:uam (?:thread|trail|memory|place): |The user edited |The user selected in )/;
 
-/** A notice's notes, one each. */
-export const noteParts = (text: string) =>
-  text
-    .split(NOTE_START)
-    .map((part) => part.trim())
-    .filter(Boolean);
-/** A started Thread's note whose Thread has a card. */
-export const cardedNote = (part: string, carded: ReadonlySet<string>) => carded.has(THREAD_NOTE.exec(part)?.[2] ?? '');
+/** A notice's notes, one each. The output of a setup command in a `uam place:` note is fenced: no note starts in it. */
+export function noteParts(text: string): string[] {
+  const parts: string[][] = [];
+  let fence = '';
+  for (const line of text.split('\n')) {
+    if (!parts.length || (!fence && NOTE_START.test(line))) parts.push([line]);
+    else parts[parts.length - 1].push(line);
+    const mark = parts[parts.length - 1][0].startsWith('uam place: ') ? /^`{3,}/.exec(line)?.[0] : undefined;
+    if (mark) fence = fence ? (line === fence ? '' : fence) : mark;
+  }
+  return parts.map((lines) => lines.join('\n').trim()).filter(Boolean);
+}
+/**
+ * A `uam place:` note of a setup command that failed (worktree_setup.go), in the words of the owner's line about it.
+ * Only the note is in Copilot's record, and only the Thread that ran the command has the line.
+ */
+function setupLine(part: string): string | null {
+  const [, command, how, output] =
+    /^uam place: this worktree's setup command `([^`\n]+)` failed \(([^()\n]+)\)\.(?:\n([\s\S]+))?$/.exec(part) ?? [];
+  if (!command) return null;
+  return `UAM ran \`${command}\` · ${how} · the worktree setup failed, and the agent was told${output ? `\n\n${output}` : ''}`;
+}
+
+/**
+ * A note of what has its place elsewhere (`carded`): a started Thread's question or answer whose Thread has a card, or a
+ * failed setup that has its line. A Thread's end is news, and has its line beside the card.
+ */
+export const cardedNote = (part: string, carded: ReadonlySet<string>) =>
+  !threadArrival(part) && carded.has(THREAD_NOTE.exec(part)?.[2] ?? setupLine(part)?.split('\n')[0] ?? '');
+
+/** A notice with notes of uam. One with an agent's words (a subagent's last text, a plan, a summary) is none, however it starts. */
+export const isUamNotice = (item: Item | undefined): item is Item & { kind: 'notice' } =>
+  item?.kind === 'notice' && !item.subagent_end && !item.plan && !item.completion && UAM_NOTES.test(item.text ?? '');
+/** The notices with notes of uam that `entries` starts with, and the entries after them. */
+export function leadingNotes(entries: Entry[]): [Item[], Entry[]] {
+  const end = entries.findIndex((e) => !isUamNotice(e.item));
+  const at = end < 0 ? entries.length : end;
+  return [entries.slice(0, at).flatMap((e) => e.item ?? []), entries.slice(at)];
+}
+/** A notice with nothing but notes that the cards show: no row. */
+export const onCards = (item: Item | undefined, carded: ReadonlySet<string>) =>
+  isUamNotice(item) && noteParts(item.text ?? '').every((part) => cardedNote(part, carded));
+
+const cut = new WeakMap<Item, Item>();
+/** The notice with only `text` left. The same object each time, so the turn it is in does not draw again with every render. */
+function leave(item: Item, text: string): Item {
+  let held = cut.get(item);
+  if (held?.text !== text) cut.set(item, (held = { ...item, text }));
+  return held;
+}
+
+/** How a Thread whose note is not loaded woke the turn, as the turn's own record has it. */
+function wokeAs({ thread, name = '', end, why }: TurnWoke): ThreadArrival {
+  const did = end === 'finished' ? 'finished' : end === 'no answer' ? 'did not answer' : `was ${end}`;
+  return { id: thread, name, did: why ? `${did}: ${why}` : did };
+}
+
+/**
+ * The news a turn starts with, for the Threads that woke it: each one's note among `beside`, the notices next to the
+ * turn's prompt with the nearest first. Copilot records those before the prompt; one after it counts too. A note
+ * among `later`, the rest of the turn, came while the turn worked: its line stands there, not at the head. `left` is
+ * what stays of each notice a note was taken from, null for nothing.
+ */
+export function wakeNews(woke: readonly TurnWoke[], beside: readonly Item[], later: readonly Entry[]) {
+  const read = (item: Item | undefined) =>
+    isUamNotice(item)
+      ? noteParts(item.text ?? '').map((text) => ({ item, text, news: threadArrival(text), taken: false }))
+      : [];
+  const near = beside.flatMap(read);
+  const lines = woke.flatMap((w) => {
+    const note = near.find((n) => !n.taken && n.news?.id === w.thread);
+    if (note) {
+      note.taken = true;
+      return note.news!;
+    }
+    return later.some((e) => read(e.item).some((n) => n.news?.id === w.thread)) ? [] : wokeAs(w);
+  });
+  const left = new Map<string, Item | null>();
+  for (const { item } of near.filter((n) => n.taken)) {
+    const rest = near.filter((n) => n.item === item && !n.taken).map((n) => n.text);
+    left.set(item.id, rest.length ? leave(item, rest.join('\n')) : null);
+  }
+  return { lines, left };
+}
 
 /** The Copilot CLI's warning after a resume found tool calls with no result (a `session.warning`, as noticeText words it). */
 export const RESUME_WARNING = /^Warning: (\d+) tool call\(s\) had no recorded result at resume\./;
@@ -126,22 +202,13 @@ export function CheckGateNote({ text, className }: Readonly<{ text: string; clas
   );
 }
 
-/** A Go-quoted name as written, when it is not also a JSON string. */
-function unquote(raw: string): string {
-  try {
-    return JSON.parse(`"${raw}"`) as string;
-  } catch {
-    return raw;
-  }
-}
-
 /**
  * uam's notes to the agent, one line each: Threads this one started and running Threads that
  * edited a file link to the Thread; a drawing the owner edited shows only its file. The agent gets
- * the started Threads' replies and the drawings' change lists; the transcript does not repeat
- * them. A started Thread with a card (ChildCard) has no line here. Other notes show as other notices do.
+ * the drawings' change lists; the transcript does not repeat them. A Thread's end has its line
+ * (ThreadLine); what else a started Thread with a card (ChildCard) says is on the card alone. A failed setup is one line, as the owner's own. Other notes show as other notices do.
  */
-export function UamNotes({ text, className }: Readonly<{ text: string; className?: string }>) {
+export function UamNotes({ text, at, className }: Readonly<{ text: string; at: string; className?: string }>) {
   const actions = useTaskActions();
   const carded = useContext(CardedThreads);
   const thread = (name: string, id: string) => (
@@ -158,6 +225,8 @@ export function UamNotes({ text, className }: Readonly<{ text: string; className
       {noteParts(text)
         .filter((part) => !cardedNote(part, carded))
         .map((part, index) => {
+          const arrival = threadArrival(part);
+          if (arrival) return <ThreadLine key={index} arrival={arrival} at={at} />;
           const ended = THREAD_NOTE.exec(part);
           if (ended)
             return (
@@ -197,6 +266,8 @@ export function UamNotes({ text, className }: Readonly<{ text: string; className
               </details>
             );
           }
+          const setup = setupLine(part);
+          if (setup) return <CheckGateNote key={index} text={setup} />;
           return <Markdown key={index} text={part} className="[&_p]:m-0" uam />;
         })}
     </div>

@@ -1978,16 +1978,12 @@ func TestSpecAutoRunHoldsAfterWrapUp(t *testing.T) {
 // A peer message steered into a turn that ended meanwhile looks at the due
 // step as the steer clears its slot (finding 4).
 func TestSpecAutoRunAfterSteerQueued(t *testing.T) {
-	m, _, _, _, ca, b, cb := twoThreads(t)
-	pair := allowedQueued(t, m, ca, b)
+	m, _, _, a, ca, b, cb := twoThreads(t)
+	msg := queuedMessage(t, m, ca, b)
 	_, err := m.UpdateSettings(SettingsPatch{SpecAutoRun: new(true)})
 	noErr(t, err)
 	m.mu.Lock()
-	// A linked pair may steer into a Thread that runs on Allow all.
-	p := m.pairs[pair.ID]
-	p.Linked = true
-	m.pairs[pair.ID] = p
-	m.sessions[b.ID].mode = store.ModeYolo
+	m.sessions[a.ID].mode, m.sessions[b.ID].mode = store.ModeYolo, store.ModeYolo
 	m.mu.Unlock()
 	cb.EmitTurn(agentapi.TurnWorking, "")
 	waitLong(t, "the turn", func() bool { return mustSummary(t, m, b.ID).State == StateWorking })
@@ -2004,7 +2000,7 @@ func TestSpecAutoRunAfterSteerQueued(t *testing.T) {
 		}
 		return nil
 	})
-	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+onlyPair(t, m).Messages[0].ID))
+	noErr(t, m.SteerQueued(b.ID, peerRequestPrefix+msg.ID))
 	// Only the steer's end looks again. The look finds no feature in the
 	// folder: nothing is due any more.
 	waitLong(t, "the look", func() bool { return threadSpec(m, b.ID).Pending == nil })

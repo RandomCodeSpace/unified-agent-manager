@@ -215,7 +215,7 @@ export function FeaturesPage({
             id="thread-messages"
             label="Thread messaging"
             helpVisible
-            help="Threads can message each other. Starting a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
+            help="An agent can write to other threads and read their answers. It can write only to a thread with the same or fewer permissions than its own: Safe, then Assisted, then Allow all. A conversation that is open now gets this when it opens again."
             checked={!!settings.thread_messages}
             disabled={saving}
             onChange={(thread_messages) => void save({ thread_messages })}

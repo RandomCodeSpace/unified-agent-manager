@@ -4,7 +4,7 @@ import type { Item, TurnPeer, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { issueStart, specCommand, splitAgentLines, stepWord } from '../../lib/spec';
 import { parseActionLine } from '../../lib/surface';
-import { duration, peerText, rerunShown } from '../../lib/transcript';
+import { duration, endsOf, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
 import { Markdown, PlainText, Summary, clockTime } from '../common';
 import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
@@ -12,12 +12,12 @@ import { PlanNotice } from '../Plan';
 import { ReferenceProse } from '../ReferenceCite';
 import { IssueStartMessage, SpecAgentLines, SpecMessageBadge } from '../spec/SpecMessages';
 import { SurfaceActionChip } from '../SurfaceActionChip';
-import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
 import type { ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
-import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './notes';
+import { PeerLine, SubagentEnds } from './arrivals';
+import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UamNotes, isUamNotice } from './notes';
 import { Copyable, type BranchReply } from './shared';
 import { ToolRow } from './tools';
 import { uamText } from '../ui/uam';
@@ -45,7 +45,7 @@ export const UserBubble = memo(function UserBubble({
   // The CLI's autopilot nudge shows no text of its own: a note (as uam now records it), not an empty message of the owner.
   if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length)
     return noticeRow({ item, text: 'Autopilot continued.', className });
-  if (peer) return <PeerActivity peer={peer} item={item} className={className} asideTurn={asideTurn} />;
+  if (peer) return <PeerLine peer={peer} item={item} className={className} asideTurn={asideTurn} />;
   // An interrupted card's Run again: the card again, marked as run, in place of the request it sent.
   const rerun = item.clipped ? null : rerunShown(item.text ?? '');
   if (rerun !== null) return <RanAgain id={item.id} at={item.time} call={rerun} className={className} />;
@@ -146,61 +146,6 @@ function EditMessage({ id, blocked, onEdit }: Readonly<{ id: string; blocked: st
         </span>
       </Button>
     </Tip>
-  );
-}
-
-/** Thread coordination is activity. Keep the sender accessible even while the message is folded. */
-function PeerActivity({
-  peer,
-  item,
-  className,
-  asideTurn,
-}: Readonly<{ peer: TurnPeer; item: Item; className?: string; asideTurn?: string }>) {
-  const actions = useTaskActions();
-  const [open, setOpen] = useState(false);
-  const name = peer.from_name || 'another thread';
-  const label = peer.reply ? 'Reply from' : 'Message from';
-  const text = peerText(item.text ?? '');
-  return (
-    <div data-history-anchor={item.id} className={cn('min-w-0 text-caption text-muted', className)}>
-      <div className="flex min-h-8 min-w-0 items-center gap-1.5">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={`${label} ${name}`}
-          className="inline-flex shrink-0 items-center gap-1 hover:text-ink pointer-coarse:min-h-11"
-          onClick={() => setOpen(!open)}
-        >
-          <ChevronRight aria-hidden="true" className={cn('size-3.5', open && 'rotate-90')} />
-          {label}
-        </button>
-        <button
-          type="button"
-          className="min-w-0 truncate text-accent underline decoration-hairline-strong underline-offset-2 hover:text-ink"
-          onClick={() => actions.select(peer.from)}
-        >
-          {name}
-        </button>
-        {peer.from_project && !peer.reply && <span className="truncate">· {peer.from_project}</span>}
-        {item.steer_status === 'not_delivered' && <span className="shrink-0 text-error">Not delivered</span>}
-        {item.steer_status === 'accepted' && <span className="shrink-0">Accepted</span>}
-        <time dateTime={item.time} className="shrink-0 text-stamp tabular-nums">
-          {clockTime(item.time)}
-        </time>
-      </div>
-      {open && (
-        <Copyable text={text} label="Copy message" asideTurn={asideTurn} className="ml-4 mb-4">
-          <Markdown
-            text={text}
-            className="border-l border-hairline-strong pl-3 text-ui text-body"
-            breaks
-            tally={false}
-            rich={false}
-            uam
-          />
-        </Copyable>
-      )}
-    </div>
   );
 }
 
@@ -447,6 +392,7 @@ export const Turn = memo(function Turn({
   endedAt?: string;
   className?: string;
 }) {
+  if (item.subagent_end) return <SubagentEnds items={endsOf(item)} className={className} />;
   switch (item.kind) {
     case 'user':
       return <UserBubble item={item} sessionId={sessionId} className={className} />;
@@ -474,8 +420,7 @@ export const Turn = memo(function Turn({
             replied={replied}
           />
         );
-      if (item.kind === 'notice' && UAM_NOTES.test(item.text ?? ''))
-        return <UamNotes text={item.text ?? ''} className={className} />;
+      if (isUamNotice(item)) return <UamNotes text={item.text ?? ''} at={item.time} className={className} />;
       if (item.kind === 'notice' && CHECK_GATE.test(item.text ?? ''))
         return <CheckGateNote text={item.text ?? ''} className={className} />;
       if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? ''))

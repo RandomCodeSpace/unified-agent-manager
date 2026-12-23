@@ -75,14 +75,14 @@ test('the counts are plain text buttons, each only for what the column holds, an
     todos: { done: 3, total: 6 },
     agents: { running: 3, total: 4 },
     changes: { files: 4, additions: 96, deletions: 12, known: true },
-    links: { count: 2, waiting: 1 },
+    links: true,
   };
   const view = render(draw(task(), { counts, onOpen }));
   expect(names()).toEqual([
     'Todos, 3 of 6 done. Show them',
     'Agents, 3 running. Show them',
     'Changes, +96 −12, 4 files. Show them',
-    'Linked threads, 2, 1 waiting. Show them',
+    'Checks and links. Show them',
   ]);
   expect(screen.getByRole('button', { name: /^Todos/ }).textContent).toBe('Todos 3 of 6');
   expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 3');

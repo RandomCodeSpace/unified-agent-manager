@@ -52,7 +52,6 @@ import type { Editing } from './EditResend';
 import { FileReferencesProvider } from './FileReferences';
 import { FinishEvidence, SinceYouLeft, away, checksResult, evidenceResult, useTurnEvidence } from './Finish';
 import { GitLabItemsContext, hasGitLab, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
-import { useLinks } from './Messages';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from './OpenIssues';
 import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { QuoteBar } from './QuoteBar';
@@ -80,7 +79,7 @@ import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Sheet } from './ui/dialog';
 import { cn } from '../lib/cn';
-import { sameData, sameFacts } from '../lib/sameProps';
+import { sameFacts } from '../lib/sameProps';
 
 const SubagentBar = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
 const SubagentView = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentView })));
@@ -427,7 +426,6 @@ export const Task = memo(
     const commandsLeft = live ? [] : backgroundCommands(session.background_tasks).filter(commandRunning);
     const labelled = working || state === 'working' || commandsLeft.length > 0;
     const line = statusLine(session, labelled, compacting, connected);
-    const links = useLinks(session.id);
 
     // The work column (WorkColumn): its sections' data, each kept while what it shows is unchanged, so a change in
     // one renders neither the transcript nor the other sections.
@@ -455,9 +453,8 @@ export const Task = memo(
       ship: session.ship,
     };
     const workLinks = useSame(nextLinks);
-    const linkSession = useSame(session, sameQueue);
     const gitlabShown = hasGitLab(gitlabState);
-    const linksShown = hasLinks(workLinks, gitlabShown, links.available);
+    const linksShown = hasLinks(workLinks, gitlabShown);
     const workShown = !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
     // What opens a chart, a page and the spec besides the actions menu: the work column, also closed, or the count
     // line's Links, which is away while the composer edits or shows a plan.
@@ -472,11 +469,7 @@ export const Task = memo(
       todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
       agents: agentsShown ? { running, total: session.subagents.length + commands.length } : undefined,
       changes: totals ?? undefined,
-      links: links.available
-        ? { count: links.count, waiting: links.waiting }
-        : linksShown
-          ? { count: 0, waiting: 0 }
-          : undefined,
+      links: linksShown,
     };
     const { closeSidePanels, openChangesAt, toggleArtifacts, toggleCharts, toggleSpec } = panels;
     // The Checks row opens Changes at the evidence; every other way opens it at the files, the evidence folded.
@@ -542,7 +535,7 @@ export const Task = memo(
         />
         {agentsShown && <AgentsSection sessionId={session.id} fusion={fusion} locked={readOnly(session)} />}
         {!noGit && <ChangesSection changes={panels.changes} onOpen={openChangesAt} />}
-        <LinksSection session={linkSession} links={workLinks} actions={workActions} />
+        <LinksSection sessionId={session.id} links={workLinks} actions={workActions} />
       </>
     );
     const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
@@ -858,10 +851,6 @@ export const Task = memo(
   },
   (prev, next) => (!!next.leaving && prev.session === next.session) || sameFacts(prev, next),
 );
-
-/** What the links section reads of the Thread itself. */
-const sameQueue = (a: SessionDetail, b: SessionDetail) =>
-  a.id === b.id && a.state === b.state && sameData(a.queue ?? [], b.queue ?? []);
 
 const NO_WAITING: Interaction[] = [];
 

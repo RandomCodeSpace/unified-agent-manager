@@ -60,11 +60,9 @@ var goNames = map[string]string{
 	"McpStatus":            "agentapi.MCPStatus+agentapi.MCPServerStatus",
 	"McpStatusSnapshot":    "agentapi.MCPStatusSnapshot",
 	"McpTool":              "agentapi.MCPTool",
-	"MessagePair":          "store.WebMessagePair",
 	"NativeFileEdit":       "agentapi.FileEdit",
 	"OutlineItem":          "web.outlineItem",
 	"OutputStyle":          "store.WebOutputStyle",
-	"PeerMessage":          "store.WebPeerMessage",
 	"Phase":                "web.Phase",
 	"PreviousSession":      "web.PreviousConversation",
 	"Project":              "web.Project",
@@ -147,8 +145,6 @@ var goWords = map[string]string{
 	"GitLabStatus.auth_source":        "web.gitLabAuthPAT",
 	"HealthCheck.state":               "web.healthOK",
 	"Item.steer_status":               "agentapi.SteerAccepted",
-	"MessagePair.state":               "store.PairPending",
-	"PeerStatus":                      "web.peerHeld",
 	"PermissionMode":                  "store.ModeYolo",
 	"Phase.by":                        "web.PhaseBySubagent",
 	"Phase.kind":                      "web.PhaseWaiting",
@@ -208,7 +204,7 @@ const (
 // knownDifferences are the differences that are meant.
 var knownDifferences = []struct{ how, why, fields string }{
 	{notInTypeScript, "UAM keeps it with the record for itself", `
-		Artifact.last MessagePair.held.call_id PeerMessage.allowance PeerMessage.call_id QueuedPrompt.ci
+		Artifact.last QueuedPrompt.ci
 		QueuedPrompt.launch QueuedPrompt.routine RoutineInput.budget.from RoutineInput.budget.quota_from
 		RoutineInput.budget.quota_from_pending RoutineInput.budget.reached RoutineInput.budget.wrap_up
 		SpecPending.conv_total SpecPending.ran SpecPending.tasks_done SpecThread.agents SpecThread.conv_total

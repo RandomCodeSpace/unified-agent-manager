@@ -60,7 +60,7 @@ export function UndoLine({
   return (
     <>
       <output data-undo-said="" className="sr-only">
-        {last && `${WORD[last.kind]}: ${taskName(last.was)}. Undo is at the top of the page.`}
+        {last && `${WORD[last.kind]}: ${taskName(last.was) || 'New thread'}. Undo is at the top of the page.`}
       </output>
       {last && <Line key={`${last.kind}:${last.was.id}`} last={last} {...rest} />}
     </>
@@ -92,7 +92,7 @@ function Line({
     <div
       role="group"
       aria-label="Undo"
-      title={taskName(last.was)}
+      title={taskName(last.was) || 'New thread'}
       className="flex min-w-0 items-center gap-2 rounded-full bg-raised px-3 py-1 text-caption text-body shadow-float animate-fade-in"
       onPointerEnter={() => setOver(true)}
       onPointerLeave={() => setOver(false)}

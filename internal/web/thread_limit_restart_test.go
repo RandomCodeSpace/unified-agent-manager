@@ -215,7 +215,8 @@ func TestTheCheckOfAMessageHoldsOnePlace(t *testing.T) {
 	wantWaiting(t, m, "limit", third)
 }
 
-// A provider that has not answered since the start of uam is not signed out.
+// A provider that has not answered since the start of uam is not signed out,
+// and gets nothing until it answers.
 func TestAWaitingThreadOfASlowProviderIsNotSignedOut(t *testing.T) {
 	t.Parallel()
 	m, _, st, project := limited(t, 1)
@@ -227,6 +228,11 @@ func TestAWaitingThreadOfASlowProviderIsNotSignedOut(t *testing.T) {
 	p.SetCheckError(fmt.Errorf("Fake is slow: %w", agentapi.ErrNoAnswer))
 	next := startManager(t, st, p)
 	wantWaiting(t, next, "restart", waits)
+	drainNow(next, waits.ID) // as each start does for every queue
+	wantWaiting(t, next, "restart", waits)
+	if sent := sentIn(p, waits); len(sent) != 0 {
+		t.Fatalf("a provider that did not answer got %q", sent)
+	}
 	p.SetCheckError(nil)
 	noErr(t, next.checkAvailability(t.Context(), p, time.Second))
 	waitWorks(t, next, waits)

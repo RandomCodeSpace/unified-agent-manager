@@ -63,6 +63,7 @@ func (m *Manager) cancelBecause(id, by, reason string) (SessionSummary, error) {
 		if root.retry != nil {
 			before := m.summaryLocked(root)
 			m.cancelRetryLocked(root, false)
+			m.endPeerTurnLocked(root, peerStopped, whyOwnerStopped)
 			m.changedLocked(root, before)
 			stoppedRetry = true
 		}

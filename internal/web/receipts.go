@@ -467,14 +467,21 @@ func (r recordedRun) tested() (verdict, string) {
 /* ---------- Results of started Threads ---------- */
 
 var (
-	// uamNoteRE matches where a note of uam's starts in a notice, its line
-	// breaks kept or not.
-	uamNoteRE = regexp.MustCompile(`(?:^|\s)uam (?:thread|trail|budget|memory|place): `)
+	// uamNoteRE matches where a note of uam's starts in a notice: at a line's
+	// start, where no quoted text stands.
+	uamNoteRE = regexp.MustCompile(`(?m)^uam (?:thread|trail|budget|memory|place): `)
 	// childNoteRE matches a started Thread's note (create_task.go).
 	childNoteRE = regexp.MustCompile(`^uam thread: Thread "(?:[^"\\]|\\.)*" \([^)]+\), which you started, `)
 )
 
 const lastReplyLead = " Its last reply:"
+
+// uamNotice reports whether it is a notice uam or the provider wrote, not one
+// with the words of an agent: a subagent's last text, a plan or the summary of
+// a finished objective.
+func uamNotice(it agentapi.Item) bool {
+	return it.Kind == agentapi.ItemNotice && it.SubagentEnd == nil && it.Plan == nil && it.Completion == nil
+}
 
 // childClaims are the claims of the last replies that the notes of started
 // Threads quote, in the notices delivered to a turn.
@@ -489,7 +496,7 @@ func childClaims(notices []agentapi.Item) []replyClaim {
 			}
 			note := strings.TrimSpace(it.Text[at[0]:end])
 			if _, reply, quoted := strings.Cut(note, lastReplyLead); quoted && childNoteRE.MatchString(note) {
-				out = append(out, replyClaims(reply)...)
+				out = append(out, replyClaims(unquoteLines(strings.TrimPrefix(reply, "\n")))...)
 			}
 		}
 	}
@@ -535,11 +542,11 @@ func cutTurn(items []agentapi.Item, reply string, first bool) (t claimTurn, ok b
 	}
 	t.reply, t.items = items[at], items[start:end]
 	// uam logs the notes a prompt delivers just before the message.
-	for start > 0 && items[start-1].Kind == agentapi.ItemNotice {
+	for start > 0 && uamNotice(items[start-1]) {
 		start--
 	}
 	for _, it := range items[start:at] {
-		if it.Kind == agentapi.ItemNotice {
+		if uamNotice(it) {
 			t.notices = append(t.notices, it)
 		}
 	}

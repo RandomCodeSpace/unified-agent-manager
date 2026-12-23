@@ -11,10 +11,8 @@ import type {
   AccountUsage,
   DiskLow,
   HistoryPage,
-  MessagePair,
   ModelCalls,
   NextRun,
-  PeerMessage,
   Interaction,
   Item,
   ItemKind,
@@ -105,10 +103,6 @@ export interface State {
   usage: AccountUsage | null;
   /** Model calls in flight across the service's Threads, from the snapshot and `model_calls` frames; null until a snapshot carries them. */
   modelCalls: ModelCalls | null;
-  /** The pairs of Threads that message each other, from the snapshot and `message_pairs` frames. */
-  messagePairs: MessagePair[];
-  /** Messages a dropped pair left undelivered, from the snapshot and `message_pairs` frames. */
-  messageOutcomes: PeerMessage[];
   /** Why the service's latest save of the Threads failed, from the snapshot and `save_status` frames; "" while saves succeed. */
   saveError: string;
   /** Saved entries this UAM version keeps but cannot use, counted for the owner, from the snapshot; "" for none. */
@@ -140,8 +134,6 @@ export const initialState: State = {
   settings: DEFAULT_SETTINGS,
   usage: null,
   modelCalls: null,
-  messagePairs: [],
-  messageOutcomes: [],
   saveError: '',
   unreadable: '',
   diskLow: null,
@@ -257,8 +249,6 @@ export function reducer(state: State, action: Action): State {
         settings,
         usage,
         model_calls,
-        message_pairs,
-        message_outcomes,
         save_error,
         unreadable,
         disk_low,
@@ -292,8 +282,6 @@ export function reducer(state: State, action: Action): State {
         settings: same(state.settings, settings ?? DEFAULT_SETTINGS),
         usage: same(state.usage, usage ?? null),
         modelCalls: same(state.modelCalls, model_calls ?? null),
-        messagePairs: same(state.messagePairs, message_pairs ?? []),
-        messageOutcomes: same(state.messageOutcomes, message_outcomes ?? []),
         saveError: save_error ?? '',
         unreadable: unreadable ?? '',
         diskLow: disk_low ?? null,
@@ -616,8 +604,6 @@ export function reducer(state: State, action: Action): State {
           return { ...state, usage: d.usage };
         case 'model_calls':
           return { ...state, modelCalls: d.model_calls };
-        case 'message_pairs':
-          return { ...state, messagePairs: d.message_pairs, messageOutcomes: d.message_outcomes ?? [] };
         case 'save_status':
           return { ...state, saveError: d.save_error ?? '' };
         case 'disk_status':
@@ -1110,7 +1096,6 @@ export const SUMMARY_KEYS = Object.keys({
   interrupted_at: 1,
   open: 1,
   pending: 1,
-  messages_held: 1,
   artifacts: 1,
   artifacts_revision: 1,
   ask: 1,

@@ -398,7 +398,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/subagents/{agent_id}/history", s.handleHistoryPage)
 	s.m.features.routes(mux)
 	s.artifactRoutes(mux)
-	s.messageRoutes(mux)
 	s.routineRoutes(mux)
 	s.assistRoutes(mux)
 	s.directoryRoutes(mux)

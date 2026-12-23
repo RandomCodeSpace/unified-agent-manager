@@ -1550,6 +1550,9 @@ type Item struct {
 	Completion *TaskCompletion `json:"completion,omitempty"`
 	// Plan is compact native review metadata; its body is read on demand.
 	Plan *PlanReview `json:"plan,omitempty"`
+	// SubagentEnd marks the notice that a background subagent ended, where
+	// the agent that started it took the news; Text is its last message.
+	SubagentEnd *SubagentEnd `json:"subagent_end,omitempty"`
 	// Time is when the item began: a tool call's start, a thought's model
 	// call start, a message's first text.
 	Time time.Time `json:"time"`
@@ -1578,6 +1581,14 @@ type Item struct {
 	// Clipped is set when a text of the item was shortened to bound memory.
 	// A HistoryPager reads the item whole.
 	Clipped bool `json:"-"`
+}
+
+// SubagentEnd names the subagent whose end an item tells. Name is what the
+// provider called it, for a record that no longer lists it.
+type SubagentEnd struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Failed bool   `json:"failed,omitempty"`
 }
 
 // Image is one image a tool's result returned. Adapters fill Data, MIME and

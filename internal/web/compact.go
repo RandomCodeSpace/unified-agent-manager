@@ -355,6 +355,9 @@ func (s *webSession) subagentResult(itemID, agentID string) string {
 func itemPreview(it agentapi.Item) string {
 	switch it.Kind {
 	case agentapi.ItemNotice:
+		if e := it.SubagentEnd; e != nil {
+			return e.Name + " ended"
+		}
 		// A completion receipt's summary is folded under its line; the
 		// preview names its first line.
 		if c := it.Completion; c != nil {

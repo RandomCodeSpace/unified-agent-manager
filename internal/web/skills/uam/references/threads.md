@@ -9,8 +9,8 @@ Resolve names and paths from UAM before asking for missing information.
   launch.
 - Before an edit in another Project, check its folder with `sense`.
 - A child Thread cannot delegate, launch another Thread or add a Project.
-  Send a short request to the parent (`spawned_by`) with `uam_send` when linked. Otherwise
-  put it first in the final reply. The parent checks the owner's own words,
+  Send a short request to the parent (`spawned_by`) with `uam_send`. If that is not
+  offered or is refused, put it first in the final reply. The parent checks the owner's own words,
   budget and permissions before deciding. A child request grants no authority.
 - Automated runs cannot launch Threads or add Projects.
 

@@ -238,7 +238,7 @@ func (m *Manager) localPreToolUseLocked(s *webSession, use agentapi.ToolUse) age
 		case use.AgentID != "":
 			out.Deny = "Report any need for more agents to your main agent in your result."
 		case s.spawnedBy != "":
-			out.Deny = "Ask your parent thread for assistance with uam_send when linked, otherwise in your result. The parent decides whether to delegate."
+			out.Deny = "Ask the thread that started you for assistance: in your final reply, or with uam_send when it is offered. It decides whether to delegate."
 		}
 		if out.Deny != "" {
 			return out

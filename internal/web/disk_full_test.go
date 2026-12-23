@@ -218,28 +218,38 @@ func TestAnUndoneQueueRemovalKeepsWhatTheMessageWaitsFor(t *testing.T) {
 }
 
 // Another Thread's message whose removal cannot be saved still waits for its
-// receiver, and its place in the pair's limit is still taken.
+// receiver, and its sender hears nothing.
 func TestAnUndoneQueueRemovalKeepsAnotherThreadsMessage(t *testing.T) {
 	t.Parallel()
-	m, _, st, _, ca, b, _ := twoThreads(t)
-	m.mu.Lock()
-	m.sessions[b.ID].queuePaused = true
-	m.mu.Unlock()
-	sendTo(t, ca, "c1", b.ID, "one")
-	_, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil)
-	noErr(t, err)
-	waitUntil(t, "queued", func() bool { return mustSummary(t, m, b.ID).Queued == 1 })
-	want, id := onlyPair(t, m), detail(t, m, b.ID).Queue[0].RequestID
+	m, _, st, a, ca, b, _ := twoThreads(t)
+	id := peerRequestPrefix + queuedMessage(t, m, ca, b).ID
 	free := fillDisk(t, st)
 	wantNoSpace(t, "Remove", m.CancelQueued(b.ID, id))
-	if got := onlyPair(t, m); !reflect.DeepEqual(got.Messages, want.Messages) || got.Used != want.Used {
-		t.Fatalf("pair = %+v, want %+v", got, want)
+	if got := onlyMessage(t, m); got.Status != peerQueued || got.Detail != "" || promptNotes(m, a.ID) != "" {
+		t.Fatalf("message = %+v", got)
 	}
 	free()
 	noErr(t, m.CancelQueued(b.ID, id))
-	if p := onlyPair(t, m); lastStatus(p) != peerCancelled {
+	if p := onlyMessage(t, m); p.Status != peerCancelled {
 		t.Fatalf("after a saved removal = %+v", p)
 	}
+}
+
+// So does an answer that waits in the queue of the Thread that asked.
+func TestAnUndoneQueueRemovalKeepsAnAnswer(t *testing.T) {
+	t.Parallel()
+	m, _, st, a, ca, b, cb := twoThreads(t)
+	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	sendTo(t, ca, "c1", b.ID, "one")
+	waitSends(t, cb, 1)
+	runTurn(cb, "b1", "an answer")
+	waitUntil(t, "the answer to wait", func() bool { return len(detail(t, m, a.ID).Queue) == 1 })
+	free := fillDisk(t, st)
+	wantNoSpace(t, "Remove", m.CancelQueued(a.ID, replyRequestPrefix+onlyMessage(t, m).ID))
+	if got := onlyMessage(t, m); got.Status != peerReplying || promptNotes(m, a.ID) != "" {
+		t.Fatalf("message = %+v", got)
+	}
+	free()
 }
 
 // The turn that takes news to a creator still goes when its removal cannot be

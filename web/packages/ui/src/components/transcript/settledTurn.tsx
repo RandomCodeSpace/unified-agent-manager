@@ -16,7 +16,7 @@ import {
   summarizeTurn,
   type Entry,
 } from '../../lib/transcript';
-import { SubagentLinkContext, Summary } from '../common';
+import { SubagentLinkContext } from '../common';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { SubagentTag } from '../Subagents';
 import { Turn, UserBubble } from './messages';
@@ -146,7 +146,6 @@ function renderCompact(
   special: (item: Item) => ReactNode | null,
   own: (item: Item) => boolean,
   /** The reply that ends the turn, once it has ended. */ final?: string,
-  replyTo?: string,
 ): ReactNode[] {
   const out: ReactNode[] = [];
   for (const entry of entries) {
@@ -184,18 +183,6 @@ function renderCompact(
     }
     if (item.kind !== 'tool') {
       if (ctx.notes?.has(item)) continue;
-      if (replyTo && item.id === final && item.kind === 'assistant') {
-        out.push(
-          contained(
-            item,
-            <details className="text-caption text-muted">
-              <Summary>Reply to {replyTo}</Summary>
-              <Turn item={item} sessionId={ctx.sessionId} streaming={false} ends />
-            </details>,
-          ),
-        );
-        continue;
-      }
       out.push(
         contained(
           item,
@@ -394,17 +381,7 @@ export const SettledTurn = memo(
       lastReply.id === final &&
       (!timing || timing.state === 'completed') &&
       visualCaption(entries, lastReply);
-    // Only a successful turn started by a peer sends its final reply back.
-    // A steer into the owner's turn must never hide the owner's answer.
-    const replyTo =
-      !agentId &&
-      timing?.state === 'completed' &&
-      timing.peer &&
-      !timing.peer.reply &&
-      !entries.some(({ item }) => item?.kind === 'user' && !peers?.has(item.id))
-        ? timing.peer.from_name || 'another thread'
-        : undefined;
-    const body = renderCompact(caption ? shown.slice(0, -1) : shown, ctx, product, ownsProduct, final, replyTo);
+    const body = renderCompact(caption ? shown.slice(0, -1) : shown, ctx, product, ownsProduct, final);
     const noReply = !agentId && !open && !lastReply;
     return (
       <TurnShell

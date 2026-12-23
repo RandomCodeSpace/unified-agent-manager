@@ -7,10 +7,9 @@ import {
   CircleX,
   FileText,
   GitPullRequest,
-  MessagesSquare,
 } from 'lucide-react';
-import { memo, useContext, useId, useState, type ReactNode } from 'react';
-import type { EvidenceCheck, SessionDetail, Ship, SpecFeature, SpecIssueRef, SpecTool } from '../../api';
+import { memo, useContext, type ReactNode } from 'react';
+import type { EvidenceCheck, Ship, SpecFeature, SpecIssueRef, SpecTool } from '../../api';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { issueHost } from '../../lib/issues';
@@ -20,8 +19,6 @@ import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { useArtifacts, versionTarget } from '../../lib/useArtifacts';
 import { clockTime } from '../common';
 import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, hasGitLab, pipelineNote } from '../GitLabStrip';
-import { LinkedReader, useLinks } from '../Messages';
-import { PHONE } from '../ui/dialog';
 import { Popover } from '../ui/popover';
 import { SECTION, ROW, RIGHT, GLYPH } from './parts';
 import { statusLabel } from '../../lib/words';
@@ -79,34 +76,29 @@ function PageRows({ sessionId }: Readonly<{ sessionId: string }>) {
 }
 
 /** Whether the checks and links section has something of this Thread's own: the Project's pinned charts alone open no column. */
-export function hasLinks(links: WorkLinks, gitlab: boolean, linked: boolean) {
-  return !!(links.checks || links.pages || links.spec || links.issue || links.ship || gitlab || linked);
+export function hasLinks(links: WorkLinks, gitlab: boolean) {
+  return !!(links.checks || links.pages || links.spec || links.issue || links.ship || gitlab);
 }
 
 /**
  * The checks and links, without a head: the finished turn's checks with their time (they open Changes, where the
- * evidence is), the branch's merge requests and pipeline, the issue the Thread started from, published pages, pinned charts, the spec feature, and the linked threads. Rows only for what exists.
+ * evidence is), the branch's merge requests and pipeline, the issue the Thread started from, published pages, pinned charts and the spec feature. Rows only for what exists.
  */
 export const LinksSection = memo(function LinksSection({
-  session,
+  sessionId,
   links,
   actions,
 }: Readonly<{
-  /** The Thread, kept while what the linked threads read of it is unchanged. */
-  session: SessionDetail;
+  sessionId: string;
   links: WorkLinks;
   actions: WorkActions;
 }>) {
   const gl = useContext(GitLabItemsContext);
-  const linked = useLinks(session.id);
-  const [linkedReader, setLinkedReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
-  if (linkedReader && !linked.available) setLinkedReader(null);
-  const readerId = useId();
   const mrs = (gl?.state.merge_requests ?? [])
     .filter((mr) => mr.web_url !== links.ship?.url)
     .sort((a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid);
   const pipeline = gl?.state.pipeline;
-  if (!links.charts && !hasLinks(links, hasGitLab(gl?.state), linked.available)) return null;
+  if (!links.charts && !hasLinks(links, hasGitLab(gl?.state))) return null;
   const { checks, pages, charts, spec, issue, ship } = links;
   // The Ship's request leads, with its state in place of the host's word for it.
   const shipName = ship?.ref ? ship.ref.charAt(0).toUpperCase() + ship.ref.slice(1) : 'Ship';
@@ -267,7 +259,7 @@ export const LinksSection = memo(function LinksSection({
             `From ${issueHost(issue.url)} issue #${issue.iid}, opens on ${issueHost(issue.url)}`,
           )}
         {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
-        {pages > 0 && <PageRows sessionId={session.id} />}
+        {pages > 0 && <PageRows sessionId={sessionId} />}
         {charts > 0 && buttonRow('charts', <ChartLine />, 'Pinned charts', actions.toggleCharts, charts)}
         {spec &&
           buttonRow(
@@ -276,42 +268,7 @@ export const LinksSection = memo(function LinksSection({
             `${SPEC_TOOL_LABEL[spec.tool]}: ${headerWords(spec.feature)}`,
             actions.toggleSpec,
           )}
-        {linked.available && (
-          <li>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={linkedReader?.open === true}
-              aria-label={`Linked threads, ${linked.count}${linked.waiting ? `, ${linked.waiting} waiting` : ''}`}
-              className={cn(ROW, 'items-center')}
-              onClick={(e) =>
-                setLinkedReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget })
-              }
-            >
-              <MessagesSquare
-                aria-hidden="true"
-                className={cn('size-3.5 shrink-0', linked.waiting ? 'text-attention' : 'text-faint')}
-              />
-              <span className="min-w-0 flex-1 truncate text-body">Linked threads</span>
-              <span className={cn(RIGHT, linked.waiting > 0 && 'text-attention')}>
-                {linked.count}
-                {linked.waiting > 0 && ` · ${linked.waiting} waiting`}
-              </span>
-            </button>
-          </li>
-        )}
       </ul>
-      {linkedReader && (
-        <LinkedReader
-          id={readerId}
-          open={linkedReader.open}
-          phone={linkedReader.phone}
-          anchor={linkedReader.anchor}
-          session={session}
-          onClose={() => setLinkedReader((r) => r && { ...r, open: false })}
-          onClosed={() => setLinkedReader(null)}
-        />
-      )}
     </section>
   );
 });

@@ -88,7 +88,7 @@ export const NO_CARDS: ReadonlySet<string> = new Set();
 export const NO_TIMINGS: TurnTiming[] = [];
 export const NO_STEERED: { id: string; peer: TurnPeer }[] = [];
 
-/** The started Threads that have a card: their `uam thread:` notes are not drawn as lines. */
+/** The started Threads that have a card, and the lines of uam's own commands: a note of the same is not drawn (`cardedNote`). */
 export const CardedThreads = createContext(NO_CARDS);
 
 /**
