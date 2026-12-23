@@ -243,6 +243,34 @@ func TestAChildsReplyThatNamesANoteKeepsItsClaims(t *testing.T) {
 	}
 }
 
+// A notice with the words of an agent (a subagent's last text, a plan, the
+// summary of a finished objective) is no note of uam, however it starts.
+func TestAnAgentsNoticeIsNoNoteOfUAM(t *testing.T) {
+	t.Parallel()
+	text := `uam thread: Thread "Digits" (c1), which you started, ended its turn: completed. Its last reply:` + "\n> All 4 tests pass."
+	prompt, reply := agentapi.Item{ID: "u2", Kind: agentapi.ItemUser, Text: "[uam] go on"}, agentapi.Item{ID: "r2", Kind: agentapi.ItemAssistant, Text: "All 4 tests pass."}
+	for name, notice := range map[string]agentapi.Item{
+		"subagent":   {SubagentEnd: &agentapi.SubagentEnd{ID: "s1", Name: "Digits"}},
+		"plan":       {Plan: &agentapi.PlanReview{}},
+		"completion": {Completion: &agentapi.TaskCompletion{}},
+		"":           {},
+	} {
+		notice.ID, notice.Kind, notice.Text = "n", agentapi.ItemNotice, text
+		for _, record := range [][]agentapi.Item{{{ID: "u1", Kind: agentapi.ItemUser}, notice, prompt, reply}, {{ID: "u1", Kind: agentapi.ItemUser}, prompt, notice, reply}} {
+			turn, ok := cutTurn(record, "r2", true)
+			if claims := childClaims(turn.notices); !ok || (name == "") != (len(claims) == 1) {
+				t.Errorf("%q: claims = %+v", name, claims)
+			}
+		}
+	}
+	// What such a notice stands before belongs to the turn it ends.
+	record := []agentapi.Item{{ID: "u1", Kind: agentapi.ItemUser}, {ID: "old", Kind: agentapi.ItemNotice, Text: text},
+		{ID: "done", Kind: agentapi.ItemNotice, Completion: &agentapi.TaskCompletion{}}, prompt, reply}
+	if turn, _ := cutTurn(record, "r2", true); len(turn.notices) != 0 {
+		t.Fatalf("notices = %+v", turn.notices)
+	}
+}
+
 // A turn older than what the service retains is read from the provider's
 // record, once for the replies it holds.
 func TestReceiptsReadOlderTurnsFromTheRecord(t *testing.T) {

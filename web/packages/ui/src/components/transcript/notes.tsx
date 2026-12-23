@@ -34,8 +34,8 @@ const MEMORY_NOTE = /^uam memory: ([^.]*\.)\s*([\s\S]*)$/;
 const NOTE_START =
   /^(?:uam (?:thread|trail|budget|memory|place): |The user edited [^\s()]+ since your version \(v\d+ → v\d+\):|The user selected in [^\s()]+: )/;
 
-/** A notice that starts with a uam note UamNotes shows. */
-export const UAM_NOTES = /^(?:uam (?:thread|trail|memory|place): |The user edited |The user selected in )/;
+/** The start of a notice with a uam note UamNotes shows. */
+const UAM_NOTES = /^(?:uam (?:thread|trail|memory|place): |The user edited |The user selected in )/;
 
 /** A notice's notes, one each. The output of a setup command in a `uam place:` note is fenced: no note starts in it. */
 export function noteParts(text: string): string[] {
@@ -53,9 +53,9 @@ export function noteParts(text: string): string[] {
 export const cardedNote = (part: string, carded: ReadonlySet<string>) =>
   !threadArrival(part) && carded.has(THREAD_NOTE.exec(part)?.[2] ?? '');
 
-/** A notice with notes of uam. */
-export const isUamNotice = (item: Item | undefined): item is Item =>
-  item?.kind === 'notice' && UAM_NOTES.test(item.text ?? '');
+/** A notice with notes of uam. One with an agent's words (a subagent's last text, a plan, a summary) is none, however it starts. */
+export const isUamNotice = (item: Item | undefined): item is Item & { kind: 'notice' } =>
+  item?.kind === 'notice' && !item.subagent_end && !item.plan && !item.completion && UAM_NOTES.test(item.text ?? '');
 /** The notices with notes of uam that `entries` starts with, and the entries after them. */
 export function leadingNotes(entries: Entry[]): [Item[], Entry[]] {
   const end = entries.findIndex((e) => !isUamNotice(e.item));

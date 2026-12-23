@@ -1442,6 +1442,37 @@ describe('started threads', () => {
     expect(follows(second, view.getByText('The token thread finished.'))).toBe(true);
   });
 
+  test('news that the turn before got as its last step stays there, also when the thread wakes this one again', () => {
+    const old = {
+      ...items[6],
+      id: 'n0',
+      time: at('16:02:13'),
+      text: `${head('Tokens', 'child-2')}ended its turn: completed. Files changed: 1. Its last reply:\n> The first half.`,
+    };
+    const { view } = show({ items: [...items.slice(0, 4), old, ...items.slice(5)] });
+    expect(arrived(view)).toEqual([
+      expect.stringMatching(/^Tokensfinished: The first half\./),
+      expect.stringMatching(/^Tokensfinished: Raw child reply/),
+    ]);
+    const [first, second] = view.container.querySelectorAll('[data-arrival]');
+    expect(follows(first, headOf(view.getByText('The token thread finished.')))).toBe(true);
+    expect(first.closest('[data-reply]')).toBe(view.getByText('Started both.').closest('[data-reply]'));
+    expect(second.closest('[data-reply]')).toBeNull();
+  });
+
+  test.each<[string, Partial<Item>]>([
+    ["a subagent's end", { subagent_end: { id: 's1', name: 'Counter' } }],
+    ['a plan', { plan: { request_id: 'p1' } }],
+    ['a finished objective', { completion: { decision: 'accepted' } }],
+  ])('the words of an agent in %s are no note of uam, however they start', (_, of) => {
+    const text = `${head('Tokens', 'child-2')}ended its turn: completed. Files changed: 1. Its last reply:\n> Not its words.`;
+    const notice: Item = { id: 'n0', kind: 'notice', time: at('16:36:02'), text, ...of };
+    const { view } = show({ items: [...items.slice(0, 4), notice, ...items.slice(5)] });
+    expect(arrived(view).filter((line) => line?.startsWith('Tokens'))).toEqual([
+      expect.stringMatching(/^Tokensfinished: Raw child reply/),
+    ]);
+  });
+
   test('two notes of one thread in one woken turn are a line each, none two times', () => {
     const lost = `uam thread: Thread "Tokens" (child-2) did not answer your message m1: its turn failed. Go on without the answer, or ask again if you still need it.`;
     const end = `${head('Tokens', 'child-2')}ended its turn: completed. Files changed: 4. Its last reply:\n> All tokens are in.`;

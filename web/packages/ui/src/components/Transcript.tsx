@@ -259,7 +259,8 @@ export const Transcript = memo(function Transcript({
   let turnStart = TURN_START;
   // The owner's last bubble and where it stands in `out`.
   let bubble: { at: number; item: Item } | undefined;
-  const flush = (last = false, boundary = true) => {
+  /** The turn that `group` holds, by its record: how it stands, when it ended, and which rows began after that. */
+  const turnNow = () => {
     const own = timingForTurn(turnTimings, userItemId ?? before);
     // The turn with the ones the provider began on its own after it: its end is the last of theirs, and their rows are its own.
     const timing = agentId ? own : turnWithFollowUps(turnTimings, own);
@@ -271,6 +272,10 @@ export const Transcript = memo(function Transcript({
     const end = cut ? turnTimings[turnTimings.indexOf(own!) + 1]?.started_at : timing?.ended_at;
     const endedAt = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
     const begunSince = (entry: Entry) => !!entry.item && !(Date.parse(entry.item.time) < endedAt);
+    return { timing, turn, endedAt, begunSince };
+  };
+  const flush = (last = false, boundary = true) => {
+    const { timing, turn, endedAt, begunSince } = turnNow();
     // Copilot records the notes of a prompt before the prompt: those from after this turn's end are the next one's, and
     // stand between the two. While that prompt is on its way they wait for it: their place depends on what it is.
     const ahead: Item[] = [];
@@ -415,7 +420,9 @@ export const Transcript = memo(function Transcript({
     if (woke) {
       const next = flow.findIndex((e, i) => i > at && !!e.item && isRealUserTurn(e.item));
       const turn = flow.slice(at + 1, next < 0 ? undefined : next);
-      const [before] = leadingNotes([...group].reverse());
+      // A note that the turn before got before its end is that turn's. A turn that was cut off does not say when it ended.
+      const past = turnNow();
+      const [before] = leadingNotes(group.filter((e) => past.turn === 'cut' || past.begunSince(e)).reverse());
       const [after, rest] = leadingNotes(turn);
       const taken = wakeNews(woke.woke!, [...before, ...after], rest);
       news = taken.lines;

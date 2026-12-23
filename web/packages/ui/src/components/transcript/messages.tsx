@@ -17,7 +17,7 @@ import { Collapse } from '../ui/collapse';
 import type { ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { PeerLine, SubagentEnds } from './arrivals';
-import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UAM_NOTES, UamNotes } from './notes';
+import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UamNotes, isUamNotice } from './notes';
 import { Copyable, type BranchReply } from './shared';
 import { ToolRow } from './tools';
 import { uamText } from '../ui/uam';
@@ -420,8 +420,7 @@ export const Turn = memo(function Turn({
             replied={replied}
           />
         );
-      if (item.kind === 'notice' && UAM_NOTES.test(item.text ?? ''))
-        return <UamNotes text={item.text ?? ''} at={item.time} className={className} />;
+      if (isUamNotice(item)) return <UamNotes text={item.text ?? ''} at={item.time} className={className} />;
       if (item.kind === 'notice' && CHECK_GATE.test(item.text ?? ''))
         return <CheckGateNote text={item.text ?? ''} className={className} />;
       if (item.kind === 'notice' && RESUME_WARNING.test(item.text ?? ''))
