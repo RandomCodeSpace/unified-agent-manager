@@ -78,9 +78,11 @@ in Settings. In an iPhone or iPad tab the offer says to install the app
 first.
 
 An alert opens the Thread that needs an answer or permission, failed,
-or finished working. It can show the Thread name and sensitive details
-such as a question, command, path or URL. A Thread visible on any of
-your devices suppresses push alerts for it everywhere.
+or finished working. It shows the Thread name and, for a question, its
+text. For a permission it shows the kind and the command's first words,
+such as `git push`; open the Thread for arguments, paths and addresses.
+A Thread visible on any of your devices suppresses push alerts for it
+everywhere.
 
 Web Push works with UAM closed if the server can reach the browser's
 push service over HTTPS. If push setup fails, keep a tab open for alerts.

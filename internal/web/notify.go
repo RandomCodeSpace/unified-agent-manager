@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -334,9 +336,10 @@ func (m *Manager) needsYouLocked() int {
 }
 
 // noticeText is the notice's title, "<Thread>: <state label>" in the words
-// the Thread list uses, and its body: the question or request, the
-// summary's Ask, for a Thread that needs the owner. A permission's body is
-// its command, path or URL when the request carries one.
+// the Thread list uses, and its body, for a Thread that needs the owner: the
+// question, or a permission's kind with the first words of its command. A
+// notice also passes the browser's push service and shows on a locked
+// screen, so arguments, paths and addresses stay in UAM.
 func noticeText(s *webSession, kind string, ask *Ask) (title, body string) {
 	label := map[string]string{
 		noticeQuestion:   "Needs answer",
@@ -346,9 +349,49 @@ func noticeText(s *webSession, kind string, ask *Ask) (title, body string) {
 	}[kind]
 	title = clipNotice(cmp.Or(s.name, s.title, "New thread")) + ": " + label
 	if ask != nil && (kind == noticeQuestion || kind == noticePermission) {
-		body = clipNotice(cmp.Or(ask.Detail, ask.Title))
+		body = ask.Title
+		if words := commandWords(s.askCommand); kind == noticePermission && words != "" {
+			body += ": " + words
+		}
+		body = clipNotice(body)
 	}
 	return title, body
+}
+
+// maxNoticeWord bounds a word of a command in a notice.
+const maxNoticeWord = 40
+
+var (
+	noticeWord    = regexp.MustCompile(`^[\w./+-]+$`)
+	noticeSetting = regexp.MustCompile(`^[A-Za-z_]\w*=[\w./+-]*$`)
+	noticeAction  = regexp.MustCompile(`^[a-z][a-z-]*$`)
+)
+
+// noticeTools are the programs whose first argument is an action, not data.
+var noticeTools = []string{"cargo", "docker", "gh", "git", "glab", "go", "kubectl", "npm", "pnpm", "yarn"}
+
+// commandWords names command in a notice: the program without its folder,
+// and the action of a tool in noticeTools. Plain settings before the program
+// and a plain cd are skipped. It is "" when the program is not a plain word.
+func commandWords(command string) string {
+	words := strings.Fields(command[:min(len(command), 1024)])
+	if len(words) > 3 && words[0] == "cd" && noticeWord.MatchString(words[1]) && words[2] == "&&" {
+		words = words[3:]
+	}
+	for len(words) > 0 && noticeSetting.MatchString(words[0]) {
+		words = words[1:]
+	}
+	if len(words) == 0 {
+		return ""
+	}
+	program := path.Base(strings.TrimRight(words[0], ";"))
+	if !noticeWord.MatchString(program) || len(program) > maxNoticeWord {
+		return ""
+	}
+	if len(words) > 1 && slices.Contains(noticeTools, program) && noticeAction.MatchString(words[1]) && len(words[1]) <= maxNoticeWord {
+		return program + " " + words[1]
+	}
+	return program
 }
 
 // clipNotice folds whitespace and keeps at most maxNoticeText characters.
