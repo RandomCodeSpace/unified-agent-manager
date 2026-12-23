@@ -269,10 +269,7 @@ test('a call the owner denied reads as denied in its step, never as failed', () 
   });
   const rejected = [perm('p1', { tool_call_id: 'c1', state: 'rejected', resolution: 'denied' })];
   const w = callWords(denied, false, rejected);
-  assert.deepEqual(
-    [w.label, w.result, w.tone],
-    ['Ran touch saf-06.txt', [{ text: 'denied', tone: 'attention' }], 'attention'],
-  );
+  assert.deepEqual([w.label, w.result, w.tone], ['Ran touch saf-06.txt', [{ text: 'denied', tone: 'muted' }], 'muted']);
   // Allowed, then failed on its own: still a failure.
   const allowed = [perm('p1', { tool_call_id: 'c1', state: 'answered', resolution: 'allowed once' })];
   assert.equal(callWords(denied, false, allowed).tone, 'error');
@@ -452,9 +449,9 @@ test('a step reads as plain words with its recorded result: the call kind, the f
   assert.deepEqual(words(bash('b5', 'rm -rf build/'), false, [perm('p2', { resolution: 'allowed once' })]), [
     'Ran rm -rf build/',
     'allowed',
-    'attention',
+    'muted',
   ]);
-  assert.deepEqual(words(asked('a1', 'Which?', at(2))), ['Which?', 'answered', 'attention']);
+  assert.deepEqual(words(asked('a1', 'Which?', at(2))), ['Which?', 'answered', 'muted']);
   const intent = callWords(call('i1', tool('report_intent', '{"intent":"Running the tests"}')), false);
   assert.equal(intent.intent, true);
   assert.equal(intent.label, 'Running the tests');

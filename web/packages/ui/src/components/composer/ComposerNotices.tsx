@@ -116,7 +116,7 @@ function ComposerNoticesView({
             {atBudget && !locked && (
               <Note tone="warn" role="status">
                 {session.budget?.wrapping_up
-                  ? 'Budget reached: the Thread is wrapping up and writing its handoff.'
+                  ? 'Budget reached: the thread is wrapping up and writing its handoff.'
                   : 'Budget reached.'}{' '}
                 Your draft is kept; raise or remove the budget to send it.{' '}
                 <Button size="sm" variant="subtle" onClick={onOpenUsage}>

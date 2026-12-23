@@ -61,6 +61,35 @@ test('four tabs on plain HTTP each take live updates over one WebSocket, with no
   for (const tab of tabs) await tab.close();
 });
 
+test('while the first stream opens, also after a failed try, the page loads and says nothing of a lost connection', async ({
+  page,
+  uam,
+  project,
+}) => {
+  const id = await idleThread(uam.api, project, 'Slow first stream');
+  // The first try is refused at once, and the next one waits, as behind a proxy that is slow to reach the service.
+  let tries = 0;
+  await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
+    tries++;
+    void ws.close();
+  });
+  await page.route(/\/api\/events\?/, async (route) => {
+    tries++;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await route.continue();
+  });
+  await page.addInitScript((lost) => {
+    new MutationObserver(() => {
+      if (document.body?.innerText.includes(lost)) (window as unknown as { saidLost: boolean }).saidLost = true;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  }, LOST);
+  await page.goto(`/#task=${id}`);
+  await expect(page.getByText('Loading the conversation…')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Slow first stream' })).toBeVisible();
+  expect(tries).toBeGreaterThan(1);
+  expect(await page.evaluate(() => (window as unknown as { saidLost?: boolean }).saidLost ?? false)).toBe(false);
+});
+
 test('a stream that goes silent without closing is shown as lost and reopened, and live updates resume', async ({
   page,
   uam,

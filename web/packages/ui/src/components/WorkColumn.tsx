@@ -83,6 +83,7 @@ export function WorkColumn({
       data-work-column=""
       className="relative w-78 shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain border-l border-hairline px-4.5 pt-2"
     >
+      <h2 className="sr-only">Work</h2>
       {children}
     </aside>
   );

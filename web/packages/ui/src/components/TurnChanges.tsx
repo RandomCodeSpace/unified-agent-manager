@@ -57,7 +57,7 @@ export function TurnChangesReader({
           rows.counts.event_id !== timing.changes?.event_id ||
           rows.ended_at !== timing.ended_at
         ) {
-          setRead({ error: 'The Thread changed. Close this reader and open it again.' });
+          setRead({ error: 'The thread changed. Close this reader and open it again.' });
         } else setRead(rows);
       },
       (error: unknown) => {

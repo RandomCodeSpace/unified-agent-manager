@@ -1176,6 +1176,8 @@ export default function App() {
           onNewTask={openNewTask}
           onAddProject={actions.onAddProject}
           onStartScratch={startTask}
+          nextRuns={state.nextRuns}
+          onRoutines={showRoutines}
           onSelect={select}
           onMarkRead={(ids) =>
             void api.markRead(ids).catch((e: unknown) => setNotice(`Could not mark as read: ${describeError(e)}`))

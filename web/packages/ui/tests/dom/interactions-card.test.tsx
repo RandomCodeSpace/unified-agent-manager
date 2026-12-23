@@ -430,10 +430,10 @@ test('folder grants have a distinct scope and leave a pending path request unans
   const input = await screen.findByRole('textbox', { name: 'Additional folder' });
   expect(screen.getByText(/Answer the current request separately/)).toBeTruthy();
   fireEvent.change(input, { target: { value: '/shared' } });
-  fireEvent.click(screen.getByText('Allow for this Thread'));
+  fireEvent.click(screen.getByText('Allow for this thread'));
   await screen.findByText('/shared');
   expect(api.changeDirectory).toHaveBeenCalledWith('sessions', 't', 'grant', '/shared');
-  fireEvent.click(screen.getByRole('button', { name: 'Revoke Project access to /existing' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke project access to /existing' }));
   await screen.findByText(/Grant removed/);
   expect(api.changeDirectory).toHaveBeenCalledWith('projects', 'p', 'revoke', '/existing');
   expect(api.respond).not.toHaveBeenCalled();
@@ -455,7 +455,7 @@ test('a project folder selected by browsing survives a failed grant and reports 
     </ApiContext>,
   );
   const input = await screen.findByRole('textbox', { name: 'Additional folder' });
-  expect(screen.queryByText('Allow for this Thread')).toBeNull();
+  expect(screen.queryByText('Allow for this thread')).toBeNull();
   fireEvent.click(screen.getByText('Browse'));
   await screen.findByTitle('/shared');
   fireEvent.click(screen.getByText('Use this folder'));
@@ -465,8 +465,8 @@ test('a project folder selected by browsing survives a failed grant and reports 
   expect((await screen.findByRole('alert')).textContent).toContain('Thread busy');
   expect((input as HTMLInputElement).value).toBe('/shared');
   fireEvent.click(screen.getByText('Allow for this Project'));
-  await screen.findByText(/Reopen affected Threads/);
+  await screen.findByText(/Reopen affected threads/);
   expect(api.changeDirectory).toHaveBeenCalledWith('projects', 'p', 'grant', '/shared');
-  expect(screen.getByRole('button', { name: 'Revoke Project access to /shared' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Revoke project access to /shared' })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });

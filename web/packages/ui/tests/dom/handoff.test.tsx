@@ -37,7 +37,7 @@ test('a handoff shows uam facts under the reply, and Continue only opens a new T
   expect(card.queryByRole('heading', { name: 'Facts' })).toBeNull();
 
   const fetch = vi.spyOn(window, 'fetch');
-  await user.click(card.getByRole('button', { name: 'Continue in a new Thread' }));
+  await user.click(card.getByRole('button', { name: 'Continue in a new thread' }));
   await screen.findByRole('heading', { name: /^New thread in / });
   await waitFor(() =>
     expect(composer().value).toContain(
@@ -105,7 +105,7 @@ test('a Thread at its budget shows no estimate, disables Send with the reason be
 
 test('a Thread wrapping up at its budget says so and refuses sends', async () => {
   const { user } = await openBudgetTask('t-wrap');
-  await screen.findByText(/^Budget reached: the Thread is wrapping up and writing its handoff\. Your draft is kept/);
+  await screen.findByText(/^Budget reached: the thread is wrapping up and writing its handoff\. Your draft is kept/);
   expect(screen.queryByText(/often uses about/)).toBeNull();
   await user.type(composer(), 'Keep going');
   expect(screen.getAllByRole('button', { name: /The budget is reached/ }).length).toBeGreaterThan(0);
@@ -114,7 +114,7 @@ test('a Thread wrapping up at its budget says so and refuses sends', async () =>
 test('a budget_reached refusal the client did not foresee keeps the draft and shows the budget note', async () => {
   const { user } = await openBudgetTask('t-near');
   const prompt = vi.spyOn(api, 'prompt').mockRejectedValueOnce(
-    new ApiError(409, 'This Thread reached its budget. Raise or remove the budget to send more.', {
+    new ApiError(409, 'This thread reached its budget. Raise or remove the budget to send more.', {
       code: 'budget_reached',
     }),
   );

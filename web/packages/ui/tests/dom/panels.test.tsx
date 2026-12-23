@@ -533,7 +533,7 @@ describe('changes', () => {
 
   test('a Thread whose worktree was removed still opens Changes, which says so', async () => {
     const reason =
-      "This Thread's worktree was removed. It worked on branch uam/thread-ab12. Reopen the Thread and send a message to restore the worktree.";
+      "This thread's worktree was removed. It worked on branch uam/thread-ab12. Reopen the thread and send a message to restore the worktree.";
     const changes = vi.spyOn(api, 'changes').mockResolvedValue({
       scope: 'task',
       label: '',
@@ -716,6 +716,34 @@ describe('changes', () => {
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
     expect(aside('Changes')).toBeTruthy();
     await waitFor(() => expect(aside('Changes')).toBeNull());
+  });
+
+  test('inline, a panel takes the focus that its opener loses, and gives it back as it closes', async () => {
+    wide();
+    const { user } = await openTask('t-chart');
+    // From the menu, whose item is gone by then.
+    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Changes' }));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close changes'));
+    // The panel's title is a heading, as the ones of its files are under it.
+    expect(
+      within(document.querySelector<HTMLElement>('aside[aria-label="Changes"]')!).getByRole('heading', { level: 2 })
+        .textContent,
+    ).toBe('Changes');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Thread actions'));
+  });
+
+  test('inline, a panel opened from the work column, which it hides, has the focus while it is open', async () => {
+    wide();
+    const { user } = await openTask('t3');
+    (await screen.findByRole('button', { name: 'Pinned charts, 2' })).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Close pinned charts'));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.querySelector('aside[aria-label="Pinned charts"]')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^(Pinned charts, 2|Thread actions)$/),
+    );
   });
 
   test('inline, a side panel stands back from Esc while Settings covers the Thread; the next Esc closes it', async () => {

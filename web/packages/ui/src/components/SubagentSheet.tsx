@@ -52,7 +52,7 @@ export function SubagentSheetBody({
   const outline = useScope((d) => d.outline);
   const messages = useScope((d) => d.messages);
   const summaries = useScope((d) => d.summaries);
-  const tones = useScope((d) => d.replies.tones);
+  const places = useScope((d) => d.replies.places);
   const turns = useScope((d) => d.replies.turns);
   const follow = useScope((d) => d.follow);
   const interactions = useScope((d) => d.task.interactions);
@@ -113,7 +113,7 @@ export function SubagentSheetBody({
         : [],
     [outline, messages, subagents, follow, background, fusions],
   );
-  if (!taskId || !subagents || !summaries || !tones || !turns || !actions || !interactions) return null;
+  if (!taskId || !subagents || !summaries || !places || !turns || !actions || !interactions) return null;
   const peeked = peek && !peek.phase ? subagents.find((s) => s.id === peek.id) : undefined;
   const peekedFusion = peek?.phase && fusions.find((f) => fusionKey(f) === peek.phase!.fusion);
   const peekedPhase = peekedFusion?.phases[peek!.phase!.at];
@@ -278,7 +278,7 @@ export function SubagentSheetBody({
                     <li key={s.id}>
                       <SubagentRow
                         subagent={s}
-                        tone={tones.get(s.id)}
+                        place={places.get(s.id)}
                         depth={depth}
                         onOpen={openPeek}
                         open={peek?.open === true && peek.id === s.id}

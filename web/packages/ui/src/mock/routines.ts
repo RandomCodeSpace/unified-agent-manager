@@ -2,7 +2,8 @@
 // Run now, pause, edit and delete. Runs fire only through Run now; each is skipped while the
 // previous one runs, and finishes a few seconds later.
 
-import type { Routine, RoutineInput, RoutineRun } from '../api';
+import type { NextRun, Routine, RoutineInput, RoutineRun } from '../api';
+import { isEvent } from '../lib/routines';
 
 type Json = Record<string, unknown>;
 
@@ -170,5 +171,11 @@ export function routinesMock(projectExists: (id: string) => boolean) {
     }
     return null;
   }
-  return { route };
+  /** The coming runs, as the service's stream carries them. */
+  const nextRuns = (): NextRun[] =>
+    routines
+      .filter((r) => r.enabled && r.next_run && !isEvent(r.schedule.kind))
+      .map((r) => ({ routine_id: r.id, project_id: r.project_id, name: r.name, at: r.next_run! }))
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return { route, nextRuns };
 }

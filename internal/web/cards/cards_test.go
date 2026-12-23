@@ -738,7 +738,7 @@ func TestForkWorktreeSurfaceSchemeLikeName(t *testing.T) {
 }
 
 // A call draws a card for its own Thread only: it tells the Thread's pages
-// about each changed card, and answers not found when the Thread was deleted
+// about each changed card, and answers not found when the thread was deleted
 // while it wrote.
 func TestSurfaceCall(t *testing.T) {
 	t.Parallel()

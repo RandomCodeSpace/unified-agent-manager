@@ -270,9 +270,9 @@ func (m *Manager) checkUnsaved(ctx context.Context, id string) error {
 	if p.Unpushed > 0 {
 		parts = append(parts, fmt.Sprintf("%d not pushed", p.Unpushed))
 	}
-	message := "This Thread's own changes (" + strings.Join(parts, ", ") + ") are not saved anywhere else."
+	message := "This thread's own changes (" + strings.Join(parts, ", ") + ") are not saved anywhere else."
 	if own {
-		message = "This Thread's worktree has unsaved git work (" + strings.Join(parts, ", ") + ") that is not saved anywhere else."
+		message = "This thread's worktree has unsaved git work (" + strings.Join(parts, ", ") + ") that is not saved anywhere else."
 	}
 	return &Error{Status: http.StatusConflict, Code: codeUnsavedWork, Pending: p, Refs: paths, Message: message}
 }

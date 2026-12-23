@@ -617,7 +617,7 @@ test('unsaved git work at zero is no marker', async () => {
   });
 });
 
-test("only a Thread in its own worktree has its folder's work stop Settle", async () => {
+test("only a thread in its own worktree has its folder's work stop Settle", async () => {
   const { putAwayWork } = await import('../src/lib/tasks.ts');
   const pending = { git_pending: { uncommitted: 2, unpushed: 1 } };
   assert.equal(putAwayWork(s('a', 'p1', '1', pending)), null);

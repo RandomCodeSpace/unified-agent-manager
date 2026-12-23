@@ -183,6 +183,11 @@ export function weekTime(iso: string, locale?: string): string {
   return new Date(iso).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
+/** A coming moment: by its day alone within the week, else with its date. */
+export function comingTime(iso: string, now = Date.now()): string {
+  return new Date(iso).getTime() - now < 6 * 86_400_000 ? weekTime(iso) : runTime(iso);
+}
+
 /** How far ahead a time is: "in 5 min", "in 3 h", "in 2 days"; "now" once due. */
 export function untilText(iso: string, now = Date.now()): string {
   const m = Math.round((new Date(iso).getTime() - now) / 60000);

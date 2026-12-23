@@ -4,12 +4,12 @@ import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
 describe('Retitle Threads setting', () => {
-  test('Retitle Threads as they change is off by default in Background AI, saves on, and shows a stored on', async () => {
+  test('Retitle threads as they change is off by default in Background AI, saves on, and shows a stored on', async () => {
     const opened = async () => {
       const view = renderApp('#settings');
       await view.user.click(await screen.findByRole('button', { name: 'Background AI', exact: true }));
       const section = within(await screen.findByRole('region', { name: 'Background AI' }));
-      return { ...view, toggle: section.getByRole('switch', { name: 'Retitle Threads as they change' }) };
+      return { ...view, toggle: section.getByRole('switch', { name: 'Retitle threads as they change' }) };
     };
 
     const { user, toggle, unmount } = await opened();

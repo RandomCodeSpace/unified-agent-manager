@@ -189,9 +189,9 @@ func (a *ownerApproval) budgetQuestion() (string, error) {
 	case a.Target != "":
 		return "", errors.New("a budget request applies to this thread only. Omit target")
 	case a.QuotaPercent == 0 && b.Credits > 0 && a.Credits > b.Credits:
-		return fmt.Sprintf("Raise this Thread's total budget from %g to %g credits? Previous spending still counts. Other limits stay in effect.", b.Credits, a.Credits), nil
+		return fmt.Sprintf("Raise this thread's total budget from %g to %g credits? Previous spending still counts. Other limits stay in effect.", b.Credits, a.Credits), nil
 	case a.Credits == 0 && b.QuotaPercent > 0 && a.QuotaPercent > b.QuotaPercent:
-		return fmt.Sprintf("Raise this Thread's quota limit from %g%% to %g%%? Other limits stay in effect.", b.QuotaPercent, a.QuotaPercent), nil
+		return fmt.Sprintf("Raise this thread's quota limit from %g%% to %g%%? Other limits stay in effect.", b.QuotaPercent, a.QuotaPercent), nil
 	}
 	return "", errors.New("request one specific increase to an existing limit before it is reached. Use uam set_budget to tighten limits")
 }

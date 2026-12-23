@@ -164,7 +164,7 @@ function Prefix({ session }: Readonly<{ session: SessionDetail }>) {
           <p className="text-caption text-muted">
             {servers.length
               ? 'Tool definitions sent with every model call, by server. A tool loaded on demand costs nothing until it is used.'
-              : "No MCP tools in this Thread's tool set."}
+              : "No MCP tools in this thread's tool set."}
           </p>
           {servers.map((server) => (
             <details key={server.name} className="py-1">
@@ -313,8 +313,8 @@ function Breakdown({
   const info = view ? (view.attribution ?? view.info) : undefined;
   let status = '';
   // A draft (NewTaskPane) has no id yet: it is not closed, it has not started.
-  if (!session.id) status = 'Context breakdown is reported once the Thread starts.';
-  else if (!session.open) status = 'Context breakdown is unavailable for a closed Thread.';
+  if (!session.id) status = 'Context breakdown is reported once the thread starts.';
+  else if (!session.open) status = 'Context breakdown is unavailable for a closed thread.';
   else if (error) status = error;
   else if (!view) status = 'Loading context breakdown…';
   else if (!info) status = 'Context breakdown has not been initialized by this conversation.';

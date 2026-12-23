@@ -41,17 +41,24 @@ function statusText(c: ProviderCLI): ReactNode {
  * network dropped: the confirmation names the Threads working or waiting, which end as Stopped; idle ones reopen on
  * their next message. An amber note points at it once the server has given up on a stalled turn twice.
  */
-export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
+export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: ProviderInfo; checks?: number }>) {
   const api = useApi();
   const { refreshMeta } = useApp();
   const [cli, setCli] = useState<ProviderCLI | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The first read takes what the server has; each Check again (and Retry) asks it to check first.
-  const [reads, setReads] = useState(0);
-  const [checking, setChecking] = useState(false);
+  // The first read takes what the server has; each Check again of the section (`checks`) and Retry asks it to check first.
+  const [retries, setRetries] = useState(0);
+  const reads = checks + retries;
+  const [answered, setAnswered] = useState(reads);
+  const checking = answered !== reads;
   const [starting, setStarting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [checked, setChecked] = useState(reads);
+  if (checked !== reads) {
+    setChecked(reads);
+    setDone(null);
+  }
   // The restart's confirmation carries the names of the Threads it would stop.
   const restart = useConfirm<string[]>();
   const [recycling, setRecycling] = useState(false);
@@ -72,7 +79,7 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
         setError(null);
       })
       .catch((e: unknown) => current && setError(describeError(e)))
-      .finally(() => current && setChecking(false));
+      .finally(() => current && setAnswered(reads));
     return () => {
       current = false;
     };
@@ -111,11 +118,7 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
     };
   }, [api, name, updating, restarting]);
 
-  function check() {
-    setChecking(true);
-    setDone(null);
-    setReads((n) => n + 1);
-  }
+  const retry = () => setRetries((n) => n + 1);
 
   async function update() {
     setStarting(true);
@@ -161,7 +164,7 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
     return error ? (
       <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1">Could not read the Copilot CLI version: {error}</span>
-        <Button size="sm" variant="secondary" loading={checking} onClick={check}>
+        <Button size="sm" variant="secondary" loading={checking} onClick={retry}>
           Retry
         </Button>
       </Note>
@@ -172,7 +175,8 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
 
   const failed = cli.state === 'failed';
   const target = (updating && cli.target) || cli.latest;
-  const status = updating ? `Updating to ${target}…` : statusText(cli);
+  let status: ReactNode = checking ? 'Checking for a newer release…' : statusText(cli);
+  if (updating) status = `Updating to ${target}…`;
   return (
     <div role="group" aria-labelledby={titleId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
@@ -209,11 +213,6 @@ export function CopilotCli({ provider }: Readonly<{ provider: ProviderInfo }>) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!updating && (
-            <Button size="sm" variant="ghost" loading={checking} disabled={starting} onClick={check}>
-              Check again
-            </Button>
-          )}
           {!updating && (
             <Button
               size="sm"

@@ -562,7 +562,7 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 }
 
 // The folder counts as shared while another Thread in it has not finished,
-// and never for a Thread in its own worktree.
+// and never for a thread in its own worktree.
 func TestGitGuardKnowsWhenAFolderIsShared(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
@@ -596,7 +596,7 @@ func TestGitGuardKnowsWhenAFolderIsShared(t *testing.T) {
 	mine.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: mine.workdir}
 	m.mu.Unlock()
 	if got := deny(); got != "" {
-		t.Fatalf("a Thread in its own worktree was treated as sharing: %s", got)
+		t.Fatalf("a thread in its own worktree was treated as sharing: %s", got)
 	}
 	m.mu.Lock()
 	mine.place = nil

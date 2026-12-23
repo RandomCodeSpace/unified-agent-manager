@@ -230,7 +230,7 @@ test('wrong immutable timing identity is rejected and legacy replies stay unchan
   await userEvent.setup().click(screen.getByRole('button', { name: 'Changed 1 file +2 −1' }));
   expect(await screen.findByRole('alert')).toHaveProperty(
     'textContent',
-    'The Thread changed. Close this reader and open it again.',
+    'The thread changed. Close this reader and open it again.',
   );
   f.rerender(f.view(true, 'two', true, [{ ...timing, changes: undefined }]));
   expect(screen.queryByRole('button', { name: /Changes unavailable|1 file/ })).toBeNull();

@@ -29,7 +29,7 @@ const (
 	workspaceLabel = "Whole working tree compared with HEAD. It may include changes that were not made by this session."
 	sessionLabel   = "File changes the provider recorded for this conversation."
 	// closedSessionLabel heads the task scope served for a closed conversation.
-	closedSessionLabel = "Git-based fallback while this Thread's conversation is closed: files its agent edited, compared with HEAD. Open the conversation to read its native changes."
+	closedSessionLabel = "Git-based fallback while this thread's conversation is closed: files its agent edited, compared with HEAD. Open the conversation to read its native changes."
 
 	gitTimeout       = 10 * time.Second
 	branchTimeout    = 2 * time.Second
@@ -177,7 +177,7 @@ func (m *Manager) sessionDiff(ctx context.Context, id string) ([]agentapi.FileDi
 		return nil, out, nil
 	}
 	if errors.Is(err, agentapi.ErrBusy) {
-		out.Reason = "native changes are available when this Thread settles"
+		out.Reason = "native changes are available when this thread settles"
 		return nil, out, nil
 	}
 	if err != nil {

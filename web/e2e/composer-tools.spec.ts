@@ -369,7 +369,7 @@ test("a Thread's budget is set, shown with what is spent, kept over a reload and
   await openTools(page, 'Usage');
   const budget = panel(page).getByRole('region', { name: 'Budget' });
   await expect(budget).toContainText(
-    'No limit. Set how many AI credits this Thread may still spend, or at what account quota it stops.',
+    'No limit. Set how many AI credits this thread may still spend, or at what account quota it stops.',
   );
   await budget.getByRole('button', { name: 'Set a budget' }).click();
   const set = budget.getByRole('button', { name: 'Set budget' });
@@ -606,14 +606,14 @@ test('revoking a Thread folder in Tools closes the conversation but not Tools, w
   await openTools(page, 'Folders');
   const folders = panel(page).getByRole('tabpanel', { name: 'Folders' });
   await folders.getByRole('textbox', { name: 'Additional folder' }).fill(extra);
-  await folders.getByRole('button', { name: 'Allow for this Thread' }).click();
+  await folders.getByRole('button', { name: 'Allow for this thread' }).click();
   await expect(folders.getByText('Folder access saved.')).toBeVisible();
-  await folders.getByRole('button', { name: `Revoke Thread access to ${extra}` }).click();
+  await folders.getByRole('button', { name: `Revoke thread access to ${extra}` }).click();
   // The revoke closes the conversation. Tools stays open with the notice, and its tabs follow the closed Thread.
   await expect.poll(isOpen).toBe(false);
   await expect(folders.getByText('Grant removed. Other grants and Copilot permissions still apply.')).toBeVisible();
-  await expect(folders.getByRole('button', { name: /^Revoke Thread access/ })).toHaveCount(0);
+  await expect(folders.getByRole('button', { name: /^Revoke thread access/ })).toHaveCount(0);
   await panel(page).getByRole('tab', { name: 'Context', exact: true }).click();
-  await expect(panel(page).getByText('Context breakdown is unavailable for a closed Thread.')).toBeVisible();
+  await expect(panel(page).getByText('Context breakdown is unavailable for a closed thread.')).toBeVisible();
   await closeTools(page);
 });

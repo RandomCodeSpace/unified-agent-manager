@@ -52,7 +52,7 @@ describe('Usage popover', () => {
     await user.keyboard('{Enter}{Enter}');
     expect(await screen.findByRole('region', { name: 'Allowance' })).toBeTruthy();
     const nav = within(screen.getByRole('navigation', { name: collapsed ? 'Sidebar' : 'Threads' }));
-    expect(nav.getByRole('button', { name: 'Usage', exact: true }).getAttribute('aria-expanded')).toBe('true');
+    expect(nav.getByRole('button', { name: /^Usage/ }).getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById('composer-usage')).toBeNull();
   });
 
@@ -61,7 +61,7 @@ describe('Usage popover', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-10-14T12:00:00Z') });
     const { user } = renderApp('#task=t20');
     const nav = await sidebar();
-    const button = nav.getByRole('button', { name: 'Usage', exact: true });
+    const button = nav.getByRole('button', { name: /^Usage/ });
     // The gauge shows the remaining percentage. Its description carries the allowance, pace and reset.
     await within(button).findByText('96% left');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain(
@@ -100,7 +100,7 @@ describe('Usage popover', () => {
       </AppContext.Provider>
     );
     const view = render(renderQuota(false));
-    const button = screen.getByRole('button', { name: 'Usage', exact: true });
+    const button = screen.getByRole('button', { name: /^Usage/ });
     expect(within(button).getByText('100% left')).toBeTruthy();
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('100% left');
     expect(button.getAttribute('data-tone')).toBe('healthy');
@@ -133,7 +133,7 @@ describe('Usage popover', () => {
         <UsageButton />
       </AppContext.Provider>,
     );
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Usage', exact: true }));
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Usage/ }));
     const allowance = within(await screen.findByRole('region', { name: 'Allowance' }));
     expect(allowance.getByText('157')).toBeTruthy();
     expect(allowance.getByText('Used 157')).toBeTruthy();
@@ -156,7 +156,7 @@ describe('Usage popover', () => {
       </AppContext.Provider>
     );
     const view = render(row([quota]));
-    const button = screen.getByRole('button', { name: 'Usage', exact: true });
+    const button = screen.getByRole('button', { name: /^Usage/ });
     expect(within(button).getByText('0% left')).toBeTruthy();
     expect(button.getAttribute('data-tone')).toBe('danger');
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toMatch(
@@ -178,16 +178,16 @@ describe('Usage popover', () => {
     const measure = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (!this.isConnected) return new DOMRect();
-      return this.getAttribute('aria-label') === 'Usage' ? new DOMRect(70, 768, 28, 28) : measure.call(this);
+      return this.hasAttribute('data-account-usage') ? new DOMRect(70, 768, 28, 28) : measure.call(this);
     });
     const user = userEvent.setup();
     render(<UsageButton side={side} />);
-    const trigger = screen.getByRole('button', { name: 'Usage' });
+    const trigger = screen.getByRole('button', { name: /^Usage/ });
     for (let attempt = 0; attempt < 2; attempt++) {
       await user.click(trigger);
       const popup = await screen.findByRole('dialog', { name: 'Usage' });
       await waitFor(() => expect(popup.parentElement!.style.getPropertyValue('--anchor-width')).toBe('28px'));
-      expect(screen.getByRole('button', { name: 'Usage' })).toBe(trigger);
+      expect(screen.getByRole('button', { name: /^Usage/ })).toBe(trigger);
       expect(document.querySelector('[data-popup="tooltip"]')).toBeNull();
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
@@ -199,7 +199,7 @@ describe('Usage popover', () => {
     const { user } = renderApp();
     const nav = await sidebar();
     expect(nav.getByRole('button', { name: 'Settings' })).toBeTruthy();
-    const button = nav.getByRole('button', { name: 'Usage' });
+    const button = nav.getByRole('button', { name: /^Usage/ });
     const read = vi.spyOn(api, 'tokenUsage');
     expect(read).not.toHaveBeenCalled();
     expect(api.tokenPrices).not.toHaveBeenCalled();
@@ -241,8 +241,8 @@ describe('Usage popover', () => {
     await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
     const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
     // The rail stacks the share left, without its sign, over the work in flight.
-    expect(rail.getByRole('button', { name: 'Usage' }).textContent).toMatch(/^96%/);
-    await user.click(rail.getByRole('button', { name: 'Usage' }));
+    expect(rail.getByRole('button', { name: /^Usage/ }).textContent).toMatch(/^Usage96%/);
+    await user.click(rail.getByRole('button', { name: /^Usage/ }));
     await screen.findByRole('dialog', { name: 'Usage' });
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Usage' })).toBeNull());
@@ -251,7 +251,7 @@ describe('Usage popover', () => {
   test('shows the server’s tokens', async () => {
     const { user } = renderApp();
     const nav = await sidebar();
-    await user.click(nav.getByRole('button', { name: 'Usage', exact: true }));
+    await user.click(nav.getByRole('button', { name: /^Usage/ }));
     const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
     await popover.findByRole('button', { name: 'Overview' });
     expect(summaryCost('Estimated cost').textContent).toBe('$1.87');
@@ -266,7 +266,7 @@ describe('Usage popover', () => {
     );
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Loading usage…');
     reject(new Error('offline'));
     expect(await screen.findByRole('alert')).toHaveProperty(
@@ -293,7 +293,7 @@ describe('Usage popover', () => {
       await user.click(screen.getByRole('button', { name: 'Close settings' }));
     }
     const nav = await sidebar();
-    await user.click(nav.getByRole('button', { name: 'Usage', exact: true }));
+    await user.click(nav.getByRole('button', { name: /^Usage/ }));
     const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
     const notice = await popover.findByText(/1 model unpriced/);
     expect(notice.closest('.sr-only')).toBeNull();
@@ -317,7 +317,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     expect(await screen.findByRole('status')).toHaveProperty(
       'textContent',
       `Updated ${timeAgo(report.collection.updated_at!)}`,
@@ -336,7 +336,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await screen.findByRole('button', { name: 'Overview' });
     for (const text of [/Costs use/, /Partial estimate: includes known costs only/, /^Since .* · server time$/]) {
       expect(screen.getByText(text).closest('.sr-only')).toBeTruthy();
@@ -381,7 +381,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await screen.findByRole('button', { name: 'About Unspecified model token split' });
     await user.click(screen.getByRole('button', { name: /All models/ }));
     const list = screen.getByRole('region', { name: 'Model usage' });
@@ -418,7 +418,7 @@ describe('Usage popover', () => {
       vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
       const user = userEvent.setup();
       render(<UsageButton />);
-      await user.click(screen.getByRole('button', { name: 'Usage' }));
+      await user.click(screen.getByRole('button', { name: /^Usage/ }));
       await user.click(await screen.findByRole('button', { name: /All models/ }));
       expect(screen.getByRole('region', { name: 'Model usage' }).textContent).toContain(`${expected} · `);
       expect(summaryCost('Estimated cost').textContent).toBe(expected);
@@ -446,7 +446,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await user.click(await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' }));
     await waitFor(() => {
       const tooltip = document.querySelector('[data-popup="tooltip"]')!;
@@ -475,7 +475,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     const overview = await screen.findByRole('figure');
     expect(overview.textContent).toContain('$2.00 · 1,500 · 17.3% cached');
     expect(overview.textContent).toContain('— cached');
@@ -500,7 +500,7 @@ describe('Usage popover', () => {
         <UsageButton />
       </AppContext.Provider>,
     );
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     const overview = within(await screen.findByRole('figure'));
     expect(overview.getByTitle('Claude Sonnet 5 · claude-sonnet-5').textContent).toBe('Claude Sonnet 5');
     expect(overview.getByRole('img', { name: /^Claude Sonnet 5 token split/ })).toBeTruthy();
@@ -516,7 +516,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     const bars = within(await screen.findByRole('figure')).getAllByRole('img', { name: /token split:/ });
     expect(bars.length).toBeGreaterThan(1);
     for (const bar of bars) {
@@ -571,7 +571,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(report);
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     const info = await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' });
     expect(screen.getAllByRole('button', { name: 'About claude-sonnet-5 token split' })).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'About 2 other models token split' })).toBeTruthy();
@@ -625,7 +625,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValue(tokenUsageFixture());
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     expect(await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' })).toBeTruthy();
     await waitFor(() => expect(summaryCost('Cache saving').textContent).toBe('—'));
     expect(summaryCost('Estimated cost').textContent).toBe('$1.87');
@@ -649,7 +649,7 @@ describe('Usage popover', () => {
       .mockResolvedValueOnce(refreshed);
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' });
     expect(summaryCost('Cache saving').textContent).toBe('Loading…');
     refresh();
@@ -669,7 +669,7 @@ describe('Usage popover', () => {
     vi.spyOn(api, 'tokenUsage').mockResolvedValueOnce(tokenUsageFixture()).mockRejectedValueOnce(new Error('offline'));
     const user = userEvent.setup();
     render(<UsageButton />);
-    await user.click(screen.getByRole('button', { name: 'Usage' }));
+    await user.click(screen.getByRole('button', { name: /^Usage/ }));
     await screen.findByRole('button', { name: 'About claude-sonnet-5 token split' });
     refresh();
     expect(await screen.findByRole('alert')).toHaveProperty(

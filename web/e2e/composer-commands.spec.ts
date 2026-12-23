@@ -333,7 +333,7 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
 
   // Another command the draft cannot run is refused with the reason and kept; nothing starts and the mode stays.
   await box.fill('/allow-all on');
-  const reason = '/allow-all runs once the Thread has started. Send a message first.';
+  const reason = '/allow-all runs once the thread has started. Send a message first.';
   await expect(page.getByRole('status').filter({ hasText: reason })).toBeVisible();
   const refused = page.getByRole('button', { name: `Send. ${reason}`, exact: true });
   await expect(refused).toHaveAttribute('aria-disabled', 'true');
@@ -377,7 +377,7 @@ test('/btw asks an aside: tagged as not sent to the agent, answered in a reader 
   await expect(tag).toBeVisible();
   await page.getByRole('button', { name: 'Ask aside', exact: true }).click();
 
-  const reader = page.getByRole('dialog', { name: 'Asides in this Thread' });
+  const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
   await expect(reader.getByText('The topic was the main one.')).toBeVisible();
   await expect(reader.getByText('what was the topic?')).toBeVisible();
   await expect(reader.getByText('after the turn ended')).toBeVisible();
@@ -454,7 +454,7 @@ test('at a reached budget /btw with a question is blocked with the reason and th
   const box = messageBox(page);
   await box.fill('/btw asked under the budget');
   await page.getByRole('button', { name: 'Ask aside', exact: true }).click();
-  const reader = page.getByRole('dialog', { name: 'Asides in this Thread' });
+  const reader = page.getByRole('dialog', { name: 'Asides in this thread' });
   await expect(reader.getByText('Answered under the budget.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(reader).toBeHidden();

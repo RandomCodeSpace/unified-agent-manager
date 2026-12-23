@@ -72,7 +72,7 @@ function FolderGrants({ id, project, pending }: AccessProps) {
       if (action === 'grant') setDir('');
       setNotice(
         result.deferred
-          ? 'Saved. Copilot could not confirm the change for every open Thread. Reopen affected Threads to apply it.'
+          ? 'Saved. Copilot could not confirm the change for every open thread. Reopen affected threads to apply it.'
           : action === 'grant'
             ? 'Folder access saved.'
             : 'Grant removed. Other grants and Copilot permissions still apply.',
@@ -87,7 +87,7 @@ function FolderGrants({ id, project, pending }: AccessProps) {
     <>
       <p className="text-caption text-muted">
         Changes save immediately. Copilot can access files under a trusted folder and load its skills and agents.
-        {projectId && ' Project access includes all Threads and routines in this Project.'}
+        {projectId && ' Project access includes all threads and routines in this Project.'}
         {pending && ' Answer the current request separately.'}
       </p>
       {[...local.map((path) => ({ path, all: false })), ...shared.map((path) => ({ path, all: true }))].map(
@@ -101,7 +101,7 @@ function FolderGrants({ id, project, pending }: AccessProps) {
               variant="secondary"
               size="sm"
               disabled={busy}
-              aria-label={`Revoke ${all ? 'Project' : 'Thread'} access to ${path}`}
+              aria-label={`Revoke ${all ? 'project' : 'thread'} access to ${path}`}
               onClick={() => void change('revoke', path, all)}
             >
               Revoke
@@ -146,7 +146,7 @@ function FolderGrants({ id, project, pending }: AccessProps) {
             disabled={busy || !dir || local.includes(dir)}
             onClick={() => void change('grant', dir, false)}
           >
-            Allow for this Thread
+            Allow for this thread
           </Button>
         )}
         {projectId && (

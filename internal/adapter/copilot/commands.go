@@ -131,7 +131,7 @@ func commandDisabled(name string) string {
 	case "every", "after":
 		return "Scheduled commands are not supported by the web client"
 	case "cwd", "add-dir":
-		return "This command changes directories outside the Thread's project settings"
+		return "This command changes directories outside the thread's project settings"
 	case "share", "remote":
 		return "Publishing and remote sessions are not supported by the web client"
 	default:
@@ -173,19 +173,19 @@ func (c *conversation) Commands(ctx context.Context) ([]agentapi.Command, error)
 			item.InputChoices = nil
 			item.InputRequired = false
 		case "model":
-			item.Description = "Choose the model for this Thread"
+			item.Description = "Choose the model for this thread"
 			item.InputHint = "model ID (omit to open settings)"
 			item.InputChoices = nil
 			item.InputRequired = false
 		case "rename":
-			item.Description = "Rename this web Thread"
+			item.Description = "Rename this web thread"
 			item.InputHint = "Thread name (omit to open rename)"
 			item.InputChoices = nil
 			item.InputRequired = false
 		case allowAllCommand:
-			item.Description = "Set this Thread's permission policy: on (Allow all), off (Safe), show; omit to toggle"
+			item.Description = "Set this thread's permission policy: on (Allow all), off (Safe), show; omit to toggle"
 		case "permissions":
-			item.Description = "Manage this Thread's Safe/Allow all permission policy"
+			item.Description = "Manage this thread's Safe/Allow all permission policy"
 		}
 		out = append(out, item)
 	}
@@ -232,7 +232,7 @@ func (c *conversation) ExecuteCommand(ctx context.Context, name string, args age
 	name = offered.Name
 	switch name {
 	case "model", "rename", allowAllCommand, "permissions":
-		return nil, errors.New("this command is handled by the web Thread settings")
+		return nil, errors.New("this command is handled by the web thread settings")
 	}
 	if offered.InputRequired && strings.TrimSpace(args.Text) == "" {
 		return nil, errors.New("this command requires arguments")
@@ -405,7 +405,7 @@ func (c *conversation) setInteractive(ctx context.Context) error {
 	err := runtime.SetExecutionMode(ctx, rpc.SessionModeInteractive)
 	c.refreshExecution(ctx)
 	if err != nil {
-		return fmt.Errorf("%w, and this Thread could not leave it: %s", errAutopilotOff, errText(err))
+		return fmt.Errorf("%w, and this thread could not leave it: %s", errAutopilotOff, errText(err))
 	}
 	return nil
 }

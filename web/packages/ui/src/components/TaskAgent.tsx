@@ -91,7 +91,7 @@ const SANDBOX_SOURCE = new Map([
 
 /** The Thread's sandbox as one line, or '' when it is never configured, plainly off or unknown. */
 export function sandboxLine(sandbox: SessionSummary['sandbox']): string {
-  if (sandbox?.off_for_thread) return 'Off for this Thread';
+  if (sandbox?.off_for_thread) return 'Off for this thread';
   if (!sandbox?.enabled) return '';
   const from = SANDBOX_SOURCE.get(sandbox.source ?? '');
   return from ? `On · ${from}` : 'On';

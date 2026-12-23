@@ -3,7 +3,7 @@ import type { Interaction, Item, Subagent, TurnPeer, TurnTiming } from '../../ap
 import { PresentationAskContext } from '../../lib/presentationAsk';
 import { proseOnly } from '../../lib/richMarkdown';
 import { sameProps } from '../../lib/sameProps';
-import { namedSubagent, type IdentityTone } from '../../lib/subagents';
+import { namedSubagent } from '../../lib/subagents';
 import {
   ASK_TOOL,
   askedOn,
@@ -26,7 +26,6 @@ import {
   gitLabCallsFor,
   sameEntries,
   sameList,
-  sameTones,
   thoughtEnds,
   turnChangeFor,
   type RenderContext,
@@ -291,7 +290,6 @@ export interface SettledTurnProps {
   onOpenChanges?: (turn: { files: string[]; latest: boolean }) => void;
   spawned: Subagent[];
   calls?: number;
-  tones: ReadonlyMap<string, IdentityTone>;
   /** How the Thread's last turn ended early, when it did. */
   ending?: TurnEnding;
 }
@@ -331,7 +329,6 @@ export const SettledTurn = memo(
     onOpenChanges,
     spawned,
     calls,
-    tones,
     ending,
   }: Readonly<SettledTurnProps>) {
     const gitlab = useContext(GitLabItemsContext);
@@ -427,7 +424,6 @@ export const SettledTurn = memo(
               subagents={spawned}
               calls={calls}
               replyKey={replyKey}
-              tones={tones}
               reply={end ? lastReply : undefined}
               noReply={noReply}
               caption={caption}
@@ -450,6 +446,5 @@ export const SettledTurn = memo(
       entries: sameEntries,
       // Rebuilt with every history page (the identity index grows); only this reply's subagents and their tones draw here.
       spawned: sameList,
-      tones: (x, y) => sameTones(x, y, b.spawned),
     }),
 );

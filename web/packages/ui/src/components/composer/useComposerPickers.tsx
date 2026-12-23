@@ -247,7 +247,7 @@ export function useComposerPickers({
       if (newTask && !argument)
         return trigger.kind === '$'
           ? 'Skills are available after the first message.'
-          : 'Commands are available after the first message. /plan with a task starts the Thread in Plan.';
+          : 'Commands are available after the first message. /plan with a task starts the thread in Plan.';
       if (commandsError) return commandsError;
       return items[hi]?.disabled
         ? commandReason(

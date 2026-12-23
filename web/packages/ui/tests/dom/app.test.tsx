@@ -208,8 +208,11 @@ describe('app shell', () => {
   });
 
   test('a stream the service refuses shows the reconnecting banner once it lasts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
     renderApp('#task=gone');
     expect(await screen.findByLabelText('Loading conversation')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
     await screen.findAllByText('Connection lost, reconnecting. Work continues on the server.');
     const statuses = within(screen.getByRole('main')).getAllByRole('status');
     expect(statuses.some((s) => s.textContent?.includes('Connection lost, reconnecting.'))).toBe(true);
@@ -510,13 +513,13 @@ describe('collapsed sidebar rail', () => {
   test('the seven rail controls include Search, which opens a thread without expanding', async () => {
     const { user, nav } = await rail();
     const search = nav.getByRole('button', { name: 'Search threads' });
-    expect(nav.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+    expect(nav.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
       'Show sidebar',
       'New thread',
       'Search threads',
       'Needs you, 7',
       'All threads',
-      'Usage',
+      'Usage96%AI 7Local 1',
       'Settings',
     ]);
     await user.click(search);

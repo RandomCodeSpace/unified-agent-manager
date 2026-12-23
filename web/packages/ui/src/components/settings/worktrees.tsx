@@ -26,7 +26,7 @@ import { HelpTip } from '../ui/tooltip';
 import type { AddSetting, SearchSources, SettingsSave } from './parts';
 
 const RULE =
-  'Settling, archiving or deleting a Thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the Thread removes it, and so does the hourly check once the work is on the default branch, which settles the Thread too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';
+  'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the thread removes it, and so does the hourly check once the work is on the default branch, which settles the thread too. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
 const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
 // A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
 const card = 'flex flex-col gap-2 px-1';
@@ -201,7 +201,7 @@ export function CheckGateCard() {
         Check commands
       </h2>
       <p className="text-caption text-muted">
-        The Check gate runs a Project&apos;s command after a turn that edited files, in Allow all Threads only.
+        The Check gate runs a Project&apos;s command after a turn that edited files, in Allow all threads only.
       </p>
       {error && (
         <Note tone="error" role="alert">
@@ -496,7 +496,7 @@ function WorktreeList({
         )}
       </div>
       {list.worktrees.length === 0 ? (
-        <Note>No worktrees. A Thread started in a new worktree is listed here.</Note>
+        <Note>No worktrees. A thread started in a new worktree is listed here.</Note>
       ) : (
         <ul aria-label="Worktrees" className="-mx-2 flex flex-col">
           {list.worktrees.map((w) => {
@@ -539,7 +539,7 @@ function WorktreeList({
                         <span className="min-w-0 truncate">{w.thread || 'New thread'}</span>
                       </button>
                     ) : (
-                      <span className="min-w-0 truncate text-ui text-muted">No Thread</span>
+                      <span className="min-w-0 truncate text-ui text-muted">No thread</span>
                     )}
                     {w.stage && w.stage !== 'active' && <Chip fill="outline">{STAGE[w.stage]}</Chip>}
                   </div>

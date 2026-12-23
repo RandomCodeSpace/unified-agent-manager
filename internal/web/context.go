@@ -88,7 +88,7 @@ func (m *Manager) readContext(ctx context.Context, id string, read func(context.
 	m.mu.Lock()
 	err = s.readOnlyLocked()
 	if err == nil && (m.closed || s.removed || s.conv == nil || s.state() == StateStarting) {
-		err = newError(http.StatusConflict, "context breakdown needs an already-open Thread")
+		err = newError(http.StatusConflict, "context breakdown needs an already-open thread")
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -100,7 +100,7 @@ func (m *Manager) readContext(ctx context.Context, id string, read func(context.
 	m.mu.Lock()
 	if m.closed || s.removed || s.conv == nil || s.state() == StateStarting || s.stage != StageActive {
 		m.mu.Unlock()
-		return newError(http.StatusConflict, "the Thread's context is no longer available")
+		return newError(http.StatusConflict, "the thread's context is no longer available")
 	}
 	conv, gen, convID := s.conv, s.gen, s.convID
 	model, effort, tier := s.model, s.effort, s.contextSize
@@ -112,13 +112,13 @@ func (m *Manager) readContext(ctx context.Context, id string, read func(context.
 	current := !m.closed && !s.removed && s.conv == conv && s.gen == gen && s.convID == convID && s.model == model && s.effort == effort && s.contextSize == tier && s.stage == StageActive
 	m.mu.Unlock()
 	if !current {
-		return newError(http.StatusConflict, "the Thread or model selection changed; reopen context breakdown")
+		return newError(http.StatusConflict, "the thread or model selection changed; reopen context breakdown")
 	}
 	if errors.Is(err, agentapi.ErrUnsupported) {
 		return newError(http.StatusConflict, "this runtime does not support context breakdown")
 	}
 	if errors.Is(err, agentapi.ErrClosed) {
-		return newError(http.StatusConflict, "the Thread's context is no longer available")
+		return newError(http.StatusConflict, "the thread's context is no longer available")
 	}
 	if err != nil {
 		return newError(http.StatusBadGateway, "the provider could not read context breakdown")

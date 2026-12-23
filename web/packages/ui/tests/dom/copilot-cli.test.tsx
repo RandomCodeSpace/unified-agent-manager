@@ -26,7 +26,13 @@ describe('Copilot CLI version and update', () => {
     const group = await cli(user);
     expect(await group.findByText('1.0.92')).toBeTruthy();
     expect(group.getByText(/^Up to date · Checked/)).toBeTruthy();
-    expect(group.getByRole('button', { name: 'Check again' })).toBeTruthy();
+    // One Check again, for the sign-in and the CLI: it reads both anew.
+    const account = vi.spyOn(api, 'account');
+    const version = vi.spyOn(api, 'providerCli');
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(version).toHaveBeenCalledWith('copilot', true));
+    expect(account).toHaveBeenCalledWith('copilot');
+    expect(await group.findByText(/^Up to date · Checked/)).toBeTruthy();
     expect(group.queryByRole('button', { name: /^Update to/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Settings', description: NOTICE })).toBeNull();
     expect(screen.queryByRole('button', { name: 'GitHub Copilot', description: NOTICE })).toBeNull();
@@ -74,7 +80,6 @@ describe('Copilot CLI version and update', () => {
     expect(
       group.getByText('Copilot threads keep running; new ones use the current version until it restarts.'),
     ).toBeTruthy();
-    expect(group.queryByRole('button', { name: 'Check again' })).toBeNull();
     expect(await group.findByText('Copilot CLI updated to 1.0.92.', {}, POLLED)).toBeTruthy();
     expect(group.getByText('1.0.92')).toBeTruthy();
     expect(group.getByText(/^Up to date/)).toBeTruthy();

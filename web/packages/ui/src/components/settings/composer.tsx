@@ -60,7 +60,7 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
   add(
     'composer',
     'provider-icons',
-    'Show provider icons on Threads',
+    'Show provider icons on threads',
     'sidebar row model brand claude openai gemini',
     !!settings.provider_icons,
   );
@@ -82,7 +82,7 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
   add(
     'composer',
     'handoff-evidence',
-    "Report child Threads' checks and merge conflicts",
+    "Report child threads' checks and merge conflicts",
     'handoff hand-off evidence children',
     !!settings.handoff_evidence,
   );
@@ -96,7 +96,7 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
   add(
     'composer',
     'allow-all-launch',
-    'Start Threads without confirmation in Allow all',
+    'Start threads without confirmation in Allow all',
     'launch card create thread other projects high risk mode',
     !!settings.allow_all_launch,
   );
@@ -214,7 +214,7 @@ export function ComposerPage({
         </Row>
         <SwitchRow
           id="provider-icons"
-          label="Show provider icons on Threads"
+          label="Show provider icons on threads"
           help="Each thread in the sidebar ends its title with the marks of the 2 providers whose models used the most AI units, then +N for the rest. Every Claude model counts as Claude."
           checked={!!settings.provider_icons}
           disabled={saving}
@@ -253,8 +253,8 @@ export function ComposerPage({
         </Row>
         <SwitchRow
           id="handoff-evidence"
-          label="Report child Threads' checks and merge conflicts"
-          help="Adds a finished child Thread's outcome, failed or unverified checks, commits ahead, and a read-only merge check against your branch (plus a merge order when several children finish) to the note its creator receives."
+          label="Report child threads' checks and merge conflicts"
+          help="Adds a finished child thread's outcome, failed or unverified checks, commits ahead, and a read-only merge check against your branch (plus a merge order when several children finish) to the note its creator receives."
           checked={!!settings.handoff_evidence}
           disabled={saving}
           onChange={(handoff_evidence) => void save({ handoff_evidence })}
@@ -276,9 +276,9 @@ export function ComposerPage({
       <Section id="high-risk" title="High risk">
         <SwitchRow
           id="allow-all-launch"
-          label="Start Threads without confirmation in Allow all"
+          label="Start threads without confirmation in Allow all"
           helpVisible
-          help="An agent starts the Threads you ask for, and those it finds necessary, without a card, up to five active ones. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined."
+          help="An agent starts the threads you ask for, and those it finds necessary, without a card, up to five active ones. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined."
           checked={!!settings.allow_all_launch}
           disabled={saving}
           onChange={(allow_all_launch) => void save({ allow_all_launch })}

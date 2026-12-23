@@ -646,11 +646,11 @@ func offBranch(ctx context.Context, path, branch string) error {
 	case code == 0 && head == "refs/heads/"+branch:
 		return nil
 	case code == 0:
-		return newError(http.StatusConflict, "This Thread's worktree is on %s, not on its branch %s. Switch it back to %s first.", clipRunes(displaytext.Sanitize(strings.TrimPrefix(head, "refs/heads/")), maxNameRunes), branch, branch)
+		return newError(http.StatusConflict, "This thread's worktree is on %s, not on its branch %s. Switch it back to %s first.", clipRunes(displaytext.Sanitize(strings.TrimPrefix(head, "refs/heads/")), maxNameRunes), branch, branch)
 	case code == 1: // --quiet: HEAD is not a symbolic ref
-		return newError(http.StatusConflict, "This Thread's worktree is on a detached HEAD, not on its branch %s: commits made there are on no branch and would be lost with the worktree. Put them on a branch or switch back to %s first.", branch, branch)
+		return newError(http.StatusConflict, "This thread's worktree is on a detached HEAD, not on its branch %s: commits made there are on no branch and would be lost with the worktree. Put them on a branch or switch back to %s first.", branch, branch)
 	}
-	return newError(http.StatusConflict, "git could not tell which branch this Thread's worktree is on: %s", gitMessage(stderr))
+	return newError(http.StatusConflict, "git could not tell which branch this thread's worktree is on: %s", gitMessage(stderr))
 }
 
 // commitsAtRisk refuses removing the worktree at path while that would lose
@@ -1049,7 +1049,7 @@ func commitsSince(ctx context.Context, dir, start, branch string) string {
 
 // errNoWorktree marks an open that failed because the Thread's worktree
 // could not be brought back.
-var errNoWorktree = errors.New("could not restore this Thread's worktree")
+var errNoWorktree = errors.New("could not restore this thread's worktree")
 
 // restoreWorktree recreates the worktree of an active Thread from its
 // branch when it was removed, before its conversation opens there, or says
@@ -1140,7 +1140,7 @@ func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string
 			return false, newError(http.StatusConflict, "the branch %s is gone, so its worktree cannot be recreated", clipRunes(displaytext.Sanitize(branch), maxDetailRunes))
 		}
 		if !removed && !m.uamRemovedBranch(path, branch) {
-			return false, newError(http.StatusConflict, "branch %s is gone, and uam has no record of removing it. Create it again (git branch %s <commit>) to use this Thread.", branch, branch)
+			return false, newError(http.StatusConflict, "branch %s is gone, and uam has no record of removing it. Create it again (git branch %s <commit>) to use this thread.", branch, branch)
 		}
 		if def := readDefaultBranch(ctx, repo.top); def != "" {
 			args = []string{"worktree", "add", "--no-track", "-b", branch, path, "refs/remotes/origin/" + def}
@@ -1227,7 +1227,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	for _, s := range users {
 		if err := s.settleableLocked(); err != nil {
 			m.mu.Unlock()
-			return newError(http.StatusConflict, "“%s” is working in this worktree. Wait for it to finish.", clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title, "The Thread")), maxNameRunes))
+			return newError(http.StatusConflict, "“%s” is working in this worktree. Wait for it to finish.", clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title, "The thread")), maxNameRunes))
 		}
 	}
 	var convs []agentapi.Conversation

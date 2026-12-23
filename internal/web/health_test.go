@@ -127,7 +127,7 @@ func TestHealthOfTheSignInAndRuntime(t *testing.T) {
 		"revoked":     {func(_ *testServer, p *healthProvider) { p.reject("Bad credentials") }, healthBroken, healthOK, "revoked", "Running.", ""},
 		"no answer":   {func(_ *testServer, p *healthProvider) { p.accountErr = errors.New("start failed") }, healthLook, healthBroken, "Not known", "Does not answer.", "start failed"},
 		"stalled":     {func(_ *testServer, p *healthProvider) { p.stalls = 3 }, healthOK, healthLook, "Signed in.", "stalled in 3 turns", ""},
-		"not running": {func(_ *testServer, p *healthProvider) { p.stopped = true }, healthOK, healthOK, "Signed in. This is from when it last ran.", "Not running. It starts with the next Thread.", ""},
+		"not running": {func(_ *testServer, p *healthProvider) { p.stopped = true }, healthOK, healthOK, "Signed in. This is from when it last ran.", "Not running. It starts with the next thread.", ""},
 		"not running, last signed out": {func(ts *testServer, p *healthProvider) {
 			p.stopped = true
 			setInfo(ts.m, func(i *ProviderInfo) { i.Available, i.SignedOut = false, true })
@@ -401,7 +401,7 @@ func TestHealthOfTheInstalledUAM(t *testing.T) {
 	ts.m.binary.look(t.Context(), time.Now(), 0)
 	check().is(t, "newer", healthLook, "v1.3.0 is installed and waits for a restart.", "uam")
 	ts.m.binary.wanted.Store(true)
-	check().is(t, "pending", healthLook, "restarts when no Thread", "uam")
+	check().is(t, "pending", healthLook, "restarts when no thread", "uam")
 	noErr(t, os.Remove(path))
 	ts.m.binary.look(t.Context(), time.Now(), 0)
 	check().is(t, "gone", healthLook, "cannot be read", path)

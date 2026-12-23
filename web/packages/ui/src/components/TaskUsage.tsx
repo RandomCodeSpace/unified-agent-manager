@@ -250,19 +250,19 @@ function Budget({
       ) : null}
       {!set && (
         <p className="text-ui text-muted">
-          No limit. Set how many AI credits this Thread may still spend, or at what account quota it stops.
+          No limit. Set how many AI credits this thread may still spend, or at what account quota it stops.
         </p>
       )}
       {b?.wrapping_up ? (
         <Note tone="warn" role="status" className="mt-2">
-          Budget reached: the Thread is wrapping up. A tool already running finishes; UAM denies new ones and has the
+          Budget reached: the thread is wrapping up. A tool already running finishes; UAM denies new ones and has the
           agent write a handoff.
         </Note>
       ) : (
         b?.reached && (
           <Note tone="warn" role="status" className="mt-2">
             Budget reached:{' '}
-            {session.handoff ? 'the handoff is at the end of the conversation.' : 'UAM stopped this Thread.'} Raise or
+            {session.handoff ? 'the handoff is at the end of the conversation.' : 'UAM stopped this thread.'} Raise or
             remove the budget to send more.
           </Note>
         )
@@ -298,7 +298,7 @@ function Budget({
           </div>
           <p className="text-caption text-muted">
             Near the limit the agent is told to wrap up. At it, UAM denies new tools and has the agent write a handoff,
-            then holds the Thread. Changing the budget counts AI credits from then.
+            then holds the thread. Changing the budget counts AI credits from then.
           </p>
           <div className="flex gap-2">
             <Button
@@ -432,7 +432,7 @@ export function UsageTab({
     <>
       {((session.id && !inactive) || onBudget) && <Budget session={session} onBudget={onBudget} />}
       <PanelSection
-        label="This Thread"
+        label="This thread"
         meta={
           // Under a second in all, nobody waited: the requests were answered at once (auto-approved).
           split && split.waiting_ms >= 1000
@@ -475,10 +475,10 @@ export function UsageTab({
         </div>
         {session.capabilities.usage_metrics &&
           (!session.id ? (
-            <p className="text-caption text-muted">Native usage metrics are reported once the Thread starts.</p>
+            <p className="text-caption text-muted">Native usage metrics are reported once the thread starts.</p>
           ) : !session.open || inactive ? (
             <p className="text-caption text-muted">
-              Native usage metrics are unavailable for a closed or inactive Thread
+              Native usage metrics are unavailable for a closed or inactive thread
               {logged ? '; tokens are from the session log' : ''}.
             </p>
           ) : (

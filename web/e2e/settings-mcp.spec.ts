@@ -78,7 +78,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     await expect(row('github-mcp-server')).toContainText('Off for this thread');
     await expect(row('github-mcp-server').getByRole('switch')).not.toBeChecked();
 
-    // Off for this Thread: the next turn has no tool of the server, and the row folds its tools away.
+    // Off for this thread: the next turn has no tool of the server, and the row folds its tools away.
     await row('packtools').getByRole('switch').click();
     await expect(row('packtools')).toContainText('Off for this thread');
     await expect(listed).toHaveCount(0);

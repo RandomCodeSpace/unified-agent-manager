@@ -61,7 +61,7 @@ test('ticked issues each start a Thread with the title and link, one that fails 
     const list = page.getByRole('region', { name: 'Open issues' });
     for (const name of ['#12 Login fails after an hour', '#15 Export as CSV', '#9 Add a feed'])
       await list.getByRole('checkbox', { name }).click();
-    await expect(page.getByText('Each Thread gets its own worktree.')).toBeVisible();
+    await expect(page.getByText('Each thread gets its own worktree.')).toBeVisible();
     await page.getByRole('textbox', { name: 'Message' }).fill('Fix this.');
     await page.getByRole('button', { name: 'Start 3 threads' }).click();
 

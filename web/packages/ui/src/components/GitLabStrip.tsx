@@ -373,7 +373,7 @@ export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
     (!commit
       ? 'No commit is tracked for this pipeline, so job logs and Investigate are unavailable.'
       : state.auto_investigate
-        ? 'UAM investigates this failure by itself; its Thread opens from here once it starts.'
+        ? 'UAM investigates this failure by itself; its thread opens from here once it starts.'
         : '');
   return (
     <>

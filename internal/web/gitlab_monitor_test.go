@@ -843,7 +843,7 @@ func TestGitLabStateWithoutAGitLabOrigin(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	gitIn(t, f.repo, "remote", "remove", "origin")
 	state, err := f.m.gitLabState(t.Context(), f.source.ID, false)
-	if err != nil || state.Message != "This Thread has no GitLab origin." {
+	if err != nil || state.Message != "This thread has no GitLab origin." {
 		t.Fatalf("state = %+v, %v", state, err)
 	}
 }

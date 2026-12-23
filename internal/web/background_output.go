@@ -27,7 +27,7 @@ func (m *Manager) BackgroundOutput(id, taskID, cursor string) (agentapi.Backgrou
 	m.mu.Lock()
 	switch {
 	case s.removed || m.closed || s.conv == nil || s.state() == StateStarting:
-		err = newError(http.StatusConflict, "the Thread has no active provider conversation")
+		err = newError(http.StatusConflict, "the thread has no active provider conversation")
 	case s.backgroundTasks == nil || !slices.ContainsFunc(s.backgroundTasks.Tasks, func(task agentapi.BackgroundTask) bool { return task.ID == taskID }):
 		err = newError(http.StatusNotFound, "background shell task not found")
 	}
@@ -52,7 +52,7 @@ func (m *Manager) BackgroundOutput(id, taskID, cursor string) (agentapi.Backgrou
 	case errors.Is(err, agentapi.ErrBackgroundOutputUnavailable):
 		return agentapi.BackgroundOutput{}, newError(http.StatusNotFound, "this command's output is not kept")
 	case errors.Is(err, agentapi.ErrClosed):
-		return agentapi.BackgroundOutput{}, newError(http.StatusConflict, "the Thread has no active provider conversation")
+		return agentapi.BackgroundOutput{}, newError(http.StatusConflict, "the thread has no active provider conversation")
 	default:
 		return agentapi.BackgroundOutput{}, newError(http.StatusBadGateway, "could not read the background shell output: %s", shortError(err))
 	}

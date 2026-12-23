@@ -25,10 +25,10 @@ import { uamText } from './ui/uam';
 
 /** `/btw <question>`: a question to the open conversation, answered by its current model, kept with the Task and never sent to the agent. A bare `/btw` shows the Task's asides. */
 export const ASIDE_COMMAND = 'btw';
-const CLOSED_REASON = "Ask aside needs the Thread's conversation open. Send a prompt to open it first.";
+const CLOSED_REASON = "Ask aside needs the thread's conversation open. Send a prompt to open it first.";
 const ASIDE: Command = {
   name: ASIDE_COMMAND,
-  description: 'Ask aside, kept out of the Thread',
+  description: 'Ask aside, kept out of the thread',
   kind: 'command',
   input_hint: 'question',
   allow_during_turn: true,
@@ -429,7 +429,7 @@ export function TaskAsideReader({
   return (
     <AsideReader
       at={at}
-      title="Asides in this Thread"
+      title="Asides in this thread"
       facts={facts}
       rows={rows}
       empty={empty}

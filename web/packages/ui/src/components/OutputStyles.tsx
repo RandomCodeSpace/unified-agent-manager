@@ -144,7 +144,7 @@ export function StyleChoices({
         onChange={onChange}
       />
       <p className="text-caption text-muted">
-        {reason ?? 'Fixed when the Thread starts. The Project default is in Edit project.'}
+        {reason ?? 'Fixed when the thread starts. The Project default is in Edit project.'}
       </p>
     </div>
   );
@@ -182,7 +182,7 @@ export function OutputStyleSettings({
         <h3 className="text-ui font-medium text-ink">
           <label htmlFor="output-style-default">Default style</label>
         </h3>
-        <Note id="output-style-default-help">What Threads use unless their Project or the Thread picks another.</Note>
+        <Note id="output-style-default-help">What threads use unless their Project or the thread picks another.</Note>
         <Select
           id="output-style-default"
           aria-describedby="output-style-default-help"
@@ -224,7 +224,7 @@ export function OutputStyleSettings({
         }}
       >
         <h3 className="text-ui font-medium text-ink">Library</h3>
-        {rows.length === 0 && <Note>No styles yet. Add one to pick it here, in a Project or in a Thread's Tools.</Note>}
+        {rows.length === 0 && <Note>No styles yet. Add one to pick it here, in a Project or in a thread's Tools.</Note>}
         {rows.map((r, i) => (
           <fieldset key={r.key} className="flex min-w-0 flex-col gap-2">
             <legend className="sr-only">Style {i + 1}</legend>

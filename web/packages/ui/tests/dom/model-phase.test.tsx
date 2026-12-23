@@ -205,7 +205,7 @@ describe('the live line', () => {
   test("the branch sits on the composer's control row with no phase block and no time split (Tools > Usage has it)", async () => {
     await openTask('t1');
     await waitFor(() => expect(document.querySelector('[data-composer-foot] [data-place]')).not.toBeNull());
-    expect(document.querySelector('[aria-label^="Time in this Thread"]')).toBeNull();
+    expect(document.querySelector('[aria-label^="Time in this thread"]')).toBeNull();
     expect(document.querySelector('[data-phase]')).toBeNull();
     const foot = document.querySelector('[data-composer-foot]')!;
     expect(foot.closest('[class*="@container/toolbar"]')!.querySelector('[aria-label="Stop turn"]')).not.toBeNull();

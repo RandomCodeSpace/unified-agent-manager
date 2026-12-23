@@ -117,7 +117,7 @@ function describeTip(
         : cmdName === ASIDE_COMMAND
           ? cmdArgs
             ? 'Ask aside (Enter): never sent to the agent'
-            : 'Show this Thread’s asides (Enter)'
+            : 'Show this thread’s asides (Enter)'
           : cmdName
             ? `Run /${cmdName} (Enter)`
             : rules.compactOffered

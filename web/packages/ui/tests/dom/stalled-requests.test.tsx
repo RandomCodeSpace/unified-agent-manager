@@ -65,6 +65,47 @@ describe('a stalled event stream', () => {
     await sidebar();
     await waitFor(() => expect(screen.queryAllByText(RECONNECTING)).toHaveLength(0));
   });
+
+  test('a first connection that fails says nothing for 5 s; once the page had one, a loss shows at once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    install();
+    const Mocked = window.EventSource;
+    let refuse = true;
+    const open: EventSource[] = [];
+    // The main stream fails as soon as it opens, as over a proxy that is slow to reach the service; it is tried again.
+    function Refusing(url: string) {
+      const main = new URL(url, window.location.origin).pathname === '/api/events';
+      const source: EventSource =
+        refuse && main ? Object.assign(new EventTarget(), { readyState: 0 }) : new Mocked(url);
+      if (!main) return source;
+      open.push(source);
+      if (refuse) {
+        Object.assign(source, { url, close() {} });
+        setTimeout(() => source.onerror?.(new Event('error')), 50);
+      }
+      return source;
+    }
+    window.EventSource = Object.assign(Refusing, {
+      CONNECTING: 0,
+      OPEN: 1,
+      CLOSED: 2,
+    }) as unknown as typeof EventSource;
+    const page = render(<UamApp />);
+    await waitFor(() => expect(open.length).toBeGreaterThan(0));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(screen.queryAllByText(RECONNECTING)).toHaveLength(0);
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    await screen.findAllByText(RECONNECTING);
+    page.unmount();
+
+    refuse = false;
+    render(<UamApp />);
+    await sidebar();
+    await act(async () => open.at(-1)!.onerror?.(new Event('error')));
+    await act(() => vi.advanceTimersByTimeAsync(700));
+    await screen.findAllByText(RECONNECTING);
+  });
 });
 
 describe('a stalled read', () => {

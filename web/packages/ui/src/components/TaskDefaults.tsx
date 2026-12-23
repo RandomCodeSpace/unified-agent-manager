@@ -18,6 +18,7 @@ import {
   type ProviderInfo,
   type TaskDefaults,
 } from '../api';
+import { firstSentence } from '../lib/firstSentence';
 import { effortLabel, modelChoices } from '../lib/models';
 import { MODE_TEXT, contextReason, effortReason, sizeLabel } from './Composer';
 import { Note, useApp } from './common';
@@ -42,7 +43,8 @@ export const ROW_GRID =
 
 /**
  * A Settings row: the label and its help in the label column, the control beside it, both centred on a 32px line.
- * `note` stays visible under the label while the rest of the help is behind its tip.
+ * `note` stays visible under the label while the rest of the help is behind its tip. `helpVisible` keeps the first
+ * sentence of the help in sight, and a longer one whole behind the tip.
  */
 export function Row({
   id,
@@ -63,6 +65,8 @@ export function Row({
 }>) {
   const Label = htmlFor ? 'label' : 'span';
   const control = Children.toArray(children)[0];
+  const brief = helpVisible && typeof help === 'string' ? firstSentence(help) : help;
+  const tip = !helpVisible || brief !== help;
   return (
     // A switch sits at the end of its label's line on a phone too, not on a line of its own.
     <div
@@ -79,13 +83,18 @@ export function Row({
           <Label id={`${id}-label`} htmlFor={htmlFor} className="text-ui font-medium text-ink">
             {label}
           </Label>
-          {!helpVisible && (
+          {tip && (
             <HelpTip label={label} id={`${id}-help`}>
               {help}
             </HelpTip>
           )}
         </div>
-        {helpVisible && <Note id={`${id}-help`}>{help}</Note>}
+        {/* With a tip, a screen reader has the whole help there already. */}
+        {helpVisible && (
+          <Note id={tip ? undefined : `${id}-help`} quiet={tip}>
+            {brief}
+          </Note>
+        )}
         {note && <Note id={`${id}-note`}>{note}</Note>}
       </div>
       <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-2">{children}</div>

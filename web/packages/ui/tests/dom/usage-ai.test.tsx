@@ -75,7 +75,7 @@ function setup({
     </AppContext.Provider>
   );
   const view = render(tree(calls, quotas));
-  const button = () => screen.getByRole('button', { name: 'Usage', exact: true });
+  const button = () => screen.getByRole('button', { name: /^Usage/ });
   const said = () => document.getElementById(button().getAttribute('aria-describedby')!)!.textContent;
   return {
     view,
@@ -172,8 +172,8 @@ describe('Usage and live activity', () => {
     rerender({ threads: 1, subagents: 0, background: 0, local: 1 });
     expect(now.queryByRole('button')).toBeNull();
     expect(now.getByText('1 AI call · 1 local thread')).toBeTruthy();
-    expect(now.getByText('1 Thread · Background AI idle')).toBeTruthy();
-    expect(now.getByText('Local: 1 Thread running a tool')).toBeTruthy();
+    expect(now.getByText('1 thread · Background AI idle')).toBeTruthy();
+    expect(now.getByText('Local: 1 thread running a tool')).toBeTruthy();
   });
 
   test('Threads past the service’s list are counted, not dropped', async () => {
@@ -196,7 +196,7 @@ describe('Usage and live activity', () => {
   test('the footer and rail each have one Usage button and Now opens a thread', async () => {
     const { user } = renderApp();
     const nav = await sidebar();
-    const button = nav.getByRole('button', { name: 'Usage', exact: true });
+    const button = nav.getByRole('button', { name: /^Usage/ });
     expect(button.closest('footer')).toBeTruthy();
     await within(button).findByText('96% left');
     await within(button).findByText('AI 7');
@@ -210,7 +210,7 @@ describe('Usage and live activity', () => {
     await waitFor(() => expect(location.hash).toBe('#task=t1'));
     await user.click(nav.getByRole('button', { name: /^Hide sidebar/ }));
     const rail = within(screen.getByRole('navigation', { name: 'Sidebar' }));
-    const gauge = rail.getByRole('button', { name: 'Usage' });
+    const gauge = rail.getByRole('button', { name: /^Usage/ });
     expect(within(gauge).getByText('96%')).toBeTruthy();
     expect(within(gauge).getByText('AI 7')).toBeTruthy();
     expect(within(gauge).getByText('Local 1')).toBeTruthy();

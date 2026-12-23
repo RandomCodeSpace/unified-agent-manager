@@ -36,7 +36,7 @@ func (m *Manager) cancelBackgroundTask(s *webSession, taskID string, expected ag
 	}
 	err := s.readOnlyLocked()
 	if err == nil && (s.removed || m.closed || s.conv == nil || s.state() == StateStarting) {
-		err = newError(http.StatusConflict, "the Thread has no active provider conversation")
+		err = newError(http.StatusConflict, "the thread has no active provider conversation")
 	}
 	if err == nil && expected == nil && (s.backgroundTasks == nil || !s.backgroundTasks.Known) {
 		err = newError(http.StatusConflict, "background shell state is unknown; refresh before stopping")

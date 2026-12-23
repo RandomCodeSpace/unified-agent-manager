@@ -104,7 +104,7 @@ export const SETTINGS_GROUPS = [
       {
         id: 'copilot',
         label: 'GitHub Copilot',
-        keywords: 'sign in sign out login token account link unlink cli update version gh sign-in server',
+        keywords: 'sign in sign out login token account change link unlink cli update version gh sign-in server',
       },
       {
         id: 'gitlab',
@@ -408,7 +408,7 @@ export function SettingsRail({
                     className={cn(
                       rowClass,
                       'min-h-8 rounded-xs py-0 pointer-coarse:min-h-11',
-                      on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected',
+                      on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected forced-chosen',
                     )}
                   >
                     {lead && <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />}

@@ -420,7 +420,7 @@ func openFailureDetail(err error, convID string) string {
 		return fmt.Sprintf("provider conversation %s no longer exists; uam did not create a replacement", convID)
 	}
 	if errors.Is(err, agentapi.ErrAgentUnavailable) {
-		return shortError(err) + "; choose another agent or the default agent for this Thread"
+		return shortError(err) + "; choose another agent or the default agent for this thread"
 	}
 	if errors.Is(err, errNoWorktree) {
 		return shortError(err)

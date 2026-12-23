@@ -185,14 +185,14 @@ func (m *Manager) refuseBusyLocked() error {
 		return &busyError{n}
 	}
 	if m.backups.changes.Load() > 0 {
-		return newError(http.StatusConflict, "UAM is starting or changing a Thread; try again in a moment")
+		return newError(http.StatusConflict, "UAM is starting or changing a thread; try again in a moment")
 	}
 	return nil
 }
 
 var (
 	errBackupRunning = newError(http.StatusConflict, "UAM is making a backup; try again when it is done")
-	errRestoring     = newError(http.StatusConflict, "UAM is restoring a backup, which replaces its Threads; try again if the restore stops")
+	errRestoring     = newError(http.StatusConflict, "UAM is restoring a backup, which replaces its threads; try again if the restore stops")
 )
 
 // beginChange marks work that changes what a backup copies or a restore
@@ -298,7 +298,7 @@ func (m *Manager) releaseTurnsLocked() {
 type busyError struct{ running int }
 
 func (e *busyError) Error() string {
-	return fmt.Sprintf("%d Threads are running; wait for them to finish or stop them", e.running)
+	return fmt.Sprintf("%d threads are running; wait for them to finish or stop them", e.running)
 }
 
 // writeBackupFailure answers err, with the running count or tries left a

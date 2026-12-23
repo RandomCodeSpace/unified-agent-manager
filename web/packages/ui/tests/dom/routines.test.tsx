@@ -370,7 +370,10 @@ describe('routines', () => {
   test('the project filter narrows the list, kept in the URL', async () => {
     const { user } = renderApp('#routines=all');
     await screen.findByRole('region', { name: 'Broken link check' });
-    await user.click(screen.getByRole('button', { name: 'Project: All projects' }));
+    // The filter says its Project in words at every width, not only by an icon.
+    const filter = screen.getByRole('button', { name: 'Project: All projects' });
+    expect(within(filter).getByText('All projects').className).not.toMatch(/hidden|sr-only/);
+    await user.click(filter);
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Dependency check' })).toBeNull());
     expect(screen.getByRole('region', { name: 'Broken link check' })).toBeTruthy();

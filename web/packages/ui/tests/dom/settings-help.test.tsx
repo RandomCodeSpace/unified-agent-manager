@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { Field, FieldHelpProvider } from '../../src/components/TaskDefaults';
+import { SwitchRow } from '../../src/components/settings/parts';
 import { HelpTip } from '../../src/components/ui/tooltip';
 import { renderApp } from './render';
 
@@ -51,6 +52,20 @@ describe('settings help', () => {
     expect((await openTooltip()).textContent).toBe('More about this setting.');
     await user.unhover(help);
     await waitFor(() => expect(tooltip()).toBeNull());
+  });
+
+  test('a long help in sight is its first sentence; the control is described by all of it, behind the tip', () => {
+    const row = (help: string) => (
+      <SwitchRow id="gate" label="Gate" helpVisible help={help} checked={false} disabled={false} onChange={() => {}} />
+    );
+    const { rerender } = render(row('Runs the check, e.g. a test. It asks nothing. Off by default.'));
+    expect(screen.getByText('Runs the check, e.g. a test.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'About Gate' })).toBeTruthy();
+    expect(screen.getByRole('switch', { description: /^Runs the check.*Off by default\.$/ })).toBeTruthy();
+    // One sentence is whole in sight: no tip that says it again.
+    rerender(row('Runs the check.'));
+    expect(screen.queryByRole('button', { name: 'About Gate' })).toBeNull();
+    expect(screen.getByRole('switch', { description: 'Runs the check.' })).toBeTruthy();
   });
 
   test('touch taps toggle help and an outside press dismisses it', async () => {

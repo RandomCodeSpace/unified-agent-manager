@@ -272,6 +272,37 @@ test('Ready for you: a Thread that finished with no page on it is listed on ever
     await desktop.reload();
     await expect(desktop.getByRole('heading', { level: 1, name: 'Nothing needs you' })).toBeVisible();
     await expect(ready(desktop)).toHaveCount(0);
+
+    // With nothing to answer, Home says what ended last, what comes and what goes on, each on one row.
+    const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+    await expect(part(desktop, 'Last finished').getByRole('listitem')).toHaveText([/^Night answer/, /^Night job/]);
+    await expect(part(desktop, 'Next routines')).toHaveCount(0);
+    await expect(part(desktop, 'In progress')).toHaveCount(0);
+    await api(`/api/projects/${own.project.id}/routines`, {
+      name: 'Morning report',
+      prompt: 'never run',
+      schedule: { kind: 'daily', time: new Date().getHours() === 9 ? '15:00' : '09:00' },
+      enabled: true,
+    });
+    model.reply('work through the night', 'Worked through the night.', { latency: 20_000, chunkSize: 100_000 });
+    const long = await run('Long job', 'work through the night');
+    for (const page of [desktop, mobile]) {
+      // The open page is told, without a reload.
+      await expect(part(page, 'Next routines').getByRole('listitem')).toHaveText([/Morning report/]);
+      await expect(part(page, 'In progress').getByRole('listitem')).toHaveText([/Long job/]);
+      await expect(part(page, 'Last finished').getByRole('listitem')).toHaveCount(2);
+    }
+    await part(desktop, 'In progress')
+      .getByRole('button', { name: /Long job/ })
+      .click();
+    await expect(desktop).toHaveURL(new RegExp(long));
+    await desktop.getByRole('button', { name: 'Stop turn' }).click();
+    await openHome(desktop);
+    await expect(part(desktop, 'In progress')).toHaveCount(0);
+    await part(desktop, 'Next routines')
+      .getByRole('button', { name: /Morning report/ })
+      .click();
+    await expect(desktop.getByRole('region', { name: 'Morning report' })).toBeVisible();
   } finally {
     await phone.close();
     await own.stop();

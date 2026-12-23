@@ -35,7 +35,7 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
     'true',
   );
   expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull();
-  // Its link goes back to the Thread to write.
+  // Its link goes back to the thread to write.
   await user.click(screen.getByRole('button', { name: 'Write to Accessibility pass on the post template ↖' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
   expect(window.location.hash).toBe('#task=t8');
@@ -113,7 +113,7 @@ test('Tools → Agent copies the agent ID', async () => {
   expect(await navigator.clipboard.readText()).toBe('a1');
 });
 
-// A subagent by name (DESIGN.md Transcript): the identity dot and its name, a button that shows it.
+// A subagent by name (DESIGN.md Transcript): its number in the reply and its name, a button that shows it.
 test("a reply's whole bold name or inline-code id of one of its subagents opens it; a shared name or more words stay text", async () => {
   const state = data.seed();
   const t8 = state.tasks.find((t) => t.id === 't8')!;
@@ -138,6 +138,8 @@ test("a reply's whole bold name or inline-code id of one of its subagents opens 
   ]);
   // A name inside a link stays text: no button inside a link.
   expect(within(turn).getByRole('link', { name: 'Verify store callers' }).querySelector('button')).toBeNull();
+  // Its number, for the eye alone: the same one marks it in the agents sheet.
+  expect(links.map((b) => b.querySelector('[aria-hidden]')?.textContent)).toEqual(['3', '4', '5']);
   // The reply's own emphasis stays inside: bold as bold, code as code.
   expect(links[0].querySelector('strong')?.textContent).toBe('Run the accessibility linter');
   expect(links[1].querySelector('code')?.textContent).toBe('a4');
@@ -180,7 +182,7 @@ test('Esc leaves the subagent after Settings opened and closed over it, with foc
   expect(window.location.hash).toBe('#task=t8');
 });
 
-test("another Thread leaves the subagent: coming back shows the Thread's conversation with its composer", async () => {
+test("another Thread leaves the subagent: coming back shows the thread's conversation with its composer", async () => {
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
   const nav = await sidebar();

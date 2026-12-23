@@ -559,7 +559,7 @@ func TestFullDiskGoesToTheWebAddress(t *testing.T) {
 	var got map[string]string
 	noErr(t, json.Unmarshal([]byte(<-arrived), &got))
 	want := map[string]string{"kind": "disk", "title": "Disk nearly full", "url": "https://uam.example.com/",
-		"state": "90 MB left. It holds the settings and worktrees. When it is full, nothing is saved and Threads stop."}
+		"state": "90 MB left. It holds the settings and worktrees. When it is full, nothing is saved and threads stop."}
 	if !strings.HasPrefix(got["key"], "disk-settings:disk:") {
 		t.Fatalf("alert = %v", got)
 	}

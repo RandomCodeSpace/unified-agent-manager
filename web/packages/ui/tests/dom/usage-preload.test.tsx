@@ -28,7 +28,7 @@ test('the popover code loads once the page is idle, so the first opening shows w
   await import('../../src/components/Usage');
   // Rendered in the opening's own commit: no fallback, no wait for the module.
   act(() => {
-    fireEvent.click(screen.getByRole('button', { name: 'Usage' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Usage/ }));
   });
   expect(screen.getByRole('group', { name: 'Usage period' })).toBeTruthy();
 });

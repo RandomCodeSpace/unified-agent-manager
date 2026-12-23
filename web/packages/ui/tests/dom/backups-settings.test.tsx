@@ -11,7 +11,7 @@ import { withUam, fill, renderApp, type User } from './render';
 const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
 const KEYS = 'uam-backup-2026-12-04-1720.tar.gz';
 const AUTO = 'Before import, 2 Dec 2026';
-const IMPORTED = 'Imported 14 Projects, 398 Threads and 6 Routines';
+const IMPORTED = 'Imported 14 projects, 398 threads and 6 routines';
 
 async function openBackups(scenario?: string) {
   const rendered = renderApp(scenario ? `?backups=${scenario}#settings` : '#settings');
@@ -106,7 +106,7 @@ describe('Settings → Backups', () => {
     expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
     expect(await screen.findByText(OLD)).toBeTruthy();
     expect(
-      screen.getByText('14 Projects, 398 Threads, 6 Routines, settings, daily usage totals and SDD org files.'),
+      screen.getByText('14 projects, 398 threads, 6 routines, settings, daily usage totals and SDD org files.'),
     ).toBeTruthy();
     expect(
       screen.getByText(/Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted/),
@@ -120,7 +120,7 @@ describe('Settings → Backups', () => {
 
   test('the page says when UAM last copied its own state, and what those copies leave out', async () => {
     const copies =
-      "copies its Projects, Threads and settings once a day and keeps the last 7 copies. The copies do not hold Copilot's conversations.";
+      "copies its projects, threads and settings once a day and keeps the last 7 copies. The copies do not hold Copilot's conversations.";
     const first = await openBackups('on');
     const line = (await screen.findByText(/once a day/)).textContent;
     expect(line).toContain(copies);
@@ -226,7 +226,7 @@ describe('Settings → Backups', () => {
     const { user } = await openBackups('busy');
     await user.click(await screen.findByRole('button', { name: 'Make backup' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Could not make a backup: 2 Threads are running; stop them first',
+      'Could not make a backup: 2 threads are running; stop them first',
     );
   });
 
@@ -276,7 +276,7 @@ describe('Settings → Backups', () => {
     expect(ledger.getByText('Folder found. Same remote, github.com/acme/ledger-app.')).toBeTruthy();
     expect(
       page.getByText(
-        /Copilot CLI 1\.0\.128 made it; this machine has 1\.0\.127\. Update the CLI before you resume Threads\./,
+        /Copilot CLI 1\.0\.128 made it; this machine has 1\.0\.127\. Update the CLI before you resume threads\./,
       ),
     ).toBeTruthy();
     expect(page.getByText('~/.config/uam.pre-import-2026-12-18-1102')).toBeTruthy();
@@ -397,7 +397,7 @@ describe('Settings → Backups', () => {
 
     const ledger = within(page.getByRole('group', { name: 'ledger-app' }));
     await user.click(ledger.getByRole('button', { name: 'Skip ledger-app' }));
-    expect(ledger.getByText('Skipped. It comes in archived, with its Threads.')).toBeTruthy();
+    expect(ledger.getByText('Skipped. It comes in archived, with its threads.')).toBeTruthy();
     expect(page.getByRole<HTMLButtonElement>('button', { name: 'Replace UAM data' }).disabled).toBe(false);
     await user.click(ledger.getByRole('button', { name: 'Use a folder' }));
     const field = ledger.getByRole<HTMLInputElement>('textbox', { name: 'New folder for ledger-app' });

@@ -1,6 +1,6 @@
 import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, SquarePen } from 'lucide-react';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
-import { readOnly, type CustomModel, type Project, type SessionSummary } from '../api';
+import { readOnly, type CustomModel, type NextRun, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { hintPath } from '../lib/fileReferences';
@@ -9,6 +9,7 @@ import {
   byActivity,
   endedUnread,
   filteredProject,
+  isWorkingThread,
   needsYouNow,
   outcomeFailures,
   reportedAbove,
@@ -16,6 +17,7 @@ import {
   taskNeed,
   taskStatus,
 } from '../lib/tasks';
+import { comingTime, untilText } from '../lib/routines';
 import {
   LineCounts,
   Num,
@@ -44,6 +46,8 @@ export function Home({
   onStartScratch,
   onSelect,
   onMarkRead,
+  nextRuns = [],
+  onRoutines,
   customModels,
 }: Readonly<{
   projects: Project[];
@@ -60,6 +64,10 @@ export function Home({
   onSelect: (id: string) => void;
   /** Marks these Threads as read, in every browser. */
   onMarkRead: (ids: string[]) => void;
+  /** The routines' coming runs, soonest first, as the event stream tells them. */
+  nextRuns?: readonly NextRun[];
+  /** Opens the routines of a Project. */
+  onRoutines?: (projectId: string) => void;
   /** Settings' custom models, so a failure on one is worded for its provider. */
   customModels?: readonly CustomModel[];
 }>) {
@@ -85,6 +93,17 @@ export function Home({
   // What finished unseen. A Thread that another one reports for has no row; marking the list read covers it too.
   const ended = active.filter(({ session }) => endedUnread(session));
   const ready = ended.filter(({ session }) => !reportedAbove(session, sessions));
+  // With nothing to answer, Home says what goes on, what comes and what ended last. A Thread stands in one part alone.
+  const quiet = !needs.length;
+  const going = quiet ? active.filter(({ session }) => inProgress(session)) : [];
+  const last = quiet
+    ? active.filter(({ session }) => shownState(session) === 'completed' && !session.unread && !inProgress(session))
+    : [];
+  const coming = quiet
+    ? nextRuns
+        .filter((run) => projectById.has(run.project_id) && (!scopedProject || run.project_id === scopedProject.id))
+        .slice(0, QUIET_CAP)
+    : [];
   const budgets = active.filter(({ session }) => session.budget?.credits || session.budget?.quota_percent);
   const realProjects = useMemo(() => projects.filter((project) => !project.scratch), [projects]);
   const scratchProject = useMemo(() => projects.find((project) => project.scratch), [projects]);
@@ -101,7 +120,8 @@ export function Home({
     if (projectCount === 1) introduction = `An agent works in ${[...projectById.values()][0].name}.`;
   } else if (!needs.length) {
     title = 'Nothing needs you';
-    if (!scopedProject && !ready.length) introduction = 'Threads that ask you something or finish come here.';
+    if (!scopedProject && ![ready, going, coming, last].some((part) => part.length))
+      introduction = 'Threads that ask you something or finish come here.';
   }
   // Only a chosen Project is named beside the headings.
   const where = scopedProject?.name ?? '';
@@ -183,16 +203,75 @@ export function Home({
             onMarkRead={() => onMarkRead(ended.map(({ session }) => session.id))}
           />
         )}
+        {!firstRun && going.length > 0 && (
+          <Part title="In progress" where={where}>
+            <Rows
+              rows={going.slice(0, QUIET_CAP * 2)}
+              onOpen={onSelect}
+              line={({ session }) => ({ text: progressText(session, customModels), tone: 'muted' })}
+            />
+          </Part>
+        )}
+        {!firstRun && coming.length > 0 && (
+          <Part title="Next routines" where={where}>
+            <ul className={LIST}>
+              {coming.map((run) => {
+                const project = projectById.get(run.project_id)!;
+                return (
+                  <HomeRow
+                    key={run.routine_id}
+                    leading={<ProjectBadge badge={project.badge} />}
+                    title={<span className={ROW_TITLE}>{run.name}</span>}
+                    project={project}
+                    line={{
+                      text: comingTime(run.at),
+                      tone: 'muted',
+                    }}
+                    time={run.at}
+                    when={untilText(run.at)}
+                    onClick={() => onRoutines?.(project.id)}
+                  />
+                );
+              })}
+            </ul>
+          </Part>
+        )}
+        {!firstRun && last.length > 0 && (
+          <Part title="Last finished" where={where}>
+            <Rows rows={last.slice(0, QUIET_CAP)} onOpen={onSelect} line={readyLine} />
+          </Part>
+        )}
         {!firstRun && budgets.length > 0 && (
-          <section aria-label="Budgets" className="mt-8">
-            <div className="mb-1.5 flex items-center justify-between px-1 min-[960px]:px-2.5">
-              <h2 className="text-title font-semibold text-ink">Budgets</h2>
-              {where && <p className="text-caption text-muted">{where}</p>}
-            </div>
+          <Part title="Budgets" where={where}>
             <Rows rows={budgets} onOpen={onSelect} line={({ session }) => budgetStatus(session.budget!)} />
-          </section>
+          </Part>
         )}
       </div>
+    </section>
+  );
+}
+
+/** How many rows a part of an idle Home shows; what goes on, twice as many. */
+const QUIET_CAP = 3;
+
+/** A Thread at work, or one that goes on by itself later: it waits to start, or for its next try. */
+const inProgress = (s: SessionSummary) => isWorkingThread(s) || !!s.waiting || !!s.retry;
+
+/** The state of a Thread in progress, with its subagents while it works and nothing else is to say. */
+function progressText(s: SessionSummary, customModels?: readonly CustomModel[]): string {
+  const { text } = taskStatus(s, false, undefined, customModels);
+  return text === 'Working' && s.subagents_running ? `Working · ${plural(s.subagents_running, 'subagent')}` : text;
+}
+
+/** A part of Home under its heading: what goes on, what comes, what ended last, and the budgets. */
+function Part({ title, where, children }: Readonly<{ title: string; where: string; children: ReactNode }>) {
+  return (
+    <section aria-label={title} className="mt-8">
+      <div className="mb-1.5 flex items-center justify-between px-1 min-[960px]:px-2.5">
+        <h2 className="text-title font-semibold text-ink">{title}</h2>
+        {where && <p className="text-caption text-muted">{where}</p>}
+      </div>
+      {children}
     </section>
   );
 }
@@ -391,11 +470,11 @@ function budgetStatus(b: NonNullable<SessionSummary['budget']>): { text: ReactNo
   };
 }
 
-/**
- * A Home list: a Thread per row inside a raised surface, opening it. Title and Project on one line, `line` on one line
- * under it with its `facts` beside it, the time and chevron opposite. Under 960px nothing hovers, so the Project moves into
- * the second line, which wraps to two, and the facts take a line of their own.
- */
+const LIST = 'rounded-md bg-raised p-1 shadow-raised';
+const ROW_TITLE =
+  'col-start-2 row-start-1 min-w-0 truncate text-ui leading-6 font-medium text-ink min-[960px]:leading-[1.4]';
+
+/** A Home list: a Thread per row inside a raised surface, opening it, with its Project's badge or `leading` before it. */
 function Rows({
   rows,
   onOpen,
@@ -408,87 +487,123 @@ function Rows({
   line: (row: Row) => Line;
 }>) {
   return (
-    <ul className="rounded-md bg-raised p-1 shadow-raised">
+    <ul className={LIST}>
       {rows.map((row) => {
         const { session, project } = row;
-        const shown = line(row);
-        const place = (
-          <>
-            <Sep />
-            {project.name}
-          </>
-        );
+        const badge = <ProjectBadge badge={project.badge} />;
         return (
-          <li key={session.id}>
-            <button
-              type="button"
-              className={cn(
-                rowClass,
-                'grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 px-2 py-2.5 focus-visible:-outline-offset-2 min-[960px]:grid-cols-[24px_minmax(0,1fr)_auto] min-[960px]:items-center min-[960px]:p-2.5',
-              )}
-              onClick={() => onOpen(session.id)}
-            >
-              <span className="mt-1 flex items-center justify-center min-[960px]:mt-0">
-                {leading ? leading(row) : <ProjectBadge badge={project.badge} />}
-              </span>
-              <span className="contents min-[960px]:block min-[960px]:min-w-0">
-                <span className="contents min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-center min-[960px]:gap-2">
-                  <TaskTitle
-                    session={session}
-                    className="col-start-2 row-start-1 min-w-0 truncate text-ui leading-6 font-medium text-ink min-[960px]:leading-[1.4]"
-                  />
-                  <span className="hidden min-w-0 shrink-[10] items-center gap-1 truncate text-meta text-muted min-[960px]:inline-flex">
-                    {leading && <ProjectBadge badge={project.badge} className="mx-0" />}
-                    <span className="truncate">{place}</span>
-                  </span>
-                </span>
-                <span className="contents min-[960px]:mt-0.5 min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-baseline min-[960px]:gap-3">
-                  <span
-                    title={typeof shown.text === 'string' ? shown.text : undefined}
-                    className={cn(
-                      'col-span-2 col-start-2 row-start-2 line-clamp-2 text-caption min-[960px]:block min-[960px]:truncate',
-                      TONE_TEXT[shown.tone],
-                    )}
-                  >
-                    <span className="text-muted min-[960px]:hidden">
-                      {place}
-                      <span aria-hidden="true" className="mx-1.5 text-faint">
-                        ·
-                      </span>
-                    </span>
-                    <Sep />
-                    {shown.text}
-                  </span>
-                  {shown.facts && (
-                    <span className="col-span-2 col-start-2 row-start-3 flex shrink-0 flex-wrap items-baseline gap-x-3 text-caption text-muted tabular-nums">
-                      {shown.facts}
-                    </span>
-                  )}
-                </span>
-                {shown.detail && (
-                  <span
-                    title={shown.detail}
-                    className="col-span-2 col-start-2 row-start-3 block min-w-0 truncate font-mono text-code-sm text-muted"
-                  >
-                    {shown.detail}
-                  </span>
-                )}
-              </span>
-              <span className="col-start-3 row-start-1 inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-                <time
-                  dateTime={session.updated_at}
-                  title={dateTime(session.updated_at)}
-                  className="text-right text-meta leading-6 text-muted tabular-nums min-[960px]:leading-[1.3]"
-                >
-                  <Sep />
-                  {timeAgo(session.updated_at)}
-                </time>
-                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint max-sm:hidden" />
-              </span>
-            </button>
-          </li>
+          <HomeRow
+            key={session.id}
+            leading={leading ? leading(row) : badge}
+            badge={leading && <ProjectBadge badge={project.badge} className="mx-0" />}
+            title={<TaskTitle session={session} className={ROW_TITLE} />}
+            project={project}
+            line={line(row)}
+            time={session.updated_at}
+            when={timeAgo(session.updated_at)}
+            onClick={() => onOpen(session.id)}
+          />
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * Title and Project on one line, `line` on one line under it with its `facts` beside it, the time and chevron opposite.
+ * Under 960px nothing hovers, so the Project moves into the second line, which wraps to two, and the facts take a line
+ * of their own.
+ */
+function HomeRow({
+  leading,
+  badge,
+  title,
+  project,
+  line: shown,
+  time,
+  when,
+  onClick,
+}: Readonly<{
+  leading: ReactNode;
+  /** The Project's badge beside its name, when another glyph leads the row. */
+  badge?: ReactNode;
+  title: ReactNode;
+  project: Project;
+  line: Line;
+  /** The row's moment, and the words for it. */
+  time: string;
+  when: string;
+  onClick: () => void;
+}>) {
+  const place = (
+    <>
+      <Sep />
+      {project.name}
+    </>
+  );
+  return (
+    <li>
+      <button
+        type="button"
+        className={cn(
+          rowClass,
+          'grid grid-cols-[24px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-0.5 px-2 py-2.5 focus-visible:-outline-offset-2 min-[960px]:grid-cols-[24px_minmax(0,1fr)_auto] min-[960px]:items-center min-[960px]:p-2.5',
+        )}
+        onClick={onClick}
+      >
+        <span className="mt-1 flex items-center justify-center min-[960px]:mt-0">{leading}</span>
+        <span className="contents min-[960px]:block min-[960px]:min-w-0">
+          <span className="contents min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-center min-[960px]:gap-2">
+            {title}
+            <span className="hidden min-w-0 shrink-[10] items-center gap-1 truncate text-meta text-muted min-[960px]:inline-flex">
+              {badge}
+              <span className="truncate">{place}</span>
+            </span>
+          </span>
+          <span className="contents min-[960px]:mt-0.5 min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-baseline min-[960px]:gap-3">
+            <span
+              title={typeof shown.text === 'string' ? shown.text : undefined}
+              className={cn(
+                'col-span-2 col-start-2 row-start-2 line-clamp-2 text-caption min-[960px]:block min-[960px]:truncate',
+                TONE_TEXT[shown.tone],
+              )}
+            >
+              <span className="text-muted min-[960px]:hidden">
+                {place}
+                <span aria-hidden="true" className="mx-1.5 text-faint">
+                  ·
+                </span>
+              </span>
+              <Sep />
+              {shown.text}
+            </span>
+            {shown.facts && (
+              <span className="col-span-2 col-start-2 row-start-3 flex shrink-0 flex-wrap items-baseline gap-x-3 text-caption text-muted tabular-nums">
+                {shown.facts}
+              </span>
+            )}
+          </span>
+          {shown.detail && (
+            <span
+              title={shown.detail}
+              className="col-span-2 col-start-2 row-start-3 block min-w-0 truncate font-mono text-code-sm text-muted"
+            >
+              {shown.detail}
+            </span>
+          )}
+        </span>
+        <span className="col-start-3 row-start-1 inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+          <time
+            dateTime={time}
+            title={dateTime(time)}
+            className="text-right text-meta leading-6 text-muted tabular-nums min-[960px]:leading-[1.3]"
+          >
+            <Sep />
+            {when}
+          </time>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint max-sm:hidden" />
+        </span>
+      </button>
+    </li>
   );
 }

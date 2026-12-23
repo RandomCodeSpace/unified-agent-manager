@@ -41,7 +41,6 @@ import {
   NO_STEERED,
   NO_SUBAGENTS,
   NO_TIMINGS,
-  NO_TONES,
   NO_WAKES,
   contained,
   replyEnds,
@@ -183,7 +182,6 @@ export const Transcript = memo(function Transcript({
     [scoped, inline, identityItems, subagents],
   );
   const replies = scoped ?? unscoped;
-  const tones = replies?.tones ?? NO_TONES;
   const { linked, loose, questions } = linkInteractions(items, interactions, agentId);
   const groupItems = useIdentityEntries(identityItems, loose, questions);
   const turnIds = useGroupIdentities(groupItems);
@@ -339,7 +337,6 @@ export const Transcript = memo(function Transcript({
         onOpenChanges={onOpenChanges}
         spawned={spawned}
         calls={reply?.calls.length}
-        tones={tones}
         ending={ended}
       />,
     );

@@ -4,8 +4,8 @@ import { expect, test } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
 const SWITCHES = [
-  ['Send failed pipelines back to the Thread', 'ci_fix_loop'],
-  ['Send review comments back to the Thread', 'review_feedback'],
+  ['Send failed pipelines back to the thread', 'ci_fix_loop'],
+  ['Send review comments back to the thread', 'review_feedback'],
   ['Merge when green', 'merge_when_green'],
   ['Ship', 'ship'],
   ['Investigate failed GitLab pipelines', 'gitlab_auto_investigate'],
@@ -105,6 +105,8 @@ test.describe('on a phone', () => {
   });
 
   test('a page opens at its top after another was read to its end', async ({ page }) => {
+    // Low enough that Features is longer than the window.
+    await page.setViewportSize({ width: 390, height: 480 });
     await page.goto('/#settings');
     const top = (name: string) =>
       page.getByRole('region', { name }).evaluate((el) => el.closest('.overflow-y-auto')!.scrollTop);

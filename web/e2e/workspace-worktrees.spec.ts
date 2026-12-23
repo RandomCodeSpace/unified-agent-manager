@@ -130,7 +130,7 @@ test('New worktree on an existing branch checks that branch out: its commits lan
   await openHome(page);
   await newThread(page, project);
   await page
-    .getByRole('radiogroup', { name: 'Where this Thread runs' })
+    .getByRole('radiogroup', { name: 'Where this thread runs' })
     .getByRole('radio', { name: 'New worktree' })
     .click();
   await page.getByRole('button', { name: 'Branch New branch from main', exact: true }).click();

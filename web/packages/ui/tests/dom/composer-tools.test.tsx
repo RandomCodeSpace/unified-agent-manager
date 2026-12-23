@@ -135,17 +135,17 @@ test('Tools stays open while its Thread closes or opens, and each tab follows th
   expect(await dialog().findByText('Current model: auto → native-current')).toBeTruthy();
   redraw({ ...folders, open: false });
   expect(
-    await dialog().findByText(/Native usage metrics are unavailable for a closed or inactive Thread/),
+    await dialog().findByText(/Native usage metrics are unavailable for a closed or inactive thread/),
   ).toBeTruthy();
   expect(dialog().queryByText(/Current model/)).toBeNull();
   // Context: the closed line, then a fresh read once the Thread opens again.
   await userEvent.click(dialog().getByRole('tab', { name: 'Context' }));
-  expect(await dialog().findByText('Context breakdown is unavailable for a closed Thread.')).toBeTruthy();
+  expect(await dialog().findByText('Context breakdown is unavailable for a closed thread.')).toBeTruthy();
   redraw(folders);
   expect(await dialog().findByText('75 of 200 tokens')).toBeTruthy();
-  // Folders: a revoke that closes the Thread's conversation keeps its notice on screen.
+  // Folders: a revoke that closes the thread's conversation keeps its notice on screen.
   await userEvent.click(dialog().getByRole('tab', { name: 'Folders' }));
-  await userEvent.click(await dialog().findByRole('button', { name: 'Revoke Thread access to /granted' }));
+  await userEvent.click(await dialog().findByRole('button', { name: 'Revoke thread access to /granted' }));
   await dialog().findByText(/Grant removed/);
   redraw({ ...folders, open: false });
   expect(dialog().getByText(/Grant removed/)).toBeTruthy();
@@ -266,7 +266,7 @@ test('the Agent tab shows the sandbox only when it is on or turned off for the T
     [{ enabled: true, source: 'user_enabled' }, 'On · set in your Copilot settings'],
     [{ enabled: true, source: 'repository_policy' }, 'On · set by the repository'],
     [{ enabled: true, source: 'session_flag' }, 'On'],
-    [{ enabled: false, off_for_thread: true, source: 'session_disabled' }, 'Off for this Thread'],
+    [{ enabled: false, off_for_thread: true, source: 'session_disabled' }, 'Off for this thread'],
   ] as const) {
     const { view, panel, names } = await tabs(sandbox);
     expect(names).toEqual(['Usage', 'Agent']);

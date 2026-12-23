@@ -13,7 +13,6 @@ import type {
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
-import type { IdentityTone } from '../../lib/subagents';
 import type { Entry } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
 import { AsideChip, useTurnHasAsides } from '../AskAside';
@@ -82,7 +81,6 @@ export interface RenderContext extends StepContext {
 
 export const NO_SUBAGENTS: Subagent[] = [];
 export const NO_ITEMS: Item[] = [];
-export const NO_TONES: ReadonlyMap<string, IdentityTone> = new Map();
 export const NO_CHILDREN: ChildThread[] = [];
 export const NO_WAKES: ForkWake[] = [];
 export const NO_CARDS: ReadonlySet<string> = new Set();
@@ -120,13 +118,6 @@ export function useSameList<T>(list: T[]): T[] {
 /** Two lists of entries for the same items and requests. */
 export const sameEntries = (a: Entry[], b: Entry[]) =>
   a.length === b.length && a.every((x, i) => (x.item ?? x.interaction) === (b[i].item ?? b[i].interaction));
-
-/** The tones of `subagents` read the same in both maps. */
-export const sameTones = (
-  a: ReadonlyMap<string, IdentityTone>,
-  b: ReadonlyMap<string, IdentityTone>,
-  subagents: readonly Subagent[],
-) => a === b || subagents.every((s) => a.get(s.id) === b.get(s.id));
 
 /** One transcript entry that fails alone; it draws again when the entry changes. */
 export function contained(entry: { id: string }, node: ReactNode): ReactNode {

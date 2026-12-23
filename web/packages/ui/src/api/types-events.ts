@@ -22,7 +22,7 @@ import type {
   Subagent,
   TurnActivity,
 } from './types-session.ts';
-import type { McpStatusSnapshot, Project } from './types-workspace.ts';
+import type { McpStatusSnapshot, NextRun, Project } from './types-workspace.ts';
 
 export interface BodyReference {
   agentId: string;
@@ -87,6 +87,8 @@ export interface SnapshotData extends Representation {
   unreadable?: string;
   /** The disk that is nearly full; absent while there is space. */
   disk_low?: DiskLow;
+  /** The routines' coming runs; absent for none and from a service older than them. */
+  next_runs?: NextRun[];
   sessions: SessionSummary[];
   session: SessionDetail | null;
   /** Names the stream for watchEvents; absent from a service older than it, which reopens the stream on a Thread switch. */
@@ -123,6 +125,7 @@ export type UpdateData =
   | { name: 'message_pairs'; seq: number; message_pairs: MessagePair[]; message_outcomes?: PeerMessage[] }
   | { name: 'save_status'; seq: number; save_error?: string }
   | { name: 'disk_status'; seq: number; disk_low?: DiskLow }
+  | { name: 'next_runs'; seq: number; next_runs: NextRun[] }
   | { name: 'item'; seq: number; session_id: string; item: Item; agent_id?: string; append?: boolean }
   | { name: 'tool_output'; seq: number; session_id: string; item_id: string; text: string; agent_id?: string }
   | {
@@ -170,6 +173,7 @@ export const UPDATE_EVENTS = [
   'message_pairs',
   'save_status',
   'disk_status',
+  'next_runs',
   'item',
   'delta',
   'tool_output',

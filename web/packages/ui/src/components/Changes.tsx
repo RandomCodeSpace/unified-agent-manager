@@ -90,7 +90,7 @@ export function ChangesSheet({
     >
       <PanelHeader className="@container/changes gap-1">
         <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        <span className="shrink-0 text-title text-ink">Changes</span>
+        <h2 className="shrink-0 text-title text-ink">Changes</h2>
         {data?.supported ? (
           <HeadCounts
             files={files}

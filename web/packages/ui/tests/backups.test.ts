@@ -39,8 +39,8 @@ test('a backup made today says today; an older one its date', () => {
 });
 
 test('counts name each noun in its number', () => {
-  assert.equal(countsText({ projects: 1, threads: 2, routines: 0 }), '1 Project, 2 Threads and 0 Routines');
-  assert.equal(countsText({ projects: 14, threads: 398, routines: 6 }, ', '), '14 Projects, 398 Threads, 6 Routines');
+  assert.equal(countsText({ projects: 1, threads: 2, routines: 0 }), '1 project, 2 threads and 0 routines');
+  assert.equal(countsText({ projects: 14, threads: 398, routines: 6 }, ', '), '14 projects, 398 threads, 6 routines');
 });
 
 test('a passphrase needs 12 characters and the same confirmation', () => {

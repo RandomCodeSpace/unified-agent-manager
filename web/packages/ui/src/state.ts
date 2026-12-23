@@ -13,6 +13,7 @@ import type {
   HistoryPage,
   MessagePair,
   ModelCalls,
+  NextRun,
   PeerMessage,
   Interaction,
   Item,
@@ -114,6 +115,8 @@ export interface State {
   unreadable: string;
   /** The disk that is nearly full; null while there is space. */
   diskLow: DiskLow | null;
+  /** The routines' coming runs, soonest first. */
+  nextRuns: NextRun[];
 }
 
 export const initialState: State = {
@@ -142,6 +145,7 @@ export const initialState: State = {
   saveError: '',
   unreadable: '',
   diskLow: null,
+  nextRuns: [],
 };
 
 export type Action =
@@ -258,6 +262,7 @@ export function reducer(state: State, action: Action): State {
         save_error,
         unreadable,
         disk_low,
+        next_runs,
       } = action.data;
       const detail = session?.id === state.selectedId ? initialWindow(session) : null;
       // A stream opened on another Thread than the one selected since: a thread frame brings this one, the pane loads until then.
@@ -292,6 +297,7 @@ export function reducer(state: State, action: Action): State {
         saveError: save_error ?? '',
         unreadable: unreadable ?? '',
         diskLow: disk_low ?? null,
+        nextRuns: same(state.nextRuns, next_runs ?? []),
       };
     }
     case 'thread': {
@@ -616,6 +622,8 @@ export function reducer(state: State, action: Action): State {
           return { ...state, saveError: d.save_error ?? '' };
         case 'disk_status':
           return { ...state, diskLow: d.disk_low ?? null };
+        case 'next_runs':
+          return { ...state, nextRuns: d.next_runs };
         // An open surface card refetches when its version moves; no seq is needed.
         case 'surface':
           if (state.detail?.id !== d.session_id) return state;

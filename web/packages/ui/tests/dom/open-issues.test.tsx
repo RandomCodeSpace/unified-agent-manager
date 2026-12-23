@@ -116,9 +116,9 @@ describe('starting Threads', () => {
     const create = vi.spyOn(api, 'createSession');
     const { user, mock } = await openPage();
     await user.click(await box(/^#412 /));
-    expect(screen.queryByText('Each Thread gets its own worktree.')).toBeNull();
+    expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
     await user.click(await box(/^#398 /));
-    expect(screen.getByText('Each Thread gets its own worktree.')).toBeTruthy();
+    expect(screen.getByText('Each thread gets its own worktree.')).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Start 2 threads' }));
     await waitFor(() => expect(prompts(mock)).toHaveLength(2));
@@ -158,7 +158,7 @@ describe('starting Threads', () => {
     await user.click(await box(/^#77 /));
     expect(
       screen.getByText(
-        `Each Thread gets its own worktree. At most ${seed.settings.thread_limit} threads work at a time, so 2 of these wait to start.`,
+        `Each thread gets its own worktree. At most ${seed.settings.thread_limit} threads work at a time, so 2 of these wait to start.`,
       ),
     ).toBeTruthy();
     // After another Thread, each of them waits: the choice says so.
@@ -306,7 +306,7 @@ describe('starting Threads', () => {
     expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
     await user.click(await box(/^#398 /));
     await user.click(screen.getByRole('radio', { name: 'Project folder' }));
-    expect(screen.queryByText('Each Thread gets its own worktree.')).toBeNull();
+    expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
     await user.click(await box(/^#391 /));
     expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Start 3 threads' }));

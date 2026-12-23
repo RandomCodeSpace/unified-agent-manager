@@ -29,7 +29,7 @@ test('Permissions: a button that removes, unlinks or signs out is not red until 
   });
   for (const [label, name] of [
     ['GitHub Copilot', 'Sign out'],
-    ['GitHub Copilot', 'Unlink'],
+    ['GitHub Copilot', 'Change account'],
     ['Projects & worktrees', /^Remove worktree /],
     ['Custom providers', /^Remove provider /],
     ['Output styles', 'Remove Terse'],

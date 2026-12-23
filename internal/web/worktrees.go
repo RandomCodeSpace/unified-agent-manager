@@ -382,7 +382,7 @@ func (m *Manager) checkSwitch(ctx context.Context, repo *gitRepo, existing bool)
 	if ids, names := m.busyThreads(repo.top); len(ids) > 0 {
 		who := "“" + names[0] + "”"
 		if len(names) > 1 {
-			who += fmt.Sprintf(" and %d other %s", len(names)-1, plural(len(names)-1, "Thread", "Threads"))
+			who += fmt.Sprintf(" and %d other %s", len(names)-1, plural(len(names)-1, "thread", "threads"))
 		}
 		return &Error{Status: http.StatusConflict, Code: codeBranchBusy, Refs: ids, Message: who + " is working in this folder. Wait for it to finish."}
 	}
@@ -1272,7 +1272,7 @@ func (m *Manager) busyThreads(top string) (ids, names []string) {
 	slices.SortFunc(busy, func(a, b *webSession) int { return strings.Compare(a.name+a.title, b.name+b.title) })
 	for _, s := range busy {
 		ids = append(ids, s.id)
-		names = append(names, clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title, "A Thread")), maxNameRunes))
+		names = append(names, clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title, "A thread")), maxNameRunes))
 	}
 	m.mu.Unlock()
 	return ids, names
@@ -1313,7 +1313,7 @@ func (m *Manager) SwitchBranch(ctx context.Context, id string, req PlaceRequest)
 	case err != nil:
 		return SessionSummary{}, err
 	case own:
-		return SessionSummary{}, newError(http.StatusConflict, "a Thread in its own worktree keeps its branch")
+		return SessionSummary{}, newError(http.StatusConflict, "a thread in its own worktree keeps its branch")
 	}
 	repo, reason, err := openRepo(ctx, project.Dir)
 	switch {

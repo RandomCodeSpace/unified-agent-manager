@@ -24,7 +24,7 @@ test('/plan with a task as the first message starts the Thread and runs /plan wi
   const { user, create, command, prompt } = await draft('/');
   expect(
     await screen.findByText(
-      'Commands are available after the first message. /plan with a task starts the Thread in Plan.',
+      'Commands are available after the first message. /plan with a task starts the thread in Plan.',
     ),
   ).toBeTruthy();
   await user.type(composer(), 'plan Add a file named PLAN-TEST.md');
@@ -86,7 +86,7 @@ test('/plan without a task as the first message is refused and kept', async () =
 
 test('another command name as the first message is refused and kept: /allow-all never changes the mode', async () => {
   const { user, create, command, prompt } = await draft('/allow-all on');
-  expect(await screen.findByText('/allow-all runs once the Thread has started. Send a message first.')).toBeTruthy();
+  expect(await screen.findByText('/allow-all runs once the thread has started. Send a message first.')).toBeTruthy();
   const send = screen.getByRole('button', { name: /^Send/ });
   expect(send.getAttribute('aria-disabled')).toBe('true');
   await user.click(send);
@@ -99,7 +99,7 @@ test('another command name as the first message is refused and kept: /allow-all 
   // Its alias too.
   await user.clear(composer());
   await user.type(composer(), '/yolo');
-  expect(await screen.findByText('/yolo runs once the Thread has started. Send a message first.')).toBeTruthy();
+  expect(await screen.findByText('/yolo runs once the thread has started. Send a message first.')).toBeTruthy();
 });
 
 test('text that only starts with a slash, such as a path, still goes as the first message', async () => {

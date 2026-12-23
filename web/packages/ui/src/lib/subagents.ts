@@ -3,14 +3,7 @@ import { duration, toolKind } from './transcript.ts';
 import { isRealUserTurn } from './turnState.ts';
 
 // Subagents in the conversation (DESIGN.md Subagents): which reply spawned which, their identity
-// tones, a list's families and the agents sheet's groups.
-
-/** Identity tones in spawn order: badge tones that never stand for a state (no red, green or blue) and no purple. */
-export const IDENTITY_TONES = ['lime', 'pink', 'cyan', 'amber', 'teal'] as const;
-export type IdentityTone = (typeof IDENTITY_TONES)[number];
-
-/** A reply with more subagents than this draws them neutral: past five, colours stop telling them apart. */
-export const IDENTITY_LIMIT = 5;
+// places, a list's families and the agents sheet's groups.
 
 export const isDone = (s: Pick<Subagent, 'status'>) => s.status === 'completed' || s.status === 'idle';
 
@@ -126,8 +119,8 @@ export interface Replies {
   byKey: ReadonlyMap<string, Reply>;
   /** The reply that holds each `task` call. */
   ofCall: ReadonlyMap<string, Reply>;
-  /** Each subagent's identity tone: its call's place in its reply, while that reply has at most five calls. */
-  tones: ReadonlyMap<string, IdentityTone>;
+  /** Each subagent's place in its reply, from 1, the number that marks it wherever it is named; none in a reply with one call. */
+  places: ReadonlyMap<string, number>;
   /** Each reply's turn number by its key: its turn's place in the Thread's turn timings, from 1, as the todo reader numbers turns; none without a timing. */
   turns: ReadonlyMap<string, number>;
 }
@@ -146,7 +139,7 @@ export function replyIndex(
   const list: Reply[] = [];
   const byKey = new Map<string, Reply>();
   const ofCall = new Map<string, Reply>();
-  const tones = new Map<string, IdentityTone>();
+  const places = new Map<string, number>();
   const turns = new Map(timings.flatMap((t, i) => (t.user_item_id ? [[t.user_item_id, i + 1] as const] : [])));
   let reply: Reply | undefined;
   const open = (key: string, time?: string) => {
@@ -177,11 +170,10 @@ export function replyIndex(
     reply.subagents.push(s);
   }
   for (const r of list) {
-    if (r.calls.length > IDENTITY_LIMIT) continue;
-    for (const s of r.subagents)
-      tones.set(s.id, IDENTITY_TONES[r.calls.indexOf(s.parent_tool_call_id!) % IDENTITY_TONES.length]);
+    if (r.calls.length < 2) continue;
+    for (const s of r.subagents) places.set(s.id, r.calls.indexOf(s.parent_tool_call_id!) + 1);
   }
-  return { list, byKey, ofCall, tones, turns };
+  return { list, byKey, ofCall, places, turns };
 }
 
 /**

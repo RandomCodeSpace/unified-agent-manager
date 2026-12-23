@@ -381,72 +381,82 @@ async function renderShell() {
 
 describe('one linked Copilot account', () => {
   const MISMATCH =
-    'GitHub Copilot is signed in as octocat, but this server is linked to monalisa. Sign in as monalisa, or unlink the account.';
+    'GitHub Copilot is signed in as octocat, but this server is linked to monalisa. Sign in as monalisa, or change the account.';
 
   const NOT_LINKED = 'This server is linked to Copilot account monalisa. Sign in with that account.';
 
-  test('the linked account, the one signed in, is not said again; Unlink asks first, then clears the link and signs out', async () => {
+  test('the linked account, the one signed in, is not said again; Change account asks first, then clears the link and signs out', async () => {
     const unlink = vi.spyOn(api, 'unlink');
     const { user } = renderApp('#settings');
     const card = await account();
-    await user.click(await card.findByRole('button', { name: 'Unlink' }));
-    expect(card.queryByText(/^Linked account:/)).toBeNull();
+    await user.click(await card.findByRole('button', { name: 'Change account' }));
+    // The two actions beside each other say how they differ before one is pressed.
+    expect(
+      card.getByText('Sign out keeps this server for octocat. Change account lets another account sign in.'),
+    ).toBeTruthy();
+    expect(card.queryByText(/^Account of this server:/)).toBeNull();
     expect(card.queryByText(MISMATCH)).toBeNull();
     const dialog = within(await screen.findByRole('alertdialog'));
-    expect(dialog.getByText('Unlink octocat?')).toBeTruthy();
+    expect(dialog.getByText('Change the account from octocat?')).toBeTruthy();
     expect(
       dialog.getByText(
-        'Copilot signs out on this server, and the next sign-in links its account. Every thread on this server uses that account.',
+        'Copilot signs out on this server. Every thread on this server uses the next account that signs in.',
       ),
     ).toBeTruthy();
     expect(unlink).not.toHaveBeenCalled();
-    await user.click(dialog.getByRole('button', { name: 'Unlink' }));
+    await user.click(dialog.getByRole('button', { name: 'Change account' }));
     expect(unlink).toHaveBeenCalledWith('copilot');
-    expect(await card.findByText('Unlinked octocat and signed out. The next sign-in links its account.')).toBeTruthy();
-    expect(card.queryByText(/^Linked account:/)).toBeNull();
+    expect(
+      await card.findByText('Signed out octocat. Sign in with the account that this server uses from now on.'),
+    ).toBeTruthy();
+    expect(card.queryByText(/^Account of this server:/)).toBeNull();
     expect(card.getByText('Signed out')).toBeTruthy();
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
   });
 
-  test('Unlink of a gh sign-in says Copilot stays signed in and its account is linked', async () => {
+  test('Change account with a gh sign-in says Copilot stays signed in and its account is linked', async () => {
     const { user, card } = await renderAccount('?copilot=gh');
-    await user.click(await card.findByRole('button', { name: 'Unlink' }));
+    await user.click(await card.findByRole('button', { name: 'Change account' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(
       dialog.getByText(
         withUam(
-          'Copilot stays signed in as octocat in a way UAM cannot sign out, so this server links that account right away. Every thread on this server uses it.',
+          'Copilot stays signed in as octocat in a way UAM cannot sign out, so every thread on this server uses that account right away.',
         ),
       ),
     ).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: 'Unlink' }));
+    await user.click(dialog.getByRole('button', { name: 'Change account' }));
     expect(
       await card.findByText(
         withUam(
-          'Unlinked octocat. Copilot is still signed in as octocat in a way UAM cannot sign out, so this server is linked to that account now.',
+          'Copilot is still signed in as octocat in a way UAM cannot sign out, so this server uses that account now.',
         ),
       ),
     ).toBeTruthy();
   });
 
-  test('Unlink while signed out says there is nothing to sign out', async () => {
+  test('Change account while signed out says there is nothing to sign out', async () => {
     const { user, card } = await renderAccount('?copilot=out&linked=monalisa');
-    await user.click(await card.findByRole('button', { name: 'Unlink' }));
+    await user.click(await card.findByRole('button', { name: 'Change account' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(
       dialog.getByText(
-        'Copilot is already signed out. The next sign-in links its account. Every thread on this server uses that account.',
+        'Copilot is already signed out. Every thread on this server uses the next account that signs in.',
       ),
     ).toBeTruthy();
-    await user.click(dialog.getByRole('button', { name: 'Unlink' }));
-    expect(await card.findByText('Unlinked monalisa. The next sign-in links its account.')).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: 'Change account' }));
+    expect(
+      await card.findByText(
+        'This server no longer uses monalisa. Sign in with the account that this server uses from now on.',
+      ),
+    ).toBeTruthy();
   });
 
-  test('signed in as another account than the linked one: a warning, with Unlink and Sign out', async () => {
+  test('signed in as another account than the linked one: a warning, with Change account and Sign out', async () => {
     const { card } = await renderAccount('?mismatch=1');
     expect(await card.findByText(MISMATCH)).toBeTruthy();
-    expect(card.getByText('Linked account: monalisa')).toBeTruthy();
-    expect(card.getByRole('button', { name: 'Unlink' })).toBeTruthy();
+    expect(card.getByText('Account of this server: monalisa')).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Change account' })).toBeTruthy();
     expect(card.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
@@ -489,16 +499,16 @@ describe('the app while Copilot is signed in to another account', () => {
     expect(await blocked()).toBeTruthy();
   });
 
-  test('Open Settings lands on the Copilot account; after Unlink the block lifts', async () => {
+  test('Open Settings lands on the Copilot account; after Change account the block lifts', async () => {
     const { user } = renderApp('?mismatch=1');
     await blocked();
     await user.click(screen.getByRole('button', { name: 'Open Settings' }));
     const card = within(await screen.findByRole('region', { name: 'GitHub Copilot' }));
     await waitFor(() => expect(document.activeElement?.id).toBe('account-copilot-title'));
-    expect(await card.findByText('Linked account: monalisa')).toBeTruthy();
-    await user.click(card.getByRole('button', { name: 'Unlink' }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Unlink' }));
-    expect(await card.findByText(/^Unlinked monalisa and signed out\./)).toBeTruthy();
+    expect(await card.findByText('Account of this server: monalisa')).toBeTruthy();
+    await user.click(card.getByRole('button', { name: 'Change account' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Change account' }));
+    expect(await card.findByText(/^Signed out monalisa\./)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Copilot is signed in to another account' })).toBeNull(),

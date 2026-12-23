@@ -412,7 +412,7 @@ func (m *Manager) claimIssue(ctx context.Context, id string, issue store.WebSpec
 	defer m.mu.Unlock()
 	for _, s := range m.sessions {
 		if s.projectID == id && s.stage == StageActive && m.issueLocked(s) == issue {
-			return nil, newError(http.StatusConflict, "the issue is already in the Thread “%s”", cmp.Or(s.name, s.title, "New thread"))
+			return nil, newError(http.StatusConflict, "the issue is already in the thread “%s”", cmp.Or(s.name, s.title, "New thread"))
 		}
 	}
 	if _, running := m.creating[key]; running {

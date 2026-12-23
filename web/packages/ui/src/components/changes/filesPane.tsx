@@ -33,7 +33,8 @@ export function FilesPane({
           ? 'flex-1'
           : expanded
             ? 'w-[28%] min-w-80 bg-rail pt-2'
-            : 'max-h-[40%] shrink-0 border-b border-hairline',
+            : // In a low window (a page at 200%) the pane scrolls: what does not fit would be drawn over the file.
+              'max-h-[40%] shrink-0 overflow-y-auto border-b border-hairline',
       )}
     >
       {evidence}
@@ -90,7 +91,7 @@ export function FilesPane({
       )}
       <div
         ref={body}
-        className="min-h-40 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3"
+        className={cn('flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3', openFile ? 'min-h-20' : 'min-h-40')}
         aria-busy={!data && !error ? true : undefined}
         onScroll={keepPlace}
       >

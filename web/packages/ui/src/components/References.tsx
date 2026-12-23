@@ -165,7 +165,7 @@ function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
       {target && locate && r.status !== 'ambiguous' ? (
         <button
           type="button"
-          title="Show where this Thread defined it"
+          title="Show where this thread defined it"
           className={cn(rowClass, ROW, 'text-[length:inherit] text-[color:inherit]')}
           onClick={() => locate(target)}
         >
@@ -188,7 +188,7 @@ function ReferenceRow({ id, r }: Readonly<{ id: string; r: Reference }>) {
                 {c.item_id && locate ? (
                   <button
                     type="button"
-                    title="Show where this Thread defined it"
+                    title="Show where this thread defined it"
                     className={cn(rowClass, ROW, 'text-[length:inherit] text-body')}
                     onClick={() => locate(c.item_id!)}
                   >

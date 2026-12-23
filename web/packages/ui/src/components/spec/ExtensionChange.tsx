@@ -131,7 +131,7 @@ export function ChangeDialog({
       </dl>
       {install ? (
         <p className="mt-4 rounded-md bg-warning-wash px-2.5 py-2 text-ui text-warning">
-          An extension's scripts and hooks run in this Project's Threads. Install only what your team trusts.
+          An extension's scripts and hooks run in this Project's threads. Install only what your team trusts.
         </p>
       ) : (
         <p className="mt-4 text-ui text-body">Keeps its config files.</p>

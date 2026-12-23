@@ -31,7 +31,7 @@ test("signed-out Copilot shows a banner with Open Settings, and the account says
   await expect(account.getByRole('textbox', { name: 'Or sign in with a token' })).toBeEditable();
   await expect(account.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled();
 
-  await account.getByRole('button', { name: 'Check again' }).first().click();
+  await account.getByRole('button', { name: 'Check again' }).click();
   await expect(state).toContainText('Copilot says: Not authenticated');
   await expect(account.getByRole('alert')).toHaveCount(0);
   expect(await uam.api('GET', '/api/providers/copilot/account')).toMatchObject({ signed_in: false });

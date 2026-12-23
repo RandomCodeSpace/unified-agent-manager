@@ -11,7 +11,7 @@ const row = (id: string) => document.querySelector<HTMLElement>(`nav [data-task-
 const marks = (id: string) => [...row(id).querySelectorAll<HTMLElement>('[data-brand]')].map((m) => m.dataset.brand);
 const pill = (id: string) => row(id).querySelector<HTMLElement>('[data-more]');
 
-/** The app with Show provider icons on Threads stored on. */
+/** The app with Show provider icons on threads stored on. */
 async function withIcons() {
   const state = data.seed();
   state.settings.provider_icons = true;
@@ -29,7 +29,7 @@ async function sendT1(mock: ReturnType<typeof renderApp>['mock'], models?: Model
   act(() => mock.broadcast('session', { session: { ...summary, models_used: models } }));
 }
 
-describe('Show provider icons on Threads', () => {
+describe('Show provider icons on threads', () => {
   test('off by default: no row shows marks', async () => {
     renderApp();
     await sidebar();
@@ -42,7 +42,7 @@ describe('Show provider icons on Threads', () => {
     const { user } = renderApp('#settings');
     await user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }, { timeout: 5000 }));
     const section = within(await screen.findByRole('region', { name: 'Conversation' }));
-    const toggle = section.getByRole('switch', { name: 'Show provider icons on Threads' });
+    const toggle = section.getByRole('switch', { name: 'Show provider icons on threads' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /2 providers whose models used the most AI units/,

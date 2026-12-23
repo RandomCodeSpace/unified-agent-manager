@@ -21,7 +21,7 @@ const (
 	FactIssues   = "issue templates"
 	FactLanguage = "languages"
 	FactAPI      = "API files"
-	FactThreads  = "past Threads"
+	FactThreads  = "past threads"
 )
 
 // A Fact is one thing UAM read about a Project without a model: Label
@@ -207,7 +207,7 @@ func ThreadFacts(titles []string) []Fact {
 			}
 		}
 		if n >= minThreadKind {
-			out = append(out, Fact{FactThreads, fmt.Sprintf("%d of the last %d Threads %s", n, len(titles), kind.did), kind.terms})
+			out = append(out, Fact{FactThreads, fmt.Sprintf("%d of the last %d threads %s", n, len(titles), kind.did), kind.terms})
 		}
 	}
 	return out

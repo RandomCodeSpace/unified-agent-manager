@@ -44,7 +44,7 @@ test('a trigger that carries its own description keeps it while the tip is open'
   );
   await userEvent.tab();
   await screen.findByRole('tooltip');
-  expect(screen.getByRole('button', { name: 'Usage' }).getAttribute('aria-describedby')).toBe('own');
+  expect(screen.getByRole('button', { name: /^Usage/ }).getAttribute('aria-describedby')).toBe('own');
 });
 
 test('a tip that only repeats the accessible name adds no description', async () => {

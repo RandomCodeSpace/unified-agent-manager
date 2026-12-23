@@ -263,7 +263,7 @@ function AutoRunSwitch({
         id="sdd-auto-run"
         label="Start the next step by itself"
         helpVisible
-        help="When a guided step ends, Allow all starts the next one. Assisted asks the Decision model whether the step left a question for you, and waits only then, saying why. Safe always waits. A blocker, a question from the agent, a queued message or Stop always pauses. Hold in the step row keeps a Thread waiting until you resume. Off by default."
+        help="When a guided step ends, Allow all starts the next one. Assisted asks the Decision model whether the step left a question for you, and waits only then, saying why. Safe always waits. A blocker, a question from the agent, a queued message or Stop always pauses. Hold in the step row keeps a thread waiting until you resume. Off by default."
         checked={on}
         disabled={saving}
         onChange={(next) => void change(next)}
@@ -358,7 +358,7 @@ function ExtensionStepsSwitch({
         id="sdd-extension-steps"
         label="Show extension hooks and commands"
         helpVisible
-        help="A Spec Kit Thread lists the hooks its extensions add to a step in the turn's steps, not in the reply, and More steps next to the next step runs an offered hook or an extension's own commands. Off by default."
+        help="The hooks that Spec Kit extensions add to a step are in the turn's steps, not in the reply. More steps, beside the next step, runs an offered hook or an extension's own commands. Off by default."
         checked={on}
         disabled={saving}
         onChange={change}

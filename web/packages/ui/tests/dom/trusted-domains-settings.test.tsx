@@ -27,9 +27,7 @@ describe('Trusted domains settings', () => {
   test('shows empty state, opens inline form and cancels with Escape', async () => {
     const { user, section } = await openTrustedDomains();
     expect(
-      section.getByText(
-        'Pages that agents make (published pages, opened HTML files and diagrams) can load images, fonts, scripts and data from these domains, and can send data to them. With no domains, those pages load only their own files.',
-      ),
+      section.getByText('Pages that agents make can load files from these domains, and can send data to them.'),
     ).toBeTruthy();
     expect(section.getByText('No trusted domains.')).toBeTruthy();
     expect(section.queryByText(/Applies to published pages/)).toBeNull();

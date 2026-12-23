@@ -159,9 +159,9 @@ func TestShipAsksAboutCommitsOfOthers(t *testing.T) {
 		}
 		theirs("one.txt")
 		theirs("two.txt")
-		h.want(shipNeedsYou, "2 new commits on the request are not from this Thread")
+		h.want(shipNeedsYou, "2 new commits on the request are not from this thread")
 		h.later(shipGrace)
-		h.want(shipNeedsYou, "2 new commits on the request are not from this Thread")
+		h.want(shipNeedsYou, "2 new commits on the request are not from this thread")
 		if h.local() != before || h.merges() != 0 {
 			t.Fatalf("moved to %s, %d merges", h.local(), h.merges())
 		}
@@ -175,7 +175,7 @@ func TestShipAsksAboutCommitsOfOthers(t *testing.T) {
 			t.Fatal("the accepted head was not brought here")
 		}
 		theirs("three.txt")
-		h.want(shipNeedsYou, "1 new commit on the request is not from this Thread")
+		h.want(shipNeedsYou, "1 new commit on the request is not from this thread")
 		h.ship(true)
 		h.later(shipGrace)
 		h.pass()
@@ -237,7 +237,7 @@ func TestShipTellsAnUpdateFromOtherCommits(t *testing.T) {
 				})
 				h.pass()
 				h.set(func(h *shipHost) { h.onHost(h.branch, func(dir string) { more(t, dir) }) })
-				h.want(shipNeedsYou, "1 new commit on the request is not from this Thread")
+				h.want(shipNeedsYou, "1 new commit on the request is not from this thread")
 				if h.local() != before {
 					t.Fatal("brought another's commit here")
 				}

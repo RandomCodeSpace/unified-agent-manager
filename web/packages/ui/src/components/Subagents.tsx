@@ -39,7 +39,6 @@ import { cn } from '../lib/cn';
 import { isRealUserTurn } from '../lib/turnState';
 import { formatCount } from '../lib/cost';
 import {
-  IDENTITY_LIMIT,
   RUNS_KEPT,
   backgroundCommands,
   commandRunning,
@@ -56,7 +55,6 @@ import {
   totalTokens,
   type CountPart,
   type FollowUp,
-  type IdentityTone,
   type Replies,
   type SubagentCounts,
 } from '../lib/subagents';
@@ -437,16 +435,28 @@ export function SubagentScope({
   );
 }
 
-// Identity tones as whole class names, so Tailwind sees them.
-export const DOT: Record<IdentityTone, string> = {
-  lime: 'bg-badge-lime',
-  pink: 'bg-badge-pink',
-  cyan: 'bg-badge-cyan',
-  amber: 'bg-badge-amber',
-  teal: 'bg-badge-teal',
-};
+/** A subagent's mark: its place in its reply. A number, as a hue would read as a state; a dot where it has none. */
+function PlaceMark({ place, className }: Readonly<{ place?: number; className?: string }>) {
+  if (!place)
+    return (
+      <span aria-hidden="true" className={cn('inline-block size-1.5 shrink-0 rounded-full bg-faint', className)} />
+    );
+  return (
+    <span
+      aria-hidden="true"
+      data-subagent-place=""
+      className={cn(
+        'inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-fill px-1 text-meta leading-none font-medium text-muted tabular-nums',
+        className,
+      )}
+    >
+      {place}
+    </span>
+  );
+}
+
 /**
- * A subagent wherever uam names it (DESIGN.md Transcript, "A subagent by name"): its identity dot and its
+ * A subagent wherever uam names it (DESIGN.md Transcript, "A subagent by name"): its mark (PlaceMark) and its
  * name (`children`, else `name`). Where the Thread can show it, a button that opens it in the
  * Conversation pane; `still` inside another control, never a button.
  */
@@ -465,7 +475,7 @@ export function SubagentTag({
   className?: string;
   children?: ReactNode;
 }>) {
-  const tone = useSubagentReplies()?.tones.get(id);
+  const place = useSubagentReplies()?.places.get(id);
   const show = useActions()?.show;
   // A button is one unbreakable box; in prose the tag is an inline span acting as one, so a long name wraps.
   if (prose && show && !still) {
@@ -486,17 +496,14 @@ export function SubagentTag({
           className,
         )}
       >
-        <span
-          aria-hidden="true"
-          className={cn('mr-1 inline-block size-1.5 rounded-full align-middle', tone ? DOT[tone] : 'bg-faint')}
-        />
+        <PlaceMark place={place} className="mr-1 align-middle" />
         {children ?? name}
       </span>
     );
   }
   const body = (
     <>
-      <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', tone ? DOT[tone] : 'bg-faint')} />
+      <PlaceMark place={place} />
       {children ?? <span className="truncate">{name}</span>}
     </>
   );
@@ -602,20 +609,17 @@ export function Took({
 }
 
 /**
- * A reply's subagents (DESIGN.md subagent chip): identity dots (the `Workflow` glyph past five
- * calls), then "3 subagents · 1.2M tokens · 2 done · 1 failed", and "2 of 3 loaded" while some of
+ * A reply's subagents (DESIGN.md subagent chip): the `Workflow` glyph, then "3 subagents · 1.2M tokens · 2 done · 1 failed", and "2 of 3 loaded" while some of
  * the reply's calls have no subagent here yet. It opens the agents sheet on their list, filtered
  * to the reply (`reply`; the whole list without one).
  */
 export function SubagentChip({
   subagents,
   calls,
-  tones,
   reply,
 }: Readonly<{
   subagents: Subagent[];
   /** The reply's `task` calls, loaded or not. */ calls: number;
-  tones: ReadonlyMap<string, IdentityTone>;
   reply?: string;
 }>) {
   const actions = useActions();
@@ -636,16 +640,7 @@ export function SubagentChip({
       className="-mx-1.5 flex min-w-0 max-w-full justify-start text-left font-normal text-muted pointer-coarse:min-h-11"
       onClick={() => actions?.open({ reply })}
     >
-      {total <= IDENTITY_LIMIT ? (
-        <span aria-hidden="true" className="flex shrink-0 items-center gap-1">
-          {subagents.map((s) => {
-            const tone = tones.get(s.id);
-            return <span key={s.id} className={cn('size-1.5 rounded-full', tone ? DOT[tone] : 'bg-faint')} />;
-          })}
-        </span>
-      ) : (
-        <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-      )}
+      <Workflow aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
       <span className="min-w-0 truncate tabular-nums">
         <Counts
           c={c}
@@ -677,7 +672,7 @@ const UNDER_NAME = 'pl-[calc(var(--spacing)*(8+var(--depth)*4.5))]';
 
 /**
  * One subagent (DESIGN.md subagent row) in the sheet's list: its state
- * glyph, identity dot (while its reply has at most five), name, caption (what it is doing now, the
+ * glyph, its place in its reply (of two or more), name, caption (what it is doing now, the
  * first line of its result, or its error, in `error`), duration and tokens; on a phone the caption
  * takes a second line. One spawned by another is indented under it. A press opens it in the
  * Conversation pane, or with `onOpen` (the sheet's list) its reader, `open` while it shows.
@@ -685,13 +680,14 @@ const UNDER_NAME = 'pl-[calc(var(--spacing)*(8+var(--depth)*4.5))]';
  */
 export const SubagentRow = memo(function SubagentRow({
   subagent: s,
-  tone,
+  place,
   depth = 0,
   onOpen,
   open = false,
 }: {
   subagent: Subagent;
-  tone?: IdentityTone;
+  /** Its place in its reply, from 1. */
+  place?: number;
   depth?: number;
   onOpen?: (s: Subagent, row: HTMLElement) => void;
   open?: boolean;
@@ -726,7 +722,7 @@ export const SubagentRow = memo(function SubagentRow({
         <span className="flex size-4 shrink-0 items-center justify-center">
           <SubagentMark status={s.status} />
         </span>
-        {tone && <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', DOT[tone])} />}
+        {!!place && <PlaceMark place={place} />}
         <span
           className={cn(
             'min-w-0 truncate',

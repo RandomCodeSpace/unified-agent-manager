@@ -313,7 +313,7 @@ async function tipOf(page: Page, title: string) {
   return text;
 }
 
-test('opened at its bare address, as the installed app opens it, UAM comes back to the Thread this browser showed last', async ({
+test('opened at its bare address, as the installed app opens it, UAM comes back to the thread this browser showed last', async ({
   page,
   project,
   model,
@@ -582,7 +582,7 @@ test('search names a Thread once, and its passages read as text without Markdown
   await expect(found).toHaveCount(0);
 });
 
-test("the draft picks where the Thread runs; a row's tip names the worktree's branch for a Thread in its own worktree and the folder's for one in the folder", async ({
+test("the draft picks where the Thread runs; a row's tip names the worktree's branch for a thread in its own worktree and the folder's for one in the folder", async ({
   page,
   uam,
   project,
@@ -595,7 +595,7 @@ test("the draft picks where the Thread runs; a row's tip names the worktree's br
   await openHome(page);
   await filterTo(page, project);
   await newThread(page, project);
-  const place = page.getByRole('radiogroup', { name: 'Where this Thread runs' });
+  const place = page.getByRole('radiogroup', { name: 'Where this thread runs' });
   await expect(place.getByRole('radio', { name: 'Project folder' })).toBeChecked();
   await place.getByRole('radio', { name: 'New worktree' }).click();
   await expect(place.getByRole('radio', { name: 'New worktree' })).toBeChecked();

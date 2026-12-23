@@ -332,7 +332,7 @@ function SpecOffers({
     ...(off.thread
       ? [
           {
-            title: `${off.thread} in this Thread`,
+            title: `${off.thread} in this thread`,
             reason: 'Declined: you chose Not now',
             again: control.reoffer,
           },
@@ -459,7 +459,7 @@ function SubagentTab({ subagent: s, tab, onRun }: Readonly<{ subagent: Subagent;
         <Tile label="Runs" value={String(Math.max(1, s.runs?.length ?? 0))} />
       </div>
       <p className="mt-2 text-caption text-muted">
-        AI credits are counted for the Thread as a whole, not per subagent.
+        AI credits are counted for the thread as a whole, not per subagent.
       </p>
     </PanelSection>
   );

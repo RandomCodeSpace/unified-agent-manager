@@ -111,10 +111,10 @@ func TestSpecSuggestRanksOncePerCatalog(t *testing.T) {
 		noErr(t, err)
 	}
 	var prompts []string
-	rankHook(prov, `{"suggestions":[{"id":"e1","reason":"2 of the last 3 Threads fixed bugs; this gives them one flow."}]}`, &prompts)
+	rankHook(prov, `{"suggestions":[{"id":"e1","reason":"2 of the last 3 threads fixed bugs; this gives them one flow."}]}`, &prompts)
 	got, err := m.SpecSuggestions(t.Context(), id, false)
 	noErr(t, err)
-	want := "bug/utility=2 of the last 3 Threads fixed bugs; this gives them one flow. [.github/ISSUE_TEMPLATE, 2 of the last 3 Threads fixed bugs]\n" +
+	want := "bug/utility=2 of the last 3 threads fixed bugs; this gives them one flow. [.github/ISSUE_TEMPLATE, 2 of the last 3 threads fixed bugs]\n" +
 		"gh-sync/facts=Matches this Project's git host and issue templates. [github.com remote, .github/ISSUE_TEMPLATE]"
 	if !got.On || got.CheckedAt == nil || got.Note != "" || rows(got.Suggestions) != want || len(got.Dismissed) != 0 {
 		t.Fatalf("suggestions = %+v\n%s", got, rows(got.Suggestions))

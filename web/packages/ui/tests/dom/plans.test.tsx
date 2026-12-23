@@ -68,13 +68,13 @@ describe('native plan review', () => {
     const reader = within(await screen.findByRole('dialog', { name: 'Plan' }));
     expect(reader.getByText('Reviewed')).toBeTruthy();
     await user.click(reader.getByRole('button', { name: 'Current draft' }));
-    expect(reader.getByText('The current draft is unavailable while this Thread is closed.')).toBeTruthy();
+    expect(reader.getByText('The current draft is unavailable while this thread is closed.')).toBeTruthy();
     expect(draft).not.toHaveBeenCalled();
     view.rerender(<ReadPlan plan={plan} sessionId="task" draftAvailable />);
     await reader.findByRole('heading', { name: 'Reopened draft' });
     expect(draft).toHaveBeenCalledTimes(1);
     view.rerender(<ReadPlan plan={plan} sessionId="task" draftAvailable={false} />);
-    expect(reader.getByText('The current draft is unavailable while this Thread is closed.')).toBeTruthy();
+    expect(reader.getByText('The current draft is unavailable while this thread is closed.')).toBeTruthy();
     await user.click(reader.getByRole('button', { name: 'Current draft', pressed: true }));
     expect(reader.getByText('Reviewed')).toBeTruthy();
   });

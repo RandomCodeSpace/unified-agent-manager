@@ -1,6 +1,7 @@
 // What every Settings page shares: its cards, its rows, and how a change is saved.
 import { useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useApi } from '../../ApiContext';
+import { firstSentence } from '../../lib/firstSentence';
 import { describeError, type Settings, type SettingsPatch } from '../../api';
 import type { Motion } from '../../lib/motion';
 import type { Theme } from '../../lib/theme';
@@ -46,27 +47,28 @@ export function Section({
       {/* On a phone, the head goes with its title: an empty line would leave a gap (Settings.tsx). */}
       <div data-page-head={(pageTitle && !subtitle && !help) || undefined} className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {/* A page's own title: a phone shows it in the sheet's head already (`data-page-title`, hidden there). */}
-          <div data-page-title={pageTitle || undefined} className="flex items-center gap-1">
+          {/* A page's own title: a phone shows it in the sheet's head already, and says the first sentence of its help
+              in its place (`data-page-title`, `data-page-help`: Settings.tsx). */}
+          <div className="flex items-center gap-1">
             <h2
               id={`${id}-title`}
+              data-page-title={pageTitle || undefined}
               tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
               className="text-display-sm text-ink"
             >
               {title}
             </h2>
+            {pageTitle && typeof help === 'string' && (
+              <p data-page-help aria-hidden="true" className="hidden text-caption text-muted">
+                {firstSentence(help)}
+              </p>
+            )}
             {help && (
               <HelpTip label={title} id={`${id}-help`}>
                 {help}
               </HelpTip>
             )}
           </div>
-          {/* What the help tip of the hidden title says, which a phone would else not have. */}
-          {pageTitle && help && (
-            <p data-page-help className="hidden text-caption text-muted">
-              {help}
-            </p>
-          )}
           {subtitle && <p className="text-caption text-muted">{subtitle}</p>}
         </div>
         <div ref={setSlot} className="flex shrink-0 items-center gap-2 empty:hidden" />

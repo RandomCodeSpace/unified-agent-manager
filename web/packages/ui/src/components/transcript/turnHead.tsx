@@ -4,7 +4,6 @@ import { retryText } from '../../lib/failure';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt } from '../../lib/receipts';
-import type { IdentityTone } from '../../lib/subagents';
 import {
   completedDuration,
   formatMs,
@@ -28,10 +27,8 @@ import { UamMark } from '../ui/uam';
 import { LiveLine } from './liveLine';
 import {
   NO_SUBAGENTS,
-  NO_TONES,
   sameEntries,
   sameList,
-  sameTones,
   streamingIn,
   type ReplyEnd,
   type StepContext,
@@ -102,7 +99,7 @@ const EARLY_TONE = {
  */
 export function ownerReason(reason: string | undefined): string | undefined {
   if (!reason) return undefined;
-  if (/^uam budget:/i.test(reason)) return 'the Thread reached its budget, so uam held the call';
+  if (/^uam budget:/i.test(reason)) return 'the thread reached its budget, so uam held the call';
   const fuse = /^uam fuse: (\S+) refused (\d{3})\b[^;]*;\s*reopens (.+)$/i.exec(reason);
   if (fuse) return `uam paused calls to ${fuse[1]} after it refused them (${fuse[2]}); they open again at ${fuse[3]}`;
   return /^uam [\w-]+:/i.test(reason) ? undefined : reason;
@@ -144,7 +141,6 @@ export const TurnHead = memo(
     subagents = NO_SUBAGENTS,
     calls = subagents.length,
     replyKey,
-    tones = NO_TONES,
     reply,
     noReply = false,
     caption,
@@ -171,7 +167,6 @@ export const TurnHead = memo(
     /** The subagents the reply spawned: a chip in the details that opens their list in the agents sheet. */ subagents?: Subagent[];
     /** The reply's `task` calls, loaded or not. */ calls?: number;
     /** The reply's key (its message's id, "start" before any): the chip opens the sheet's list filtered to it. */ replyKey?: string;
-    tones?: ReadonlyMap<string, IdentityTone>;
   }>) {
     // Item IDs are local to their agent; main-turn identities stay unchanged.
     const scope = agentId ? 'agent-turn' : 'turn';
@@ -414,9 +409,7 @@ export const TurnHead = memo(
                         {`Todos ${todo.done ?? 0} of ${todo.total}`}
                       </Button>
                     )}
-                    {subagents.length > 0 && (
-                      <SubagentChip subagents={subagents} calls={calls} tones={tones} reply={replyKey} />
-                    )}
+                    {subagents.length > 0 && <SubagentChip subagents={subagents} calls={calls} reply={replyKey} />}
                     {ledger.summary && (
                       <Button
                         data-turn-references=""
@@ -471,7 +464,6 @@ export const TurnHead = memo(
       // What it says, whatever it was counted from.
       summary: (x, y) => JSON.stringify(x) === JSON.stringify(y),
       subagents: (x = NO_SUBAGENTS, y = NO_SUBAGENTS) => sameList(x, y),
-      tones: (x = NO_TONES, y = NO_TONES) => sameTones(x, y, b.subagents ?? NO_SUBAGENTS),
       ctx: (x, y) =>
         sameProps(x, y, {
           streamingId: (m, n) => streamingIn(a.entries, m) === streamingIn(b.entries, n),
@@ -505,12 +497,13 @@ function TurnFacts({
             const reason = p.tone === 'error' ? ownerReason(p.reason) : undefined;
             return (
               <span key={k} className={cn(p.tone === 'error' && 'text-error')}>
-                {k > 0 && (
-                  <span aria-hidden="true" className="mr-1.5 text-faint">
+                {reason ? `${p.text}: ${reason}` : p.text}
+                {/* After a part, not before the next: a wrapped line starts with its words. */}
+                {k < summary.parts.length - 1 && (
+                  <span aria-hidden="true" className="ml-1.5 text-faint">
                     ·
                   </span>
                 )}
-                {reason ? `${p.text}: ${reason}` : p.text}
               </span>
             );
           })}
@@ -521,7 +514,7 @@ function TurnFacts({
       {!agent && timing?.budget_wrap_at && (
         <p
           className="text-warning"
-          title="UAM told the agent to wrap up near the Thread's budget. Change it in Tools > Usage."
+          title="UAM told the agent to wrap up near the thread's budget. Change it in Tools > Usage."
         >
           {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
         </p>

@@ -81,7 +81,7 @@ describe('Specs go to in the setup dialog', () => {
     await choose(user, MOCK_SPECS_REPO);
     await where.findByText(/Git repo on/);
     expect(where.getByText(/Spec Kit files go in/).textContent).toContain('unified-agent-manager/');
-    expect(where.getByText(/outside the Thread folder\. Changes and Rewind do not track edits there\./)).toBeTruthy();
+    expect(where.getByText(/outside the thread folder\. Changes and Rewind do not track edits there\./)).toBeTruthy();
     expect(where.getByText(/^Backups include/).textContent).toBe(`Backups include ${MOCK_SPECS_REPO}.`);
     await user.click(dialog.getByRole('button', { name: 'Set up and start' }));
     await waitFor(() => expect(setup).toHaveBeenCalled());

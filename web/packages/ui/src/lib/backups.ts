@@ -65,9 +65,9 @@ export function backupWhen(iso: string, now = new Date(), locale?: string): stri
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
-/** "14 Projects, 398 Threads and 6 Routines"; `last` joins the last two. */
+/** "14 projects, 398 threads and 6 routines"; `last` joins the last two. */
 export function countsText(c: { projects: number; threads: number; routines: number }, last = ' and '): string {
-  return `${plural(c.projects, 'Project')}, ${plural(c.threads, 'Thread')}${last}${plural(c.routines, 'Routine')}`;
+  return `${plural(c.projects, 'project')}, ${plural(c.threads, 'thread')}${last}${plural(c.routines, 'routine')}`;
 }
 
 /** The shortest passphrase Make backup takes. */

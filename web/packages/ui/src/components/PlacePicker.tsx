@@ -103,7 +103,7 @@ function BranchMenu({
   const selfWorking = !!self && LIVE.includes(self.state);
   const reason: ReactNode =
     !switching || !data ? null : selfWorking || (data.busy && data.busy.id === self?.id) ? (
-      'This Thread is working. The branch can change when it finishes.'
+      'This thread is working. The branch can change when it finishes.'
     ) : data.busy ? (
       <>
         <span className="font-medium text-ink">{data.busy.name}</span> is working. The branch can change when it
@@ -361,7 +361,7 @@ export function DraftPlaceFoot({
     <div data-place="" className="flex min-w-0 items-center gap-1 text-caption">
       {offers(project, 'worktree') && (
         <Segmented
-          aria-label={routine ? 'Where each run works' : 'Where this Thread runs'}
+          aria-label={routine ? 'Where each run works' : 'Where this thread runs'}
           value={worktree ? 'worktree' : 'current'}
           className={routine ? undefined : 'ml-1'}
           onValueChange={(v) => {

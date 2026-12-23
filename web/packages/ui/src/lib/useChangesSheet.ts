@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { popupOpen, threadCovered } from './overlays';
+import { THREAD_ACTIONS, popupOpen, threadCovered } from './overlays';
 
 /** The open Thread's Changes sheet: whether it is open, its Esc, and where focus goes back as it closes. */
 export function useChangesSheet(narrow: boolean, low: boolean) {
@@ -21,15 +21,18 @@ export function useChangesSheet(narrow: boolean, low: boolean) {
     [low],
   );
   // What had focus when Changes opened (the work column's head, a turn's "View changes"); focus goes back there on
-  // close, or, once it is gone (the column's sheet closed), to the count line's Changes.
+  // close, or, once it is gone (the column's sheet closed), to the count line's Changes, else to the
+  // Thread's actions menu.
   const changesOpener = useRef<Element | null>(null);
   const focusChangesOpener = () => {
     const opener = changesOpener.current;
     changesOpener.current = null;
+    // Another panel opens and Changes was not there: the focus is that panel's.
+    if (!opener) return;
     const back =
       opener instanceof HTMLElement && opener.isConnected && opener !== document.body
         ? opener
-        : document.getElementById('changes-link');
+        : (document.getElementById('changes-link') ?? document.getElementById(THREAD_ACTIONS));
     // The work column, whose head opened it, is hidden under the panel until the panel's place is given back.
     if (back?.closest('[hidden]')) requestAnimationFrame(() => back.focus());
     else back?.focus();

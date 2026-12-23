@@ -293,7 +293,7 @@ function ChildEventRow({
           edge={edge}
           className={grid}
         >
-          <div className={words}>Started by this Thread</div>
+          <div className={words}>Started by this thread</div>
         </StepFrame>
       );
     case 'ask':
@@ -765,7 +765,7 @@ export function WakeCaption({ timing, className }: Readonly<{ timing: Wake; clas
     <div role="note" className={cn('flex min-h-7 items-start gap-1.5 text-caption text-muted', className)}>
       <Zap aria-hidden="true" className="mt-1.5 size-3 shrink-0 text-faint" />
       <span className="py-1">
-        <Uam /> woke this Thread:{' '}
+        <Uam /> woke this thread:{' '}
         {(timing.woke ?? []).map((w, i) => {
           const live = sessions.find((s) => s.id === w.thread);
           const name = live?.name || live?.title || w.name || 'a thread it started';

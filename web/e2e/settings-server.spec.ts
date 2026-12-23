@@ -17,8 +17,9 @@ test('the Copilot CLI card shows the installed version, then a newer release wit
   expect(real.installed).toMatch(/^\d+\.\d+\.\d+/);
   await openSettings(page, 'GitHub Copilot');
   const card = page.getByRole('group', { name: 'Copilot CLI' });
+  const again = page.getByRole('region', { name: 'GitHub Copilot' }).getByRole('button', { name: 'Check again' });
   await expect(card.getByText(real.installed, { exact: true })).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  await expect(again).toBeEnabled();
 
   // What the release check answers depends on the network: the next two reads are answered here.
   const checked_at = new Date().toISOString();
@@ -30,7 +31,7 @@ test('the Copilot CLI card shows the installed version, then a newer release wit
     checked_at,
   };
   await page.route(/\/api\/providers\/copilot\/cli(\?|$)/, (route) => route.fulfill({ json: cli }));
-  await card.getByRole('button', { name: 'Check again' }).click();
+  await again.click();
   await expect(card.getByRole('status').first()).toHaveText(/^9\.9\.9 available · Checked /);
   await expect(card.getByText(real.installed, { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Update to 9.9.9' })).toBeVisible();
@@ -43,7 +44,7 @@ test('the Copilot CLI card shows the installed version, then a newer release wit
     checked_at,
     check_error: 'the registry answered 503 Service Unavailable',
   };
-  await card.getByRole('button', { name: 'Check again' }).click();
+  await again.click();
   await expect(
     card.getByText('Could not check for a newer release: the registry answered 503 Service Unavailable', {
       exact: true,

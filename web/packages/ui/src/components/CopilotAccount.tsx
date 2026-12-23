@@ -78,9 +78,9 @@ const inProgress = (d: DeviceSignIn | null) => d?.state === 'starting' || d?.sta
  * never kept here), and sign out of a stored sign-in. Each applies to every Task on this server, so a replaced or
  * removed sign-in is confirmed first. Device sign-in is offered only while signed out: its restart would cut open
  * conversations. The server is linked to one account, the first one signed in: a sign-in as another is refused, and
- * Unlink (confirmed) clears the link and signs out a stored sign-in.
+ * Change account (confirmed) clears the link and signs out a stored sign-in. `checks` counts the section's Check again.
  */
-export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }>) {
+export function CopilotAccount({ provider, checks = 0 }: Readonly<{ provider: ProviderInfo; checks?: number }>) {
   const api = useApi();
   const { meta, refreshMeta } = useApp();
   const [account, setAccount] = useState<ProviderAccount | null>(null);
@@ -90,10 +90,15 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [checked, setChecked] = useState(checks);
+  if (checked !== checks) {
+    setChecked(checks);
+    setDone(null);
+  }
   const [replacing, setReplacing] = useState(false);
   const replace = useConfirm<true>();
   const signOut = useConfirm<true>();
-  // The login being unlinked and what Unlink does to the sign-in: the dialog keeps its words while it closes, after
+  // The login being unlinked and what Change account does to the sign-in: the dialog keeps its words while it closes, after
   // the link is gone.
   const unlink = useConfirm<{ login: string; signsOut: boolean; text: string }>();
   const [device, setDevice] = useState<DeviceSignIn | null>(null);
@@ -130,7 +135,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
     return () => {
       current = false;
     };
-  }, [api, name, reads, started, tooOld]);
+  }, [api, name, reads, checks, started, tooOld]);
   // The catalogs disagree with what was just read: reload them, so the signed-out banner and the models follow. A
   // sign-in GitHub refuses is listed as signed out.
   const listedOut = provider.signed_out === true;
@@ -266,8 +271,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   }
 
   async function confirmUnlink() {
-    const was = unlink.target?.login ?? 'the account';
-    const signedOutNow = unlink.target?.signsOut ? ' and signed out' : '';
+    const { login = 'the account', signsOut } = unlink.target ?? {};
     unlink.close();
     setBusy(true);
     setFormError(null);
@@ -277,14 +281,17 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       setAccount(a);
       setReplacing(false);
       const who = a.login ? ` as ${a.login}` : '';
+      const next = 'Sign in with the account that this server uses from now on.';
       setDone(
         a.signed_in
-          ? `Unlinked ${was}. Copilot is still signed in${who} in a way UAM cannot sign out, so this server is linked to that account now.`
-          : `Unlinked ${was}${signedOutNow}. The next sign-in links its account.`,
+          ? `Copilot is still signed in${who} in a way UAM cannot sign out, so this server uses that account now.`
+          : signsOut
+            ? `Signed out ${login}. ${next}`
+            : `This server no longer uses ${login}. ${next}`,
       );
       refresh.current();
     } catch (e) {
-      setFormError(`Could not unlink: ${describeError(e)}`);
+      setFormError(`Could not change the account: ${describeError(e)}`);
     } finally {
       setBusy(false);
     }
@@ -325,20 +332,21 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       (account.host || GITHUB) !== (linked.host || GITHUB));
   // The gh sign-in says how in the headline; another source in a line under it.
   const viaGh = account.signed_in && account.source === 'gh-cli' && !env;
-  // Unlink signs out only a stored sign-in; another stays signed in and its account is linked at once.
+  // Change account signs out only a stored sign-in; another stays signed in and its account is linked at once.
   const unlinkSignsOut = account.signed_in && account.source === 'stored';
+  const canSignOut = unlinkSignsOut && !env;
   const unlinkText = !account.signed_in
-    ? 'Copilot is already signed out. The next sign-in links its account. Every thread on this server uses that account.'
+    ? 'Copilot is already signed out. Every thread on this server uses the next account that signs in.'
     : unlinkSignsOut
-      ? 'Copilot signs out on this server, and the next sign-in links its account. Every thread on this server uses that account.'
-      : `Copilot stays signed in${account.login ? ` as ${account.login}` : ''} in a way UAM cannot sign out, so this server links that account right away. Every thread on this server uses it.`;
+      ? 'Copilot signs out on this server. Every thread on this server uses the next account that signs in.'
+      : `Copilot stays signed in${account.login ? ` as ${account.login}` : ''} in a way UAM cannot sign out, so every thread on this server uses that account right away.`;
   const unlinkButton = linked && (
     <Button
       size={account.signed_in && !mismatch ? 'md' : 'sm'}
       disabled={busy}
       onClick={() => unlink.ask({ login: linked.login, signsOut: unlinkSignsOut, text: unlinkText })}
     >
-      Unlink
+      Change account
     </Button>
   );
 
@@ -376,6 +384,9 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               </Note>
             )
           )}
+          {canSignOut && !mismatch && linked && (
+            <Note>Sign out keeps this server for {linked.login}. Change account lets another account sign in.</Note>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {rejected && !env && !waiting && (
@@ -389,23 +400,12 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               Sign in again
             </Button>
           )}
-          <Button
-            size="md"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => {
-              setDone(null);
-              setReads((n) => n + 1);
-            }}
-          >
-            Check again
-          </Button>
           {account.signed_in && !rejected && !env && !replacing && (
             <Button size="md" variant="secondary" disabled={busy} onClick={() => setReplacing(true)}>
               Use another token
             </Button>
           )}
-          {account.signed_in && account.source === 'stored' && !env && (
+          {canSignOut && (
             <Button size="md" disabled={busy} onClick={() => signOut.ask(true)}>
               Sign out
             </Button>
@@ -417,14 +417,14 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
         <Note tone="warn" className="[overflow-wrap:anywhere]">
           GitHub Copilot is signed in as {account.login}
           {host}, but this server is linked to {linked.login}
-          {onHost(linked.host)}. Sign in as {linked.login}, or unlink the account.
+          {onHost(linked.host)}. Sign in as {linked.login}, or change the account.
         </Note>
       )}
       {/* The linked account is said only when it is not the one signed in. */}
       {linked && (!account.signed_in || mismatch) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Note className="min-w-0 [overflow-wrap:anywhere]">
-            Linked account: {linked.login}
+            Account of this server: {linked.login}
             {onHost(linked.host)}
           </Note>
           {unlinkButton}
@@ -613,9 +613,9 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       />
       <AlertDialog
         {...unlink.props}
-        title={`Unlink ${unlink.target?.login ?? 'the account'}?`}
+        title={`Change the account from ${unlink.target?.login ?? 'the present one'}?`}
         description={unlink.target?.text ?? unlinkText}
-        confirmLabel="Unlink"
+        confirmLabel="Change account"
         onConfirm={() => void confirmUnlink()}
       />
     </>

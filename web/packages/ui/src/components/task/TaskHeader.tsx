@@ -29,6 +29,7 @@ import {
   type SpecTool,
 } from '../../api';
 import { cn } from '../../lib/cn';
+import { THREAD_ACTIONS } from '../../lib/overlays';
 import { failureWords } from '../../lib/failure';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
@@ -217,7 +218,7 @@ function HeaderState({
 }>) {
   if (readOnly(session)) {
     const settled = session.stage === 'settled';
-    return <StateLabel status={settled ? 'Settled' : 'Archived'} className={settled ? 'ml-1 max-sm:hidden' : 'ml-1'} />;
+    return <StateLabel status={settled ? 'Settled' : 'Archived'} className="ml-1 max-sm:hidden" />;
   }
   // A request waiting on you keeps its pill: a permission card can scroll out of view, and a subagent's question does not change the state.
   const waiting = session.interactions.filter((ix) => awaitsUser(ix) && ix.kind !== 'plan_review');
@@ -421,7 +422,7 @@ export const TaskHeader = memo(
                 <TaskTitle session={session} />
               </h1>
             )}
-            {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a Settled Thread says so in its composer row, so the squeezed title keeps the room. */}
+            {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a settled or archived one says so in its composer row, so the squeezed title keeps the room. */}
             <HeaderState session={session} state={state} shown={shown} phone={phone} />
             {/* A Task action in flight is words: nothing in the header turns. */}
             {busy && <output className="shrink-0 text-caption text-muted">Updating…</output>}
@@ -461,7 +462,7 @@ export const TaskHeader = memo(
                       repository
                     </>
                   )}
-                  , so this Thread has no Changes view.
+                  , so this thread has no Changes view.
                   {noGit === 'not_installed' &&
                     ' Install it there, for example with sudo apt install git or sudo dnf install git.'}
                 </Popover.Description>
@@ -499,7 +500,9 @@ export const TaskHeader = memo(
             </Tip>
           )}
           <Menu.Root modal={false}>
-            <Menu.Trigger render={<Button size="icon-md" aria-label="Thread actions" className="text-muted" />}>
+            <Menu.Trigger
+              render={<Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" className="text-muted" />}
+            >
               <Ellipsis />
             </Menu.Trigger>
             <Menu.Content align="end">
