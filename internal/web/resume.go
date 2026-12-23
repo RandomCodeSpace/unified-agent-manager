@@ -35,6 +35,34 @@ func (r interruptedTurn) prompt() string {
 	if r.work == nil {
 		return r.turnPrompt()
 	}
+	what := r.stopped()
+	switch r.state {
+	case resumeBackground:
+		return "UAM restarted while your background work was running. The restart stopped " + what + " Check the conversation and workspace for what already completed, start again only what is still needed, then continue the unfinished work. Do not repeat completed actions. Ask me before retrying any action whose outcome is uncertain."
+	case StateAwaitingAnswer:
+		return r.turnPrompt() + " The restart also stopped " + what + " Once I have answered, start again only what is still needed."
+	default:
+		return r.turnPrompt() + " The restart also stopped " + what + " Start again only what is still needed."
+	}
+}
+
+// note is what the agent is told beside the owner's message uam sends again
+// (resend): what the restart cut. "" when it cut nothing else.
+func (r interruptedTurn) note() string {
+	note := "uam restart: UAM restarted before this message reached you."
+	if r.sent.Steer {
+		note = "uam restart: UAM restarted during your last turn, before this message reached you. Check the conversation and workspace for what already completed and do not repeat it. Follow the message and continue the unfinished work. Ask the owner before retrying any action whose outcome is uncertain."
+	} else if r.work == nil {
+		return ""
+	}
+	if r.work != nil {
+		note += " The restart stopped " + r.stopped() + " Start again only what is still needed."
+	}
+	return note
+}
+
+// stopped names the background work that stopped, as the agent knows it.
+func (r interruptedTurn) stopped() string {
 	var stopped []string
 	if n := len(r.work.Agents); n != 0 {
 		stopped = append(stopped, fmt.Sprintf("%s %s", plural(n, "your subagent", "your subagents"), workOwnNames(r.work.Agents)))
@@ -46,14 +74,7 @@ func (r interruptedTurn) prompt() string {
 	if len(r.work.Commands) != 0 {
 		what += " A detached command can still run: check before you start it again."
 	}
-	switch r.state {
-	case resumeBackground:
-		return "UAM restarted while your background work was running. The restart stopped " + what + " Check the conversation and workspace for what already completed, start again only what is still needed, then continue the unfinished work. Do not repeat completed actions. Ask me before retrying any action whose outcome is uncertain."
-	case StateAwaitingAnswer:
-		return r.turnPrompt() + " The restart also stopped " + what + " Once I have answered, start again only what is still needed."
-	default:
-		return r.turnPrompt() + " The restart also stopped " + what + " Start again only what is still needed."
-	}
+	return what
 }
 
 // workOwnNames lists items as the agent knows them.
@@ -255,6 +276,8 @@ func (m *Manager) resumeInterrupted(turns []interruptedTurn) {
 	}
 }
 
+// resumeTurn continues r with one prompt: the owner's message when the stop
+// surely kept it from the agent, else uam's own.
 func (m *Manager) resumeTurn(r interruptedTurn) {
 	s := r.s
 	s.op.Lock()
@@ -267,13 +290,20 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	m.awaitConfirmed(s)
 	m.mu.Lock()
 	ok := m.canResumeLocked(&r)
-	if r.sent != nil && r.sent.back && !r.sent.Steer {
-		// Its message never began the turn: only the work stopped.
+	back := r.sent != nil && r.sent.back
+	resend := back && len(s.queue) != 0 && s.queue[0].RequestID == r.sent.RequestID
+	if back && !resend && !r.sent.Steer {
+		// The owner took the message back, and it never began the turn:
+		// only the work stopped.
 		r.state = resumeBackground
 		ok = ok && r.work != nil
 	}
 	m.mu.Unlock()
 	if !ok {
+		return
+	}
+	if resend {
+		m.resend(r)
 		return
 	}
 	id, err := newUUID()

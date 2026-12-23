@@ -234,7 +234,7 @@ test('subagents still running after their turn: a restart names them and marks t
   }
 });
 
-test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once, one uam cannot check says so and waits', async ({
+test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once, one uam cannot check says so and waits; in Allow all one it never got is sent by uam', async ({
   browser,
   uam,
   workdir,
@@ -327,6 +327,17 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     await resume.click();
     await expect(mark).toHaveCount(0);
     await expect.poll(answered).toBe(3);
+    await expect(conv.getByText('Answered the later one.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+
+    // In Allow all the message goes without the owner, once.
+    await pickMode(page, 'Allow all');
+    const last = (await detail()).items.findLast((i: { kind: string }) => i.kind === 'user').id;
+    await own.restart(cut('44444444-4444-4444-8444-444444444444', new Date().toISOString(), last));
+    await expect(conv.getByText('Answered the message.')).toHaveCount(4, { timeout: 30_000 });
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    expect(answered()).toBe(4);
   } finally {
     await own.stop();
   }

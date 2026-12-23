@@ -990,8 +990,8 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 
 // takePromptNotes returns the uam notes waiting for s's next turn: a live
 // branch check for shared-folder Threads (catching switches before the
-// background refresh lands), a worktree setup that did not work and any
-// waiting child notes.
+// background refresh lands), a worktree setup that did not work, what a
+// restart cut and any waiting child notes.
 func (m *Manager) takePromptNotes(s *webSession) string {
 	m.mu.Lock()
 	checkLive := !s.removed && (s.place == nil || s.place.Worktree == "") && (s.branch != "" || s.checkout.Root != "" || s.branchNote != "" || s.toldBranch != "" || s.place != nil && s.place.Mode == placeBranch)
@@ -1031,10 +1031,11 @@ func (m *Manager) takePromptNotes(s *webSession) string {
 	if note != "" {
 		s.toldBranch = about
 	}
-	setup := m.takeSetupNoteLocked(s)
+	setup, restart := m.takeSetupNoteLocked(s), s.restartNote
+	s.restartNote = ""
 	m.mu.Unlock()
 	child := m.takeChildNotes(s)
-	return strings.Join(slices.DeleteFunc([]string{note, setup, child}, func(n string) bool { return n == "" }), "\n\n")
+	return strings.Join(slices.DeleteFunc([]string{restart, note, setup, child}, func(n string) bool { return n == "" }), "\n\n")
 }
 
 // sharedFolderThreads returns the sorted names of other active Threads that

@@ -230,11 +230,12 @@ them. A crash or a reboot has the same result as a stop.
 
 If UAM stops while it hands a message to the agent, the next start looks
 for the message in the saved Copilot conversation. A message that arrived
-counts as sent. One that did not is first in the paused queue. When UAM
-cannot tell, for example because the conversation cannot be read, the
-message is also first in the paused queue, with the note **UAM could not
-check if this message arrived**. Resume sends it again. Remove it if the
-agent already has it. Until then, new messages wait behind it.
+counts as sent. One that did not is first in the paused queue, or goes by
+itself (see below). When UAM cannot tell, for example because the
+conversation cannot be read, the message is also first in the paused
+queue, with the note **UAM could not check if this message arrived**.
+Resume sends it again. Remove it if the agent already has it. Until then,
+new messages wait behind it.
 
 Your next prompt reopens the saved Copilot conversation. If UAM cannot
 restore the recorded model, effort and context size, it reports the
@@ -252,9 +253,9 @@ whose unfinished work continues when the web service starts:
 
 An earlier version had a switch here. If it was on, the setting is now
 **Always**. If it was off, the setting is now **In Allow all**: choose
-**Never** to keep it off. If your shell runs `uam web` in `.bashrc`, the first
-shell that starts UAM after a reboot triggers recovery. Opening another
-shell while the service is running does nothing to your turns.
+**Never** to keep it off. If your shell runs `uam web` in `.bashrc`, the
+first shell that starts UAM after a reboot triggers recovery. Opening
+another shell while the service is running does nothing to your turns.
 
 After a stop or crash, UAM sends one new continuation to each eligible
 active Thread in its saved conversation. It asks the agent to check
@@ -264,14 +265,18 @@ the turn itself had ended, so that the agent can start them again. The
 agent uses the Thread's existing permissions and can spend tokens or
 repeat side effects. Review any uncertain results.
 
+When your last message did not reach the agent before the stop, UAM sends
+that message instead of a continuation. It tells the agent what the
+restart cut. A message UAM could not check waits for you.
+
 A question is asked again once. If UAM restarts again before you answer
 it, the Thread stays interrupted and asks nothing. Type your answer in the
 composer to continue. Once you answer or send a message, a new question
 cut off by a later restart is asked again once.
 
-Queued messages stay paused. Stopped turns, older interruptions,
-routine runs, exhausted budgets and unconfirmed submissions are
-skipped. If the provider cannot reopen a conversation, check its
+Messages that were in the queue stay paused. Stopped turns, older
+interruptions, routine runs, exhausted budgets and unconfirmed submissions
+are skipped. If the provider cannot reopen a conversation, check its
 status and continue manually.
 
 ## Restart UAM

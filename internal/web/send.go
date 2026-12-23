@@ -26,6 +26,9 @@ type turnInput struct {
 	peer *store.TurnPeer
 	// resume identifies a startup continuation, which an intervening turn cancels.
 	resume *interruptedTurn
+	// resend is resume for the owner's message a stop kept from the agent,
+	// which continues that turn in uam's place (Manager.resend).
+	resend *interruptedTurn
 	// woke names the started Threads whose notes a wake turn delivers.
 	woke []store.TurnWoke
 	// ci names the failed pipeline a ci turn sends back (ci_loop.go).
@@ -397,7 +400,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
 	}
-	if in.resume != nil && !m.canResumeLocked(in.resume) {
+	if r := cmp.Or(in.resume, in.resend); r != nil && !m.canResumeLocked(r) {
 		m.mu.Unlock()
 		return Submission{}, errStoppedFirst
 	}
@@ -511,6 +514,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			// The turn's events can arrive before the send returns.
 			m.armPeerLocked(s, in.peer)
 			s.recordThreadRequest(in, reqID)
+			s.restartNote = ""
+			if in.resend != nil {
+				s.restartNote = in.resend.note()
+			}
 		}
 		s.sending = err == nil
 		m.mu.Unlock()

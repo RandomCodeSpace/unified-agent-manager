@@ -390,6 +390,9 @@ type webSession struct {
 	// noBranchNote); toldBranch is the one the agent's instructions or last
 	// delivered note named. Neither is persisted.
 	branchNoteFor, toldBranch string
+	// restartNote goes to the agent with the message uam sends again after a
+	// restart (interruptedTurn.note); not persisted.
+	restartNote string
 	// branchSeq counts this Thread's branch switches; a branch read taken
 	// before the latest one is not applied.
 	branchSeq uint64

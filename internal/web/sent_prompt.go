@@ -51,6 +51,8 @@ type sentPrompt struct {
 	// message then went back to the queue; guarded by mu.
 	checked chan struct{}
 	back    bool
+	// alone is set when nothing waited behind it as it went back.
+	alone bool
 }
 
 // sentPromptOf is the message in sends as reqID. It is nil for a command,
@@ -110,6 +112,43 @@ func (p *sentPrompt) recordedIn(h agentapi.History) (found, known bool) {
 	return false, known
 }
 
+// resend sends the message r.sent, which leads s's paused queue because the
+// stop surely kept it from the agent, as the owner sent it. What cannot be
+// sent goes back there. The caller holds s.op.
+func (m *Manager) resend(r interruptedTurn) {
+	s, p := r.s, r.sent
+	m.mu.Lock()
+	before := m.summaryLocked(s)
+	p.QueuedPrompt = s.queue[0] // the owner can have edited it
+	s.queue = slices.Delete(s.queue, 0, 1)
+	if p.alone || len(s.queue) == 0 {
+		// Only what waited before the stop still waits for the owner.
+		s.queuePaused = false
+	}
+	s.queueSending, s.queueChanged = &p.QueuedPrompt, true
+	m.changedLocked(s, before)
+	m.mu.Unlock()
+	in := turnInput{text: p.Text, files: p.Files, settings: &p.Settings, resend: &r}
+	for _, a := range p.Attachments {
+		in.attachments = append(in.attachments, a.ID)
+	}
+	var sub Submission
+	err := m.refuseSignedOut(s, in.settings)
+	if err == nil {
+		sub, err = m.send(s, in, p.RequestID)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s.queueSending = nil
+	if err == nil && sub.Status != SubmissionRejected || s.sent != nil || s.removed {
+		return // s.sent: another stop cut it, and the next start decides
+	}
+	before = m.summaryLocked(s)
+	m.backInQueueLocked(s, p)
+	m.changedLocked(s, before)
+	log.Warn("could not send a message a stop kept from the agent", "session", s.id, "status", sub.Status, "error", err)
+}
+
 // checkSent decides, once and soon after the start, what became of s's
 // unconfirmed message. What the owner sends meanwhile waits for it
 // (awaitConfirmed). A service that ends first leaves it to the next start.
@@ -147,44 +186,51 @@ func (m *Manager) checkSent(s *webSession, p *sentPrompt) {
 }
 
 // confirmSentLocked ends the wait of s's unconfirmed message. One found in
-// the record was accepted. Any other goes back to the front of the queue,
-// which waits for the owner, and its request may be sent again: it never
-// arrived, or, marked, the record does not tell. The caller holds mu and
-// publishes the change.
+// the record was accepted. Any other never arrived, or, marked, the record
+// does not tell: it goes back to the queue. The caller holds mu and publishes
+// the change.
 func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 	p := s.unconfirmed
 	s.unconfirmed = nil
-	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == p.RequestID })
-	sub := Submission{RequestID: p.RequestID, Status: SubmissionAccepted, Time: m.now()}
 	if found {
-		m.noteSubmissionLocked(s, sub)
+		s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == p.RequestID })
+		m.noteSubmissionLocked(s, Submission{RequestID: p.RequestID, Status: SubmissionAccepted, Time: m.now()})
 		for _, a := range p.Attachments {
 			if u := s.uploads[a.ID]; u != nil && u.UsedAt.IsZero() {
 				u.UsedAt, u.unsaved = m.now(), true // the next sweep writes it
 			}
 		}
 	} else {
-		s.ledgerLocked(p.RequestID, nil)
-		if s.last != nil && s.last.RequestID == p.RequestID {
-			s.last = nil
-		}
-		p.back, p.Unchecked = true, !known
-		s.queue = slices.Insert(s.queue, 0, p.QueuedPrompt)
-		s.queuePaused, s.queueChanged = true, true
-		if !p.Steer && s.base == StateInterrupted {
-			// It began no turn, or none uam knows of. The state stays: a
-			// continuation of the stopped work may be due (resumeTurn).
-			why := unsentDetail
-			if !known {
-				why = uncheckedDetail
-			}
-			s.detail = strings.TrimSpace(why + " " + alsoRan(p.Work))
-		}
-		sub.Status = SubmissionQueued
-		m.broadcastSubmissionLocked(s, sub)
+		p.Unchecked, p.alone = !known, len(s.queue) == 0
+		m.backInQueueLocked(s, p)
 	}
 	m.persistLocked(s)
-	log.Info("message uam was sending as it stopped", "session", s.id, "status", sub.Status, "checked", known)
+	log.Info("message uam was sending as it stopped", "session", s.id, "arrived", found, "checked", known)
+}
+
+// backInQueueLocked puts p, which the agent does not have as far as uam
+// knows, at the front of s's queue. It waits there for resumeTurn or the
+// owner, and its request may be sent again. The caller holds mu and
+// publishes the change.
+func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
+	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == p.RequestID })
+	s.ledgerLocked(p.RequestID, nil)
+	if s.last != nil && s.last.RequestID == p.RequestID {
+		s.last = nil
+	}
+	p.back = true
+	s.queue = slices.Insert(s.queue, 0, p.QueuedPrompt)
+	s.queuePaused, s.queueChanged = true, true
+	if !p.Steer && s.base == StateInterrupted {
+		// It began no turn, or none uam knows of. The state stays: a
+		// continuation of the stopped work may be due (resumeTurn).
+		why := unsentDetail
+		if p.Unchecked {
+			why = uncheckedDetail
+		}
+		s.detail = strings.TrimSpace(why + " " + alsoRan(p.Work))
+	}
+	m.broadcastSubmissionLocked(s, Submission{RequestID: p.RequestID, Status: SubmissionQueued, Time: m.now()})
 }
 
 // awaitConfirmed waits for the start's check of s's last message, when it
