@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -523,6 +524,9 @@ type webSession struct {
 	// Both outlive trimmed and evicted transcripts. editsKnown is set once
 	// the whole record passed through them. diff is the cached task-scope
 	// total; diffRunning and diffDirty schedule its recount.
+	// reads are the files the reads of the turn readsTurn found (repeat_hints.go).
+	readsTurn  time.Time
+	reads      map[[2]string]os.FileInfo // agent ID, arguments
 	trailTurn  time.Time
 	trailPaths map[[2]string]bool // agent ID ("" is the main agent), path
 	edits      map[string]time.Time
