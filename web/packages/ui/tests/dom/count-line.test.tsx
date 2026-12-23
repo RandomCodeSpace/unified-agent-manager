@@ -259,6 +259,28 @@ test('the live region says once that the turn finished, also when a message was 
   }
 });
 
+test('work that starts after the end is said at once, and again the next time', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start);
+  const region = () => screen.getByRole('status').textContent;
+  const done = task({ state: 'completed', turn_timings: [ended] });
+  const compacting = task({ turn_timings: [ended], compacting: true });
+  const view = render(draw(task()));
+  view.rerender(draw(done));
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Finished');
+  for (let run = 0; run < 2; run++) {
+    // A second after the turn's end, well inside the 5s: a short compaction would be over before the slot is free.
+    act(() => vi.advanceTimersByTime(1000));
+    view.rerender(draw(compacting));
+    act(() => vi.advanceTimersByTime(0));
+    expect(region()).toBe('Compacting the conversation');
+    view.rerender(draw(done));
+    act(() => vi.advanceTimersByTime(5000));
+    expect(region()).toBe('');
+  }
+});
+
 test('the live region says each request that waits on you once, at most one every 5s, and none that was there at load', () => {
   vi.useFakeTimers();
   vi.setSystemTime(start);

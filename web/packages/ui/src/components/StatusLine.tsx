@@ -805,12 +805,13 @@ function cuesOf(line: Line | null, session: SessionDetail, turnId: string): Cue[
 /**
  * What the live region says: a turn starting, compaction, a retry of the main agent's call, a todo
  * row done ("3 of 7 done") or blocked ("Blocked: …"), a request that waits on you, a stop and a turn
- * that finished, each once, at most one every 5s.
+ * that finished, each once, at most one every 5s (work that starts after the end does not wait).
  * Never the clock or the intent, and nothing for what was already on screen when the line mounted.
  */
 function useCue(line: Line | null, session: SessionDetail, turnId: string): string {
   const cues = cuesOf(line, session, turnId);
   const [key, words] = cues[0];
+  const over = key === `finished ${turnId}`;
   const spoken = useRef<Set<string> | null>(null);
   if (spoken.current === null) spoken.current = new Set(cues.map(([k]) => k));
   const last = useRef(0);
@@ -819,16 +820,18 @@ function useCue(line: Line | null, session: SessionDetail, turnId: string): stri
   if (said.key !== key) setSaid({ key, text: '' });
   useEffect(() => {
     const seen = spoken.current!;
+    // The work is over: what starts next is news, though the same words were said before, and it does not wait.
+    if (over) for (const old of seen) if (old !== key) seen.delete(old);
     if (!key || seen.has(key)) return;
     const timer = window.setTimeout(
       () => {
         seen.add(key);
-        last.current = Date.now();
+        last.current = over ? 0 : Date.now();
         setSaid({ key, text: words });
       },
       Math.max(0, last.current + CUE_MS - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [key, words]);
+  }, [key, words, over]);
   return said.text;
 }
