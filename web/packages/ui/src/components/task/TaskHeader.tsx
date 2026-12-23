@@ -53,6 +53,7 @@ import {
   type StatusWord,
 } from '../common';
 import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
+import { SettleChip } from './SettleChip';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
@@ -95,6 +96,8 @@ export interface HeaderProps {
   spawnerName?: string;
   spawnerBadge?: Badge;
 }
+
+const CAN_SETTLE = 'Can settle';
 
 /**
  * The header's state in words, the same few as the Thread list's (lib/tasks taskStatus); who stopped it, a phase or the
@@ -142,7 +145,7 @@ function headerState(
     detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ');
   } else if (state === 'completed' && session.settle_suggestion) {
     // The Thread list's settle suggestion, in the same word.
-    word = 'Can settle';
+    word = CAN_SETTLE;
     detail = session.settle_suggestion;
     icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
   }
@@ -232,20 +235,31 @@ function HeaderState({
     );
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
+  // A finished thread's state is where its settle check is.
+  const settles = finished || shown.word === CAN_SETTLE;
   const status = stopped
     ? 'Stopped'
     : shown.word === WAITING || shown.word === SHIP_STUCK
       ? shown.word
       : STATE_LABELS[state];
-  return (
+  const label = (
     <StateLabel
       status={status as StatusWord}
       bare={phone}
       text={shown.word}
       icon={shown.icon}
       title={shown.detail ?? (finished ? 'Turn finished' : undefined)}
-      className={cn(!phone && 'ml-1', (finished || stopped || shown.word === BUDGET_REACHED) && 'text-muted')}
+      className={cn(
+        !phone && !settles && 'ml-1',
+        (finished || stopped || shown.word === BUDGET_REACHED) && 'text-muted',
+      )}
     />
+  );
+  if (!settles) return label;
+  return (
+    <SettleChip session={session} phone={phone}>
+      {label}
+    </SettleChip>
   );
 }
 
@@ -424,7 +438,7 @@ export const TaskHeader = memo(
                 <TaskTitle session={session} />
               </h1>
             )}
-            {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a settled or archived one says so in its composer row, so the squeezed title keeps the room. */}
+            {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row, so the squeezed title keeps the room. */}
             <HeaderState session={session} state={state} shown={shown} phone={phone} />
             {/* A Task action in flight is words: nothing in the header turns. */}
             {busy && <output className="shrink-0 text-caption text-muted">Updating…</output>}
