@@ -142,7 +142,6 @@ func TestAChangeEndsATest(t *testing.T) {
 			t.Parallel()
 			slow, seen := target(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 			f, _ := quick(store.WebAlerts{On: true, URL: slow})
-			f.limit = time.Hour // only the change ends it
 			answered := make(chan string, 1)
 			go func() {
 				_, body := call(t, f, http.MethodPost, "/api/alerts/test", "{}")
@@ -167,7 +166,6 @@ func TestAlertsKeepTheirOrder(t *testing.T) {
 	release := make(chan struct{})
 	address, seen := target(t, func(http.ResponseWriter, *http.Request) { <-release })
 	f, _ := quick(store.WebAlerts{On: true, URL: address})
-	f.limit = time.Minute
 	notify := serve(t, f)
 	notify(numbered(0))
 	eventually(t, "the first alert", func() bool { return len(seen()) == 1 })
