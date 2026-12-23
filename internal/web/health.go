@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,15 +18,19 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 // Health (Settings → Server → Health) runs a fixed list of checks when the
 // page asks for them, never by itself, and says for each one what it found
-// and what to do about it.
+// and what to do about it. A check only reads: it starts, restarts and
+// changes nothing.
 
 // Health states, as the page and the report show them.
 const (
@@ -38,12 +43,13 @@ const (
 	// healthWait bounds the whole run: checks run at the same time, and one
 	// that has not answered by then says so.
 	healthWait = 10 * time.Second
+	// sizeWait bounds sizing uam's folder, which can hold many files, so the
+	// line still says what it counted by then.
+	sizeWait = 5 * time.Second
 	// recentError is how long an error in the log asks for a look.
 	recentError = 24 * time.Hour
 	// oldBackup is the age from which the newest backup asks for a look.
 	oldBackup = 30 * 24 * time.Hour
-	// kindDaily is the kind of the daily copies, listed once uam makes them.
-	kindDaily = "daily"
 	// fullDisk is the free space below which saving is about to fail.
 	fullDisk = 100 << 20
 )
@@ -79,7 +85,7 @@ type BootService struct {
 	// uam web service remove ran.
 	Installed, Foreign, Removed bool
 	Enabled, Lingering          bool
-	// Env names the variables a start at boot gets.
+	// Env names the variables a start at boot gets, as far as uam knows.
 	Env []string
 }
 
@@ -164,19 +170,26 @@ func (s *Server) healthProbes() []healthProbe {
 	for _, name := range m.order {
 		p := m.providers[name]
 		if in, ok := p.(agentapi.CLIInspector); ok {
-			probes = append(probes, healthProbe{p.DisplayName() + " CLI", func(ctx context.Context) []HealthCheck { return checkCLISetup(ctx, p, in) }})
-		}
-		if am, ok := p.(agentapi.AccountManager); ok && p.Capabilities().Account {
-			probes = append(probes, healthProbe{p.DisplayName() + " sign-in", func(ctx context.Context) []HealthCheck { return m.checkSignIn(ctx, p, am) }})
+			probes = append(probes,
+				healthProbe{p.DisplayName() + " CLI", func(ctx context.Context) []HealthCheck { return checkCLISetup(ctx, p, in) }},
+				healthProbe{p.DisplayName() + " sign-in", func(ctx context.Context) []HealthCheck { return m.checkSignIn(ctx, p, in) }})
 		}
 	}
 	m.mu.Unlock()
 	probes = append(probes, one("Git", checkGit), one("GitHub CLI", m.checkGH), healthProbe{"GitLab", m.checkGitLab})
 	if m.bootService != nil {
-		boot := sync.OnceValue(m.bootService)
+		// Both lines take one read of the unit, within the run's time limit.
+		var once sync.Once
+		var unit BootService
+		boot := func(ctx context.Context) BootService {
+			once.Do(func() { unit = m.bootService(ctx) })
+			return unit
+		}
 		probes = append(probes,
-			one("Proxy and certificates", func(context.Context) HealthCheck { return checkNetworkEnv(os.Getenv, boot()) }),
-			one("Boot service", func(context.Context) HealthCheck { return checkBoot(boot()) }))
+			one("Proxy and certificates", func(ctx context.Context) HealthCheck {
+				return checkNetworkEnv(daemonruntime.NetworkEnvSet(), boot(ctx))
+			}),
+			one("Boot service", func(ctx context.Context) HealthCheck { return checkBoot(boot(ctx)) }))
 	}
 	return append(probes, healthProbe{"Disk", func(context.Context) []HealthCheck { return m.checkDisks() }},
 		one("Backup", func(context.Context) HealthCheck { return m.checkBackups() }),
@@ -228,47 +241,72 @@ func checkCLISetup(ctx context.Context, p agentapi.Provider, in agentapi.CLIInsp
 	return []HealthCheck{c, node}
 }
 
-// checkSignIn reads p's sign-in as its Settings page does, which starts its
-// runtime, and then says how the runtime is.
-func (m *Manager) checkSignIn(ctx context.Context, p agentapi.Provider, am agentapi.AccountManager) []HealthCheck {
+// checkSignIn says how p's runtime and its sign-in are, and changes neither:
+// a runtime that is not running is not started, and what it says about the
+// sign-in is not recorded.
+func (m *Manager) checkSignIn(ctx context.Context, p agentapi.Provider, in agentapi.CLIInspector) []HealthCheck {
 	name := p.Name()
-	in := HealthCheck{Name: p.DisplayName() + " sign-in", State: healthBroken, Page: name}
+	signIn := HealthCheck{Name: p.DisplayName() + " sign-in", State: healthBroken, Page: name}
 	run := HealthCheck{Name: p.DisplayName() + " runtime", State: healthOK, Text: "Running."}
-	acct, err := m.Account(ctx, name)
+	acct, running, err := in.RuntimeAccount(ctx)
+	link, linked := m.accountLink(name)
 	m.mu.Lock()
-	mismatch := m.infos[name].AccountMismatch
+	info := m.infos[name]
 	// Custom models run signed out, so there the sign-in is not missed.
 	custom := slices.ContainsFunc(m.settings.CustomModels, func(c CustomModel) bool { return customChat(c.Role) })
 	m.mu.Unlock()
+	var signedIn, rejected, mismatch bool
+	then := ""
 	switch {
+	case !running:
+		// The last thing known, from when it ran.
+		run.Text, then = "Not running. It starts with the next Thread.", " This is from when it last ran."
+		if !info.Available && !info.SignedOut && !info.AccountMismatch {
+			signIn.State, signIn.Text = healthLook, "Not known until Copilot runs."
+			return []HealthCheck{signIn, run}
+		}
+		signedIn, rejected, mismatch = info.Available, info.SignInRejected, info.AccountMismatch
 	case err != nil:
-		in.State, in.Text = healthLook, "Not known, because the runtime did not answer."
+		signIn.State, signIn.Text = healthLook, "Not known, because the runtime did not answer."
 		run.State, run.Text, run.Detail, run.Page = healthBroken, "Does not answer.", shortError(err), name
-		return []HealthCheck{in, run}
-	case mismatch:
-		in.Text = "Signed in with another account than the one this server is linked to."
-	case acct.SignedIn && acct.Rejected != "":
-		in.Text = "The sign-in was revoked or has expired."
-	case acct.SignedIn:
-		in.State, in.Text, in.Detail, in.Page = healthOK, "Signed in.", acct.Login, ""
-	case custom:
-		in.State, in.Text = healthLook, "Signed out. Only custom models can run."
+		return []HealthCheck{signIn, run}
 	default:
-		in.Text = "Signed out."
+		signedIn, rejected = acct.SignedIn, acct.Rejected != ""
+		mismatch = signedIn && linked && acct.Login != "" && !sameAccount(link, acct)
+		signIn.Detail = acct.Login
 	}
-	if inspect, ok := p.(agentapi.CLIInspector); ok && !inspect.RuntimeRunning() {
-		run.State, run.Text = healthLook, "Not running. It starts with the next Thread."
-	} else if u, ok := am.(agentapi.CLIUpdater); ok {
-		m.cli.mu.Lock()
-		old := m.cliStatusLocked(name).Running
-		m.cli.mu.Unlock()
+	switch {
+	case mismatch:
+		signIn.Text = "Signed in with another account than the one this server is linked to."
+	case rejected:
+		signIn.Text = "The sign-in was revoked or has expired."
+	case signedIn:
+		signIn.State, signIn.Text, signIn.Page = healthOK, "Signed in.", ""
+	case custom:
+		signIn.State, signIn.Text = healthLook, "Signed out. Only custom models can run."
+	default:
+		signIn.Text = "Signed out."
+	}
+	signIn.Text += then
+	if u, ok := p.(agentapi.CLIUpdater); ok && running {
 		if n := u.RuntimeStalls(); n > 0 {
 			run.State, run.Text, run.Page = healthLook, fmt.Sprintf("Running, but requests stalled in %d turns since it started. A restart makes new connections.", n), name
-		} else if old != "" {
+		} else if old := m.runningCLI(name); old != "" {
 			run.State, run.Text, run.Page = healthLook, "Running "+old+". It restarts onto the installed release when no Thread works or waits.", name
 		}
 	}
-	return []HealthCheck{in, run}
+	return []HealthCheck{signIn, run}
+}
+
+// runningCLI is the older release name's runtime still runs after an update,
+// "" when it runs the installed one.
+func (m *Manager) runningCLI(name string) string {
+	m.cli.mu.Lock()
+	defer m.cli.mu.Unlock()
+	if st := m.cli.by[name]; st != nil {
+		return st.Running
+	}
+	return ""
 }
 
 // toolVersionRE finds the version a tool prints; nothing else of its output
@@ -337,7 +375,8 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 	var wg sync.WaitGroup
 	for i, host := range hosts {
 		wg.Go(func() {
-			st := m.checkGlabStatus(ctx, first[i])
+			// Read only: what this finds does not lift the background's back-off.
+			st := m.glabStatus(ctx, first[i], func(string) {})
 			c := HealthCheck{Name: "GitLab", State: healthOK, Text: "Signed in.", Detail: host}
 			switch {
 			case st.Authenticated:
@@ -359,24 +398,12 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 	return checks
 }
 
-// networkEnv are the variables that send a program through a proxy or make
-// it trust a certificate. Only these names are ever shown, never a value.
-var networkEnv = []string{
-	"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy",
-	"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "NODE_USE_SYSTEM_CA", "NODE_TLS_REJECT_UNAUTHORIZED",
-	"GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_NO_VERIFY", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
-}
-
-func checkNetworkEnv(getenv func(string) string, boot BootService) HealthCheck {
-	var set, lost []string
-	for _, name := range networkEnv {
-		if getenv(name) == "" {
-			continue
-		}
-		set = append(set, name)
-		if boot.Available && boot.Installed && boot.Enabled && !slices.Contains(boot.Env, name) {
-			lost = append(lost, name)
-		}
+// checkNetworkEnv takes set, the names of daemonruntime.NetworkEnv this
+// service has. Only names are ever shown, never a value.
+func checkNetworkEnv(set []string, boot BootService) HealthCheck {
+	var lost []string
+	if boot.Installed && boot.Enabled && !boot.Foreign {
+		lost = slices.DeleteFunc(slices.Clone(set), func(name string) bool { return slices.Contains(boot.Env, name) })
 	}
 	switch {
 	case len(set) == 0:
@@ -384,7 +411,7 @@ func checkNetworkEnv(getenv func(string) string, boot BootService) HealthCheck {
 	case len(lost) > 0:
 		return HealthCheck{
 			State: healthLook, Text: fmt.Sprintf("Set: %s. A start at boot does not get: %s.", strings.Join(set, ", "), strings.Join(lost, ", ")),
-			Fix: "On the server, put them as NAME=value lines in ~/.config/environment.d/uam.conf. They apply after the server restarts.",
+			Fix: "Run uam web stop, then uam web in a shell that has them set.",
 		}
 	}
 	return HealthCheck{State: healthOK, Text: "Set: " + strings.Join(set, ", ") + "."}
@@ -409,37 +436,88 @@ func checkBoot(b BootService) HealthCheck {
 	return HealthCheck{State: healthOK, Text: "UAM starts at boot."}
 }
 
-// checkDisks reads the free space where uam keeps its data and where new
-// worktrees go, once when both are on one disk.
-func (m *Manager) checkDisks() []HealthCheck {
-	data := m.configDir()
-	var tight string
-	var least *DiskInfo
-	for _, dir := range m.worktreeFolders() {
-		if sameDisk(dir, data) {
-			continue
-		}
-		if disk := diskInfo(dir); disk != nil && (least == nil || disk.FreeBytes < least.FreeBytes) {
-			tight, least = dir, disk
-		}
-	}
-	if least == nil {
-		return []HealthCheck{diskCheck("settings and worktrees", data, diskInfo(data))}
-	}
-	return []HealthCheck{diskCheck("settings", data, diskInfo(data)), diskCheck("worktrees", tight, least)}
+// diskState is what a folder uam writes to is on.
+type diskState struct {
+	dir string
+	// space is nil when it cannot be read.
+	space *DiskInfo
+	// readOnly: its filesystem takes no writes. denied: uam may not write to
+	// the folder, or to its nearest parent while it does not exist.
+	readOnly, denied bool
 }
 
-func diskCheck(what, dir string, disk *DiskInfo) HealthCheck {
-	c := HealthCheck{Name: "Disk (" + what + ")", State: healthOK, Detail: dir}
-	if disk == nil {
-		c.State, c.Text = healthLook, "The free space cannot be read."
+// readOnlyFS is ST_RDONLY of Linux's statfs flags and MNT_RDONLY of macOS's.
+const readOnlyFS = 1
+
+func readDisk(dir string) diskState {
+	d := diskState{dir: dir, space: diskInfo(dir)}
+	at := existingParent(dir)
+	var st unix.Statfs_t
+	if err := unix.Statfs(at, &st); err == nil {
+		d.readOnly = uint64(st.Flags)&readOnlyFS != 0 // #nosec G115 -- a flag set; its type differs per platform.
+	}
+	err := unix.Access(at, unix.W_OK|unix.X_OK)
+	d.readOnly = d.readOnly || errors.Is(err, unix.EROFS)
+	d.denied = err != nil
+	return d
+}
+
+// existingParent is dir, or its nearest parent that exists.
+func existingParent(dir string) string {
+	for {
+		if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir {
+			return dir
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// checkDisks checks where uam keeps its data and where new worktrees go. One
+// line is enough while both are on one disk and can be written.
+func (m *Manager) checkDisks() []HealthCheck {
+	data := m.configDir()
+	var worst HealthCheck
+	var least uint64
+	for _, dir := range m.worktreeFolders() {
+		d := readDisk(dir)
+		blocked := d.readOnly || d.denied
+		if !blocked && sameDisk(dir, data) {
+			continue
+		}
+		free := uint64(math.MaxUint64)
+		if blocked {
+			free = 0
+		} else if d.space != nil {
+			free = d.space.FreeBytes
+		}
+		if worst.Name == "" || free < least {
+			worst, least = diskCheck("worktrees", d), free
+		}
+	}
+	if worst.Name == "" {
+		return []HealthCheck{diskCheck("settings and worktrees", readDisk(data))}
+	}
+	return []HealthCheck{diskCheck("settings", readDisk(data)), worst}
+}
+
+func diskCheck(what string, d diskState) HealthCheck {
+	c := HealthCheck{Name: "Disk (" + what + ")", State: healthOK, Detail: d.dir}
+	switch {
+	case d.readOnly:
+		c.State, c.Text, c.Fix = healthBroken, "The disk is read-only, so UAM cannot write.", "On the server, find out why the disk is read-only and mount it for writing again."
+		return c
+	case d.denied:
+		c.State, c.Text, c.Fix = healthBroken, "UAM cannot write to the folder.", "On the server, make the folder writable for the user that UAM runs as."
+		return c
+	case d.space == nil:
+		c.State, c.Text, c.Fix = healthLook, "The free space cannot be read.", "On the server, look at the disk of this folder."
 		return c
 	}
-	c.Text = fmt.Sprintf("%s of %s free.", sizeText(int64(disk.FreeBytes)), sizeText(int64(disk.TotalBytes))) // #nosec G115 -- a disk's size fits an int64.
+	c.Text = fmt.Sprintf("%s of %s free.", sizeText(int64(d.space.FreeBytes)), sizeText(int64(d.space.TotalBytes))) // #nosec G115 -- a disk's size fits an int64.
 	switch {
-	case disk.FreeBytes < fullDisk:
+	case d.space.FreeBytes < fullDisk:
 		c.State, c.Page = healthBroken, "worktrees"
-	case disk.Low:
+	case d.space.Low:
 		c.State, c.Page = healthLook, "worktrees"
 	}
 	return c
@@ -466,20 +544,15 @@ func (m *Manager) worktreeFolders() []string {
 // on one filesystem.
 func sameDisk(a, b string) bool {
 	device := func(dir string) (uint64, bool) {
-		for {
-			if fi, err := os.Stat(dir); err == nil {
-				st, ok := fi.Sys().(*syscall.Stat_t)
-				if !ok {
-					return 0, false
-				}
-				return uint64(st.Dev), true // #nosec G115 -- an identity, int32 on macOS.
-			}
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				return 0, false
-			}
-			dir = parent
+		fi, err := os.Stat(existingParent(dir))
+		if err != nil {
+			return 0, false
 		}
+		st, ok := fi.Sys().(*syscall.Stat_t)
+		if !ok {
+			return 0, false
+		}
+		return uint64(st.Dev), true // #nosec G115 -- an identity, int32 on macOS.
 	}
 	x, okX := device(a)
 	y, okY := device(b)
@@ -509,13 +582,21 @@ func (m *Manager) checkBackups() HealthCheck {
 	if err != nil {
 		return HealthCheck{State: healthLook, Text: "The backups folder cannot be read.", Detail: shortError(err)}
 	}
-	newest := map[string]time.Time{}
+	var made time.Time
 	for _, item := range items {
-		if item.MadeAt.After(newest[item.Kind]) {
-			newest[item.Kind] = item.MadeAt
+		if item.Kind == backup.KindExport {
+			made = later(made, item.MadeAt)
 		}
 	}
-	made, daily := newest[backup.KindExport], newest[kindDaily]
+	return backupCheck(m.now(), made, lastDailyCopy(m.configDir()), page)
+}
+
+// lastDailyCopy is when the newest daily copy of the data in config was
+// made, zero without one. The call to backup.LastDaily belongs here, and
+// nothing else changes with it.
+func lastDailyCopy(_ string) time.Time { return time.Time{} }
+
+func backupCheck(now, made, daily time.Time, page string) HealthCheck {
 	var text []string
 	if !made.IsZero() {
 		text = append(text, "Last backup: "+made.Local().Format(healthTime)+".")
@@ -527,7 +608,7 @@ func (m *Manager) checkBackups() HealthCheck {
 	switch last := later(made, daily); {
 	case last.IsZero():
 		c.State, c.Text, c.Page = healthLook, "There is no backup.", page
-	case m.now().Sub(last) > oldBackup:
+	case now.Sub(last) > oldBackup:
 		c.State, c.Page = healthLook, page
 	}
 	return c
@@ -543,12 +624,18 @@ func later(a, b time.Time) time.Time {
 // checkSizes sizes uam's folder and its log. It is never a problem by
 // itself: the disk line says when space runs out.
 func (m *Manager) checkSizes(ctx context.Context) HealthCheck {
-	data := treeSizeUntil(ctx, m.configDir())
+	ctx, cancel := context.WithTimeout(ctx, sizeWait)
+	defer cancel()
+	data, whole := treeSizeUntil(ctx, m.configDir())
+	atLeast := ""
+	if !whole {
+		atLeast = "at least "
+	}
 	var logs int64
 	for _, file := range log.Files() {
 		logs += fileSize(file)
 	}
-	return HealthCheck{State: healthOK, Text: fmt.Sprintf("Data: %s. Log: %s.", sizeText(data), sizeText(logs))}
+	return HealthCheck{State: healthOK, Text: fmt.Sprintf("Data: %s%s. Log: %s.", atLeast, sizeText(data), sizeText(logs))}
 }
 
 // logRecord is what uam reads back of a line of its log.
@@ -586,7 +673,12 @@ func checkLastError(files []string, now time.Time) HealthCheck {
 	return HealthCheck{State: healthOK, Text: "The log has no error."}
 }
 
-// handleHealth is GET /api/health: it runs the checks.
+// handleHealth is GET /api/health: it runs the checks. The cross-origin
+// check in ServeHTTP skips GET, but this one does work.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if otherOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross-origin request rejected")
+		return
+	}
 	writeJSON(w, http.StatusOK, s.Health(r.Context()))
 }

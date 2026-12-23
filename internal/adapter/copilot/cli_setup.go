@@ -28,9 +28,20 @@ func (p *webProvider) CLISetup(ctx context.Context) agentapi.CLISetup {
 	return out
 }
 
-// RuntimeRunning implements agentapi.CLIInspector.
-func (p *webProvider) RuntimeRunning() bool {
+// RuntimeAccount implements agentapi.CLIInspector.
+func (p *webProvider) RuntimeAccount(ctx context.Context) (acct agentapi.Account, running bool, err error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.client != nil
+	client := p.client
+	p.mu.Unlock()
+	if client == nil {
+		return agentapi.Account{}, false, nil
+	}
+	ac, ok := client.(accountClient)
+	if !ok {
+		return agentapi.Account{}, true, agentapi.ErrUnsupported
+	}
+	if acct, err = readAccount(ctx, ac); err == nil && acct.SignedIn {
+		acct.Rejected = p.rejectedReason()
+	}
+	return acct, true, err
 }

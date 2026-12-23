@@ -85,6 +85,8 @@ type CLISetup struct {
 // up without asking the network and without starting a runtime.
 type CLIInspector interface {
 	CLISetup(ctx context.Context) CLISetup
-	// RuntimeRunning reports whether a runtime is started.
-	RuntimeRunning() bool
+	// RuntimeAccount reads the sign-in of the runtime that is running. It
+	// starts and restarts none, and records nothing: without one running is
+	// false. Rejected is what AccountChecker found last.
+	RuntimeAccount(ctx context.Context) (acct Account, running bool, err error)
 }

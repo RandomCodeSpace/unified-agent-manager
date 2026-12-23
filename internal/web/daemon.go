@@ -90,7 +90,7 @@ type DaemonConfig struct {
 	// LogHeaders logs every request's headers (see ServerConfig).
 	LogHeaders bool
 	// BootService tells how uam starts at boot, for the Health page.
-	BootService func() BootService
+	BootService func(context.Context) BootService
 	// Executable is the real path of the uam binary, which Settings offers
 	// to restart onto once another version is installed there. RunDaemon
 	// resolves it when empty; runDaemon without one cannot restart.

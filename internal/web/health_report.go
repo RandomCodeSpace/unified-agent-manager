@@ -227,6 +227,10 @@ func reportLogLine(raw string) string {
 // handleHealthReport is GET /api/health/report: the report as text, with
 // the checks of the last run.
 func (s *Server) handleHealthReport(w http.ResponseWriter, r *http.Request) {
+	if otherOrigin(r) {
+		writeError(w, http.StatusForbidden, "cross-origin request rejected")
+		return
+	}
 	w.Header().Set(headerContentType, "text/plain; charset=utf-8")
 	w.Header().Set(headerContentDisposition, fmt.Sprintf("attachment; filename=%q", "uam-report-"+s.m.now().Format("2006-01-02")+".txt"))
 	_, _ = io.WriteString(w, s.Report(r.Context()))

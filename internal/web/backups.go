@@ -508,16 +508,22 @@ func fileSize(path string) int64 {
 	return fi.Size()
 }
 
-func treeSize(dir string) int64 { return treeSizeUntil(context.Background(), dir) }
+func treeSize(dir string) int64 {
+	n, _ := treeSizeUntil(context.Background(), dir)
+	return n
+}
 
-// treeSizeUntil is treeSize that stops counting when ctx ends.
-func treeSizeUntil(ctx context.Context, dir string) int64 {
-	var n int64
+// treeSizeUntil is treeSize that stops counting when ctx ends. whole is false
+// then, and when a folder or file could not be read.
+func treeSizeUntil(ctx context.Context, dir string) (n int64, whole bool) {
+	whole = true
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
+			whole = false
 			return fs.SkipAll
 		}
 		if err != nil {
+			whole = whole && errors.Is(err, fs.ErrNotExist)
 			return nil
 		}
 		if d.Type().IsRegular() {
@@ -527,7 +533,7 @@ func treeSizeUntil(ctx context.Context, dir string) int64 {
 		}
 		return nil
 	})
-	return n
+	return n, whole
 }
 
 // BackupRequest is POST /api/backups.

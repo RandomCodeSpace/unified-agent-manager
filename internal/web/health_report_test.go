@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,7 +71,7 @@ func TestReportLeavesEverySecretOut(t *testing.T) {
 	p.login = secretWord
 	p.accountErr = errors.New("cannot start /home/" + secretWord + "/bin/copilot")
 	p.setup = agentapi.CLISetup{Found: true, Err: errors.New("/home/" + secretWord + ": exit 1")}
-	ts.m.bootService = func() BootService { return BootService{Available: true, Installed: true, Enabled: true} }
+	ts.m.bootService = func(context.Context) BootService { return BootService{Available: true, Installed: true, Enabled: true} }
 
 	repo := glabTestRepo(t, "https://gitlab.example.test/"+secretWord+"/repo.git")
 	id := addProject(t, ts.m, repo)
@@ -114,20 +116,26 @@ func TestReportLeavesEverySecretOut(t *testing.T) {
 	add(map[string]any{"time": at, "level": "ERROR", "msg": "cannot open /home/" + secretWord + "/x"})
 	lines = append(lines, "panic: "+secretWord, `{"broken`+secretWord)
 	add(map[string]any{"time": at, "level": "WARN", "msg": "web push refused", "status": 410, "service": secretWord, "provider": "copilot", "version": "1.0.130", "forced": true})
-	// Put the lines past one report's worth into the backup and the rest here.
-	for n := len(lines); len(lines) < 2*n; {
-		lines = append(lines, lines[len(lines)-n])
-	}
-	half := len(lines) / 2
-	noErr(t, os.WriteFile(filepath.Join(cache, "uam.log.1"), []byte(strings.Join(lines[:half], "\n")+"\n"), 0o600))
-	noErr(t, os.WriteFile(filepath.Join(cache, "uam.log"), []byte(strings.Join(lines[half:], "\n")+"\n"), 0o600))
-
+	// The report reads the last reportLogLines lines, so every case gets into
+	// one: the log is written anew for each part, older lines in the backup.
+	leaks := []string{secretWord, testToken, "gitlab.example.test", "alex", "proxy.example", repo, ts.m.configDir(), cache, sum.ID, id, "10.0.0.7"}
 	ts.want(t, http.StatusOK, http.MethodGet, "/api/health", "", withCookie(ts))
-	text := ts.want(t, http.StatusOK, http.MethodGet, "/api/health/report", "", withCookie(ts)).Body.String()
-	for _, leak := range []string{secretWord, testToken, "gitlab.example.test", "alex", "proxy.example", repo, ts.m.configDir(), cache, sum.ID, id, "10.0.0.7"} {
-		if strings.Contains(text, leak) {
-			at := strings.Index(text, leak)
-			t.Errorf("the report holds %q: …%s…", leak, text[max(0, at-80):min(len(text), at+80)])
+	var text string
+	for part := range slices.Chunk(lines, reportLogLines) {
+		for n := len(part); len(part) < reportLogLines; {
+			part = append(slices.Clip(part), part[len(part)-n])
+		}
+		noErr(t, os.WriteFile(filepath.Join(cache, "uam.log.1"), []byte(strings.Join(part[:50], "\n")+"\n"), 0o600))
+		noErr(t, os.WriteFile(filepath.Join(cache, "uam.log"), []byte(strings.Join(part[50:], "\n")+"\n"), 0o600))
+		text = ts.want(t, http.StatusOK, http.MethodGet, "/api/health/report", "", withCookie(ts)).Body.String()
+		for _, leak := range leaks {
+			if at := strings.Index(text, leak); at >= 0 {
+				t.Errorf("the report holds %q: …%s…", leak, text[max(0, at-80):min(len(text), at+80)])
+			}
+		}
+		_, logged, _ := strings.Cut(text, "with known fields only\n")
+		if n := strings.Count(logged, "\n"); n != reportLogLines {
+			t.Fatalf("the report has %d log lines, want all %d of this part", n, reportLogLines)
 		}
 	}
 	for _, want := range []string{
@@ -140,10 +148,6 @@ func TestReportLeavesEverySecretOut(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the report lacks %q", want)
 		}
-	}
-	_, logged, _ := strings.Cut(text, "with known fields only\n")
-	if n := strings.Count(logged, "\n"); n != reportLogLines {
-		t.Errorf("the report has %d log lines, want %d", n, reportLogLines)
 	}
 	// Every line of the settings part is a switch, a number or the default.
 	_, settings, _ := strings.Cut(text, "Settings that are switches or numbers\n")
@@ -172,66 +176,123 @@ func TestLastLinesReadBackIntoOlderFiles(t *testing.T) {
 
 func TestOSNameTakesOnlyAPlainName(t *testing.T) {
 	t.Parallel()
+	if got := osName(filepath.Join(t.TempDir(), "gone")); got != runtime.GOOS {
+		t.Errorf("osName without a file = %q", got)
+	}
 	for text, want := range map[string]string{
 		"NAME=x\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\n": "Ubuntu 24.04.1 LTS",
-		"PRETTY_NAME=\"built by a@b for $HOME\"\n":     "",
-		"NAME=x\n": "",
+		"PRETTY_NAME=\"built by a@b for $HOME\"\n":     runtime.GOOS,
+		"NAME=x\n": runtime.GOOS,
 	} {
 		file := filepath.Join(t.TempDir(), "os-release")
 		noErr(t, os.WriteFile(file, []byte(text), 0o600))
-		if got := osName(file); got != want && (want != "" || strings.Contains(got, " ")) {
+		if got := osName(file); got != want {
 			t.Errorf("osName(%q) = %q, want %q", text, got, want)
 		}
 	}
+}
+
+// logCalls checks file's uses of uam's log, under whatever name it imports
+// it: every message has to be a constant that the report can print. It
+// returns how many it found and what is wrong with them.
+func logCalls(fset *token.FileSet, file *ast.File) (uses int, wrong []string) {
+	const logPath = "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	name := ""
+	for _, imp := range file.Imports {
+		if path, _ := strconv.Unquote(imp.Path.Value); path == logPath {
+			if name = "log"; imp.Name != nil {
+				name = imp.Name.Name
+			}
+		}
+	}
+	report := func(at token.Pos, format string, args ...any) {
+		wrong = append(wrong, fset.Position(at).String()+": "+fmt.Sprintf(format, args...))
+	}
+	switch name {
+	case "", "_":
+		return 0, nil
+	case ".":
+		report(file.Pos(), "a dot import hides the log calls from this check")
+		return 0, wrong
+	}
+	called := map[ast.Expr][]ast.Expr{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			called[call.Fun] = call.Args
+		}
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != name || pkg.Obj != nil {
+			return true
+		}
+		args, isCall := called[sel]
+		switch sel.Sel.Name {
+		case "Debug", "Info", "Warn", "Error":
+			uses++
+			if !isCall {
+				report(sel.Pos(), "log.%s is passed on, so its messages cannot be checked", sel.Sel.Name)
+				return true
+			}
+			msg := ""
+			if lit, ok := args[0].(*ast.BasicLit); ok {
+				msg, _ = strconv.Unquote(lit.Value)
+			}
+			if msg == "" || safeMessage(msg) != msg {
+				report(sel.Pos(), "log message %q must be a constant of letters, spaces and ,;:'()_- so the report can print it; put what changes in a field", msg)
+			}
+		case "L":
+			report(sel.Pos(), "log.L() can write a message that is not a constant")
+		}
+		return true
+	})
+	return uses, wrong
 }
 
 // The report prints a log message when it has the form of uam's own ones.
 // That is safe because each one in the source is a constant of that form.
 func TestLogMessagesAreConstants(t *testing.T) {
 	t.Parallel()
-	seen := 0
-	noErr(t, filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || filepath.Base(filepath.Dir(path)) == "log" {
-			return err
-		}
+	root := filepath.Join("..", "..")
+	seen, files := 0, map[string]bool{}
+	for _, dir := range []string{"internal", "cmd", "main.go"} {
+		noErr(t, filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			uses, wrong := logCalls(fset, file)
+			for _, w := range wrong {
+				t.Error(w)
+			}
+			seen += uses
+			files[dir] = true
+			return nil
+		}))
+	}
+	if seen < 200 || len(files) != 3 {
+		t.Fatalf("found %d log calls in %v", seen, files)
+	}
+	// The check itself sees a call through another name, a message that is
+	// put together, and a call that is passed on.
+	const imports = "package x\nimport %s \"github.com/RandomCodeSpace/unified-agent-manager/internal/log\"\n"
+	for src, want := range map[string]int{
+		fmt.Sprintf(imports, "uamlog") + `func f(s string) { uamlog.Info("fine"); uamlog.Warn("not " + s) }`: 1,
+		fmt.Sprintf(imports, "") + `func f(s string) { log.Error(s); g(log.Info); log.L().Info(s) }`:         3,
+		fmt.Sprintf(imports, ".") + `func f(s string) { Info(s) }`:                                           1,
+		"package x\nimport \"log\"\nfunc f(s string) { log.Println(s) }":                                     0,
+	} {
 		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
+		file, err := parser.ParseFile(fset, "x.go", src, 0)
+		noErr(t, err)
+		if _, wrong := logCalls(fset, file); len(wrong) != want {
+			t.Errorf("%s\nfound %d problems, want %d: %q", src, len(wrong), want, wrong)
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "log" {
-				return true
-			}
-			where := fset.Position(call.Pos())
-			switch sel.Sel.Name {
-			case "Debug", "Info", "Warn", "Error":
-				lit, ok := call.Args[0].(*ast.BasicLit)
-				msg := ""
-				if ok {
-					msg, _ = strconv.Unquote(lit.Value)
-				}
-				if safeMessage(msg) != msg || msg == "" {
-					t.Errorf("%s: log message %q must be a constant of letters, spaces and ,;:'()_- so the report can print it; put what changes in a field", where, msg)
-				}
-				seen++
-			case "L":
-				t.Errorf("%s: log.L() can write a message that is not a constant", where)
-			}
-			return true
-		})
-		return nil
-	}))
-	if seen < 200 {
-		t.Fatalf("found only %d log calls", seen)
 	}
 }
 

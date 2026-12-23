@@ -330,7 +330,7 @@ type Manager struct {
 	binary *binaryWatch
 	// bootService tells how uam starts at boot (health.go); nil when the
 	// service's command line cannot tell. RunDaemon sets it before Start.
-	bootService func() BootService
+	bootService func(context.Context) BootService
 }
 
 func (m *Manager) userHomeDir() (string, error) {

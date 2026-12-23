@@ -1,14 +1,17 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,25 +31,34 @@ type healthProvider struct {
 }
 
 func (p *healthProvider) CLISetup(context.Context) agentapi.CLISetup { return p.setup }
-func (p *healthProvider) RuntimeRunning() bool                       { return !p.stopped }
 func (p *healthProvider) RuntimeStalls() int                         { return p.stalls }
-func (p *healthProvider) CheckAccount(ctx context.Context) (agentapi.Account, error) {
-	if p.accountErr != nil {
-		return agentapi.Account{}, p.accountErr
+func (p *healthProvider) RuntimeAccount(ctx context.Context) (agentapi.Account, bool, error) {
+	if p.stopped || p.accountErr != nil {
+		return agentapi.Account{}, !p.stopped, p.accountErr
 	}
-	return p.accountProvider.CheckAccount(ctx)
+	acct, err := p.CheckAccount(ctx)
+	return acct, true, err
+}
+
+func newHealthProvider() *healthProvider {
+	return &healthProvider{accountProvider: newAccountProvider(true), setup: agentapi.CLISetup{Found: true, Installed: "1.0.130", Minimum: "1.0.127"}}
 }
 
 func newHealthServer(t *testing.T) (*testServer, *healthProvider) {
 	t.Helper()
-	p := &healthProvider{accountProvider: newAccountProvider(true), setup: agentapi.CLISetup{Found: true, Installed: "1.0.130", Minimum: "1.0.127"}}
+	p := newHealthProvider()
+	return healthServer(t, p), p
+}
+
+func healthServer(t *testing.T, p agentapi.Provider) *testServer {
+	t.Helper()
 	m := startManager(t, openTestStore(t), p)
 	m.useGH(func(context.Context, string, ...string) (string, error) { return "gh version 2.63.1", nil })
 	m.glab.useClient(glabStatusClient(t, glabStatusFixture))
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "v1.2.3"})
 	noErr(t, err)
 	t.Cleanup(srv.Close)
-	return &testServer{srv: srv, m: m}, p
+	return &testServer{srv: srv, m: m}
 }
 
 // is fails unless c has state, a text with every part of want, and a next
@@ -91,6 +103,15 @@ func TestHealthOfTheCLIAndNode(t *testing.T) {
 	check(ok)[1].is(t, "node", healthOK, "24.1.0 is installed")
 }
 
+// setInfo changes what is known of the fake provider.
+func setInfo(m *Manager, change func(*ProviderInfo)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	info := m.infos["fake"]
+	change(&info)
+	m.infos["fake"] = info
+}
+
 func TestHealthOfTheSignInAndRuntime(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -104,7 +125,19 @@ func TestHealthOfTheSignInAndRuntime(t *testing.T) {
 		"revoked":     {func(_ *testServer, p *healthProvider) { p.reject("Bad credentials") }, healthBroken, healthOK, "revoked", "Running.", ""},
 		"no answer":   {func(_ *testServer, p *healthProvider) { p.accountErr = errors.New("start failed") }, healthLook, healthBroken, "Not known", "Does not answer.", "start failed"},
 		"stalled":     {func(_ *testServer, p *healthProvider) { p.stalls = 3 }, healthOK, healthLook, "Signed in.", "stalled in 3 turns", ""},
-		"not running": {func(_ *testServer, p *healthProvider) { p.stopped = true }, healthOK, healthLook, "Signed in.", "next Thread", ""},
+		"not running": {func(_ *testServer, p *healthProvider) { p.stopped = true }, healthOK, healthOK, "Signed in. This is from when it last ran.", "Not running. It starts with the next Thread.", ""},
+		"not running, last signed out": {func(ts *testServer, p *healthProvider) {
+			p.stopped = true
+			setInfo(ts.m, func(i *ProviderInfo) { i.Available, i.SignedOut = false, true })
+		}, healthBroken, healthOK, "Signed out. This is from", "Not running.", ""},
+		"not running, last revoked": {func(ts *testServer, p *healthProvider) {
+			p.stopped = true
+			setInfo(ts.m, func(i *ProviderInfo) { i.Available, i.SignedOut, i.SignInRejected = false, true, true })
+		}, healthBroken, healthOK, "revoked or has expired. This is from", "Not running.", ""},
+		"never ran": {func(ts *testServer, p *healthProvider) {
+			p.stopped = true
+			setInfo(ts.m, func(i *ProviderInfo) { i.Available, i.Reason = false, "not installed" })
+		}, healthLook, healthOK, "Not known until Copilot runs.", "Not running.", ""},
 		"old runtime": {func(ts *testServer, _ *healthProvider) {
 			ts.m.cli.mu.Lock()
 			ts.m.cliStatusLocked("fake").Running = "1.0.120"
@@ -215,18 +248,14 @@ func TestHealthOfEachGitLabHost(t *testing.T) {
 // not get asks for a look.
 func TestHealthOfTheProxyVariablesAndTheBootService(t *testing.T) {
 	t.Parallel()
-	env := map[string]string{"HTTPS_PROXY": "http://user:secret@proxy.example:3128", "NODE_EXTRA_CA_CERTS": "/secret/ca.pem", "OTHER": "x"}
-	getenv := func(name string) string { return env[name] }
+	set := []string{"HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"}
 	on := BootService{Available: true, Installed: true, Enabled: true, Lingering: true, Env: []string{"HTTPS_PROXY"}}
-	lost := checkNetworkEnv(getenv, on)
-	lost.is(t, "lost at boot", healthLook, "Set: HTTPS_PROXY, NODE_EXTRA_CA_CERTS.", "does not get: NODE_EXTRA_CA_CERTS.", "environment.d")
-	if all := lost.Text + lost.Detail + lost.Fix; strings.Contains(all, "secret") || strings.Contains(all, "OTHER") {
-		t.Fatalf("a value or another variable is shown: %q", all)
-	}
+	lost := checkNetworkEnv(set, on)
+	lost.is(t, "lost at boot", healthLook, "Set: HTTPS_PROXY, NODE_EXTRA_CA_CERTS.", "does not get: NODE_EXTRA_CA_CERTS.", "Run uam web stop, then uam web in a shell that has them set.")
 	on.Env = append(on.Env, "NODE_EXTRA_CA_CERTS")
-	checkNetworkEnv(getenv, on).is(t, "kept at boot", healthOK, "Set: HTTPS_PROXY, NODE_EXTRA_CA_CERTS.")
-	checkNetworkEnv(getenv, BootService{}).is(t, "no boot service", healthOK, "Set: HTTPS_PROXY")
-	checkNetworkEnv(func(string) string { return "" }, on).is(t, "none", healthOK, "No variable is set.")
+	checkNetworkEnv(set, on).is(t, "kept at boot", healthOK, "Set: HTTPS_PROXY, NODE_EXTRA_CA_CERTS.")
+	checkNetworkEnv(set, BootService{}).is(t, "no boot service", healthOK, "Set: HTTPS_PROXY")
+	checkNetworkEnv(nil, on).is(t, "none", healthOK, "No variable is set.")
 
 	checkBoot(on).is(t, "on", healthOK, "starts at boot")
 	for name, tc := range map[string]struct {
@@ -248,11 +277,18 @@ func TestHealthOfTheProxyVariablesAndTheBootService(t *testing.T) {
 func TestHealthOfDisks(t *testing.T) {
 	t.Parallel()
 	const gb = 1 << 30
-	diskCheck("settings", "/cfg", &DiskInfo{FreeBytes: 200 * gb, TotalBytes: 500 * gb}).is(t, "room", healthOK, "200 GB of 500 GB free.", "/cfg")
-	diskCheck("settings", "/cfg", &DiskInfo{FreeBytes: 3 * gb, TotalBytes: 500 * gb, Low: true}).is(t, "low", healthLook, "3.0 GB of 500 GB free.", "worktrees")
-	diskCheck("settings", "/cfg", &DiskInfo{FreeBytes: 40 << 20, TotalBytes: 500 * gb, Low: true}).is(t, "full", healthBroken, "40 MB of")
-	if c := diskCheck("settings", "/cfg", nil); c.State != healthLook || !strings.Contains(c.Text, "cannot be read") {
-		t.Errorf("unreadable = %+v", c)
+	disk := func(free, total uint64) diskState {
+		return diskState{dir: "/cfg", space: &DiskInfo{FreeBytes: free, TotalBytes: total, Low: free*10 < total}}
+	}
+	diskCheck("settings", disk(200*gb, 500*gb)).is(t, "room", healthOK, "200 GB of 500 GB free.", "/cfg")
+	diskCheck("settings", disk(3*gb, 500*gb)).is(t, "low", healthLook, "3.0 GB of 500 GB free.", "worktrees")
+	diskCheck("settings", disk(40<<20, 500*gb)).is(t, "full", healthBroken, "40 MB of")
+	diskCheck("settings", diskState{dir: "/cfg"}).is(t, "unreadable", healthLook, "cannot be read")
+	readOnly := disk(200*gb, 500*gb)
+	readOnly.readOnly, readOnly.denied = true, true
+	diskCheck("settings", readOnly).is(t, "read-only", healthBroken, "The disk is read-only", "mount it for writing", "/cfg")
+	if d := readDisk(filepath.Join(t.TempDir(), "not", "there")); d.readOnly || d.denied || d.space == nil {
+		t.Errorf("a folder to come under one that can be written = %+v", d)
 	}
 	ts, _ := newHealthServer(t)
 	addProject(t, ts.m, t.TempDir())
@@ -288,6 +324,32 @@ func TestHealthOfBackups(t *testing.T) {
 	ts.m.now = func() time.Time { return now().Add(oldBackup + time.Hour) }
 	ts.m.mu.Unlock()
 	ts.m.checkBackups().is(t, "old", healthLook, "Last backup:", "backups")
+}
+
+func TestHealthCountsTheDailyCopyAsABackup(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	old, day := now.Add(-oldBackup-time.Hour), now.Add(-20*time.Hour)
+	backupCheck(now, old, day, "backups").is(t, "fresh daily copy", healthOK, "Last backup: "+old.Format(healthTime), "Last daily copy: "+day.Format(healthTime))
+	backupCheck(now, time.Time{}, old, "backups").is(t, "old daily copy", healthLook, "Last daily copy: ", "backups")
+}
+
+// A size that stopped early or could not read all says so.
+func TestHealthSaysWhenASizeIsNotWhole(t *testing.T) {
+	t.Setenv("UAM_CACHE_DIR", t.TempDir())
+	ts, _ := newHealthServer(t)
+	noErr(t, os.WriteFile(filepath.Join(ts.m.configDir(), "big"), make([]byte, 3<<20), 0o600))
+	ts.m.checkSizes(t.Context()).is(t, "whole", healthOK, "Data: 3 MB. Log: 0 MB.")
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	ts.m.checkSizes(stopped).is(t, "stopped", healthOK, "Data: at least 0 MB.")
+	if os.Getuid() == 0 {
+		return // root reads everything
+	}
+	closed := filepath.Join(ts.m.configDir(), "closed")
+	noErr(t, os.Mkdir(closed, 0))
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+	ts.m.checkSizes(t.Context()).is(t, "not all readable", healthOK, "Data: at least 3 MB.")
 }
 
 func TestHealthOfTheLastError(t *testing.T) {
@@ -368,7 +430,7 @@ func TestHealthProbesAreBounded(t *testing.T) {
 func TestHealthRoutes(t *testing.T) {
 	t.Setenv("UAM_CACHE_DIR", t.TempDir())
 	ts, p := newHealthServer(t)
-	ts.m.bootService = func() BootService { return BootService{} }
+	ts.m.bootService = func(context.Context) BootService { return BootService{} }
 	for _, path := range []string{"/api/health", "/api/health/report"} {
 		ts.want(t, http.StatusUnauthorized, http.MethodGet, path, "")
 	}
@@ -407,5 +469,111 @@ func TestHealthRoutes(t *testing.T) {
 	}
 	if text := report(); !strings.Contains(text, "[broken] Fake fake sign-in: Signed out.") {
 		t.Fatalf("the report lacks the last run:\n%s", text)
+	}
+}
+
+// watchedProvider notices everything that can start its runtime, restart it
+// or change its sign-in.
+type watchedProvider struct {
+	*healthProvider
+	touched atomic.Int32
+}
+
+func (p *watchedProvider) touch() { p.touched.Add(1) }
+func (p *watchedProvider) Check(ctx context.Context) error {
+	p.touch()
+	return p.healthProvider.Check(ctx)
+}
+func (p *watchedProvider) Account(ctx context.Context) (agentapi.Account, error) {
+	p.touch()
+	return p.healthProvider.Account(ctx)
+}
+func (p *watchedProvider) CheckAccount(ctx context.Context) (agentapi.Account, error) {
+	p.touch()
+	return p.healthProvider.CheckAccount(ctx)
+}
+func (p *watchedProvider) SignOut(ctx context.Context) (agentapi.Account, error) {
+	p.touch()
+	return p.healthProvider.SignOut(ctx)
+}
+func (p *watchedProvider) Models(ctx context.Context) ([]agentapi.Model, error) {
+	p.touch()
+	return p.healthProvider.Models(ctx)
+}
+
+// A health check changes nothing: it starts no runtime, restarts none, leaves
+// the known sign-in and the GitLab backoff as they are, and saves nothing.
+func TestHealthChangesNothing(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(*healthProvider){
+		"running": func(*healthProvider) {}, "signed out": func(p *healthProvider) { p.set(false) },
+		"another account": func(p *healthProvider) { p.source, p.login = agentapi.AccountStored, "someone-else" },
+		"not running":     func(p *healthProvider) { p.stopped = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := &watchedProvider{healthProvider: newHealthProvider()}
+			ts := healthServer(t, p)
+			addProject(t, ts.m, glabTestRepo(t, "git@gitlab.example.test:group/repo.git"))
+			ts.m.glab.rememberNoAuth("gitlab.example.test", time.Now())
+			set(p.healthProvider)
+			known := func() ProviderInfo { ts.m.mu.Lock(); defer ts.m.mu.Unlock(); return ts.m.infos["fake"] }
+			before := known()
+			saved, err := os.ReadFile(ts.m.store.Path())
+			noErr(t, err)
+			p.touched.Store(0)
+			for range 2 {
+				ts.want(t, http.StatusOK, http.MethodGet, "/api/health", "", withCookie(ts))
+			}
+			if n := p.touched.Load(); n != 0 {
+				t.Errorf("two looks at the page touched the runtime %d times", n)
+			}
+			if after := known(); !reflect.DeepEqual(after, before) {
+				t.Errorf("the known sign-in changed from %+v to %+v", before, after)
+			}
+			if !ts.m.glab.noAuthActive("gitlab.example.test", time.Now()) {
+				t.Error("the GitLab backoff was lifted")
+			}
+			if after, _ := os.ReadFile(ts.m.store.Path()); !bytes.Equal(after, saved) {
+				t.Error("the state file changed")
+			}
+		})
+	}
+}
+
+// A folder uam cannot write to is broken, however much space its disk has,
+// also when it is on the disk of the settings.
+func TestHealthOfAFolderThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	ts, _ := newHealthServer(t)
+	dir := t.TempDir()
+	addProject(t, ts.m, dir)
+	lock := func(dir string) {
+		t.Helper()
+		noErr(t, os.Chmod(dir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	}
+	lock(dir)
+	got := ts.m.checkDisks()
+	if len(got) != 2 || got[0].Name != "Disk (settings)" || got[1].Name != "Disk (worktrees)" {
+		t.Fatalf("checks = %+v", got)
+	}
+	got[0].is(t, "settings", healthOK, "free.")
+	got[1].is(t, "worktrees", healthBroken, "cannot write", dir, "writable")
+	lock(ts.m.configDir())
+	ts.m.checkDisks()[0].is(t, "settings", healthBroken, "cannot write", "writable")
+}
+
+// These routes do work on a GET, so another site's page cannot ask for them.
+func TestHealthRefusesAnotherOrigin(t *testing.T) {
+	t.Parallel()
+	ts, _ := newHealthServer(t)
+	for _, path := range []string{"/api/health", "/api/health/report"} {
+		for site, code := range map[string]int{"cross-site": http.StatusForbidden, "same-site": http.StatusForbidden, "same-origin": http.StatusOK} {
+			ts.want(t, code, http.MethodGet, path, "", withCookie(ts), withHeader("Sec-Fetch-Site", site))
+		}
 	}
 }

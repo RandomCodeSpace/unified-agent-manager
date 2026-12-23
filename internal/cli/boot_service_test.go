@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
@@ -29,13 +30,14 @@ func fakeSystemd(t *testing.T, state string) (calls func() string, home string) 
 	logPath := filepath.Join(t.TempDir(), "calls")
 	script := `#!/bin/sh
 echo "$(basename "$0") $*" >> "` + logPath + `"
+[ -n "$FAKE_HANG" ] && sleep "$FAKE_HANG"
 case "$*" in
   "--user is-system-running") echo "` + state + `" ;;
   "--user is-enabled uam-web.service") echo "${FAKE_ENABLED:-enabled}" ;;
   show-user*) echo "${FAKE_LINGER:-no}" ;;
   get-property*) echo "b true" ;;
   "--user show-environment") printf '%s\n' "$FAKE_MANAGER_ENV" ;;
-  "--user show uam-web.service"*) printf '%s\n' "$FAKE_UNIT_ENV" ;;
+  "--user cat uam-web.service") printf '%s\n' "$FAKE_UNIT_TEXT" ;;
 esac
 `
 	for _, name := range []string{"systemctl", "loginctl", "busctl"} {
@@ -428,33 +430,50 @@ func TestWebServiceRemove(t *testing.T) {
 }
 
 // The Health page gets the unit's state and the names, never the values, of
-// the variables a start at boot has: from the user manager, from the unit
-// with its drop-ins and from the key file.
+// the variables a start at boot has: from the user manager, from the unit and
+// its drop-ins, and from the environment files both name. A name counts only
+// at the start of a line, so a value that looks like one does not.
 func TestBootServiceTellsTheVariablesOfAStartAtBoot(t *testing.T) {
 	_, home := fakeSystemd(t, "running")
-	if got := bootServiceWithEnv(); !got.Available || got.Installed || got.Env != nil {
+	if got := bootServiceWithEnv(t.Context()); !got.Available || got.Installed || got.Env != nil {
 		t.Fatalf("without a unit = %+v", got)
 	}
+	t.Setenv("HTTPS_PROXY", "http://user:pass@proxy.example:3128")
 	captureCLIStdout(t, func() { installBootService("/usr/bin/uam", webOptions{listen: "127.0.0.1:8260"}) })
 	t.Setenv("FAKE_LINGER", "yes")
-	t.Setenv("FAKE_MANAGER_ENV", "LANG=C\nHTTPS_PROXY=http://user:pass@proxy.example:3128")
-	t.Setenv("FAKE_UNIT_ENV", `Environment=HOME=/home/x "NO_PROXY=a b" SSL_CERT_FILE=/etc/ca.pem`)
-	must(t, os.WriteFile(bootEnvPath(), []byte("UAM_BYOM_X='v'\n"), 0o600))
-	got := bootServiceWithEnv()
+	files := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(home, "own.env"), []byte("# a comment\nNODE_EXTRA_CA_CERTS=/etc/ca.pem\n"), 0o600))
+	must(t, os.WriteFile(filepath.Join(files, "more env"), []byte("export no_proxy=x\nhttps_proxy='http://p/?ALL_PROXY=1'\n"), 0o600))
+	t.Setenv("FAKE_MANAGER_ENV", "LANG=C\nHTTP_PROXY=http://p SSL_CERT_DIR=/not-a-name\nX=$'a\\nall_proxy=1'")
+	t.Setenv("FAKE_UNIT_TEXT", "# /unit\n[Service]\nEnvironment=\"HOME=/home/x\"\nEnvironmentFile=-"+filepath.Join(files, "gone")+
+		"\n\n# /drop-in\n[Service]\nEnvironment=NO_PROXY=a http_proxy=/second\nEnvironmentFile=-%h/own.env\nEnvironmentFile=\""+files+"/more env\"\n#Environment=SSL_CERT_FILE=/off\n")
+	got := bootServiceWithEnv(t.Context())
 	if !got.Installed || !got.Enabled || !got.Lingering || got.Foreign || got.Removed {
 		t.Fatalf("state = %+v", got)
 	}
-	for _, want := range []string{"HOME", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "UAM_BYOM_X"} {
-		if !slices.Contains(got.Env, want) {
-			t.Errorf("names %q lack %s", got.Env, want)
-		}
-	}
-	if all := strings.Join(got.Env, " "); strings.ContainsAny(all, ":/@'") {
-		t.Fatalf("names carry a value: %q", all)
+	slices.Sort(got.Env)
+	want := []string{"HOME", "HTTPS_PROXY", "HTTP_PROXY", "LANG", "NODE_EXTRA_CA_CERTS", "NO_PROXY", "X", "https_proxy"}
+	if !slices.Equal(got.Env, want) {
+		t.Fatalf("names = %q, want %q", got.Env, want)
 	}
 	must(t, os.WriteFile(filepath.Join(home, ".config", "systemd", "user", bootUnitName), []byte("[Service]\n"), 0o644))
-	if got := bootServiceWithEnv(); !got.Foreign || got.Env != nil {
+	if got := bootServiceWithEnv(t.Context()); !got.Foreign || got.Env != nil {
 		t.Fatalf("a unit uam did not write = %+v", got)
+	}
+}
+
+// A systemd that hangs costs the page its time limit once, not once a call,
+// and nothing of it runs on afterwards.
+func TestBootServiceEndsWithItsContext(t *testing.T) {
+	fakeSystemd(t, "running")
+	captureCLIStdout(t, func() { installBootService("/usr/bin/uam", webOptions{listen: "127.0.0.1:8260"}) })
+	t.Setenv("FAKE_HANG", "30")
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	bootServiceWithEnv(ctx)
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("the read took %s after its context ended", took)
 	}
 }
 

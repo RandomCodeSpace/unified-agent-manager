@@ -111,25 +111,26 @@ func bootEnvNames() []string {
 	return names
 }
 
-// bootRun runs a systemd tool from a fixed directory, with a time limit, and
-// returns its trimmed standard output.
-func bootRun(name string, args ...string) (string, error) {
+// bootRun runs a systemd tool from a fixed directory, within ctx and a time
+// limit of its own, and returns its trimmed standard output.
+func bootRun(ctx context.Context, name string, args ...string) (string, error) {
 	path, err := bootTool(name)
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- a systemd tool from a fixed directory with fixed arguments.
 	cmd.Env = append(os.Environ(), web.UserBusEnv()...)
+	cmd.WaitDelay = time.Second // a child that holds the pipe does not hold the read
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
 
 // systemdUser reports whether a systemd user manager answers. Without one
 // (WSL, containers, macOS) systemctl prints "offline" or nothing.
-func systemdUser() bool {
-	state, _ := bootRun("systemctl", "--user", "is-system-running")
+func systemdUser(ctx context.Context) bool {
+	state, _ := bootRun(ctx, "systemctl", "--user", "is-system-running")
 	return state != "" && state != "offline" && state != "unknown"
 }
 
@@ -205,10 +206,11 @@ func installBootService(exe string, opts webOptions) {
 }
 
 func refreshBootService(exe string, opts webOptions) error {
+	ctx := context.Background()
 	if cgroup, err := os.ReadFile(selfCgroup); err == nil && strings.Contains(string(cgroup), "/"+bootUnitName) {
 		return nil
 	}
-	if _, err := os.Stat(bootRemovedPath()); err == nil || !systemdUser() {
+	if _, err := os.Stat(bootRemovedPath()); err == nil || !systemdUser(ctx) {
 		return nil
 	}
 	path, err := bootUnitPath()
@@ -236,16 +238,16 @@ func refreshBootService(exe string, opts webOptions) error {
 		if err := os.WriteFile(path, []byte(unit), 0o644); err != nil { // #nosec G306 -- a unit file holds no secret.
 			return err
 		}
-		if _, err := bootRun("systemctl", "--user", "daemon-reload"); err != nil {
+		if _, err := bootRun(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
 			log.Warn("boot service daemon-reload", "err", err)
 		}
 		fmt.Printf("Boot service: %s starts uam web at boot; uam web service remove takes it out.\n", path)
 	}
-	if _, err := bootRun("systemctl", "--user", "enable", bootUnitName); err != nil {
+	if _, err := bootRun(ctx, "systemctl", "--user", "enable", bootUnitName); err != nil {
 		return fmt.Errorf("systemctl --user enable: %w", err)
 	}
 	// Without lingering the manager, and the unit with it, starts at login.
-	if _, err := bootRun("loginctl", "--no-ask-password", "enable-linger"); err != nil {
+	if _, err := bootRun(ctx, "loginctl", "--no-ask-password", "enable-linger"); err != nil {
 		log.Info("boot service: loginctl enable-linger refused; it starts at login", "err", err)
 	}
 	return nil
@@ -253,8 +255,8 @@ func refreshBootService(exe string, opts webOptions) error {
 
 // readBootService reads how uam starts at boot, for uam web status and the
 // Health page of Settings.
-func readBootService() web.BootService {
-	if !systemdUser() {
+func readBootService(ctx context.Context) web.BootService {
+	if !systemdUser(ctx) {
 		return web.BootService{}
 	}
 	b := web.BootService{Available: true}
@@ -270,37 +272,53 @@ func readBootService() web.BootService {
 	if !b.Installed || b.Foreign || b.Removed {
 		return b
 	}
-	enabled, _ := bootRun("systemctl", "--user", "is-enabled", bootUnitName)
-	linger, _ := bootRun("loginctl", "show-user", strconv.Itoa(os.Getuid()), "-p", "Linger", "--value")
+	enabled, _ := bootRun(ctx, "systemctl", "--user", "is-enabled", bootUnitName)
+	linger, _ := bootRun(ctx, "loginctl", "show-user", strconv.Itoa(os.Getuid()), "-p", "Linger", "--value")
 	b.Enabled, b.Lingering = enabled == "enabled", linger == "yes"
 	return b
 }
 
-// bootEnvNameRE finds the names in systemd's NAME=value lists: one a line
-// for the user manager, or a space apart, quoted or not, for the unit.
-var bootEnvNameRE = regexp.MustCompile(`(?m)(?:^|[ "])([A-Za-z_][A-Za-z0-9_]*)=`)
+// Where the variables of a start at boot are named, each at the start of a
+// line only: a value can hold text that looks like another one.
+var (
+	envNameRE  = regexp.MustCompile(`(?m)^([A-Za-z_][A-Za-z0-9_]*)=`)
+	unitEnvRE  = regexp.MustCompile(`(?m)^Environment=["']?([A-Za-z_][A-Za-z0-9_]*)=`)
+	unitFileRE = regexp.MustCompile(`(?m)^EnvironmentFile=["']?-?(.+?)["']?$`)
+)
 
 // bootServiceWithEnv is readBootService with the variables a start at boot
-// gets, by name: the user manager's own, the unit's with its drop-ins, and
-// the key file's.
-func bootServiceWithEnv() web.BootService {
-	b := readBootService()
+// gets, by name: those of the user manager, of the unit with its drop-ins,
+// and of the environment files these name.
+func bootServiceWithEnv(ctx context.Context) web.BootService {
+	b := readBootService(ctx)
 	if !b.Installed || b.Foreign || b.Removed {
 		return b
 	}
-	manager, _ := bootRun("systemctl", "--user", "show-environment")
-	unit, _ := bootRun("systemctl", "--user", "show", bootUnitName, "-p", "Environment")
-	for _, m := range bootEnvNameRE.FindAllStringSubmatch(manager+"\n"+strings.TrimPrefix(unit, "Environment="), -1) {
-		b.Env = append(b.Env, m[1])
+	add := func(re *regexp.Regexp, text string) {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			b.Env = append(b.Env, m[1])
+		}
 	}
+	manager, _ := bootRun(ctx, "systemctl", "--user", "show-environment")
+	add(envNameRE, manager)
+	unit, _ := bootRun(ctx, "systemctl", "--user", "cat", bootUnitName)
+	add(unitEnvRE, unit)
 	b.Env = append(b.Env, bootEnvNames()...)
+	home, _ := os.UserHomeDir()
+	for _, m := range unitFileRE.FindAllStringSubmatch(unit, -1) {
+		path := strings.NewReplacer("%%", "%", "%h", home).Replace(m[1])
+		if data, err := os.ReadFile(path); err == nil && path != bootEnvPath() { // #nosec G304 -- the environment files of the owner's own unit; only names leave this function.
+			add(envNameRE, string(data))
+		}
+	}
 	return b
 }
 
 // bootServiceStatus describes the boot service for uam web status. network
 // names the proxy and certificate variables the running service has.
 func bootServiceStatus(network []string) []string {
-	b := readBootService()
+	ctx := context.Background()
+	b := readBootService(ctx)
 	if !b.Available {
 		return []string{"Boot service: " + bootUnavailable}
 	}
@@ -336,7 +354,7 @@ func bootServiceStatus(network []string) []string {
 			lines = append(lines, "Warning: "+bootEnvPath()+" has no "+missing+", which the running service has; after a start at boot, connections that need it can fail. To save it, run uam web stop, then uam web in a shell that has it set")
 		}
 	}
-	if kill, _ := bootRun("busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "KillUserProcesses"); kill == "b true" {
+	if kill, _ := bootRun(ctx, "busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "KillUserProcesses"); kill == "b true" {
 		lines = append(lines, "Warning: logind ends a user's processes at logout (KillUserProcesses=yes), so a uam web started from a login shell stops then")
 	}
 	return lines
@@ -383,7 +401,7 @@ func runWebService(args []string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	exists := err == nil
+	ctx, exists := context.Background(), err == nil
 	if exists && !isBootUnit(data) {
 		return fmt.Errorf("%s was not written by uam; left as is", path)
 	}
@@ -398,9 +416,9 @@ func runWebService(args []string) error {
 		return err
 	}
 	if exists {
-		available := systemdUser()
+		available := systemdUser(ctx)
 		if available {
-			if _, err := bootRun("systemctl", "--user", "disable", bootUnitName); err != nil {
+			if _, err := bootRun(ctx, "systemctl", "--user", "disable", bootUnitName); err != nil {
 				return fmt.Errorf("systemctl --user disable %s: %w", bootUnitName, err)
 			}
 		}
@@ -408,7 +426,7 @@ func runWebService(args []string) error {
 			return err
 		}
 		if available {
-			_, _ = bootRun("systemctl", "--user", "daemon-reload")
+			_, _ = bootRun(ctx, "systemctl", "--user", "daemon-reload")
 		}
 	}
 	fmt.Println("Boot service removed; uam web does not install it again. A running service keeps running: uam web stop ends it.")
