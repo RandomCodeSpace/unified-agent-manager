@@ -551,7 +551,8 @@ func TestPagesAreBuiltAFewAtATime(t *testing.T) {
 	}
 }
 
-// A page needs little more memory than the files in it.
+// A page needs little more memory than the files in it. A third copy of them
+// would be over the limit, which leaves room for what the race detector adds.
 func TestAWholePageUsesLittleMemory(t *testing.T) {
 	dir, open := folderOf(t, map[string]string{
 		"index.html": `<img src="a.png"><img src="b.png"><script src="app.js"></script>`, "app.js": strings.Repeat("run(1)\n\n", 128<<10),
@@ -572,7 +573,7 @@ func TestAWholePageUsesLittleMemory(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	servePage(w, r, f, open, pageScript, false)
 	runtime.ReadMemStats(&after)
-	if used := after.TotalAlloc - before.TotalAlloc; w.size < 14<<20 || used > 20<<20 {
+	if used := after.TotalAlloc - before.TotalAlloc; w.size < 14<<20 || used > 24<<20 {
 		t.Fatalf("a page of 11 MiB used %d MiB for an answer of %d MiB", used>>20, w.size>>20)
 	}
 }
