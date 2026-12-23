@@ -151,7 +151,8 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.emitContextLocked()
 		}
 		if c.firstCall.IsZero() {
-			c.firstCall = ev.Timestamp
+			// One without a time can be in any record: it was before them all.
+			c.firstCall = cmp.Or(ev.Timestamp, time.Unix(0, 0))
 		}
 		// Every call costs, a subagent's included.
 		if d.CopilotUsage != nil && d.CopilotUsage.TotalNanoAiu > 0 {

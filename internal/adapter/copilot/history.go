@@ -611,11 +611,11 @@ func (c *conversation) History(ctx context.Context) (agentapi.History, error) {
 // joinRecordLocked joins the use evs record with the calls counted here, and
 // reports whether evs have a total. The CLI records its totals only, never a
 // call. The calls counted here before a total was known come on top of a
-// recorded one from before the first of them. One from after it may have some
-// of them: then the higher figure stays, which can be too low but counts no
-// call twice, until the CLI's next total.
+// recorded one from before the first of them. One from after it, or when either
+// time is not known, may have some of them: then the higher figure stays, which
+// can be too low but counts no call twice, until the CLI's next total.
 func (c *conversation) joinRecordLocked(evs []copilot.SessionEvent) bool {
-	before := func(at time.Time) bool { return c.firstCall.IsZero() || at.Before(c.firstCall) }
+	before := func(at time.Time) bool { return !at.IsZero() && at.Before(c.firstCall) }
 	total, at, ok := recordedTotal(evs)
 	if models, at := recordedModelUse(evs); models != nil {
 		if !c.modelsKnown && before(at) {
