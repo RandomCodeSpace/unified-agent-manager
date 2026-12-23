@@ -510,6 +510,14 @@ func TestWaitingRetryDoesNotWakeTheCreator(t *testing.T) {
 	}
 }
 
+// startedLongAgo puts the start of r's run before its time limit. The routine
+// loop reads the clock, so a running manager keeps its own.
+func startedLongAgo(m *Manager, r Routine) {
+	m.routines.mu.Lock()
+	defer m.routines.mu.Unlock()
+	m.routines.active[r.ID].started = m.now().Add(-time.Duration(r.MaxMinutes+1) * time.Minute)
+}
+
 // A routine's run goes on while uam continues its failed turn, and ends at
 // its time limit when the wait takes longer.
 func TestWaitingRetryKeepsARoutineRunGoing(t *testing.T) {
@@ -523,7 +531,7 @@ func TestWaitingRetryKeepsARoutineRunGoing(t *testing.T) {
 	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunRunning {
 		t.Fatalf("while waiting the run is %+v", got)
 	}
-	setNow(m, time.Now().Add(time.Duration(r.MaxMinutes+1)*time.Minute))
+	startedLongAgo(m, r)
 	m.checkRoutines()
 	if got := routine(t, m, project, r.ID).Runs[0]; got.Outcome != RunTimeLimit || mustSummary(t, m, run.TaskID).Retry != nil {
 		t.Fatalf("past its limit the run is %+v, retry %+v", got, mustSummary(t, m, run.TaskID).Retry)
@@ -700,11 +708,10 @@ func TestNoRetryPastARoutinesTimeLimit(t *testing.T) {
 			conv := taskConv(t, prov, run.TaskID)
 			failTurn(conv, agentapi.ErrorRateLimit)
 			waitUntil(t, "the retry", func() bool { return pendingRetry(m, run.TaskID) != nil })
-			late := time.Now().Add(time.Duration(r.MaxMinutes+1) * time.Minute)
 			if restart {
-				m, prov = restartWaiting(t, m, st, conv.ID(), late)
+				m, prov = restartWaiting(t, m, st, conv.ID(), time.Now().Add(time.Duration(r.MaxMinutes+1)*time.Minute))
 			} else {
-				setNow(m, late)
+				startedLongAgo(m, r)
 			}
 			if w := pendingRetry(m, run.TaskID); w != nil {
 				m.sendRetry(mustLookup(t, m, run.TaskID), w)
