@@ -60,3 +60,7 @@ projects and paths.
 Start with [[design/tokens]] for interface topics and the theme,
 [[reference/http-api]] for the client and server, and
 [[reference/web-design-notes]] for the related workflows.
+
+Each Settings page is a module of `packages/ui/src/components/settings/`:
+its rows, and the words with which **Find a setting** finds them. A new
+setting changes its page only. `parts.tsx` has the shared rows.

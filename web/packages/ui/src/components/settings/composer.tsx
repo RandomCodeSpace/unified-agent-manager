@@ -4,10 +4,10 @@ import { resumeText } from '../../lib/utility';
 import { Note, useApp } from '../common';
 import { ROW_GRID, Row } from '../TaskDefaults';
 import { Segmented } from '../ui/segmented';
-import { Switch } from '../ui/switch';
 import {
   PendingSection,
   Section,
+  SwitchRow,
   SETTINGS_SEGMENTS,
   type AddSetting,
   type SearchSources,
@@ -124,32 +124,22 @@ export function ComposerPage({
             ]}
           />
         </Row>
-        <Row
+        <SwitchRow
           id="suggest-replies"
           label="Suggest replies"
           help="Suggests the reply you would likely send next, written by the Utility model; none when no reply is clearly likely."
-        >
-          <Switch
-            aria-label="Suggest replies"
-            aria-describedby="suggest-replies-help"
-            checked={settings.suggest_replies !== false}
-            disabled={saving}
-            onCheckedChange={(suggest_replies) => void save({ suggest_replies })}
-          />
-        </Row>
-        <Row
+          checked={settings.suggest_replies !== false}
+          disabled={saving}
+          onChange={(suggest_replies) => void save({ suggest_replies })}
+        />
+        <SwitchRow
           id="suggest-settle"
           label="Suggest settling"
           help="Marks a thread as ready to settle when its last turn looks finished and nothing waits on you. The decision model checks each finished turn once, on the interval below; nothing is settled for you."
-        >
-          <Switch
-            aria-label="Suggest settling"
-            aria-describedby="suggest-settle-help"
-            checked={settings.suggest_settle !== false}
-            disabled={saving}
-            onCheckedChange={(suggest_settle) => void save({ suggest_settle })}
-          />
-        </Row>
+          checked={settings.suggest_settle !== false}
+          disabled={saving}
+          onChange={(suggest_settle) => void save({ suggest_settle })}
+        />
         {settings.suggest_settle !== false && (
           // Part of Suggest settling, so it sits under its switch rather than in a row of its own.
           <div
@@ -180,84 +170,54 @@ export function ComposerPage({
             </div>
           </div>
         )}
-        <Row
+        <SwitchRow
           id="provider-icons"
           label="Show provider icons on Threads"
           help="Each thread in the sidebar ends its title with the marks of the 2 providers whose models used the most AI units, then +N for the rest. Every Claude model counts as Claude."
-        >
-          <Switch
-            aria-label="Show provider icons on Threads"
-            aria-describedby="provider-icons-help"
-            checked={!!settings.provider_icons}
-            disabled={saving}
-            onCheckedChange={(provider_icons) => void save({ provider_icons })}
-          />
-        </Row>
-        <Row
+          checked={!!settings.provider_icons}
+          disabled={saving}
+          onChange={(provider_icons) => void save({ provider_icons })}
+        />
+        <SwitchRow
           id="failure-retry"
           label="Retry failed turns"
           help="When a turn fails on a rate limit, UAM tells the agent to continue after 30 seconds, then 2 and 5 minutes, at most 3 times in a row; when the context is full, it compacts and continues once. It never sends your message again. Your next message, Stop or settling cancels a retry that waits."
-        >
-          <Switch
-            aria-label="Retry failed turns"
-            aria-describedby="failure-retry-help"
-            checked={!!settings.failure_retry}
-            disabled={saving}
-            onCheckedChange={(failure_retry) => void save({ failure_retry })}
-          />
-        </Row>
-        <Row
+          checked={!!settings.failure_retry}
+          disabled={saving}
+          onChange={(failure_retry) => void save({ failure_retry })}
+        />
+        <SwitchRow
           id="auto-mode-recovery"
           label="Offer Fusion when a model is rate-limited"
           help="When a model hits its rate limit during a turn, Copilot can finish that request on Fusion. UAM asks you first, every time; usage and cost on Fusion may differ. Uses a Copilot preview feature. Reopen existing conversations to use it."
-        >
-          <Switch
-            aria-label="Offer Fusion when a model is rate-limited"
-            aria-describedby="auto-mode-recovery-help"
-            checked={!!settings.auto_mode_recovery}
-            disabled={saving}
-            onCheckedChange={(auto_mode_recovery) => void save({ auto_mode_recovery })}
-          />
-        </Row>
-        <Row
+          checked={!!settings.auto_mode_recovery}
+          disabled={saving}
+          onChange={(auto_mode_recovery) => void save({ auto_mode_recovery })}
+        />
+        <SwitchRow
           id="resume-interrupted"
           label="Resume interrupted turns"
           help="When UAM starts, ask agents to continue work interrupted by the last shutdown or crash. Agents use their saved permissions and may repeat actions or use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Queued messages stay paused."
-        >
-          <Switch
-            aria-label="Resume interrupted turns"
-            aria-describedby="resume-interrupted-help"
-            checked={!!settings.resume_interrupted}
-            disabled={saving}
-            onCheckedChange={(resume_interrupted) => void save({ resume_interrupted })}
-          />
-        </Row>
-        <Row
+          checked={!!settings.resume_interrupted}
+          disabled={saving}
+          onChange={(resume_interrupted) => void save({ resume_interrupted })}
+        />
+        <SwitchRow
           id="handoff-evidence"
           label="Report child Threads' checks and merge conflicts"
           help="Adds a finished child Thread's outcome, failed or unverified checks, commits ahead, and a read-only merge check against your branch (plus a merge order when several children finish) to the note its creator receives."
-        >
-          <Switch
-            aria-label="Report child Threads' checks and merge conflicts"
-            aria-describedby="handoff-evidence-help"
-            checked={!!settings.handoff_evidence}
-            disabled={saving}
-            onCheckedChange={(handoff_evidence) => void save({ handoff_evidence })}
-          />
-        </Row>
-        <Row
+          checked={!!settings.handoff_evidence}
+          disabled={saving}
+          onChange={(handoff_evidence) => void save({ handoff_evidence })}
+        />
+        <SwitchRow
           id="secret-input"
           label="Type secrets for agents' commands"
           help="When a command needs a password or a token, the composer shows you the exact command and asks for the value. UAM gives the value to that command only, hides it in the output and does not save it. The command itself can still use or leak it, so read it first. Threads you start get this when their conversation next opens."
-        >
-          <Switch
-            aria-label="Type secrets for agents' commands"
-            aria-describedby="secret-input-help"
-            checked={!!settings.secret_input}
-            disabled={saving}
-            onCheckedChange={(secret_input) => void save({ secret_input })}
-          />
-        </Row>
+          checked={!!settings.secret_input}
+          disabled={saving}
+          onChange={(secret_input) => void save({ secret_input })}
+        />
         {repliesPaused && (
           <Note tone="warn" role="status" className="max-w-3xl">
             {`Paused until tomorrow (${resumeText(resetsAt)}) after repeated unusable answers from the Utility model. Settings → Background AI lists them in its log.`}
@@ -265,20 +225,15 @@ export function ComposerPage({
         )}
       </Section>
       <Section id="high-risk" title="High risk">
-        <Row
+        <SwitchRow
           id="allow-all-launch"
           label="Skip confirmation for direct Thread requests in Allow all"
           helpVisible
           help="A direct command like “Start thread” can start one Thread without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
-        >
-          <Switch
-            aria-label="Skip confirmation for direct Thread requests in Allow all"
-            aria-describedby="allow-all-launch-help"
-            checked={!!settings.allow_all_launch}
-            disabled={saving}
-            onCheckedChange={(allow_all_launch) => void save({ allow_all_launch })}
-          />
-        </Row>
+          checked={!!settings.allow_all_launch}
+          disabled={saving}
+          onChange={(allow_all_launch) => void save({ allow_all_launch })}
+        />
       </Section>
     </>
   ) : (

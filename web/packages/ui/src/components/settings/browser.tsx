@@ -5,8 +5,7 @@ import { saveTheme, type Theme } from '../../lib/theme';
 import { Note } from '../common';
 import { Row } from '../TaskDefaults';
 import { Segmented } from '../ui/segmented';
-import { Switch } from '../ui/switch';
-import { Section, SETTINGS_SEGMENTS, type AddSetting, type SearchSources } from './parts';
+import { Section, SwitchRow, SETTINGS_SEGMENTS, type AddSetting, type SearchSources } from './parts';
 
 const motionLabels: Record<Motion, string> = {
   minimal: 'Minimal',
@@ -62,15 +61,15 @@ function NotifyRow() {
   else if (mode === 'page') help += ' This browser shows them only while UAM is open in a tab.';
   return (
     <>
-      <Row id="notify" label="Notify me when a thread needs me or finishes" help={help} helpVisible={support !== 'ok'}>
-        <Switch
-          aria-label="Notify me when a thread needs me or finishes"
-          aria-describedby="notify-help"
-          checked={mode !== null}
-          disabled={busy || support !== 'ok'}
-          onCheckedChange={(on) => void toggle(on)}
-        />
-      </Row>
+      <SwitchRow
+        id="notify"
+        label="Notify me when a thread needs me or finishes"
+        help={help}
+        helpVisible={support !== 'ok'}
+        checked={mode !== null}
+        disabled={busy || support !== 'ok'}
+        onChange={(on) => void toggle(on)}
+      />
       {problem && (
         <Note tone="error" role="alert">
           {problem}

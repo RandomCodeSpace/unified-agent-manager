@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useContext, useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useApi } from '../../ApiContext';
 import {
@@ -34,10 +34,17 @@ import { Select } from '../ui/select';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Collapse } from '../ui/collapse';
-import { Input } from '../ui/input';
-import { Switch } from '../ui/switch';
 import { HelpTip } from '../ui/tooltip';
-import { PendingSection, Section, type AddSetting, type Catalog, type SearchSources, type SettingsSave } from './parts';
+import {
+  PendingSection,
+  Section,
+  SwitchRow,
+  NumberRow,
+  type AddSetting,
+  type Catalog,
+  type SearchSources,
+  type SettingsSave,
+} from './parts';
 
 /** How often the open section reads today's count and the newest calls again. */
 const REFRESH_MS = 15000;
@@ -131,7 +138,6 @@ export function BackgroundAI({
   const [next, setNext] = useState<number | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [older, setOlder] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [logRead, setLogRead] = useState(false);
   const shown = useRef<{ calls: UtilityCall[]; next: number | undefined }>({ calls: [], next: undefined });
@@ -182,18 +188,6 @@ export function BackgroundAI({
     } finally {
       setOlder(false);
     }
-  }
-
-  const limit = log?.today.limit ?? limitSetting;
-  const value = draft ?? (limit === undefined ? '' : String(limit));
-  const parsed = Number(value);
-  const valid = value.trim() !== '' && Number.isInteger(parsed) && parsed >= 0;
-  async function save(e: SubmitEvent) {
-    e.preventDefault();
-    if (!valid) return;
-    await onSaveLimit(parsed);
-    setDraft(null);
-    refresh();
   }
 
   if (!log) {
@@ -257,50 +251,23 @@ export function BackgroundAI({
           </Note>
         )}
       </div>
-      {/* A Settings row like the others: the label in the label column, the field and its Save together beside it. */}
-      <form aria-label="Daily limit" onSubmit={(e) => void save(e)}>
-        <Row
-          id="utility-limit"
-          label="Daily limit (calls)"
-          htmlFor="utility-limit-input"
-          help="0 turns Background AI off. The count starts again at midnight on the server."
-        >
-          <Input
-            id="utility-limit-input"
-            className="w-28"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            step={1}
-            aria-describedby="utility-limit-help"
-            aria-invalid={!valid || undefined}
-            disabled={saving || unlimited}
-            value={value}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            disabled={saving || unlimited || !valid || parsed === limit}
-          >
-            Save
-          </Button>
-        </Row>
-      </form>
-      <Row
+      <NumberRow
+        id="utility-limit"
+        name="Daily limit"
+        label="Daily limit (calls)"
+        help="0 turns Background AI off. The count starts again at midnight on the server."
+        value={log.today.limit}
+        disabled={saving || unlimited}
+        onSave={(limit) => onSaveLimit(limit).then(refresh)}
+      />
+      <SwitchRow
         id="utility-unlimited"
         label="No daily limit"
         help="Background AI calls run without a daily count. The limit above is kept for when you turn this off."
-      >
-        <Switch
-          aria-label="No daily limit"
-          aria-describedby="utility-unlimited-help"
-          checked={unlimited}
-          disabled={saving}
-          onCheckedChange={(on) => void onSaveUnlimited(on).then(refresh)}
-        />
-      </Row>
+        checked={unlimited}
+        disabled={saving}
+        onChange={(on) => void onSaveUnlimited(on).then(refresh)}
+      />
       <div className="flex flex-col gap-1">
         {error && (
           <Note tone="error" role="alert">
@@ -515,19 +482,14 @@ export function BackgroundAIPage({
           title="Background AI"
           help="UAM's own AI calls on the Utility model: thread titles, suggested replies, and agent, skill and hook drafts. Each one costs AI credits. Every call is kept here for 30 days."
         >
-          <Row
+          <SwitchRow
             id="retitle-threads"
             label="Retitle Threads as they change"
             help="Every third reply, the Decision model checks the title and the Utility model rewrites it when it no longer fits."
-          >
-            <Switch
-              aria-label="Retitle Threads as they change"
-              aria-describedby="retitle-threads-help"
-              checked={!!settings.retitle_threads}
-              disabled={saving}
-              onCheckedChange={(retitle_threads) => void save({ retitle_threads })}
-            />
-          </Row>
+            checked={!!settings.retitle_threads}
+            disabled={saving}
+            onChange={(retitle_threads) => void save({ retitle_threads })}
+          />
           <BackgroundAI
             limitSetting={settings.utility_daily_limit}
             unlimited={!!settings.utility_unlimited}

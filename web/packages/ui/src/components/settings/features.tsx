@@ -14,14 +14,13 @@ import type { Settings } from '../../api';
 import { specToolAvailable } from '../../lib/spec';
 import { useApp } from '../common';
 import type { SettingsPage } from '../SettingsNav';
-import { Row } from '../TaskDefaults';
 import { Button } from '../ui/button';
 import { Segmented } from '../ui/segmented';
-import { Switch } from '../ui/switch';
 import { BACKUPS_SUBTITLE } from './backups';
 import {
   PendingSection,
   Section,
+  SwitchRow,
   SETTINGS_SEGMENTS,
   type AddSetting,
   type SearchSources,
@@ -174,26 +173,21 @@ export function FeaturesPage({
               )
             }
           >
-            <Row
+            <SwitchRow
               id="spec-tools"
               label="Spec-driven development"
               helpVisible
               help="Offer Spec Kit or OpenSpec in new Threads and show the steps above the composer. UAM reads local files and sends the tool's commands. On by default."
-            >
-              <Switch
-                aria-label="Spec-driven development"
-                aria-describedby="spec-tools-help"
-                checked={settings.spec_tools}
-                disabled={saving}
-                onCheckedChange={(spec_tools) =>
-                  void save(
-                    spec_tools && !sddWorkflows(settings)
-                      ? { spec_tools, speckit_enabled: true, openspec_enabled: true }
-                      : { spec_tools },
-                  )
-                }
-              />
-            </Row>
+              checked={settings.spec_tools}
+              disabled={saving}
+              onChange={(spec_tools) =>
+                void save(
+                  spec_tools && !sddWorkflows(settings)
+                    ? { spec_tools, speckit_enabled: true, openspec_enabled: true }
+                    : { spec_tools },
+                )
+              }
+            />
           </FeatureRow>
         )}
         <FeatureRow
@@ -207,84 +201,59 @@ export function FeaturesPage({
             )
           }
         >
-          <Row
+          <SwitchRow
             id="check-gate"
             label="Check gate"
             helpVisible
             help="After a turn that edited files, UAM runs the Project's check command in the Thread's folder and sends the failures back to the agent, at most twice per message. It runs without asking, so only in Allow all Threads. Off by default."
-          >
-            <Switch
-              aria-label="Check gate"
-              aria-describedby="check-gate-help"
-              checked={!!settings.check_gate}
-              disabled={saving}
-              onCheckedChange={(check_gate) => void save({ check_gate })}
-            />
-          </Row>
+            checked={!!settings.check_gate}
+            disabled={saving}
+            onChange={(check_gate) => void save({ check_gate })}
+          />
         </FeatureRow>
         <FeatureRow icon={MessagesSquare}>
-          <Row
+          <SwitchRow
             id="thread-messages"
             label="Thread messaging"
             helpVisible
             help="Threads can message each other. Starting a new thread links it to its creator, even when unattended. Other pairs need your approval. Each pair gets 6 deliveries by default. You can deny messages in Linked threads. Reopen existing conversations to get the tool."
-          >
-            <Switch
-              aria-label="Thread messaging"
-              aria-describedby="thread-messages-help"
-              checked={!!settings.thread_messages}
-              disabled={saving}
-              onCheckedChange={(thread_messages) => void save({ thread_messages })}
-            />
-          </Row>
+            checked={!!settings.thread_messages}
+            disabled={saving}
+            onChange={(thread_messages) => void save({ thread_messages })}
+          />
         </FeatureRow>
         <FeatureRow icon={Repeat2}>
-          <Row
+          <SwitchRow
             id="autopilot"
             label="Autopilot"
             helpVisible
             help="With Autopilot, the agent keeps working, turn after turn, without waiting for you. Your approval rules and spending limits still apply. Turning this off lets a current run finish. Routines have their own Autopilot setting."
-          >
-            <Switch
-              aria-label="Autopilot"
-              aria-describedby="autopilot-help"
-              checked={!!settings.autopilot}
-              disabled={saving}
-              onCheckedChange={(autopilot) => void save({ autopilot })}
-            />
-          </Row>
+            checked={!!settings.autopilot}
+            disabled={saving}
+            onChange={(autopilot) => void save({ autopilot })}
+          />
         </FeatureRow>
         <FeatureRow icon={Zap}>
-          <Row
+          <SwitchRow
             id="routine-events"
             label="Event triggers for routines"
             helpVisible
             help="Routines can also start when an issue gets a label, a pull request or merge request opens, or a pipeline fails on the default branch. Each such routine is checked every 5 minutes with gh or glab for its Project's repository, and runs once for each new event. Off, the choices are hidden and stored event routines do not run."
-          >
-            <Switch
-              aria-label="Event triggers for routines"
-              aria-describedby="routine-events-help"
-              checked={!!settings.routine_events}
-              disabled={saving}
-              onCheckedChange={(routine_events) => void save({ routine_events })}
-            />
-          </Row>
+            checked={!!settings.routine_events}
+            disabled={saving}
+            onChange={(routine_events) => void save({ routine_events })}
+          />
         </FeatureRow>
         <FeatureRow icon={SquareTerminal}>
-          <Row
+          <SwitchRow
             id="terminal"
             label="Terminal"
             helpVisible
             help="High risk. Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts. Turning this off ends every open shell."
-          >
-            <Switch
-              aria-label="Terminal"
-              aria-describedby="terminal-help"
-              checked={!!settings.terminal}
-              disabled={saving}
-              onCheckedChange={(terminal) => void save({ terminal })}
-            />
-          </Row>
+            checked={!!settings.terminal}
+            disabled={saving}
+            onChange={(terminal) => void save({ terminal })}
+          />
         </FeatureRow>
         <FeatureRow
           icon={DatabaseBackup}
@@ -297,15 +266,15 @@ export function FeaturesPage({
             )
           }
         >
-          <Row id="backups" label="Backups" helpVisible help={BACKUPS_SUBTITLE}>
-            <Switch
-              aria-label="Backups"
-              aria-describedby="backups-help"
-              checked={!!settings.backups}
-              disabled={saving}
-              onCheckedChange={(backups) => void save({ backups })}
-            />
-          </Row>
+          <SwitchRow
+            id="backups"
+            label="Backups"
+            helpVisible
+            help={BACKUPS_SUBTITLE}
+            checked={!!settings.backups}
+            disabled={saving}
+            onChange={(backups) => void save({ backups })}
+          />
         </FeatureRow>
       </div>
     </Section>

@@ -1,12 +1,15 @@
 // What every Settings page shares: its cards, its rows, and how a change is saved.
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type Settings, type SettingsPatch } from '../../api';
 import type { Motion } from '../../lib/motion';
 import type { Theme } from '../../lib/theme';
 import { Skeleton, useApp } from '../common';
 import { SETTINGS_PAGES, type settingSearch } from '../SettingsNav';
-import { ROW_GRID, SectionActionSlot } from '../TaskDefaults';
+import { ROW_GRID, Row, SectionActionSlot } from '../TaskDefaults';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Switch } from '../ui/switch';
 import { HelpTip } from '../ui/tooltip';
 
 // Fit short choices to their labels. On a phone, let longer labels like “Match system” wrap within the track.
@@ -98,6 +101,91 @@ export function PendingSection({
       </h2>
       <Skeleton label={label} rows={3} />
     </section>
+  );
+}
+
+/** A setting that is on or off. Find a setting comes to it by its `id`. */
+export function SwitchRow({
+  id,
+  label,
+  help,
+  helpVisible,
+  checked,
+  disabled,
+  onChange,
+}: Readonly<{
+  id: string;
+  label: string;
+  help: ReactNode;
+  helpVisible?: boolean;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}>) {
+  return (
+    <Row id={id} label={label} help={help} helpVisible={helpVisible}>
+      <Switch
+        aria-label={label}
+        aria-describedby={`${id}-help`}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+      />
+    </Row>
+  );
+}
+
+/** A whole number from 0 with its Save. The field, `<id>-input`, keeps what is typed until it is saved. */
+export function NumberRow({
+  id,
+  name,
+  label,
+  help,
+  value: saved,
+  disabled,
+  onSave,
+}: Readonly<{
+  id: string;
+  /** The form's name. */
+  name: string;
+  label: string;
+  help: ReactNode;
+  value: number | undefined;
+  disabled: boolean;
+  onSave: (value: number) => Promise<unknown>;
+}>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? (saved === undefined ? '' : String(saved));
+  const parsed = Number(value);
+  const valid = value.trim() !== '' && Number.isInteger(parsed) && parsed >= 0;
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    await onSave(parsed);
+    setDraft(null);
+  }
+  return (
+    // The label in the label column, the field and its Save together beside it.
+    <form aria-label={name} onSubmit={(e) => void save(e)}>
+      <Row id={id} label={label} htmlFor={`${id}-input`} help={help}>
+        <Input
+          id={`${id}-input`}
+          className="w-28"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          aria-describedby={`${id}-help`}
+          aria-invalid={!valid || undefined}
+          disabled={disabled}
+          value={value}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <Button type="submit" variant="primary" size="lg" disabled={disabled || !valid || parsed === saved}>
+          Save
+        </Button>
+      </Row>
+    </form>
   );
 }
 
