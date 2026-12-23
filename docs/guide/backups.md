@@ -32,7 +32,7 @@ go back to earlier data.
 | Uploads, pinned charts and No Project folders | The access token and the sign-ins of browsers |
 | The Copilot sessions of the Threads | The sign-ins of Copilot and of MCP servers |
 | Usage for each day | Push notifications of browsers |
-| The [[guide/spec-tools#Specs repo|specs repo]] folders, without `.git` | The environment file of the boot service |
+| The [[guide/spec-tools#Specs repo|specs repo]] folders without `.git`, while **Allow a specs repo** is on, also when SDD is off | The environment file of the boot service |
 
 Two options add more:
 
@@ -109,10 +109,11 @@ and the alert address again.
 
 **Do not remove the folder `backups/restore` before you read the error. It can hold your
 earlier data.** To keep the earlier data and stop the restore, stop UAM and look in this
-folder:
+folder. Use the first row that is true:
 
 | In `backups/restore` | What to do |
 |---|---|
+| No file `ready` | The restore did not begin, or it is complete. Remove `backups/restore`. The next start does this too. Do not move items from `old`. |
 | A file `swapped` | It is a list of names. From the config folder, remove each item that is in this list and is not in `backups/restore/uam`. Move each item from `old` to the config folder. Then remove `backups/restore`. |
 | No `swapped`, but items in `old` | Move each item from `old` to the config folder. Then remove `backups/restore`. |
 | No `swapped`, and `old` is empty or missing | Remove `backups/restore`. UAM keeps the data that it has now. |
