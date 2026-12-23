@@ -1,7 +1,7 @@
 import { useApi } from '../ApiContext';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { describeError, isStatus } from '../api';
-import { Note } from './common';
+import { Note } from './common/primitives';
 import { UamMark } from './ui/uam';
 import { Button } from './ui/button';
 import { Input } from './ui/input';

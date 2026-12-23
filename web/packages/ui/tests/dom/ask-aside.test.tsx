@@ -1,7 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type Aside, type AsideAnswer, type Command } from '../../src/api';
-import { ASIDE_COMMAND, forgetAsides, keepAside, withAside } from '../../src/components/AskAside';
+import { ASIDE_COMMAND, withAside } from '../../src/components/AskAside';
+import { forgetAsides, keepAside } from '../../src/lib/asides';
 import { Transcript } from '../../src/components/Transcript';
 import { ASIDE_FOLLOW_UPS, ASIDE_QUESTION_BYTES, asideQuestion, asideTurn } from '../../src/lib/aside';
 import { composer, openTask, type User } from './render';

@@ -1,6 +1,5 @@
 import { useApi } from './ApiContext';
 import { recentProjection } from './lib/historyState';
-import { DetailsProvider } from './components/Details';
 import { X } from 'lucide-react';
 import {
   Suspense,
@@ -27,14 +26,13 @@ import {
   type SessionSummary,
 } from './api';
 import { initialState, loggedIn, reducer, type Auth } from './state';
-import { AppContext, Dot, useMedia } from './components/common';
+import { AppContext, useMedia } from './components/common/primitives';
+import { Dot } from './components/common/status';
 import { ModelCallsContext } from './components/ModelPhase';
-import { MessageOutcomesContext, MessagePairsContext } from './components/Messages';
 import { UamMark } from './components/ui/uam';
 import { Login } from './components/Login';
 import { Home } from './components/Home';
 import { NotifyOffer } from './components/NotifyOffer';
-import { NewTaskPalette } from './components/ProjectPicker';
 const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
 import { Sidebar } from './components/Sidebar';
@@ -57,13 +55,10 @@ import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { RecentTasks } from './lib/recentTasks';
 import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from './components/taskActions';
-import { TryModelDialog } from './components/Assist';
 import { saveBlob } from './lib/assist';
 import { Button, corner } from './components/ui/button';
 import { AlertDialog, CommandDialog, PHONE, Sheet } from './components/ui/dialog';
 import { CoveredContext } from './components/ui/reader';
-import { ShipDialog, useShipConfirm } from './components/ShipDialog';
-import { SettleGuard, useUnsavedGuard, type UnsavedTarget } from './components/SettleGuard';
 import { TooltipProvider } from './components/ui/tooltip';
 import { readJSON, writeJSON } from './lib/storage';
 import { useChangesSheet } from './lib/useChangesSheet';
@@ -99,12 +94,14 @@ import {
   LoadingPane,
   LoadingVeil,
   PaneHeader,
-  TerminalDock,
   ViewLoading,
   WorkspacePane,
   usePaneLoad,
   useTerminalDock,
 } from './components/Panes';
+import { MessageOutcomesContext, MessagePairsContext } from './lib/messageContexts';
+import { useShipConfirm } from './lib/useShipConfirm';
+import { useUnsavedGuard, type UnsavedTarget } from './lib/useUnsavedGuard';
 
 export { keysTaken, popupOpen, sessionsUpdate, threadCovered } from './lib/overlays';
 
@@ -205,6 +202,7 @@ export default function App() {
   const [routinesFor, setRoutinesFor] = useState<string | null>(() => hashRoutines());
   const [newRoutineRequest, setNewRoutineRequest] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [tryModel, setTryModel] = useState<string | null>(null);
   // New task opens a draft for a Project on its defaults; nothing exists on the service until its first Send.
   // `tick` refocuses its composer when New task is chosen again.
   const [newTask, setNewTask] = useState<NewTaskDraft | null>(null);
@@ -312,12 +310,15 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
+  const { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
+  const { askShip, shipConfirm } = useShipConfirm();
+  const dialogWaits = paletteOpen || searchOpen || !!tryModel || guard.open || shipConfirm.open;
   const {
     views,
     failed: viewsFailed,
     retry: retryViews,
   } = useThreadViews({
-    wanted: state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask()),
+    wanted: state.selectedId ?? (newTask ? `new ${newTask.tick}` : (hashNewTask() ?? (dialogWaits ? 'dialog' : null))),
     loaded: state.loaded,
     connected: state.connection === 'connected',
   });
@@ -663,7 +664,6 @@ export default function App() {
     }
   }, []);
 
-  const { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
   /** This machine's Thread in the confirmation: its forced request, and Open Changes. */
   const localTarget = useCallback(
     (id: string, kind: UnsavedTarget['kind']) =>
@@ -709,8 +709,6 @@ export default function App() {
       ),
     [api, runTask, select],
   );
-  const [tryModel, setTryModel] = useState<string | null>(null);
-  const { askShip, shipConfirm } = useShipConfirm();
   const titleToast = useTitleToast(api, state.sessions);
   const { start: watchTitle, watched: titleWatched } = titleToast;
 
@@ -995,6 +993,7 @@ export default function App() {
       version={meta?.version}
       count={needsYouTasks}
       progressive
+      SearchDialog={views?.SearchDialog}
       customModels={customModels}
       providerIcons={!!state.settings.provider_icons}
     />
@@ -1053,7 +1052,8 @@ export default function App() {
     );
   }
   let pane: React.ReactNode;
-  const { Task, NewTaskPane } = views ?? {};
+  const { Task, NewTaskPane, DetailsProvider, TerminalDock, TryModelDialog, NewTaskPalette, SettleGuard, ShipDialog } =
+    views ?? {};
   // The terminal dock shows under a Task only; elsewhere (and under a view) it is hidden, its shell kept.
   let taskPane = false;
   let skeletonPane = false;
@@ -1080,7 +1080,7 @@ export default function App() {
         leading={leading}
       />
     );
-  } else if (shown && Task) {
+  } else if (shown && Task && DetailsProvider) {
     taskPane = !view;
     pane = (
       <DetailsProvider
@@ -1432,7 +1432,7 @@ export default function App() {
                           show={loading && !skeletonPane && !settingsOpen && !mismatched && !routinesShown && !newTask}
                         />
                       </div>
-                      {terminalDock.mounted && docked && (
+                      {TerminalDock && terminalDock.mounted && docked && (
                         <TerminalDock
                           key={`${terminalOpens}:${docked.project.id}:${docked.task ?? ''}`}
                           project={docked.project}
@@ -1453,24 +1453,26 @@ export default function App() {
                       )}
                     </main>
 
-                    <NewTaskPalette
-                      open={paletteOpen && !mismatched}
-                      onOpenChange={setPaletteOpen}
-                      projects={state.projects}
-                      sessions={state.sessions}
-                      selectedId={state.selectedId}
-                      filter={filter}
-                      onPick={startTask}
-                      onAddProject={actions.onAddProject}
-                      onNewRoutine={() =>
-                        showRoutines(
-                          filteredProject(state.projects, filter)?.id ?? ALL_ROUTINES,
-                          true,
-                          sidebarOpener.current,
-                        )
-                      }
-                      onAllRoutines={() => showRoutines(ALL_ROUTINES, false, sidebarOpener.current)}
-                    />
+                    {NewTaskPalette && (
+                      <NewTaskPalette
+                        open={paletteOpen && !mismatched}
+                        onOpenChange={setPaletteOpen}
+                        projects={state.projects}
+                        sessions={state.sessions}
+                        selectedId={state.selectedId}
+                        filter={filter}
+                        onPick={startTask}
+                        onAddProject={actions.onAddProject}
+                        onNewRoutine={() =>
+                          showRoutines(
+                            filteredProject(state.projects, filter)?.id ?? ALL_ROUTINES,
+                            true,
+                            sidebarOpener.current,
+                          )
+                        }
+                        onAllRoutines={() => showRoutines(ALL_ROUTINES, false, sidebarOpener.current)}
+                      />
+                    )}
                     {dialog?.kind === 'add' && (
                       <Suspense fallback={null}>
                         <AddProjectDialog
@@ -1531,18 +1533,22 @@ export default function App() {
                       busy={dialogBusy}
                       onConfirm={() => void confirmTaskDialog()}
                     />
-                    <SettleGuard {...guard} />
-                    <ShipDialog
-                      {...shipConfirm}
-                      onShip={(id, merge) =>
-                        void runTask(id, () => api.ship(id, merge), 'ship the thread').catch(() => {})
-                      }
-                    />
-                    <TryModelDialog
-                      session={state.sessions.find((s) => s.id === tryModel) ?? null}
-                      onClose={() => setTryModel(null)}
-                      onRun={(model) => rerun(tryModel ?? '', model)}
-                    />
+                    {SettleGuard && <SettleGuard {...guard} />}
+                    {ShipDialog && (
+                      <ShipDialog
+                        {...shipConfirm}
+                        onShip={(id, merge) =>
+                          void runTask(id, () => api.ship(id, merge), 'ship the thread').catch(() => {})
+                        }
+                      />
+                    )}
+                    {TryModelDialog && (
+                      <TryModelDialog
+                        session={state.sessions.find((s) => s.id === tryModel) ?? null}
+                        onClose={() => setTryModel(null)}
+                        onRun={(model) => rerun(tryModel ?? '', model)}
+                      />
+                    )}
                   </div>
                 </TooltipProvider>
               </TaskActionsContext.Provider>

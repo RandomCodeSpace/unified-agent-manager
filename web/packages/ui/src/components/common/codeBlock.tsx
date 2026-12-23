@@ -11,7 +11,8 @@ import { magnitude } from '../../lib/table-visual';
 import { DataTable, MarkdownTable } from '../DataTable';
 import { VisualBoundary } from '../VisualBoundary';
 import { Button } from '../ui/button';
-import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
+import type { ActionItem } from '../ui/menu';
+import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 /** A code block that shows a drawn diagram: hairlines above and below on the canvas, no well. */
 export const DRAWN_BLOCK = 'rounded-none border-y border-hairline bg-transparent shadow-none';
@@ -81,7 +82,7 @@ export function CodeBlock({
         </pre>
       )}
       {foot}
-      {context.menu(<ContextMenu.Actions items={items} />)}
+      {context.menu(<ContextActions items={items} />)}
     </div>
   );
 }

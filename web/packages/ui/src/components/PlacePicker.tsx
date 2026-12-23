@@ -27,9 +27,9 @@ import {
 import { cn } from '../lib/cn';
 import { timeAgo } from './common';
 import { Button, coarseHit } from './ui/button';
-import { itemClass, labelClass, popupClass, separatorClass } from './ui/menu';
 import { Segmented } from './ui/segmented';
 import { Tip } from './ui/tooltip';
+import { itemClass, labelClass, popupClass, separatorClass } from './ui/floating';
 
 const TEXT = 'flex h-7 min-w-0 items-center gap-1.5 px-2 text-caption text-body [&_svg]:size-3.5 [&_svg]:shrink-0';
 

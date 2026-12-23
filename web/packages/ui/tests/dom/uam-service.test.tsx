@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type ServiceStatus } from '../../src/api';
-import { restartWaitCaption } from '../../src/components/UamService';
+import { restartWaitCaption } from '../../src/lib/restart';
 import { withUam, renderApp } from './render';
 
 const NOTICE = 'UAM v0.16.0 installed; restart to run it';

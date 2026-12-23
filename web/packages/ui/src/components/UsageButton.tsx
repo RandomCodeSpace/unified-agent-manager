@@ -3,7 +3,7 @@ import { lazy, Suspense, useContext, useEffect, useId, useState } from 'react';
 import type { Quota } from '../api';
 import { cn } from '../lib/cn';
 import { accountQuota, quotaFace, quotaLabel, quotaPace } from '../lib/cost';
-import { Skeleton, useApp } from './common';
+import { Skeleton, useApp } from './common/primitives';
 import { callsInFlight, ModelCallsContext } from './ModelPhase';
 import { plural } from '../lib/plural';
 import { Button } from './ui/button';

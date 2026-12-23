@@ -5,20 +5,19 @@ import { plural } from '../plural.ts';
 import { openCall } from '../turnState.ts';
 import { specSkillWords } from '../spec.ts';
 import type { HookStep, TurnHooks } from '../specHooks.ts';
-import { approvalMark, isWork, questionOf, type Entry } from './interactions.ts';
+import { approvalMark, isWork, type Entry } from './interactions.ts';
 import {
-  ASK_TOOL,
   BUDGET_STOPPED,
   CHANGE_TOOLS,
   COMMAND_TOOLS,
   READ_TOOLS,
   SEARCH_TOOLS,
   firstErrorLine,
-  isUamCall,
   stepResult,
   toolLabel,
-  uamToolWord,
 } from './tools.ts';
+import { ASK_TOOL, questionOf } from './asked.ts';
+import { isUamCall, uamToolWord } from './uamCalls.ts';
 
 // ---------------------------------------------------------------------------------------
 // The step timeline (DESIGN.md steps): one clock-stamped row per thought, call or decided

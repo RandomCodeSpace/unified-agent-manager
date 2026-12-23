@@ -8,7 +8,8 @@ import { Markdown } from '../common';
 import { useDisclosure } from '../Details';
 import { SubagentTag, useScope } from '../Subagents';
 import { Collapse } from '../ui/collapse';
-import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
+import type { ActionItem } from '../ui/menu';
+import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 /**
  * A question the agent asked, from its interaction (any provider) or Copilot's `ask_user`
@@ -70,7 +71,7 @@ export const QuestionBlock = memo(
         ) : (
           <SettledQuestion id={id} asked={asked} agentId={agentId} />
         )}
-        {context.menu(<ContextMenu.Actions items={items} />)}
+        {context.menu(<ContextActions items={items} />)}
       </section>
     );
   },

@@ -6,12 +6,12 @@ import {
   emptyReview,
   fileDigest,
   parseReview,
-  reviewKey,
   serializeReview,
   viewState,
   type Review,
   type ReviewComment,
 } from '../../lib/review';
+import { reviewKey } from '../../lib/reviewKeys';
 
 function readReview(id: string): Review {
   try {

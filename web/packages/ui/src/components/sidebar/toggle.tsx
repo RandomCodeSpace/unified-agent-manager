@@ -1,14 +1,20 @@
 import { CheckCheck, RotateCw, X } from 'lucide-react';
-import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../../ApiContext';
 import { describeError, taskName, type ServiceStatus } from '../../api';
 import { cn } from '../../lib/cn';
 import type { ThreadActivity } from '../../lib/tasks';
-import { Dot, ProjectBadge, WorkingMark, relTime, useApp } from '../common';
+import { Dot, ProjectBadge, WorkingMark } from '../common/status';
+import { relTime, useApp } from '../common/primitives';
 import { TaskList } from '../taskActions';
+import { Button, iconBadgeClass, rowClass as baseRowClass } from '../ui/button';
+import type { ActionItem } from '../ui/menu';
+import { Popover } from '../ui/popover';
+import { Tip } from '../ui/tooltip';
+import { UamMark, uamText } from '../ui/uam';
+import type { TipSide } from './controls';
 import {
-  RestartConfirm,
   clearRestartReceipt,
   restartBusyCount,
   restartNewerVersion,
@@ -17,13 +23,9 @@ import {
   restartWaitCaption,
   saveRestartReceipt,
   serviceRestarted,
-} from '../UamService';
-import { Button, iconBadgeClass, rowClass as baseRowClass } from '../ui/button';
-import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
-import { Popover } from '../ui/popover';
-import { Tip } from '../ui/tooltip';
-import { UamMark, uamText } from '../ui/uam';
-import type { TipSide } from './controls';
+} from '../../lib/restart';
+import type { RestartConfirm } from '../UamService';
+import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 function WorkingThreads({ activity, onClose }: Readonly<{ activity: ThreadActivity; onClose: () => void }>) {
   const { openTask } = useContext(TaskList);
@@ -112,6 +114,7 @@ export function SidebarToggle({
   const [confirm, setConfirm] = useState<{
     status: ServiceStatus;
     anchor: Element | null;
+    View: typeof RestartConfirm;
   } | null>(null);
   const context = useLazyContextMenu((show) => {
     if (!show) return;
@@ -204,7 +207,10 @@ export function SidebarToggle({
     }
     if (current.restart === 'pending' || current.restart === 'restarting') return;
     if (restartBusyCount(current) > 0) {
-      setConfirm({ status: current, anchor: shellRef.current });
+      // Its code is off the first load; the idle page has it (components/behindHome.ts).
+      const code = await import('../UamService').catch(() => null);
+      if (!code) return setStarted('Could not restart: the page could not load its next part.');
+      setConfirm({ status: current, anchor: shellRef.current, View: code.RestartConfirm });
       setConfirmOpen(true);
       return;
     }
@@ -315,67 +321,45 @@ export function SidebarToggle({
   const newer = restartNewerVersion(service);
   const busyTotal = restartBusyCount(service);
   const restartTarget = service ? restartTargetVersion(service) : '';
-  let restartSection: ReactNode = null;
+  let restartItems: ActionItem[] = [];
   if (canRestartMenu && service) {
     if (service.restart === 'restarting') {
-      restartSection = (
-        <ContextMenu.Actions
-          items={[
-            {
-              key: 'restarting',
-              label: `Restarting UAM ${restartTarget}…`,
-              icon: <WorkingMark />,
-              disabled: true,
-              separator: settleItems.length > 0,
-              onSelect: () => {},
-            },
-          ]}
-        />
-      );
+      restartItems = [
+        {
+          key: 'restarting',
+          label: `Restarting UAM ${restartTarget}…`,
+          icon: <WorkingMark />,
+          disabled: true,
+          onSelect: () => {},
+        },
+      ];
     } else if (service.restart === 'pending') {
-      restartSection = (
-        <>
-          {settleItems.length > 0 && <ContextMenu.Separator />}
-          <ContextMenu.Group>
-            <ContextMenu.Label className="pt-1 text-warning">
-              {restartWaitCaption(busyTotal, service.backup)}
-            </ContextMenu.Label>
-            <ContextMenu.Actions
-              items={[
-                {
-                  key: 'restart-now',
-                  label: restartStopLabel(busyTotal),
-                  icon: <RotateCw />,
-                  onSelect: () => void runRestart(service, true, 'now'),
-                },
-                {
-                  key: 'cancel-restart',
-                  label: 'Cancel restart',
-                  icon: <X />,
-                  onSelect: () => void runCancel(),
-                },
-              ]}
-            />
-          </ContextMenu.Group>
-        </>
-      );
+      restartItems = [
+        {
+          key: 'restart-now',
+          label: restartStopLabel(busyTotal),
+          icon: <RotateCw />,
+          onSelect: () => void runRestart(service, true, 'now'),
+        },
+        {
+          key: 'cancel-restart',
+          label: 'Cancel restart',
+          icon: <X />,
+          onSelect: () => void runCancel(),
+        },
+      ];
     } else {
-      restartSection = (
-        <ContextMenu.Actions
-          items={[
-            {
-              key: 'restart-uam',
-              label: newer ? `Restart onto ${newer}` : 'Restart UAM',
-              icon: <RotateCw />,
-              warning: !!newer,
-              end: newer ? <Dot tone="warning" /> : undefined,
-              separator: settleItems.length > 0,
-              takesFocus: true,
-              onSelect: () => void onMenuRestart(),
-            },
-          ]}
-        />
-      );
+      restartItems = [
+        {
+          key: 'restart-uam',
+          label: newer ? `Restart onto ${newer}` : 'Restart UAM',
+          icon: <RotateCw />,
+          warning: !!newer,
+          end: newer ? <Dot tone="warning" /> : undefined,
+          takesFocus: true,
+          onSelect: () => void onMenuRestart(),
+        },
+      ];
     }
   }
   const statusContent =
@@ -403,12 +387,16 @@ export function SidebarToggle({
       {toggle}
       {context.menu(
         <>
-          {settleItems.length > 0 && <ContextMenu.Actions items={settleItems} />}
-          {restartSection}
+          <ContextActions items={settleItems} />
+          <ContextActions
+            items={restartItems}
+            label={service?.restart === 'pending' ? restartWaitCaption(busyTotal, service.backup) : undefined}
+            separator={settleItems.length > 0}
+          />
         </>,
       )}
       {confirm && (
-        <RestartConfirm
+        <confirm.View
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
           onClosed={() => setConfirm(null)}

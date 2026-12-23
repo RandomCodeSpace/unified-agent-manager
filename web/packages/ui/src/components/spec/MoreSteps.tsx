@@ -8,8 +8,9 @@ import { hookLabel } from '../../lib/specHooks';
 import { useApp } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { Menu, itemClass, menuClass, type ActionItem } from '../ui/menu';
+import { Menu, type ActionItem } from '../ui/menu';
 import type { SpecControl } from './useSpec';
+import { itemClass, menuClass } from '../ui/floating';
 
 /** A set with more commands than this folds into one line that opens a submenu. */
 const FOLD_OVER = 3;

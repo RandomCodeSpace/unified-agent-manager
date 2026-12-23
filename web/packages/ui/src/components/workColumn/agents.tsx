@@ -16,12 +16,12 @@ import {
 import { firstLine } from '../../lib/todos';
 import { useApp, useOffScreen, useSecond } from '../common';
 import { rowSummary, STATUS_WORD, useActions, useScope } from '../Subagents';
-import { plural } from '../TimeSplit';
 import { Button } from '../ui/button';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { CoveredContext } from '../ui/reader';
 import { Tip } from '../ui/tooltip';
 import { SECTION, ROW, RIGHT, GLYPH, Head, KeptFold } from './parts';
+import { plural } from '../../lib/plural';
 
 /** Time since `start` (to `end` once it ended), a second at a time while it runs on screen; still once the column closes or scrolls away. */
 function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: string; running: boolean }>) {

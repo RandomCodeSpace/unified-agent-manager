@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
 import type { SessionSummary } from '../api';
 import { shipActions, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
-import { AlertDialog, rowAnchor } from './ui/dialog';
+import { AlertDialog } from './ui/dialog';
+import type { useShipConfirm } from '../lib/useShipConfirm';
 
 /** Ship and Stop shipping in the head of Changes; nothing for a Thread that cannot ship. A narrow panel keeps the glyphs. */
 export function ShipButton({ session }: Readonly<{ session: SessionSummary }>) {
@@ -20,17 +20,6 @@ export function ShipButton({ session }: Readonly<{ session: SessionSummary }>) {
       <span className="@max-[520px]/changes:sr-only">{action.label}</span>
     </Button>
   ));
-}
-
-/** The Thread Ship asks about and the control that asked, for the confirmation's place. */
-export function useShipConfirm() {
-  const [target, setTarget] = useState<{ session: SessionSummary; anchor: Element | null } | null>(null);
-  const [open, setOpen] = useState(false);
-  const askShip = useCallback((session: SessionSummary) => {
-    setTarget({ session, anchor: rowAnchor() });
-    setOpen(true);
-  }, []);
-  return { askShip, shipConfirm: { target, open, onOpenChange: setOpen, onClosed: () => setTarget(null) } };
 }
 
 /**

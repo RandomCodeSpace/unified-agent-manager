@@ -1,7 +1,7 @@
 import { Children, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import { UAM_NAME } from '../../lib/markdown';
-import { uamCallParts } from '../../lib/transcript';
+import { UAM_NAME } from '../../lib/words';
+import { uamCallParts } from '../../lib/transcript/uamCalls';
 
 /** Direction. The arrow carries the accent only for the product itself and its own actions. */
 export function UamMark({

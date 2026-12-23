@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type ThreadViews = Pick<typeof import('../components/Task'), 'Task' | 'NewTaskPane'>;
+export type ThreadViews = typeof import('../components/behindHome');
 let here: ThreadViews | null = null;
-const loadThreadViews = (): Promise<ThreadViews> => import('../components/Task').then((m) => (here = m));
+const loadThreadViews = (): Promise<ThreadViews> => import('../components/behindHome').then((m) => (here = m));
 
 /**
  * The code of a Thread, open or new: the largest part of the app, and off the first load, as Home shows none of it. It

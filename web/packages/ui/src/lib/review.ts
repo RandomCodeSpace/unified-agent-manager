@@ -4,9 +4,6 @@
 
 import type { ChangeFile } from '../api';
 
-export const REVIEW_PREFIX = 'uam.review.';
-export const reviewKey = (taskId: string): string => `${REVIEW_PREFIX}${taskId}`;
-
 /**
  * The first listed path (repository-relative) that a turn edited. The turn names files as its tools did:
  * absolute, or relative to the Task's folder, which may sit below the repository root.
@@ -94,12 +91,6 @@ export function parseReview(raw: string | null): Review {
 /** The stored form, or null when nothing is worth keeping (the key goes). */
 export function serializeReview(r: Review): string | null {
   return Object.keys(r.viewed).length || r.comments.length ? JSON.stringify(r) : null;
-}
-
-/** Review keys whose Task no longer exists. */
-export function staleReviewKeys(keys: readonly string[], liveIds: Iterable<string>): string[] {
-  const live = new Set(liveIds);
-  return keys.filter((k) => k.startsWith(REVIEW_PREFIX) && !live.has(k.slice(REVIEW_PREFIX.length)));
 }
 
 /** What identifies a file's current diff: the service's digest, else its status and counts. */

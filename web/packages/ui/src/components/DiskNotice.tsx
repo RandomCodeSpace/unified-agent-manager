@@ -4,7 +4,7 @@ import type { DiskLow } from '../api';
 import { cn } from '../lib/cn';
 import { readJSON, writeJSON } from '../lib/storage';
 import { sizeText } from '../lib/worktrees';
-import { Dot } from './common';
+import { Dot } from './common/status';
 import { Button } from './ui/button';
 
 const CLOSED_KEY = 'uam.disk.closed';

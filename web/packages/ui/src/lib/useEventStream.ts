@@ -10,16 +10,16 @@ import {
   type UpdateData,
 } from '../api';
 import { loggedIn, type Action, type Auth } from '../state';
-import { keepAside, rereadAsides } from '../components/AskAside';
-import { backupEventsFor } from './backups';
 import { draftKey, forgetDraft, staleDraftKeys, sweepsStale } from './drafts';
 import { openEventStream } from './eventStream';
 import { forgetArchive, retainArchive } from './historyArchive';
 import { handleNotice, streamOpened, type Notice } from './notify';
 import { sessionsUpdate } from './overlays';
 import type { RecentTasks } from './recentTasks';
-import { reviewKey, staleReviewKeys } from './review';
 import { readJSON } from './storage';
+import { keepAside, rereadAsides } from './asides';
+import { backupEventsFor } from './backupEvents';
+import { reviewKey, staleReviewKeys } from './reviewKeys';
 
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
 const STREAM_STALL_MS = 20_000;

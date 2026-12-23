@@ -19,8 +19,9 @@ import { AsideChip, useTurnHasAsides } from '../AskAside';
 import { SessionContext, clockTime, dateTime } from '../common';
 import { Contained } from '../VisualBoundary';
 import { Button } from '../ui/button';
-import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
+import type { ActionItem } from '../ui/menu';
 import type { TurnHooks } from '../../lib/specHooks';
+import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 export type BranchReply = (userItemId: string, anchor: HTMLElement | null) => void;
 
@@ -329,7 +330,7 @@ export function Copyable({
           {asides && <AsideChip task={task} turn={asideTurn!} />}
         </div>
       )}
-      {items.length > 0 && context.menu(<ContextMenu.Actions items={items} />)}
+      {items.length > 0 && context.menu(<ContextActions items={items} />)}
     </div>
   );
 }

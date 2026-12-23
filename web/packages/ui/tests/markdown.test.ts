@@ -4,18 +4,16 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { parseSimpleParagraph, splitBlocks, uamMentions } from '../src/lib/markdown.ts';
 import {
   codeFile,
   localPath,
   looksLikePath,
-  parseSimpleParagraph,
   registerRealWorkdir,
   sameNameTails,
-  splitBlocks,
-  uamMentions,
   tailOf,
   taskFile,
-} from '../src/lib/markdown.ts';
+} from '../src/lib/filePaths.ts';
 
 const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
 

@@ -5,10 +5,10 @@ import { X } from 'lucide-react';
 import { useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import { useBackCloses } from '../../lib/sheetHistory';
-import { ScrollSentinel, useScrolled } from '../common';
+import { ScrollSentinel, useScrolled } from '../common/primitives';
 import { Button, corner } from './button';
-import { floatClass, popupClass as floatingClass } from './menu';
 import { PanelHead } from './panel';
+import { floatClass, popupClass as floatingClass } from './floating';
 
 /**
  * Modal surfaces on Base UI (Level 3 in DESIGN.md, Tactile: the `float` fill, 20px continuous corners, modal

@@ -21,7 +21,7 @@ import {
   type Project,
   type SessionDetail,
 } from '../../api';
-import { registerRealWorkdir } from '../../lib/markdown';
+import { registerRealWorkdir } from '../../lib/filePaths';
 import { completedChanges } from '../../lib/transcript';
 import { useFilePreview } from '../../lib/useFilePreview';
 import { specRow } from '../../lib/spec';

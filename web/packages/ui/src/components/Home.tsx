@@ -3,7 +3,6 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { readOnly, type CustomModel, type NextRun, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
-import { hintPath } from '../lib/fileReferences';
 import { shipWords } from '../lib/ship';
 import {
   byActivity,
@@ -19,22 +18,12 @@ import {
   taskStatus,
 } from '../lib/tasks';
 import { comingTime, untilText } from '../lib/routines';
-import {
-  LineCounts,
-  Num,
-  ProjectBadge,
-  Sep,
-  TaskTitle,
-  TONE_TEXT,
-  dateTime,
-  relTime,
-  useMedia,
-  useMinuteTick,
-  type Tone,
-} from './common';
-import { statusLabel } from './GitLabStrip';
-import { plural } from './TimeSplit';
+import { LineCounts, Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, type Tone } from './common/status';
+import { dateTime, relTime, useMedia, useMinuteTick } from './common/primitives';
 import { Button, rowClass } from './ui/button';
+import { plural } from '../lib/plural';
+import { statusLabel } from '../lib/words';
+import { hintPath } from '../lib/filePaths';
 
 export function Home({
   projects,

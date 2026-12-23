@@ -29,11 +29,9 @@ export default defineConfig({
               tags: ['$initial'],
             },
             { name: 'vendor-ui', test: /[\\/]node_modules[\\/]@(?:base-ui|floating-ui)[\\/]/, tags: ['$initial'] },
-            {
-              name: 'vendor-markdown',
-              test: /[\\/]node_modules[\\/](?:react-markdown|remark-breaks|remark-gfm|remark-parse|remark-rehype|hast-util-to-jsx-runtime|html-url-attributes|unified)[\\/]/,
-              tags: ['$initial'],
-            },
+            // The rest of the first load in one file: apart, some thirty small ones compress worse. The entry stays
+            // on its own: it awaits the mock, which imports from this file.
+            { name: 'home', test: /[\\/](?:packages[\\/]ui|node_modules)[\\/]/, tags: ['$initial'] },
             // On demand: ECharts but its chart types in one chunk, rather than dozens of fragments
             // the types share; each drawing loads its types beside it (EChart.tsx).
             {

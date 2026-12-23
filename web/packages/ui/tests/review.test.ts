@@ -7,10 +7,10 @@ import {
   riskOf,
   turnFile,
   serializeReview,
-  staleReviewKeys,
   statusLetter,
   viewState,
 } from '../src/lib/review.ts';
+import { staleReviewKeys } from '../src/lib/reviewKeys.ts';
 
 test('risky paths get a short reason; ordinary ones none', () => {
   const label = (p) => riskOf(p)?.label ?? null;

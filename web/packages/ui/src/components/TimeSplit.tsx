@@ -10,8 +10,6 @@ import { Summary } from './common';
 const TOP_TOOLS = 5;
 
 export const time = (ms: number) => (ms <= 0 ? '0s' : (formatMs(ms) ?? '0s'));
-// Home and the work column read it from here.
-export { plural } from '../lib/plural';
 
 /**
  * The Thread's split, read from its journal on mount and again when its state, usage or context report changes (as

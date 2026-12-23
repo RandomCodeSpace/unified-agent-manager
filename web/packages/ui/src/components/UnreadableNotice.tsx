@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
-import { Dot } from './common';
+import { Dot } from './common/status';
 import { Button } from './ui/button';
 
 const SEEN_KEY = 'uam.unreadable.seen';

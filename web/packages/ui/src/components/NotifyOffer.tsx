@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { readOnly, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { closeNotifyOffer, enableNotifications, notifyOffer } from '../lib/notify';
-import { Dot } from './common';
+import { Dot } from './common/status';
 import { Button, corner } from './ui/button';
 
 /** After a hidden page is back, how long a cut connection may take to show: what comes then happened while it was away. */

@@ -3,7 +3,7 @@ import { useContext, useMemo, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { filteredProject, groupTasks, sidebarTasks, threadTree, type ThreadActivity } from '../../lib/tasks';
 import type { Connection } from '../../state';
-import { unclearBadges } from '../common';
+import { unclearBadges } from '../common/status';
 import { TaskList } from '../taskActions';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';

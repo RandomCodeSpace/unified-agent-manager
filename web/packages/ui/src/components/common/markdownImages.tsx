@@ -3,7 +3,7 @@ import { useContext, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { gitLabWebHost } from '../../lib/gitlabRefs';
-import { localPath, taskFile } from '../../lib/markdown';
+import { localPath, taskFile } from '../../lib/filePaths';
 import { tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { Lightbox } from '../Attachments';

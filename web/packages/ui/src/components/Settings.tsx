@@ -29,9 +29,9 @@ import { pageAttention, pageSummary } from './settings/summary';
 import { UamPage, searchUam } from './settings/uam';
 import { WorktreesPage, searchWorktrees, useProjectFolder } from './settings/worktrees';
 import { FieldHelpProvider } from './TaskDefaults';
-import { restartOffered } from './UamService';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
+import { restartOffered } from '../lib/restart';
 
 /** Minimum Settings pane width for the rail beside the page (keeps >= 512px for cards beside the 256px rail). */
 const WIDE_PX = 768;

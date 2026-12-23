@@ -6,13 +6,14 @@ import { accountProblem, cliProblem } from '../../lib/health';
 import { MOTION_NOTICE, motionNoticeDue } from '../../lib/motion';
 import { BUILD_VERSION, shortVersion } from '../../lib/update';
 import { diskLowText } from '../../lib/worktrees';
-import { Dot, useApp } from '../common';
+import { Dot } from '../common/status';
+import { useApp } from '../common/primitives';
 import { useTaskActions } from '../taskActions';
-import { restartNotice } from '../UamService';
 import { Button, iconBadgeClass, rowClass } from '../ui/button';
 import { Popover } from '../ui/popover';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
+import { restartNotice } from '../../lib/restart';
 
 /** Project-level navigation and actions. */
 export interface WorkspaceActions {

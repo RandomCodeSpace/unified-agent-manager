@@ -1,23 +1,14 @@
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Ref,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Project, SessionDetail } from '../api';
 import type { State } from '../state';
-import { BAR_BOX, Loading, Skeleton, Spinner, TranscriptSkeleton, VIEW_BAR, useLate } from './common';
-import { cn } from '../lib/cn';
+import { BAR_BOX, VIEW_BAR } from './common/status';
+import { Loading, Skeleton, TranscriptSkeleton, useLate } from './common/primitives';
+import { Spinner } from './ui/spinner';
 import { NO_DRAFT, draftKey, readDraft, writeDraft } from '../lib/drafts';
 import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
-import { useResizable } from '../lib/useResizable';
 import { Appear } from './ui/appear';
-import { EXIT_MS, usePresence } from './ui/collapse';
-import { CommandRunner, type TerminalHandle } from './CommandRunner';
+import { usePresence } from './ui/collapse';
+import type { TerminalHandle } from './CommandRunner';
 
 /** On narrow screens the sidebar toggle already shows the brand. */
 /** A lost connection is the main pane's banner right above this header, so the header does not repeat it. */
@@ -44,75 +35,6 @@ export function EmptyPane({ leading, children }: Readonly<{ leading: React.React
  * While the stream (re)opens past the quiet period: a `canvas` veil over the pane below its header
  * that takes the pointer, with a spinner at its centre. It fades both ways (Appear, without its scale); the header stays usable.
  */
-/**
- * Settings → Terminal's command runner, docked under the Task view as part of the layout (DESIGN.md Terminal):
- * the Task view gives it the height, nothing is covered. Its top edge drags that height. It stays
- * across Task switches, hides (its command running) while another view fills the pane, and ends with Close, which ends the command.
- * Its content slides up over the band once mounted and back down when `open` turns false, then `onClosed` lets the owner unmount it; the edge stays put.
- */
-export function TerminalDock({
-  project,
-  thread,
-  open,
-  hidden,
-  panel,
-  onClose,
-  onClosed,
-}: Readonly<{
-  project: Project;
-  thread?: { id: string; dir: string };
-  open: boolean;
-  hidden: boolean;
-  panel: Ref<TerminalHandle>;
-  onClose: (to: Project | null) => void;
-  onClosed: () => void;
-}>) {
-  const { panelRef, handleProps } = useResizable('terminal-h', 320, 160, 'y');
-  // The slide starts one frame after mount, so the first paint is below the band; hiding for another view never replays it.
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setShown(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const closed = useEffectEvent(onClosed);
-  useEffect(() => {
-    if (open) return;
-    const timer = window.setTimeout(closed, EXIT_MS);
-    return () => window.clearTimeout(timer);
-  }, [open]);
-  // A dock that first renders closed lost its exit (the sign-in screen replaced it): it only reports closed and shows nothing.
-  const [opened] = useState(open);
-  if (!opened) return null;
-  return (
-    <section
-      ref={panelRef}
-      aria-label="Terminal"
-      data-command-runner=""
-      className={cn('relative flex h-[var(--panel-h,320px)] shrink-0 flex-col bg-canvas', hidden && 'hidden')}
-    >
-      <div
-        {...handleProps}
-        className="group/handle absolute inset-x-0 -top-1 z-10 flex h-2 cursor-row-resize items-center focus-visible:outline-2 focus-visible:outline-focus"
-        title="Drag to resize · double-click to reset"
-      >
-        <div className="fade-rule w-full transition-[scale] duration-100 group-hover/handle:scale-y-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none" />
-      </div>
-      {/* Clips the slide to the band, so the page never gains a scrollable overflow below it. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-clip">
-        <div
-          className={cn(
-            'flex min-h-0 flex-1 flex-col transition-transform',
-            shown && open ? 'translate-y-0 duration-160 ease-app' : 'translate-y-full duration-120 ease-exit',
-          )}
-          inert={!open}
-        >
-          <CommandRunner ref={panel} project={project} thread={thread} onClose={onClose} />
-        </div>
-      </div>
-    </section>
-  );
-}
-
 /** What takes no input in a pane that waits: all of it, or with a message box that does, all beside the way to that box. */
 function shut(pane: HTMLElement, box: Element | null): HTMLElement[] {
   if (!box) return [pane];

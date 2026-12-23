@@ -19,12 +19,12 @@ import {
 } from '../../lib/todos';
 import { clockTime } from '../common';
 import { useActions, useScope } from '../Subagents';
-import { plural } from '../TimeSplit';
 import { Reader, type ReaderParts } from '../Todos';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { SECTION, ROW, GLYPH, Head, Fold, KeptFold, showRow } from './parts';
 import type { TodoRecords, EarlierOpen } from './useTodos';
+import { plural } from '../../lib/plural';
 
 const TODO_GLYPH = {
   in_progress: <CircleDot aria-hidden="true" className={cn(GLYPH, 'text-activity')} />,

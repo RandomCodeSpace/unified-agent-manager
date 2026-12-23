@@ -15,7 +15,7 @@ import { cn } from '../../lib/cn';
 import { useBackCloses } from '../../lib/sheetHistory';
 import { Button } from './button';
 import { backdropClass, readerPopupClass } from './dialog';
-import { floatClass } from './menu';
+import { floatClass } from './floating';
 
 /**
  * Anchored readers (DESIGN.md Floating panels): a modal panel beside what opened it over the dim,

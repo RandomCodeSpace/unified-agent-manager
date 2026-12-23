@@ -8,7 +8,7 @@ import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { fileKind } from './fileIcons';
-import { looksLikePath } from './markdown';
+import { looksLikePath } from './filePaths';
 import { displayMath, MATH_OPTIONS, texDelimiters } from './math';
 import { fileLabel } from './preview';
 

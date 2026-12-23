@@ -11,7 +11,7 @@ afterEach(() => {
 /** Opens the app at `hash` on a page of its own, where the code of a Thread comes in as `load` says. */
 async function open(load: () => Promise<unknown>, hash = '', installed = () => {}) {
   vi.resetModules();
-  vi.doMock('../../src/components/Task', load);
+  vi.doMock('../../src/components/behindHome', load);
   history.replaceState(null, '', `/${hash}`);
   const { install } = await import('../../src/mock/install');
   const { UamApp } = await import('@uam/ui');
@@ -23,7 +23,7 @@ async function open(load: () => Promise<unknown>, hash = '', installed = () => {
 test('Home asks for the code of a Thread once it is up, and a draft opened before it came takes the focus then', async () => {
   let come = () => {};
   const wait = new Promise<void>((resolve) => (come = resolve));
-  const load = vi.fn(() => wait.then(() => vi.importActual('../../src/components/Task')));
+  const load = vi.fn(() => wait.then(() => vi.importActual('../../src/components/behindHome')));
   await open(load);
   await screen.findByRole('region', { name: 'Home' });
   await waitFor(() => expect(load).toHaveBeenCalled());
@@ -39,7 +39,8 @@ const unloaded = { name: 'The page could not load this thread.' };
 
 test('a Thread of which neither the code nor the detail comes says so, and Try again asks for the code', async () => {
   let refuse = true;
-  const load = () => (refuse ? Promise.reject(new Error('offline')) : vi.importActual('../../src/components/Task'));
+  const load = () =>
+    refuse ? Promise.reject(new Error('offline')) : vi.importActual('../../src/components/behindHome');
   await open(load, '#task=t1', () =>
     // The service answers no stream: the page knows no Thread, and is not connected.
     vi.stubGlobal(

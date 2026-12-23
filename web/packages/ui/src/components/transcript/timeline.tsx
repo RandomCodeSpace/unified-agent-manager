@@ -54,12 +54,13 @@ import { SpecContext } from '../spec/useSpec';
 import { SubagentTag, useScope } from '../Subagents';
 import { Button, rowClass } from '../ui/button';
 import { Collapse } from '../ui/collapse';
-import { ContextMenu, Menu, useLazyContextMenu } from '../ui/menu';
+import { Menu } from '../ui/menu';
 import { UamTool } from '../ui/uam';
 import { Turn, useThinkingOpen } from './messages';
 import { Copyable, contained, isDiff, type StepContext } from './shared';
 import { STEP_LINE, StepButton, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
 import { NativeEdits, ToolImages, ToolMark, toolProgress, useToolActions } from './tools';
+import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
 /** Each step kind's glyph (Lucide, the app's 1.5 stroke). */
 const STEP_ICONS: Record<StepIcon, LucideIcon> = {
@@ -272,7 +273,7 @@ const StepCall = memo(function StepCall({
           <Menu.Actions items={actions.items} />
         </Menu.Content>
       </Menu.Root>
-      {context.menu(<ContextMenu.Actions items={actions.items} />)}
+      {context.menu(<ContextActions items={actions.items} />)}
     </>
   );
   if (nested) {
