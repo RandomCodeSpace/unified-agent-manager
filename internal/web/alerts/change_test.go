@@ -30,11 +30,14 @@ func numbered(i int) feature.Notice {
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("timed out waiting for %s", what)
+	// Counts looks, not the clock: on a busy machine each takes longer, too.
+	for range 3000 {
+		if ok() {
+			return
 		}
+		time.Sleep(time.Millisecond)
 	}
+	t.Fatalf("timed out waiting for %s", what)
 }
 
 // A new address, or no alerts any more, ends the running attempt and the

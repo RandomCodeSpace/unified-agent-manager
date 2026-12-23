@@ -654,15 +654,19 @@ func mustOK(t testing.TB, err error) {
 	}
 }
 
+// waitFor waits until cond holds. Its bound only ends a hang, so it counts
+// looks at cond, not the clock: on a busy machine each look takes longer, and
+// so does what the test waits for.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+	const pause = 2 * time.Millisecond
+	for range 3 * time.Second / pause {
+		if cond() {
+			return
 		}
-		time.Sleep(2 * time.Millisecond)
+		time.Sleep(pause)
 	}
+	t.Fatalf("timed out waiting for %s", what)
 }
 
 type webHarness struct {

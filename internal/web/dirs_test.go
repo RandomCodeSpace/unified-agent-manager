@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -82,7 +83,10 @@ func TestListDirsPathRules(t *testing.T) {
 func TestListDirsEntries(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	mkdirs(t, root, "beta", "Alpha", "alpha", ".hidden", "repo/.git", "worktree", "x\x1b[31mred", "bad\xff")
+	mkdirs(t, root, "beta", "Alpha", "alpha", ".hidden", "repo/.git", "worktree", "x\x1b[31mred")
+	if err := os.Mkdir(filepath.Join(root, "bad\xff"), 0o700); err != nil && runtime.GOOS != "darwin" {
+		t.Fatal(err)
+	}
 	writeFiles(t, root, "file.txt", "worktree/.git")
 	for link, target := range map[string]string{"linkdir": "beta", "linkfile": "file.txt", "dangling": "nope"} {
 		noErr(t, os.Symlink(target, filepath.Join(root, link)))
@@ -98,6 +102,9 @@ func TestListDirsEntries(t *testing.T) {
 		{Name: "linkdir", Path: at("linkdir"), Link: true},
 		{Name: "repo", Path: at("repo"), Git: true},
 		{Name: "worktree", Path: at("worktree"), Git: true},
+	}
+	if runtime.GOOS == "darwin" { // alpha is Alpha there, and no name is broken UTF-8
+		want = slices.Delete(want, 1, 2)
 	}
 	if !slices.Equal(list.Entries, want) {
 		t.Fatalf("entries =\n%+v\nwant\n%+v", list.Entries, want)

@@ -99,15 +99,17 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	waitUntilFor(t, 5*time.Second, what, cond)
 }
 
-// waitUntilFor is waitUntil with its own bound.
+// waitUntilFor is waitUntil with its own bound, which only ends a hang. It
+// counts looks at cond, not the clock: on a busy machine each look takes
+// longer, and so does what the test waits for.
 func waitUntilFor(t *testing.T, bound time.Duration, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(bound)
-	for time.Now().Before(deadline) {
+	const pause = 5 * time.Millisecond
+	for range bound / pause {
 		if cond() {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(pause)
 	}
 	t.Fatalf("timed out waiting for %s", what)
 }
