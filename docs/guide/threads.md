@@ -195,8 +195,8 @@ then use this Project too. **All projects** removes the filter.
 
 Home answers two questions: what needs you, and what is ready.
 
-**Needs you** lists the Threads that ask a question or a permission, hold
-a message, have a stuck Ship, or stopped with an error you have not seen.
+**Needs you** lists the Threads that ask a question or a permission, have a
+stuck Ship, or stopped with an error you have not seen.
 
 When you answer or allow a request and more Threads wait, a line above the
 message box names the next one, in the order of **Needs you**. Press it to open

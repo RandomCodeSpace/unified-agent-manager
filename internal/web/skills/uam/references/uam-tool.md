@@ -35,5 +35,5 @@ Outside Allow all UAM asks the owner once. Say in your reply what now
 runs and when.
 
 A pinned chart captures a snapshot. Tighten a budget only within the
-owner's limits. Check outstanding messages and unsaved work before ending
-an exchange or closing a Thread you started.
+owner's limits. Check messages that wait for an answer and unsaved work
+before you close a Thread you started.
