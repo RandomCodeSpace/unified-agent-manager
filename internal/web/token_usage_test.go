@@ -52,13 +52,13 @@ func TestTokenUsageSinkAndUtility(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	_, conv := createSession(t, m, prov)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventTokens, Tokens: &agentapi.TokenUsage{Model: "actual-model", Input: 100, Output: 20, CacheRead: 60, CacheWrite: 10}})
-	_, err := m.runUtility(context.Background(), UtilityCall{Provider: "fake", Model: "auto"}, "test", func(_ context.Context, report func(agentapi.UtilityUsage)) (string, error) {
+	_, err := m.runUtilityChecked(context.Background(), UtilityCall{Provider: "fake", Model: "auto"}, "test", func(_ context.Context, report func(agentapi.UtilityUsage)) (string, error) {
 		report(agentapi.UtilityUsage{InputTokens: 50, OutputTokens: 3, Tokens: []agentapi.TokenUsage{{Model: "actual-model", Input: 50, Output: 3, CacheRead: 30}}})
 		return "ok", nil
-	})
+	}, nil)
 	noErr(t, err)
 	// Estimates from a provider with no usage report never enter these totals.
-	_, _ = m.runUtility(context.Background(), UtilityCall{Provider: "fake", Model: "auto"}, "test", func(context.Context, func(agentapi.UtilityUsage)) (string, error) { return "ok", nil })
+	_, _ = m.runUtilityChecked(context.Background(), UtilityCall{Provider: "fake", Model: "auto"}, "test", func(context.Context, func(agentapi.UtilityUsage)) (string, error) { return "ok", nil }, nil)
 	p := m.TokenUsage().Periods["today"]
 	if len(p.Models) != 1 || p.Models[0].Model != "actual-model" || p.Total != (TokenCounts{Input: 150, Output: 23, CacheRead: 90, CacheWrite: 10, Total: 173}) {
 		t.Fatalf("usage: %+v", p)

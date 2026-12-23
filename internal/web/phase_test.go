@@ -117,11 +117,11 @@ func TestModelCallsCountThreadsSubagentsLocalAndBackgroundAI(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = m.runUtility(context.Background(), UtilityCall{Purpose: "title", Provider: prov.Name(), Model: "gpt-6-luna"}, "prompt", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
+		_, _ = m.runUtilityChecked(context.Background(), UtilityCall{Purpose: "title", Provider: prov.Name(), Model: "gpt-6-luna"}, "prompt", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
 			close(started)
 			<-release
 			return "reply", nil
-		})
+		}, nil)
 	}()
 	<-started
 	if got := next(); got.Background != 1 || got.Threads != 1 {
@@ -175,9 +175,9 @@ func TestUtilityCallThatPanicsIsNotCountedAfter(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	func() {
 		defer func() { _ = recover() }()
-		_, _ = m.runUtility(context.Background(), UtilityCall{Purpose: "title", Provider: prov.Name(), Model: "gpt-6-luna"}, "prompt", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
+		_, _ = m.runUtilityChecked(context.Background(), UtilityCall{Purpose: "title", Provider: prov.Name(), Model: "gpt-6-luna"}, "prompt", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
 			panic("provider")
-		})
+		}, nil)
 	}()
 	m.mu.Lock()
 	live := m.utilityLive

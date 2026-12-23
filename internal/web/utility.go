@@ -24,7 +24,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// Every Utility model call, whatever asks for it, goes through runUtility:
+// Every Utility model call, whatever asks for it, goes through runUtilityChecked:
 // it is refused once the day's limit in Settings is reached and recorded in
 // the Utility log, kept in utilityLogFile beside the store for
 // utilityRetentionDays local days.
@@ -272,15 +272,12 @@ func pausedError(reason string, limit int) *Error {
 	return &Error{Status: http.StatusConflict, Code: codeUtilityPaused, Message: msg}
 }
 
-// runUtility makes one Utility call through run, which passes the usage
+// runUtilityChecked makes one Utility call through run, which passes the usage
 // callback on to the provider, unless today's limit is reached; then it
 // returns a codeUtilityPaused error without calling run. Either way the call
-// is logged. call names the purpose, provider, model and Task or Project;
-// prompt is the text sent.
-func (m *Manager) runUtility(ctx context.Context, call UtilityCall, prompt string, run func(context.Context, func(agentapi.UtilityUsage)) (string, error)) (string, error) {
-	return m.runUtilityChecked(ctx, call, prompt, run, nil)
-}
-
+// is logged, once check, when given, said in it what the answer was worth. call
+// names the purpose, provider, model and Task or Project; prompt is the text
+// sent.
 func (m *Manager) runUtilityChecked(ctx context.Context, call UtilityCall, prompt string, run func(context.Context, func(agentapi.UtilityUsage)) (string, error), check func(*UtilityCall, string, error)) (string, error) {
 	m.mu.Lock()
 	limit, unlimited := m.utilityLimitLocked()
@@ -323,15 +320,6 @@ func (m *Manager) runUtilityChecked(ctx context.Context, call UtilityCall, promp
 	}
 	m.utility.add(call)
 	return reply, err
-}
-
-// runUtilityRequest makes req through runUtility with runner. The prompt it
-// logs is what req sends the model: its system message and its prompt.
-func (m *Manager) runUtilityRequest(ctx context.Context, call UtilityCall, runner agentapi.UtilityRunner, req agentapi.UtilityRequest) (string, error) {
-	return m.runUtility(ctx, call, req.System+req.Prompt, func(ctx context.Context, onUsage func(agentapi.UtilityUsage)) (string, error) {
-		req.OnUsage = onUsage
-		return runner.RunUtility(ctx, req)
-	})
 }
 
 // reserve counts a call starting at now, or says why it may not start.
