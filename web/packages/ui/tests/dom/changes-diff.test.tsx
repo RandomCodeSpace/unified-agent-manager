@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { FileDiff } from '../../src/api';
 import { FileView } from '../../src/components/Changes';
 
@@ -122,12 +122,19 @@ test('a selection stays where it is when rows take the place of its text, and ho
   expect(view.rows(21)).toBe(0);
 });
 
-test("text the browser's search bar jumped to keeps its mark until the page has the focus again", () => {
+/** The diff in a page without focus, its slices 9 and on in the scroll box's view. */
+function withoutFocus() {
   const view = watchedView();
   render(inScroller(<FileView path="f.txt" file={long} error={null} />));
   const scroller = document.querySelector('[data-diff-scroller]')!;
   vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 700 } as DOMRect);
   const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  return { ...view, scroller, focused };
+}
+
+test("text the browser's search bar jumped to keeps its mark until the page has the focus again", () => {
+  const { scroller, focused, ...view } = withoutFocus();
+  fireEvent.scroll(scroller);
   view.move(true, 9);
   expect(view.rows(9)).toBe(0);
   focused.mockReturnValue(true);
@@ -135,6 +142,89 @@ test("text the browser's search bar jumped to keeps its mark until the page has 
   fireEvent.focus(window);
   view.move(true, 9);
   expect(view.rows(9)).toBe(50);
+});
+
+test.each([
+  ['the wheel', fireEvent.wheel],
+  ['the scrollbar', fireEvent.pointerDown],
+  ['a finger', fireEvent.touchStart],
+])('a page without focus that is scrolled with %s draws its rows', (_, act) => {
+  vi.useFakeTimers({ toFake: ['performance'] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { scroller, ...view } = withoutFocus();
+  act(scroller);
+  fireEvent.scroll(scroller);
+  view.move(true, 9);
+  expect(view.rows(9)).toBe(50);
+  // The scroll that goes on from there is the same one, also seconds later.
+  for (let i = 0; i < 5; i++) {
+    vi.advanceTimersByTime(800);
+    fireEvent.scroll(scroller);
+  }
+  view.move(true, 10);
+  expect(view.rows(10)).toBe(50);
+  // One that nobody began is a jump. Its text gives way as soon as someone scrolls.
+  vi.advanceTimersByTime(3000);
+  fireEvent.scroll(scroller);
+  view.move(true, 12);
+  expect(view.rows(12)).toBe(0);
+  view.watched.clear();
+  act(scroller);
+  view.move(true, 12);
+  expect(view.rows(12)).toBe(50);
+});
+
+test('a diff that opens or grows in a page without focus draws the rows in view', () => {
+  const view = withoutFocus();
+  view.move(true, 1);
+  expect(view.rows(1)).toBe(50);
+});
+
+test('the height a slice keeps goes with the width it was measured at and with its diff', () => {
+  let resize: ResizeObserverCallback = () => {};
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = callback;
+      }
+      observe = () => {};
+      disconnect = () => {};
+    },
+  );
+  const wide = (width: number) =>
+    act(() => resize([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver));
+  const view = watchedView();
+  const diff = (file: FileDiff) => inScroller(<FileView path="f.txt" file={file} error={null} />);
+  const page = render(diff(long));
+  const heights = () => view.slices().map((s) => (s as HTMLElement).style.minHeight);
+  const kept = () => heights().filter(Boolean);
+  wide(400);
+  view.move(true, 5, 21);
+  // Only a slice that had rows keeps a height; one that never had is as high as its text.
+  view.move(false, 5, 7);
+  expect(kept()).toEqual(['900px']);
+  wide(400);
+  expect(kept()).toHaveLength(1);
+  wide(1200);
+  expect(kept()).toEqual([]);
+
+  // A new diff: its slices are measured anew, and the places of those it no longer has are forgotten.
+  view.move(true, 5);
+  view.move(false, 5);
+  expect(kept()).toHaveLength(1);
+  page.rerender(
+    diff({
+      ...long,
+      patch: `${long.patch!.split('\n').slice(0, 303).join('\n')}\n`.replace(/@@.*@@/, '@@ -1,273 +1,273 @@'),
+    }),
+  );
+  expect(view.slices()).toHaveLength(6);
+  expect(kept()).toEqual([]);
+  view.move(true, 1);
+  page.rerender(diff(long));
+  expect(view.slices()).toHaveLength(22);
+  expect(view.rows(21)).toBe(0);
 });
 
 test('a posted comment is in the text of a slice that is not drawn, and selected there stays selected', () => {

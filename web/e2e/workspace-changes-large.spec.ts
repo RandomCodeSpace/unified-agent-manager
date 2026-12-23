@@ -165,6 +165,40 @@ test('find, selection and copy reach the lines of a long diff that are not drawn
   expect(copied.split('\n').slice(1, -1)).toEqual(between);
 });
 
+test('a page without focus draws the rows that a wheel brings into view, and heights do not outlast a new width', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const { panel, region } = await openLargeDiff(page, project, model, workdir);
+  await expect(line(region, 10)).toBeVisible();
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+  });
+  // Turns of the wheel larger than the view, so the lines come into it at once.
+  const at = (await scroller(region).boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  const middle = () =>
+    page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest('tr, pre')?.tagName,
+      [at.x + at.width / 2, at.y + at.height / 2],
+    );
+  for (let i = 0; i < 3; i++) {
+    const top = await scroller(region).evaluate((el) => el.scrollTop);
+    await page.mouse.wheel(0, 9000);
+    await expect.poll(() => scroller(region).evaluate((el) => el.scrollTop)).toBeGreaterThan(top + 1000);
+    await expect.poll(middle).toBe('TR');
+  }
+
+  const kept = () =>
+    region.locator('.slice').evaluateAll((all) => all.filter((s) => (s as HTMLElement).style.minHeight).length);
+  await expect.poll(kept).toBeGreaterThan(0);
+  await panel.getByRole('button', { name: 'Expand changes' }).click();
+  await expect.poll(kept).toBe(0);
+  await expect.poll(middle).toBe('TR');
+});
+
 test('a comment and a revert far down a long diff work, and a comment being written waits through a scroll', async ({
   page,
   project,
