@@ -415,7 +415,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await openHome(page);
     await openRoutines(page);
     // A create that says nothing of autopilot has none.
-    await expect(page.getByRole('region', { name: other })).toContainText('· Allow all');
+    await expect(page.getByRole('region', { name: other }).getByText('Allow all', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'New routine', exact: true }).click();
     let dialog = page.getByRole('dialog');
     const pick = dialog.getByRole('combobox', { name: 'Project' });
