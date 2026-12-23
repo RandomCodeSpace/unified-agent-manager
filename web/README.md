@@ -21,7 +21,7 @@ The [[adr/0004-web-interface|Go service]] owns the conversations.
 Use the repository's pinned Node version and pnpm. From the repository root run
 
 ```sh
-pnpm --dir web install --frozen-lockfile
+(cd web && pnpm install --frozen-lockfile)
 make web
 ```
 
@@ -47,8 +47,9 @@ again. The script starts the mock itself and needs no service and no Copilot.
 From the repository root run
 
 ```sh
-pnpm --dir web exec playwright install chromium   # once
-pnpm --dir web run screenshots
+cd web
+pnpm exec playwright install chromium   # once
+pnpm run screenshots
 ```
 
 Look at each picture before you commit it. The mock holds only made-up
