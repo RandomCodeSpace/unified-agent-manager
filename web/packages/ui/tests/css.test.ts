@@ -637,12 +637,12 @@ const LOOKS = [
     "the can-settle count's tap area reaches 24px wide on the side away from New thread",
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/hunk.tsx',
     /className="group\/line relative inline-flex min-h-\[1lh\] w-full/,
     'a diff gutter comment button is a whole line tall, a removed line without a number too',
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/hunk.tsx',
     /<mark\s+key=\{i\}\s+className=\{cn\(\s+'rounded-xs text-inherit underline decoration-2 underline-offset-3',/,
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
   ],

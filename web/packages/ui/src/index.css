@@ -1568,7 +1568,7 @@
   }
 
   /* Unified diff (Changes sheet): one table, or a head over a stack of slices, each a table in a box the
-     browser skips while it is off screen and whose rows are drawn near the view (components/Changes.tsx DiffRows). */
+     browser skips while it is off screen and whose rows are drawn near the view (components/changes/rows.tsx). */
   .diff {
     width: 100%;
     background: var(--color-code-bg);
@@ -1611,7 +1611,7 @@
     vertical-align: top;
   }
   /* Both number columns are as wide as the longest number (`--num`, set by the table); the second also
-     holds the comment glyph (12px + 6px gap). Below `sm` the second is the only one (Changes.tsx renderHunk),
+     holds the comment glyph (12px + 6px gap). Below `sm` the second is the only one (changes/hunk.tsx),
      without the glyph, which a finger never sees. */
   .diff td.num {
     box-sizing: content-box;
