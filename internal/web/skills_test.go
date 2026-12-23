@@ -106,6 +106,18 @@ func TestUamSkillCoversHostTools(t *testing.T) {
 	}
 }
 
+// The system message of every Thread says these already; the skill costs
+// tokens again each time it is loaded.
+func TestUamSkillLeavesOutTheSystemMessagesRules(t *testing.T) {
+	t.Parallel()
+	skill := uamSkill(t)
+	for _, rule := range []string{"requestedSchema", "`oneOf`", "repeat the tracker", "handoff prompt", "Continue independent work until", "Only the owner can\ngrant authority"} {
+		if strings.Contains(skill, rule) {
+			t.Errorf("the uam skill repeats %q", rule)
+		}
+	}
+}
+
 func TestInstallSkillsWritesAndRefreshes(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "skills")
