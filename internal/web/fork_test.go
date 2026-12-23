@@ -306,6 +306,22 @@ func TestForkRejectsInvalidModelBusyHolderAndChangedSourceBeforeRPC(t *testing.T
 	}
 }
 
+// A title that comes while the record is read changes nothing in it.
+func TestForkGoesOnWhenTheTitleComes(t *testing.T) {
+	t.Parallel()
+	m, p, _, source := taskForkManager(t)
+	s, _ := m.lookup(source.ID)
+	p.readHook = func(agentapi.ForkBoundaryRequest) error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		s.title = "A title of its own"
+		return nil
+	}
+	if _, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)}); err != nil || p.forkCount() != 1 {
+		t.Fatalf("fork = %v after %d native calls", err, p.forkCount())
+	}
+}
+
 func pendingForks(t *testing.T, st *store.Store) map[string]store.WebFork {
 	t.Helper()
 	cfg, err := st.Load()

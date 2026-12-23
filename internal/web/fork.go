@@ -38,6 +38,15 @@ func forkMatches(lineage store.ForkLineage, source string, req ForkRequest) bool
 	return lineage.SourceTaskID == source && lineage.UserItemID == req.UserItemID && lineage.Model == req.Model
 }
 
+// forkKey is what must stay the same while s's record is read for a branch:
+// all that is saved but the title and the name, which say nothing about the
+// record. The title of a first turn often comes just then.
+func (s *webSession) forkKey() persistKey {
+	k := s.key()
+	k.title, k.name = "", ""
+	return k
+}
+
 // Fork copies recorded history without opening the source or submitting a
 // turn. The native RPC has no idempotency key; the durable reservation is
 // therefore written first, and an unresolved request never reissues it.
@@ -91,7 +100,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	if req.Model != s.model {
 		create.Effort, create.ContextSize = "", "default"
 	}
-	key, gen, stop, sequence := s.key(), s.gen, s.stopSeq, s.turnSeq
+	key, gen, stop, sequence := s.forkKey(), s.gen, s.stopSeq, s.turnSeq
 	convID, external := s.convID, s.conv == nil || s.imported || s.terminalID != ""
 	sourcePlace, hint := s.clonedPlace(), firstNonEmpty(s.name, s.title)
 	// A No Project Thread's branch runs in its folder.
@@ -113,7 +122,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 		held, checkErr := m.holders(m.ctx, prov, []string{convID})
 		s.op.Lock()
 		m.mu.Lock()
-		changed := s.key() != key || s.gen != gen || s.stopSeq != stop || s.turnSeq != sequence
+		changed := s.forkKey() != key || s.gen != gen || s.stopSeq != stop || s.turnSeq != sequence
 		allowed := m.forkAllowedLocked(s)
 		m.mu.Unlock()
 		if allowed != nil {
@@ -151,7 +160,7 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 		return SessionSummary{}, forkReadError(err)
 	}
 	m.mu.Lock()
-	changed := s.key() != key || s.gen != gen || s.stopSeq != stop || s.turnSeq != sequence
+	changed := s.forkKey() != key || s.gen != gen || s.stopSeq != stop || s.turnSeq != sequence
 	allowed := m.forkAllowedLocked(s)
 	wakes := s.forkWakes(req.UserItemID)
 	m.mu.Unlock()
