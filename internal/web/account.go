@@ -167,7 +167,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 	// A sign-in the host refuses cannot run a turn: the provider is signed
 	// out until it is replaced.
 	info.SignInRejected = acct.SignedIn && acct.Rejected != ""
-	if !acct.SignedIn || info.SignInRejected {
+	if (!acct.SignedIn || info.SignInRejected) && !info.Starting {
 		info.Available, info.SignedOut, info.Reason, info.CLITooOld = false, true, signedOutReason(p), false
 		if info.SignInRejected {
 			info.Reason = rejectedReason(p)
@@ -184,19 +184,26 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 		m.kickQuota(name)
 		return acct
 	}
-	m.checkAvailability(ctx, p)
+	_ = m.checkAvailability(ctx, p, checkTimeout)
 	return acct
 }
 
-// checkAvailability checks p again and records whether it is available,
-// with its models loaded when it is.
-func (m *Manager) checkAvailability(ctx context.Context, p agentapi.Provider) {
+// checkAvailability checks p again for at most limit, and records and
+// returns the answer, with its models loaded when it can run some.
+func (m *Manager) checkAvailability(ctx context.Context, p agentapi.Provider, limit time.Duration) error {
 	name := p.Name()
-	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	cctx, cancel := context.WithTimeout(ctx, limit)
 	err := p.Check(cctx)
 	cancel()
+	if errors.Is(err, context.Canceled) {
+		return err // cut short by who asked, or by a shutdown: it says nothing
+	}
+	m.mu.Lock()
+	wasStarting := m.infos[name].Starting
+	m.mu.Unlock()
 	var models []agentapi.Model
-	if err == nil {
+	// A signed-out provider still offers its custom models.
+	if err == nil || wasStarting && errors.Is(err, agentapi.ErrSignedOut) {
 		var loadErr error
 		if models, loadErr = loadModels(ctx, p); loadErr != nil {
 			log.Warn("load web provider models failed", "provider", name, "error", loadErr)
@@ -204,19 +211,26 @@ func (m *Manager) checkAvailability(ctx context.Context, p agentapi.Provider) {
 	}
 	m.mu.Lock()
 	info := m.infos[name]
-	info.Available, info.Reason, info.SignedOut = err == nil, "", false
-	info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
-	info.SignInRejected = errors.Is(err, agentapi.ErrSignInRevoked)
-	if err != nil {
-		info.Reason, info.SignedOut = unavailableReason(p, err)
-	}
+	info.answer(p, err)
 	if models != nil {
 		info.Models = models
 		m.modelsAt[name] = m.now()
 	}
 	m.infos[name] = info
+	m.askAgainLocked(name)
 	m.mu.Unlock()
+	if wasStarting != info.Starting {
+		log.Info("web provider availability", "provider", name, "starting", info.Starting, "available", info.Available, "reason", info.Reason)
+		// The start of the service left this to the first answer.
+		if info.Available && info.Capabilities.Account {
+			_ = m.verifyAccount(name, true)
+		}
+		m.mu.Lock()
+		m.broadcastLocked("providers", "", func(seq uint64) any { return providersEvent{Seq: seq} })
+		m.mu.Unlock()
+	}
 	m.kickQuota(name)
+	return err
 }
 
 func (m *Manager) kickQuota(name string) {

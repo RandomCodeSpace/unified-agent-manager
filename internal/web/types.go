@@ -94,6 +94,10 @@ type ProviderInfo struct {
 	// CLI is older than the oldest release this uam drives: the one CLI
 	// update the owner must act on.
 	CLITooOld bool `json:"cli_too_old,omitempty"`
+	// Starting is set when nothing is known of the provider yet, because its
+	// CLI did not answer in time; Reason says so. The service asks again by
+	// itself and sends a providers frame once it knows.
+	Starting bool `json:"starting,omitempty"`
 	// SignInRejected is set, with SignedOut, while the runtime reports a
 	// sign-in its host refuses (revoked or expired); Reason then says to
 	// sign in again.
