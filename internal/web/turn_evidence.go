@@ -965,9 +965,10 @@ func endsSentence(line string, start, i int) (int, bool) {
 	if !unicode.IsLetter(next) && !unicode.IsDigit(next) && !strings.ContainsRune("_`\"'(", next) {
 		return 0, false
 	}
-	head := strings.ToLower(line[start : i+1])
+	head := line[start : i+1]
 	if strings.HasSuffix(head, "...") || slices.ContainsFunc([]string{"e.g.", "i.e.", "etc.", "vs."}, func(abbr string) bool {
-		return strings.HasSuffix(head, abbr) && (len(head) == len(abbr) || !isWordByte(head[len(head)-len(abbr)-1]))
+		n := len(head) - len(abbr)
+		return n >= 0 && strings.EqualFold(head[n:], abbr) && (n == 0 || !isWordByte(head[n-1]))
 	}) {
 		return 0, false
 	}

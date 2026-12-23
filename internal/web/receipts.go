@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -72,10 +73,10 @@ var (
 	bareFileRE  = regexp.MustCompile(`(?:^|/)(?:Makefile|Dockerfile|Caddyfile|LICENSE|CHANGELOG|README|Gemfile|Rakefile|Procfile|Justfile)$`)
 	urlRE       = regexp.MustCompile(`(?i)^(?:https?:|[a-z]+://)`)
 	lineSuffix  = regexp.MustCompile(`:\d+(?:[-–:]\d+)?$`)
-	claimWordRE = regexp.MustCompile(`[a-z][a-z'’-]*`)
+	claimWordRE = regexp.MustCompile(`[A-Za-z][A-Za-z'’-]*`)
 	// editAfterRE is an edit verb that takes the path before it as its
 	// subject: "`a.go`: added …", "`a.go` was updated".
-	editAfterRE = regexp.MustCompile(`^[\s:—–-]*(?:(?:is|was|were|are|has|have|been|now|also|got)\s+)*([a-z-]+)`)
+	editAfterRE = regexp.MustCompile(`(?i)^[\s:—–-]*(?:(?:is|was|were|are|has|have|been|now|also|got)\s+)*([a-z-]+)`)
 	denialRE    = regexp.MustCompile(`\b(?:not|no|never|none|nothing|neither|nor|without)\b|n['’]t\b`)
 	// saysFailedRE is a reply's word that a command failed; mendedRE takes
 	// it back: it passed in the end, was fixed, or none failed.
@@ -108,8 +109,13 @@ var (
 		kept left consulted examined verified confirmed used using based calls imports`)
 )
 
-// verbReach is how near before a span its verb must stand, in words.
-const verbReach = 8
+const (
+	// verbReach is how near before a span its verb must stand, in words.
+	verbReach = 8
+	// verbAfter is how much text after a span is read for a verb that takes
+	// it as its subject, in bytes.
+	verbAfter = 120
+)
 
 // claimedPath is a path as the record would write it: no leading "./", line
 // suffix or trailing punctuation.
@@ -150,7 +156,7 @@ func replySentences(text string) []replySentence {
 		for _, r := range splitSentences(string(quiet)) {
 			for start := r[0]; start < r[1]; {
 				end := r[1]
-				if i := strings.IndexByte(string(quiet[start:end]), ';'); i >= 0 {
+				if i := bytes.IndexByte(quiet[start:end], ';'); i >= 0 {
 					end = start + i
 				}
 				if s := string(quiet[start:end]); strings.TrimSpace(s) != "" {
@@ -163,11 +169,12 @@ func replySentences(text string) []replySentence {
 	return out
 }
 
-// spanVerb is the verb nearest before a span that says what was done with it.
-func spanVerb(before string) string {
-	words := claimWordRE.FindAllString(before, -1)
-	for i := len(words) - 1; i >= max(0, len(words)-verbReach); i-- {
-		if w := words[i]; editVerbs[w] || runVerbs[w] || otherVerbs[w] {
+// spanVerb is the verb nearest before a span that says what was done with
+// it: the last one among words, the places in sentence of the words before
+// the span.
+func spanVerb(sentence string, words [][]int) string {
+	for _, at := range slices.Backward(words[max(0, len(words)-verbReach):]) {
+		if w := strings.ToLower(sentence[at[0]:at[1]]); editVerbs[w] || runVerbs[w] || otherVerbs[w] {
 			return w
 		}
 	}
@@ -176,12 +183,16 @@ func spanVerb(before string) string {
 
 // replyClaims are the claims a reply makes of its own work: a path in a code
 // span that an edit verb beside it says was changed, a command in a code
-// span, and the words that say the tests pass (claimTopics).
+// span, and the words that say the tests pass (claimTopics). A sentence is
+// read once for all its spans, so a long one is read in linear time.
 func replyClaims(text string) []replyClaim {
 	var out []replyClaim
+	index := map[[2]string]int{}
 	add := func(c replyClaim) {
-		i := slices.IndexFunc(out, func(o replyClaim) bool { return o.kind == c.kind && o.text == c.text })
-		if i < 0 {
+		key := [2]string{c.kind, c.text}
+		i, held := index[key]
+		if !held {
+			index[key] = len(out)
 			out = append(out, c)
 			return
 		}
@@ -198,27 +209,38 @@ func replyClaims(text string) []replyClaim {
 		if notOwnRE.MatchString(s.masked) || disownsRE.MatchString(next) {
 			continue
 		}
-		for _, at := range inlineCodeRE.FindAllStringIndex(s.masked, -1) {
+		// Places are the sentence's own: a letter's lower case can be shorter
+		// or longer than the letter.
+		spans := inlineCodeRE.FindAllStringIndex(s.masked, -1)
+		var words [][]int
+		var negated, failed bool
+		if len(spans) > 0 {
+			words = claimWordRE.FindAllStringIndex(s.masked, -1)
+			said := noProblemRE.ReplaceAllString(strings.ToLower(s.masked), " ")
+			negated = denialRE.MatchString(said)
+			// The next sentence can point back at a command: "It failed."
+			if pointsBackRE.MatchString(next) {
+				said += " " + noProblemRE.ReplaceAllString(next, " ")
+			}
+			failed = saysFailedRE.MatchString(said) && !mendedRE.MatchString(said) && !denialRE.MatchString(said)
+		}
+		before := 0
+		for _, at := range spans {
+			for before < len(words) && words[before][1] <= at[0] {
+				before++
+			}
 			span := strings.TrimSpace(s.raw[at[0]+1 : at[1]-1])
 			command := looksLikeCommand(span)
 			if utf8.RuneCountInString(span) > 200 || !command && !looksLikePath(span) {
 				continue
 			}
-			// Lowered after the cut: a letter's lower case can have another length.
-			before, after := strings.ToLower(s.masked[:at[0]]), strings.ToLower(s.masked[at[1]:])
-			around := noProblemRE.ReplaceAllString(before+" "+after, " ")
-			negated, verb := denialRE.MatchString(around), spanVerb(before)
+			verb := spanVerb(s.masked, words[:before])
 			if command {
-				// The next sentence can point back at it: "It failed."
-				if pointsBackRE.MatchString(next) {
-					around += " " + noProblemRE.ReplaceAllString(next, " ")
-				}
-				failed := saysFailedRE.MatchString(around) && !mendedRE.MatchString(around) && !denialRE.MatchString(around)
 				add(replyClaim{kind: claimCommand, text: strings.Join(strings.Fields(span), " "), ran: !negated && runVerbs[verb], failed: failed})
 				continue
 			}
-			subject := editAfterRE.FindStringSubmatch(after)
-			if !negated && (editVerbs[verb] || subject != nil && editVerbs[subject[1]]) {
+			subject := editAfterRE.FindStringSubmatch(s.masked[at[1]:min(at[1]+verbAfter, len(s.masked))])
+			if !negated && (editVerbs[verb] || subject != nil && editVerbs[strings.ToLower(subject[1])]) {
 				add(replyClaim{kind: claimPath, text: claimedPath(span)})
 			}
 		}

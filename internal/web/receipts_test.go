@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -387,4 +388,40 @@ func FuzzReplyClaims(f *testing.F) {
 		facts.judgeClaims("/repo")
 		childClaims([]agentapi.Item{{Kind: agentapi.ItemNotice, Text: `uam thread: Thread "a" (b), which you started, ended. Its last reply: ` + text}})
 	})
+}
+
+// A long reply is read in linear time, however it is written: each of these
+// takes about 0.15 s, and took from 3 s to minutes when the time grew with the
+// square of the length.
+func TestLongRepliesAreReadInLinearTime(t *testing.T) {
+	t.Parallel()
+	if info, ok := debug.ReadBuildInfo(); ok && slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+		t.Skip("the race detector slows the reading many times over")
+	}
+	fill := func(part string, size int) string { return strings.Repeat(part, size/len(part)) }
+	words := strings.Repeat("and then some more words of the same long line ", 2)
+	for name, text := range map[string]string{
+		"2,000 paths in one sentence":    strings.Repeat(words+"updated `a/b.go` ", 2_000),
+		"2,000 commands in one sentence": strings.Repeat(words+"ran `make a` ", 2_000),
+		"20,000 paths":                   pathsText(20_000),
+		"dots that end no sentence":      fill("a.b.c. d. ", 400_000),
+		"abbreviations":                  fill("e.g. x ", 200_000),
+		"semicolons":                     fill("a;", 200_000),
+	} {
+		started := time.Now()
+		replyClaims(text)
+		(turnFacts{final: text}).judgeClaims("/repo")
+		if took := time.Since(started); took > 3*time.Second {
+			t.Errorf("%s: %d bytes took %v", name, len(text), took)
+		}
+	}
+}
+
+func pathsText(n int) string {
+	var b strings.Builder
+	b.WriteString("Updated ")
+	for i := range n {
+		fmt.Fprintf(&b, "`f%d.go`, ", i)
+	}
+	return b.String()
 }
