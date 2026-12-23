@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type RefObject,
   type SyntheticEvent,
+  type TouchEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { useCodeLost } from '../common/primitives';
@@ -65,12 +66,10 @@ const NEXT = ['pointerdown', 'keydown', 'popstate', 'hashchange'];
 
 /**
  * A right-click before the code is here waits for it and is then made again at the same place, unless the owner went on
- * meanwhile. `onLost`: the code did not come, asked for twice. A touch only asks for the code: a long press ends in such
- * a right-click too, or (iOS) opens the menu the next time.
+ * meanwhile. `onLost`: the code did not come, asked for twice.
  */
 function loadFor(event: SyntheticEvent<HTMLElement>, onLost: () => void) {
   const { target, nativeEvent } = event;
-  if (event.type !== 'contextmenu') return void import('./menu').catch(() => {});
   event.preventDefault();
   const { clientX, clientY, button } = nativeEvent as MouseEvent;
   const again = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY, button });
@@ -102,34 +101,51 @@ export function useLazyContextMenu(onOpenChange?: (open: boolean) => void) {
   // A right-click menu takes clicks at once.
   const touching = useRef(false);
   const held = useRef(false);
-  const events = (event: SyntheticEvent<HTMLElement>) => {
-    // Portalled menu interactions do not originate in the shell.
-    if (!event.currentTarget.contains(event.target as Node)) return null;
-    if (!parts) {
-      loadFor(event, onLost);
-      return null;
-    }
+  // A finger that came before the code: its start and its last move, for Base UI once the code is here.
+  const early = useRef<TouchEvent<HTMLDivElement>[]>([]);
+  // Portalled menu interactions do not originate in the shell.
+  const inside = (event: SyntheticEvent<HTMLElement>) => event.currentTarget.contains(event.target as Node);
+  const mounted = () => {
     if (!ready) flushSync(() => setReady(true));
     return handlers.current;
   };
-  const finger = (event: SyntheticEvent<HTMLElement>, down: boolean) => {
-    const h = events(event);
-    if (h) touching.current = down;
-    return h;
+  const lift = (event: TouchEvent<HTMLDivElement>) => {
+    if (!inside(event)) return;
+    touching.current = false;
+    early.current = [];
+    // The browser then sends no click for the lifted finger.
+    if (event.type === 'touchend' && held.current && event.cancelable) event.preventDefault();
+    handlers.current?.onTouchEnd?.(event);
   };
   const shell = {
     style: { WebkitTouchCallout: 'none' },
-    onContextMenu: (event) => events(event)?.onContextMenu?.(event),
-    onTouchStart: (event) => finger(event, true)?.onTouchStart?.(event),
-    onTouchMove: ready ? (event) => events(event)?.onTouchMove?.(event) : undefined,
-    onTouchEnd: ready
-      ? (event) => {
-          // The browser then sends no click for the lifted finger.
-          if (held.current && event.cancelable) event.preventDefault();
-          finger(event, false)?.onTouchEnd?.(event);
-        }
-      : undefined,
-    onTouchCancel: ready ? (event) => finger(event, false)?.onTouchCancel?.(event) : undefined,
+    onContextMenu: (event) => {
+      if (!inside(event)) return;
+      if (parts) mounted()?.onContextMenu?.(event);
+      else loadFor(event, onLost);
+    },
+    onTouchStart: (event) => {
+      if (!inside(event)) return;
+      touching.current = true;
+      if (parts) return mounted()?.onTouchStart?.(event);
+      early.current = [event];
+      void import('./menu').then(
+        () => {
+          const [start, move] = early.current;
+          if (start !== event) return;
+          mounted()?.onTouchStart?.(start);
+          if (move) handlers.current?.onTouchMove?.(move);
+        },
+        () => {},
+      );
+    },
+    onTouchMove: (event) => {
+      if (!inside(event)) return;
+      if (early.current.length) early.current[1] = event;
+      handlers.current?.onTouchMove?.(event);
+    },
+    onTouchEnd: lift,
+    onTouchCancel: lift,
   } satisfies MenuEvents & Pick<ComponentProps<'div'>, 'style'>;
   const release = () => {
     held.current = false;
