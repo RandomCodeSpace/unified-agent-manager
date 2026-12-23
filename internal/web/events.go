@@ -78,6 +78,8 @@ type snapshotEvent struct {
 	Unreadable string `json:"unreadable,omitempty"`
 	// DiskLow is the disk that is nearly full, until there is space.
 	DiskLow *DiskLow `json:"disk_low,omitempty"`
+	// NextRuns are the routines' coming runs, soonest first.
+	NextRuns []NextRun `json:"next_runs,omitempty"`
 	// Stream names this stream for POST /api/events/watch; absent unless
 	// the stream was opened with watch=1.
 	Stream string `json:"stream,omitempty"`
@@ -359,7 +361,7 @@ func (m *Manager) captureSubscription(sessionID, stream string, toolDeltas, rece
 		}
 		detail = m.streamDetailLocked(s, recentHistory, compact)
 	}
-	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError, Unreadable: m.store.Unreadable(), DiskLow: m.diskLow, Stream: stream}
+	snapshot := snapshotEvent{Seq: m.seq, Projects: m.projectsLocked(), Settings: snapshotSettings(m.settings), Usage: m.accountUsageLocked(), ModelCalls: m.modelCallsLocked(), Sessions: m.summariesLocked(), summaries: &m.summaryJSON, MessagePairs: m.pairListLocked(), MessageOutcomes: m.outcomeListLocked(), SaveError: m.saveError, Unreadable: m.store.Unreadable(), DiskLow: m.diskLow, NextRuns: m.nextRuns, Stream: stream}
 	for i := range snapshot.Sessions {
 		snapshot.Sessions[i] = snapshotSummary(snapshot.Sessions[i])
 	}

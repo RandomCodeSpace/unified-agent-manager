@@ -1100,6 +1100,7 @@ export function install(): {
           },
           model_calls: modelCalls(),
           message_pairs: st.messagePairs,
+          next_runs: routines.nextRuns(),
           sessions: st.tasks.map(summary),
           session: t ? detail(t) : null,
         });
@@ -1501,7 +1502,10 @@ export function install(): {
     const surfaced = surfaces(method, url, body);
     if (surfaced) return surfaced;
     const routined = routines.route(method, path, body);
-    if (routined) return routined;
+    if (routined) {
+      if (method !== 'GET') broadcast('next_runs', { next_runs: routines.nextRuns() });
+      return routined;
+    }
     const mcped = mcp.route(method, path, body);
     if (mcped) return mcped;
     const assisted = assist(method, url, body);

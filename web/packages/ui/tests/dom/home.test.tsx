@@ -440,4 +440,75 @@ describe('Ready for you', () => {
     // Failed and interrupted Threads still need the owner.
     expect(screen.getByRole('region', { name: 'Needs you' }).textContent).toContain('Bump GitHub Actions pins');
   });
+
+  test('with nothing to answer it says what goes on, what comes and what ended last, each Thread in one part', async () => {
+    const { projects, tasks } = data.seed();
+    const base = { ...tasks[0], state: 'completed', subagents_running: 0, pending: 0, unread: false } as SessionSummary;
+    const thread = (id: string, more: Partial<SessionSummary> = {}): SessionSummary => ({
+      ...base,
+      id,
+      name: id,
+      outcome: `${id} is done`,
+      budget: undefined,
+      ...more,
+    });
+    const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+    const onRoutines = vi.fn();
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    const show = (sessions: SessionSummary[], nextRuns = runs) => (
+      <Home
+        projects={projects}
+        sessions={sessions}
+        nextRuns={nextRuns}
+        onRoutines={onRoutines}
+        onMarkRead={() => {}}
+        onNewTask={() => {}}
+        onAddProject={() => {}}
+        onSelect={onSelect}
+      />
+    );
+    const runs = [1, 2, 3, 4].map((n) => ({
+      routine_id: `r${n}`,
+      project_id: projects[0].id,
+      name: `run ${n}`,
+      at: at(n),
+    }));
+    const threads = [
+      thread('works', { state: 'working', subagents_running: 2 }),
+      thread('waits', { waiting: { why: 'limit', limit: 4, active: 4 } as unknown as SessionSummary['waiting'] }),
+      thread('unread', { unread: true }),
+      ...['a', 'b', 'c', 'd'].map((id) => thread(id)),
+      thread('stopped', { state: 'cancelled' }),
+      thread('put away', { stage: 'settled' }),
+    ];
+    const { rerender } = render(show(threads));
+    const names = (part: string) =>
+      within(screen.getByRole('region', { name: part }))
+        .getAllByRole('listitem')
+        .map((row) => row.querySelector('span.truncate')!.textContent);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Nothing needs you');
+    expect(names('Ready for you')).toEqual(['unread']);
+    expect(names('In progress')).toEqual(['works', 'waits']);
+    expect(names('Next routines')).toEqual(['run 1', 'run 2', 'run 3']);
+    expect(names('Last finished')).toHaveLength(3);
+    const going = within(screen.getByRole('region', { name: 'In progress' }));
+    expect(going.getByText('Working · 2 subagents')).toBeTruthy();
+    expect(going.getByText(/^Waiting to start/)).toBeTruthy();
+    // The sidebar has the marks of these states: Home says them in words alone.
+    expect(going.queryByRole('img')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /run 1/ }));
+    expect(onRoutines).toHaveBeenCalledWith(projects[0].id);
+    await user.click(going.getByRole('button', { name: /works/ }));
+    expect(onSelect).toHaveBeenCalledWith('works');
+
+    // A part with nothing in it is not there, and one request takes the page back.
+    rerender(show([thread('a')], []));
+    expect(screen.queryByRole('region', { name: 'In progress' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Next routines' })).toBeNull();
+    expect(names('Last finished')).toEqual(['a']);
+    rerender(show([...threads, thread('asks', { state: 'awaiting_answer', pending: 1 })]));
+    expect(screen.queryByRole('region', { name: 'In progress' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Needs you' })).toBeTruthy();
+  });
 });

@@ -377,7 +377,7 @@ func (m *Manager) loadRoutines(cfg store.Config) {
 }
 
 // saveRoutinesLocked writes the routines ids as held, with those an earlier
-// write left unsaved. A failed write is logged and tried again by the next
+// write left unsaved, and tells the pages what runs next. A failed write is logged and tried again by the next
 // check, unless the caller puts the routines back (keepLocked). The caller
 // holds routines.mu.
 func (m *Manager) saveRoutinesLocked(ids ...string) error {
@@ -398,6 +398,7 @@ func (m *Manager) saveRoutinesLocked(ids ...string) error {
 		return err
 	}
 	clear(rs.unsaved)
+	m.tellNextRuns()
 	return nil
 }
 
@@ -1069,6 +1070,7 @@ func (m *Manager) createRoutine(projectID string, in RoutineInput, check func(*s
 		return Routine{}, err
 	}
 	rs.list[r.ID] = &r
+	m.tellNextRuns()
 	log.Info("routine created", "routine", r.ID, "project", projectID)
 	return routineView(&r), nil
 }
@@ -1152,6 +1154,7 @@ func (m *Manager) updateRoutine(id string, in RoutineInput, check func(*store.We
 	}
 	*held = next
 	delete(rs.unsaved, id)
+	m.tellNextRuns()
 	return routineView(held), nil
 }
 
@@ -1211,6 +1214,7 @@ func (m *Manager) deleteRoutine(id string, check func(*store.WebRoutine) error) 
 	delete(rs.list, id)
 	delete(rs.active, id)
 	delete(rs.unsaved, id)
+	m.tellNextRuns()
 	log.Info("routine deleted", "routine", id)
 	return nil
 }
@@ -1263,6 +1267,7 @@ func (m *Manager) forgetRoutinesLocked(projectID string) {
 			delete(m.routines.active, id)
 		}
 	}
+	m.tellNextRuns()
 }
 
 func (s *Server) routineRoutes(mux *http.ServeMux) {

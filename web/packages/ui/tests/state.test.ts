@@ -339,6 +339,20 @@ test('a nearly full disk follows snapshots and disk_status frames until there is
   assert.equal(state.diskLow, null);
 });
 
+test('the coming runs of routines follow snapshots and next_runs frames', () => {
+  const run = { routine_id: 'r1', project_id: 'p1', name: 'Dependency check', at: '2026-12-24T09:00:00Z' };
+  let state = reducer(initialState, {
+    type: 'snapshot',
+    data: { seq: 10, projects: [], sessions: [], session: null, next_runs: [run] },
+  });
+  assert.deepEqual(state.nextRuns, [run]);
+  state = update(state, { name: 'next_runs', seq: 11, next_runs: [{ ...run, name: 'Nightly' }] });
+  assert.equal(state.nextRuns[0].name, 'Nightly');
+  // A service older than them sends none.
+  state = reducer(state, { type: 'snapshot', data: { seq: 12, projects: [], sessions: [], session: null } });
+  assert.deepEqual(state.nextRuns, []);
+});
+
 test('a summary without usage clears the previous task estimate', () => {
   let state = {
     ...initialState,

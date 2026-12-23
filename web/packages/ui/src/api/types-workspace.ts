@@ -408,6 +408,14 @@ export interface RoutineRun {
   ended_at?: string;
 }
 
+/** A routine's coming run at a time, soonest first and at most three of each Project: the event stream carries them, for Home. */
+export interface NextRun {
+  routine_id: string;
+  project_id: string;
+  name: string;
+  at: string;
+}
+
 export interface RoutineInput {
   name: string;
   prompt: string;

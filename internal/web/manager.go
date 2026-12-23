@@ -260,6 +260,8 @@ type Manager struct {
 	// disk what its check remembers (disk_low.go).
 	diskLow *DiskLow
 	disk    diskWatch
+	// nextRuns are the routines' coming runs (next_runs.go).
+	nextRuns []NextRun
 	// quotaKick asks the usage loop for a read; quotaTick is how often the
 	// loop checks for a due one (tests set it before Start).
 	quotaKick chan struct{}
