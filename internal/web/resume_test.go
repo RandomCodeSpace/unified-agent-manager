@@ -111,7 +111,7 @@ func TestTheQueueGoesOnAfterAContinuedTurn(t *testing.T) {
 				waitUntil(t, "the end of the recovery", func() bool {
 					next.mu.Lock()
 					defer next.mu.Unlock()
-					return !next.sessions[sum.ID].resuming
+					return next.sessions[sum.ID].resuming == nil
 				})
 				sends := func() string {
 					if p.Last() == nil {
@@ -348,7 +348,7 @@ func TestResumeTurnsByMode(t *testing.T) {
 				m.mu.Lock()
 				defer m.mu.Unlock()
 				for _, s := range m.sessions {
-					if s.resuming {
+					if s.resuming != nil {
 						return false
 					}
 				}

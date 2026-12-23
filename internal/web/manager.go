@@ -599,8 +599,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		// A Thread whose spec step UAM may have sent as it stopped is never
 		// continued by itself: it shows that hold (loadSpec).
 		if m.settings.resumes(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
-			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)})
-			s.resuming = true
+			r := interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)}
+			resume = append(resume, r)
+			s.resuming = &r
 		}
 		s.persisted = s.key()
 		m.sessions[s.id] = s
@@ -693,7 +694,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		log.Warn("persist interrupted web sessions failed", "error", err)
 		m.mu.Lock()
 		for _, r := range resume {
-			r.s.resuming = false // no continuation goes
+			r.s.resuming = nil // no continuation goes
 		}
 		m.mu.Unlock()
 	} else if len(resume) != 0 {

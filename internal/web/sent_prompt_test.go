@@ -299,6 +299,35 @@ func TestANewMessageFollowsTheOneSentByItself(t *testing.T) {
 	}
 }
 
+// Threads are continued one after the other. Until uam gets to a Thread whose
+// message came back, a new message and a command still do not pass it.
+func TestANewMessageWaitsForTheOneUAMIsAboutToSend(t *testing.T) {
+	t.Parallel()
+	sum, _, st := cutSend(t, "direct", "crash", false)
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	m := startManager(t, st, p)
+	waitUntil(t, "the message is back", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
+	_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
+	noErr(t, err)
+	s := mustLookup(t, m, sum.ID)
+	m.mu.Lock()
+	r := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: &sentPrompt{QueuedPrompt: s.queue[0], back: true}, queueOpen: true}
+	s.resuming = &r // its turn to be continued has not come
+	m.mu.Unlock()
+	if _, err := m.executeCommand(s, CommandRequest{Name: "review", RequestID: mustUUID(t)}); !errors.Is(err, errMessageWaits) {
+		t.Errorf("command = %v", err)
+	}
+	mustSubmit(t, m, sum.ID, "D", mustUUID(t), ModeSend, SubmissionQueued)
+	m.resumeTurn(r)
+	p.Last().EmitTurn(agentapi.TurnWorking, "")
+	p.Last().EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the message after it", func() bool { return len(p.Last().Sends()) == 2 })
+	if sent := p.Last().Sends(); sent[0] != "B" || sent[1] != "D" {
+		t.Fatalf("sends = %q", sent)
+	}
+}
+
 // A message uam sends by itself and cannot hand over is back in the queue,
 // whole: the owner sends it once the reason is gone.
 func TestAMessageUAMCannotSendByItselfIsKept(t *testing.T) {

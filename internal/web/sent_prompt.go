@@ -235,20 +235,20 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 }
 
 // awaitConfirmed waits for the start's check of s's last message, when it
-// still runs, and reports whether that message then went back to the queue:
-// nothing goes before it unless the owner says so. The caller holds s.op,
-// not mu.
+// still runs, and reports whether that message then went back to the queue,
+// or is there and uam is about to send it (resumeTurn): nothing goes before
+// it unless the owner says so. The caller holds s.op, not mu.
 func (m *Manager) awaitConfirmed(s *webSession) (back bool) {
 	m.mu.Lock()
-	p := s.unconfirmed
-	m.mu.Unlock()
-	if p == nil {
-		return false
-	}
-	<-p.checked // ends with the read, its time limit or the service
-	m.mu.Lock()
 	defer m.mu.Unlock()
-	return p.back
+	if p := s.unconfirmed; p != nil {
+		m.mu.Unlock()
+		<-p.checked // ends with the read, its time limit or the service
+		m.mu.Lock()
+		return p.back
+	}
+	r := s.resuming
+	return r != nil && r.sent != nil && r.sent.back && r.sentLeads() && m.canResumeLocked(r)
 }
 
 // uncheckedLocked reports whether a message waits in s's queue that may

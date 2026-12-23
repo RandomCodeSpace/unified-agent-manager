@@ -261,7 +261,7 @@ func (m *Manager) specIdleLocked(s *webSession) bool {
 	// reached budget holds the step visibly (uamSendGuardLocked).
 	st := s.state()
 	p := specPending(s.spec)
-	interrupted := st == StateInterrupted && p != nil && p.Resumed && !s.resuming
+	interrupted := st == StateInterrupted && p != nil && p.Resumed && s.resuming == nil
 	return !m.closed && !s.removed && s.stage == StageActive && (st == StateCompleted || st == StateIdle || st == StateClosed || interrupted) && s.ownerStop == 0 &&
 		s.wrap == nil && s.gate == nil && !m.specWorkingLocked(s)
 }

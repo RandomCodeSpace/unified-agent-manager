@@ -1908,9 +1908,9 @@ func TestSpecAutoRunInterruptedResume(t *testing.T) {
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
 	s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, Resumed: true}
-	s.resuming = true
+	s.resuming = &interruptedTurn{}
 	waiting := m.specIdleLocked(s)
-	s.resuming = false
+	s.resuming = nil
 	ready := m.specIdleLocked(s)
 	m.mu.Unlock()
 	if waiting || !ready {

@@ -304,7 +304,7 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	defer s.op.Unlock()
 	defer func() {
 		m.mu.Lock()
-		s.resuming = false
+		s.resuming = nil
 		m.mu.Unlock()
 	}()
 	m.awaitConfirmed(s)
