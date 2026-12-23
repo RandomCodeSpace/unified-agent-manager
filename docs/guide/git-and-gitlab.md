@@ -212,6 +212,7 @@ Ship. If the host does not answer, UAM starts nothing and tells why.
 | **Opening** | The agent commits, pushes and opens the request. UAM skips this if the request is open and complete. |
 | **Checks running** | UAM waits. If the base branch is newer, the host updates yours: GitLab with a rebase, GitHub with a merge. After 20 updates UAM stops and needs you: choose **Ship** again to continue. |
 | **Fixing checks**, **Answering review**, **Conflict** | The agent works on failed checks, new comments or a conflict with the base branch. |
+| **Reviewing**, **Checking findings** | A second model reads the changes, or the agent works on what it found. See [[#Review by a second model]]. |
 | **Pushing commits**, **Checking changed files** | The request misses a commit or a changed file. The agent adds it or tells why not. |
 | **Waiting** | A person must act on the host: an approval, a draft, an open discussion or a rule. |
 | **Ready to merge** | You chose not to merge. All else is done. |
@@ -255,6 +256,28 @@ confirmed. It does not merge:
 UAM moves your branch to the state of the host only when all is committed and pushed and
 no ignored file gets replaced. After the merge, it fetches the base branch. When no page
 shows the Thread, the worktree and the branch go as in [[#Cleanup and recovery]].
+
+### Review by a second model
+
+Turn on **Review by a second model** below **Ship**. It is off by default. When the
+request is open, another model reads its changes once, beside the checks. The merge waits
+for it, at most five minutes.
+
+UAM takes a model of another vendor if you have one: the one with the highest price that
+is not above the price of the Thread's model. If you have only one model, that one does it.
+
+- **It reports only real faults**: a wrong result, lost data, a security hole or something
+  that no longer works. The agent gets them as one of its two rounds and checks each one.
+- UAM continues when the agent solved them or says why they are no faults. It needs you
+  when a real one stays or no round is left. The findings stay in the Thread.
+- Each Ship has one review. Later commits do not get one, and a new click does not review
+  the same commit again.
+- The model gets only the text of the changes, at most 100 kB. UAM leaves out files that
+  are not text or have the name of a credential file, and removes the keys and passwords
+  that it knows. Do not rely on that for secrets in your code.
+- A review counts in the daily limit of [[guide/usage-and-budgets#Background AI|Background
+  AI]]. If it fails, takes too long or is over the limit, UAM continues without it. The
+  notice after the merge tells you, and names the files that the review did not see.
 
 ### Stop a Ship
 

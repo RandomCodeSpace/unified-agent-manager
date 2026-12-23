@@ -67,7 +67,8 @@ hides its controls and keeps your choices.
 - **Pipelines & reviews** has what UAM does by itself with a Thread's branch:
   send failed pipelines or review comments back, merge when green, and
   investigate failed GitLab pipelines. **Ship** adds a button that takes a Thread's work
-  to a merged request. Each switch is off by default. See
+  to a merged request. While it is on, **Review by a second model** has another model look
+  for real faults before the merge. Each switch is off by default. See
   [[guide/agents-and-automation#Failed pipelines]] and [[guide/git-and-gitlab#Ship]].
 
 ### Conversation
