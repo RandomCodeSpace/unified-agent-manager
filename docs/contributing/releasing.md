@@ -119,7 +119,7 @@ checks its rules):
 | --- | --- |
 | Docs only (`docs/`, root `*.md`) | none |
 | Go (`cmd/`, `internal/`, `*.go`) | `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
-| Web (`web/`) | four `web-tests` shards (unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
+| Web (`web/`) | four `web-tests` shards (unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed); `test-ui`, which runs on the built bundle: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
 | Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`, `scripts/smoke-binary`, `scripts/check-release`) | adds `snapshot` |
 | `scripts/queue-pr`, `scripts/update-model-prices.py` (CI never runs them) | none |
 | CI, `Makefile`, `scripts/ci-changes`, `scripts/ci-proven`, their tests, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
@@ -147,15 +147,15 @@ hands that artifact on. On a push to `main`, `scripts/ci-proven` leaves out the
 browser pack when the earlier run had all of it, `test-aimock` when it ran, and
 from `test-race` the packages that it covered. All the rest runs: coverage and
 component tests for the floors of the whole project, the checks,
-the static binaries, the distros and the snapshot. Together the two runs are a
+the distros and the snapshot. Together the two runs are a
 complete run of the commit, and a release accepts it. When a lookup fails, or a
 Go cache of this week does not exist yet, `main` runs that part completely. For a
 complete run in one piece, start CI by hand.
 
 For any change that needs it, `changes` also builds the web bundle once; every Go
 job, the browser pack and the snapshot embed that artifact. `checks` type-checks it.
-On a full run `build-artifacts` builds the static `uam` and CLI test binary
-that `distros` runs; each `test-ui` shard builds its own `uam` while it installs
+On a full run `distros` builds the static `uam` and CLI test binary and runs them
+on each distro; each `test-ui` shard builds its own `uam` while it installs
 the browser. The shards of `test-ui` and `web-tests` take about the same time, by the
 times in `web/e2e/times.json` and `web/packages/ui/tests/dom/times.json`; when they end
 far apart, `web/scripts/ci-times.ts` writes both anew from the logs of complete runs. `test-race` runs the race detector and `coverage` the uninstrumented

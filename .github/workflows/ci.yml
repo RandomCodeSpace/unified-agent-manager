@@ -527,7 +527,7 @@ jobs:
           name: ci-web-assets
           path: internal/web/dist
 
-      # Independent, so together: uam (the build-artifacts flags, so its cache),
+      # Independent, so together: uam (the flags of distros, so its cache),
       # the Copilot CLI, and the web dependencies then Chromium. The pack runs
       # headless, which uses only the headless shell; the runner image already
       # has its system libraries.
@@ -597,6 +597,7 @@ jobs:
       - name: Test with coverage
         env:
           GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.go_packages }}
+          UAM_EXPECT_WEB_ASSETS: built # the packaging test: the bundle is embedded
         run: scripts/go-test-split cover coverage.out
 
       - name: Upload Go coverage
@@ -691,13 +692,15 @@ jobs:
             --min-web 90 \
             --min-total 90
 
-  # Full runs: static binaries for the distro matrix, with the bundle embedded.
-  # lint type-checks every package and the tests compile what they test, so the
-  # untagged whole-tree build is not repeated here. Other runs with a web
-  # change only check the embedded bundle.
-  build-artifacts:
-    name: build static binaries
-    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.web == 'true'
+  # Full runs: the same static binary and authenticated web lifecycle tests on
+  # every supported Linux distro, each in its own container, all at once in one job
+  # that also builds them (the checks take seconds; a runner per distro mostly booted
+  # and downloaded). checks type-checks every package and the tests compile what they
+  # test, so the untagged whole-tree build is not repeated here. Tests use disposable
+  # runtime/config directories inside the container.
+  distros:
+    name: distros
+    if: needs.changes.outputs.full == 'true'
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -720,54 +723,13 @@ jobs:
           path: internal/web/dist
 
       - name: Verify modules
-        if: needs.changes.outputs.full == 'true'
         run: go mod verify
 
       - name: Build uam and web test binaries (static)
-        if: needs.changes.outputs.full == 'true'
         run: |
           mkdir -p dist
           go build -tags copilot_no_inprocess -trimpath -o dist/uam ./cmd/uam
           go test -tags copilot_no_inprocess -c -o dist/cli.test ./internal/cli/
-
-      # A full run checks the built bundle in the internal/web tests.
-      - name: Check the embedded web bundle
-        if: needs.changes.outputs.full != 'true'
-        env:
-          UAM_EXPECT_WEB_ASSETS: built
-        run: go test -count=1 -run '^TestEmbeddedFrontendPackaging$' ./internal/web
-
-      - name: Upload artifacts
-        if: needs.changes.outputs.full == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: distro-binaries
-          path: dist/
-          retention-days: 1
-
-      - name: Save Go caches
-        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-key }}
-
-  # The same static binary and authenticated web lifecycle tests on every
-  # supported Linux distro, each in its own container, all at once in one job
-  # (the checks take seconds; a runner per distro mostly booted and downloaded).
-  # Tests use disposable runtime/config directories inside the container.
-  distros:
-    name: distros
-    if: needs.changes.outputs.full == 'true'
-    needs: [changes, build-artifacts]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: distro-binaries
-          path: dist
 
       - name: Smoke uam and run the web lifecycle and CLI tests on each distro
         run: |
@@ -806,6 +768,13 @@ jobs:
             echo "::error::failed on: ${failed[*]}"
             exit 1
           fi
+
+      - name: Save Go caches
+        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
 
   # Runs when the release tooling changed (scripts/ci-changes) and on full runs.
   snapshot:
@@ -909,7 +878,7 @@ jobs:
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [changes, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot]
+    needs: [changes, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, distros, snapshot]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -931,7 +900,6 @@ jobs:
                 "quality-gate": ($go or $web),
                 "test-aimock": ($c.aimock == "true"),
                 "test-ui": ($c.e2e == "true"),
-                "build-artifacts": ($c.full == "true" or $web),
                 distros: ($c.full == "true"),
                 snapshot: ($release and $ref_type != "tag")
               } as $needed
