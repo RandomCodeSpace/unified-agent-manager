@@ -1175,6 +1175,166 @@ func TestShipIsSavedBeforeItIsAnswered(t *testing.T) {
 	}
 }
 
+// stoppedForShip is a Ship's Thread that the owner stopped, with its request
+// open.
+func stoppedForShip(t *testing.T) (*shipHost, *webSession) {
+	t.Helper()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state = "opened" })
+	h.m.mu.Lock()
+	s := h.m.sessions[h.id]
+	s.setBase(StateCancelled, "why")
+	s.stopSeq, s.ownerStop, s.stopCode = 1, 1, stopOwner
+	h.m.mu.Unlock()
+	noErr(t, h.m.flush())
+	return h, s
+}
+
+// clickWhileSaving clicks Ship and returns with the click still being saved,
+// until saved is called, which returns the click's answer.
+func (h *shipHost) clickWhileSaving() (saved func() error) {
+	h.t.Helper()
+	h.m.persistMu.Lock()
+	clicked := make(chan error, 1)
+	go func() {
+		_, err := h.m.Ship(context.Background(), h.id, true)
+		clicked <- err
+	}()
+	waitUntil(h.t, "the click", func() bool {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		_, waits := h.m.dirty[h.id]
+		return waits
+	})
+	return func() error {
+		h.m.persistMu.Unlock()
+		return <-clicked
+	}
+}
+
+// While a click that needs no message is saved nothing knows of it: no pass
+// merges, the Stop still holds, and no page shows it. Once saved it goes on, and
+// on a full disk all is as it was.
+func TestShipDoesNothingBeforeItsClickIsSaved(t *testing.T) {
+	t.Parallel()
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
+			t.Parallel()
+			h, _ := stoppedForShip(t)
+			was := summaryOf(t, h.m, h.id)
+			free := func() {}
+			if full {
+				free = fillDisk(t, h.m.store)
+			}
+			saved := h.clickWhileSaving()
+			passed := make(chan struct{})
+			go func() {
+				defer close(passed)
+				h.pass()
+				h.later(shipGrace)
+				h.pass()
+			}()
+			select {
+			case <-passed:
+			case <-time.After(20 * time.Second):
+				t.Error("a round that has to be saved began before the click was saved")
+			}
+			got := summaryOf(t, h.m, h.id)
+			err := saved()
+			<-passed
+			if got.Ship != was.Ship || got.State != was.State || got.StateDetail != was.StateDetail || h.ran("pr merge") != 0 {
+				t.Fatalf("while it was saved = %+v, calls %q", got, h.calls)
+			}
+			if full {
+				wantNoSpace(t, "Ship", err)
+				if got := summaryOf(t, h.m, h.id); got.Ship != was.Ship || got.State != was.State {
+					t.Fatalf("after a click that was not saved = %+v, want %+v", got, was)
+				}
+				free()
+				return
+			}
+			noErr(t, err)
+			h.want(shipChecks, "")
+			h.later(shipGrace)
+			h.pass()
+			if v := h.view(); v.State != shipMerged {
+				t.Fatalf("ship = %+v", v)
+			}
+		})
+	}
+}
+
+// What the owner does while a click is saved is newer: Stop shipping and a
+// Stop hold, a second click is refused, and one that is saved as uam ends goes
+// on after the restart.
+func TestShipClickWhileItIsSaved(t *testing.T) {
+	t.Parallel()
+	saved := func(h *shipHost) *store.WebState {
+		cfg, err := h.m.store.Load()
+		noErr(h.t, err)
+		return cfg.Sessions[store.Key("fake", h.id)].Web
+	}
+	t.Run("Stop shipping", func(t *testing.T) {
+		t.Parallel()
+		h, s := stoppedForShip(t)
+		done := h.clickWhileSaving()
+		if _, err := h.m.Ship(t.Context(), h.id, true); err == nil || !strings.Contains(err.Error(), "shipped already") {
+			t.Errorf("a second click = %v", err)
+		}
+		stopped := make(chan error, 1)
+		go func() {
+			_, err := h.m.StopShip(h.id)
+			stopped <- err
+		}()
+		waitUntil(t, "Stop shipping", func() bool {
+			h.m.mu.Lock()
+			defer h.m.mu.Unlock()
+			return s.shipClick == nil
+		})
+		if err := done(); !errors.Is(err, errShipClickStopped) {
+			t.Fatalf("the click = %v", err)
+		}
+		noErr(t, <-stopped)
+		if v, w := h.view(), saved(h); v != (ShipView{}) || w.Ship != nil || *w.OwnerStop != 1 {
+			t.Fatalf("ship = %+v, saved %+v", v, w)
+		}
+	})
+	t.Run("a Stop", func(t *testing.T) {
+		t.Parallel()
+		h, s := stoppedForShip(t)
+		done := h.clickWhileSaving()
+		h.m.mu.Lock()
+		s.stopSeq++
+		h.m.holdStopLocked(s)
+		h.m.mu.Unlock()
+		noErr(t, done())
+		if got := summaryOf(t, h.m, h.id); got.State != StateCancelled || got.Ship.State != shipChecks {
+			t.Fatalf("after a newer Stop = %+v", got)
+		}
+		noErr(t, h.m.flush())
+		if w := saved(h); w.Ship == nil || *w.OwnerStop != 2 || w.Turn != StateCancelled {
+			t.Fatalf("saved %+v", w)
+		}
+	})
+	t.Run("the end of uam", func(t *testing.T) {
+		t.Parallel()
+		h, _ := stoppedForShip(t)
+		done := h.clickWhileSaving()
+		h.m.mu.Lock()
+		h.m.closed = true
+		h.m.mu.Unlock()
+		err := done()
+		w := saved(h)
+		h.m.mu.Lock()
+		h.m.closed = false
+		h.m.mu.Unlock()
+		if err != nil || w.Ship == nil || *w.OwnerStop != 0 || w.Turn != StateCompleted {
+			t.Fatalf("the click = %v, saved %+v", err, w)
+		}
+	})
+}
+
 // A restart goes on with a Ship: with its interrupted turn, though Settings
 // continues no turn by itself, and with the request it follows.
 func TestShipGoesOnAfterARestart(t *testing.T) {

@@ -225,6 +225,9 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				Spec: cloneSpec(s.spec), Issue: s.issue, StartAfter: s.startAfter,
 			},
 		})
+		if s.shipClick != nil {
+			s.shipClick.record(s, &patches[len(patches)-1].web)
+		}
 	}
 	m.dirty = map[string]struct{}{}
 	writePairs := m.pairsDirty

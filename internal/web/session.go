@@ -463,6 +463,7 @@ type webSession struct {
 	// its request was last read, shipErrs counts the reads that failed in a
 	// row, and shipHoldUntil is when the next one may go after a failure.
 	ship                      *store.WebShip
+	shipClick                 *shipClick // being saved; nil for none
 	shipErrs                  int
 	shipReadAt, shipHoldUntil time.Time
 	// shipDropped is the request ID of a stopped Ship's message that was on

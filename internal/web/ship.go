@@ -299,62 +299,116 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	if old := s.ship; s.shipping() {
 		ship.Updated, ship.UpdateOf, ship.Accepted = old.Updated, old.UpdateOf, cmp.Or(old.TheirHead, old.Accepted)
 	}
-	before := m.summaryLocked(s)
-	last, loop, review := s.ship, s.ciLoop, cloneReviewLoop(s.review)
-	// The click starts anew: what an earlier round gave up on is tried again.
-	s.ship, s.ciLoop = ship, nil
-	s.shipErrs, s.shipHoldUntil, s.shipDropped = 0, time.Time{}, ""
-	if s.review != nil {
-		s.review.MergeTried = ""
-	}
-	var lift stopLift
-	stopped, detail, code := false, s.detail, s.stopCode
 	if ship.Prompt == "" {
-		// The owner's click lifts their Stop, as their message would.
-		lift = m.releaseStopLocked(s)
-		if stopped = s.state() == StateCancelled; stopped {
-			s.setBase(StateCompleted, "")
-		}
-	}
-	m.persistLocked(s)
-	m.changedLocked(s, before)
-	m.mu.Unlock()
-	m.ciForget(dir)
-	if ship.Prompt == "" {
-		// The answer says that it goes on after a restart too.
-		if err = m.saveState(); err != nil {
-			err = newError(http.StatusServiceUnavailable, "nothing was started: uam could not save it: %s", shortError(err))
-		}
+		click := &shipClick{ship: ship, stop: s.stopSeq}
+		s.shipClick = click
+		m.persistLocked(s)
+		m.mu.Unlock()
+		err = m.saveShipClick(s, click)
 	} else {
+		before := m.summaryLocked(s)
+		last, loop, review := s.ship, s.ciLoop, cloneReviewLoop(s.review)
+		s.startShipLocked(ship)
+		m.persistLocked(s)
+		m.changedLocked(s, before)
+		m.mu.Unlock()
 		var sub Submission
 		sub, err = m.Submit(id, PromptRequest{Text: shipPrompt(host == "github.com", ship.Repo, branch, base, merge), RequestID: ship.Prompt, Mode: ModeQueue})
 		if err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
 			err = newError(http.StatusConflict, "the thread did not take the message: %s", sub.Error)
 		}
+		if err != nil {
+			m.mu.Lock()
+			// A message a stopping service cut off is decided at the next start.
+			cut := m.closed && s.sent != nil && s.sent.RequestID == ship.Prompt
+			if s.ship == ship && !cut {
+				before := m.summaryLocked(s)
+				m.dropShipLocked(s)
+				s.ship, s.ciLoop, s.review = last, loop, review
+				m.persistLocked(s)
+				m.changedLocked(s, before)
+			}
+			m.mu.Unlock()
+		}
 	}
 	if err != nil {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		// A message a stopping service cut off is decided at the next start.
-		cut := m.closed && s.sent != nil && s.sent.RequestID == ship.Prompt
-		if s.ship == ship && !cut {
-			before := m.summaryLocked(s)
-			m.dropShipLocked(s)
-			s.ship, s.ciLoop, s.review = last, loop, review
-			m.restoreStopLocked(s, lift)
-			if stopped && s.state() == StateCompleted {
-				s.setBase(StateCancelled, detail)
-				s.stopCode = code
-			}
-			m.persistLocked(s)
-			m.changedLocked(s, before)
-		}
 		return SessionSummary{}, err
 	}
+	m.ciForget(dir)
 	m.count("ships")
 	log.Info("ship started", "session", id, "branch", branch, "base", base, "merge", merge, "asked", ship.Prompt != "")
 	m.wakeShips()
 	return m.Summary(id)
+}
+
+// startShipLocked makes ship s's Ship. It starts anew: what an earlier round
+// gave up on is tried again. The caller holds mu and publishes the change.
+func (s *webSession) startShipLocked(ship *store.WebShip) {
+	s.ship, s.ciLoop = ship, nil
+	s.shipErrs, s.shipHoldUntil, s.shipDropped = 0, time.Time{}, ""
+	if s.review != nil {
+		s.review.MergeTried = ""
+	}
+}
+
+// shipClick is a click on Ship that needs no message, while it is saved. Only
+// the save knows of it (record): the Ship, and what waits for the Thread, could
+// act on a click that is then taken back.
+type shipClick struct {
+	ship *store.WebShip
+	// stop is the Thread's stopSeq at the click, which lifts the owner's Stop,
+	// as their message would, but no newer one.
+	stop uint64
+}
+
+// record changes web, s's record, to what it is once c is made. The caller
+// holds mu.
+func (c *shipClick) record(s *webSession, web *store.WebState) {
+	web.Ship, web.CILoop = cloneShip(c.ship), nil
+	if web.Review != nil {
+		web.Review.MergeTried = ""
+	}
+	if s.stopSeq != c.stop {
+		return
+	}
+	web.OwnerStop = new(uint64)
+	if s.state() == StateCancelled {
+		web.Turn, web.Detail = StateCompleted, ""
+	}
+}
+
+// saveShipClick saves c, which s has, and then makes it.
+func (m *Manager) saveShipClick(s *webSession, c *shipClick) error {
+	err := m.saveState()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	made := s.shipClick == c
+	if made {
+		s.shipClick = nil
+	}
+	switch {
+	case err != nil:
+		err = newError(http.StatusServiceUnavailable, "nothing was started: uam could not save it: %s", shortError(err))
+	case !made:
+		err = errShipClickStopped
+	case !m.closed: // else the next start goes on with what is saved
+		err = m.shipStartLocked(s, c.ship)
+	}
+	// With err the record can have it, by a later save.
+	m.persistLocked(s)
+	if err != nil {
+		return err
+	}
+	before := m.summaryLocked(s)
+	s.startShipLocked(c.ship)
+	if s.stopSeq == c.stop {
+		m.releaseStopLocked(s)
+		if s.state() == StateCancelled {
+			s.setBase(StateCompleted, "")
+		}
+	}
+	m.changedLocked(s, before)
+	return nil
 }
 
 // shipName is a name that a shell reads as it is written, wherever it stands
@@ -396,13 +450,13 @@ func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
 		return errShipOff
 	case s.rewindHoldLocked() != nil:
 		return s.rewindHoldLocked()
-	case s.shipping() && s.ship.State != shipNeedsYou:
+	case s.shipClick != nil || s.shipping() && s.ship.State != shipNeedsYou:
 		return newError(http.StatusConflict, "this thread is being shipped already")
 	case ship.Prompt == "" && s.budget.Reached:
 		return errBudgetReached
 	}
 	for _, o := range m.sessions {
-		if o != s && !o.removed && o.shipping() && o.workdir == s.workdir {
+		if o != s && !o.removed && (o.shipClick != nil || o.shipping()) && o.workdir == s.workdir {
 			return newError(http.StatusConflict, "“%s” in this folder is being shipped; stop that first", clipRunes(displaytext.Sanitize(firstNonEmpty(o.name, o.title, "A thread")), maxNameRunes))
 		}
 	}
@@ -440,6 +494,10 @@ func (m *Manager) StopShip(id string) (SessionSummary, error) {
 		return SessionSummary{}, err
 	}
 	m.mu.Lock()
+	if s.shipClick != nil {
+		s.shipClick = nil // it is not made (saveShipClick)
+		m.persistLocked(s)
+	}
 	if s.ship != nil {
 		before := m.summaryLocked(s)
 		m.dropShipLocked(s)
@@ -454,6 +512,9 @@ func (m *Manager) StopShip(id string) (SessionSummary, error) {
 
 // errShipStopped refuses a Ship's message the owner's Stop shipping overtook.
 var errShipStopped = newError(http.StatusConflict, "you stopped shipping before the message was sent, so it was not sent")
+
+// errShipClickStopped refuses a click on Ship that Stop shipping overtook.
+var errShipClickStopped = newError(http.StatusConflict, "you stopped shipping before it was started")
 
 // dropShipLocked forgets s's Ship, with the messages it still has queued or
 // on their way (shipDropped). The caller holds mu and publishes the change.
