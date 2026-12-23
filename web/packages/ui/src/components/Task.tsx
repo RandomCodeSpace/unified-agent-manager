@@ -45,7 +45,7 @@ import { extensionStepsOn } from '../lib/spec';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
 import { isRealUserTurn, turnBusy } from '../lib/turnState';
 import { type AgentTranscript, type HistoryRequest } from '../state';
-import { Composer, type Answering, type FirstMessage, type NewTask } from './Composer';
+import { Composer, type Answering, type Fill, type FirstMessage, type NewTask } from './Composer';
 import { CUT } from './Details';
 import type { Editing } from './EditResend';
 import { FileReferencesProvider } from './FileReferences';
@@ -54,6 +54,7 @@ import { GitLabItemsContext, hasGitLab, useGitLabOrigin, type GitLabItems } from
 import { useLinks } from './Messages';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from './OpenIssues';
 import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
+import { QuoteBar } from './QuoteBar';
 import { StartPicker } from './StartPicker';
 import { Schedules } from './Schedules';
 import { CountLine, statusLine, type WorkCounts, type WorkSection } from './StatusLine';
@@ -309,8 +310,11 @@ export const Task = memo(
     const renameInHeader = useCallback(() => startRename(session.id, 'header'), [startRename, session.id]);
 
     // "Tell the agent why" after a Deny puts the start of a reply in the composer; `n` tells one press from the next.
-    const [fill, setFill] = useState<{ text: string; n: number } | undefined>();
-    const explain = useCallback((text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 })), []);
+    const [fill, setFill] = useState<Fill | undefined>();
+    const explain = useCallback(
+      (text: string, how?: Fill['how']) => setFill((f) => ({ text, how, n: (f?.n ?? 0) + 1 })),
+      [],
+    );
 
     // A pending question is the composer's extension (DESIGN.md Composer, answer mode), never a card: the
     // composer shows it, one tab per question when it has several, holds the text and files, and answers or
@@ -362,6 +366,13 @@ export const Task = memo(
             : null,
       [question, plan, onAnswered, autopilotOffered],
     );
+
+    // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
+    const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
+
+    // Where text selected in a reply can go (QuoteBar): the message box, and the open conversation as a side question.
+    const canQuote = !viewed && !readOnly(session) && !question?.secret;
+    const canAskAside = canQuote && !!session.capabilities.aside && session.open && !answering && !editing;
 
     // A decided card collapses in place (its last pending look, inert) instead of vanishing; it leaves once the collapse has run.
     // A request yolo mode is answering is never a card, nor is the question the composer answers.
@@ -529,8 +540,6 @@ export const Task = memo(
         <LinksSection session={linkSession} links={workLinks} actions={workActions} />
       </>
     );
-    // A subagent in the Conversation pane (DESIGN.md subagent view): the Thread's conversation stays beneath, where it was.
-    const viewed = subagent ? session.subagents.find((s) => s.id === subagent) : undefined;
     const backToThread = useCallback(() => onSubagent(null), [onSubagent]);
     // Back from one, the conversation takes the focus the view had (the Thread crumb's locate then moves it to the row).
     const wasViewed = useRef(false);
@@ -706,6 +715,11 @@ export const Task = memo(
                                     why={why}
                                     failureDetail={failureDetail}
                                     onExplain={explain}
+                                  />
+                                  <QuoteBar
+                                    view={scroller}
+                                    onQuote={canQuote ? (text) => explain(text, 'quote') : undefined}
+                                    onAside={canAskAside ? (text) => explain(text, 'aside') : undefined}
                                   />
                                 </ChartPinsContext.Provider>
                               </div>

@@ -134,7 +134,7 @@ export function useSend(parts: {
     if (!asCommand && promptMode === 'send' && live) return;
     if (asCommand?.name === ASIDE_COMMAND && pickers.asideOK) {
       parts.asides.ask(asCommand.args);
-      box.put('');
+      kept.asideAsked();
       pickers.reopen();
       return;
     }
@@ -166,7 +166,7 @@ export function useSend(parts: {
     setBusy(promptMode);
     setError(null);
     setNotice(null);
-    const ended = draftSent(box.storageKey, kept.draftNow);
+    const ended = draftSent(box.storageKey, kept.sending());
     try {
       const sub = asCommand
         ? await api.command(session.id, asCommand.name, asCommand.args, id, extras)
@@ -187,8 +187,9 @@ export function useSend(parts: {
           pickers.reloadCommands();
         }
         settings.setPromptSettings(null);
-        // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
-        ended(gone.current, { left: { ...NO_DRAFT, text: prefill } });
+        // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back. A draft that
+        // waited for a side question is not what went: it stays.
+        ended(gone.current, { left: kept.parked ? kept.draftNow : { ...NO_DRAFT, text: prefill } });
         if (!asCommand) parts.onSent?.(promptMode);
         const sentIssue = asCommand ? null : spec.turnIssue(t);
         if (sentIssue) void spec.spec?.recordIssue(session.id, sentIssue);

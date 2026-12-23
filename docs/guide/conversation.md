@@ -237,6 +237,10 @@ sees the question or the answer.
 Copilot reports no usage for them, so the Thread's
 [[guide/usage-and-budgets#Budget|budget]] does not count them.
 
+Select text in a reply to ask aside about that part. The small bar at the text also
+has **Quote**, which puts it in your message, and **Copy**. A draft in the message
+box stays: it comes back after the question.
+
 ## Prompt delivery
 
 If a message seems to fail after a network error, its text stays in the message

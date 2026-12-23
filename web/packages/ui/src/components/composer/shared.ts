@@ -247,6 +247,16 @@ export interface ComposerTask {
   waiting: boolean;
 }
 
+/**
+ * Text for the message box, one per press (`n`): the start of a reply ("Tell the agent why" after a Deny), or, with
+ * `how`, text selected in a reply (QuoteBar), to quote in the message or to ask aside about.
+ */
+export interface Fill {
+  text: string;
+  n: number;
+  how?: 'quote' | 'aside';
+}
+
 export interface ComposerProps {
   session: SessionDetail;
   onRename: () => void;
@@ -266,8 +276,8 @@ export interface ComposerProps {
   project?: Project;
   /** A prompt the service accepted or queued, in the mode it went. */
   onSent?: (mode: PromptMode) => void;
-  /** Text to put in the composer, each time `n` changes ("Tell the agent why" after a Deny). */
-  fill?: { text: string; n: number };
+  /** Text to put in the composer, each time `n` changes. */
+  fill?: Fill;
   /** The Task is a copy from before a switch, its present state on the way: the composer takes text, and sends nothing. */
   waiting?: boolean;
 }

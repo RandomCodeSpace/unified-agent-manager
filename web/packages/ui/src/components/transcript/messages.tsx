@@ -323,6 +323,7 @@ function assistantMessage({ item, text, sessionId, streaming = false, className,
     >
       <div
         data-history-anchor={item.id}
+        data-reply-text=""
         data-note={note ? '' : undefined}
         className={
           note

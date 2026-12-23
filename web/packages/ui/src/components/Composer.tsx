@@ -2,6 +2,7 @@ import { memo, useRef, useState } from 'react';
 import { LIVE, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
+import { withQuote } from '../lib/quote';
 import { DropOverlay } from './Attachments';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
@@ -34,7 +35,7 @@ import { useComposerPickers } from './composer/useComposerPickers';
 import { useEditPreview, useSendEdited } from './composer/useEdit';
 import { useFailedTurn } from './composer/useFailedTurn';
 import { useKeptDraft } from './composer/useKeptDraft';
-import { useFill, useMessageBox } from './composer/useMessageBox';
+import { useFill, useMessageBox, useQuote } from './composer/useMessageBox';
 import { useNextSettings, useSettingsChoices } from './composer/useNextSettings';
 import { usePicks } from './composer/usePicks';
 import { useReopen } from './composer/useReopen';
@@ -51,6 +52,7 @@ export {
   effortReason,
   sizeLabel,
   type Answering,
+  type Fill,
   type FirstMessage,
   type NewTask,
 } from './composer/shared';
@@ -131,6 +133,15 @@ function ComposerView({
     // Typing keeps the owner on the open question; choosing an option clears the text without that.
     if (next.trim() && next !== text) picks.stay();
   }
+
+  useQuote(box, fill, !!busy, {
+    quote: (quote) => {
+      const next = withQuote(text, quote);
+      box.placeCaret(next.length);
+      updateText(next, next.length);
+    },
+    aside: kept.askAside,
+  });
 
   const failed = useFailedTurn({ ...parts, editing: !!editing, updateText });
   const stop = useStop({ task, request, textarea });

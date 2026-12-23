@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, newRequestId } from '../../api';
+import { describeError, newRequestId, type PromptSettings } from '../../api';
 import { kindOf } from '../../lib/attachments';
+import { asideWith } from '../../lib/quote';
+import { ASIDE_COMMAND } from '../AskAside';
 import { NO_DRAFT, joinDrafts, takeBack, writeDraft, type Draft } from '../../lib/drafts';
 import type { Pending } from '../Attachments';
 import type { Editing } from '../EditResend';
@@ -14,12 +16,25 @@ import type { NextSettings } from './useNextSettings';
 import type { AnswerPicks } from './usePicks';
 import type { ComposerRequest } from './useRequest';
 
+/** What the storage can keep of the box: its text, its `@` files and its finished uploads. */
+const draftOf = (
+  { text, files, uploads }: { text: string; files: string[]; uploads: Pending[] },
+  settings: PromptSettings | null,
+): Draft => ({
+  text,
+  files,
+  ...(settings ? { settings } : {}),
+  attachments: uploads.flatMap((u) =>
+    u.status === 'done' && u.id ? [{ id: u.id, name: u.name, size: u.size, kind: u.kind }] : [],
+  ),
+});
+
 /**
  * The Task's draft: what the storage keeps of it, and where it waits while something else has the box. A question is
  * answered from its own buffer: the draft (text, `@` files, uploads) is parked when the question arrives and comes
  * back when it resolves, however it resolves. The parked draft is what the storage keeps meanwhile. An answer left
  * unsent stays only where the draft was empty. Editing a past prompt parks the draft the same way; the edit's buffer
- * starts as that prompt.
+ * starts as that prompt. So does asking aside about a part of a reply; its buffer is done when it is empty.
  */
 export function useKeptDraft({
   task: { session },
@@ -45,12 +60,22 @@ export function useKeptDraft({
   const api = useApi();
   const { storageKey, text, files, setFiles } = box;
   const [parked, setParked] = useState<{ id: string; text: string; files: string[]; uploads: Pending[] } | null>(null);
-  const bufferOwner = answeringId ?? (editing ? `edit:${editing.userItemId}` : null);
+  /** A side question that has the box while a draft waits, and its text when it got the box last. */
+  const [aside, setAside] = useState<{ id: string; text: string } | null>(null);
+  const asideDone = !!aside && parked?.id === aside.id && !(text.trim() || files.length || uploads.length);
+  if (asideDone) {
+    setAside(null);
+    setNotice(null);
+  }
+  const bufferOwner =
+    answeringId ?? (editing ? `edit:${editing.userItemId}` : null) ?? (aside && !asideDone ? aside.id : null);
   const hasParkedDraft = !!(parked?.text || parked?.files.length || parked?.uploads.length);
   if (bufferOwner && parked?.id !== bufferOwner) {
     setParked(parked ? { ...parked, id: bufferOwner } : { id: bufferOwner, text, files, uploads });
+    // A side question that a question or an edit interrupts goes on after it.
+    if (aside && parked?.id === aside.id) setAside({ ...aside, text });
     // A question's buffer comes back as the open question's text, if the storage kept one.
-    box.put(answeringId ? keptText : (editing?.text ?? ''));
+    box.put(answeringId ? keptText : (editing?.text ?? aside?.text ?? ''));
     setFiles([]);
     setUploads(
       answeringId || !editing
@@ -79,17 +104,7 @@ export function useKeptDraft({
   // leaving the Task writes it at once. An accepted send clears it (see useSend).
   const buffer = useMemo(() => ({ text, files, uploads }), [text, files, uploads]);
   const kept = parked ?? buffer;
-  const draftNow = useMemo<Draft>(
-    () => ({
-      text: kept.text,
-      files: kept.files,
-      ...(promptSettings ? { settings: promptSettings } : {}),
-      attachments: kept.uploads.flatMap((u) =>
-        u.status === 'done' && u.id ? [{ id: u.id, name: u.name, size: u.size, kind: u.kind }] : [],
-      ),
-    }),
-    [kept, promptSettings],
-  );
+  const draftNow = useMemo(() => draftOf(kept, promptSettings), [kept, promptSettings]);
   const latestDraft = useRef(draftNow);
   useEffect(() => {
     latestDraft.current = draftNow;
@@ -111,6 +126,28 @@ export function useKeptDraft({
     setError(`Your last message was not sent: ${why}`);
   });
   useEffect(() => takeBack(storageKey, (sent, why) => takeSent(sent, why)), [storageKey]);
+
+  /** Asks aside about `quote`: beside a draft, which waits until the question is asked or taken out. */
+  function askAside(quote: string) {
+    const hasDraft = !!(text.trim() || files.length || uploads.length);
+    if (aside || !hasDraft || text.startsWith(`/${ASIDE_COMMAND} `)) {
+      const next = asideWith(ASIDE_COMMAND, text, quote);
+      box.placeCaret(next.length);
+      box.put(next);
+      return;
+    }
+    setAside({ id: `aside:${newRequestId()}`, text: asideWith(ASIDE_COMMAND, '', quote) });
+    setNotice('Your draft is kept. It comes back after the question.');
+  }
+
+  /** The question in the box was asked. It carries no files: those added beside it go with the draft, as they do without one. */
+  function asideAsked() {
+    box.put('');
+    if (!parked) return;
+    setParked({ ...parked, uploads: [...parked.uploads, ...uploads] });
+    setFiles([]);
+    setUploads([]);
+  }
 
   /** The draft is done: its text went, so leaving the Task writes nothing. */
   function clearLatest() {
@@ -146,7 +183,17 @@ export function useKeptDraft({
     }
   }
 
-  return { parked, hasParkedDraft, draftNow, clearLatest, queueParked };
+  return {
+    parked,
+    hasParkedDraft,
+    draftNow,
+    /** What a Send takes: the box, not the draft that waits for it. */
+    sending: () => draftOf(buffer, promptSettings),
+    clearLatest,
+    queueParked,
+    askAside,
+    asideAsked,
+  };
 }
 
 export type KeptDraft = ReturnType<typeof useKeptDraft>;

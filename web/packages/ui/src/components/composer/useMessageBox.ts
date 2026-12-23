@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import type { SessionDetail } from '../../api';
 import { draftKey, newTaskKey, readDraft } from '../../lib/drafts';
 import type { Browsing } from '../../lib/history';
-import type { ComposerProps, NewTask } from './shared';
+import type { ComposerProps, Fill, NewTask } from './shared';
 
 /**
  * What the message box holds: the text with its caret and the `@` files named in it. It starts as the draft this Task
@@ -57,9 +57,10 @@ export type MessageBoxState = ReturnType<typeof useMessageBox>;
 
 /**
  * "Tell the agent why": the start of a reply goes first in the text box, once per press, with the caret at its end;
- * a draft already there stays after it.
+ * a draft already there stays after it. Text selected in a reply (QuoteBar) goes after the draft (useQuote).
  */
-export function useFill({ text, caret, textarea, put }: MessageBoxState, fill: ComposerProps['fill']) {
+export function useFill({ text, caret, textarea, put }: MessageBoxState, given: ComposerProps['fill']) {
+  const fill = given?.how ? undefined : given;
   const [filled, setFilled] = useState(fill?.n);
   if (fill && fill.n !== filled) {
     setFilled(fill.n);
@@ -74,4 +75,23 @@ export function useFill({ text, caret, textarea, put }: MessageBoxState, fill: C
   useEffect(() => {
     if (fill?.n) placeFillCaret();
   }, [fill?.n]);
+}
+
+/** Text selected in a reply, once per press: a quote in the message, or the start of a side question. A box that is sending takes it after. */
+export function useQuote(
+  { textarea }: MessageBoxState,
+  fill: ComposerProps['fill'],
+  busy: boolean,
+  take: { quote: (text: string) => void; aside: (text: string) => void },
+) {
+  const taken = useRef(fill?.n);
+  const put = useEffectEvent((given: Fill) => {
+    take[given.how!](given.text);
+    textarea.current?.focus();
+  });
+  useEffect(() => {
+    if (busy || !fill || fill.n === taken.current) return;
+    taken.current = fill.n;
+    if (fill.how) put(fill);
+  }, [fill, busy]);
 }
