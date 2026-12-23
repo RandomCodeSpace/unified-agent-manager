@@ -100,10 +100,12 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		c.checkSchedulesLocked()
 		return
 	case *rpc.AssistantMessageDeltaData:
+		c.streamedLocked(agentID, d.MessageID)
 		c.emitLocked(deltaEvent(agentID, d.MessageID, agentapi.ItemAssistant, d.DeltaContent))
 		return
 	case *rpc.AssistantReasoningDeltaData:
 		c.tr.streamedReasoning(agentID)
+		c.streamedLocked(agentID, reasoningItemID(d.ReasoningID))
 		c.emitLocked(deltaEvent(agentID, reasoningItemID(d.ReasoningID), agentapi.ItemReasoning, d.DeltaContent))
 		return
 	case *rpc.AssistantUsageData:
@@ -220,6 +222,7 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		c.elicitCompletedLocked(d)
 		return
 	case *rpc.AssistantTurnStartData:
+		delete(c.streamed, agentID)
 		if agentID == "" {
 			c.refreshActiveSchedulesLocked()
 		}
@@ -296,7 +299,12 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 				c.emptyContinuation = cmp.Or(ev.ID, "continuation")
 			}
 		}
+	case *rpc.AssistantReasoningData:
+		if !c.reasonedLocked(agentID, d) {
+			return
+		}
 	case *rpc.AssistantMessageData:
+		c.answeredLocked(agentID, d)
 		if agentID == "" && (d.Content != "" || len(d.ToolRequests) > 0) {
 			c.emptyContinuation = ""
 		}

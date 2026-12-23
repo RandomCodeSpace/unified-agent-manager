@@ -167,6 +167,9 @@ type itemsTrimmedEvent struct {
 	Seq       uint64        `json:"seq"`
 	SessionID string        `json:"session_id"`
 	Items     []trimmedItem `json:"items"`
+	// Replaced: the items are text a retry streams again, not old history
+	// that was let go.
+	Replaced bool `json:"replaced,omitempty"`
 }
 
 type subagentEvent struct {

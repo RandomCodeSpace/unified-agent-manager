@@ -1306,6 +1306,11 @@ const (
 	EventItem EventKind = "item"
 	// EventDelta appends streamed text to Item.ID, creating it when absent.
 	EventDelta EventKind = "delta"
+	// EventItemsReplaced removes the items Event.Replaced names, unfinished
+	// text and reasoning finished or not: what a model call gave before it
+	// broke off, which the provider's retry gives again under new IDs. A
+	// finished message stays.
+	EventItemsReplaced EventKind = "items_replaced"
 	// EventTurn reports a turn state transition.
 	EventTurn EventKind = "turn"
 	// EventInteraction upserts a permission request or question by ID.
@@ -1365,6 +1370,7 @@ type Event struct {
 	Kind            EventKind
 	Item            *Item
 	Delta           *Delta
+	Replaced        []ItemRef
 	Turn            *Turn
 	Interaction     *Interaction
 	PlanPath        string
@@ -1727,6 +1733,9 @@ type Delta struct {
 	// AgentID is the item's agent, as in Item.AgentID.
 	AgentID string `json:"agent_id,omitempty"`
 }
+
+// ItemRef names a transcript item, as Item.ID and Item.AgentID do.
+type ItemRef struct{ ID, AgentID string }
 
 // TurnState is the adapter-reported state of the current turn. Waiting for
 // permission or an answer is derived by the web service from pending

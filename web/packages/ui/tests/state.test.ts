@@ -142,6 +142,12 @@ test('server trims remove only matching agent items and replay in order across a
   state = update(state, { ...trim, seq: 14, items: [{ id: 'reply' }] });
   assert.deepEqual(state.detail.items, []);
   assert.equal(state.agents.helper.items.length, 1);
+  // Text a retry streams again is replaced, not old history that was let go.
+  let whole = loading();
+  whole = { ...whole, detail: { ...whole.detail, items: [{ ...item('half'), agent_id: undefined }] } };
+  whole = update(whole, { ...trim, seq: 12, items: [{ id: 'reply' }], replaced: true });
+  assert.deepEqual(whole.detail.items, []);
+  assert.ok(!whole.detail.history_truncated);
   // A fetched snapshot already covers older eviction frames.
   let fresh = update(loading(), trim);
   fresh = loaded(fresh, 13, [item('recreated after trim')]);

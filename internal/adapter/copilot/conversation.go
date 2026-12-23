@@ -93,6 +93,8 @@ type conversation struct {
 	// modelRetries counts the CLI's own retries of a model call since the
 	// last turn ended, by reason (assistant.turn_retry).
 	modelRetries map[string]int
+	// streamed is what each agent's current model call has given so far.
+	streamed map[string]*streamedText
 	// turnAt is when the running turn started. sending counts prompts on
 	// their way to the CLI, which Stop treats as a running turn.
 	turnAt  time.Time

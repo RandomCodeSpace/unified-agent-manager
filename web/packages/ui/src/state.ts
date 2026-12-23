@@ -752,7 +752,7 @@ export function reducer(state: State, action: Action): State {
             historyItemSeq,
             detail: {
               ...detail,
-              history_truncated: true,
+              history_truncated: detail.history_truncated || !d.replaced,
               items: trimItems(detail.items, d.items, ''),
               recent_items: detail.recent_items ? trimItems(detail.recent_items, d.items, '') : undefined,
               history_index: detail.history_index ? trimItems(detail.history_index, d.items, '') : undefined,

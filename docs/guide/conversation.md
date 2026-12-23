@@ -127,7 +127,9 @@ on a phone, the line above the composer counts the same things, such as
 
 The line above the composer also says why a turn stopped when you did not
 stop it, that Autopilot paused, that a model call is retried, and that
-background work ended.
+background work ended. When a model call breaks off in the middle of a
+reply and is retried, the retried reply takes the place of the part you
+already saw.
 A screen reader hears these too. It also hears, once each, when a turn
 starts or finishes, and what the agent asks, such as **Needs answer:
 Which export format should payouts use?** What was on the page when it
