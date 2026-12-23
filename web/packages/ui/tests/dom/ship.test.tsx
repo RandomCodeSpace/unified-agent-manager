@@ -1,0 +1,140 @@
+// Ship: one click takes a Thread's work to a merged request. It is asked about once, from the header's menu or the
+// Changes head; the request's row in the work column says how far it is, and Stop shipping ends it.
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { ApiContext } from '../../src/ApiContext';
+import { api, type GitLabPipelineState, type Ship } from '../../src/api';
+import { GitLabItemsContext } from '../../src/components/GitLabStrip';
+import { LinksSection } from '../../src/components/workColumn/links';
+import { CICaption } from '../../src/components/transcript/childThread';
+import * as data from '../../src/mock/data';
+import { openMenu, openTask, sidebar, wide, withUam } from './render';
+
+afterEach(() => vi.restoreAllMocks());
+
+const TASK = 't-chart';
+function seed(extra: object) {
+  const state = data.seed();
+  Object.assign(
+    state.tasks.find((t) => t.id === TASK)!,
+    { branch: 'uam/chart', ...extra },
+  );
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+}
+const confirmation = () => screen.findByRole('alertdialog', { name: 'Ship this thread?' });
+const stopItem = { name: 'Stop shipping' };
+
+test('the menu ships a Thread after one question, and stops it', async () => {
+  seed({ ship_base: 'main' });
+  const ship = vi.spyOn(api, 'ship');
+  const { user } = await openTask(TASK);
+  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' }));
+  const ask = await confirmation();
+  expect(ask.textContent).toContain('pushes uam/chart and opens a request into main');
+  expect(ask.textContent).toContain('You allow the push and the merge now, in every permission mode.');
+  await user.click(within(ask).getByRole('button', { name: 'Ship' }));
+  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', stopItem));
+  expect((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' })).toBeTruthy();
+});
+
+test('Changes offers Ship in its head, and the second choice opens the request only', async () => {
+  wide();
+  seed({ ship_base: 'main' });
+  const ship = vi.spyOn(api, 'ship');
+  const { user } = await openTask(TASK);
+  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
+  const panel = await screen.findByRole('complementary', { name: 'Changes' });
+  await user.click(within(panel).getByRole('button', { name: 'Ship…' }));
+  await user.click(within(await confirmation()).getByRole('button', { name: 'Open it, do not merge' }));
+  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, false));
+  await within(panel).findByRole('button', stopItem);
+});
+
+test('a Thread that cannot ship has no Ship', async () => {
+  seed({});
+  const { user } = await openTask(TASK);
+  expect((await openMenu(user, 'Thread actions')).queryByRole('menuitem', { name: /Ship|shipping/ })).toBeNull();
+});
+
+test('a stuck Ship says Ship stuck on the header and the sidebar row, and counts', async () => {
+  seed({ ship: { state: 'needs_you', reason: 'failed: unit', base: 'main' } });
+  await openTask(TASK);
+  const bar = screen.getByRole('group', { name: 'State: Ship stuck' });
+  expect(within(bar).getByText('Ship stuck').title).toBe('failed: unit');
+  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
+  expect(within(row).getByText('Ship stuck').classList.contains('sr-only')).toBe(false);
+});
+
+const url = 'https://gitlab.example.com/group/repo/-/merge_requests/5';
+function links(ship: Partial<Ship>, requests: GitLabPipelineState['merge_requests'] = []) {
+  const state = { supported: true, auto_investigate: false, can_investigate: false, merge_requests: requests };
+  const noop = () => {};
+  const view = render(
+    <ApiContext.Provider value={api}>
+      <GitLabItemsContext.Provider
+        value={{ sessionId: 't', origin: { host: 'gitlab.example.com', path: 'group/repo' }, state, update: noop }}
+      >
+        <LinksSection
+          session={{ id: 't' } as Parameters<typeof LinksSection>[0]['session']}
+          links={{ pages: 0, charts: 0, ship: { state: 'checks', base: 'main', ...ship } }}
+          actions={{
+            openChanges: noop,
+            openEvidence: noop,
+            toggleArtifacts: noop,
+            toggleCharts: noop,
+            toggleSpec: noop,
+          }}
+        />
+      </GitLabItemsContext.Provider>
+    </ApiContext.Provider>,
+  );
+  return view.container;
+}
+
+test('the merge request row says the state of its Ship, and why it needs you', () => {
+  const box = links(
+    { ref: 'merge request !5', state: 'needs_you', reason: 'the conflict with main is still there', url },
+    [
+      { iid: 5, title: 'Chart', state: 'opened', draft: false, web_url: url },
+      { iid: 4, title: 'Older', state: 'merged', draft: false, web_url: `${url}4` },
+    ],
+  );
+  expect(screen.getByRole('link', { name: 'Merge request !5: needs you' }).getAttribute('href')).toBe(url);
+  expect(screen.getByRole('link', { name: 'Merge request !4: merged' })).toBeTruthy();
+  expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  expect(box.textContent).toContain('Needs youthe conflict with main is still there');
+});
+
+test('a pull request, and one not open yet, get a row of their own', () => {
+  links({ ref: 'pull request #12', url: 'https://github.com/o/r/pull/12', state: 'waiting', reason: 'approval' });
+  expect(screen.getByRole('link', { name: 'Pull request #12: waiting for approval' })).toBeTruthy();
+  const box = links({ state: 'opening' });
+  expect(within(box).getByRole('listitem').textContent).toBe('ShipOpening');
+});
+
+test("a Ship's round says what keeps the request from merging", () => {
+  render(
+    <CICaption
+      text="[uam] Pull request #12 cannot merge yet."
+      timing={
+        {
+          id: 'x',
+          ci: {
+            branch: 'b',
+            ref: 'pull request #12',
+            url: 'https://x.example/12',
+            round: 1,
+            of: 2,
+            why: 'conflicts with main',
+          },
+        } as Parameters<typeof CICaption>[0]['timing']
+      }
+    />,
+  );
+  const note = screen.getByRole('note');
+  expect(note.textContent).toContain('pull request #12 conflicts with main');
+  expect(within(note).getByText(withUam(/asked the agent to solve it \(1 of 2\)/))).toBeTruthy();
+  expect(within(note).getByRole('button', { name: 'Show message' })).toBeTruthy();
+});

@@ -10,6 +10,7 @@ import type {
 } from '../api';
 import { failureWords } from './failure.ts';
 import { stripInlineMarkdown } from './markdown.ts';
+import { SHIP_STUCK, shipStuck } from './ship.ts';
 import { stopWords } from './stop.ts';
 
 const readOnly = (s: SessionSummary): boolean => s.stage === 'settled' || s.stage === 'archived';
@@ -78,7 +79,7 @@ function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
 }
 
 /**
- * Whether a Task needs the user (the Needs you count, Alt+J/K): a request or a held message waits (`needsYou` in api.ts), or the Task failed
+ * Whether a Task needs the user (the Needs you count, Alt+J/K): a request or a held message waits (`needsYou` in api.ts), its Ship is stuck, or the Task failed
  * for good or was interrupted and has not been opened since, unless it waits to start again. Never the shelves.
  */
 export function needsYouNow(s: SessionSummary): boolean {
@@ -88,6 +89,7 @@ export function needsYouNow(s: SessionSummary): boolean {
     s.state === 'awaiting_answer' ||
     hasPending(s) ||
     (s.messages_held ?? 0) > 0 ||
+    shipStuck(s) ||
     ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !s.waiting && !!s.unread)
   );
 }
@@ -214,6 +216,7 @@ function finishedStatus(s: SessionSummary, unread: boolean): TaskStatus {
   const left = commandsLeft(s);
   const tail = left ? ` · ${left}` : '';
   if (s.budget?.reached) return { label: 'Finished', text: BUDGET_REACHED + tail, tone: 'warning' };
+  if (shipStuck(s)) return { label: 'Finished', text: `${SHIP_STUCK}: ${s.ship?.reason}${tail}`, tone: 'attention' };
   if (unread)
     return {
       label: 'Finished',

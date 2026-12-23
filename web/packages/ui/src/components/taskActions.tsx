@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   CheckCheck,
+  CircleStop,
   Cpu,
   Download,
   EyeOff,
@@ -11,11 +12,13 @@ import {
   PowerOff,
   RotateCw,
   Settings,
+  Ship as ShipIcon,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { createContext, useContext } from 'react';
-import { LIVE, needsYou, type Project, type SessionSummary } from '../api';
+import { LIVE, needsYou, readOnly, type Project, type SessionSummary } from '../api';
+import { shipping } from '../lib/ship';
 import { putAwayWork } from '../lib/tasks';
 import type { ActionItem } from './ui/menu';
 import { relTime } from './common/primitives';
@@ -51,6 +54,9 @@ export interface TaskActions {
   /** Opens the settings of the Thread's Project (Edit project); absent where the instance cannot. */
   editProject?: (projectId: string) => void;
   reopen: (id: string) => void;
+  /** Asks to ship a Thread (ShipDialog), and ends a Ship; absent where the instance cannot. */
+  ship?: (id: string) => void;
+  stopShip?: (id: string) => void;
   /** Pins or unpins an active Thread (the sidebar's Pinned section); absent where the instance cannot. */
   pin?: (id: string, pinned: boolean) => void;
   /** Restores an archived Task as Finished; absent on older instances. */
@@ -117,6 +123,17 @@ export function stageBlocked(s: SessionSummary): boolean {
     s.subagents_running > 0 ||
     (s.background_tasks_running ?? 0) > 0
   );
+}
+
+/** Ship, or Stop shipping while one runs, for the header's menu and Changes; undefined for a Thread that cannot ship. */
+export function shipAction(s: SessionSummary, a: TaskActions): ActionItem | undefined {
+  const { ship, stopShip } = a;
+  const disabled = !!a.busy[s.id];
+  if (stopShip && shipping(s))
+    return { key: 'ship', label: 'Stop shipping', icon: <CircleStop />, disabled, onSelect: () => stopShip(s.id) };
+  if (ship && s.ship_base && !readOnly(s))
+    return { key: 'ship', label: 'Ship…', icon: <ShipIcon />, disabled, onSelect: () => ship(s.id) };
+  return undefined;
 }
 
 /** True when a rename may start: not archived and no lifecycle request in flight. Every entry point (menu, double-click, F2, the header pencil) asks this. */

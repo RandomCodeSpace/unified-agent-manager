@@ -145,6 +145,9 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     /** Turns the settle suggestion on or off for one Thread; off, the settle check skips it. 409 for a settled or archived Thread. */
     settleSuggestions: (id: string, on: boolean) =>
       slow<SessionSummary>(`/api/sessions/${enc(id)}/settle-suggestions/${on ? 'on' : 'off'}`),
+    /** Starts a Ship: the agent commits, pushes and opens the request, and with `merge` UAM merges it once its checks pass. 409 says why the Thread cannot. */
+    ship: (id: string, merge: boolean) => slow<SessionSummary>(`/api/sessions/${enc(id)}/ship`, { merge }),
+    stopShip: (id: string) => call<SessionSummary>('POST', `/api/sessions/${enc(id)}/ship/stop`),
     setModel: (id: string, model: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { model }),
     settings: (
       id: string,

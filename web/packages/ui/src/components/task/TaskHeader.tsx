@@ -30,6 +30,7 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
+import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
 import { stopWords } from '../../lib/stop';
@@ -50,7 +51,7 @@ import {
   useMedia,
   type StatusWord,
 } from '../common';
-import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
+import { canRename, shipAction, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
@@ -135,6 +136,9 @@ function headerState(
     // Held at its budget: no reply runs until the budget changes (lib/tasks taskStatus).
     word = BUDGET_REACHED;
     detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ') || undefined;
+  } else if (state === 'completed' && shipStuck(session)) {
+    word = SHIP_STUCK;
+    detail = session.ship?.reason;
   } else if (state === 'completed' && (failures || commandsLeft(session))) {
     detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ');
   } else if (state === 'completed' && session.settle_suggestion) {
@@ -297,6 +301,8 @@ export const TaskHeader = memo(
       });
     } else if (evidence)
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
+    const ship = shipAction(session, actions);
+    if (ship) work.push(ship);
     // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
     const branchHref = session.branch_link_url;
     const branch = session.branch ?? project?.branch;

@@ -910,7 +910,7 @@ export function CICaption({
   const logId = useId();
   const ci = timing.ci!;
   const review = !!ci.comments;
-  const label = review ? ci.ref : ci.pipeline;
+  const label = review || ci.why ? ci.ref : ci.pipeline;
   const link = ci.url ? (
     <a
       href={ci.url}
@@ -933,6 +933,12 @@ export function CICaption({
             {ci.comments} new review {ci.comments === 1 ? 'comment' : 'comments'}
             <span className="text-faint"> · </span>
             <Uam /> sent {ci.comments === 1 ? 'it' : 'them'} back
+          </>
+        ) : ci.why ? (
+          <>
+            {link} {ci.why}
+            <span className="text-faint"> · </span>
+            <Uam /> asked the agent to solve it ({ci.round} of {ci.of})
           </>
         ) : (
           <>
@@ -957,7 +963,7 @@ export function CICaption({
               className="text-file-link underline-offset-2 hover:underline"
               onClick={() => setOpen(!open)}
             >
-              {open ? 'Hide' : 'Show'} {review ? 'comments' : 'log'}
+              {open ? 'Hide' : 'Show'} {review ? 'comments' : ci.why ? 'message' : 'log'}
             </button>
           </>
         )}

@@ -104,6 +104,7 @@ async function components(api, environment = {}) {
     'PanelHeader',
     'PanelWidthButton',
     'SidePanel',
+    'ShipButton',
     'Button',
     'Checkbox',
     'Menu',

@@ -62,6 +62,7 @@ import { saveBlob } from './lib/assist';
 import { Button, corner } from './components/ui/button';
 import { AlertDialog, CommandDialog, PHONE, Sheet } from './components/ui/dialog';
 import { CoveredContext } from './components/ui/reader';
+import { ShipDialog, useShipConfirm } from './components/ShipDialog';
 import { SettleGuard, useUnsavedGuard, type UnsavedTarget } from './components/SettleGuard';
 import { TooltipProvider } from './components/ui/tooltip';
 import { readJSON, writeJSON } from './lib/storage';
@@ -708,6 +709,7 @@ export default function App() {
     [api, runTask, select],
   );
   const [tryModel, setTryModel] = useState<string | null>(null);
+  const { askShip, shipConfirm } = useShipConfirm();
   const titleToast = useTitleToast(api, state.sessions);
   const { start: watchTitle, watched: titleWatched } = titleToast;
 
@@ -744,6 +746,11 @@ export default function App() {
       },
       settle: (id) => void putAway(id, 'settle').catch(() => {}),
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
+      ship: (id) => {
+        const session = latestSessions.current.find((s) => s.id === id);
+        if (session) askShip(session);
+      },
+      stopShip: (id) => void runTask(id, () => api.stopShip(id), 'stop shipping').catch(() => {}),
       pin: (id, pinned) =>
         void runTask(id, () => api.stage(id, pinned ? 'pin' : 'unpin'), `${pinned ? 'pin' : 'unpin'} the thread`).catch(
           () => {},
@@ -804,6 +811,7 @@ export default function App() {
     }),
     [
       renaming,
+      askShip,
       busyTasks,
       select,
       runTask,
@@ -1521,6 +1529,12 @@ export default function App() {
                       onConfirm={() => void confirmTaskDialog()}
                     />
                     <SettleGuard {...guard} />
+                    <ShipDialog
+                      {...shipConfirm}
+                      onShip={(id, merge) =>
+                        void runTask(id, () => api.ship(id, merge), 'ship the thread').catch(() => {})
+                      }
+                    />
                     <TryModelDialog
                       session={state.sessions.find((s) => s.id === tryModel) ?? null}
                       onClose={() => setTryModel(null)}

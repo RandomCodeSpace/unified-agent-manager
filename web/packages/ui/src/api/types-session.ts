@@ -52,6 +52,25 @@ export interface WaitingToStart {
   retry?: boolean;
 }
 
+/** A Thread's Ship (ship.go): its work on the way to a merged pull or merge request, until it is merged, closed or stopped. */
+export interface Ship {
+  state: 'opening' | 'checks' | 'fixing' | 'conflict' | 'waiting' | 'ready' | 'merging' | 'merged' | 'needs_you';
+  /** What a `waiting` one waits for (`approval`, `draft`, `discussions`, `policy`), why a `needs_you` one is stuck, or `discussions` while `fixing` answers review comments. */
+  reason?: string;
+  /** The round a `fixing` or `conflict` one is in. */
+  round?: number;
+  of?: number;
+  /** Your Stop or the Thread's budget holds it. */
+  held?: 'stopped' | 'budget';
+  /** "merge request !5" or "pull request #12" and its address, once open. */
+  ref?: string;
+  url?: string;
+  /** The branch it merges into. */
+  base: string;
+  /** Absent when you chose to open the request only. */
+  merge?: boolean;
+}
+
 export interface SessionSummary {
   id: string;
   project_id: string;
@@ -147,6 +166,10 @@ export interface SessionSummary {
   spec_rev?: number;
   /** The owner turned the settle suggestion off for this Thread: the settle check skips it. */
   no_settle_suggestion?: boolean;
+  /** The Thread's Ship, kept once merged; absent without one. */
+  ship?: Ship;
+  /** The branch a Ship would merge into; absent when the Thread cannot ship (no branch of its own, or the Thread that started it merges it). */
+  ship_base?: string;
   /** This Task's own changes (the Changes "This task" scope) once known; absent while it has none. */
   diff?: DiffStat;
   /** The Task whose last message this one runs again (Run again, Try with another model); absent otherwise. */
