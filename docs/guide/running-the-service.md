@@ -68,7 +68,8 @@ If UAM moved a broken `sessions.json` to `sessions.json.bak.<number>`,
 saving stays disabled until restart. Preserve any new work separately.
 Stop UAM and keep a copy of the backup. To recover the previous state,
 repair or restore a valid copy as `sessions.json` before starting UAM.
-Restarting without that file starts empty.
+UAM keeps [[guide/backups#Daily copies|a copy of each of the last seven days]]
+it changed. Restarting without that file starts empty.
 
 If UAM can read the file but skips an invalid Thread, the other Threads
 load without a banner. Look in the log for a `sessions.json.dropped.<hash>`

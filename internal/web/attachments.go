@@ -464,18 +464,24 @@ func (m *Manager) holdUploadsLocked(uploads []*upload) func() {
 }
 
 // sweepLoop expires unused uploads, settles merged and quiet Tasks, drops idle
-// read-only transcripts, closes idle conversations and runs the settle check
-// while the service runs.
+// read-only transcripts, closes idle conversations, runs the settle check and
+// copies UAM's state daily while the service runs.
 func (m *Manager) sweepLoop() {
 	t := time.NewTicker(sweepInterval)
 	defer t.Stop()
 	h := time.NewTicker(historySweep)
 	defer h.Stop()
+	// Soon after a start too: a service that restarts often would never reach
+	// the hourly one.
+	first := time.After(historySweep)
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
+		case <-first:
+			m.copyStateDaily()
 		case <-t.C:
+			m.copyStateDaily()
 			m.sweepUploads()
 			// Merged work first: its branch goes too, which the quiet-week
 			// settle would keep.

@@ -103,6 +103,9 @@ type BackupsView struct {
 	// LastImport is the last restore applied, for the banner after the
 	// restart; nil when there was none.
 	LastImport *backup.Imported `json:"last_import"`
+	// DailyCopy is when UAM last copied its own state (copyStateDaily); nil
+	// before the first copy.
+	DailyCopy *time.Time `json:"daily_copy"`
 }
 
 type backupsEvent struct {
@@ -383,8 +386,28 @@ func (m *Manager) BackupsView() (BackupsView, error) {
 	if v.LastImport, err = backup.LastImport(m.configDir()); err != nil {
 		log.Warn("read the last import failed", "error", err)
 	}
+	switch at, err := backup.LastDaily(filepath.Join(dir, backup.DailyDirName)); {
+	case err != nil:
+		log.Warn("read the daily copies failed", "error", err)
+	case !at.IsZero():
+		v.DailyCopy = &at
+	}
 	v.Estimate = m.backupEstimate()
 	return v, nil
+}
+
+// copyStateDaily keeps a copy of UAM's own state for each of the last days it
+// changed (backup.CopyDaily), also while Threads work.
+func (m *Manager) copyStateDaily() {
+	dir, err := m.backupsDir()
+	if err == nil {
+		dir = filepath.Join(dir, backup.DailyDirName)
+		removeTempFiles(dir, backup.DailyTempPrefix)
+		err = backup.CopyDaily(m.store.Path(), dir, m.now())
+	}
+	if err != nil {
+		log.Warn("copy UAM's state failed", "error", err)
+	}
 }
 
 // backupEstimate counts what a backup would hold and sizes its files.

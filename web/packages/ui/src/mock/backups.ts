@@ -161,6 +161,7 @@ export function backupsMock({
     items,
     estimate: { projects: 14, threads: 398, routines: 6, bytes: 32 * MB, usage_detail_bytes: 60 * MB },
     last_import: lastImport,
+    daily_copy: mode === 'empty' ? null : '2026-12-18T04:02:00',
   });
   /** A frame: the job, and the list when `list` (a job ended, an upload, a delete). */
   const send = (list = false) => broadcast({ running, ...(list ? { items } : {}) });

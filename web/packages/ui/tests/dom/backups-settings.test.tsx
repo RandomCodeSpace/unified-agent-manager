@@ -116,6 +116,19 @@ describe('Settings → Backups', () => {
     ).toBeTruthy();
   });
 
+  test('the page says when UAM last copied its own state, and what those copies leave out', async () => {
+    const copies =
+      "copies its Projects, Threads and settings once a day and keeps the last 7 copies. The copies do not hold Copilot's conversations.";
+    const first = await openBackups('on');
+    const line = (await screen.findByText(/once a day/)).textContent;
+    expect(line).toContain(copies);
+    expect(line).toMatch(/Last copy: .*2026.* 0?4:02/);
+    first.unmount();
+    await openBackups('empty');
+    const none = (await screen.findByText(/once a day/)).textContent;
+    expect(none).toContain(`${copies} No copy yet.`);
+  });
+
   test('each export row has Download and the automatic row Restore; … deletes after a confirm, then focus moves on', async () => {
     const { user } = await openBackups('on');
     await screen.findByText(OLD);
