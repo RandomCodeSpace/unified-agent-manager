@@ -20,7 +20,6 @@ import (
 // op ("uam <op>") or host tool that does it, scoped to what the agent may
 // touch (its own Thread, the Threads it started, its Project's routines).
 var uamRouteOps = map[string][]string{
-	"POST /api/message-pairs/{id}/{action}":       {"uam unlink"}, // all other pair actions belong to the owner
 	"POST /api/sessions":                          {createTaskToolName},
 	"POST /api/projects":                          {addProjectToolName, createTaskToolName},
 	"PATCH /api/sessions/{id}":                    {"uam rename", "uam set_budget", approvalTool.Name}, // model, effort, mode and agent stay the owner's

@@ -71,8 +71,8 @@ type Config struct {
 	// WebGitLab records commits made by Tasks and the investigation reserved
 	// for each pipeline. Receipts remain after an investigation Task is deleted.
 	WebGitLab map[string]WebGitLabCommit `json:"web_gitlab,omitempty"`
-	// WebMessagePairs holds the owner's decisions about messages between
-	// Threads, keyed by pair ID (message_pairs.go).
+	// WebMessagePairs holds the pairs of Threads whose messages the owner of
+	// an earlier uam declined, keyed by pair ID (message_pairs.go).
 	WebMessagePairs map[string]WebMessagePair `json:"web_message_pairs,omitempty"`
 	// WebBranches lists, by repository (the absolute path of its common git
 	// directory), the branches uam made for Threads and has not deleted,
@@ -510,7 +510,9 @@ const MaxShipUpdated = 50
 type TurnWoke struct {
 	Thread string `json:"thread"` // "" for a note written by an older uam
 	Name   string `json:"name,omitempty"`
-	End    string `json:"end"` // finished | settled | archived | not created (Thread is "")
+	End    string `json:"end"` // finished | settled | archived | not created (Thread is "") | no answer
+	// Why is why a message to the Thread got no answer.
+	Why string `json:"why,omitempty"`
 }
 
 // TurnChangeCounts retains no file rows or patches. Rows are read on demand
@@ -579,6 +581,10 @@ type WebChildNote struct {
 	// when the note is an end note; older notes have neither.
 	Thread string `json:"thread,omitempty"`
 	End    string `json:"end,omitempty"`
+	// Name and Why are set in the note that a message to Thread got no
+	// answer: the Thread's name and the reason.
+	Name string `json:"name,omitempty"`
+	Why  string `json:"why,omitempty"`
 	// Answers are the lines of an answers note ("question" → answer), the
 	// oldest first, and Dropped how many older lines its bound cut; on an
 	// end note, how many of its Thread's answers the notes' bound left out.
@@ -806,10 +812,9 @@ type WebState struct {
 	// diff, kept so a closed Thread's Settle guard and file links still know
 	// the files only that diff lists after a restart; nil before the first.
 	NativePaths *WebNativePaths `json:"native_paths,omitempty"`
-	// MessageOutcomes are the messages to or from the Thread that were not
-	// delivered because settling or archiving one of the pair dropped their
-	// pair, oldest first; the other Thread keeps the same records.
-	MessageOutcomes []WebPeerMessage `json:"message_outcomes,omitempty"`
+	// SentMessages are the messages the Thread's agent sent to other Threads
+	// and what became of them, oldest first.
+	SentMessages []WebPeerMessage `json:"sent_messages,omitempty"`
 	// Queue is the owner's prompts that wait for the Thread's turn, oldest
 	// first, as the web service holds them: the text, the files and stored
 	// attachments by reference, and the settings chosen when each was queued.
@@ -1083,8 +1088,9 @@ type webStateAlias WebState
 var knownWebStateFields = knownKeys[WebState](
 	// The generated subagent summaries of older versions, the removed
 	// planner's mark on a lane Task (ADR 0007), the removed done-check
-	// settle's reviewed item and the removed done check's verdict.
-	"subagent_summaries", "retired", "reviewed_item", "done",
+	// settle's reviewed item, the removed done check's verdict and the
+	// undelivered messages of the removed message pairs.
+	"subagent_summaries", "retired", "reviewed_item", "done", "message_outcomes",
 )
 
 func (w WebState) MarshalJSON() ([]byte, error) {

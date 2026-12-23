@@ -132,7 +132,7 @@ func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 		{RequestID: good, Text: "keep"},
 		{RequestID: good, Text: "same request again"},
 		{RequestID: "not-a-uuid", Text: "bad id"},
-		{RequestID: peer, Text: "from another Thread", From: &store.TurnPeer{Pair: "p"}},
+		{RequestID: peer, Text: "from another Thread", From: &store.TurnPeer{Message: "p"}},
 		{RequestID: "33333333-3333-4333-8333-333333333333", Text: strings.Repeat("x", maxPromptBytes+1)},
 		{RequestID: "44444444-4444-4444-8444-444444444444", Text: " "},
 	})

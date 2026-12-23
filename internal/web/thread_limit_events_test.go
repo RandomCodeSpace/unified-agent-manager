@@ -207,12 +207,12 @@ func TestAReplyBehindAWaitingPromptIsNotKeptOverARestart(t *testing.T) {
 	busy := launchNamed(t, m, project, "busy", nil)
 	waitWorks(t, m, busy)
 	w := launchNamed(t, m, project, "waits", nil)
-	msg := store.WebPeerMessage{ID: mustUUID(t), From: w.ID, To: busy.ID, Status: peerReplying, At: m.now(), UpdatedAt: m.now()}
-	pair := store.WebMessagePair{ID: "pair", A: min(busy.ID, w.ID), B: max(busy.ID, w.ID), State: store.PairAllowed, Limit: 6, Used: 2, Messages: []store.WebPeerMessage{msg}}
+	msg := store.WebPeerMessage{ID: mustUUID(t), To: busy.ID, Status: peerReplying, At: m.now(), UpdatedAt: m.now()}
 	m.mu.Lock()
 	m.settings.ThreadMessages = true
-	m.setPairLocked(pair)
-	m.enqueuePeerLocked(m.sessions[w.ID], m.peerFromLocked(pair.ID, msg.ID, m.sessions[busy.ID], true), "the reply", "")
+	m.sessions[w.ID].outbox = []store.WebPeerMessage{msg}
+	m.persistLocked(m.sessions[w.ID])
+	m.enqueuePeerLocked(m.sessions[w.ID], m.peerFromLocked(msg.ID, m.sessions[busy.ID], true), "the reply", "")
 	s := m.sessions[w.ID]
 	for i := range s.queue {
 		s.queue[i].Waits = true
@@ -230,11 +230,12 @@ func TestAReplyBehindAWaitingPromptIsNotKeptOverARestart(t *testing.T) {
 	noErr(t, m.Shutdown(context.Background()))
 	next := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	waitWorks(t, next, w)
-	if d := detail(t, next, w.ID); len(d.Queue) != 0 {
+	// What waits now is the news that no answer comes, not the reply.
+	if d := detail(t, next, w.ID); slices.ContainsFunc(d.Queue, func(q QueuedPrompt) bool { return !q.wakes() }) {
 		t.Fatalf("queue = %+v", d.Queue)
 	}
-	if got := onlyPair(t, next); got.Messages[0].Status != peerInterrupted || got.Used != 0 && got.Used != 1 {
-		t.Fatalf("pair = %+v", got)
+	if got := onlyMessage(t, next); got.Status != peerInterrupted {
+		t.Fatalf("message = %+v", got)
 	}
 }
 

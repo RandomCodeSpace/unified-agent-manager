@@ -221,7 +221,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				CreateRequest: s.createReq, SpawnedBy: s.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.executionMode, LeaveAutopilot: s.leaveAutopilot, WakeCreator: s.wakeCreator, RoutineID: s.routineID, AutoInvestigation: s.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.noSettle, RerunOf: s.rerunOf, Fork: s.fork, Rewind: s.rewind.Clone(), Outcome: s.outcome, Suggestions: s.suggestions, SettleVerdict: s.settleVerdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.interruptedAt, ResumeTurn: s.savedResumeTurn(), RunningWork: savedWork(cmp.Or(key.work, s.stoppedWork), s.updatedAt), Reasked: s.reasked, PeerLed: s.peerLed,
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), Retry: key.retry, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
 				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), GateRounds: s.gateRounds, Retries: s.retries, Review: cloneReviewLoop(s.review), Ship: cloneShip(s.ship), ShipReview: cloneShipReview(s.shipReview), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
-				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), MessageOutcomes: slices.Clone(s.messageOutcomes),
+				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), SentMessages: slices.Clone(s.outbox),
 				Spec: cloneSpec(s.spec), Issue: s.issue, StartAfter: s.startAfter,
 			},
 		})
@@ -230,21 +230,14 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		}
 	}
 	m.dirty = map[string]struct{}{}
-	writePairs := m.pairsDirty
-	var pairs map[string]store.WebMessagePair
-	if writePairs {
-		pairs = make(map[string]store.WebMessagePair, len(m.pairs))
-		for id, p := range m.pairs {
-			p.Messages = slices.Clone(p.Messages)
-			pairs[id] = p
-		}
-		if len(pairs) == 0 {
-			pairs = nil
-		}
-		m.pairsDirty = false
+	writeDeclined := m.declinedDirty
+	var declined map[string]store.WebMessagePair
+	if writeDeclined && len(m.declined) > 0 {
+		declined = maps.Clone(m.declined)
 	}
+	m.declinedDirty = false
 	m.mu.Unlock()
-	if len(patches) == 0 && !writePairs {
+	if len(patches) == 0 && !writeDeclined {
 		return nil, nil
 	}
 	for i := range patches {
@@ -292,8 +285,8 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			rec.Web = &web
 			cfg.Sessions[key] = rec
 		}
-		if writePairs {
-			cfg.WebMessagePairs = pairs
+		if writeDeclined {
+			cfg.WebMessagePairs = declined
 		}
 		return nil
 	})
@@ -304,7 +297,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		for _, p := range patches {
 			m.dirty[p.id] = struct{}{}
 		}
-		m.pairsDirty = m.pairsDirty || writePairs
+		m.declinedDirty = m.declinedDirty || writeDeclined
 		m.mu.Unlock()
 		return err, nil
 	}

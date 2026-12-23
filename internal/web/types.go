@@ -523,9 +523,6 @@ type SessionSummary struct {
 	// Task after a restart. Its turn has not started, and the Task is not
 	// idle.
 	Sending bool `json:"sending,omitempty"`
-	// MessagesHeld counts the messages to or from this Thread that wait for
-	// the owner to allow them (messages.go).
-	MessagesHeld int `json:"messages_held,omitempty"`
 	// Artifacts counts the pages the Thread published with uam_publish.
 	Artifacts int `json:"artifacts,omitempty"`
 	// ArtifactsRevision changes whenever its artifacts change, a version

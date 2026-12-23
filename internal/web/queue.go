@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,7 +20,7 @@ func (s *webSession) queueSnapshot() []QueuedPrompt {
 
 // savedQueue is the part of the queue that is saved with the Task: the
 // owner's prompts and what waits to start. Any other message of another
-// Thread ends as interrupted when the service starts again (loadPairsLocked),
+// Thread ends as interrupted when the service starts again (loadMessagesLocked),
 // so it is left out. The head a drain took stays first until its request is
 // in the ledger (reservePrompt), which then saves it as sent: a crash loses
 // nothing on either side.
@@ -417,9 +416,9 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	if err != nil {
-		// Nothing was sent. Keep the head unless its pair was revoked, or it is
+		// Nothing was sent. Keep the head unless its message ended, or it is
 		// a wake and the budget was reached meanwhile (dropWakeLocked).
-		if head.From != nil && !m.peerExchangeCurrentLocked(head.From) || head.wakes() && s.budget.Reached {
+		if head.From != nil && !m.peerOpenLocked(head.From) || head.wakes() && s.budget.Reached {
 			m.kickDrainLocked(s)
 			return
 		}
@@ -442,13 +441,6 @@ func (m *Manager) drain(s *webSession) {
 			}
 		}
 	}
-}
-
-// A rejected dispatch can wait again only while its pair still exists
-// and no Unlink occurred during the provider call.
-func (m *Manager) peerExchangeCurrentLocked(from *store.TurnPeer) bool {
-	p, ok := m.pairs[from.Pair]
-	return ok && p.EndedThrough == from.AfterUnlink
 }
 
 // steerablePeerLocked is the request ID of the first peer prompt in s's
@@ -647,6 +639,9 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	case s.budget.Reached:
 		m.mu.Unlock()
 		return errBudgetReached
+	case s.shipTurn():
+		m.mu.Unlock()
+		return newError(http.StatusConflict, "this thread's Ship is working; the message is sent next")
 	}
 	if automatic && m.steerablePeerLocked(s) != reqID {
 		m.mu.Unlock()
@@ -706,7 +701,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	defer m.specAutoEvaluateLocked(s)
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.setPeerLed(m, wasPeerLed)
-		if !s.removed && m.peerExchangeCurrentLocked(q.From) {
+		if !s.removed && m.peerOpenLocked(q.From) {
 			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
 			s.queueChanged = true
 			// The turn may have ended while the queue was empty. Never
@@ -727,7 +722,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		m.peerStatusLocked(q.From, peerReplied, "")
 	case !turnRunning(s.state()):
 		// The turn ended during the steer, before a reply could come.
-		m.peerEndLocked(q.From, peerStopped, "the turn ended without a uam_send reply")
+		m.peerEndLocked(q.From, peerStopped, "its turn ended without an answer")
 	default:
 		m.peerStatusLocked(q.From, peerWorking, "steered into a running turn; waiting for a uam_send reply")
 		s.peerSteered = append(s.peerSteered, q.From)
@@ -789,7 +784,7 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 // holds mu, also for restore.
 func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore func(), err error) {
 	queue, paused, placed, after := slices.Clone(s.queue), s.queuePaused, s.placed, s.startAfter
-	resume, notes, pairs := resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, slices.Clone(s.childNotes), maps.Clone(m.pairs)
+	resume, notes := resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, slices.Clone(s.childNotes)
 	if err := remove(); err != nil {
 		return nil, err
 	}
@@ -813,7 +808,7 @@ func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore 
 			case q.resume != nil:
 				s.resumeTurn, s.stoppedWork, s.resuming = resume.turn, resume.work, resume.of
 			case q.From != nil:
-				m.peerWaitsAgainLocked(q.From, pairs[q.From.Pair])
+				m.peerWaitsAgainLocked(q.From)
 			case q.wakes():
 				for n := range s.childNotes {
 					note := &s.childNotes[n]

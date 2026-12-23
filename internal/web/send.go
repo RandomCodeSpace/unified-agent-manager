@@ -491,8 +491,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		return Submission{}, errBudgetReached
 	}
 	if in.peer != nil {
-		// The delivery's commit point (peerBlockedLocked): the pair must
-		// still allow it after the open and the git wait.
+		// The delivery's commit point (peerBlockedLocked): it must still be
+		// allowed after the open and the git wait.
 		if why := m.peerBlockedLocked(s, in.peer); why != "" {
 			m.mu.Unlock()
 			return Submission{}, peerBlockedError(why)
@@ -931,7 +931,7 @@ func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
 // saved with it, for the next start to decide on (sent_prompt.go).
 // An error means nothing is reserved and nothing may be sent. A peer message
 // is not reserved: it is never retried by its request ID, and a restart ends it
-// as interrupted (loadPairsLocked). reopen is set for a prompt that reopens a
+// as interrupted (loadMessagesLocked). reopen is set for a prompt that reopens a
 // settled Thread: it is refused when a stop settled the Thread again.
 func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved, reopen bool) error {
 	if strings.HasPrefix(reqID, specRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) {

@@ -54,7 +54,7 @@ func TestWatchMovesAStreamToAnotherThread(t *testing.T) {
 	if string(thread.data["representation"]) != `"compact-v1"` || string(thread.data["epoch"]) != strconv.Quote(m.epoch) || string(thread.data["detail_stream"]) != "true" {
 		t.Fatalf("thread frame representation = %s %s %s", thread.data["representation"], thread.data["epoch"], thread.data["detail_stream"])
 	}
-	for _, workspace := range []string{"sessions", "projects", "settings", "usage", "model_calls", "message_pairs", "message_outcomes"} {
+	for _, workspace := range []string{"sessions", "projects", "settings", "usage", "model_calls"} {
 		if _, ok := thread.data[workspace]; ok {
 			t.Fatalf("thread frame carries workspace %s", workspace)
 		}

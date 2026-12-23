@@ -123,7 +123,7 @@ func (m *Manager) forgetLocked(s *webSession) agentapi.Conversation {
 		grants.revokeTask(s.id)
 	}
 	delete(m.dirty, s.id)
-	m.dropPairsLocked(s.id, true)
+	m.endMessagesLocked(s, "deleted")
 	m.broadcastLocked("session_removed", "", func(seq uint64) any { return sessionRemovedEvent{Seq: seq, SessionID: s.id} })
 	m.startWaitingLocked()
 	return conv

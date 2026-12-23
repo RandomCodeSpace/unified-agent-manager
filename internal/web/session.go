@@ -534,9 +534,12 @@ type webSession struct {
 	// ID (subagent_labels.go).
 	subagentLabels map[string]string
 
-	// messageOutcomes are the messages of this Thread's dropped pairs that
-	// were not delivered (messages.go).
-	messageOutcomes []store.WebPeerMessage
+	// outbox are the messages this Thread's agent sent to other Threads
+	// (messages.go).
+	outbox []store.WebPeerMessage
+	// endOwed is set when the Thread ended its turn to wait for its creator's
+	// answer: the creator was not told (childEndLocked).
+	endOwed bool
 
 	// edits maps each file the Task's edit tools touched, as the tool gave
 	// its path, to when it was last touched, and turnStart is when the

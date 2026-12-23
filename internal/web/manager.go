@@ -326,11 +326,11 @@ type Manager struct {
 	// Guarded by mu.
 	spawns    map[string]*pendingSpawn
 	spawnWait time.Duration
-	// pairs are the message pairs between Threads, keyed by pair ID, and
-	// pairsDirty is set when flush must write them (messages.go). Guarded
-	// by mu.
-	pairs      map[string]store.WebMessagePair
-	pairsDirty bool
+	// declined are the pairs of Threads whose messages the owner of an
+	// earlier uam declined, keyed by pair ID, and declinedDirty is set when
+	// flush must write them (messages.go). Guarded by mu.
+	declined      map[string]store.WebMessagePair
+	declinedDirty bool
 	// utility is the Utility log and today's count of Utility calls
 	// (utility.go). suggestPauseLogged is set once a paused suggestion
 	// call is logged: every look at a Thread asks again while the pause
@@ -661,7 +661,7 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.holdPortsLocked(f.Place.PortBase)
 		}
 	}
-	m.pairsDirty = m.loadPairsLocked(cfg.WebMessagePairs)
+	m.declinedDirty = m.loadMessagesLocked(cfg.WebMessagePairs)
 	if noticeForUpdate(cfg.WebSettings, len(m.sessions)) {
 		m.settings.RemoteNotice = true
 	}
