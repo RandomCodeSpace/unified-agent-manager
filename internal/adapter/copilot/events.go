@@ -201,7 +201,8 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			}
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 			if sa.Status == agentapi.SubagentCompleted {
-				c.watchLocked(sa.ID, time.Time{})
+				c.watch[sa.ID] = time.Time{}
+				c.checkTasksLocked()
 			}
 		}
 		return

@@ -24,7 +24,7 @@ func (p *webProvider) Previous(ctx context.Context, workdir string) ([]agentapi.
 	out := []agentapi.PreviousConversation{}
 	for _, s := range list {
 		// A remote session has no local journal to read.
-		if s.IsRemote || s.Context == nil || (workdir != "" && s.Context.WorkingDirectory != workdir) {
+		if s.IsRemote || s.Context == nil || s.Context.WorkingDirectory != workdir {
 			continue
 		}
 		c := agentapi.PreviousConversation{ID: s.SessionID, Workdir: s.Context.WorkingDirectory, CreatedAt: s.StartTime, UpdatedAt: s.ModifiedTime}

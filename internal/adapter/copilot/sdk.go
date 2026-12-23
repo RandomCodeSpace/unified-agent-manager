@@ -77,8 +77,6 @@ type sdkSession interface {
 	ReadTaskOutput(ctx context.Context, id, cursor string, waitMs int32) (*rpc.TasksReadOutputResult, error)
 	// ReadTodos reads the rows of the session's todo list (todos.go).
 	ReadTodos(ctx context.Context) (*rpc.PlanReadSQLTodosWithDependenciesResult, error)
-	// MessageSubagent sends a follow-up to one agent task.
-	MessageSubagent(ctx context.Context, agentID, message string) (*rpc.TasksSendMessageResult, error)
 	Events(ctx context.Context) ([]copilot.SessionEvent, error)
 	// RespondPermission answers a pending permission request. It reports false
 	// when the CLI no longer considered the request pending.
@@ -194,9 +192,6 @@ func (a sdkClientAdapter) ReadEvents(ctx context.Context, req *rpc.SessionsReadP
 }
 
 func (a sdkClientAdapter) ListSessions(ctx context.Context, workdir string) ([]copilot.SessionMetadata, error) {
-	if workdir == "" {
-		return a.c.ListSessions(ctx, nil)
-	}
 	return a.c.ListSessions(ctx, &copilot.SessionListFilter{WorkingDirectory: workdir})
 }
 
@@ -241,14 +236,6 @@ func (a sdkSessionAdapter) ListTasks(ctx context.Context) ([]rpc.TaskInfo, error
 		return nil, err
 	}
 	return result.Tasks, nil
-}
-
-func (a sdkSessionAdapter) MessageSubagent(ctx context.Context, agentID, message string) (*rpc.TasksSendMessageResult, error) {
-	result, err := a.s.RPC.Tasks.SendMessage(ctx, &rpc.TasksSendMessageRequest{ID: agentID, Message: message})
-	if err != nil && isRPCError(err) {
-		return nil, rejectedError{err}
-	}
-	return result, err
 }
 
 func (a sdkSessionAdapter) SwitchModel(ctx context.Context, req *rpc.ModelSwitchToRequest) (*rpc.ModelSwitchToResult, error) {

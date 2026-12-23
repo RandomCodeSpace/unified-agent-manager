@@ -346,88 +346,15 @@ func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string
 	return nil
 }
 
-func (c *conversation) setPrompting(agentID string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.prompting = agentID
-}
-
-// PromptSubagent sends text to exactly agentID, only while this record says
-// idle: the CLI accepts a message for a running agent and never delivers it.
-// An accepted follow-up runs until the task list reports it idle or ended.
-func (c *conversation) PromptSubagent(ctx context.Context, agentID, text string) error {
-	c.taskRPC.Lock()
-	defer c.taskRPC.Unlock()
-	c.mu.Lock()
-	closed, sa := c.closed, c.subs.byID[agentID]
-	var status agentapi.SubagentStatus
-	if sa != nil {
-		status = sa.Status
-	}
-	c.mu.Unlock()
-	switch {
-	case closed:
-		return agentapi.ErrClosed
-	case sa == nil:
-		return errors.New("copilot has no such subagent")
-	case status != agentapi.SubagentIdle:
-		return fmt.Errorf("the subagent is %s, not waiting for a follow-up", status)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	c.setPrompting(agentID)
-	defer c.setPrompting("")
-	sent := time.Now()
-	res, err := c.sess.MessageSubagent(ctx, agentID, text)
-	var uncertain error
-	switch {
-	case err != nil:
-		uncertain = c.sendError(err)
-		if !errors.Is(uncertain, agentapi.ErrSubmissionUncertain) {
-			return uncertain
-		}
-	case res == nil:
-		uncertain = fmt.Errorf("%w: copilot returned no result", agentapi.ErrSubmissionUncertain)
-	case !res.Sent:
-		reason := "copilot did not deliver the follow-up"
-		if res.Error != nil && *res.Error != "" {
-			reason += ": " + clip(displaytext.Sanitize(*res.Error), maxErrorText)
-		}
-		return errors.New(reason)
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if sa.Status == agentapi.SubagentIdle {
-		// A follow-up that may have arrived blocks another until the task list
-		// settles it. An accepted one ends only with an idle entry newer than
-		// the send: the list can still report the idle from before it.
-		sa.StartRun(sent, agentapi.SubagentTriggerUser)
-		if uncertain != nil {
-			sent = time.Time{}
-		}
-		sa.Status, sa.EndedAt = agentapi.SubagentRunning, time.Time{}
-		v := sa.Snapshot()
-		c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &v})
-		c.watchLocked(agentID, sent)
-	}
-	return uncertain
-}
-
-// resumeSubagentLocked records a follow-up started by the main agent rather
-// than UAM's composer. A later start distinguishes reuse from stale events.
-// One seen while PromptSubagent sends to the agent is that follow-up's run.
+// resumeSubagentLocked records a follow-up the main agent started. A later
+// start distinguishes reuse from stale events.
 func (c *conversation) resumeSubagentLocked(agentID string, started time.Time) bool {
 	sa := c.subs.byID[agentID]
 	if sa == nil || c.stoppedSubagents[agentID] ||
 		(sa.Status != agentapi.SubagentCompleted && sa.Status != agentapi.SubagentIdle) || !started.After(sa.EndedAt) {
 		return false
 	}
-	trigger := agentapi.SubagentTriggerAgent
-	if c.prompting == agentID {
-		trigger = agentapi.SubagentTriggerUser
-	}
-	sa.StartRun(started, trigger)
+	sa.StartRun(started, agentapi.SubagentTriggerAgent)
 	sa.Status, sa.StartedAt, sa.EndedAt = agentapi.SubagentRunning, started, time.Time{}
 	c.watch[agentID] = started
 	v := sa.Snapshot()

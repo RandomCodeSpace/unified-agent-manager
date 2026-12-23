@@ -53,30 +53,20 @@ func newGitTask(t *testing.T, repo string) *gitTask {
 	return g
 }
 
-// call sends body to the Task's git route and decodes the reply into out.
-func (g *gitTask) call(method, route, body string, want int, out any) map[string]any {
+// init asks for a repository in the Task's Project folder and decodes the reply.
+func (g *gitTask) init(want int) map[string]any {
 	g.t.Helper()
-	w := g.ts.do(method, "/api/sessions/"+g.id+"/git"+route, body, withCookie(g.ts))
+	w := g.ts.do(http.MethodPost, "/api/sessions/"+g.id+"/git/init", "", withCookie(g.ts))
 	if w.Code != want {
-		g.t.Fatalf("%s %s = %d %s, want %d", method, route, w.Code, w.Body, want)
-	}
-	if out != nil {
-		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
-			g.t.Fatal(err)
-		}
-		return nil
+		g.t.Fatalf("init = %d %s, want %d", w.Code, w.Body, want)
 	}
 	var reply map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &reply)
 	return reply
 }
 
-func (g *gitTask) state() GitState {
-	g.t.Helper()
-	var st GitState
-	g.call(http.MethodGet, "", "", http.StatusOK, &st)
-	return st
-}
+// busy is why write actions in the Task's repository wait now.
+func (g *gitTask) busy() string { return g.m.repoBusy(g.repo) }
 
 // revert sends a whole-file revert of path and decodes the reply.
 func (g *gitTask) revert(path string, want int) map[string]any {
@@ -107,8 +97,8 @@ func TestGitWritesWaitForTasksMidTurn(t *testing.T) {
 	other, err := g.m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, g.m, filepath.Join(repo, "sub")), Name: "Write docs"})
 	noErr(t, err)
 	setSession(g.m, other.ID, func(s *webSession) { s.base = StateWorking })
-	if st := g.state(); st.Busy != "“Write docs” is still working in this repository. Wait for it to finish." {
-		t.Fatalf("busy = %q", st.Busy)
+	if busy := g.busy(); busy != "“Write docs” is still working in this repository. Wait for it to finish." {
+		t.Fatalf("busy = %q", busy)
 	}
 	setEdits(g.m, g.id, true, "tracked.txt")
 	if reply := g.revert("tracked.txt", http.StatusConflict); reply["code"] != codeGitBusy {
@@ -124,15 +114,15 @@ func TestGitWritesWaitForTasksMidTurn(t *testing.T) {
 		noErr(t, err)
 		more = append(more, s.ID)
 		setSession(g.m, s.ID, func(s *webSession) { s.base = StateWorking })
-		if st := g.state(); st.Busy != want {
-			t.Fatalf("busy with %d more = %q", i+1, st.Busy)
+		if busy := g.busy(); busy != want {
+			t.Fatalf("busy with %d more = %q", i+1, busy)
 		}
 	}
 	for _, id := range append(more, other.ID) {
 		setSession(g.m, id, func(s *webSession) { s.base = StateIdle })
 	}
-	if st := g.state(); st.Busy != "" {
-		t.Fatalf("busy after the turn = %q", st.Busy)
+	if busy := g.busy(); busy != "" {
+		t.Fatalf("busy after the turn = %q", busy)
 	}
 	g.revert("tracked.txt", http.StatusOK)
 }
@@ -142,18 +132,14 @@ func TestGitInitOnlyOutsideARepository(t *testing.T) {
 	dir := t.TempDir()
 	g := newGitTask(t, dir)
 	g.m.refreshBranches(t.Context(), true)
-	if st := g.state(); st.Repo || !st.CanInit || st.Reason == "" {
-		t.Fatalf("state outside git = %+v", st)
+	if p := userProjects(g.m.Projects())[0]; p.NoGit != noGitRepository {
+		t.Fatalf("project outside git = %+v", p)
 	}
-	var st GitState
-	g.call(http.MethodPost, "/init", "", http.StatusOK, &st)
-	if !st.Repo || st.CanInit || st.HasCommits {
-		t.Fatalf("state after init = %+v", st)
-	}
+	g.init(http.StatusNoContent)
 	if p := userProjects(g.m.Projects())[0]; p.NoGit != "" {
 		t.Fatalf("project after init = %+v", p)
 	}
-	if reply := g.call(http.MethodPost, "/init", "", http.StatusConflict, nil); !strings.Contains(reply["error"].(string), "already in a Git repository") {
+	if reply := g.init(http.StatusConflict); !strings.Contains(reply["error"].(string), "already in a Git repository") {
 		t.Fatalf("second init = %v", reply)
 	}
 }
@@ -171,7 +157,7 @@ func setEdits(m *Manager, id string, known bool, paths ...string) {
 // Whose files are whose comes from the Tasks' edit records, which outlive
 // their transcripts: an evicted transcript neither hides another Task's files
 // nor this Task's own.
-func TestGitStateOwnershipFromEditRecords(t *testing.T) {
+func TestTaskFilesFromEditRecords(t *testing.T) {
 	t.Parallel()
 	repo := gitRepoFixture(t)
 	writeRepoFile(t, repo, "theirs.txt", "b\n")
@@ -181,18 +167,11 @@ func TestGitStateOwnershipFromEditRecords(t *testing.T) {
 	setEdits(g.m, g.id, true, filepath.Join(repo, "tracked.txt"))
 	setEdits(g.m, other.ID, true, "theirs.txt")
 	setSession(g.m, other.ID, func(s *webSession) { s.items = nil })
-	st := g.state()
-	files := map[string]GitFile{}
-	for _, f := range st.Files {
-		files[f.Path] = f
-	}
-	if !st.TaskFilesKnown || !files["tracked.txt"].Mine || !files["theirs.txt"].OtherTask || files["sub/new file.txt"].Mine || files["sub/new file.txt"].OtherTask {
-		t.Fatalf("state = %+v", st)
-	}
-	// After a restart nothing of this Task's is known yet.
-	setEdits(g.m, g.id, false)
-	if st := g.state(); st.TaskFilesKnown {
-		t.Fatalf("state with unknown edits = %+v", st)
+	target, err := g.m.gitTarget(g.id)
+	noErr(t, err)
+	mine, others := g.m.taskFiles(target.session, repo)
+	if len(mine) != 1 || !mine["tracked.txt"] || len(others) != 1 || !others["theirs.txt"] {
+		t.Fatalf("mine = %v, others = %v", mine, others)
 	}
 }
 
@@ -206,17 +185,17 @@ func TestGitWritesWaitForBackgroundJobsAndStartingTasks(t *testing.T) {
 	noErr(t, err)
 	conv := g.prov.Last()
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "sleep", Status: "running"}}}})
-	if st := g.state(); !strings.Contains(st.Busy, "“Build it” is still working") {
-		t.Fatalf("busy with a background job = %q", st.Busy)
+	if busy := g.busy(); !strings.Contains(busy, "“Build it” is still working") {
+		t.Fatalf("busy with a background job = %q", busy)
 	}
 	setEdits(g.m, g.id, true, "tracked.txt")
 	g.revert("tracked.txt", http.StatusConflict)
 	conv.Emit(agentapi.Event{Kind: agentapi.EventBackgroundTasks, BackgroundTasks: &agentapi.BackgroundTasks{Known: true, Tasks: []agentapi.BackgroundTask{{ID: "sleep", Status: "completed"}}}})
-	if st := g.state(); st.Busy != "" {
-		t.Fatalf("busy after the job = %q", st.Busy)
+	if busy := g.busy(); busy != "" {
+		t.Fatalf("busy after the job = %q", busy)
 	}
 	setSession(g.m, other.ID, func(s *webSession) { s.opening = make(chan struct{}) })
-	if st := g.state(); st.Busy == "" {
+	if g.busy() == "" {
 		t.Fatal("not busy while a task is starting")
 	}
 	setSession(g.m, other.ID, func(s *webSession) { s.opening = nil })
@@ -252,7 +231,7 @@ func TestGitWriteHoldsTurnStarts(t *testing.T) {
 
 // A Thread in another repository that edited files of the same names is no
 // evidence about this repository's files.
-func TestGitStateIgnoresEditsInOtherRepositories(t *testing.T) {
+func TestTaskFilesIgnoreEditsInOtherRepositories(t *testing.T) {
 	t.Parallel()
 	repo := gitRepoFixture(t)
 	g := newGitTask(t, repo)
@@ -261,9 +240,9 @@ func TestGitStateIgnoresEditsInOtherRepositories(t *testing.T) {
 	noErr(t, err)
 	setEdits(g.m, g.id, true)
 	setEdits(g.m, other.ID, true, "tracked.txt", filepath.Join(elsewhere, "sub/new file.txt"))
-	for _, f := range g.state().Files {
-		if f.OtherTask || f.Mine {
-			t.Fatalf("file attributed from another repository: %+v", f)
-		}
+	target, err := g.m.gitTarget(g.id)
+	noErr(t, err)
+	if mine, others := g.m.taskFiles(target.session, repo); len(mine) != 0 || len(others) != 0 {
+		t.Fatalf("files attributed from another repository: mine %v, others %v", mine, others)
 	}
 }

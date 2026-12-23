@@ -582,7 +582,7 @@ type SubagentWindow struct {
 // Importer is implemented by a provider whose Capabilities.Import is set.
 type Importer interface {
 	// Previous lists the conversations recorded with exactly workdir as
-	// their working directory. An empty workdir lists all local conversations.
+	// their working directory.
 	Previous(ctx context.Context, workdir string) ([]PreviousConversation, error)
 	// InUse returns the IDs among ids that another process holds open. It is
 	// a snapshot: a client can open one right after it. The provider's own
@@ -1004,13 +1004,6 @@ type Conversation interface {
 	// CancelSubagent stops only the exact agent instance. Its final status
 	// arrives through EventSubagent; the parent and siblings stay running.
 	CancelSubagent(ctx context.Context, agentID string) error
-	// PromptSubagent sends text to the exact agent instance while it is
-	// SubagentIdle, and returns once the provider accepted or refused it. It
-	// is not a turn: the main agent does not see it. An accepted prompt moves
-	// the subagent back to SubagentRunning through EventSubagent. Ambiguous
-	// failures wrap ErrSubmissionUncertain and are never resent.
-	// ErrUnsupported means the provider cannot chat with a subagent.
-	PromptSubagent(ctx context.Context, agentID, text string) error
 	// Respond answers a pending interaction. It returns ErrInteractionGone
 	// when the provider no longer considers the interaction pending.
 	Respond(ctx context.Context, interactionID string, answer Answer) error
@@ -2030,7 +2023,8 @@ type SubagentRun struct {
 	StartedAt time.Time      `json:"started_at,omitzero"`
 	EndedAt   time.Time      `json:"ended_at,omitzero"`
 	Status    SubagentStatus `json:"status"`
-	// Trigger says who started the run: SubagentTriggerSpawn, -Agent or -User.
+	// Trigger says who started the run: SubagentTriggerSpawn or -Agent. A
+	// record of an older version can hold "user", a follow-up sent from UAM.
 	Trigger string `json:"trigger"`
 }
 
@@ -2039,8 +2033,6 @@ const (
 	SubagentTriggerSpawn = "spawn"
 	// SubagentTriggerAgent is a reuse the main agent started.
 	SubagentTriggerAgent = "agent"
-	// SubagentTriggerUser is a follow-up sent from UAM.
-	SubagentTriggerUser = "user"
 
 	MaxSubagentRuns = 50
 	// SubagentRunBytes bounds one run's JSON size, for byte budgets.

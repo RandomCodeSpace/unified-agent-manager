@@ -2,9 +2,6 @@ package copilot
 
 import (
 	"context"
-	"errors"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -33,12 +30,6 @@ func (s *fakeSession) lists() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.taskLists
-}
-
-func (s *fakeSession) messages() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.subMessages...)
 }
 
 // subagent returns the latest emitted record of agent id.
@@ -123,6 +114,15 @@ func TestWebSubagentIdleOnlyFromTheExactTaskListEntry(t *testing.T) {
 	})
 }
 
+// reuse has the main agent send agent-1 a follow-up: the CLI's task list
+// reports it running again.
+func reuse(t *testing.T, h webHarness, mode rpc.TaskExecutionMode, reads int) {
+	t.Helper()
+	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, mode))
+	h.fs.onEvent(ev("reused", &rpc.SessionBackgroundTasksChangedData{}))
+	settleTasks(t, h, reads)
+}
+
 func TestWebSubagentFollowUpRunsAndReturnsToIdle(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
@@ -137,21 +137,10 @@ func TestWebSubagentFollowUpRunsAndReturnsToIdle(t *testing.T) {
 	}
 	mark := len(h.sink.all())
 
-	// The CLI reports the task running once it accepts the message.
-	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeSync))
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "again"); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.fs.messages(); len(got) != 1 || got[0] != "agent-1: again" {
-		t.Fatalf("messages = %v", got)
-	}
+	reuse(t, h, rpc.TaskExecutionModeSync, 2)
 	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentRunning || !sa.EndedAt.IsZero() || sa.ParentToolCallID != "call_1" {
-		t.Fatalf("after accept = %+v", sa)
+		t.Fatalf("after the follow-up = %+v", sa)
 	}
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "more"); err == nil || len(h.fs.messages()) != 1 {
-		t.Fatalf("follow-up to a running subagent = %v, messages %v", err, h.fs.messages())
-	}
-	settleTasks(t, h, 2)
 	h.fs.onEvent(ev("bg1", &rpc.SessionBackgroundTasksChangedData{}))
 	settleTasks(t, h, 3)
 	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentRunning {
@@ -210,11 +199,7 @@ func TestWebSubagentFollowUpRunsAndReturnsToIdle(t *testing.T) {
 	if p := lastPhase(t, h); p != nil {
 		t.Fatalf("phase after the list settled the follow-up = %+v", p)
 	}
-	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeSync))
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "third"); err != nil || len(h.fs.messages()) != 2 {
-		t.Fatalf("second follow-up = %v, messages %v", err, h.fs.messages())
-	}
-	settleTasks(t, h, 5)
+	reuse(t, h, rpc.TaskExecutionModeSync, 5)
 	h.fs.onEvent(agentEv("g1", "agent-1", &rpc.AssistantTurnStartData{TurnID: "3"}))
 	if p := lastPhase(t, h); p == nil || p.Subagents != 1 {
 		t.Fatalf("second follow-up model call = %+v", p)
@@ -241,11 +226,7 @@ func TestWebCompletedSubagentReusedInBackground(t *testing.T) {
 	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentIdle {
 		t.Fatalf("initial completion = %+v", sa)
 	}
-	// The main agent sends another message through the SDK, bypassing UAM's
-	// PromptSubagent method. The same task now runs in the background.
-	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeBackground))
-	h.fs.onEvent(ev("reused", &rpc.SessionBackgroundTasksChangedData{}))
-	settleTasks(t, h, 2)
+	reuse(t, h, rpc.TaskExecutionModeBackground, 2)
 	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentRunning || !sa.EndedAt.IsZero() || sa.ParentToolCallID != "call_1" {
 		t.Fatalf("reused background subagent = %+v, want running without an end time", sa)
 	}
@@ -306,61 +287,6 @@ func TestWebSubagentReuseIgnoresPreviousCompletedTask(t *testing.T) {
 	}
 }
 
-func TestWebPromptSubagentRefusalsAndOutcomes(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	h := openWeb(t)
-	h.fs.onEvent(agentEv("start", "agent-1", &rpc.SubagentStartedData{ToolCallID: "call_1"}))
-	for _, id := range []string{"agent-9", "agent-1", "call_1"} {
-		if err := h.conv.PromptSubagent(ctx, id, "hi"); err == nil {
-			t.Fatalf("PromptSubagent(%s) was sent", id)
-		}
-	}
-	h.fs.onEvent(agentEv("done", "agent-1", &rpc.SubagentCompletedData{ToolCallID: "call_1"}))
-	settleTasks(t, h, 1)
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "hi"); err == nil || len(h.fs.messages()) != 0 {
-		t.Fatalf("completed subagent = %v, messages %v", err, h.fs.messages())
-	}
-
-	notAccepting := "Agent not found or not accepting messages"
-	for _, c := range []struct {
-		name      string
-		result    *rpc.TasksSendMessageResult
-		err       error
-		uncertain bool
-		text      string
-	}{
-		{"not sent", &rpc.TasksSendMessageResult{Error: &notAccepting}, nil, false, notAccepting},
-		{"rpc rejection", nil, rejectedError{errors.New("bad request")}, false, "bad request"},
-		{"transport failure", nil, errors.New("connection reset"), true, "connection reset"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			h := openWeb(t)
-			finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-			h.fs.subMessageResult, h.fs.subMessageErr = c.result, c.err
-			err := h.conv.PromptSubagent(ctx, "agent-1", "hi")
-			if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) != c.uncertain || !strings.Contains(err.Error(), c.text) {
-				t.Fatalf("PromptSubagent = %v", err)
-			}
-			if len(h.fs.messages()) != 1 {
-				t.Fatalf("resent: %v", h.fs.messages())
-			}
-			if c.uncertain {
-				// It may have arrived: running until the task list settles it.
-				if !slices.ContainsFunc(h.sink.all(), func(e agentapi.Event) bool {
-					return e.Kind == agentapi.EventSubagent && e.Subagent.Status == agentapi.SubagentRunning && e.Subagent.EndedAt.IsZero()
-				}) {
-					t.Fatal("an uncertain follow-up did not block another")
-				}
-				settleTasks(t, h, 2)
-			}
-			if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentIdle {
-				t.Fatalf("a follow-up that was not accepted changed the status: %+v", sa)
-			}
-		})
-	}
-}
-
 func TestWebEndedConversationDropsIdleToCompleted(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"close", "shutdown"} {
@@ -377,9 +303,6 @@ func TestWebEndedConversationDropsIdleToCompleted(t *testing.T) {
 			}
 			if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentCompleted {
 				t.Fatalf("after %s = %+v", end, sa)
-			}
-			if err := h.conv.PromptSubagent(context.Background(), "agent-1", "hi"); !errors.Is(err, agentapi.ErrClosed) || len(h.fs.messages()) != 0 {
-				t.Fatalf("PromptSubagent after %s = %v", end, err)
 			}
 		})
 	}
@@ -413,38 +336,7 @@ func TestWebReopenRestoresIdleOnlyFromOneTaskListRead(t *testing.T) {
 			if len(recorded.Subagents) != 1 || recorded.Subagents[0].Status != c.want || h.fs.lists() != 1 {
 				t.Fatalf("history = %+v after %d reads", recorded.Subagents, h.fs.lists())
 			}
-			err = h.conv.PromptSubagent(context.Background(), "agent-1", "hi")
-			if (err == nil) != (c.want == agentapi.SubagentIdle) {
-				t.Fatalf("PromptSubagent = %v", err)
-			}
 		})
-	}
-}
-
-// The task list can still report the idle from before a follow-up it has
-// accepted; only an idle entry newer than the send ends the follow-up.
-func TestWebSubagentFollowUpIgnoresTheIdleFromBeforeIt(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	h := openWeb(t)
-	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "again"); err != nil {
-		t.Fatal(err)
-	}
-	settleTasks(t, h, 2)
-	h.fs.onEvent(ev("bg1", &rpc.SessionBackgroundTasksChangedData{}))
-	settleTasks(t, h, 3)
-	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentRunning {
-		t.Fatalf("a stale idle entry ended the follow-up: %+v", sa)
-	}
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "more"); err == nil || len(h.fs.messages()) != 1 {
-		t.Fatalf("follow-up during a follow-up = %v, messages %v", err, h.fs.messages())
-	}
-	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-	h.fs.onEvent(ev("bg2", &rpc.SessionBackgroundTasksChangedData{}))
-	settleTasks(t, h, 4)
-	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentIdle {
-		t.Fatalf("after a newer idle entry = %+v", sa)
 	}
 }
 

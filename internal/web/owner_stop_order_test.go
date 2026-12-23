@@ -118,18 +118,22 @@ func TestOwnerStopSurvivesARestart(t *testing.T) {
 	t.Run("the owner lifted it", func(t *testing.T) {
 		m, prov, st := newTestManager(t)
 		sum, conv := stoppedThread(t, m, prov)
-		for _, status := range []agentapi.SubagentStatus{agentapi.SubagentRunning, agentapi.SubagentIdle} {
-			conv.EmitSubagent(agentapi.Subagent{ID: "worker", ParentToolCallID: "call", Name: "helper", Status: status})
-		}
-		if sub, err := m.PromptSubagent(sum.ID, "worker", "carry on", mustUUID(t)); err != nil || sub.Status != SubmissionAccepted {
-			t.Fatalf("follow-up = %+v, %v", sub, err)
+		wrapped := &typedConversation{Conversation: conv, execute: func(_ context.Context, _ string, p agentapi.Prompt) (*agentapi.CommandResult, error) {
+			return &agentapi.CommandResult{Kind: "text", Text: "ran"}, p.BeforeTurn()
+		}}
+		prov.SetCommands([]agentapi.Command{{Name: "review"}}, nil)
+		setSession(m, sum.ID, func(s *webSession) { s.conv = wrapped })
+		s, err := m.lookup(sum.ID)
+		noErr(t, err)
+		if sub, err := m.executeCommand(s, CommandRequest{Name: "review", RequestID: mustUUID(t)}); err != nil || sub.Status != SubmissionAccepted {
+			t.Fatalf("command = %+v, %v", sub, err)
 		}
 		if got := mustSummary(t, m, sum.ID); got.State != StateCancelled || got.StopReason != stopOwner {
 			t.Fatalf("state = %s (%s)", got.State, got.StopReason)
 		}
 		m2, conv2 := restartOn(t, m, st, sum, nil)
 		if turnIsStopped(m2, sum.ID, conv2) {
-			t.Fatal("after a restart, the turn the owner's follow-up leads to was stopped")
+			t.Fatal("after a restart, the turn the owner's command leads to was stopped")
 		}
 	})
 }

@@ -177,13 +177,6 @@ func TestWorktreeThreadFileRoutes(t *testing.T) {
 			t.Fatalf("changes = %+v", out.Files)
 		}
 	})
-	t.Run("commit panel", func(t *testing.T) {
-		var st GitState
-		get(base+"/git", &st)
-		if st.Branch != sum.Worktree.Branch || len(st.Files) != 3 {
-			t.Fatalf("git state = %+v", st)
-		}
-	})
 	t.Run("terminal", func(t *testing.T) {
 		setTerminal(t, ts.m, true)
 		run, err := ts.m.startCommandRun(context.Background(), project, sum.ID, "", "")

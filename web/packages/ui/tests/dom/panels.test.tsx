@@ -92,7 +92,7 @@ describe('changes', () => {
   test('Set up git here reads Changes again at once, without waiting for a poll', async () => {
     const { user } = await openTask('t6');
     // The mock refuses while p2's Threads work; the service's answer is not what this checks.
-    const init = vi.spyOn(api, 'gitInit').mockResolvedValue({} as Awaited<ReturnType<typeof api.gitInit>>);
+    const init = vi.spyOn(api, 'gitInit').mockResolvedValue(undefined);
     onTestFinished(() => init.mockRestore());
     const fetch = vi.spyOn(window, 'fetch');
     onTestFinished(() => fetch.mockRestore());

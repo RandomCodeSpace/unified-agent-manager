@@ -277,10 +277,6 @@ type fakeSession struct {
 	todoReads         int
 	todosErr          error
 	todoHook          func() // runs while the todos are being read
-	subMessages       []string
-	subMessageResult  *rpc.TasksSendMessageResult
-	subMessageErr     error
-	subMessageHook    func() // runs while the message is being sent
 	abortErr          error
 	aborts            int
 	respondHook       func(context.Context, string, rpc.PermissionDecision) (bool, error)
@@ -434,22 +430,6 @@ func (s *fakeSession) ReadTodos(context.Context) (*rpc.PlanReadSQLTodosWithDepen
 		return nil, s.todosErr
 	}
 	return &rpc.PlanReadSQLTodosWithDependenciesResult{Rows: slices.Clone(s.todoRows), Dependencies: slices.Clone(s.todoDeps)}, nil
-}
-
-func (s *fakeSession) MessageSubagent(_ context.Context, agentID, message string) (*rpc.TasksSendMessageResult, error) {
-	if s.subMessageHook != nil {
-		s.subMessageHook()
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.subMessages = append(s.subMessages, agentID+": "+message)
-	if s.subMessageErr != nil {
-		return nil, s.subMessageErr
-	}
-	if s.subMessageResult != nil {
-		return s.subMessageResult, nil
-	}
-	return &rpc.TasksSendMessageResult{Sent: true}, nil
 }
 
 func (s *fakeSession) ListCommands(context.Context) ([]rpc.SlashCommandInfo, error) {

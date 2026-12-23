@@ -50,7 +50,6 @@ import type {
   Chart,
   FileDiff,
   GitLabPipelineState,
-  GitState,
   McpSignIn,
   McpTaskStatus,
   McpTool,
@@ -384,7 +383,7 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
         false,
         signal,
       ),
-    gitInit: (id: string) => slow<GitState>(`/api/sessions/${enc(id)}/git/init`),
+    gitInit: (id: string) => slow<void>(`/api/sessions/${enc(id)}/git/init`),
     subagent: (id: string, agentId: string, signal?: AbortSignal) =>
       foregroundRead(
         () =>

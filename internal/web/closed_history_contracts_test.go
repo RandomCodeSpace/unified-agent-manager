@@ -407,7 +407,7 @@ func TestClosedHistoryExportKeepsSubagentHeading(t *testing.T) {
 	record.Subagents[0].Description = "survey the state lifecycle"
 	record.Subagents[0].Runs = []agentapi.SubagentRun{
 		{StartedAt: time.Now().Add(-time.Minute), Status: agentapi.SubagentCompleted, Trigger: agentapi.SubagentTriggerSpawn},
-		{StartedAt: time.Now().Add(-time.Second), Status: agentapi.SubagentCompleted, Trigger: agentapi.SubagentTriggerUser},
+		{StartedAt: time.Now().Add(-time.Second), Status: agentapi.SubagentCompleted, Trigger: agentapi.SubagentTriggerAgent},
 	}
 	m, p, sum, _ := closedHistoryContractTask(t, record, nil)
 	before, _, err := m.ExportMarkdown(context.Background(), sum.ID)

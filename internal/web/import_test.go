@@ -292,7 +292,7 @@ func TestHolderCheckDoesNotBlockClose(t *testing.T) {
 	}
 }
 
-func TestImportCommandAndSubagentCheckHolder(t *testing.T) {
+func TestImportCommandChecksHolder(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
 	prov.SetCommands([]agentapi.Command{{Name: "review"}}, nil)
@@ -302,15 +302,11 @@ func TestImportCommandAndSubagentCheckHolder(t *testing.T) {
 	}
 	conv := prov.Last()
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentIdle})
 	prov.SetInUse([]string{prevA}, nil)
 	if _, err := m.Command(sum.ID, CommandRequest{Name: "review", RequestID: mustUUID(t)}); !errors.Is(err, errHeldElsewhere) {
 		t.Fatalf("command = %v", err)
 	}
-	if _, err := m.PromptSubagent(sum.ID, "sub", "go", mustUUID(t)); !errors.Is(err, errHeldElsewhere) {
-		t.Fatalf("subagent = %v", err)
-	}
-	if len(conv.CommandRuns()) != 0 || len(conv.SubagentPrompts()) != 0 {
+	if len(conv.CommandRuns()) != 0 {
 		t.Fatal("held conversation received a write")
 	}
 }
@@ -342,16 +338,12 @@ func TestConcurrentImportsCreateOnlyOneTask(t *testing.T) {
 	}
 }
 
-func TestPreviousCountsAndImportKeepFolderBoundaries(t *testing.T) {
+func TestImportKeepsFolderBoundaries(t *testing.T) {
 	t.Parallel()
 	m, prov, _, p := importManager(t)
 	otherDir := t.TempDir()
-	other := addProject(t, m, otherDir)
+	addProject(t, m, otherDir)
 	prov.SetPrevious([]agentapi.PreviousConversation{{ID: prevA, Workdir: p.Dir}, {ID: prevB, Workdir: otherDir}}, nil)
-	counts, err := m.PreviousCounts(context.Background())
-	if err != nil || counts[p.ID] != 1 || counts[other] != 1 || len(prov.PreviousDirs()) != 1 || prov.PreviousDirs()[0] != "" || len(prov.InUseChecks()) != 0 {
-		t.Fatalf("counts = %v, %v", counts, err)
-	}
 	if _, err := m.Import(context.Background(), p.ID, prevB); statusOf(err) != http.StatusNotFound {
 		t.Fatalf("other folder import = %v", err)
 	}
@@ -536,10 +528,6 @@ func TestPreviousAndImportRoutes(t *testing.T) {
 	prov.SetHistory(prevA, agentapi.History{})
 	prov.SetInUse([]string{prevA}, nil)
 
-	counts := ts.do(http.MethodGet, "/api/previous/counts", "", withCookie(ts))
-	if counts.Code != http.StatusOK || strings.TrimSpace(counts.Body.String()) != `{"`+p.ID+`":1}` {
-		t.Fatalf("counts = %d %s", counts.Code, counts.Body)
-	}
 	w := ts.do(http.MethodGet, "/api/projects/"+p.ID+"/previous", "", withCookie(ts))
 	want := `[{"provider":"fake","conversation_id":"` + prevA + `","title":"one","created_at":"2026-09-24T17:00:00Z","updated_at":"2026-09-24T17:00:00Z","in_use":true}]`
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
@@ -561,49 +549,6 @@ func TestPreviousAndImportRoutes(t *testing.T) {
 	}
 	if w := ts.do(http.MethodGet, "/api/meta", "", withCookie(ts)); !strings.Contains(w.Body.String(), `"import":true`) {
 		t.Fatalf("meta = %s", w.Body)
-	}
-}
-
-func TestImportedSubagentConcurrentSameRequestSendsOnce(t *testing.T) {
-	t.Parallel()
-	assertConcurrentSameRequestSendsOnce(t,
-		func(conv *agenttest.Conversation) {
-			conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentIdle})
-		},
-		func(m *Manager, id, rid string) (Submission, error) {
-			return m.PromptSubagent(id, "sub", "follow up", rid)
-		},
-		func(conv *agenttest.Conversation) int { return len(conv.SubagentPrompts()) },
-		1,
-	)
-}
-
-func TestImportedSubagentRevalidatesStateAfterHolderCheck(t *testing.T) {
-	t.Parallel()
-	m, prov, _, p := importManager(t)
-	sum := importSession(t, m, prov, p.ID, prevA, agentapi.History{})
-	if _, err := m.Submit(sum.ID, PromptRequest{Text: "go", RequestID: mustUUID(t)}); err != nil {
-		t.Fatal(err)
-	}
-	conv := prov.Last()
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentIdle})
-	started, release := make(chan struct{}, 1), make(chan struct{})
-	blockInUseHook(prov, started, release)
-	result := make(chan error, 1)
-	rid := mustUUID(t)
-	go func() { _, err := m.PromptSubagent(sum.ID, "sub", "follow up", rid); result <- err }()
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		close(release)
-		t.Fatal("holder call did not start")
-	}
-	conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentRunning})
-	close(release)
-	err := <-result
-	if statusOf(err) != http.StatusConflict || len(conv.SubagentPrompts()) != 0 {
-		t.Fatalf("follow-up after subagent became running: err=%v, provider writes=%d; want 409 and zero writes", err, len(conv.SubagentPrompts()))
 	}
 }
 

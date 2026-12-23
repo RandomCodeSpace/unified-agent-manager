@@ -202,8 +202,8 @@ func TestWebBackgroundWakeTurnEndsWithoutCopilot(t *testing.T) {
 	}
 }
 
-// A finished background subagent takes the owner's follow-up, and the end of
-// that follow-up starts the turn Copilot tells the main agent in.
+// A finished background subagent takes a follow-up, and the end of that
+// follow-up starts the turn Copilot tells the main agent in.
 func TestWebBackgroundSubagentFollowUpWakesTheMainAgent(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
@@ -216,7 +216,7 @@ func TestWebBackgroundSubagentFollowUpWakesTheMainAgent(t *testing.T) {
 	if sa := h.sink.subagent("agent-1"); sa.Status != agentapi.SubagentIdle {
 		t.Fatalf("finished background subagent = %+v, want idle", sa)
 	}
-	mustOK(t, h.conv.PromptSubagent(context.Background(), "agent-1", "one more thing"))
+	reuse(t, h, rpc.TaskExecutionModeBackground, 2)
 	from := len(h.sink.all())
 	task := agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeBackground).(*rpc.TaskAgentInfo)
 	task.IdleSince = option(time.Now().Add(time.Second))

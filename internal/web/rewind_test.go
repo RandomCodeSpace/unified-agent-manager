@@ -436,29 +436,19 @@ func TestRewindRefusalsChangeNothing(t *testing.T) {
 	}
 }
 
-func TestRewindHoldRefusesCommandsAndSubagentFollowUps(t *testing.T) {
+func TestRewindHoldRefusesCommands(t *testing.T) {
 	t.Parallel()
-	m, _, _, sum, conv, wrapped := commandManager(t)
+	m, _, _, sum, _, wrapped := commandManager(t)
 	var calls int
 	wrapped.execute = func(context.Context, string, agentapi.Prompt) (*agentapi.CommandResult, error) {
 		calls++
 		return &agentapi.CommandResult{Kind: "text", Text: "ran"}, nil
 	}
-	conv.EmitSubagent(agentapi.Subagent{ID: "sub", Status: agentapi.SubagentIdle})
-	waitUntil(t, "idle subagent", func() bool {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		sa := m.sessions[sum.ID].subIdx["sub"]
-		return sa != nil && sa.Status == agentapi.SubagentIdle
-	})
 	m.mu.Lock()
 	m.sessions[sum.ID].rewind = &store.WebRewind{RequestID: "11111111-1111-4111-8111-111111111111", UserItemID: "u", Mode: agentapi.RewindConversation, State: rewindUncertain}
 	m.mu.Unlock()
 	if _, err := m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "review"}); !errors.Is(err, errRewindUnreconciled) || calls != 0 {
 		t.Fatalf("command while uncertain = %v, calls %d", err, calls)
-	}
-	if _, err := m.PromptSubagent(sum.ID, "sub", "go", mustUUID(t)); !errors.Is(err, errRewindUnreconciled) || len(conv.SubagentPrompts()) != 0 {
-		t.Fatalf("subagent follow-up while uncertain = %v", err)
 	}
 }
 

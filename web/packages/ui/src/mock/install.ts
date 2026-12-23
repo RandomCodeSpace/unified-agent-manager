@@ -653,13 +653,6 @@ export function install(): {
       return t && summary(t);
     },
     changes: () => st.changes,
-    touched: (id) => {
-      const t = find(id);
-      const items = t ? [...t.items, ...Object.values(t.agentItems).flat()] : [];
-      return items.flatMap((i) =>
-        i.tool && ['edit', 'create'].includes(i.tool.name) ? [(i.tool.title ?? '').replace(/^(Edit|Create) /, '')] : [],
-      );
-    },
     projectChanged: (p) => {
       st.projects = st.projects.map((x) => (x.id === p.id ? p : x));
       broadcast('project', { project: p });
@@ -1031,17 +1024,6 @@ export function install(): {
     if (!(await stream(t, ALIAS_ANSWER, 'assistant', fastMs(60, 20), undefined, alive))) return;
     touch(t, { state: 'completed', last_model: 'mai-code-1.1-flash' });
   }
-  /** A follow-up turn on one idle subagent: the reply streams into its transcript, then it is idle again. The task's own state never moves. */
-  async function followUp(t: MockTask, agentId: string) {
-    const alive = () => current() && t.subagents.find((x) => x.id === agentId)?.status === 'running';
-    await wait(fastMs(500, 15));
-    const reply =
-      "Looked again with that in mind. The `alt` text now comes from the post's `cover_alt` front-matter field and falls back to the title, so no template needs an empty `alt`. One file changed: `templates/post.html`.";
-    if (!(await stream(t, reply, 'assistant', fastMs(60, 2), agentId, alive))) return;
-    setSubagent(t, agentId, 'idle');
-  }
-  /** Outcome per request_id for subagent follow-ups; a repeat returns it without sending again. */
-  const followUps = new Map<string, Submission>();
   const started = new Set<string>();
 
   const hooks = {
@@ -1998,8 +1980,6 @@ export function install(): {
     // Recorded CLI conversations that are not Tasks yet; importing one makes it a completed Task with its history.
     const notLinked = (p: Project) =>
       (st.previous[p.id] ?? []).filter((s) => !st.tasks.some((t) => t.conversation_id === s.conversation_id));
-    if (path === '/api/previous/counts')
-      return json(200, Object.fromEntries(st.projects.map((p) => [p.id, notLinked(p).length])));
     if ((r = m(/^\/api\/projects\/([^/]+)\/previous$/)) && method === 'GET') {
       const p = st.projects.find((x) => x.id === decodeURIComponent(r![1]));
       return p ? json(200, notLinked(p)) : fail(404, 'project not found');
@@ -3108,22 +3088,6 @@ export function install(): {
       );
       if (!t || !s) return fail(404, 'subagent not found');
       return json(200, { seq, subagent: s, items: t.agentItems[s.id] ?? [] });
-    }
-    if ((r = m(/^\/api\/sessions\/([^/]+)\/subagents\/([^/]+)\/prompt$/)) && method === 'POST') {
-      const t = find(decodeURIComponent(r[1]));
-      const s = t?.subagents.find((x) => x.id === decodeURIComponent(r![2]));
-      if (!t || !s) return fail(404, 'subagent not found');
-      const requestId = String(body.request_id ?? '');
-      const recorded = followUps.get(requestId);
-      if (recorded) return json(202, recorded);
-      if (busy(t)) return fail(409, 'the thread is running a turn; wait for it to finish');
-      if (s.status !== 'idle') return fail(409, `the subagent is ${s.status}; only an idle subagent takes a follow-up`);
-      const sub: Submission = { request_id: requestId, status: 'accepted', time: now() };
-      followUps.set(requestId, sub);
-      setSubagent(t, s.id, 'running');
-      pushItem(t, { id: nextId('u'), kind: 'user', text: String(body.text ?? ''), time: now(), agent_id: s.id });
-      void followUp(t, s.id);
-      return json(202, sub);
     }
     // Stopping one subagent: accepted at once, reported as cancelled.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/subagents\/([^/]+)\/cancel$/)) && method === 'POST') {

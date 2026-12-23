@@ -60,21 +60,20 @@ func TestChangesAfterShutdownAreRefused(t *testing.T) {
 			_, err := m.Submit(sum.ID, PromptRequest{Text: "more", RequestID: mustUUID(t)})
 			return err
 		},
-		"commands":        func() error { _, err := m.Commands(ctx, sum.ID); return err },
-		"cancel queued":   func() error { return m.CancelQueued(sum.ID, mustUUID(t)) },
-		"clear queue":     func() error { return m.ClearQueue(sum.ID) },
-		"resume queue":    func() error { return m.ResumeQueue(sum.ID) },
-		"subagent prompt": func() error { _, err := m.PromptSubagent(sum.ID, "target", "more", mustUUID(t)); return err },
-		"settle":          func() error { _, err := m.Settle(sum.ID); return err },
-		"delete":          func() error { return m.Delete(archived.ID) },
-		"remove project":  func() error { return m.RemoveProject(archived.ProjectID) },
+		"commands":       func() error { _, err := m.Commands(ctx, sum.ID); return err },
+		"cancel queued":  func() error { return m.CancelQueued(sum.ID, mustUUID(t)) },
+		"clear queue":    func() error { return m.ClearQueue(sum.ID) },
+		"resume queue":   func() error { return m.ResumeQueue(sum.ID) },
+		"settle":         func() error { _, err := m.Settle(sum.ID); return err },
+		"delete":         func() error { return m.Delete(archived.ID) },
+		"remove project": func() error { return m.RemoveProject(archived.ProjectID) },
 	} {
 		if err := op(); !errors.Is(err, errShuttingDown) {
 			t.Fatalf("%s after shutdown = %v, want %v", name, err, errShuttingDown)
 		}
 	}
-	if len(prov.Opens()) != opens || len(conv.Sends()) != 0 || len(conv.SubagentPrompts()) != 0 {
-		t.Fatalf("refused changes reached the provider: opens %d -> %d, sends %v, follow-ups %v", opens, len(prov.Opens()), conv.Sends(), conv.SubagentPrompts())
+	if len(prov.Opens()) != opens || len(conv.Sends()) != 0 {
+		t.Fatalf("refused changes reached the provider: opens %d -> %d, sends %v", opens, len(prov.Opens()), conv.Sends())
 	}
 	if _, err := m.Summary(archived.ID); err != nil {
 		t.Fatalf("archived task after a refused delete: %v", err)
