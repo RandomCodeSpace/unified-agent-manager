@@ -44,7 +44,8 @@ What UAM cannot do, and what to check yourself.
   model. If a change of the model fails in part, the conversation can close
   with an error. The next message sets the model again first.
 - **Diagrams.** Use fenced `mermaid` blocks. Only a flowchart of at most
-  60 nodes is interactive. See [[guide/conversation#Diagrams and code]].
+  60 nodes is interactive. All others are pictures. See
+  [[guide/conversation#Diagrams and code]].
 - **Upgrading from older UAM versions.** Stop old terminal hosts with
   the old binary before replacing it. Current UAM has no controls for
   those sessions.

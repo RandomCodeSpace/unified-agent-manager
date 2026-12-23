@@ -107,9 +107,10 @@ lists all changes and removed items.
 
 Ask for a fenced Mermaid diagram to explore a flow. A flowchart opens as
 a **Diagram** whose nodes you can move; **Reset layout** undoes those
-moves. Mermaid draws every other type, such as class, ER, C4, block and
-mindmap diagrams, as a **Static** picture. No diagram uses a model. If
-drawing fails, use the **Source** and any parse error to request a
+moves. Mermaid draws every other type, such as state, class, ER, C4, block
+and mindmap diagrams, as a **Static** picture. A flowchart with more than 60
+nodes, or one that UAM cannot read, is also **Static**. No diagram uses a
+model. If drawing fails, use the **Source** and any parse error to request a
 correction.
 
 A reply shows raw HTML as text. For an interactive page, ask the agent to save
