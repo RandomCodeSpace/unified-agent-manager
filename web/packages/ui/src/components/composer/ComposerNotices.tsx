@@ -2,7 +2,8 @@ import { Lock, RotateCcw } from 'lucide-react';
 import { modelName, taskName, type Submission } from '../../api';
 import { effortLabel } from '../../lib/composer';
 import { Note, useApp } from '../common';
-import { Button } from '../ui/button';
+import { cn } from '../../lib/cn';
+import { Button, coarseHit } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { sizeWords, type ComposerTask } from './shared';
 import { memo } from 'react';
@@ -59,13 +60,16 @@ function ComposerNoticesView({
   return (
     <>
       {subagent && (
-        <p className="flex items-start gap-2 px-3.5 pt-3 pb-1 text-chat text-muted max-sm:text-chat-lg">
+        <p className="flex items-start gap-2 px-3.5 pt-3 pb-1 text-chat text-muted max-sm:text-chat-lg pointer-coarse:pb-2.5">
           <Lock aria-hidden="true" className="mt-1.5 size-3.5 shrink-0 text-faint" />
           <span className="min-w-0">
             Subagents take no messages.{' '}
             <button
               type="button"
-              className="text-left text-body underline decoration-hairline-strong underline-offset-2 hover:text-ink"
+              className={cn(
+                "relative text-left text-body underline decoration-hairline-strong underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-ink",
+                coarseHit,
+              )}
               onClick={onThread}
             >
               Write to {taskName(session) || 'the thread'} ↖
