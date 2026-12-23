@@ -433,6 +433,20 @@ func gitLabGetShared(ctx context.Context, gate glabGate, endpoint string, keep t
 	return err
 }
 
+// forgetRefused has all that GitLab refused asked again: the owner looks.
+func (c *gitLabClient) forgetRefused() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.refused)
+}
+
+// seesProject notes that GitLab shows gate's project, whatever it said before.
+func (c *gitLabClient) seesProject(gate glabGate) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.refused, c.knownKey(gate, gitLabProject(gate)))
+}
+
 func gitLabGetKept(ctx context.Context, gate glabGate, endpoint string, keep time.Duration, into any) error {
 	c, key := gate.client(), gate.client().knownKey(gate, endpoint)
 	c.mu.Lock()

@@ -1389,6 +1389,8 @@ func TestShipOnGitLabWaitsForDays(t *testing.T) {
 	h.want(shipWaiting, shipApproval)
 	h.later(3 * gitLabWatchDay)
 	h.minutes(1)
+	h.restart(&reviewer{}) // which does not start the days anew
+	h.minutes(1)
 	if n := h.minutes(300); n < 4 || n > 5 || h.view().State != shipWaiting {
 		t.Fatalf("%d reads in 5 hours, ship = %+v", n, h.view())
 	}
@@ -1429,12 +1431,16 @@ func TestShipOnGitLabStopsAfterAWeek(t *testing.T) {
 	h.want(shipWaiting, shipApproval)
 	h.later(gitLabShipWaits)
 	h.minutes(1)
-	if v := h.view(); v.State != shipNeedsYou || !strings.Contains(v.Reason, "nothing changed for 7 days") {
-		t.Fatalf("ship = %+v", v)
+	stays := func() {
+		t.Helper()
+		n, v := h.minutes(60), h.view()
+		if n != 0 || v.State != shipNeedsYou || !strings.Contains(v.Reason, "nothing changed for 7 days") {
+			t.Fatalf("%d reads after the end, ship = %+v", n, v)
+		}
 	}
-	if n := h.minutes(60); n != 0 {
-		t.Fatalf("%d reads after the end", n)
-	}
+	stays()
+	h.restart(&reviewer{})
+	stays()
 	h.want(shipWaiting, shipApproval)
 	if n := h.minutes(10); n < 2 {
 		t.Fatalf("%d reads in 10 minutes after a Refresh", n)

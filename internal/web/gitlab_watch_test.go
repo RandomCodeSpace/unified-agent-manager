@@ -486,13 +486,21 @@ func TestGitLabReadsAfterATurn(t *testing.T) {
 		t.Fatalf("after a turn that ran a job again: %q", asked)
 	}
 	p.run(3 * time.Hour)
-	var asked []string
-	for range 10 {
-		turn()
-		asked = append(asked, p.run(time.Minute)...)
+	many := func(what string) (asked []string) {
+		for range 10 {
+			turn()
+			asked = append(asked, p.run(time.Minute)...)
+		}
+		if got := times(asked, looks); len(got) == 0 || len(got) > 3 {
+			t.Fatalf("%s: %d reads for ten turns in ten minutes", what, len(got))
+		}
+		return asked
 	}
-	if got := times(asked, looks); len(got) == 0 || len(got) > 3 {
-		t.Fatalf("%d reads for ten turns in ten minutes", len(got))
+	many("a pipeline that ended")
+	id, _ = p.thread("none")
+	p.run(time.Hour)
+	if asked := many("no pipeline"); len(times(asked, looks)) != len(asked) {
+		t.Fatalf("a question of its own for each turn: %q", asked)
 	}
 	gitIn(t, detail(t, p.m, id).Workdir, "commit", "--allow-empty", "-m", "not pushed")
 	turn()
@@ -560,8 +568,12 @@ func TestGitLabReadsOfAProjectThatIsGone(t *testing.T) {
 	if n := len(asked); n == 0 || n > 4*3 { // the three lists, once an hour
 		t.Fatalf("%d questions in three hours: %q", n, asked)
 	}
+	routine() // the last refusal is at most an hour old
 	p.git.answers(0, nil)
-	p.run(70 * time.Minute)
+	if routine() != 2 {
+		t.Fatal("a refusal does not hold for an hour")
+	}
+	p.m.checkGlabStatus(t.Context(), p.repo) // the owner checks the access
 	if n := routine(); n != 0 {
 		t.Fatalf("%d of 2 routines fail with access again", n)
 	}
@@ -1306,6 +1318,25 @@ func TestGitLabInvestigationWaitsForABackup(t *testing.T) {
 	p.run(2 * time.Minute)
 	if n := threads(); n != 2 {
 		t.Fatalf("%d threads after the backup", n)
+	}
+}
+
+// Threads that one question was for are read together again: time goes on while
+// uam works through them.
+func TestGitLabReadsStayTogether(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	var calls atomic.Int64
+	p.m.now = func() time.Time { return p.clock().Add(time.Duration(calls.Add(1)) * time.Microsecond) }
+	p.settings("ci_fix_loop")
+	for i := range 5 {
+		name := fmt.Sprintf("work-%d", i)
+		_, sha := p.thread(name)
+		p.pipeline(int64(i+1), sha, name, "running")
+	}
+	p.run(10 * time.Minute)
+	if got := times(p.run(time.Hour), "/pipelines by updated_after"); len(got) < 10 || len(got) > 13 {
+		t.Fatalf("%d questions for five running pipelines in an hour: %s", len(got), got)
 	}
 }
 

@@ -51,6 +51,9 @@ func (mr gitLabRequest) request(gate glabGate) *reviewRequest {
 func readGitLabRequest(ctx context.Context, gate glabGate, number string) (gitLabRequest, error) {
 	var mr gitLabRequest
 	_, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests/"+number, &mr)
+	if err == nil {
+		gate.client().seesProject(gate)
+	}
 	if err == nil && mr.Pipeline != nil {
 		mr.ofHead, err = gitLabPipelineOf(ctx, gate, mr.Pipeline, mr.SHA)
 	}
@@ -123,19 +126,36 @@ func (m *Manager) planShip(id string, v *shipState) {
 	}
 	// Each step of the Ship starts the times anew.
 	what := fmt.Sprint(ship.StartedAt.UnixNano(), ship.Number, ship.Head, ship.State, ship.Updates)
-	if s.shipWatch.stopped { // and somebody asked for this read: another day
-		s.shipWatch = gitLabWatch{}
+	w, now := &s.shipWatch, m.now()
+	first := w.since.IsZero() && !ship.StateAt.IsZero()
+	if w.stopped { // and somebody asked for this read: another week
+		*w = gitLabWatch{}
 	}
-	now := m.now()
-	s.shipWatch.moves(what, found, now)
-	stopped := s.shipWatch.stopped
-	if stopped && now.Sub(s.shipWatch.since) < gitLabShipWaits {
-		s.shipWatch.stopped, stopped = false, false
-		s.shipWatch.after(time.Hour, now)
+	w.moves(what, found, now)
+	if first { // the wait of before a restart counts
+		w.since = ship.StateAt
 	}
+	quiet := now.Sub(w.since)
+	if w.stopped = quiet >= gitLabShipWaits; w.stopped {
+		w.next = time.Time{}
+	} else if quiet >= gitLabWatchDay {
+		w.after(time.Hour, now)
+	}
+	stopped := w.stopped
 	m.mu.Unlock()
 	if stopped {
-		m.shipNeedsYou(id, ship, "nothing changed for 7 days, so UAM does not ask GitLab any more. Ship again")
+		m.shipNeedsYou(id, ship, shipQuiet)
+	}
+}
+
+// shipQuiet is why uam does not read a Ship on GitLab any more. A restart goes by
+// it, too (stayQuiet).
+const shipQuiet = "nothing changed for 7 days, so UAM does not ask GitLab any more. Ship again"
+
+// stayQuiet has a Ship that was not read any more before a restart stay so.
+func (s *webSession) stayQuiet() {
+	if s.shipping() && s.ship.Reason == shipQuiet {
+		s.shipWatch = gitLabWatch{since: s.ship.StateAt, stopped: true}
 	}
 }
 
@@ -159,6 +179,7 @@ func (m *Manager) nextGitLabRead() (next time.Time) {
 // refreshRequest has the request of the Thread id read again, as its owner
 // asked for it: a Ship goes at once and waits only for what GitLab itself said.
 func (m *Manager) refreshRequest(id string) {
+	m.glab.client().forgetRefused()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.sessions[id]; s != nil {

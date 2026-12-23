@@ -144,6 +144,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.ciLoop = cloneCILoop(web.CILoop)
 		s.review = cloneReviewLoop(web.Review)
 		s.ship, s.shipReview = cloneShip(web.Ship), cloneShipReview(web.ShipReview)
+		s.stayQuiet()
 		s.childThreads = cloneChildThreads(web.ChildThreads[max(0, len(web.ChildThreads)-maxChildThreads):])
 		s.routineID, s.pinned, s.noSettle = web.RoutineID, web.Pinned, web.NoSettleSuggestion
 		s.issue = loadIssue(web.Issue)

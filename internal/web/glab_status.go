@@ -63,6 +63,7 @@ func (s *Server) handleGlabStatus(w http.ResponseWriter, r *http.Request) {
 // background's back-off.
 func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
 	m.glab.forgetSites()
+	m.glab.client().forgetRefused()
 	m.glab.clearNoAuth("")
 	return m.glabStatus(ctx, projectDir)
 }

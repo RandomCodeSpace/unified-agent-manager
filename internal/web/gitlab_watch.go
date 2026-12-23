@@ -274,7 +274,7 @@ func (m *Manager) planGitLab(ctx context.Context, id, key string, gate glabGate,
 		case err != nil:
 			f.fails(now)
 		default:
-			if f.seen = now; whole {
+			if f.seen = state.began; whole {
 				f.whole = now
 			}
 			f.pipeline(state.Pipeline, f.at, now)
@@ -503,8 +503,10 @@ func (m *Manager) gitLabMoved(ctx context.Context, t gitLabDue, moves gitLabMove
 			}
 			return
 		}
-		if p == nil && due && (!moves.all || old == nil && now.Sub(t.follow.at) >= gitLabAfterEnd) {
-			// It changed among too many others, or before the push was seen here.
+		last := t.follow.at.Add(gitLabAfterEnd)
+		if p == nil && due && (!moves.all || old == nil && !now.Before(last) && t.follow.seen.Before(last)) {
+			// It changed among too many others, or before the push was seen here,
+			// which is asked once.
 			p, err = gitLabNewest(ctx, t.gate, moves.project, t.rec.SHA, state.Commit.Branch)
 		}
 	}
