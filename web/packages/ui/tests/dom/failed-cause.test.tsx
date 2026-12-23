@@ -226,8 +226,8 @@ test('a due retry that waits for a place says why in place of the time, and leav
   });
   await openTask('t4');
   const notice = (await log().findByText(/^Rate limit reached\./)).closest('[data-turn-end]')!;
-  expect(notice.textContent).toMatch(/Rate limit reached\. Waiting to start: 1 of 1 thread works\./);
-  expect(notice.textContent).not.toMatch(/Retrying/);
+  expect(notice.textContent).toMatch(/^Retrying: Rate limit reached\. Waiting to start: 1 of 1 thread works\./);
+  expect(notice.textContent).not.toMatch(/Retrying in/);
   expect(notice.querySelector('[role="alert"]')).toBeNull();
   // The queue's message is not what waits: no Start now, and why is said once.
   expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
