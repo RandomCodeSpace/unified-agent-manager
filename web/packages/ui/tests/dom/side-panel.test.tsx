@@ -1,17 +1,19 @@
+import { Activity } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AppProvider, type AppContextValue } from '../../src/components/common';
-import { PanelWidthButton, SidePanel } from '../../src/components/ui/side-panel';
+import { PanelClose, PanelHeader, PanelWidth, SidePanel } from '../../src/components/ui/side-panel';
 
 afterEach(() => vi.restoreAllMocks());
 
 function panel(inline = true, open = true, onClosed = vi.fn()) {
   return (
     <AppProvider value={{ narrow: false } as AppContextValue}>
-      <SidePanel id="changes" label="Changes" inline={inline} open={open} onClose={vi.fn()} onClosed={onClosed}>
-        Changes
-        <PanelWidthButton />
-      </SidePanel>
+      <PanelWidth>
+        <SidePanel label="Changes" inline={inline} open={open} onClose={vi.fn()} onClosed={onClosed}>
+          <PanelHeader title="Changes" end={null} />
+        </SidePanel>
+      </PanelWidth>
     </AppProvider>
   );
 }
@@ -95,4 +97,72 @@ test('a panel can grow until the conversation keeps 380px, and shrink to 320px',
   const handle = screen.getByRole('separator');
   expect(handle.getAttribute('aria-valuemax')).toBe(String(1280 - 380));
   expect(handle.getAttribute('aria-valuemin')).toBe('320');
+});
+
+test('the panel that came to the front follows the pointer, not the one behind it', () => {
+  const two = (...shown: string[]) => (
+    <AppProvider value={{ narrow: false } as AppContextValue}>
+      <PanelWidth>
+        {['One', 'Two'].map((label) => (
+          <Activity key={label} mode={shown.includes(label) ? 'visible' : 'hidden'}>
+            <SidePanel label={label} inline open onClose={() => {}} onClosed={() => {}}>
+              {label}
+            </SidePanel>
+          </Activity>
+        ))}
+      </PanelWidth>
+    </AppProvider>
+  );
+  const { rerender } = render(two('One'));
+  for (const front of ['Two', 'One']) {
+    // The one before it stays until it is drawn.
+    rerender(two('One', 'Two'));
+    rerender(two(front));
+    const handle = screen.getByRole('separator');
+    handle.setPointerCapture = vi.fn();
+    const width = Number(handle.getAttribute('aria-valuenow'));
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 640 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 600 });
+    expect(screen.getByRole('complementary', { name: front }).style.getPropertyValue('--panel-w')).toBe(
+      `${width + 40}px`,
+    );
+    fireEvent.pointerCancel(handle, { pointerId: 1 });
+  }
+});
+
+test('Esc closes the panel from inside it or with nothing focused, once; its Close says so where it does', () => {
+  const close = vi.fn();
+  render(
+    <AppProvider value={{ narrow: false } as AppContextValue}>
+      <input aria-label="Message" />
+      <div hidden>
+        <button>Opener</button>
+      </div>
+      <PanelWidth>
+        <SidePanel label="Output" inline open onClose={close} onClosed={() => {}}>
+          <PanelHeader title="Output" end={<PanelClose label="Close output" />} />
+          <PanelClose label="Close later" esc={false} />
+        </SidePanel>
+      </PanelWidth>
+    </AppProvider>,
+  );
+  const escape = (from: Element) => {
+    if (from instanceof HTMLElement) from.focus();
+    // Whether another handler of the page may still take the key.
+    return fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  };
+  expect(escape(screen.getByRole('textbox', { name: 'Message' }))).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+  const button = screen.getByRole('button', { name: 'Close output' });
+  expect(escape(button)).toBe(false);
+  expect(close).toHaveBeenCalledTimes(1);
+  button.blur();
+  escape(document.body);
+  expect(close).toHaveBeenCalledTimes(2);
+  // What opened it is hidden behind it: that is no place either.
+  screen.getByText('Opener').focus();
+  escape(document.body);
+  expect(close).toHaveBeenCalledTimes(3);
+  expect(button.title).toBe('Close output (Esc)');
+  expect(screen.getByRole('button', { name: 'Close later' }).title).toBe('Close later');
 });

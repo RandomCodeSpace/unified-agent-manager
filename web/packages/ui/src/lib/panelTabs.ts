@@ -1,0 +1,160 @@
+import { createContext } from 'react';
+import type { CommandOutput } from '../components/CommandOutput';
+import { keptMap } from './kept';
+import type { PreviewTarget } from './previewContext';
+
+/** Where the reader left a panel. The panel writes it while it shows; its tab keeps it, also while another Thread shows. */
+export interface PanelPlace {
+  top: number;
+  /** The place comes from an earlier visit of the Thread: nothing scrolls away from it until the reader does. */
+  held?: boolean;
+  /** Changes: the file it had open, and how far down the diff of that file. */
+  file?: string;
+  diff?: number;
+  /** Changes: the ask of a turn that it followed, which is followed once. */
+  turn?: number;
+}
+
+/** The place of the panel around it; none outside a tab. */
+export const PlaceContext = createContext<PanelPlace | null>(null);
+
+/** Writes down where the reader is. */
+export function markPlace(place: PanelPlace | null, at: Partial<PanelPlace>) {
+  if (place) Object.assign(place, at);
+}
+
+/** One thing open at the right of a Thread. */
+export type PanelTab = { key: string; place: PanelPlace } & (
+  | { kind: 'changes' | 'charts' | 'pages' }
+  | { kind: 'output'; output: CommandOutput }
+  | { kind: 'file'; target: PreviewTarget; opener: HTMLElement | null }
+);
+
+/** What is open at the right of a Thread: its tabs, and the one that shows. */
+export interface PanelTabs {
+  tabs: PanelTab[];
+  /** None once the panel closes, when the one that showed last leaves with its tabs, or while they are set aside. */
+  active: string | null;
+  /** The work column shows in their place. What opens next brings them back, with itself in front. */
+  aside?: boolean;
+  /** Every tab's key, the one looked at last at the end. */
+  seen: string[];
+  /** What takes the focus: a panel that opens, or the tab of one that comes to the front. */
+  focus?: 'panel' | 'tab';
+}
+
+export const NO_PANELS: PanelTabs = { tabs: [], active: null, seen: [] };
+/** A sixth takes the place of the one not looked at for the longest time. */
+export const MAX_TABS = 5;
+
+const front = (p: PanelTabs, key: string, focus?: 'panel' | 'tab'): PanelTabs => ({
+  ...p,
+  active: key,
+  aside: false,
+  seen: [...p.seen.filter((k) => k !== key), key],
+  focus,
+});
+
+/** What an open tab becomes as `next`, the same thing, opens again: it stays as it is, unless that names a line, another folder, another version of the page or a new run. */
+function again(was: PanelTab, next: PanelTab): PanelTab {
+  if (was.kind === 'output' && next.kind === 'output') return was.output.id === next.output.id ? was : next;
+  if (was.kind !== 'file' || next.kind !== 'file') return was;
+  const { folder, url, hash, published } = next.target;
+  if (folder !== was.target.folder || published?.version !== was.target.published?.version)
+    return { ...next, opener: was.opener };
+  // The file goes to the line from where the reader is: its place is new, so that it goes there again too.
+  if (hash || url?.includes('#')) return { ...next, opener: was.opener, place: { ...was.place, held: false } };
+  return was;
+}
+
+/** Opens `tab` in front. One that is open already comes to the front. */
+export function openTab(state: PanelTabs, tab: PanelTab): PanelTabs {
+  const p = state.active === null && !state.aside ? NO_PANELS : state;
+  if (p.tabs.some((t) => t.key === tab.key))
+    return front({ ...p, tabs: p.tabs.map((t) => (t.key === tab.key ? again(t, tab) : t)) }, tab.key, 'panel');
+  if (p.tabs.length < MAX_TABS) return front({ ...p, tabs: [...p.tabs, tab] }, tab.key, 'panel');
+  const [oldest, ...seen] = p.seen;
+  return front({ ...p, tabs: p.tabs.map((t) => (t.key === oldest ? tab : t)), seen }, tab.key, 'panel');
+}
+
+export const showTab = (p: PanelTabs, key: string): PanelTabs => (p.active === null ? p : front(p, key, 'tab'));
+
+/** Shows the work column in their place. */
+export const setAside = (p: PanelTabs): PanelTabs =>
+  p.active === null ? p : { ...p, active: null, aside: true, focus: undefined };
+
+/** The tabs again, as they were; the focus stays on what brought them back. */
+export const bringBack = (p: PanelTabs): PanelTabs => (p.aside ? front(p, p.seen.at(-1)!) : p);
+
+/** Closes one: its neighbour takes the front from it. The last one closes the panel. */
+export function closeTab(p: PanelTabs, key: string): PanelTabs {
+  const at = p.tabs.findIndex((t) => t.key === key);
+  if (at < 0 || (p.active === null && !p.aside)) return p;
+  if (p.tabs.length === 1) return p.aside ? NO_PANELS : closeTabs(p);
+  const tabs = p.tabs.filter((t) => t.key !== key);
+  const seen = p.seen.filter((k) => k !== key);
+  if (p.aside) return { ...p, tabs, seen };
+  return front(
+    { tabs, active: p.active, seen },
+    p.active && p.active !== key ? p.active : (tabs[at] ?? tabs[at - 1]).key,
+    'tab',
+  );
+}
+
+export const closeTabs = (p: PanelTabs): PanelTabs => (p.active === null ? p : { ...p, active: null });
+
+/** Whether nothing is open; its tabs stay until the panel's exit has run. */
+export const isClosed = (p: PanelTabs): boolean => p.active === null && !p.aside;
+
+/** What each of the 32 Threads shown last has open at its right, for this browser tab: it is there again when the Thread is. */
+export const rememberedTabs = keptMap<PanelTabs>(32);
+
+/** Keeps them, without the elements of the page that opened them. */
+export function rememberTabs(sessionId: string, p: PanelTabs) {
+  if (isClosed(p)) rememberedTabs.delete(sessionId);
+  else
+    rememberedTabs.set(sessionId, {
+      ...p,
+      tabs: p.tabs.map((t) => (t.kind === 'file' ? { ...t, opener: null } : t)),
+    });
+}
+
+/** A narrow window, which has no tabs, closed `closed`: the others stay for a wide one. */
+export function forgetTabs(sessionId: string, closed: PanelTabs) {
+  const was = rememberedTabs.get(sessionId);
+  if (was)
+    rememberTabs(
+      sessionId,
+      closed.tabs.reduce((p, t) => closeTab(p, t.key), was),
+    );
+}
+
+/** What a window that grows wide shows: the tabs it had before it was narrow, behind what is open now. */
+export function joinTabs(now: PanelTabs, was: PanelTabs): PanelTabs {
+  if (isClosed(now)) return was;
+  const room = MAX_TABS - now.tabs.length;
+  const others = was.seen.filter((key) => !now.tabs.some((t) => t.key === key));
+  const behind = room > 0 ? others.slice(-room) : [];
+  return {
+    ...now,
+    tabs: [...was.tabs.filter((t) => behind.includes(t.key)), ...now.tabs],
+    seen: [...behind, ...now.seen],
+  };
+}
+
+/** The tabs of a Thread that comes back, each held at the place where the reader left it. */
+export function recallTabs(sessionId: string): PanelTabs {
+  const was = rememberedTabs.get(sessionId) ?? NO_PANELS;
+  return {
+    ...was,
+    tabs: was.tabs.map((t) => ({ ...t, place: { ...t.place, held: t.place.top > 0 } })),
+    focus: undefined,
+  };
+}
+
+/** A file's key: the file, whatever line of it a link names. The folders share one tab, which browses them, as the versions of a published page do. */
+export function fileKey(target: PreviewTarget): string {
+  if (target.folder !== undefined) return 'files';
+  if (target.published) return `page:${target.published.artifact}`;
+  return `file:${target.path ?? target.tempPath ?? target.url?.replace(/#.*$/, '')}`;
+}

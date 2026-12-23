@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Markdown, MdBaseContext, SessionContext, WorkdirContext } from './common';
 import { Segmented } from './ui/segmented';
 
@@ -14,15 +14,19 @@ export function MarkdownFile({
   workdir,
   path,
   text,
+  view,
+  onView,
   children,
 }: Readonly<{
   sessionId: string;
   workdir: string;
   path: string;
   text: string;
+  /** `source` shows `children`. */
+  view: string;
+  onView: (view: string) => void;
   children: ReactNode;
 }>) {
-  const [view, setView] = useState('preview');
   const base = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   return (
     <>
@@ -31,7 +35,7 @@ export function MarkdownFile({
         aria-label="Show the file as"
         className="self-start"
         value={view}
-        onValueChange={setView}
+        onValueChange={onView}
         items={[
           { value: 'preview', label: 'Preview' },
           { value: 'source', label: 'Source' },

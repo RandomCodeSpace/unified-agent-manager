@@ -41,13 +41,32 @@ export interface ReviewComment {
   body: string;
 }
 
+/** A comment that is being written: the line its box is under, and its text so far. */
+export type ReviewDraft = Omit<ReviewComment, 'id'>;
+
 export interface Review {
   /** Path → the file's digest when it was marked viewed. */
   viewed: Record<string, string>;
   comments: ReviewComment[];
+  draft?: ReviewDraft;
 }
 
 export const emptyReview = (): Review => ({ viewed: {}, comments: [] });
+
+/** A stored comment, when it is one. */
+function parseComment(v: unknown): ReviewDraft | null {
+  const c = v as Record<string, unknown> | null;
+  if (
+    !c ||
+    typeof c.path !== 'string' ||
+    typeof c.line !== 'number' ||
+    (c.side !== 'new' && c.side !== 'old') ||
+    typeof c.body !== 'string' ||
+    !c.body.trim()
+  )
+    return null;
+  return { path: c.path, line: c.line, side: c.side, code: typeof c.code === 'string' ? c.code : '', body: c.body };
+}
 
 export function parseReview(raw: string | null): Review {
   const out = emptyReview();
@@ -61,27 +80,13 @@ export function parseReview(raw: string | null): Review {
         if (typeof digest === 'string') out.viewed[path] = digest;
     }
     if (Array.isArray(o.comments)) {
-      for (const c of o.comments as Record<string, unknown>[]) {
-        if (
-          c &&
-          typeof c.id === 'string' &&
-          typeof c.path === 'string' &&
-          typeof c.line === 'number' &&
-          (c.side === 'new' || c.side === 'old') &&
-          typeof c.body === 'string' &&
-          c.body.trim()
-        ) {
-          out.comments.push({
-            id: c.id,
-            path: c.path,
-            line: c.line,
-            side: c.side,
-            code: typeof c.code === 'string' ? c.code : '',
-            body: c.body,
-          });
-        }
+      for (const c of o.comments as ({ id?: unknown } | null)[]) {
+        const comment = parseComment(c);
+        if (comment && typeof c?.id === 'string') out.comments.push({ id: c.id, ...comment });
       }
     }
+    const draft = parseComment(o.draft);
+    if (draft) out.draft = draft;
   } catch {
     // Malformed: start over.
   }
@@ -89,8 +94,10 @@ export function parseReview(raw: string | null): Review {
 }
 
 /** The stored form, or null when nothing is worth keeping (the key goes). */
-export function serializeReview(r: Review): string | null {
-  return Object.keys(r.viewed).length || r.comments.length ? JSON.stringify(r) : null;
+export function serializeReview({ draft, ...r }: Review): string | null {
+  // A box with nothing written in it is only open.
+  const written = draft?.body.trim() ? { draft } : null;
+  return Object.keys(r.viewed).length || r.comments.length || written ? JSON.stringify({ ...r, ...written }) : null;
 }
 
 /** What identifies a file's current diff: the service's digest, else its status and counts. */

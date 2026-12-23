@@ -1,20 +1,7 @@
 import { useApi } from '../ApiContext';
-import {
-  BarChart3,
-  Check,
-  ChevronDown,
-  Copy,
-  Ellipsis,
-  LineChart,
-  Pin,
-  PinOff,
-  RefreshCw,
-  Table2,
-  X,
-} from 'lucide-react';
+import { BarChart3, Check, ChevronDown, Copy, Ellipsis, LineChart, Pin, PinOff, RefreshCw, Table2 } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { describeError, isStatus, type Chart, type PinnedChart, type Project } from '../api';
-import { useInlineEscape } from '../lib/overlays';
 import { ChartPinsContext } from '../lib/previewContext';
 import {
   chartCsv,
@@ -34,7 +21,7 @@ import { useScheme } from '../lib/theme';
 import { cn } from '../lib/cn';
 import { EChart } from './EChart';
 import { Note, Skeleton, Spinner, timeAgo, useMedia } from './common';
-import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
+import { PanelClose, PanelHeader, SidePanel, useKeptScroll } from './ui/side-panel';
 import { Button, corner } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Popover } from './ui/popover';
@@ -666,8 +653,6 @@ export function PinnedChartsPanel({
     return () => controller.abort();
   }, [projectId, count, api]);
 
-  useInlineEscape(inline && open, onClose);
-
   const unpin = async (chart: PinnedChart) => {
     try {
       await api.unpinChart(projectId, chart.id);
@@ -676,26 +661,22 @@ export function PinnedChartsPanel({
       setNotices((n) => ({ ...n, [chart.id]: describeError(err) }));
     }
   };
+  const scroller = useKeptScroll();
 
   return (
-    <SidePanel
-      id="pinned-charts"
-      inline={inline}
-      open={open}
-      onClose={onClose}
-      onClosed={onClosed}
-      label="Pinned charts"
-    >
-      <PanelHeader>
-        <Pin aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        <span className="min-w-0 truncate text-title text-ink">Pinned for {project.name}</span>
-        <span className="flex-1" />
-        <PanelWidthButton />
-        <Button size="icon-md" aria-label="Close pinned charts" className="text-muted" onClick={onClose}>
-          <X />
-        </Button>
-      </PanelHeader>
+    <SidePanel inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Pinned charts">
+      <PanelHeader
+        title={
+          <>
+            <Pin aria-hidden="true" className="size-4 shrink-0 text-muted" />
+            <span className="min-w-0 truncate text-title text-ink">Pinned for {project.name}</span>
+            <span className="flex-1" />
+          </>
+        }
+        end={<PanelClose label="Close pinned charts" onClick={onClose} />}
+      />
       <div
+        ref={charts ? scroller : undefined}
         role="region"
         aria-label={`Charts pinned to ${project.name}`}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.

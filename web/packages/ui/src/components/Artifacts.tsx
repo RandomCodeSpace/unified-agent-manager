@@ -4,17 +4,16 @@
  * snapshot the service keeps; it opens in the preview panel.
  */
 import { useApi } from '../ApiContext';
-import { AppWindow, ExternalLink, Trash2, X } from 'lucide-react';
+import { AppWindow, ExternalLink, Trash2 } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { describeError, type Artifact } from '../api';
-import { useInlineEscape } from '../lib/overlays';
 import { keepPageHeight, pageHeight } from '../lib/pageHeights';
 import { ArtifactsRevisionContext, ScrollerContext, usePreview, type OpenPreview } from '../lib/previewContext';
 import { useArtifacts, versionFacts, versionTarget } from '../lib/useArtifacts';
 import { Note, Skeleton } from './common';
 import { PageCardSkeleton } from './PageCardSkeleton';
 import { PageFrame } from './PageFrame';
-import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
+import { PanelClose, PanelHeader, SidePanel, useKeptScroll } from './ui/side-panel';
 import { Button, buttonVariants } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 
@@ -174,8 +173,6 @@ export function ArtifactsPanel({
   // Deleting removes the snapshot for good, so it is confirmed first (DESIGN.md Confirmations).
   const confirm = useConfirm<Doomed>();
 
-  useInlineEscape(inline && open, onClose);
-
   const remove = async ({ artifact, version }: Doomed) => {
     setNotice('');
     try {
@@ -193,18 +190,21 @@ export function ArtifactsPanel({
     }
   };
   const doomed = confirm.target;
+  const scroller = useKeptScroll();
 
   return (
-    <SidePanel id="artifacts" inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Published pages">
-      <PanelHeader>
-        <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        <h2 className="min-w-0 flex-1 truncate text-title text-ink">Published pages</h2>
-        <PanelWidthButton />
-        <Button size="icon-md" aria-label="Close published pages" className="text-muted" onClick={onClose}>
-          <X />
-        </Button>
-      </PanelHeader>
+    <SidePanel inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Published pages">
+      <PanelHeader
+        title={
+          <>
+            <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
+            <h2 className="min-w-0 flex-1 truncate text-title text-ink">Published pages</h2>
+          </>
+        }
+        end={<PanelClose label="Close published pages" onClick={onClose} />}
+      />
       <div
+        ref={list ? scroller : undefined}
         role="region"
         aria-label="This thread's published pages"
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.

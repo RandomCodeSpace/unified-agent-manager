@@ -1,13 +1,15 @@
-import { useRef, type ComponentProps } from 'react';
+import { Activity, useState, type ComponentProps } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Changes, Item } from '../../src/api';
 import { FileReferencesProvider } from '../../src/components/FileReferences';
 import { Markdown, PlainText, SessionContext, WorkdirContext } from '../../src/components/common';
-import { FilePreview, useFilePreview } from '../../src/components/FilePreview';
+import { FilePreview } from '../../src/components/FilePreview';
 import { Transcript } from '../../src/components/Transcript';
 import { ToolRow } from '../../src/components/transcript/tools';
-import { PreviewContext, TempRootContext } from '../../src/lib/previewContext';
+import { PanelWidth } from '../../src/components/ui/side-panel';
+import { PlaceContext, type PanelPlace } from '../../src/lib/panelTabs';
+import { PreviewContext, TempRootContext, type PreviewTarget } from '../../src/lib/previewContext';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
 const items: Item[] = [
@@ -25,22 +27,23 @@ const items: Item[] = [
   { id: 'reply', kind: 'assistant', time: '2026-10-05T10:00:01Z', text: `Written to \`${path}\`.` },
 ];
 const text = '# Code review\n\nThe report contents are available.';
-const openPanel = () => {};
 
+/** `behind`: the file's tab is behind another. */
 function Conversation({
   entries = items,
   working = false,
+  behind = false,
   changes,
 }: {
   entries?: Item[];
   working?: boolean;
+  behind?: boolean;
   changes?: Changes;
 }) {
-  const fallback = useRef<HTMLDivElement>(null);
-  const preview = useFilePreview('task', 'history', true, openPanel, fallback);
+  const [target, setTarget] = useState<PreviewTarget | null>(null);
   return (
     <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={entries}>
-      <PreviewContext.Provider value={preview.open}>
+      <PreviewContext.Provider value={setTarget}>
         <Transcript
           sessionId="task"
           workdir="/repo"
@@ -50,18 +53,21 @@ function Conversation({
           live={working}
           working={working}
         />
-        {preview.selection && (
-          <FilePreview
-            selection={preview.selection}
-            open
-            sessionId="task"
-            workdir="/repo"
-            inline
-            onClose={preview.close}
-            onClosed={() => {}}
-            onReload={preview.reload}
-            changes={changes}
-          />
+        {target && (
+          <PanelWidth>
+            <Activity mode={behind ? 'hidden' : 'visible'}>
+              <FilePreview
+                target={target}
+                open
+                sessionId="task"
+                workdir="/repo"
+                inline
+                onClose={() => setTarget(null)}
+                onClosed={() => {}}
+                changes={changes}
+              />
+            </Activity>
+          </PanelWidth>
         )}
       </PreviewContext.Provider>
     </FileReferencesProvider>
@@ -653,6 +659,298 @@ test('an open preview reloads when a tool in the Thread changes its file', async
   body = 'third version';
   fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
   expect(await screen.findByText('third version')).toBeTruthy();
+});
+
+test('a file behind another tab is not read; back in front it shows what anything changed meanwhile, or that it is gone', async () => {
+  let body: string | null = 'first version';
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/files/resolve')) return Response.json({ files: [{ path, exists: true, kind: 'file' }] });
+    if (body === null) return Response.json({ error: 'gone' }, { status: 404 });
+    return new Response(init?.method === 'HEAD' ? null : body, {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(body.length) },
+    });
+  });
+  const reads = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/files/view/')).length;
+  const edit: Item = {
+    id: 'one',
+    kind: 'tool',
+    time: '2026-10-05T10:00:02Z',
+    tool: { name: 'edit', status: 'completed', file_paths: [`/repo/${path}`] },
+  };
+  const view = render(<Conversation />);
+  fireEvent.click(await screen.findByRole('link', { name: `Open ${path}` }));
+  expect(await screen.findByText('first version')).toBeTruthy();
+  const before = reads();
+  view.rerender(<Conversation behind />);
+  view.rerender(<Conversation behind entries={[...items, edit]} />);
+  expect(reads()).toBe(before);
+  // A shell command changed it, which no item of the conversation tells.
+  body = 'second version';
+  view.rerender(<Conversation entries={[...items, edit]} />);
+  // It is there at once, and stays until the new text is.
+  expect(screen.getByText('first version')).toBeTruthy();
+  expect(await screen.findByText('second version')).toBeTruthy();
+  view.rerender(<Conversation behind entries={[...items, edit]} />);
+  body = null;
+  view.rerender(<Conversation entries={[...items, edit]} />);
+  expect(await screen.findByText('This file is no longer available.')).toBeTruthy();
+});
+
+/** One open file, as its tab holds it. */
+function OpenFile({
+  target,
+  behind = false,
+  ...props
+}: Partial<ComponentProps<typeof FilePreview>> & { target: PreviewTarget; behind?: boolean }) {
+  return (
+    <PanelWidth>
+      <Activity mode={behind ? 'hidden' : 'visible'}>
+        <FilePreview
+          open
+          sessionId="task"
+          workdir="/repo"
+          inline
+          onClose={() => {}}
+          onClosed={() => {}}
+          target={target}
+          {...props}
+        />
+      </Activity>
+    </PanelWidth>
+  );
+}
+
+/** Answers every file with what `now` says of it, once `ready` does. */
+function serveFile(now: { body: string; type?: string; etag?: string; ready?: Promise<void>; down?: boolean }) {
+  vi.mocked(fetch).mockImplementation(async (_, init) => {
+    if (init?.method !== 'HEAD') await now.ready;
+    if (now.down) throw new TypeError('offline');
+    return new Response(init?.method === 'HEAD' ? null : now.body, {
+      headers: {
+        'Content-Type': `${now.type ?? 'text/plain'}; charset=utf-8`,
+        'Content-Length': String(now.body.length),
+        ...(now.etag && { ETag: now.etag }),
+      },
+    });
+  });
+  return () => vi.mocked(fetch).mock.calls.length;
+}
+
+const listed = (...files: { path: string; digest: string }[]) =>
+  ({ supported: true, files: files.map((f) => ({ status: 'modified', additions: 1, deletions: 0, ...f })) }) as Changes;
+
+test('an open file is read again when Changes says that it is another one, not for another file; its old text stays meanwhile', async () => {
+  const now: Parameters<typeof serveFile>[0] = { body: 'edited' };
+  const reads = serveFile(now);
+  const target: PreviewTarget = { url: '/f/a.txt', name: 'a.txt', path: 'a.txt' };
+  const view = render(<OpenFile target={target} changes={null} />);
+  expect(await screen.findByText('edited')).toBeTruthy();
+  const first = reads();
+  // The list comes later than the file, and other files change.
+  view.rerender(<OpenFile target={target} changes={listed()} />);
+  view.rerender(<OpenFile target={target} changes={listed({ path: 'b.txt', digest: '1' })} />);
+  expect(reads()).toBe(first);
+  let answer = () => {};
+  now.ready = new Promise((resolve) => (answer = resolve));
+  now.body = 'by a command';
+  view.rerender(<OpenFile target={target} changes={listed({ path: 'a.txt', digest: '1' })} />);
+  await waitFor(() => expect(reads()).toBeGreaterThan(first));
+  expect(screen.getByText('edited')).toBeTruthy();
+  await act(async () => answer());
+  expect(await screen.findByText('by a command')).toBeTruthy();
+  // A revert takes it off the list.
+  now.body = 'as it was';
+  view.rerender(<OpenFile target={target} changes={listed()} />);
+  expect(await screen.findByText('as it was')).toBeTruthy();
+});
+
+test('a page that did not change keeps its frame as its tab comes back, and one that did loads again', async () => {
+  const now = { body: '<h1>Site</h1>', type: 'text/html', etag: '"1"' };
+  const reads = serveFile(now);
+  const target: PreviewTarget = { url: '/f/index.html', name: 'index.html', path: 'index.html', frameable: true };
+  const view = render(<OpenFile target={target} />);
+  const frame = await screen.findByTitle('Preview index.html');
+  const back = async () => {
+    const before = reads();
+    view.rerender(<OpenFile target={target} behind />);
+    view.rerender(<OpenFile target={target} />);
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await act(async () => {});
+  };
+  await back();
+  expect(screen.getByTitle('Preview index.html')).toBe(frame);
+  now.etag = '"2"';
+  await back();
+  await waitFor(() => expect(screen.getByTitle('Preview index.html')).not.toBe(frame));
+});
+
+test('while the server cannot be reached a file keeps its text, unless the reader asks to read it again', async () => {
+  const now: Parameters<typeof serveFile>[0] = { body: 'still here' };
+  const reads = serveFile(now);
+  const target: PreviewTarget = { url: '/f/a.txt', name: 'a.txt', path: 'a.txt' };
+  const view = render(<OpenFile target={target} />);
+  expect(await screen.findByText('still here')).toBeTruthy();
+  const before = reads();
+  now.down = true;
+  view.rerender(<OpenFile target={target} behind />);
+  view.rerender(<OpenFile target={target} />);
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  await act(async () => {});
+  expect(screen.getByText('still here')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  expect(await screen.findByText('Could not reach the server')).toBeTruthy();
+});
+
+test('a link to another line of the open file goes there and reads nothing, also to the same line again', async () => {
+  const sought = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+  const reads = serveFile({ body: Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n') });
+  const at = (line: number): PreviewTarget => ({ url: `/f/a.txt#L${line}`, name: 'a.txt', path: 'a.txt' });
+  const drawn = (line: number, place: PanelPlace) => (
+    <PlaceContext value={place}>
+      <OpenFile target={at(line)} />
+    </PlaceContext>
+  );
+  const marked = () => document.querySelector('[data-marked]')?.textContent;
+  const view = render(drawn(9, { top: 0 }));
+  await waitFor(() => expect(marked()).toBe('9'));
+  await waitFor(() => expect(sought).toHaveBeenCalledTimes(1));
+  const before = reads();
+  sought.mockClear();
+  view.rerender(drawn(30, { top: 40 }));
+  expect(marked()).toBe('30');
+  expect(sought).toHaveBeenCalledTimes(1);
+  view.rerender(drawn(30, { top: 80 }));
+  expect(sought).toHaveBeenCalledTimes(2);
+  await act(async () => {});
+  expect(reads()).toBe(before);
+});
+
+test('a cited line shows before the changes of its file, and no new version takes the reader from their place', async () => {
+  const sought: (string | null)[] = [];
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+    sought.push(this.textContent);
+  });
+  const text = (first: string) => [first, ...Array.from({ length: 49 }, (_, i) => `line ${i + 2}`)].join('\n');
+  const now = { body: text('one'), lines: [5, 30] };
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (String(input).includes('/changes')) {
+      const hunks = now.lines.map((n) => `@@ -${n} +${n} @@\n-old\n+line ${n}\n`).join('');
+      return Response.json({ path: 'a.txt', patch: `--- a/a.txt\n+++ b/a.txt\n${hunks}` });
+    }
+    return new Response(init?.method === 'HEAD' ? null : now.body, {
+      headers: { 'Content-Type': 'text/plain', 'Content-Length': String(now.body.length) },
+    });
+  });
+  const place: PanelPlace = { top: 0 };
+  const drawn = (digest: string, at = place) => (
+    <PlaceContext value={at}>
+      <OpenFile
+        target={{ url: '/f/a.txt#L20', name: 'a.txt', path: 'a.txt' }}
+        changes={listed({ path: 'a.txt', digest })}
+      />
+    </PlaceContext>
+  );
+  const marked = () => document.querySelector('[data-marked]')?.textContent;
+  const view = render(drawn('1'));
+  // The bar has the change next to that line.
+  expect(await screen.findByText('Change 2 of 2')).toBeTruthy();
+  expect([marked(), ...sought]).toEqual(['20', '20']);
+  fireEvent.click(screen.getByRole('button', { name: 'Previous change' }));
+  expect(screen.getByText('Change 1 of 2')).toBeTruthy();
+  expect([marked(), ...sought]).toEqual([undefined, '20', '5']);
+  // The reader is elsewhere as the agent moves that change.
+  place.top = 400;
+  Object.assign(now, { body: text('new'), lines: [8, 33, 40] });
+  view.rerender(drawn('2'));
+  expect(await screen.findByText('Change 1 of 3')).toBeTruthy();
+  await act(async () => {});
+  expect(sought).toEqual(['20', '5']);
+  // The link again.
+  view.rerender(drawn('2', { top: 400 }));
+  expect([marked(), ...sought]).toEqual(['20', '20', '5', '20']);
+});
+
+test('a line is one of the source: a link to it shows that of Markdown and of a page', async () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+  const marked = () => document.querySelector('[data-marked]')?.textContent;
+  const drawn = (url: string) => (
+    <PlaceContext value={{ top: 0 }}>
+      <OpenFile target={{ url, name: url.slice(3, 9), path: url.slice(3, 7), frameable: true }} />
+    </PlaceContext>
+  );
+  serveFile({ body: '# Title\n\nText' });
+  const view = render(drawn('/f/a.md#L3'));
+  await waitFor(() => expect(marked()).toBe('3'));
+  expect(screen.getByRole('radio', { name: 'Source' }).getAttribute('aria-checked')).toBe('true');
+  view.rerender(drawn('/f/a.md'));
+  expect(await screen.findByRole('heading', { name: 'Title' })).toBeTruthy();
+  view.unmount();
+
+  const reads = serveFile({ body: '<h1>\nSite\n</h1>', type: 'text/html' });
+  const page = render(drawn('/f/a.htm#L2'));
+  await waitFor(() => expect(marked()).toBe('2'));
+  const before = reads();
+  page.rerender(drawn('/f/a.htm#L3'));
+  expect(marked()).toBe('3');
+  await act(async () => {});
+  expect(reads()).toBe(before);
+});
+
+test('the place kept of a file is that of the box that scrolls: the code, or the panel around rendered Markdown', async () => {
+  serveFile({ body: '# Title\n\nText' });
+  const place: PanelPlace = { top: 0 };
+  render(
+    <PlaceContext value={place}>
+      <OpenFile target={{ url: '/f/a.md', name: 'a.md', path: 'a.md' }} />
+    </PlaceContext>,
+  );
+  const outer = (await screen.findByRole('heading', { name: 'Title' })).closest<HTMLElement>('.overflow-y-auto')!;
+  const scroll = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    fireEvent.scroll(el);
+  };
+  scroll(outer, 30);
+  expect(place.top).toBe(30);
+  fireEvent.click(screen.getByRole('radio', { name: 'Source' }));
+  const code = document.querySelector('pre code')!.closest<HTMLElement>('.overflow-x-auto')!;
+  expect(place.top).toBe(0);
+  scroll(code, 70);
+  scroll(outer, 5);
+  expect(place.top).toBe(70);
+});
+
+test("a temporary file's access ends behind another tab and starts again in front", async () => {
+  const temp = '/tmp/work/notes.txt';
+  const calls: string[] = [];
+  let grants = 0;
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/file-grants') && method === 'POST') {
+      grants++;
+      calls.push(`grant ${grants}`);
+      const id = `g${grants}`;
+      return Response.json({ id, url: `/api/file-grants/${id}`, name: 'notes.txt', mime: 'text/plain', size: 4 });
+    }
+    if (method === 'DELETE') calls.push(`revoke ${url.slice(url.lastIndexOf('/') + 1)}`);
+    return new Response('temp', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '4' } });
+  });
+  const target: PreviewTarget = { tempPath: temp, name: 'notes.txt' };
+  const draw = (behind: boolean) => <OpenFile target={target} behind={behind} />;
+  const view = render(draw(false));
+  expect(await screen.findByText('temp')).toBeTruthy();
+  expect(
+    screen.getByText(/expires after five minutes, or when this preview closes or goes behind another tab/),
+  ).toBeTruthy();
+  view.rerender(draw(true));
+  await waitFor(() => expect(calls).toEqual(['grant 1', 'revoke g1']));
+  view.rerender(draw(false));
+  expect(screen.getByText('temp')).toBeTruthy();
+  await waitFor(() => expect(calls).toEqual(['grant 1', 'revoke g1', 'grant 2']));
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: 'Open in new tab' }).getAttribute('href')).toContain('g2'),
+  );
 });
 
 test('a PDF opens in place', async () => {

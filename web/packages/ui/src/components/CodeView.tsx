@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../lib/cn';
 import type { LensChange } from '../lib/lens';
+import { PlaceContext, type PanelPlace } from '../lib/panelTabs';
 import { Highlighted } from './common';
 
 /** The highlight.js name for a path: its extension, or the whole name for `Makefile` and the like. */
@@ -27,6 +28,7 @@ export function CodeView({
 }: Readonly<{
   path: string;
   text: string;
+  /** A cited line: marked, and scrolled to in place of the change in view. */
   line?: number;
   changes?: readonly LensChange[];
   /** The change in view, ringed and scrolled to. */
@@ -47,14 +49,23 @@ export function CodeView({
     const frame = requestAnimationFrame(() => setLit({ text, count: count + 1 }));
     return () => cancelAnimationFrame(frame);
   }, [count, slices.parts.length, text]);
-  // A cited line (`a.go:12`, `#L12`) is marked and scrolled into view once per text; a focused change wins.
+  // A cited line (`a.go:12`, `#L12`) is marked and scrolled into view once each time it is asked for, and so is the change in view.
+  const marked = line !== undefined && line >= 1 && line <= slices.lines ? line : undefined;
   const focused = focus !== undefined ? changes?.[focus] : undefined;
-  const target = focused ? Math.min(focused.line, slices.lines) : line;
-  const marked = !focused && line !== undefined && line >= 1 && line <= slices.lines ? line : undefined;
+  const target = marked ?? (focused && Math.min(focused.line, slices.lines));
+  const asked = marked ? `line ${marked}` : focused ? `change ${focus}` : '';
   const mark = useRef<HTMLLIElement>(null);
+  // Not again as its tab comes back to the front, nor away from the place an earlier visit left.
+  const place = useContext(PlaceContext);
+  const sought = useRef<{ asked: string; place: PanelPlace | null; changes?: readonly LensChange[] }>(null);
   useEffect(() => {
-    mark.current?.scrollIntoView({ block: 'center' });
-  }, [target, text]);
+    const was = sought.current;
+    sought.current = { asked, place, changes };
+    if (was?.asked === asked && was.place === place) return;
+    // Marks that come, or move with a new version of the file, take no reader from their place.
+    const news = was?.place === place && was.changes !== changes;
+    if (!place?.held && !(news && place?.top)) mark.current?.scrollIntoView({ block: 'center' });
+  }, [asked, place, changes]);
   const added = useMemo(() => {
     const set = new Set<number>();
     for (const c of changes ?? []) for (let i = 0; i < c.added; i++) set.add(c.line + i);

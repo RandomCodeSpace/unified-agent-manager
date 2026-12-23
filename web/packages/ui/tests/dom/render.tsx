@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
+import { rememberedTabs } from '../../src/lib/panelTabs';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 // The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
@@ -25,6 +26,8 @@ export const withUam = (expected: string | RegExp) => (_: string, el: Element | 
 
 export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
+  // As a page just loaded.
+  rememberedTabs.clear();
   const mock = install();
   // Under a stopped clock (clock.ts) its presses move the clock themselves.
   const user = userEvent.setup({ advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)) });

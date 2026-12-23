@@ -28,6 +28,7 @@ export function useChanges({
   const [failed, setFailed] = useState<{ changes: ChangesData | null; error: string } | null>(null);
   const [tick, setTick] = useState(0);
   const request = useRef<AbortController | null>(null);
+  const read = useRef(false);
 
   const error = failed && failed.changes === changes ? failed.error : changesError;
   // By folder, then name: the list reads like the tree it came from.
@@ -52,6 +53,7 @@ export function useChanges({
       .then((list) => {
         if (controller.signal.aborted) return;
         setFailed(null);
+        read.current = true;
         onChanges(list);
       })
       .catch((e: unknown) => {
@@ -61,8 +63,13 @@ export function useChanges({
         if (request.current === controller) request.current = null;
       });
   });
+  // Back from another tab, a list that was read here is as old as the visit there.
+  const again = useEffectEvent(() => {
+    if (read.current) refresh();
+  });
   useEffect(() => {
     if (!open || !active) return;
+    again();
     let timer: number | undefined;
     const schedule = () => {
       timer = window.setInterval(() => {

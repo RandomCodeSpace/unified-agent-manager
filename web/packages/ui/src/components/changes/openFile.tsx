@@ -8,9 +8,12 @@ import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Menu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
+import { AwayComment } from './comments';
 import { Counts, splitPath } from './fileFacts';
+import { useKeptScroll } from '../ui/side-panel';
 import { FileView } from './fileView';
-import { filePatch, lineIndex, withoutWhitespace } from './patch';
+import { filePatch, lineIndex, withoutWhitespace, type Anchor } from './patch';
+import type { CommentDraft } from './useReview';
 
 /** The open file: its path and what to know about it, Viewed and its actions, and its diff with Revert and Comment on each change. */
 export function OpenFile({
@@ -20,6 +23,7 @@ export function OpenFile({
   onViewed,
   onOpenFile,
   comments,
+  draft,
   onComment,
   onRemoveComment,
   onRevert,
@@ -27,6 +31,7 @@ export function OpenFile({
   draftLine,
   hideWhitespace,
   onHideWhitespace,
+  onAsked,
 }: Readonly<{
   sessionId: string;
   file: ChangeFile;
@@ -35,13 +40,15 @@ export function OpenFile({
   /** Opens the file in the viewer; unset for a file outside the Thread's folder. */
   onOpenFile?: (opener: HTMLElement) => void;
   comments: ReviewComment[];
+  draft?: CommentDraft;
   onComment?: (comment: Omit<ReviewComment, 'id'>) => void;
   onRemoveComment: (id: string) => void;
-  onRevert?: (hunk: string) => Promise<void>;
+  onRevert?: (path: string, hunk: string) => Promise<void>;
   onRevertFile?: () => void;
   draftLine?: number;
   hideWhitespace: boolean;
   onHideWhitespace: (hide: boolean) => void;
+  onAsked?: () => void;
 }>) {
   const api = useApi();
   const viewedId = useId();
@@ -61,16 +68,28 @@ export function OpenFile({
   }, [api, sessionId, f.path, key, diff?.key, diff?.file]);
   const file = diff?.file ?? null;
   const patch = useMemo(() => filePatch(file), [file]);
-  const quiet = useMemo(() => {
-    if (!hideWhitespace || !patch || patch instanceof Error) return undefined;
-    const shown = withoutWhitespace(patch.hunks);
-    // A line asked for shows with the whole diff when it is a hidden one.
-    const lost = draftLine !== undefined && lineIndex(shown.hunks, { side: 'new', line: draftLine }) < 0;
-    return lost ? undefined : shown;
-  }, [hideWhitespace, patch, draftLine]);
+  const hunks = patch && !(patch instanceof Error) ? patch.hunks : null;
+  const fileComments = useMemo(() => comments.filter((c) => c.path === f.path), [comments, f.path]);
+  /** The comment that is being written in this file. */
+  const written = onComment && draft?.at?.path === f.path ? draft.at : null;
+  const filtered = useMemo(
+    () => (hideWhitespace && hunks ? withoutWhitespace(hunks) : undefined),
+    [hideWhitespace, hunks],
+  );
+  // The whole diff shows while the filter would hide a line that is asked for, or one with a comment that is not sent.
+  const whole = useMemo(() => {
+    if (!filtered || !hunks) return false;
+    const hides = (at: Pick<Anchor, 'side' | 'line'>) => lineIndex(filtered.hunks, at) < 0 && lineIndex(hunks, at) >= 0;
+    return (
+      (draftLine !== undefined && hides({ side: 'new', line: draftLine })) ||
+      (!!written && hides(written)) ||
+      fileComments.some(hides)
+    );
+  }, [filtered, hunks, draftLine, written, fileComments]);
+  const quiet = whole ? undefined : filtered;
   // A whole file is reverted only when all that goes was on screen: not with a change hidden, nor before the diff of
   // the file as it is now is read, nor when that read failed.
-  const unseen = hideWhitespace && (f.only_whitespace || quiet?.hides || diff?.key !== key || !!diff.error);
+  const unseen = hideWhitespace && ((f.only_whitespace && !whole) || quiet?.hides || diff?.key !== key || !!diff.error);
   const [, copy] = useCopied();
   const items: ActionItem[] = [
     { key: 'copy', label: 'Copy path', icon: <Copy />, onSelect: () => copy(f.path) },
@@ -112,7 +131,9 @@ export function OpenFile({
   ];
   const risk = riskOf(f.path);
   const { dir, name } = splitPath(f.path);
-  const fileComments = useMemo(() => comments.filter((c) => c.path === f.path), [comments, f.path]);
+  const scroller = useKeptScroll('diff');
+  // The file changed since: the line it is on is in no part of the diff any more.
+  const away = written && file && !(hunks && lineIndex(hunks, written) >= 0) ? written : null;
   return (
     <section data-change-file={f.path} aria-label={f.path} className="flex min-h-40 min-w-0 flex-1 flex-col">
       <div className="shrink-0 px-3 py-1.5">
@@ -198,8 +219,15 @@ export function OpenFile({
           </div>
         </div>
       </div>
-      {/* The panel's own background again: the browser scrolls only an opaque pane without drawing the page anew (css.test.ts). */}
-      <div data-diff-scroller="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas px-3 pb-3">
+      {/* Its place comes back once there is something to scroll. The panel's own background again: the browser scrolls only an opaque pane without drawing the page anew (css.test.ts). */}
+      <div
+        ref={diff?.file ? scroller : undefined}
+        data-diff-scroller=""
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas px-3 pb-3"
+      >
+        {away && draft && onComment && (
+          <AwayComment at={away} box={draft} why="is not in the diff any more" onComment={onComment} />
+        )}
         <div className="overflow-hidden rounded-md bg-raised shadow-raised">
           <FileView
             path={f.path}
@@ -208,11 +236,13 @@ export function OpenFile({
             error={diff?.error ?? null}
             bare
             comments={fileComments}
+            draft={draft}
             onComment={onComment}
             onRemoveComment={onRemoveComment}
             onRevert={onRevert}
             draftLine={draftLine}
             quiet={quiet}
+            onAsked={onAsked}
           />
         </div>
       </div>

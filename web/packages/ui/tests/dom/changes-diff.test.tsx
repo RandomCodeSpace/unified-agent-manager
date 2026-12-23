@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import type { FileDiff } from '../../src/api';
+import type { FileDiff, SessionSummary } from '../../src/api';
 import { FileView } from '../../src/components/changes/fileView';
+import { useReview } from '../../src/components/changes/useReview';
 
 afterEach(() => {
   document.getSelection()?.removeAllRanges();
@@ -285,7 +286,11 @@ test('a posted comment is in the text of a slice that is not drawn, and selected
 test('a comment being written keeps its box while its line is far from the view', () => {
   const view = watchedView();
   const saved = vi.fn();
-  render(<FileView path="f.txt" file={long} error={null} onComment={saved} />);
+  function Reviewed() {
+    const { draft } = useReview({ id: 't' } as SessionSummary);
+    return <FileView path="f.txt" file={long} error={null} draft={draft} onComment={saved} />;
+  }
+  render(<Reviewed />);
   view.move(true, 21);
   fireEvent.click(screen.getByRole('button', { name: 'Comment on removed line 996' }));
   const box = screen.getByRole('textbox', { name: 'Comment on removed line 996' });

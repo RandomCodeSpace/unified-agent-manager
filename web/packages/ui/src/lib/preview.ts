@@ -11,6 +11,8 @@ export interface PreviewMetadata {
   kind: PreviewKind;
   /** The file came from the Project's folder. */
   fromProject?: FromProject;
+  /** Moves with the content, where the server says. */
+  stamp?: string;
 }
 export interface TextPreview {
   text: string;
@@ -185,11 +187,13 @@ export function previewMetadata(headers: Headers): PreviewMetadata {
   const size =
     length !== null && /^\d+$/.test(length) && Number.isSafeInteger(Number(length)) ? Number(length) : undefined;
   const from = headers.get('Uam-From-Project');
+  const stamp = headers.get('ETag') ?? headers.get('Last-Modified');
   return {
     mime,
     size,
     kind: previewKind(mime),
     ...(from === 'removed' || from === 'missing' ? { fromProject: from } : {}),
+    ...(stamp && { stamp }),
   };
 }
 

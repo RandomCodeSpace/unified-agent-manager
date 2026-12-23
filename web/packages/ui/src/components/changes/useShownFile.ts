@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 import type { ChangeFile, SessionSummary } from '../../api';
+import { markPlace, type PanelPlace } from '../../lib/panelTabs';
+import { restoreScroll } from '../../lib/restoreScroll';
 import { turnFile } from '../../lib/review';
 
 /** What Changes opens on: a turn's edited files (its first one opened), or one file and line to comment on (Lens). */
@@ -9,26 +11,6 @@ export interface ChangesTurn {
   at: number;
   /** A new-side line of the first file whose comment box opens. */
   line?: number;
-}
-
-/** Where the list of Changes was left in a Thread: the next open from the header scrolls back to it. */
-export interface ChangesPlace {
-  scrollTop: number;
-}
-
-/** Scrolls `el` back to `top` while its content grows in over the next frames (diff slices, a late image), until it holds or the reader scrolls. */
-export function restoreScroll(el: HTMLElement, top: number): () => void {
-  let frame = 0,
-    tries = 0,
-    last = -1;
-  const apply = () => {
-    if (last >= 0 && el.scrollTop !== last) return;
-    el.scrollTop = top;
-    last = el.scrollTop;
-    if (last < top && tries++ < 30) frame = requestAnimationFrame(apply);
-  };
-  apply();
-  return () => cancelAnimationFrame(frame);
 }
 
 /** Which files the list shows and which one is open: the filter, the steps through the list, a turn's ask, and the list's place. */
@@ -44,7 +26,8 @@ export function useShownFile({
   loaded: boolean;
   files: ChangeFile[];
   turn: ChangesTurn | null;
-  memory?: RefObject<ChangesPlace | null>;
+  /** Where the reader left Changes; written as they read on. */
+  memory: PanelPlace;
 }>) {
   const committedCount = files.filter((f) => f.committed === 'committed').length;
   // Files whose whole change is committed go below the rest, which still need a look; the filter narrows to one group.
@@ -62,7 +45,9 @@ export function useShownFile({
 
   // The list stays on top (beside the diff when expanded) and one change is always open under it: the file chosen,
   // else the first listed. `picked`: the reader chose it, not a turn's ask.
-  const [opened, setOpened] = useState<{ id: string; path: string; picked?: boolean } | null>(null);
+  const [opened, setOpened] = useState<{ id: string; path: string; picked?: boolean } | null>(() =>
+    memory.file ? { id: session.id, path: memory.file } : null,
+  );
   // The session whose list is shown alone: Back on a phone left the file chosen in it.
   const [alone, setAlone] = useState('');
   const chosen = opened?.id === session.id ? listed.findIndex((f) => f.path === opened.path) : -1;
@@ -83,8 +68,11 @@ export function useShownFile({
         turn.files,
       )
     : null;
-  const [shown, setShown] = useState<{ at: number; path: string } | null>(null);
-  // Leaving the file ends the ask: its comment box does not open again on the next visit.
+  // An ask followed before this panel was drawn anew is not followed again.
+  const [shown, setShown] = useState<{ at: number; path: string } | null>(() =>
+    memory.turn ? { at: memory.turn, path: '' } : null,
+  );
+  // Leaving the file, or the comment box that opens, ends the ask: the box does not open again on the next visit.
   const used = () => setShown((s) => s && { ...s, path: '' });
   if (turn && target && shown?.at !== turn.at) {
     setShown({ at: turn.at, path: target });
@@ -101,24 +89,26 @@ export function useShownFile({
           setAlone(session.id);
         }
       : null;
-  const [left] = useState(() => (turn ? null : (memory?.current ?? null)));
-  const scrolled = useRef(left?.scrollTop ?? 0);
   const keepPlace = (e: UIEvent<HTMLElement>) => {
-    scrolled.current = e.currentTarget.scrollTop;
+    markPlace(memory, { top: e.currentTarget.scrollTop });
   };
-  useEffect(
-    () => () => {
-      if (memory) memory.current = { scrollTop: scrolled.current };
-    },
-    [memory],
-  );
   const filePath = openFile?.path;
+  const followed = shown?.at;
+  useEffect(() => {
+    if (!loaded) return;
+    if (memory.file !== filePath) markPlace(memory, { file: filePath, diff: 0 });
+    markPlace(memory, { turn: followed });
+  }, [memory, loaded, filePath, followed]);
   useLayoutEffect(() => {
     const el = body.current;
-    if (el && files.length) return restoreScroll(el, scrolled.current);
-  }, [files.length]);
+    if (el && files.length) return restoreScroll(el, memory.top);
+  }, [memory, files.length]);
+  // Once per file: back from another tab the list is where the reader left it, also away from the open file.
+  const sought = useRef(memory.file);
   useLayoutEffect(() => {
-    if (filePath) body.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    if (!filePath || sought.current === filePath) return;
+    sought.current = filePath;
+    body.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [filePath]);
   // At an end of the list a step button reads disabled and keeps its tip and its focus.
   const step = (by: number) => {
@@ -139,6 +129,7 @@ export function useShownFile({
     toList,
     step,
     draftLine,
+    used,
     body,
     keepPlace,
   };

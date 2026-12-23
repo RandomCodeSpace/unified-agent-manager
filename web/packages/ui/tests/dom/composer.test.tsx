@@ -554,28 +554,24 @@ describe('pickers', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
   });
 
-  test('beside the conversation, the output panel keeps composer focus on Esc and gives way to Changes', async () => {
+  test('beside the conversation, the output panel leaves the focus and Esc to the composer, and gives way to Changes', async () => {
     const happy = (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } })
       .happyDOM;
     happy.setViewport({ width: 1440, height: 900 });
     try {
       const { user } = await openTask('t3');
-      const run = async () => {
-        await user.click(composer());
-        await user.type(composer(), '/context');
-        await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', {
-          name: /^\/context/,
-        });
-        await user.keyboard('{Enter}{Enter}');
-        return screen.findByRole('region', { name: 'Output of /context' });
-      };
-      const region = await run();
+      await user.click(composer());
+      await user.type(composer(), '/context');
+      await within(await screen.findByRole('listbox', { name: 'Commands' })).findByRole('option', {
+        name: /^\/context/,
+      });
+      await user.keyboard('{Enter}{Enter}');
+      const region = await screen.findByRole('region', { name: 'Output of /context' });
       expect(region.closest('aside')?.getAttribute('aria-label')).toBe('Command output');
       expect(screen.getByText('Output of /context is in the side panel.')).toBeTruthy();
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
+      expect(screen.getByRole('region', { name: 'Output of /context' })).toBe(region);
       expect(document.activeElement).toBe(composer());
-      await run();
       await openFromMenu(user, /^Changes/);
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Output of /context' })).toBeNull());
       expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();

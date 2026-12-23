@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { FileDiff, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { FileDiff, Maximize2, Minimize2, RefreshCw } from 'lucide-react';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
+import type { PanelPlace } from '../lib/panelTabs';
 import { useBackCloses } from '../lib/sheetHistory';
 import { readJSON, writeJSON } from '../lib/storage';
-import { CommentBatch } from './changes/comments';
+import { AwayComment, CommentBatch } from './changes/comments';
 import { FilesPane } from './changes/filesPane';
 import { FileSteps, HeadCounts } from './changes/head';
 import { OpenFile } from './changes/openFile';
 import { RevertDialog, useRevert } from './changes/revert';
 import { useChanges } from './changes/useChanges';
 import { useReview } from './changes/useReview';
-import { useShownFile, type ChangesPlace, type ChangesTurn } from './changes/useShownFile';
+import { useShownFile, type ChangesTurn } from './changes/useShownFile';
 import { Note } from './common';
 import { ShipButton } from './ShipDialog';
-import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
+import { PanelClose, PanelHeader, SidePanel, TakesFocus } from './ui/side-panel';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
 
@@ -65,13 +66,14 @@ export function ChangesSheet({
   onClosed: () => void;
   /** Opens the whole file in the file viewer (Lens). */
   onOpenFile: (path: string, opener: HTMLElement) => void;
-  /** This Thread's last place in the list, written as the sheet leaves; a turn's ask opens its file instead. */
-  memory?: RefObject<ChangesPlace | null>;
+  /** Where the reader left the list and which file was open; a turn's ask opens its file instead. */
+  memory: PanelPlace;
 }>) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const takesFocus = useContext(TakesFocus);
   useEffect(() => {
-    closeRef.current?.focus({ preventScroll: true });
-  }, []);
+    if (takesFocus) closeRef.current?.focus({ preventScroll: true });
+  }, [takesFocus]);
 
   const list = useChanges({ session, changes, changesError, isDefaultPending, open, active, onChanges });
   const { data, files, reread } = list;
@@ -82,11 +84,13 @@ export function ChangesSheet({
   useBackCloses(open && !inline && !!toList, () => toList?.());
   const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
   const editable = !readOnly(session);
+  // The file of an unfinished comment can leave the list.
+  const written = review.draft.at;
+  const away = editable && data?.supported && written && !files.some((f) => f.path === written.path) ? written : null;
   const [hideWhitespace, setHideWhitespace] = useState(() => readJSON<boolean>(WHITESPACE_KEY, false) === true);
 
   return (
     <SidePanel
-      id="changes"
       inline={inline}
       expanded={expanded}
       open={open}
@@ -95,9 +99,37 @@ export function ChangesSheet({
       label="Changes"
       focusSheet
     >
-      <PanelHeader className="@container/changes gap-1">
-        <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        <h2 className="shrink-0 text-title text-ink">Changes</h2>
+      <PanelHeader
+        className="@container/changes gap-1"
+        title={
+          <>
+            <FileDiff aria-hidden="true" className="size-4 shrink-0 text-muted" />
+            <h2 className="shrink-0 text-title text-ink">Changes</h2>
+          </>
+        }
+        end={
+          <>
+            {onExpand && (
+              <Button
+                size={expanded ? 'md' : 'icon-md'}
+                aria-label={expanded ? 'Show beside the thread, Esc' : 'Expand changes'}
+                title={expanded ? 'Show beside the thread (Esc)' : 'Expand changes'}
+                className="text-muted"
+                onClick={() => onExpand(!expanded)}
+              >
+                {expanded ? (
+                  <>
+                    <Minimize2 /> Show beside the thread <kbd className="text-caption">Esc</kbd>
+                  </>
+                ) : (
+                  <Maximize2 />
+                )}
+              </Button>
+            )}
+            <PanelClose ref={closeRef} label="Close changes" esc={!expanded} onClick={onClose} />
+          </>
+        }
+      >
         {data?.supported ? (
           <HeadCounts
             files={files}
@@ -114,34 +146,6 @@ export function ChangesSheet({
             <RefreshCw />
           </Button>
         </Tip>
-        <PanelWidthButton />
-        {onExpand && (
-          <Button
-            size={expanded ? 'md' : 'icon-md'}
-            aria-label={expanded ? 'Show beside the thread, Esc' : 'Expand changes'}
-            title={expanded ? 'Show beside the thread (Esc)' : 'Expand changes'}
-            className="text-muted"
-            onClick={() => onExpand(!expanded)}
-          >
-            {expanded ? (
-              <>
-                <Minimize2 /> Show beside the thread <kbd className="text-caption">Esc</kbd>
-              </>
-            ) : (
-              <Maximize2 />
-            )}
-          </Button>
-        )}
-        <Button
-          ref={closeRef}
-          size="icon-md"
-          aria-label="Close changes"
-          title={expanded ? 'Close changes' : 'Close changes (Esc)'}
-          className="text-muted"
-          onClick={onClose}
-        >
-          <X />
-        </Button>
       </PanelHeader>
       {revertError && (
         <Note tone="error" role="alert" className="shrink-0 px-3 pb-1">
@@ -172,10 +176,11 @@ export function ChangesSheet({
                 : undefined
             }
             comments={comments}
+            draft={review.draft}
             onComment={editable ? review.addComment : undefined}
             onRemoveComment={review.removeComment}
             // Session tracking does not prove who wrote a file, so only edit-tool changes revert, and only those the service will.
-            onRevert={revertible(openFile) ? (hunk) => revert(openFile.path, hunk) : undefined}
+            onRevert={revertible(openFile) ? revert : undefined}
             onRevertFile={revertible(openFile) ? () => confirm.ask(openFile) : undefined}
             draftLine={shown.draftLine}
             hideWhitespace={hideWhitespace}
@@ -183,9 +188,15 @@ export function ChangesSheet({
               setHideWhitespace(hide);
               writeJSON(WHITESPACE_KEY, hide);
             }}
+            onAsked={shown.used}
           />
         )}
       </div>
+      {away && (
+        <div className="px-3 pt-2">
+          <AwayComment at={away} box={review.draft} why="has no changes any more" onComment={review.addComment} />
+        </div>
+      )}
       {editable && (comments.length > 0 || review.sendNote) && (
         <CommentBatch
           comments={comments}

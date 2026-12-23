@@ -55,6 +55,18 @@ test('review state round-trips, drops malformed parts, and empties to no key', (
   assert.deepEqual(staleReviewKeys(['uam.review.a', 'uam.review.b', 'uam.draft.b'], ['a']), ['uam.review.b']);
 });
 
+test('a comment that is being written is kept with the review, once it has words', () => {
+  const draft = { path: 'a.go', line: 2, side: 'new' as const, code: 'x', body: 'Why ' };
+  const kept = serializeReview({ viewed: {}, comments: [], draft });
+  assert.deepEqual(parseReview(kept), { viewed: {}, comments: [], draft });
+  assert.equal(serializeReview({ viewed: {}, comments: [], draft: { ...draft, body: ' ' } }), null);
+  assert.equal(
+    serializeReview({ viewed: { 'a.go': 'd1' }, comments: [], draft: { ...draft, body: '' } }),
+    '{"viewed":{"a.go":"d1"},"comments":[]}',
+  );
+  assert.deepEqual(parseReview('{"draft":{"path":"a.go","line":"2"}}'), { viewed: {}, comments: [] });
+});
+
 test('viewed follows the digest, or status and counts without one', () => {
   const r = { viewed: { 'a.go': 'd1', 'b.go': 'modified:1:0' }, comments: [] };
   assert.equal(viewState(r, { path: 'a.go', status: 'modified', additions: 1, deletions: 0, digest: 'd1' }), 'viewed');

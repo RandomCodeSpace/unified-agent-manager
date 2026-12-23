@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 import { MessageSquarePlus, Undo2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { hunkText } from '../../lib/lens';
@@ -6,8 +6,9 @@ import type { ReviewComment } from '../../lib/review';
 import { Highlighted } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { CommentBox, type Written } from './comments';
+import { CommentBox } from './comments';
 import { changedWords, numberedLines, type Anchor, type DiffHunk, numbersAt, type QuietDiff } from './patch';
+import type { CommentDraft } from './useReview';
 
 /** What the rows of a diff can do besides showing it: comments on their lines and Revert on each hunk. */
 export interface LineNotes {
@@ -15,11 +16,10 @@ export interface LineNotes {
   glyph: string;
   comments: ReviewComment[];
   draft: Anchor | null;
-  /** What is written of the draft. */
-  written: RefObject<Written>;
+  /** The draft's box. */
+  box?: CommentDraft;
   open?: (anchor: Anchor) => void;
   save: (body: string) => void;
-  cancel: () => void;
   remove?: (id: string) => void;
   /** Reverts hunk `hi` from its patch text. */
   revert?: (hi: number, text: string) => void;
@@ -212,16 +212,11 @@ export function renderHunk(
         </tr>,
       );
     }
-    if (notes.draft?.side === anchor.side && notes.draft.line === anchor.line) {
+    if (notes.box && notes.draft?.side === anchor.side && notes.draft.line === anchor.line) {
       rows.push(
         <tr key={`d-${hi}-${li}`} className="note">
           <td colSpan={3} className="px-2 py-1 font-sans whitespace-normal">
-            <CommentBox
-              label={label ?? 'Comment'}
-              textRef={notes.written}
-              onSave={notes.save}
-              onCancel={notes.cancel}
-            />
+            <CommentBox label={label ?? 'Comment'} box={notes.box} onSave={notes.save} />
           </td>
         </tr>,
       );

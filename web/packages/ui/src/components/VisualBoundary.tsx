@@ -5,6 +5,7 @@ import { Button } from './ui/button';
 type Props = Readonly<{
   fallback: ReactNode | ((error: unknown) => ReactNode);
   /** A change shows the children again after a throw. */ resetKey?: unknown;
+  onFail?: () => void;
   children: ReactNode;
 }>;
 
@@ -19,6 +20,10 @@ export class VisualBoundary extends Component<Props, { failed: boolean; error?: 
 
   static getDerivedStateFromError(error: unknown): { failed: boolean; error: unknown } {
     return { failed: true, error };
+  }
+
+  componentDidCatch() {
+    this.props.onFail?.();
   }
 
   componentDidUpdate(prev: Props) {
@@ -40,11 +45,19 @@ export function Contained({
   what,
   of,
   close,
+  onFail,
   children,
-}: Readonly<{ what: string; of: unknown; close?: { label: string; onClose: () => void }; children: ReactNode }>) {
+}: Readonly<{
+  what: string;
+  of: unknown;
+  close?: { label: string; onClose: () => void };
+  onFail?: () => void;
+  children: ReactNode;
+}>) {
   return (
     <VisualBoundary
       resetKey={of}
+      onFail={onFail}
       fallback={
         <p className="flex items-center gap-2 text-ui text-muted">
           {what} could not be shown.

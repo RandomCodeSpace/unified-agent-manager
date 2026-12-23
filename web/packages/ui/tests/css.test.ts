@@ -334,6 +334,22 @@ const LOOKS = [
     'a state on a Thread row is coloured text without a fill',
   ],
   [
+    'components/task/TabStrip.tsx',
+    /chosen\s*\? '[^']*\bforced-chosen'\s*: '[^']*\bforced-edge'/,
+    'in forced colours the tab in front of a side panel has the thick edge and the others the thin one',
+  ],
+  [
+    'components/task/TabStrip.tsx',
+    /role="tab"(?:(?!onClick)[\s\S])*\bpointer-coarse:min-w-11\b/,
+    'a side panel tab with a short name is 44px wide to a touch',
+  ],
+  [
+    'components/FilePreview.tsx',
+    /<PanelClose (?:(?!\/>)[\s\S])*\bsize=/,
+    "a file's Close is as big as that of every panel: no hit area over its neighbour",
+    false,
+  ],
+  [
     'components/sidebar/row.tsx',
     /const selectedRow =\s*'bg-tint-selected text-ink [^']*'[\s\S]*?selected \? selectedRow : 'group-hover\/row:bg-fill-hover'/,
     'only the open Thread row is tinted; the others tint under the pointer',

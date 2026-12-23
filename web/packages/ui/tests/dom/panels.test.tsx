@@ -722,7 +722,9 @@ describe('changes', () => {
   test('inline, a panel replaced by another leaves at once; with the work column closed a plain close still slides it out first', async () => {
     wide();
     localStorage.setItem('uam.workColumn', 'false');
-    const aside = (label: string) => document.querySelector(`aside[aria-label="${label}"]`);
+    // One behind another is still there, not drawn.
+    const aside = (label: string) =>
+      document.querySelector(`aside[aria-label="${label}"]:not([style*="display: none"])`);
     const { user } = await openTask('t-chart');
     const menuItem = async (name: RegExp | string) =>
       user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name }));
@@ -736,7 +738,7 @@ describe('changes', () => {
     await menuItem('Changes');
     expect(aside('Pinned charts')).toBeNull();
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
-    await user.click(screen.getByRole('button', { name: 'Close changes' }));
+    await user.click(screen.getByRole('button', { name: 'Close all tabs' }));
     expect(aside('Changes')).toBeTruthy();
     await waitFor(() => expect(aside('Changes')).toBeNull());
   });

@@ -1,6 +1,6 @@
 // Revert in Changes: what may be reverted, the call that does it, and the question before a whole file. Work can be
 // lost here.
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, readOnly, type ChangeFile, type SessionSummary } from '../../api';
 import { AlertDialog, useConfirm } from '../ui/dialog';
@@ -16,18 +16,23 @@ export function useRevert(session: SessionSummary, reread: () => void) {
   const confirm = useConfirm<ChangeFile>();
   const [reverting, setReverting] = useState(false);
   const [revertError, setRevertError] = useState<string | null>(null);
-  const revert = async (path: string, ...rest: [hunk?: string, digest?: string, oldPath?: string]) => {
-    setRevertError(null);
-    try {
-      await api.revertChange(session.id, path, ...rest);
-      reread();
-    } catch (e) {
-      // The service's refusal often names the file already, as "<path>: why".
-      const message = describeError(e);
-      setRevertError(message.includes(`${path}:`) ? message : `Could not revert ${path}: ${message}`);
-      throw e;
-    }
-  };
+  const { id } = session;
+  // Stable, so that a long diff is left alone while the panel around it changes.
+  const revert = useCallback(
+    async (path: string, ...rest: [hunk?: string, digest?: string, oldPath?: string]) => {
+      setRevertError(null);
+      try {
+        await api.revertChange(id, path, ...rest);
+        reread();
+      } catch (e) {
+        // The service's refusal often names the file already, as "<path>: why".
+        const message = describeError(e);
+        setRevertError(message.includes(`${path}:`) ? message : `Could not revert ${path}: ${message}`);
+        throw e;
+      }
+    },
+    [api, id, reread],
+  );
   const revertFile = () => {
     const f = confirm.target;
     if (!f) return;

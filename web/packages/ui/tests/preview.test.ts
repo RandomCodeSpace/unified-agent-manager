@@ -180,6 +180,10 @@ test('preview type and size come from response headers, and links retain native 
     previewMetadata(new Headers({ 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': '42' })),
     { mime: 'text/html', size: 42, kind: 'html' },
   );
+  // What moves with the content, by the server's own mark or else by its time.
+  const time = 'Wed, 23 Dec 2026 10:00:00 GMT';
+  assert.equal(previewMetadata(new Headers({ ETag: '"5-1"', 'Last-Modified': time })).stamp, '"5-1"');
+  assert.equal(previewMetadata(new Headers({ 'Last-Modified': time })).stamp, time);
   assert.equal(previewMetadata(new Headers({ 'Content-Type': 'application/problem+json' })).kind, 'text');
   assert.equal(previewMetadata(new Headers({ 'Content-Type': 'application/octet-stream' })).kind, 'binary');
   assert.equal(previewMetadata(new Headers({ 'Content-Length': '-1' })).size, undefined);

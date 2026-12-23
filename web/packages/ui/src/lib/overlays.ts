@@ -1,4 +1,4 @@
-import { startTransition, useEffect } from 'react';
+import { startTransition } from 'react';
 
 /** The Thread's actions menu in its header: where the focus goes when what opened a panel is gone. */
 export const THREAD_ACTIONS = 'thread-actions';
@@ -24,16 +24,4 @@ export function editing(): boolean {
 export function sessionsUpdate(update: () => void) {
   if (keysTaken()) return update();
   startTransition(update);
-}
-
-/** Inline, a side panel is no dialog: Esc closes it while `active`, unless a popup owns the key or a view covers the Thread. */
-export function useInlineEscape(active: boolean, onClose: () => void) {
-  useEffect(() => {
-    if (!active) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !popupOpen() && !threadCovered()) onClose();
-    };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [active, onClose]);
 }

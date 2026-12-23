@@ -4,6 +4,7 @@ import { getInstanceByDom } from 'echarts/core';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Chart, type PinnedChart, type Project } from '../../src/api';
 import { ChartCard, PinnedChartsPanel } from '../../src/components/Chart';
+import { PanelWidth } from '../../src/components/ui/side-panel';
 import * as data from '../../src/mock/data';
 import { openFromMenu, openMenu, openTask, wide } from './render';
 
@@ -467,7 +468,9 @@ describe('charts', () => {
     const read = vi.spyOn(api, 'pinnedCharts').mockResolvedValue(pins);
     const project = { id: 'p1', name: 'Demo', path: '/demo', badge: 'blue', charts: 2 } as Project;
     try {
-      render(<PinnedChartsPanel project={project} inline open onClose={() => {}} onClosed={() => {}} />);
+      render(<PinnedChartsPanel project={project} inline open onClose={() => {}} onClosed={() => {}} />, {
+        wrapper: PanelWidth,
+      });
       const loaded = within(await screen.findByRole('region', { name: 'Files by language' }));
       expect(loaded.getByText('Snapshot, just now')).toBeTruthy();
       expect(loaded.queryByText(/not read yet/)).toBeNull();
