@@ -18,26 +18,33 @@ const readOnly = (s: SessionSummary): boolean => s.stage === 'settled' || s.stag
 /** What a Task shows for its state: `retrying` is a failed turn that UAM tries again by itself, so nothing is lost yet. */
 export type ShownState = SessionState | 'retrying';
 
+/** What says whether the queue goes on after a turn. */
+type QueueState = Partial<Pick<SessionSummary, 'sending' | 'queued' | 'queue_paused' | 'waiting' | 'budget'>>;
+
+/** The next message is on its way to the agent, or leaves the queue now: nothing holds it. */
+const goesOn = (s: QueueState) => !!s.sending || (!!s.queued && !s.queue_paused && !s.waiting && !s.budget?.reached);
+
 /**
  * The state a Task shows on its card and header chip: Working while a subagent still runs after its turn completed (Copilot
- * lets background subagents outlive the turn that started them), and while the conversation compacts, unless it waits for the user;
- * Retrying, not Error, until UAM gives a failed turn up.
+ * lets background subagents outlive the turn that started them), from one turn to the next that a queued message starts,
+ * and while the conversation compacts, unless it waits for the user; Retrying, not Error, until UAM gives a failed turn up.
  */
 export function shownState(
-  s: Pick<SessionSummary, 'state' | 'subagents_running' | 'compacting' | 'retry'>,
+  s: Pick<SessionSummary, 'state' | 'subagents_running' | 'compacting' | 'retry'> & QueueState,
 ): ShownState {
   if (s.compacting && s.state !== 'awaiting_permission' && s.state !== 'awaiting_answer' && s.state !== 'starting')
     return 'working';
   if (s.state === 'failed' && s.retry) return 'retrying';
-  return (s.state === 'completed' || s.state === 'idle') && s.subagents_running > 0 ? 'working' : s.state;
+  const over = s.state === 'completed' || s.state === 'idle';
+  return over && (s.subagents_running > 0 || goesOn(s)) ? 'working' : s.state;
 }
 
 /**
  * The finish card follows a turn that completed, at the live end of the history: not while the
- * Task works (`live`, or a subagent still running after the turn, or compacting, keeps it Working).
+ * Task works (`live`, or a subagent still running after the turn, a queued message that goes on, or compacting, keeps it Working).
  */
 export function showsFinish(
-  s: Pick<SessionDetail, 'state' | 'subagents_running' | 'compacting' | 'history_after' | 'turn_timings'>,
+  s: Pick<SessionDetail, 'state' | 'subagents_running' | 'compacting' | 'history_after' | 'turn_timings'> & QueueState,
   items: readonly Item[],
   live: boolean,
 ): boolean {

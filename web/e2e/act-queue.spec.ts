@@ -101,11 +101,25 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   await expect(page.getByTitle('queued follow-up')).toBeVisible();
   // It is held until the turn completes.
   expect(sent('queued follow-up')).toBe(false);
+  // Each state the header shows from here on, with whether the follow-up is answered by then.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
+    new MutationObserver(() => {
+      const state = document.querySelector('[role="group"][aria-label^="State: "]')?.getAttribute('aria-label') ?? '';
+      const answered = document.body.textContent.includes('Follow-up answered.');
+      if (state) seen.push(`${state}${answered ? ', answered' : ''}`);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-label'] });
+  });
   await allow(page).click();
   await expect(conv.getByText('First turn done.')).toBeVisible();
   await expect(conv.getByText('Follow-up answered.')).toBeVisible();
   await expect(page.getByText('1 waiting')).toHaveCount(0);
   await expect(threadState(page, 'Finished')).toBeVisible();
+  // Between the two turns the Thread never read as finished.
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(seen).toContain('State: Working');
+  expect(seen).toContain('State: Finished, answered');
+  expect(seen).not.toContain('State: Finished');
 
   await send(page, 'run the second turn');
   await expect(allow(page)).toBeVisible();

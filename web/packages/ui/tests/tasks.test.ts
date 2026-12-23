@@ -286,6 +286,23 @@ test('a task whose turn ended shows Working while a subagent still runs', () => 
   assert.equal(shownState({ state: 'failed', subagents_running: 1 }), 'failed');
 });
 
+test('a turn that ends with a message in the queue does not read Finished before the next one starts', async () => {
+  const { isWorkingThread, taskStatus } = await import('../src/lib/tasks.ts');
+  const ended = { state: 'completed', subagents_running: 0, queue_paused: false } as const;
+  const label = (extra: object) => taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { ...ended, ...extra }), true).label;
+  // The events between two turns: the end of the first, then the message on its way.
+  assert.equal(label({ queued: 1 }), 'Working');
+  assert.equal(label({ queued: 0, sending: true }), 'Working');
+  assert.equal(label({ queued: 0 }), 'Finished');
+  // What holds the queue is said, or the Thread is Finished.
+  const waiting = { reason: 'limit', limit: 1 };
+  assert.equal(label({ queued: 1, waiting }), 'Waiting to start');
+  assert.equal(isWorkingThread(s('t', 'p1', '2026-10-01T12:00:00Z', { ...ended, queued: 1, waiting })), false);
+  assert.equal(label({ queued: 1, queue_paused: true }), 'Finished');
+  assert.equal(label({ queued: 1, budget: { limit_usd: 1, reached: true } }), 'Finished');
+  assert.equal(shownState({ ...ended, state: 'failed', queued: 1 }), 'failed');
+});
+
 test('a failed Thread that UAM tries again reads Retrying in the calm tone, and Error once UAM gave up', async () => {
   const { taskStatus } = await import('../src/lib/tasks.ts');
   const retry = { at: '2026-10-01T12:01:00Z', attempt: 1, of: 3 };
@@ -584,7 +601,7 @@ test('Alt+J and Alt+K cycle through the Needs you Tasks and wrap', async () => {
   assert.equal(cycleTask(['a', 'b', 'c'], 'b', 1), 'c');
 });
 
-test('the finish card follows a completed turn, not while a subagent or compaction keeps the Task working', () => {
+test('the finish card follows a completed turn, not while a subagent, the queue or compaction keeps the Task working', () => {
   const items = [
     { id: 'u', kind: 'user', time: 't' },
     { id: 'a', kind: 'assistant', time: 't', text: 'Done.' },
@@ -598,6 +615,7 @@ test('the finish card follows a completed turn, not while a subagent or compacti
   // The turn completed, but a subagent still runs or the conversation compacts: Working, no card yet.
   assert.equal(showsFinish({ ...done, subagents_running: 1 }, items, false), false);
   assert.equal(showsFinish({ ...done, compacting: true }, items, false), false);
+  assert.equal(showsFinish({ ...done, queued: 1 }, items, false), false);
   assert.equal(showsFinish(done, items, true), false);
   assert.equal(showsFinish({ ...done, history_after: 'c' }, items, false), false);
   assert.equal(

@@ -164,7 +164,7 @@ describe('the Task list', () => {
     await user.keyboard('{ArrowDown}');
     await screen.findByRole('dialog', { name: '1 working' });
     expect(document.title).toBe('UAM · 1 working');
-    mock.broadcast('session', { session: { ...state.tasks[0], state: 'completed' } });
+    mock.broadcast('session', { session: { ...state.tasks[0], state: 'completed', queued: 0 } });
     await waitFor(() => expect(document.title).toBe('UAM'));
     expect(logo.querySelector('svg')).toBeTruthy();
     expect(logo.querySelector('[data-badge="working"]')).toBeNull();

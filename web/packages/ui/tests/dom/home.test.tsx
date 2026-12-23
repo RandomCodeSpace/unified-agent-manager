@@ -310,6 +310,7 @@ describe('Ready for you', () => {
     name: id,
     title: '',
     state: 'completed',
+    queued: 0,
     unread: true,
     subagents_running: 0,
     pending: 0,
@@ -446,7 +447,8 @@ describe('Ready for you', () => {
 
   test('with nothing to answer it says what goes on, what comes and what ended last, each Thread in one part', async () => {
     const { projects, tasks } = data.seed();
-    const base = { ...tasks[0], state: 'completed', subagents_running: 0, pending: 0, unread: false } as SessionSummary;
+    const ended = { state: 'completed', queued: 0, subagents_running: 0, pending: 0, unread: false } as const;
+    const base = { ...tasks[0], ...ended } as SessionSummary;
     const thread = (id: string, more: Partial<SessionSummary> = {}): SessionSummary => ({
       ...base,
       id,
