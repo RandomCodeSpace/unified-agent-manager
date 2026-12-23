@@ -131,7 +131,7 @@ export async function openWork(user: User, section: RegExp = /^(Todos|Agents|Cha
 
 /** Opens the spec feature's panel from its row in the work column (`openWork`). */
 export async function openFeature(user: User, row: string | RegExp) {
-  const column = await openWork(user, /^(Linked threads|Checks and links)\b.*Show them$/);
+  const column = await openWork(user, /^Checks and links\b.*Show them$/);
   await user.click(await column.findByRole('button', { name: row }));
 }
 

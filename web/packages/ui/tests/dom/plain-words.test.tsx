@@ -27,8 +27,8 @@ test.each<[string, Partial<SessionSummary>, string | undefined, string | undefin
   ],
   // A turn waits for the owner too: both stop it, and each is said once.
   [
-    'a turn with a held message',
-    { state: 'working', messages_held: 1 },
+    'a turn with a request',
+    { state: 'working', pending: 1 },
     'answer what waits for you, and stop the turn or let it end.',
     'answer first',
   ],
