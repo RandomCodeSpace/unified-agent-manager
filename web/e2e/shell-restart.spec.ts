@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
 import { ownService } from './shell-helpers';
 
 const LOST = 'Connection lost, reconnecting. Work continues on the server.';
@@ -61,7 +61,7 @@ test('a turn running when the service restarts reads Interrupted and is not rese
     await expect(conversation(page).getByText('cut line 1', { exact: true })).toBeVisible();
     const row = page
       .getByRole('list', { name: 'Unsettled threads' })
-      .getByRole('button', { name: new RegExp(`^${own.project.name} Working `) });
+      .getByRole('button', { name: rowName({ project: own.project.name, state: 'Working' }) });
     await expect(row).toBeVisible();
 
     await own.restart();
@@ -69,7 +69,7 @@ test('a turn running when the service restarts reads Interrupted and is not rese
     await expect(
       page
         .getByRole('list', { name: 'Unsettled threads' })
-        .getByRole('button', { name: new RegExp(`^${own.project.name} Interrupted `) }),
+        .getByRole('button', { name: rowName({ project: own.project.name, state: 'Interrupted' }) }),
     ).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'reply slow turn cut by restart')).toHaveLength(1);
 

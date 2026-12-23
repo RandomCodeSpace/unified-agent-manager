@@ -11,6 +11,7 @@ import {
   routineModeLabel,
   scheduleOf,
   untilText,
+  weekTime,
 } from '../src/lib/routines.ts';
 
 test('a schedule reads in plain words', () => {
@@ -65,6 +66,8 @@ test('the next run reads as a distance', () => {
   assert.equal(untilText('2026-10-01T09:05:00Z', now), 'in 5 min');
   assert.equal(untilText('2026-10-01T12:00:00Z', now), 'in 3 h');
   assert.equal(untilText('2026-10-04T09:00:00Z', now), 'in 3 days');
+  // A clock's next run is at most a week ahead: its day's name is enough beside the distance. No zone: the browser's own.
+  assert.equal(weekTime('2026-10-01T09:05:00', 'en-GB'), 'Thu 09:05');
 });
 
 test('where a routine runs reads in the words of its form', () => {

@@ -1,4 +1,4 @@
-import { conversation, expect, newThread, openHome, send, startThread, test } from './harness';
+import { conversation, expect, newThread, openHome, send, startThread, test, rowName } from './harness';
 
 test('Settings survives a reload over its Thread; reload, deep link, Back and Forward move between Threads; an unknown fragment lands on Home', async ({
   page,
@@ -49,9 +49,9 @@ test('Settings survives a reload over its Thread; reload, deep link, Back and Fo
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeHidden();
 
   const rows = page.getByRole('list', { name: 'Unsettled threads' });
-  await rows.getByRole('button', { name: / History two / }).click();
+  await rows.getByRole('button', { name: rowName({ title: 'History two' }) }).click();
   await expect(page).toHaveURL(two);
-  await rows.getByRole('button', { name: / History one / }).click();
+  await rows.getByRole('button', { name: rowName({ title: 'History one' }) }).click();
   await expect(page).toHaveURL(one);
   await expect(heading('History one')).toBeVisible();
   await page.goBack();
@@ -95,8 +95,8 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
     for (let i = 0; i < 3; i++) {
       await toggle.tap();
       await expect(drawer).toBeVisible();
-      await expect(rows.getByRole('button', { name: / Drawer alpha / })).toBeVisible();
-      await expect(rows.getByRole('button', { name: / Drawer beta / })).toBeVisible();
+      await expect(rows.getByRole('button', { name: rowName({ title: 'Drawer alpha' }) })).toBeVisible();
+      await expect(rows.getByRole('button', { name: rowName({ title: 'Drawer beta' }) })).toBeVisible();
       await expect(sheet).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(drawer).toBeHidden();
@@ -108,7 +108,7 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
     await drawer.getByRole('button', { name: 'Search threads' }).tap();
     const search = page.getByRole('dialog', { name: 'Search threads' });
     await search.getByRole('searchbox', { name: 'Search threads' }).fill('Drawer');
-    await search.getByRole('button', { name: / Drawer alpha / }).tap();
+    await search.getByRole('button', { name: rowName({ title: 'Drawer alpha' }) }).tap();
     await expect(search).toBeHidden();
     await expect(drawer).toBeHidden();
     await expect(page).toHaveURL(alpha);
@@ -137,7 +137,9 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
     await openHome(page);
     await page.getByRole('button', { name: /^Show sidebar/ }).tap();
     const drawer = page.getByRole('dialog', { name: 'Threads' }).getByRole('navigation', { name: 'Threads' });
-    const row = drawer.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: / Long press / });
+    const row = drawer
+      .getByRole('list', { name: 'Unsettled threads' })
+      .getByRole('button', { name: rowName({ title: 'Long press' }) });
     // The drawer slides in: measure the row once it stops moving.
     await row.tap({ trial: true });
     const box = (await row.boundingBox())!;
@@ -161,7 +163,7 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
     await menu.getByRole('menuitem', { name: 'Pin', exact: true }).tap();
     await expect(menu).toBeHidden();
     const pinned = drawer.getByRole('list', { name: 'Pinned threads' });
-    await expect(pinned.getByRole('button', { name: / Long press / })).toBeVisible();
+    await expect(pinned.getByRole('button', { name: rowName({ title: 'Long press' }) })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -196,7 +198,7 @@ test('a narrow header shrinks the parent Thread crumb instead of drawing it over
 
   await page
     .getByRole('navigation', { name: 'Threads' })
-    .getByRole('button', { name: /Finished Helper/ })
+    .getByRole('button', { name: rowName({ title: 'Helper.*', state: 'Finished' }) })
     .click();
   const title = page.getByRole('heading', { level: 1, name: 'Helper' });
   await expect(title).toBeVisible();

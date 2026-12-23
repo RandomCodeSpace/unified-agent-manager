@@ -15,6 +15,7 @@ const twMerge = extendTailwindMerge({
             'eyebrow',
             'keycap',
             'meta',
+            'state',
             'caption',
             'code-sm',
             'ui',

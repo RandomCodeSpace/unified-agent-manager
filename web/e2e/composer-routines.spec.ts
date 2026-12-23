@@ -1,6 +1,15 @@
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines.go).
+import type { Locator, Page } from '@playwright/test';
 import { conversation, expect, openHome, openRoutines, test } from './harness';
 import { keepSettings } from './settings-helpers';
+
+/** Opens or closes a routine's row: its limits, place, prompt and history. */
+const toggleRow = (row: Locator, name: string) => row.getByRole('button', { name, exact: true }).click();
+/** Picks an entry of a routine's row menu. */
+async function choose(page: Page, row: Locator, item: string) {
+  await row.getByRole('button', { name: /^Actions for / }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
 
 test('a routine created in Routines starts a Thread with Run now; past its daily limit Run now is skipped with the reason', async ({
   page,
@@ -45,14 +54,15 @@ test('a routine created in Routines starts a Thread with Run now; past its daily
   try {
     const card = page.getByRole('region', { name });
     await expect(card).toContainText('Allow all with autopilot');
-    await expect(card).toContainText('at most 1 run a day');
     await expect(card).toContainText('Not run yet');
+    await expect(card).not.toContainText('At most 1 run a day');
     await card.getByRole('button', { name: 'Run now' }).click();
-    await expect(card.getByRole('button', { name: 'Open thread' })).toBeVisible();
     await expect(card).toContainText('Finished');
     await card.getByRole('button', { name: 'Run now' }).click();
     await expect(card).toContainText(/Skipped .*limit/i);
 
+    await toggleRow(card, name);
+    await expect(card).toContainText('At most 1 run a day');
     await card.getByRole('button', { name: 'Open thread' }).click();
     await expect(conversation(page).getByText('check deps', { exact: true })).toBeVisible();
     await expect(conversation(page).getByText('Dependencies checked: all current.')).toBeVisible();
@@ -103,6 +113,7 @@ test("a routine's budget for each run is on its card and in its form, and the Th
   await expect(dialog).toBeHidden();
   try {
     const card = page.getByRole('region', { name });
+    await toggleRow(card, name);
     await expect(card).toContainText('budget 7.5 AI credits a run');
     await card.getByRole('button', { name: 'Run now' }).click();
     await expect(card).toContainText('Finished');
@@ -125,7 +136,7 @@ test("a routine's budget for each run is on its card and in its form, and the Th
       )!.budget;
     await uam.api('PATCH', `/api/routines/${routine.id}`, { budget: { quota_percent: 80 } });
     expect(await budgetOf()).toEqual({ credits: 7.5, quota_percent: 80 });
-    await card.getByRole('button', { name: 'Edit' }).click();
+    await choose(page, card, 'Edit');
     dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' })).toHaveValue('7.5');
     await dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }).fill('9');
@@ -135,7 +146,7 @@ test("a routine's budget for each run is on its card and in its form, and the Th
     expect(await budgetOf()).toEqual({ credits: 9, quota_percent: 80 });
 
     // Emptying the field removes the credit limit, and only that.
-    await card.getByRole('button', { name: 'Edit' }).click();
+    await choose(page, card, 'Edit');
     dialog = page.getByRole('dialog');
     await dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }).fill('');
     await dialog.getByRole('button', { name: 'Save' }).click();
@@ -187,16 +198,80 @@ test('with Event triggers for routines on, When offers the repository events: an
     await dialog.getByRole('button', { name: 'Create routine' }).click();
     await expect(dialog).toBeHidden();
     const card = page.getByRole('region', { name });
-    await expect(card).toContainText('When an issue gets the label bug · checked every 5 minutes');
+    await expect(card).toContainText('When an issue gets the label bug');
+    await expect(card).toContainText('Checked every 5 minutes');
 
     await uam.api('PATCH', '/api/settings', { routine_events: false });
     await page.reload();
     await expect(page.getByRole('region', { name })).toContainText(
-      'off: turn on Event triggers for routines in Settings',
+      'Off: turn on Event triggers for routines in Settings',
     );
   } finally {
     const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
     for (const r of routines.filter((x) => x.name === name)) await uam.api('DELETE', `/api/routines/${r.id}`);
     await restore();
+  }
+});
+
+test('a Project is one card with a two-line row per routine: a press anywhere on the row opens the rest in place, the menu holds the rarer actions, and a phone stacks the parts', async ({
+  page,
+  uam,
+  project,
+}) => {
+  const names = [1, 2].map((n) => `Row ${n} ${Math.random().toString(36).slice(2, 6)}`);
+  for (const name of names)
+    await uam.api('POST', `/api/projects/${project.id}/routines`, {
+      name,
+      prompt: `${'Read every page and list what changed. '.repeat(8)}Then stop.`,
+      model: 'mock/mock-1',
+      schedule: { kind: 'weekdays', time: '09:00' },
+      enabled: true,
+      mode: 'yolo',
+      autopilot: false,
+      max_runs_per_day: 1,
+      max_minutes: 30,
+    });
+  try {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await openHome(page);
+    await openRoutines(page);
+    const card = page.getByRole('region', { name: project.name, exact: true });
+    const [first, second] = names.map((name) => card.getByRole('region', { name, exact: true }));
+    const height = async (row: Locator) => (await row.boundingBox())!.height;
+    // It took about 260px: the prompt is cut to its line, not wrapped.
+    for (const row of [first, second]) expect(await height(row)).toBeLessThanOrEqual(70);
+    await expect(first).toContainText('Next in');
+    await expect(first).not.toContainText('Runs in');
+
+    // The end of the middle column is no control of its own.
+    const box = (await first.boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.6, box.y + 10);
+    await expect(first).toContainText('At most 1 run a day, stopped after 30 min');
+    await expect(first).toContainText('Runs in');
+    await expect(first.getByText('Then stop.')).toBeInViewport();
+    await page.mouse.click(box.x + box.width * 0.6, box.y + 10);
+    await expect(first).not.toContainText('Runs in');
+
+    await choose(page, first, 'Pause');
+    await expect(first).toContainText('Paused');
+    await expect(first).toContainText('No next run');
+    // The chip took no room of the row's.
+    expect(await height(first)).toBeLessThanOrEqual(70);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const top = async (text: string | RegExp) => (await first.getByText(text).boundingBox())!;
+    const parts = [await top('Every weekday at'), await top('Not run yet'), await top('Run now')];
+    for (const part of parts) expect(part.x + part.width).toBeLessThanOrEqual(390);
+    expect(parts.map((p) => p.y)).toEqual(parts.map((p) => p.y).toSorted((a, b) => a - b));
+    // One column: no part stands beside another.
+    for (const [above, below] of [parts.slice(0, 2), parts.slice(1)])
+      expect(below.y).toBeGreaterThanOrEqual(above.y + above.height);
+
+    await choose(page, second, 'Delete');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete routine' }).click();
+    await expect(second).toHaveCount(0);
+  } finally {
+    const { routines } = (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string }[] };
+    for (const r of routines.filter((x) => names.includes(x.name))) await uam.api('DELETE', `/api/routines/${r.id}`);
   }
 });

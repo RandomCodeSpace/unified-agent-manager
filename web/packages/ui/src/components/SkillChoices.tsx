@@ -8,7 +8,6 @@ import { rowClass } from './ui/button';
 import { cn } from '../lib/cn';
 import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
-import { uamText } from './ui/uam';
 
 interface Options {
   key: string;
@@ -35,7 +34,7 @@ function useSkillOptions(projectId: string): Options {
 }
 
 /**
- * Which skills an agent is offered, besides uam's own: every skill, or only the ones checked. A request
+ * Which skills an agent is offered, besides UAM's own: every skill, or only the ones checked. A request
  * carries a skill's name and no more, so the list is for what the agent may use, not for saving context.
  * For a Thread (`thread`), absent `value` inherits the Project's list; picking
  * every skill while the Project has a list names every skill found now.
@@ -135,7 +134,7 @@ export function SkillChoices({
       )}
       <p id={`${id}-note`} className="text-caption text-muted">
         {skills && !every && `${effective.filter((n) => names.includes(n)).length} of ${names.length} offered. `}
-        {uamText("uam's own skills are always offered.")} A skill costs a request only its name.
+        UAM's own skills are always offered. A skill costs a request only its name.
         {thread && (reason ? ` ${reason}` : ' Fixed when the Thread starts. The Project default is in Edit project.')}
       </p>
     </div>

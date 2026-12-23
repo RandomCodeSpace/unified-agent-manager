@@ -231,9 +231,7 @@ test('Esc in the sidebar laid over the content closes the sidebar and keeps the 
   const aside = document.querySelector('aside')!;
   await user.click(screen.getByRole('button', { name: /^Show sidebar/ }));
   await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(true));
-  within(aside)
-    .getByRole('button', { name: /^New thread/ })
-    .focus();
+  within(aside).getByRole('button', { name: 'New thread' }).focus();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(aside.hasAttribute('data-over')).toBe(false));
   expect(

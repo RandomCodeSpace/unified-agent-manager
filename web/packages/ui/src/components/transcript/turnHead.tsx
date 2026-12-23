@@ -529,7 +529,7 @@ function TurnFacts({
       {!agent && timing?.budget_wrap_at && (
         <p
           className="text-warning"
-          title="uam told the agent to wrap up near the Thread's budget. Change it in Tools > Usage."
+          title="UAM told the agent to wrap up near the Thread's budget. Change it in Tools > Usage."
         >
           {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
         </p>

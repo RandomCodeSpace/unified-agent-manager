@@ -128,6 +128,8 @@
   --text-keycap--font-weight: 500;
   --text-meta: 12px;
   --text-meta--line-height: 1.3;
+  --text-state: 12.5px;
+  --text-state--line-height: 1.3;
   --text-stamp: 11px;
   --text-stamp--line-height: 1;
   --text-caption: 13px;

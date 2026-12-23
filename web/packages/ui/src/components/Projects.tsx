@@ -31,7 +31,6 @@ import { usePresence } from './ui/collapse';
 import { AlertDialog, Dialog } from './ui/dialog';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
-import { Uam } from './ui/uam';
 
 /** The folder picker loads when Add project opens, never with the app. */
 const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
@@ -732,7 +731,7 @@ export function EditProjectDialog({
           )}
           {!project.scratch && (
             <Button
-              variant="danger"
+              variant="secondary"
               onClick={() => {
                 setRemoving(true);
                 setRemoveOpen(true);
@@ -805,8 +804,8 @@ export function RemoveProjectDialog({
       title={`Remove ${project.name}?`}
       description={
         <>
-          This removes the project and its {tasks.length === 1 ? 'one thread' : `${tasks.length} threads`} from <Uam />.
-          The directory <code className="rounded-xs bg-sunken px-1 font-sans text-caption">{project.dir}</code> and the
+          This removes the project and its {tasks.length === 1 ? 'one thread' : `${tasks.length} threads`} from UAM. The
+          directory <code className="rounded-xs bg-sunken px-1 font-sans text-caption">{project.dir}</code> and the
           provider conversations in it are untouched.
         </>
       }

@@ -139,12 +139,17 @@ A child stays visible on its own if its parent is settled, archived or
 gone. A settled child moves to **Settled**. Linking two Threads for
 messages does not group them. Subagents stay in the conversation.
 
-Each row shows the Project and one state above the Thread's title. A Thread
-that waits on you shows **Needs answer**, **Needs permission** or **Error**,
-a running one shows **Working**, and any other shows its state mark and the
-time of its last activity. Work, messages and a new title are activity;
-a change of mode, effort or model is not. Hover a row for the full title, its branch and
-the files the Thread changed. While the pointer or focus is in the list,
+Each Thread is one line with its Project's badge, its title and one state
+at the right. **Answer** and **Permission** mean that it needs yours, and
+**Error**, **Stopped** and **Interrupted** say how it ended. A ring means that
+it works. A finished Thread shows only the time of its last activity: work,
+messages and a new title are activity, a change of mode, effort or model is
+not.
+A semibold title asks for you or is unread, and a muted one is read. Hover a
+row for the full title, the Project, the state in full, the branch and the
+files the Thread changed. The Project's name also follows the title when its
+badge is the default one or looks like another Project's, if there is room.
+While the pointer or focus is in the list,
 and for 10 seconds after, the rows keep their order and only their states
 change. **Pinned** stays at the top, even when
 you filter by Project. The collapsed sidebar's **All threads** picker
@@ -208,7 +213,7 @@ reports for it. **Mark all as read** marks those children too.
 | State | What to do |
 |---|---|
 | Starting, Working or Compacting | Follow the turn. Compaction makes room in the conversation. |
-| Needs answer or Needs permission | Open the request and respond. |
+| Needs answer or Needs permission (**Answer** or **Permission** in the sidebar) | Open the request and respond. |
 | Finished | Review the reply and check for background work. |
 | Stopped | Check the reason. You, Copilot or a routine limit may have stopped the turn. |
 | Error | Read the failure and check what ran before retrying. |

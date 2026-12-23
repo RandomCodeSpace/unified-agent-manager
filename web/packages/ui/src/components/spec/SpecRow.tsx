@@ -60,7 +60,6 @@ import { MoreSteps } from './MoreSteps';
 import { OrgFiles, type OrgEditing, type OrgError } from './OrgFiles';
 import { SpecsRepoField, sameSpecsRepo, specsFolderProblem, specsLabel, storeId } from './SpecsRepo';
 import type { SpecControl } from './useSpec';
-import { Uam, uamText } from '../ui/uam';
 
 const CLI: Record<SpecTool, string> = { speckit: 'specify', openspec: 'openspec' };
 const WORK: Record<SpecTool, { thing: string; steps: string }> = {
@@ -268,11 +267,7 @@ function problemWords(
     case 'cli_missing':
       return {
         title: `This Project uses ${name}, but the ${name} CLI is not installed.`,
-        body: (
-          <>
-            Its steps call {cli}, which <Uam /> cannot find. Check again once it is on this machine.
-          </>
-        ),
+        body: <>Its steps call {cli}, which UAM cannot find. Check again once it is on this machine.</>,
       };
     case 'cli_outside_path':
       return {
@@ -280,8 +275,7 @@ function problemWords(
         body: (
           <>
             Found at <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{t.cli.path}</code> in your
-            login shell, outside the PATH <Uam /> started with. A restart picks it up; running Threads continue after
-            it.
+            login shell, outside the PATH UAM started with. A restart picks it up; running Threads continue after it.
           </>
         ),
       };
@@ -348,7 +342,7 @@ function RestartButton({ disabled, onError }: Readonly<{ disabled: boolean; onEr
   return (
     <>
       <Button ref={setAnchor} size="sm" variant="ink" disabled={disabled || pressing} onClick={() => void press()}>
-        Restart <Uam />
+        Restart UAM
       </Button>
       {confirm && (
         <RestartConfirm
@@ -485,7 +479,7 @@ export function SpecTopRow({
           <ToolBadge tool={t} />
           <p className="min-w-48 flex-1 text-ui text-body">
             <strong className="font-semibold text-ink">This Project uses {name}.</strong> Build this Thread as a{' '}
-            {WORK[t].thing}? <Uam /> takes it through {WORK[t].steps}.
+            {WORK[t].thing}? UAM takes it through {WORK[t].steps}.
           </p>
           <span className="flex shrink-0 items-center gap-1">
             <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
@@ -527,7 +521,7 @@ export function SpecTopRow({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
-            <p className="min-w-48 flex-1 text-ui font-semibold text-ink">{uamText(words.title)}</p>
+            <p className="min-w-48 flex-1 text-ui font-semibold text-ink">{words.title}</p>
             <span className="flex shrink-0 items-center gap-1">
               {row.kind === 'warning' && (
                 <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
@@ -542,7 +536,7 @@ export function SpecTopRow({
               {action}
             </span>
           </div>
-          <p className="text-caption text-body">{uamText(words.body)}</p>
+          <p className="text-caption text-body">{words.body}</p>
         </div>
       );
       break;
@@ -1130,9 +1124,7 @@ function SetupDialog({
         </section>
       )}
       <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-ui">
-        <dt className="text-muted">
-          <Uam /> runs
-        </dt>
+        <dt className="text-muted">UAM runs</dt>
         <dd className="min-w-0 break-words">{setup ? runs(tool.tool, setup, chosen, project, code) : '—'}</dd>
         <dt className="text-muted">Adds</dt>
         <dd className="min-w-0">

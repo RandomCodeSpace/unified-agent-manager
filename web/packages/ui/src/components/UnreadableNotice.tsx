@@ -2,7 +2,6 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import { Dot } from './common';
 import { Button } from './ui/button';
-import { Uam } from './ui/uam';
 
 const SEEN_KEY = 'uam.unreadable.seen';
 
@@ -25,7 +24,7 @@ export function UnreadableNotice({ entries }: Readonly<{ entries: string }>) {
     <output className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in">
       <Dot tone="warning" />
       <span className="flex-1">
-        This <Uam /> version cannot use {entries}. They stay saved unchanged. Update <Uam /> to use them again.
+        This UAM version cannot use {entries}. They stay saved unchanged. Update UAM to use them again.
       </span>
       <Button
         size="icon"

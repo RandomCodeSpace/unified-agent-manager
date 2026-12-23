@@ -83,7 +83,7 @@ function editBlocked(
 ): string {
   if (!session.capabilities.rewind) return 'This conversation cannot be rewound, so its messages cannot be edited.';
   if (readOnly(session)) return 'This thread is read-only. Reopen it to edit a message.';
-  if (!connected) return 'Edit when uam is connected again.';
+  if (!connected) return 'Edit when UAM is connected again.';
   if (session.rewind) return 'Edit when the rewind is settled.';
   if (answering || session.pending) return 'Answer the waiting request first.';
   if (live) return 'Edit when this turn ends, or stop it.';

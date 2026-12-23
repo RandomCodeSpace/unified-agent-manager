@@ -92,11 +92,6 @@ describe('sending', () => {
     await fill(user, composer(), 'Steer by button');
     await user.click(sendButton('Send now'));
     expect(await log().findByText('Steer by button')).toBeTruthy();
-    // Removing a waiting message is red.
-    await user.click(sendButton('2 waiting'));
-    expect(screen.getByRole('button', { name: /^Cancel waiting message: Queue by menu/ }).className).toContain(
-      'text-error',
-    );
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual(['queue', 'steer']);
   });
 

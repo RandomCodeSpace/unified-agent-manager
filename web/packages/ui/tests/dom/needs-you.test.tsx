@@ -2,6 +2,7 @@
 // Alt+J / Alt+K still visit only Tasks needing attention.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { Badge } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { openSearch, renderApp, seedUnread, sidebar, type User } from './render';
 
@@ -45,17 +46,15 @@ describe('the Task list', () => {
     const times = Array.from(list.querySelectorAll('time'), (time) => time.dateTime);
     expect(times.length).toBeGreaterThan(2);
     expect(times).toEqual([...times].sort().reverse());
-    expect(you.getByRole('button', { name: /Error.*Bump GitHub Actions pins/ })).toBeTruthy();
-    expect(await tipOf(user, you.getByRole('button', { name: /Needs permission.*Tidy zsh startup/ }))).toContain(
+    expect(you.getByRole('button', { name: /^Bump GitHub Actions pins.*Error/ })).toBeTruthy();
+    expect(await tipOf(user, you.getByRole('button', { name: /^Tidy zsh startup.*Needs permission/ }))).toContain(
       'Needs permission to run a shell command outside the project',
     );
-    expect(await tipOf(user, you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }))).toContain(
+    expect(await tipOf(user, you.getByRole('button', { name: /^Doctor: add terminal line.*Finished/ }))).toContain(
       'Finished, unread · Explained how a dumb terminal',
     );
-    // Unread, it reads Finished like any other finished Thread and keeps its own eye mark.
-    expect(
-      you.getByRole('button', { name: /Finished.*Doctor: add terminal line/ }).querySelector('.lucide-eye'),
-    ).not.toBeNull();
+    // Unread, it reads Finished like any other finished Thread; its title is semibold.
+    expect(document.querySelector('[data-task-row="t3"] [data-title] > .font-semibold')).not.toBeNull();
     // The attention count stays separate from threads that are working.
     await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
   });
@@ -131,7 +130,7 @@ describe('the Task list', () => {
     // The logo collapse button no longer carries the Needs you count.
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
     const hide = side.getByRole('button', { name: 'Hide sidebar' });
-    expect(within(hide).getByText('4').getAttribute('aria-hidden')).toBe('true');
+    expect(hide.textContent).toBe('');
     const needsBtn = side.getByRole('button', { name: 'Needs you, 7' });
     expect(needsBtn.closest('header')?.contains(side.getByRole('button', { name: 'Search threads' }))).toBe(true);
     expect(needsBtn.textContent).toBe('7');
@@ -150,8 +149,6 @@ describe('the Task list', () => {
     vi.spyOn(data, 'seed').mockReturnValue(state);
     renderApp();
     const quiet = await sidebar();
-    const toggle = quiet.getByRole('button', { name: 'Hide sidebar' });
-    expect(within(toggle).getByText('1')).toBeTruthy();
     const quietNeeds = quiet.getByRole('button', { name: 'Needs you' });
     expect(quietNeeds.textContent).toBe('');
     expect(quietNeeds.querySelector('svg')).toBeTruthy();
@@ -195,54 +192,65 @@ describe('the Task list', () => {
     await waitFor(() => expect(header().textContent).toBe('Set up the dependency lockfile'));
   });
 
-  test('a thread row puts the Project and one state slot on line 1 and the title alone on line 2', async () => {
+  test('a thread row is one line: the badge, the title and one state at the right; the Project is in its name and its tip', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const rows = side.getByRole('list', { name: 'Unsettled threads' }).querySelectorAll<HTMLElement>('[data-task-row]');
     expect(rows.length).toBeGreaterThan(2);
     for (const el of rows) {
       const button = el.querySelector<HTMLButtonElement>('button[data-nav]')!;
-      expect(button.children).toHaveLength(2);
-      const [projectLine, titleLine] = Array.from(button.children) as HTMLElement[];
-      // Line 1 comes first in the DOM too: no visual reordering.
-      expect(projectLine.className).not.toMatch(/\border-/);
-      expect(titleLine.className).not.toMatch(/\border-/);
-      // One slot, holding one state label; the title line holds no state and no time.
-      const slots = projectLine.querySelectorAll<HTMLElement>('[data-slot]');
+      expect(button.className).toMatch(/(^| )h-\[31px\]( |$)/);
+      expect(button.className).toContain('pointer-coarse:h-11');
+      expect(button.className).not.toContain('flex-col');
+      expect(button.firstElementChild!.hasAttribute('data-project-icon')).toBe(true);
+      // One slot, last on the line, holding one state label.
+      const slots = button.querySelectorAll<HTMLElement>('[data-slot]');
       expect(slots).toHaveLength(1);
-      expect(slots[0].querySelectorAll('[data-rung]')).toHaveLength(1);
-      expect(titleLine.querySelector('[data-rung], time')).toBeNull();
-      // The state stays in words for screen readers.
+      expect(button.lastElementChild).toBe(slots[0]);
+      expect(button.querySelectorAll('[data-rung]')).toHaveLength(1);
+      // The state stays in full words for screen readers, whatever the row shows.
       const label = slots[0].querySelector<HTMLElement>('[data-rung]')!;
-      expect(label.textContent).toMatch(
+      const said = (label.querySelector('.sr-only') ?? label).textContent!;
+      expect(said).toMatch(
         /^(Needs answer|Needs permission|Starting|Working|Finished|Can settle|Error|Interrupted|Stopped|Idle)$/,
       );
-      // No time while it runs or waits on the owner; the time otherwise.
-      const busy = label.dataset.rung === 'now' || label.dataset.rung === 'live' || label.textContent === 'Error';
-      expect(!!slots[0].querySelector('time')).toBe(!busy);
-      expect(slots[0].querySelector('time')?.getAttribute('aria-hidden') ?? 'true').toBe('true');
-      // Screen readers hear the time once, after the title, on every row.
-      expect(titleLine.querySelector('.sr-only:last-child')?.textContent?.trim()).toBeTruthy();
+      const shown = Array.from(slots[0].querySelectorAll('[aria-hidden="true"]'), (n) => n.textContent).join('');
+      const time = slots[0].querySelector('time');
+      if (/^Needs/.test(said)) expect(shown).toBe(said === 'Needs answer' ? 'Answer' : 'Permission');
+      // Working is its ring and no word; a rested Thread is its time and no word.
+      else expect(label.classList.contains('sr-only') || !!label.querySelector('.sr-only') || !time).toBe(true);
+      expect(!!time).toBe(/^(Finished|Can settle|Idle)$/.test(said));
+      expect(slots[0].querySelectorAll('[data-row-mark]')).toHaveLength(/^(Working|Starting)$/.test(said) ? 1 : 0);
+      // No fill behind any state.
+      expect(slots[0].innerHTML).not.toMatch(/\bbg-attention/);
       // The title is one line with an ellipsis; the full text is in the tip.
-      const title = titleLine.querySelector<HTMLElement>(':scope > :not(.sr-only):not(svg)')!;
+      const title = button.querySelector<HTMLElement>('[data-title]')!.firstElementChild!;
       expect(title.className).toMatch(/\btruncate\b/);
       expect(title.className).not.toMatch(/line-clamp/);
       expect(button.hasAttribute('title')).toBe(false);
     }
     const example = row('t1').getByRole('button', { name: /Fix re-attach redraw regression/ });
-    const [projectLine, titleLine] = Array.from(example.children) as HTMLElement[];
-    expect(within(titleLine).getByText('Fix re-attach redraw regression')).toBeTruthy();
-    expect(within(projectLine).getByText('unified-agent-manager')).toBeTruthy();
-    expect(projectLine.querySelector('[class*="bg-badge-"]')).toBeTruthy();
-    expect(projectLine.className).toContain('text-muted');
-    // The accessible name reads the Project, the state, the title and the time, as before.
-    expect(example.textContent).toMatch(/^unified-agent-manager.*Working.*Fix re-attach redraw regression \S+$/);
+    expect(example.querySelector('[class*="bg-badge-"]')).toBeTruthy();
+    // The name reads the title, the Project, the state and the time.
+    expect(
+      row('t1').getByRole('button', {
+        name: /^Fix re-attach redraw regression ?, unified-agent-manager ?, Working ?, \S+$/,
+      }),
+    ).toBe(example);
+    expect(
+      row('t6').getByRole('button', { name: /^Tidy zsh startup ?, dotfiles ?, Needs permission ?, \S+$/ }),
+    ).toBeTruthy();
+    expect(
+      row('t21').getByRole('button', {
+        name: /^Sign the release archives ?, unified-agent-manager ?, Finished ?, \S+$/,
+      }),
+    ).toBeTruthy();
     // The full title and the branch are in the tip, not on the row.
     expect(within(example).queryByText('feat/web-project-defaults-and-sidebar-revamp')).toBeNull();
     const tip = await tipOf(user, example);
     expect(tip).toContain('Fix re-attach redraw regression');
     expect(tip).toContain('feat/web-project-defaults-and-sidebar-revamp');
-    // Only Needs answer appears on the row; its tip holds the complete request.
+    // Only the word appears on the row; its tip holds the complete request.
     expect(row('t19').getByText('Needs answer')).toBeTruthy();
     expect(row('t19').queryByText(/Pick every platform/)).toBeNull();
     expect(await tipOf(user, row('t19').getByRole('button', { name: /Cross-compile the release binaries/ }))).toMatch(
@@ -274,42 +282,83 @@ describe('the Task list', () => {
     expect(await tipOf(user, row('t19').getByRole('button', { name: /Cross-compile/ }))).toContain('topic/off-default');
   });
 
-  test('Working takes text-activity; Needs answer and Needs permission are solid tags; Error is its word; Finished is muted, never green', async () => {
+  test('a state is coloured text without a fill; what waits on the owner and what is unread has a semibold title in ink, a read rested Thread a muted one', async () => {
     seedUnread();
     const { user } = renderApp();
     await sidebar();
     const label = (id: string) => document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-rung]`)!;
-    expect(label('t1').textContent).toBe('Working');
+    const title = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-title] > .truncate`)!.className;
     expect(label('t1').dataset.rung).toBe('live');
     expect(label('t1').className).toContain('text-activity');
-    expect(label('t1').className).not.toMatch(/\bbg-/);
-    // What waits on the owner is one solid tag in the attention fill, readable at low brightness in either theme.
-    for (const [id, word] of [
-      ['t19', 'Needs answer'],
-      ['t6', 'Needs permission'],
-    ] as const) {
-      expect(label(id).textContent).toBe(word);
+    for (const id of ['t19', 't6']) {
       const classes = label(id).className.split(' ');
-      expect(classes).toContain('bg-attention-fill');
-      expect(classes).toContain('text-on-attention-fill');
+      expect(classes).toContain('text-attention');
+      expect(label(id).className).not.toMatch(/\bbg-/);
+      expect(label(id).querySelector('svg')).not.toBeNull();
+      expect(title(id)).toContain('font-semibold');
     }
-    // An error waits on nobody: its word in the error tone, no fill.
+    // An error waits on nobody: its icon and its word in the error tone.
     expect(label('t4').textContent).toBe('Error');
+    expect(label('t4').querySelector('svg')).not.toBeNull();
     expect(label('t4').className).toContain('text-error');
-    expect(label('t4').className).not.toMatch(/\bbg-/);
-    // Read Finished: a muted title and a muted check, no green anywhere on the row.
+    // Unread Finished: the title alone says it, no glyph and no green.
+    expect(title('t21')).toContain('font-semibold');
+    expect(title('t21')).not.toContain('text-muted');
+    // Read Finished: a muted title.
+    expect(title('t3')).toContain('font-semibold');
     await user.click(row('t3').getByRole('button', { name: /Finished/ }));
     await user.click(row('t17').getByRole('button', { name: /Set up the dependency lockfile/ }));
-    await waitFor(() => expect(label('t3').querySelector('.lucide-eye')).toBeNull());
-    const finished = document.querySelector<HTMLElement>('[data-task-row="t3"] button[data-nav]')!;
-    expect(label('t3').querySelector('svg')!.getAttribute('class')).toContain('text-muted');
-    expect(finished.innerHTML).not.toContain('text-success');
-    expect(finished.lastElementChild!.querySelector(':scope > .truncate')!.className).toContain('text-muted');
-    // Unread Finished keeps its eye, in ink, and its title is not muted.
-    const fresh = document.querySelector<HTMLElement>('[data-task-row="t21"] button[data-nav]')!;
-    expect(label('t21').querySelector('.lucide-eye')!.getAttribute('class')).toContain('text-ink');
-    expect(fresh.innerHTML).not.toContain('text-success');
-    expect(fresh.lastElementChild!.querySelector(':scope > .truncate')!.className).not.toContain('text-muted');
+    await waitFor(() => expect(title('t3')).toContain('text-muted'));
+    expect(title('t3')).not.toContain('font-semibold');
+    for (const id of ['t3', 't21']) {
+      const slot = document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-slot]`)!;
+      expect(slot.querySelector('svg')).toBeNull();
+      expect(slot.querySelector('time')!.className).toContain('text-muted');
+      expect(slot.innerHTML).not.toContain('text-success');
+    }
+  });
+
+  test('a badge that does not tell its Project apart brings the Project name to the row', async () => {
+    const state = data.seed();
+    const badge = (id: string, b: Partial<Badge>) => Object.assign(state.projects.find((p) => p.id === id)!.badge, b);
+    badge('p1', { icon: 'book', color: 'blue' });
+    badge('p2', { icon: 'terminal', color: 'blue' });
+    badge('p3', { icon: 'book', color: 'pink' });
+    vi.spyOn(data, 'seed').mockImplementation(() => structuredClone(state));
+    const first = renderApp();
+    await sidebar();
+    const names = () =>
+      new Set(Array.from(document.querySelectorAll('[data-task-row] [data-project-name]'), (n) => n.textContent));
+    // Icon and colour tell each apart.
+    expect(names()).toEqual(new Set());
+    first.unmount();
+    // The same icon in the same colour (a stored violet draws blue): both names show, the third does not.
+    badge('p3', { color: 'violet' });
+    const second = renderApp();
+    await sidebar();
+    expect(names()).toEqual(new Set(['unified-agent-manager', 'notes-site']));
+    second.unmount();
+    // The default badge names nothing; a picture from the Project's folder does.
+    badge('p3', { image: { path: 'icon.png', url: '/icon.png' } });
+    delete state.projects.find((p) => p.id === 'p2')!.badge.icon;
+    renderApp();
+    await sidebar();
+    expect(names()).toEqual(new Set(['dotfiles']));
+    // A screen reader hears the Project once, from the name every row has.
+    expect(document.querySelector('[data-project-name]')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  test('the logo carries the working count only on the collapsed rail: open, each row says it', async () => {
+    const { user } = renderApp();
+    const side = await sidebar();
+    const logo = side.getByRole('button', { name: 'Hide sidebar' });
+    expect(logo.querySelector('[data-badge="working"]')).toBeNull();
+    expect(logo.getAttribute('aria-description')).toBe('4 working. Down arrow to view working threads.');
+    await user.click(logo);
+    const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
+    const show = await rail.findByRole('button', { name: 'Show sidebar' });
+    expect(show.querySelector('[data-badge="working"]')!.textContent).toBe('4');
   });
 
   test('only the open thread has the selected background', async () => {
@@ -431,19 +480,19 @@ describe('the Task list', () => {
     localStorage.setItem('uam.viewedSince', JSON.stringify('2026-01-01T00:00:00Z'));
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    const eye = () => document.querySelector('[data-task-row="t3"] .lucide-eye');
+    const unread = () => document.querySelector('[data-task-row="t3"][data-unread]');
     try {
       renderApp('#task=t3');
       await screen.findByRole('region', { name: 'Conversation' });
       await waitFor(() => expect(localStorage.getItem('uam.looked')).toBe('{}'));
       expect(localStorage.getItem('uam.viewed')).toBeNull();
       expect(localStorage.getItem('uam.viewedSince')).toBeNull();
-      expect(eye()).not.toBeNull();
+      expect(unread()).not.toBeNull();
       // Back on screen: the open Task is seen now.
       visibility.mockReturnValue('visible');
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event('visibilitychange'));
-      await waitFor(() => expect(eye()).toBeNull());
+      await waitFor(() => expect(unread()).toBeNull());
       expect(Object.keys(JSON.parse(localStorage.getItem('uam.looked') ?? '{}') as object)).toEqual(['t3']);
     } finally {
       visibility.mockRestore();

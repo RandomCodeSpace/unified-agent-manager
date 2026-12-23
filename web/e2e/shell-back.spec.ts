@@ -1,6 +1,6 @@
 // Back on a phone: it closes the top sheet or drawer first, and a sheet closed any other way leaves no press behind.
 import type { Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, startThread, test } from './harness';
+import { conversation, expect, newThread, openHome, send, startThread, test, rowName } from './harness';
 
 test('on a phone Back closes the top sheet before it leaves the Thread, and one closed otherwise costs no press', async ({
   browser,
@@ -32,7 +32,7 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
     await openHome(page);
     const drawer = page.getByRole('dialog', { name: 'Threads' });
     const row = (name: string) =>
-      drawer.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: new RegExp(` ${name} `) });
+      drawer.getByRole('list', { name: 'Unsettled threads' }).getByRole('button', { name: rowName({ title: name }) });
     const openDrawer = async () => {
       await page.getByRole('button', { name: /^Show sidebar/ }).tap();
       await expect(drawer).toBeVisible();
@@ -100,7 +100,7 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
     await openDrawer();
     await drawer.getByRole('button', { name: 'Search threads' }).tap();
     await search.getByRole('searchbox', { name: 'Search threads' }).fill('Back alpha');
-    await search.getByRole('button', { name: / Back alpha / }).tap();
+    await search.getByRole('button', { name: rowName({ title: 'Back alpha' }) }).tap();
     await expect(search).toBeHidden();
     await onAlpha();
     await page.goBack();

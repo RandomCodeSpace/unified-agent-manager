@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { editProject, expect, openHome, openNewThread, openSearch, test, type Project } from './harness';
+import { editProject, expect, openHome, openNewThread, openSearch, test, type Project, rowName } from './harness';
 import { git } from './workspace-helpers';
 
 /** The mock model as the provider lists it. */
@@ -126,17 +126,17 @@ test('Edit project renames it everywhere, kept after a reload; Remove waits unti
     name: 'Rename target',
   })) as { id: string };
   await openHome(page);
-  const row = unsettled(page).getByRole('button', { name: / Rename target / });
-  await expect(row).toHaveAccessibleName(new RegExp(`^${project.name} `));
+  const row = unsettled(page).getByRole('button', { name: rowName({ title: 'Rename target' }) });
+  await expect(row).toHaveAccessibleName(rowName({ project: project.name }));
 
   const renamed = `${project.name}-renamed`;
   let dialog = await editProject(page, project.name);
   await dialog.getByRole('textbox', { name: 'Name' }).fill(renamed);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
-  await expect(row).toHaveAccessibleName(new RegExp(`^${renamed} `));
+  await expect(row).toHaveAccessibleName(rowName({ project: renamed }));
   await page.reload();
-  await expect(row).toHaveAccessibleName(new RegExp(`^${renamed} `));
+  await expect(row).toHaveAccessibleName(rowName({ project: renamed }));
 
   dialog = await editProject(page, renamed);
   await dialog.getByRole('button', { name: 'Remove project' }).click();

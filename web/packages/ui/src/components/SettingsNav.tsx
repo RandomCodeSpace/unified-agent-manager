@@ -5,7 +5,6 @@ import { Dot, Note, useScrolled } from './common';
 import { onListKeyDown } from './Sidebar';
 import { rowClass } from './ui/button';
 import { Input } from './ui/input';
-import { uamText } from './ui/uam';
 
 /** Where a group's settings are kept: the server's after its rail heading, the others' under each of its pages. */
 export type SettingsScope = 'service' | 'browser';
@@ -361,8 +360,8 @@ export function SettingsRail({
                 className={cn(rowClass, 'scroll-mt-20 flex-col items-start gap-0.5 py-2')}
                 onClick={() => onOpen(result.page, result.id)}
               >
-                <span className="text-caption text-muted">{uamText(result.path)}</span>
-                <span className="font-medium text-ink">{uamText(result.label)}</span>
+                <span className="text-caption text-muted">{result.path}</span>
+                <span className="font-medium text-ink">{result.label}</span>
                 {result.option && result.option !== result.current && (
                   <span className="text-caption text-muted">
                     <span className="text-ink underline underline-offset-2">{result.option}</span> is an option
@@ -421,14 +420,14 @@ export function SettingsRail({
                   >
                     {lead && <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />}
                     <span className={cn('flex min-w-0 flex-1 flex-col py-1', lead && 'font-medium text-ink')}>
-                      <span className="truncate">{uamText(page.label)}</span>
+                      <span className="truncate">{page.label}</span>
                       {list && (
                         <span
                           id={`${id}-${page.id}-values`}
                           aria-hidden="true"
                           className="line-clamp-2 text-caption text-muted"
                         >
-                          {uamText(summary[page.id] ?? page.blurb)}
+                          {summary[page.id] ?? page.blurb}
                         </span>
                       )}
                     </span>

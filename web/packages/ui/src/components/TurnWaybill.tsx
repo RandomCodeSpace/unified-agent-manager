@@ -68,7 +68,7 @@ export function TurnWaybill({ timing }: Readonly<{ timing: TurnTiming }>) {
   return (
     <dl
       aria-label="This turn's waybill"
-      title="Counted by uam from the provider’s usage"
+      title="Counted by UAM from the provider’s usage"
       className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1"
     >
       {lines(timing, meta).map(({ label, value }) => (

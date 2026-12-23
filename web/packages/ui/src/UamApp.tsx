@@ -7,7 +7,6 @@ import { VisualBoundary } from './components/VisualBoundary';
 import { applyMotion, loadMotion, stopMotionObserver } from './lib/motion';
 import { startTheme } from './lib/theme';
 import { trackScrollThumbs, trackViewport } from './lib/viewport';
-import { Uam } from './components/ui/uam';
 
 /** The full-page UAM application, with the same setup in every host. */
 export function UamApp() {
@@ -45,9 +44,7 @@ export function AppFailed({ error }: Readonly<{ error: unknown }>) {
       role="alert"
       className="flex h-dvh flex-col items-center justify-center gap-3 bg-canvas px-6 pb-16 text-center animate-rise"
     >
-      <h1 className="text-display-md">
-        <Uam /> could not show this page
-      </h1>
+      <h1 className="text-display-md">UAM could not show this page</h1>
       <p className="max-w-prose text-ui text-muted [overflow-wrap:anywhere]">
         {error instanceof Error ? error.message : String(error)}
       </p>

@@ -38,9 +38,9 @@ export const UNAVAILABLE: Record<string, string> = {
   'shared-folder-check-failed': 'Could not check whether another active thread shares this folder.',
 };
 export const RELEASE_REWIND =
-  'The conversation could not be read back to settle this rewind. You can release the thread without knowing what the rewind did: the conversation may already be shortened and files may be partly restored. Check them before you continue; uam does not rewind again.';
+  'The conversation could not be read back to settle this rewind. You can release the thread without knowing what the rewind did: the conversation may already be shortened and files may be partly restored. Check them before you continue; UAM does not rewind again.';
 export const UNCERTAIN_REWIND =
-  'The rewind result was lost. The conversation and files may or may not have changed, and uam will not try again. Check the files, then reread the conversation.';
+  'The rewind result was lost. The conversation and files may or may not have changed, and UAM will not try again. Check the files, then reread the conversation.';
 
 /** Every native outcome in words. */
 export function rewindOutcome(receipt: RewindReceipt): string {
@@ -341,7 +341,7 @@ export function RewindHold({ session }: Readonly<{ session: SessionSummary }>) {
           <Note tone="warn" className="basis-full">
             {RELEASE_REWIND}
           </Note>
-          <Button size="sm" variant="danger" onClick={() => run(api.releaseRewind)} loading={busy}>
+          <Button size="sm" variant="secondary" onClick={() => run(api.releaseRewind)} loading={busy}>
             Release thread
           </Button>
         </>

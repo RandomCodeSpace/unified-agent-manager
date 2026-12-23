@@ -415,7 +415,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await openHome(page);
     await openRoutines(page);
     // A create that says nothing of autopilot has none.
-    await expect(page.getByRole('region', { name: other })).toContainText('· Allow all ·');
+    await expect(page.getByRole('region', { name: other }).getByText('Allow all', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'New routine', exact: true }).click();
     let dialog = page.getByRole('dialog');
     const pick = dialog.getByRole('combobox', { name: 'Project' });
@@ -444,7 +444,11 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await expect(card).toContainText('Safe with autopilot');
 
     // An edit keeps both the mode and the Autopilot choice.
-    await card.getByRole('button', { name: 'Edit' }).click();
+    const edit = async () => {
+      await card.getByRole('button', { name: `Actions for ${name}` }).click();
+      await page.getByRole('menuitem', { name: 'Edit' }).click();
+    };
+    await edit();
     dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('radio', { name: 'Safe' })).toBeChecked();
     await expect(dialog.getByRole('switch', { name: 'Autopilot' })).toBeChecked();
@@ -471,23 +475,17 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     });
 
     // The form opened on another routine while the last one still closes shows that routine, never the last one's fields.
-    await card.getByRole('button', { name: 'Edit' }).click();
+    await edit();
     await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name' })).toHaveValue(name);
-    await page.evaluate(
-      ([second]) => {
-        const press = (el: Element | null | undefined) => (el as HTMLElement).click();
-        press([...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent?.trim() === 'Cancel'));
-        const region = [...document.querySelectorAll('section')].find(
-          (s) => s.querySelector('h2,h3')?.textContent?.trim() === second,
-        );
-        press(
-          [...(region?.querySelectorAll('button') ?? [])].find(
-            (b) => b.textContent?.trim() === 'Edit' || b.getAttribute('aria-label') === 'Edit',
-          ),
-        );
-      },
-      [other],
-    );
+    await page.evaluate(async (second) => {
+      const press = (el: Element | null | undefined) => (el as HTMLElement).click();
+      const named = (selector: string, text: string) =>
+        [...document.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text);
+      press(named('[role=dialog] button', 'Cancel'));
+      press(document.querySelector(`[aria-label="Actions for ${second}"]`));
+      while (!named('[role=menuitem]', 'Edit')) await new Promise(requestAnimationFrame);
+      press(named('[role=menuitem]', 'Edit'));
+    }, other);
     await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Name' })).toHaveValue(other);
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
@@ -496,6 +494,7 @@ test('a routine has Autopilot only by choice, shown with its risk, kept through 
     await card.getByRole('button', { name: 'Run now' }).click();
     await expect(card).toContainText('Finished');
     const run = (await routines()).find((r) => r.name === name)!.runs[0];
+    await card.getByRole('button', { name, exact: true }).click();
     await card.getByRole('button', { name: 'Open thread' }).click();
     const log = conversation(page);
     await expect(log.getByText('Both passes done.')).toBeVisible();

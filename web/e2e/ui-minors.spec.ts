@@ -1,4 +1,4 @@
-import { askArgs, expect, openHome, startThread, test, threadState } from './harness';
+import { askArgs, expect, openHome, startThread, test, threadState, rowName } from './harness';
 
 const MOCK_MODEL_ID = 'mock/mock-1';
 
@@ -58,7 +58,7 @@ test('the Settings dialog keeps the selected Thread and takes the sidebar out of
   await expect(page.getByRole('heading', { level: 1, name: 'Sidebar highlight check' })).toBeVisible();
 
   const nav = page.getByRole('navigation', { name: 'Threads' });
-  const row = nav.getByRole('button', { name: / Sidebar highlight check / });
+  const row = nav.getByRole('button', { name: rowName({ title: 'Sidebar highlight check' }) });
   await expect(row).toHaveAttribute('aria-current', 'true');
 
   await nav.getByRole('button', { name: 'Settings', exact: true }).click();

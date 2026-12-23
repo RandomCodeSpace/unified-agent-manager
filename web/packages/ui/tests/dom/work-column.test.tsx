@@ -274,7 +274,7 @@ test('a closed Thread shows the last list uam kept; History, among the earlier t
     `Build the index pagein progress since ${clock(at(35))} · turn 2, by Index page writer, In progress`,
     `Plan the pagesdone ${clock(at(55))} · turn 1, Done`,
   ]);
-  expect(within(reader).getByText(withUam('Kept by uam when each turn ended'))).toBeTruthy();
+  expect(within(reader).getByText(withUam('Kept by UAM when each turn ended'))).toBeTruthy();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(document.activeElement).toBe(ledger);

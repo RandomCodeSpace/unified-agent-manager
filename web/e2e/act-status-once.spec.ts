@@ -1,12 +1,22 @@
 // A waiting Thread says its state once in the header and once on its row; the card says what is asked, and no live
 // line or "Waiting on you" repeats the state (V2-07).
 import type { Page } from '@playwright/test';
-import { askArgs, conversation, enterOnRequest, expect, startThread, test, threadState, type Project } from './harness';
+import {
+  askArgs,
+  conversation,
+  enterOnRequest,
+  expect,
+  startThread,
+  test,
+  threadState,
+  type Project,
+  rowName,
+} from './harness';
 
 const row = (page: Page, project: Project, title: string) =>
   page
     .getByRole('list', { name: 'Unsettled threads' })
-    .getByRole('button', { name: new RegExp(`^${project.name} `) })
+    .getByRole('button', { name: rowName({ project: project.name }) })
     .filter({ hasText: title });
 /** The running turn's live line: a turn that waits on the owner has none. */
 const liveLine = (page: Page) => page.getByRole('main').locator('[data-live-line]');

@@ -93,7 +93,6 @@ import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
 import { Popover } from './ui/popover';
 import { CoveredContext } from './ui/reader';
 import { Tip } from './ui/tooltip';
-import { Uam } from './ui/uam';
 import type { WorkSection } from './StatusLine';
 
 /** `next` while `key` changes, else the value kept with the last key: a list rebuilt on every frame stays one reference. */
@@ -524,7 +523,7 @@ export const TodosSection = memo(
       ],
       sections: ledgerSections(ledger),
       rows: ledger.map((r) => r.todo),
-      foot: 'Kept by uam when each turn ended',
+      foot: 'Kept by UAM when each turn ended',
       history: records_,
       timings,
       name: (t) => byId.get(t.id)?.todo.agent ?? names.get(t.agent_id ?? ''),
@@ -796,7 +795,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
       )}
       {c.stop_refused && running && (
         <p id={line} className="pb-1 text-meta text-muted">
-          <Uam /> cannot stop it. It runs until it ends.
+          UAM cannot stop it. It runs until it ends.
         </p>
       )}
       {/* A stop that failed no longer matters once the command has ended. */}

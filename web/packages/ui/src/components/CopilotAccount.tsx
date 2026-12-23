@@ -15,7 +15,6 @@ import { AlertDialog, useConfirm } from './ui/dialog';
 import { HelpTip } from './ui/tooltip';
 import { Button, buttonVariants } from './ui/button';
 import { Input } from './ui/input';
-import { Uam } from './ui/uam';
 
 /** GitHub's page for a new fine-grained personal access token. */
 export const TOKEN_PAGE = 'https://github.com/settings/personal-access-tokens/new';
@@ -336,7 +335,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   const unlinkButton = linked && (
     <Button
       size={account.signed_in && !mismatch ? 'md' : 'sm'}
-      variant="danger"
+      variant="secondary"
       disabled={busy}
       onClick={() => unlink.ask({ login: linked.login, signsOut: unlinkSignsOut, text: unlinkText })}
     >
@@ -408,7 +407,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
             </Button>
           )}
           {account.signed_in && account.source === 'stored' && !env && (
-            <Button size="md" variant="danger" disabled={busy} onClick={() => signOut.ask(true)}>
+            <Button size="md" variant="secondary" disabled={busy} onClick={() => signOut.ask(true)}>
               Sign out
             </Button>
           )}
@@ -538,7 +537,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
               >
                 Create one on GitHub
               </a>
-              . The token goes straight to Copilot, which checks it with GitHub and stores it; <Uam /> does not keep it.
+              . The token goes straight to Copilot, which checks it with GitHub and stores it; UAM does not keep it.
             </Note>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -595,7 +594,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
       {!deviceCapable && (
         <Note>
           Signing in with a code shown in the browser is not supported here. To use it, run <Code>copilot login</Code>{' '}
-          on the server as the user that runs <Uam />, then choose Check again.
+          on the server as the user that runs UAM, then choose Check again.
         </Note>
       )}
       <AlertDialog

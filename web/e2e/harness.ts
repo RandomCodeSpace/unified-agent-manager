@@ -538,6 +538,13 @@ export function askArgs(question: string, choices: string[] = []) {
   return { message, requestedSchema: { properties: { answer: field } } };
 }
 
+/**
+ * A Thread row's accessible name: "<title>, <project>, <state>, <time>", with its child Threads and models before the
+ * state. What is left out matches anything.
+ */
+export const rowName = ({ title = '.+', project = '[^,]+', state = '[^,]+' } = {}) =>
+  new RegExp(`^(Started by a routine: )?${title} ?, ${project} ?, (.+ ?, )?${state} ?, \\S+$`);
+
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });
 

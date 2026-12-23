@@ -14,7 +14,6 @@ import { cn } from '../../lib/cn';
 import { DEFAULT_SETTINGS, type Action } from '../../state';
 import { Input } from '../ui/input';
 import { Spinner } from '../ui/spinner';
-import { uamText } from '../ui/uam';
 
 /** Values shared by most of the tree; avoids threading meta/dispatch through every layer. */
 export interface AppContextValue {
@@ -298,7 +297,7 @@ export function Loading({
       {late && (
         <span className="flex items-center gap-2 animate-fade-in">
           <Spinner className="border-2 border-current/22 border-t-current text-muted" />
-          {uamText(label)}
+          {label}
         </span>
       )}
       {!late && <span className="sr-only">{label}</span>}
@@ -333,7 +332,7 @@ export function Note({
         className,
       )}
     >
-      {uamText(children)}
+      {children}
     </p>
   );
 }

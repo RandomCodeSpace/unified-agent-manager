@@ -49,7 +49,98 @@ function renderRoutines(scope: string | null, events = false, scratch?: string) 
   return { user: userEvent.setup(), ...render(<Routines scope={scope} events={events} scratch={scratch} />) };
 }
 
+type Row = ReturnType<typeof within>;
+/** Opens a routine's row menu and picks an entry of it. */
+async function choose(user: ReturnType<typeof userEvent.setup>, row: Row, item: string) {
+  await user.click(row.getByRole('button', { name: /^Actions for / }));
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+}
+/** The fact a routine's open details give under `label`. */
+const fact = (row: Row, label: string) => row.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+
 describe('routines', () => {
+  test('a Project is one card with one row per routine: what it does, when, how it went and what it runs with', async () => {
+    renderRoutines(null);
+    const card = await screen.findByRole('region', { name: 'unified-agent-manager' });
+    const rows = within(within(card).getByRole('list')).getAllByRole('region');
+    expect(rows.map((r) => within(r).getByRole('heading').textContent)).toEqual([
+      'Dependency check',
+      'Flaky test sweep',
+    ]);
+    const [on, paused] = rows.map((r) => within(r));
+    expect(on.getByText(/^Every weekday at 09:00/)).toBeTruthy();
+    expect(on.getByText(/^Next in 15 h/)).toBeTruthy();
+    expect(on.getByText('Finished')).toBeTruthy();
+    expect(on.getByText('GPT-5 mini · Safe')).toBeTruthy();
+    expect(on.getByText(/^Check go\.mod/)).toBeTruthy();
+    expect(on.queryByText('Paused')).toBeNull();
+    expect(paused.getByText('Paused')).toBeTruthy();
+    expect(paused.getByText('Allow all')).toBeTruthy();
+    expect(paused.getByText('No next run')).toBeTruthy();
+    expect(paused.getByText('Not run yet')).toBeTruthy();
+    // On the row itself: Run now and the menu. The limits, the place and the runs are in the details.
+    expect(on.getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual([
+      'Dependency check',
+      'Run now',
+      'Actions for Dependency check',
+    ]);
+    expect(on.queryByText(/runs a day/)).toBeNull();
+  });
+
+  test('a press on the row opens its details and history in place, and closes them', async () => {
+    const { user } = renderRoutines('p1');
+    const row = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    const name = row.getByRole('button', { name: 'Dependency check' });
+    expect(name.getAttribute('aria-expanded')).toBe('false');
+    await user.click(name);
+    expect(name.getAttribute('aria-expanded')).toBe('true');
+    expect(fact(row, 'Prompt')).toMatch(/^Check go\.mod .* open no pull request\.$/);
+    // The prompt is there once: in full under the row, not also cut on it.
+    expect(row.getAllByText(/^Check go\.mod/)).toHaveLength(1);
+    expect(fact(row, 'Limits')).toBe('At most 2 runs a day, stopped after 30 min');
+    expect(fact(row, 'Runs in')).toBe('Project folder');
+    const runs = within(row.getByRole('list', { name: 'Dependency check runs' }));
+    expect(runs.getAllByRole('listitem')).toHaveLength(4);
+    expect(runs.getByText('cancelled after the limit of 30 minutes')).toBeTruthy();
+    await user.click(name);
+    expect(name.getAttribute('aria-expanded')).toBe('false');
+    await waitFor(() => expect(row.queryByRole('list', { name: 'Dependency check runs' })).toBeNull());
+  });
+
+  test('the row menu has Pause or Resume, Edit, History and Delete; History opens the runs and goes to them', async () => {
+    const { user } = renderRoutines('p1');
+    const row = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    await user.click(row.getByRole('button', { name: 'Actions for Dependency check' }));
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
+      'Pause',
+      'Edit',
+      'History',
+      'Delete',
+    ]);
+    await user.click(screen.getByRole('menuitem', { name: 'History' }));
+    const runs = await row.findByRole('list', { name: 'Dependency check runs' });
+    await waitFor(() => expect(document.activeElement).toBe(runs));
+    await choose(user, row, 'Pause');
+    expect(await row.findByText('Paused')).toBeTruthy();
+    await choose(user, row, 'Resume');
+    await waitFor(() => expect(row.queryByText('Paused')).toBeNull());
+    // Without a run there is no history to go to, and the menu says why.
+    const idle = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
+    await user.click(idle.getByRole('button', { name: 'Actions for Flaky test sweep' }));
+    const history = await screen.findByRole('menuitem', { name: 'History' });
+    expect(history.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText('Not run yet', { selector: '[role=menu] *' })).toBeTruthy();
+  });
+
+  test('a request that fails says so under its row', async () => {
+    const { user } = renderRoutines('p1');
+    const row = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    const run = vi.spyOn(api, 'runRoutine').mockRejectedValueOnce(new Error('no room'));
+    await user.click(row.getByRole('button', { name: 'Run now' }));
+    expect((await row.findByRole('alert')).textContent).toContain('no room');
+    run.mockRestore();
+  });
+
   test('Search opens a project’s routines with their next run and last outcome', async () => {
     const { user } = renderApp();
     const side = await sidebar();
@@ -64,26 +155,28 @@ describe('routines', () => {
     // Filtered to one Project: another Project's routines are not listed.
     expect(screen.queryByRole('region', { name: 'Broken link check' })).toBeNull();
     expect(card.getByText(/Every weekday at 09:00/)).toBeTruthy();
-    // The history under the card lists the runs again, folded away.
-    expect(card.getAllByText('Finished').length).toBeGreaterThan(0);
+    expect(card.getByText('Finished')).toBeTruthy();
     expect(window.location.hash).toBe('#routines=p1');
     const paused = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
     expect(paused.getByText('Paused')).toBeTruthy();
-    expect(paused.getByText(/paused, no next run/)).toBeTruthy();
+    expect(paused.getByText('No next run')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close routines' }));
     await waitFor(() => expect(document.activeElement).toBe(search));
   });
 
   // Whether a firing runs or is skipped is the service's rule (routines_test.go); the mock stands in for it. This checks the
-  // card: Run now posts, and each run the reply records shows at once with its outcome and reason.
-  test('Run now shows each recorded run on the card, a skip with its reason', async () => {
+  // row: Run now posts, and each run the reply records shows at once with its outcome and reason.
+  test('Run now shows each recorded run on the row, a skip with its reason', async () => {
     const { user } = renderRoutines('p1');
     const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
     await user.click(card.getByRole('button', { name: 'Run now' }));
-    await card.findAllByText('Running');
+    await card.findByText('Running');
     await user.click(card.getByRole('button', { name: 'Run now' }));
-    await waitFor(() => expect(card.getAllByText('Skipped').length).toBeGreaterThan(1));
-    expect(card.getAllByText('still running').length).toBeGreaterThan(1);
+    expect(await card.findByText(/^Skipped .*: still running$/)).toBeTruthy();
+    // Open, the history says it, and the row no longer does.
+    await user.click(card.getByRole('button', { name: 'Dependency check' }));
+    expect(card.queryByText(/^Skipped .*: still running$/)).toBeNull();
+    expect(card.getAllByText('still running')).toHaveLength(2);
   });
 
   test('a new routine is Allow all without Autopilot; Autopilot is a choice, with the risk spelled out', async () => {
@@ -117,7 +210,7 @@ describe('routines', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
     const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
     expect(card.getByText('Allow all with autopilot')).toBeTruthy();
-    expect(card.getByText(/· Allow all with autopilot ·/)).toBeTruthy();
+    expect(card.getAllByText(/Allow all with autopilot/)).toHaveLength(1);
     expect(card.getByText(/Every weekday at 09:00/)).toBeTruthy();
   });
 
@@ -135,11 +228,14 @@ describe('routines', () => {
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
     const card = within(await screen.findByRole('region', { name: 'Capped sweep' }));
+    await user.click(card.getByRole('button', { name: 'Capped sweep' }));
     expect(card.getByText(/stopped after 30 min, budget 7\.5 AI credits a run/)).toBeTruthy();
     // A routine without one says nothing about a budget.
-    expect(within(screen.getByRole('region', { name: 'Dependency check' })).queryByText(/budget/)).toBeNull();
+    const other = within(screen.getByRole('region', { name: 'Dependency check' }));
+    await user.click(other.getByRole('button', { name: 'Dependency check' }));
+    expect(fact(other, 'Limits')).not.toContain('budget');
 
-    await user.click(card.getByRole('button', { name: 'Edit' }));
+    await choose(user, card, 'Edit');
     dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     const saved = dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }) as HTMLInputElement;
     expect(saved.value).toBe('7.5');
@@ -155,10 +251,11 @@ describe('routines', () => {
   test('saving a routine sends its budget only when the credit limit changed, and then the credits alone', async () => {
     const { user } = renderRoutines('p1');
     const card = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    await user.click(card.getByRole('button', { name: 'Dependency check' }));
     await api.updateRoutine('r1', { budget: { credits: 5, quota_percent: 80 } });
     const update = vi.spyOn(api, 'updateRoutine');
     const save = async (credits?: string) => {
-      await user.click(card.getByRole('button', { name: 'Edit' }));
+      await choose(user, card, 'Edit');
       const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
       if (credits !== undefined) {
         await user.clear(dialog.getByRole('spinbutton', { name: 'Budget for each run (AI credits)' }));
@@ -178,11 +275,11 @@ describe('routines', () => {
   test('a routine saved before autopilot keeps its mode, shown on its card and in its form', async () => {
     const { user } = renderRoutines('p1');
     const safe = within(await screen.findByRole('region', { name: 'Dependency check' }));
-    expect(safe.getByText(/· Safe ·/)).toBeTruthy();
+    expect(safe.getByText(/ · Safe$/)).toBeTruthy();
     const yolo = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
     expect(yolo.getByText('Allow all')).toBeTruthy();
     expect(yolo.queryByText(/autopilot/)).toBeNull();
-    await user.click(yolo.getByRole('button', { name: 'Edit' }));
+    await choose(user, yolo, 'Edit');
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     expect((dialog.getByRole('radio', { name: 'Allow all' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
     expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('false');
@@ -204,7 +301,7 @@ describe('routines', () => {
     const card = within(await screen.findByRole('region', { name: 'Watched sweep' }));
     expect(card.getByText('Safe with autopilot')).toBeTruthy();
     const update = vi.spyOn(api, 'updateRoutine');
-    await user.click(card.getByRole('button', { name: 'Edit' }));
+    await choose(user, card, 'Edit');
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     expect((dialog.getByRole('radio', { name: 'Safe' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
     expect(dialog.getByRole('switch', { name: 'Autopilot' }).getAttribute('aria-checked')).toBe('true');
@@ -220,16 +317,15 @@ describe('routines', () => {
   test('Edit opened on another routine while the last one still closes shows the other routine', async () => {
     const { user } = renderRoutines('p1');
     const first = within(await screen.findByRole('region', { name: 'Dependency check' }));
-    await user.click(first.getByRole('button', { name: 'Edit' }));
+    await choose(user, first, 'Edit');
     const open = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     expect((open.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Dependency check');
     // No wait for the close: the other routine's Edit is pressed while the dialog is still there.
     act(() => {
       open.getByRole('button', { name: 'Cancel' }).click();
-      within(screen.getByRole('region', { name: 'Flaky test sweep', hidden: true }))
-        .getByRole('button', { name: 'Edit', hidden: true })
-        .click();
+      screen.getByRole('button', { name: 'Actions for Flaky test sweep', hidden: true }).click();
     });
+    act(() => screen.getByRole('menuitem', { name: 'Edit', hidden: true }).click());
     await waitFor(() =>
       expect(
         (
@@ -330,9 +426,10 @@ describe('routines', () => {
         name: 'Triage new bugs',
       }),
     );
-    expect(card.getByText('When').nextElementSibling?.textContent).toBe(
-      'When an issue gets the label bug · checked every 5 minutes',
-    );
+    expect(card.getByText('When an issue gets the label bug')).toBeTruthy();
+    expect(card.getByText('Checked every 5 minutes')).toBeTruthy();
+    await choose(user, card, 'Pause');
+    expect(await card.findByText('Not checked')).toBeTruthy();
   });
 
   test('with Event triggers off, When offers only the clock', async () => {
@@ -386,7 +483,8 @@ describe('routines', () => {
     const { user } = renderRoutines('p1');
     // A routine saved before the choice existed runs in the Project folder.
     const old = within(await screen.findByRole('region', { name: 'Dependency check' }));
-    expect(old.getByText('Runs in').nextElementSibling?.textContent).toBe('Project folder');
+    await user.click(old.getByRole('button', { name: 'Dependency check' }));
+    expect(fact(old, 'Runs in')).toBe('Project folder');
     await user.click(screen.getByRole('button', { name: 'New routine' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
     const where = within(dialog.getByRole('radiogroup', { name: 'Where each run works' }));
@@ -418,9 +516,10 @@ describe('routines', () => {
       remote: true,
     });
     const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
+    await user.click(card.getByRole('button', { name: 'Nightly smoke' }));
     expect(card.getByText('New worktree from feat/web-project-defaults-and-sidebar-revamp')).toBeTruthy();
     // Its form opens on the saved choice, and saves a change back to the Project folder.
-    await user.click(card.getByRole('button', { name: 'Edit' }));
+    await choose(user, card, 'Edit');
     const edit = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     expect(edit.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
     expect(
@@ -430,7 +529,7 @@ describe('routines', () => {
     await user.click(edit.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
     expect(update.mock.calls[0][1].place).toEqual({ mode: 'current' });
-    expect(card.getByText('Runs in').nextElementSibling?.textContent).toBe('Project folder');
+    expect(fact(card, 'Runs in')).toBe('Project folder');
   });
 
   test('in a project without Git there is no place to choose: a run works in the Project folder', async () => {
@@ -461,16 +560,19 @@ describe('routines', () => {
       max_minutes: 30,
     });
     render(<Routines scope={null} scratch="p2" />);
+    const user = userEvent.setup();
     const scratch = within(await screen.findByRole('region', { name: 'Tidy' }));
-    expect(scratch.getByText('Runs in').nextElementSibling?.textContent).toBe('New folder for each run');
+    await user.click(scratch.getByRole('button', { name: 'Tidy' }));
+    expect(fact(scratch, 'Runs in')).toBe('New folder for each run');
     const project = within(screen.getByRole('region', { name: 'Dependency check' }));
-    expect(project.getByText('Runs in').nextElementSibling?.textContent).toBe('Project folder');
+    await user.click(project.getByRole('button', { name: 'Dependency check' }));
+    expect(fact(project, 'Runs in')).toBe('Project folder');
   });
 
   test('Delete asks first, then removes the routine', async () => {
     const { user } = renderRoutines('p1');
     const card = within(await screen.findByRole('region', { name: 'Flaky test sweep' }));
-    await user.click(card.getByRole('button', { name: 'Delete' }));
+    await choose(user, card, 'Delete');
     const confirm = within(await screen.findByRole('alertdialog', { name: 'Delete Flaky test sweep?' }));
     await user.click(confirm.getByRole('button', { name: 'Delete routine' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Flaky test sweep' })).toBeNull());

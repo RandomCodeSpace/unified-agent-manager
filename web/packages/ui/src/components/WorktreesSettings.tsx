@@ -21,7 +21,6 @@ import { Chip } from './ui/chip';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Input } from './ui/input';
 import { HelpTip } from './ui/tooltip';
-import { uamText } from './ui/uam';
 
 const RULE =
   'Settling, archiving or deleting a Thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the Thread removes it, and so does the hourly check once the work is on the default branch, which settles the Thread too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';
@@ -340,7 +339,7 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
   const legend = (swatch: string, label: string, value: number) => (
     <span className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn('size-2.5 rounded-xs', swatch)} />
-      {uamText(label)}
+      {label}
       <span className="text-ink tabular-nums">{sizeText(value)}</span>
     </span>
   );
@@ -373,7 +372,7 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
         </span>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted">
-        {legend('bg-accent', 'uam worktrees', worktrees)}
+        {legend('bg-accent', 'UAM worktrees', worktrees)}
         {legend('bg-hairline-strong', 'Everything else', other)}
         {legend(
           disk.low ? 'bg-warning-wash ring-1 ring-warning' : 'bg-sunken ring-1 ring-hairline-strong',
@@ -494,7 +493,6 @@ function WorktreeList({
                   {offers(w, 'remove') && (
                     <Button
                       size="sm"
-                      variant="danger"
                       aria-label={`Remove worktree ${w.branch || w.path}`}
                       disabled={busy !== null}
                       onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}

@@ -1,5 +1,5 @@
 // The card a Thread shows for each Thread it started, the caption of the turn uam wakes it with, and a stopped child that wakes nothing.
-import { askArgs, conversation, expect, send, startThread, test, threadState } from './harness';
+import { askArgs, conversation, expect, send, startThread, test, threadState, rowName } from './harness';
 import type { Page } from '@playwright/test';
 import { script, spawn } from './activity-helpers';
 
@@ -52,10 +52,12 @@ test('a started Thread is one live card in its parent: its question with Answer,
     .getByRole('navigation', { name: 'Threads', exact: true })
     .locator('[data-branch]')
     .filter({
-      has: page.getByRole('button', { name: /Needs answer.*Port helper/ }),
+      has: page.getByRole('button', { name: rowName({ title: 'Port helper', state: 'Needs answer' }) }),
     });
   const parentRow = branch.locator('[data-nav]').first();
-  const childRow = branch.getByRole('list').getByRole('button', { name: /Needs answer.*Port helper/ });
+  const childRow = branch
+    .getByRole('list')
+    .getByRole('button', { name: rowName({ title: 'Port helper', state: 'Needs answer' }) });
   await expect(childRow).toBeVisible();
   expect((await childRow.boundingBox())!.x).toBeGreaterThan((await parentRow.boundingBox())!.x);
   await branch.getByRole('button', { name: /^Collapse child threads/ }).click();

@@ -30,7 +30,7 @@ Use [[#Messages between Threads]] to involve a Thread that already has
 the context you need, or [[#Routines]] to repeat a task without sending
 the prompt yourself.
 
-## Reading uam
+## Reading UAM
 
 You can ask an agent to find a previous decision, check what another
 Thread changed, or identify work that might overlap. It can also check
@@ -53,7 +53,7 @@ the main agent and its subagents in Allow all get warnings about edits by active
 Threads in other Projects. A match helps locate related work but doesn't
 prove who wrote a change.
 
-## Acting through uam
+## Acting through UAM
 
 Ask the main agent to add a Project by folder, with an optional name.
 UAM creates a missing folder and registers the Project without starting
@@ -374,12 +374,18 @@ Set **Daily run limit** (default 24) and **Stop a run after** (default
 including **Run now**. **Budget for each run** limits credits separately
 for every run. Leaving it blank gives no credit cap.
 
+**Routines** has one card per Project with a row per routine. The row shows
+when it runs next, how the last run went and the model and mode. Select it
+to open the full prompt, the limits, where it works and its history. The
+row's menu has **Pause** or **Resume**, **Edit**, **History** and **Delete**.
+
 Use **Run now** to try the prompt, even while paused. It leaves the next
 scheduled time alone. Each run starts a Thread and gets the previous
 outcome when available. Stop a running job in its Thread. **Pause** suspends
 scheduling.
 
-**History** shows the last 100 attempts. UAM skips a run while the
+**History** shows the last 100 attempts, each with **Open thread** while its
+Thread exists. UAM skips a run while the
 previous Thread is busy, including on a follow-up you sent. Skips don't
 count toward the daily limit, which resets at midnight on the server.
 
