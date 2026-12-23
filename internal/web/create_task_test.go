@@ -184,8 +184,8 @@ func namedProject(t *testing.T, m *Manager, name string) string {
 	return p.ID
 }
 
-// uam_create_task's description routes delegation to subagents and starts a
-// new Thread only when the owner explicitly asks for one; nothing in it
+// uam_create_task's description routes delegation to subagents and leaves a
+// new Thread to the owner's request, or to the agent in Allow all; nothing in it
 // sells a Thread for keeping changes apart or for work outside the folder.
 func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 	t.Parallel()
@@ -197,7 +197,7 @@ func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 	for _, want := range []string{
 		"UAM handles required confirmations. Do not ask again with ask_user.",
 		"You can start a new thread only while fewer than 5 threads you started are active; settling or archiving one frees its place.",
-		"Use this only when the owner explicitly requests a new thread.",
+		"Use this when the owner explicitly requests a new thread, or in Allow all when you decide that work needs its own conversation.",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
 		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread.",
@@ -623,140 +623,57 @@ func TestCreateTaskRejectIsNotARequestForSubagents(t *testing.T) {
 	}
 }
 
-func TestThreadCommandRequiresDirectOwnerInput(t *testing.T) {
-	s := &webSession{mode: store.ModeYolo}
-	for _, text := range []string{"Delegate to agents", "Do not start a thread", "Should I start a thread?", "Explain 'Start thread'", "Start thread if needed", "Start thread\nActually wait."} {
-		s.recordThreadRequest(turnInput{owner: true, text: text}, "owner")
-		if s.launchRequest != nil {
-			t.Errorf("accepted %q", text)
-		}
-	}
-	for _, in := range []turnInput{{}, {owner: true, peer: &store.TurnPeer{}}, {owner: true, resume: &interruptedTurn{}}, {owner: true, spec: &specQueued{}}, {owner: true, woke: []store.TurnWoke{{}}}} {
-		in.text = "Start thread"
-		s.recordThreadRequest(in, "not-owner")
-		if s.launchRequest != nil {
-			t.Errorf("accepted automated input %+v", in)
-		}
-	}
-	for _, prefix := range []string{peerRequestPrefix, replyRequestPrefix, wakeRequestPrefix, gateRequestPrefix, retryRequestPrefix, ciRequestPrefix, specRequestPrefix} {
-		s.recordThreadRequest(turnInput{owner: true, text: "Start thread"}, prefix+"one")
-		if s.launchRequest != nil {
-			t.Errorf("accepted %s", prefix)
-		}
-	}
-}
-
-func TestCreateTaskDirectCommandIsSingleUse(t *testing.T) {
+// In Allow all one owner message starts several Threads, whatever its words:
+// no call shows a card, and the cap on active ones still ends the row. With
+// the setting off, or in another mode, each one shows its card.
+func TestCreateTaskAllowAllStartsSeveralThreads(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createTask(t, m, prov, "yolo")
 	other := namedProject(t, m, "Elsewhere")
-	call := func(id, project string, wantCard, wantFailure bool) {
-		t.Helper()
-		args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, project))
-		result, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: id, Arguments: args}, "")
-		if (card.ID != "") != wantCard || result.Failed != wantFailure {
-			t.Fatalf("%s: card=%s, result=%+v", id, card.ID, result)
-		}
-	}
-	mustSubmit(t, m, caller.ID, "Please start a new thread in Elsewhere.", mustUUID(t), ModeSend, SubmissionAccepted)
+	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, other))
+	mustSubmit(t, m, caller.ID, "Get these four parts done", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	call("first", other, false, false)
-	call("duplicate", other, false, true)
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	mustSubmit(t, m, caller.ID, "Start thread in Elsewhere", mustUUID(t), ModeSend, SubmissionAccepted)
-	call("wrong", caller.ProjectID, true, true)
-	call("after-refusal", other, false, true)
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	mustSubmit(t, m, caller.ID, "Start thread", mustUUID(t), ModeSend, SubmissionAccepted)
-	mustSubmit(t, m, caller.ID, "Don't start it", mustUUID(t), ModeSteer, SubmissionAccepted)
-	call("after-steer", other, true, true)
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	mustSubmit(t, m, caller.ID, "Run the tests in Elsewhere with subagents", mustUUID(t), ModeSend, SubmissionAccepted)
-	call("unsolicited", other, true, true)
-}
-
-// An owner's command that names a number of Threads, or lists them, covers
-// that many launches; anything less clear covers none.
-func TestThreadCommandCountsThreads(t *testing.T) {
-	t.Parallel()
-	for text, want := range map[string][]string{
-		"Start a new thread":                                   {""},
-		"Please start a new thread in Elsewhere.":              {"Elsewhere"},
-		"Start 3 threads":                                      {"", "", ""},
-		"please create two new threads in Elsewhere":           {"Elsewhere", "Elsewhere"},
-		"Start threads in Web and API":                         {"Web", "API"},
-		"Open 3 new threads in Web, API and Docs.":             {"Web", "API", "Docs"},
-		"Start new threads:\n- Fix the login\n- Update docs":   {"", ""},
-		"Start 2 threads:\n\n1. Fix the login\n2. Update docs": {"", ""},
-		"Launch 2 threads in Web:\n* Fix the login\n* Docs":    {"Web", "Web"},
-		// Unclear: no number, a number that does not fit, or more than one
-		// Thread may start.
-		"Start threads":        nil,
-		"Start threads in Web": nil,
-		"Start 2 thread":       nil,
-		"Start 1 threads":      nil,
-		"Start 6 threads":      nil,
-		"Start 0 threads":      nil,
-		"Start 3 threads:\n- Fix the login\n- Update docs": nil,
-		"Start 2 threads: fix the login, update docs":      nil,
-		"Start 2 threads\nActually wait.":                  nil,
-		"Start 2 threads:\n- Fix the login\nNo, wait.":     nil,
-		"Should I start 3 threads?":                        nil,
-		"Start 3 threads if needed":                        nil,
-		"Do not start 3 threads":                           nil,
+	mustSubmit(t, m, caller.ID, "The last one is small", mustUUID(t), ModeSteer, SubmissionAccepted)
+	for i := range maxSpawns {
+		res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: fmt.Sprintf("call-%d", i), Arguments: args}, "")
+		if res.Failed || card.ID != "" {
+			t.Fatalf("Thread %d: card %q, result %+v", i+1, card.ID, res)
+		}
+	}
+	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "past", Arguments: args}, launchStart)
+	if !res.Failed || !strings.Contains(res.Text, "already has 5 active threads it started") || card.ID != "" {
+		t.Fatalf("past the cap: card %q, result %+v", card.ID, res)
+	}
+	waitSpawns(t, m)
+	for _, sum := range m.List() {
+		if sum.SpawnedBy == caller.ID {
+			if sum.Mode != "yolo" {
+				t.Fatalf("started = %+v", sum)
+			}
+			taskConv(t, prov, sum.ID).EmitTurn(agentapi.TurnCompleted, "")
+			_, err := m.Settle(sum.ID)
+			noErr(t, err)
+		}
+	}
+	for name, off := range map[string]func(){
+		"switch-off": func() {
+			_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+			noErr(t, err)
+		},
+		"assisted": func() {
+			_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(true)})
+			noErr(t, err)
+			setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeAssisted })
+		},
 	} {
-		s := &webSession{mode: store.ModeYolo}
-		s.recordThreadRequest(turnInput{owner: true, text: text}, "owner")
-		var got []string
-		if s.launchRequest != nil {
-			got = s.launchRequest.targets
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%q = %q, want %q", text, got, want)
+		setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
+		off()
+		for i := range 2 {
+			if res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: fmt.Sprintf("%s-%d", name, i), Arguments: args}, ""); !res.Failed || card.ID == "" {
+				t.Fatalf("%s: card %q, result %+v", name, card.ID, res)
+			}
 		}
 	}
-}
-
-// Each launch the message asked for goes without a card, and no more.
-func TestCreateTaskStartsAsManyThreadsAsAsked(t *testing.T) {
-	m, prov, _ := newTestManager(t)
-	caller, conv := createTask(t, m, prov, "yolo")
-	web, api := namedProject(t, m, "Web"), namedProject(t, m, "API")
-	call := func(id, project string, wantCard, wantFailure bool) {
-		t.Helper()
-		args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, project))
-		result, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: id, Arguments: args}, "")
-		if (card.ID != "") != wantCard || result.Failed != wantFailure {
-			t.Fatalf("%s: card=%s, result=%+v", id, card.ID, result)
-		}
-		waitSpawns(t, m)
-	}
-	ask := func(text string) {
-		t.Helper()
-		conv.EmitTurn(agentapi.TurnCompleted, "")
-		mustSubmit(t, m, caller.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
-		conv.EmitTurn(agentapi.TurnWorking, "")
-	}
-	ask("Start 2 threads in Web")
-	call("one", web, false, false)
-	call("two", web, false, false)
-	call("three", web, false, true)
-	// Each named Project gets one, in any order.
-	ask("Start threads in Web and API")
-	call("api", api, false, false)
-	call("api-again", api, true, true)
-	// The owner declined, so the rest of the command is spent too.
-	call("web-after-refusal", web, false, true)
-	// A budget still asks for each.
-	ask("Start 2 threads")
-	setSession(m, caller.ID, func(s *webSession) { s.budget.Credits = 50 })
-	call("budget", web, true, true)
-	setSession(m, caller.ID, func(s *webSession) { s.budget = store.Budget{} })
-	// The cap of active children stays.
-	ask("Start 5 threads in Web")
-	call("fourth", web, false, false)
-	call("fifth", web, false, false)
-	call("past-cap", web, false, true)
 }
 
 // Automatic launches cover both own and other Projects. Another mode,
@@ -776,6 +693,7 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 		{"switch-off", cross, false, func(s *webSession) { s.mode = store.ModeYolo }, true},
 		{"safe", cross, true, func(s *webSession) {}, true},
 		{"own-project", own, true, func(s *webSession) { s.mode = store.ModeYolo }, false},
+		{"assisted", cross, true, func(s *webSession) { s.mode = store.ModeAssisted }, true},
 		{"unknown", cross, true, func(s *webSession) { s.mode, s.modeUnknown = store.ModeYolo, true }, true},
 		{"budget", cross, true, func(s *webSession) { s.mode, s.budget.Credits = store.ModeYolo, 50 }, true},
 		{"skips", cross, true, func(s *webSession) { s.mode = store.ModeYolo }, false},
@@ -787,7 +705,6 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 			setSession(m, caller.ID, func(s *webSession) {
 				s.mode, s.modeUnknown, s.budget = store.ModeSafe, false, store.Budget{}
 				tc.set(s)
-				s.recordThreadRequest(turnInput{owner: true, text: "Start thread"}, "owner")
 			})
 			start := launchStart
 			if tc.name == "budget" {

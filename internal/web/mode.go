@@ -300,7 +300,6 @@ func (m *Manager) safeChildrenLocked(s *webSession, was string) {
 		return
 	}
 	s.leftYolo++
-	s.launchRequest = nil
 	s.withdrawApprovalLocked()
 	for _, c := range m.sessions {
 		if c.spawnedBy != s.id || !c.modeInherited || c.removed || c.mode != store.ModeYolo {

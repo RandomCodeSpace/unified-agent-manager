@@ -1211,8 +1211,8 @@ type WebSettings struct {
 	// LegacyResumeInterrupted is the switch ResumeTurns replaced, read once
 	// into it: on is ResumeAlways.
 	LegacyResumeInterrupted bool `json:"resume_interrupted,omitempty"`
-	// AllowAllLaunch lets a direct owner request skip one launch card in
-	// an unbudgeted Allow all Thread. An explicit false keeps confirmations.
+	// AllowAllLaunch starts the Threads an unbudgeted Allow all Thread asks
+	// for without a card. An explicit false keeps confirmations.
 	AllowAllLaunch *bool `json:"allow_all_launch,omitempty"`
 	// GitLabMRPrompt is the instructions for pull and merge requests, which
 	// also write GitLab merge request descriptions; the built-in ones when

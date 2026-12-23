@@ -83,20 +83,18 @@ Name the Project or folder, the task, and any required base branch. For
 example, “Start a new Thread in the docs Project to check links on the
 release branch. Report back here when it finishes.”
 
-Only ask for a Thread when you want a separate conversation. Delegating,
+Ask for a Thread when you want a separate conversation. Delegating,
 working in parallel and changing another Project do not imply a new Thread.
 Subagents work inside the current Thread and count against its budget.
 They report missing resources to the main agent. A child Thread can ask
 its parent for help, but it cannot start a Thread or delegate further.
 
 In **Allow all**, the main agent in a Thread you started can make changes
-across Projects directly. A standalone command such as "Start thread" or
-"Start a new thread in docs" can skip the launch card. "Start 3 threads",
-"Start threads in web and docs", or "Start new threads:" over a list with
-one item for each Thread skips it for that many launches, up to the limit
-of five active children. A longer request, a different destination or a
-request relayed by another agent still needs your confirmation. A budget always requires your approval to start a
-Thread outside it. See [[guide/approvals-and-safety#Launch confirmations]].
+across Projects directly. It also starts Threads without a launch card:
+"Make a Thread for each of these four" starts all four, and the agent can
+start one itself when work needs its own conversation. A budget always
+requires your approval to start a Thread outside it. See
+[[guide/approvals-and-safety#Launch confirmations]].
 
 In **Safe** and **Assisted**, you review every requested launch. When a
 folder belongs to no Project, **Add a project** asks separately to register

@@ -275,8 +275,8 @@ type Settings struct {
 	// uam asks the agents to continue (resume.go): store.ResumeNever or
 	// store.ResumeAlways; omitted for those of Threads in Allow all.
 	ResumeTurns string `json:"resume_turns,omitempty"`
-	// AllowAllLaunch lets an explicit owner command skip one launch card
-	// in an unbudgeted Allow all Thread. Send false to confirm every launch.
+	// AllowAllLaunch starts the Threads an unbudgeted Allow all Thread asks
+	// for without a card. Send false to confirm every launch.
 	AllowAllLaunch bool `json:"allow_all_launch"`
 	// GitLabMRPrompt is the owner's instructions for pull and merge requests
 	// (git_rules.go); omitted while the default is used.

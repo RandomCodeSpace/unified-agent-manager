@@ -149,17 +149,15 @@ refusals and get authorization for destructive actions, pushes, merges
 and extra spending. These are instructions to the agent. UAM cannot
 infer the scope of your consent from a shell command.
 
-**Skip confirmation for direct Thread requests in Allow all** is on by
-default under **Settings → Threads → Conversation → High risk**. Turn it
-off to review every launch. A standalone command such as "Start thread" or
-"Start 3 threads" authorizes that many launches in that turn. If you name a
-Project, UAM checks its name, ID or folder against the destination. Longer instructions and
-requests relayed by agents keep the launch card. A steer, Stop or leaving
-Allow all clears the shortcut. Asking to delegate never authorizes a
-Thread.
+**Start Threads without confirmation in Allow all** is on by default
+under **Settings → Threads → Conversation → High risk**. The main agent of
+a Thread you started then starts each Thread you ask for, and one it finds
+necessary itself, without a card. Turn it off to review every launch.
+Stop and leaving Allow all end this at once. A creator can still have only
+[[guide/agents-and-automation#Threads started by an agent|five active children]].
 
-A Thread with a budget always asks before spending outside it. When a
-launch also registers a Project in Allow all, one card covers both
+A Thread with a budget always asks before spending outside it. When such
+a launch in Allow all also registers a Project, one card covers both
 actions. Declining leaves the folder and Project list unchanged.
 
 ## Assisted

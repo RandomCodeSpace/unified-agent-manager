@@ -173,7 +173,6 @@ type webSession struct {
 	// shell, by its ID; not persisted.
 	unfinished map[string]string
 	// Owner decisions are local to this turn, never persisted or inherited.
-	launchRequest     *threadRequest
 	approval          *ownerApproval
 	declinedApprovals map[string]bool
 	// secretRun stops the uam_run_with_secret call that waits for the owner or
@@ -666,9 +665,6 @@ func (s *webSession) setBase(state, detail string) {
 	s.failKind = "" // it describes the detail just replaced
 	s.interruptedAt = time.Time{}
 	s.turnSeq++
-	if state != StateWorking {
-		s.launchRequest = nil
-	}
 	s.withdrawApprovalLocked()
 	s.declinedApprovals = nil
 }

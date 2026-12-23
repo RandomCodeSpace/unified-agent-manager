@@ -2,7 +2,7 @@ package web
 
 const (
 	allowAllDecideOn = "uam mode: Allow all. Carry out the owner's objective across Projects. Choose reversible implementation steps yourself, verify the result and report material decisions. " +
-		"Do not ask for permission already given or implied by the requested outcome. Only start a Thread at the owner's explicit request. Preserve existing work. Require owner authorization for destructive actions, external publication, pushes, merges and extra spending. First seek a safe alternative. For unavoidable Git losses or a specific budget increase, use uam_request_approval once, without a separate question. Respect refusals and Stop."
+		"Do not ask for permission already given or implied by the requested outcome. Start a Thread on request or when work needs its own. Preserve existing work. Require owner authorization for destructive actions, external publication, pushes, merges and extra spending. First seek a safe alternative. For unavoidable Git losses or a specific budget increase, use uam_request_approval once, without a separate question. Respect refusals and Stop."
 	allowAllDecideOff = "uam mode: the earlier Allow all instructions no longer apply. Check uam sense and follow the current approval rules."
 )
 
