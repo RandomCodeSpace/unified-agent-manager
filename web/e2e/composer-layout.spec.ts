@@ -1,7 +1,7 @@
 // The composer's control row at narrowing widths (Composer.tsx, composer/ComposerToolbar.tsx).
 import { conversation, expect, startThread, test, threadState } from './harness';
 
-test('the row keeps its controls in their places as the window narrows, never overflows, and shortens the settings chip on a phone', async ({
+test('the row keeps its controls in their places as the window narrows, never overflows, and leaves a Safe permission its shield on a phone', async ({
   page,
   project,
   model,
@@ -15,12 +15,12 @@ test('the row keeps its controls in their places as the window narrows, never ov
   const form = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Message' }) });
   const attach = form.getByRole('button', { name: /^Attach files/ });
   const modelButton = form.getByRole('button', { name: 'Model: Mock' });
-  const settings = form.getByRole('button', { name: /^Settings:/ });
+  const permission = form.getByRole('button', { name: /^Permissions:/ });
   const sendButton = form.getByRole('button', { name: 'Send', exact: true });
   const fits = async () => {
     await expect.poll(() => form.evaluate((f) => f.scrollWidth <= f.clientWidth)).toBe(true);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    for (const b of [attach, modelButton, settings, sendButton]) await expect(b).toBeInViewport({ ratio: 1 });
+    for (const b of [attach, modelButton, permission, sendButton]) await expect(b).toBeInViewport({ ratio: 1 });
   };
   const mid = async (l: typeof attach) => {
     const b = (await l.boundingBox())!;
@@ -32,23 +32,23 @@ test('the row keeps its controls in their places as the window narrows, never ov
   await expect(form.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0);
   await expect(form.getByRole('button', { name: /^More settings/ })).toHaveCount(0);
   await expect(modelButton).toHaveText('Mock', { useInnerText: true });
-  await expect(settings).toHaveText(/Safe/, { useInnerText: true });
+  await expect(permission).toHaveText(/Safe/, { useInnerText: true });
   await fits();
 
   for (const width of [1400, 700]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(settings).toHaveText(/Safe/, { useInnerText: true });
+    await expect(permission).toHaveText(/Safe/, { useInnerText: true });
     await fits();
     expect(Math.abs((await mid(sendButton)) - (await mid(attach)))).toBeLessThan(4);
   }
 
-  // A phone keeps the chip, shortened: with nothing risky to say it reads "…", and its menu holds the settings.
+  // A phone keeps the button: with nothing risky to say it is the shield alone.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(settings).not.toHaveText(/Safe/, { useInnerText: true });
+  await expect(permission).not.toHaveText(/Safe/, { useInnerText: true });
   await fits();
-  for (const b of [attach, modelButton, settings, sendButton])
+  for (const b of [attach, modelButton, permission, sendButton])
     expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(28);
-  await settings.click();
+  await permission.click();
   const menu = page.getByRole('menu');
   await expect(menu).toContainText('Safe');
   await page.keyboard.press('Escape');

@@ -292,21 +292,21 @@ test('/rename, /model and /yolo change the Thread; the changes are saved', async
     await runCommand(page, `/model mock/${SECOND_MODEL.modelId}`);
     await expect(page.getByRole('button', { name: `Model: ${SECOND_MODEL.displayName}` })).toBeVisible();
 
-    const mode = page.getByRole('button', { name: /^Settings: / });
+    const mode = page.getByRole('button', { name: /^Permissions: / });
     await runCommand(page, '/yolo on', '/allow-all');
-    await expect(mode).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
+    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
     expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({
       name: 'Renamed by command',
       model: `mock/${SECOND_MODEL.modelId}`,
       mode: 'yolo',
     });
     await runCommand(page, '/yolo off', '/allow-all');
-    await expect(mode).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
 
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Renamed by command');
     await expect(page.getByRole('button', { name: `Model: ${SECOND_MODEL.displayName}` })).toBeVisible();
-    await expect(mode).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
     // No command asked the model anything.
     expect(
       model
@@ -328,8 +328,8 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   await openHome(page);
   await newThread(page, project);
   const box = messageBox(page);
-  const mode = page.getByRole('button', { name: /^Settings: / });
-  await expect(mode).toHaveAccessibleName(/^Settings: (.+ · )?Safe/);
+  const mode = page.getByRole('button', { name: /^Permissions: / });
+  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe/);
 
   // Another command the draft cannot run is refused with the reason and kept; nothing starts and the mode stays.
   await box.fill('/allow-all on');
@@ -341,13 +341,13 @@ test("/plan as a new Thread's first message starts the Thread in Plan with its t
   await box.press('Enter');
   await expect(box).toHaveValue('/allow-all on');
   await expect(page.getByText(`New thread in ${project.name}`, { exact: true })).toBeVisible();
-  await expect(mode).toHaveAccessibleName(/^Settings: (.+ · )?Safe/);
+  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe/);
 
   await box.fill('/plan add a draft script');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page).toHaveURL(/#task=[0-9a-f-]{36}$/);
   await expect(conversation(page).getByText('Planning the draft script.')).toBeVisible();
-  await expect(mode).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Plan$/);
+  await expect(mode).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Plan$/);
   expect(
     model
       .served()

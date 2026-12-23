@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { after, delegate, script, subagentAsked } from './activity-helpers';
-import { systemText } from './composer-helpers';
+import { openTool as openTools, systemText, toolsButton } from './composer-helpers';
 import {
   conversation,
   expect,
@@ -19,19 +19,7 @@ import {
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
 
-/** The settings chip, whose menu ends with a row for each Tools tab. */
-const settingsChip = (page: Page) => page.getByRole('button', { name: /^Settings:/ });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Tools' });
-/** The settings menu's row for a Tools tab; Context names the share used. */
-const toolRow = (page: Page, tab: string) =>
-  page.getByRole('menuitem', tab === 'Context' ? { name: /^Context( \d+% used)?$/ } : { name: tab, exact: true });
-
-/** Opens Tools on the tab named `tab`, from its row in the settings menu. */
-async function openTools(page: Page, tab: string) {
-  await settingsChip(page).click();
-  await toolRow(page, tab).click();
-  await expect(panel(page).getByRole('tabpanel', { name: tab })).toBeVisible();
-}
 
 async function closeTools(page: Page) {
   await page.keyboard.press('Escape');
@@ -46,7 +34,7 @@ const writeAgent = (dir: string) => {
   );
 };
 
-test('the settings menu opens one Tools panel of tabs that the arrow keys switch and Esc closes; the Context row and tab follow the usage', async ({
+test('the context ring opens one Tools panel of tabs that the arrow keys switch and Esc closes; the ring and its tab follow the usage', async ({
   page,
   project,
   model,
@@ -58,33 +46,30 @@ test('the settings menu opens one Tools panel of tabs that the arrow keys switch
   await startThread(page, project, 'small start');
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  // The settings menu's Context row names the share used, with the tokens under it.
-  const button = settingsChip(page);
+  // The ring says the share used and names what else the panel holds.
+  const button = toolsButton(page);
   const share = async () => {
-    await button.click();
-    const row = toolRow(page, 'Context');
-    const name = (await row.getAttribute('aria-label')) ?? '';
-    const m = /^Context (\d+)% used$/.exec(name);
+    const name = (await button.getAttribute('aria-label')) ?? '';
+    const m = /^Context (\d+)% used\. Usage, agent, style and folders$/.exec(name);
     expect(m, name).not.toBeNull();
-    await expect(row).toContainText(/[\d.]+K? of 128K tokens/);
-    await page.keyboard.press('Escape');
-    await expect(row).toBeHidden();
+    await expect(button).toHaveText(`${m![1]}%`);
     return { percent: Number(m![1]) };
   };
+  // The Project's agents are read once the Thread shows, and their tab comes with them.
+  await expect(button).toHaveAccessibleName(/^Context \d+% used\. Usage, agent, style and folders$/);
   const before = await share();
   expect(before.percent).toBeGreaterThan(0);
-  // Under 80% the chip itself says nothing of the context.
-  await expect(button).not.toHaveAccessibleName(/Context/);
+  // The permission button says nothing of the context.
+  await expect(page.getByRole('button', { name: /^Permissions:/ })).toHaveAccessibleName('Permissions: Safe');
 
   await button.click();
-  await toolRow(page, 'Context').click();
   const tools = panel(page);
   const tabs = tools.getByRole('tablist', { name: 'Tool' }).getByRole('tab');
   await expect(tabs).toHaveText(['Context', 'Usage', 'Agent', 'Style', 'Folders']);
   await expect(tools.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
   await expect(tools.getByRole('tab', { name: 'Context' })).toBeFocused();
   const context = tools.getByRole('tabpanel', { name: 'Context' });
-  // The tab counts the conversation afresh, so its total can differ a little from the row's last report.
+  // The tab counts the conversation afresh, so its total can differ a little from the ring's last report.
   const total = async () => Number(/([\d.]+)K of 128K tokens/.exec(await context.innerText())?.[1]);
   await expect(context).toContainText(/[\d.]+K of 128K tokens/);
   const totalBefore = await total();
@@ -119,12 +104,12 @@ test('the settings menu opens one Tools panel of tabs that the arrow keys switch
   await expect(tools).toBeHidden();
   await expect(button).toBeFocused();
 
-  // A long message fills the context: the row's share and the tab's counts move with it.
+  // A long message fills the context: the ring's share and the tab's counts move with it.
   await send(page, `grow the context ${'lorem ipsum dolor sit amet '.repeat(1500)}`);
   await expect(conversation(page).getByText('Grown.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect.poll(async () => (await share()).percent).toBeGreaterThan(before.percent + 3);
-  // Each row opens its own tab, whichever was shown last.
+  // The ring opens the Context tab, whichever was shown last.
   await openTools(page, 'Context');
   await expect.poll(total).toBeGreaterThan(totalBefore + 3);
   await expect.poll(() => count('Messages')).toBeGreaterThan(messages + 3000);
@@ -539,7 +524,7 @@ test('the Agent tab picks a Project custom agent between turns only, and lists t
   );
 
   await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'yolo' });
-  await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Allow all/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Allow all/ })).toBeVisible();
   await send(page, 'load the skill');
   await expect(conv.getByText('Skill loaded.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -592,7 +577,7 @@ test("an output style added in Settings is offered in a new Thread's Style tab, 
     await expect(captain).toBeChecked();
     await expect(captain).toBeDisabled();
     for (const radio of await styles.getByRole('radio').all()) await expect(radio).toBeDisabled();
-    await expect(panel(page).getByText('Fixed when the Thread started.')).toBeVisible();
+    await expect(panel(page).getByText('Fixed when the thread started.')).toBeVisible();
     await closeTools(page);
   } finally {
     await uam.api('PATCH', '/api/settings', { output_styles: [] });

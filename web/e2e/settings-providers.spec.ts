@@ -199,8 +199,11 @@ test('a key from an environment variable that is set: the provider says where it
     await openHome(page);
     await newThread(page, own.project);
     await pickModel(page, 'envset-1', name);
-    await page.getByRole('button', { name: /^Settings: Default/ }).click();
+    await page.getByRole('button', { name: 'Model: envset-1' }).click();
     await page.getByRole('menuitemradio', { name: 'Extra high' }).click();
+    // An effort leaves the menu open for the next choice.
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Model: envset-1 · Extra high effort' })).toBeVisible();
     await send(page, 'use the variable key');
     await expect(conversation(page).getByText('Answered with the variable key.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
