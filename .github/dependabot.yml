@@ -38,6 +38,11 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
+    # Mermaid 12 makes the diagram frame 600 KB larger and 13 drops options the
+    # frame uses, so a new major version is a change made by hand.
+    ignore:
+      - dependency-name: "mermaid"
+        update-types: ["version-update:semver-major"]
     groups:
       web:
         patterns:
