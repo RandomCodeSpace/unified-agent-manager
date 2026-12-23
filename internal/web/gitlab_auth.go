@@ -129,11 +129,12 @@ func (c *gitLabClient) hostSetting(host string) store.WebGitLabHost {
 	return store.WebGitLabHost{Host: host}
 }
 
-// token is host's credential: the cached one while fresh, else a new
+// token is the credential for gate's host: the cached one while fresh, else a new
 // resolve. failed is a token GitLab refused: a newer cached token is
 // returned as is, else the cache is resolved again, rejecting failed in
 // Git Credential Manager first when it came from there.
-func (c *gitLabClient) token(ctx context.Context, host, dir string, failed *gitLabToken) (*gitLabToken, error) {
+func (c *gitLabClient) token(ctx context.Context, gate glabGate, failed *gitLabToken) (*gitLabToken, error) {
+	host := gate.Host
 	for {
 		c.mu.Lock()
 		e := c.cache[host]
@@ -159,9 +160,9 @@ func (c *gitLabClient) token(ctx context.Context, host, dir string, failed *gitL
 		c.mu.Unlock()
 
 		if failed != nil && failed.source == gitLabAuthGCM {
-			c.rejectGCM(ctx, host, dir, failed)
+			c.rejectGCM(ctx, gate, failed)
 		}
-		resolved, err := c.resolve(ctx, host, dir)
+		resolved, err := c.resolve(ctx, gate)
 
 		c.mu.Lock()
 		close(pending.done)
@@ -184,8 +185,10 @@ func (c *gitLabClient) token(ctx context.Context, host, dir string, failed *gitL
 	}
 }
 
-// resolve walks host's credential sources: its pinned one, else the chain.
-func (c *gitLabClient) resolve(ctx context.Context, host, dir string) (*gitLabToken, error) {
+// resolve walks the credential sources of gate's host: its pinned one, else the
+// chain.
+func (c *gitLabClient) resolve(ctx context.Context, gate glabGate) (*gitLabToken, error) {
+	host := gate.Host
 	setting := c.hostSetting(host)
 	sources := gitLabAuthChain
 	if s := setting.AuthSource; s != "" && s != "auto" {
@@ -208,9 +211,9 @@ func (c *gitLabClient) resolve(ctx context.Context, host, dir string) (*gitLabTo
 				tok = strings.TrimSpace(c.getenv("GL_TOKEN"))
 			}
 		case gitLabAuthGCM:
-			tok, user = c.fillGCM(ctx, host, dir)
+			tok, user = c.fillGCM(ctx, gate)
 		case gitLabAuthGlab:
-			tok = c.glabToken(ctx, host, dir)
+			tok = c.glabToken(ctx, host, gate.Dir)
 		}
 		if tok != "" && !strings.ContainsAny(tok, "\r\n\x00") {
 			return &gitLabToken{token: tok, source: source, username: user, private: gitLabPrivateToken(tok)}, nil
@@ -241,6 +244,10 @@ func (c *gitLabClient) glabTokenEnv(host string) []string {
 	if c.envHost(host) {
 		return nil
 	}
+	return noGitLabTokens()
+}
+
+func noGitLabTokens() []string {
 	env := make([]string, 0, len(gitLabTokenVars))
 	for _, name := range gitLabTokenVars {
 		env = append(env, name+"=")
@@ -248,16 +255,45 @@ func (c *gitLabClient) glabTokenEnv(host string) []string {
 	return env
 }
 
+// glabEnv keeps a run of glab to what it is asked: glab otherwise also reports
+// the run and looks for a newer version of itself, at every start.
+func glabEnv() []string {
+	return append([]string{"NO_COLOR=1", "GLAB_SEND_TELEMETRY=false", "GLAB_CHECK_UPDATE=false"}, keyringEnv()...)
+}
+
+// glabSetting is key of the settings glab, at bin, has for host, or for all
+// hosts when it is "". Reading them takes no token, so glab gets none.
+func (c *gitLabClient) glabSetting(ctx context.Context, bin, dir, key, host string) string {
+	args := []string{"config", "get", key}
+	if host != "" {
+		args = append(args, "--host", host)
+	}
+	out, err := c.run(ctx, dir, "", append(glabEnv(), noGitLabTokens()...), bin, args...)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 // gitCredentialEnv never lets a credential helper prompt: no terminal, no
 // askpass program, and Git Credential Manager non-interactive.
 var gitCredentialEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS="}
 
-func (c *gitLabClient) fillGCM(ctx context.Context, host, dir string) (token, user string) {
+// credentialHost is gate's host as git names it to a credential helper: with
+// the port of its web address.
+func credentialHost(gate glabGate) string {
+	if u, err := url.Parse(gate.base); err == nil && u.Scheme == "https" && u.Hostname() == gate.Host {
+		return u.Host
+	}
+	return gate.Host
+}
+
+func (c *gitLabClient) fillGCM(ctx context.Context, gate glabGate) (token, user string) {
 	git, err := execpath.Resolve("git")
 	if err != nil {
 		return "", ""
 	}
-	out, err := c.run(ctx, dir, "protocol=https\nhost="+host+"\n\n", gitCredentialEnv, git, "credential", "fill")
+	out, err := c.run(ctx, gate.Dir, "protocol=https\nhost="+credentialHost(gate)+"\n\n", gitCredentialEnv, git, "credential", "fill")
 	if err != nil {
 		return "", ""
 	}
@@ -274,16 +310,16 @@ func (c *gitLabClient) fillGCM(ctx context.Context, host, dir string) (token, us
 // rejectGCM evicts a refused token from Git Credential Manager, so its next
 // fill fetches a fresh OAuth token. Only GCM is asked: with another helper,
 // such as store, a reject would delete the owner's saved git password.
-func (c *gitLabClient) rejectGCM(ctx context.Context, host, dir string, failed *gitLabToken) {
+func (c *gitLabClient) rejectGCM(ctx context.Context, gate glabGate, failed *gitLabToken) {
 	git, err := execpath.Resolve("git")
 	if err != nil {
 		return
 	}
-	helpers, err := c.run(ctx, dir, "", gitCredentialEnv, git, "config", "--get-all", "credential.helper")
+	helpers, err := c.run(ctx, gate.Dir, "", gitCredentialEnv, git, "config", "--get-all", "credential.helper")
 	if err != nil || !strings.Contains(helpers, "manager") {
 		return
 	}
-	_, _ = c.run(ctx, dir, "protocol=https\nhost="+host+"\nusername="+failed.username+"\npassword="+failed.token+"\n\n", gitCredentialEnv, git, "credential", "reject")
+	_, _ = c.run(ctx, gate.Dir, "protocol=https\nhost="+credentialHost(gate)+"\nusername="+failed.username+"\npassword="+failed.token+"\n\n", gitCredentialEnv, git, "credential", "reject")
 }
 
 // glabToken asks glab, when installed, for its token for host.
@@ -292,7 +328,7 @@ func (c *gitLabClient) glabToken(ctx context.Context, host, dir string) string {
 	if err != nil {
 		return ""
 	}
-	env := append([]string{"NO_COLOR=1"}, c.glabTokenEnv(host)...)
+	env := append(glabEnv(), c.glabTokenEnv(host)...)
 	if out, err := c.run(ctx, dir, "", env, bin, "config", "get", "token", "--host", host); err == nil && strings.TrimSpace(out) != "" {
 		return strings.TrimSpace(out)
 	}
@@ -339,7 +375,7 @@ func (c *gitLabClient) gitLabBase(gate glabGate) string {
 // fresh credential; 502, 503 and 504 are retried twice. The caller closes
 // the body of a 2xx response; any other status is a *gitLabAPIError.
 func (c *gitLabClient) get(ctx context.Context, gate glabGate, path string) (*http.Response, error) {
-	tok, err := c.token(ctx, gate.Host, gate.Dir, nil)
+	tok, err := c.token(ctx, gate, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +398,7 @@ func (c *gitLabClient) get(ctx context.Context, gate glabGate, path string) (*ht
 			}
 			if !refreshed {
 				refreshed = true
-				fresh, err := c.token(ctx, gate.Host, gate.Dir, tok)
+				fresh, err := c.token(ctx, gate, tok)
 				if err == nil && fresh.token != tok.token {
 					tok, private = fresh, fresh.private
 					continue
@@ -406,9 +442,9 @@ func (c *gitLabClient) send(ctx context.Context, address, token string, private 
 	return resp, nil
 }
 
-// source is the credential source that resolves for host now, or "none".
-func (c *gitLabClient) source(ctx context.Context, host, dir string) string {
-	tok, err := c.token(ctx, host, dir, nil)
+// source is the credential source that resolves for gate now, or "none".
+func (c *gitLabClient) source(ctx context.Context, gate glabGate) string {
+	tok, err := c.token(ctx, gate, nil)
 	if err != nil {
 		return gitLabAuthNone
 	}

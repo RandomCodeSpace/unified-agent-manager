@@ -10,6 +10,7 @@ import {
   type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
+import { newWorktree } from '../lib/places';
 import {
   findIssues,
   issueFailureText,
@@ -90,7 +91,7 @@ export function useOpenIssues({
     const own = place.mode === 'worktree' && !place.branch;
     if (chosen.length < 2 && next.size > 1 && !own && offers(project, 'worktree')) {
       setOwnPlace(place);
-      setPlace({ mode: 'worktree' });
+      setPlace(newWorktree(project));
     } else if (ownPlace && next.size < 2) {
       setPlace(ownPlace);
       setOwnPlace(null);

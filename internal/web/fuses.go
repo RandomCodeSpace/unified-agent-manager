@@ -88,6 +88,13 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 			if out.Deny = m.consumeGitApproval(ctx, s, use, out.Deny); out.Deny == "" {
 				return out // Never rewrite an approved command after matching it.
 			}
+			if out.Deny == pushDeletes {
+				if out.Args, out.Deny = m.deleteMergedRemote(ctx, s, use); out.Deny == "" {
+					// Nor the command that deletes what was checked.
+					out.Context = strings.TrimSpace(out.Context + "\nuam git guard: merged, so it may go. UAM made the command delete each branch only at the commit it checked.")
+					return out
+				}
+			}
 		}
 		if out.Deny != "" {
 			m.count("git_guard")

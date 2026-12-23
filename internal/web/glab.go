@@ -17,8 +17,12 @@ const glabTimeout = 20 * time.Second
 const glabOutputLimit = 1 << 20
 
 // gitLabWebRetry is when a project web address GitLab did not give is asked
-// for again; changing GitLab settings asks at once.
-const gitLabWebRetry = time.Minute
+// for again, and gitLabBusyRetry when GitLab did not answer or was busy;
+// changing GitLab settings asks at once.
+const (
+	gitLabWebRetry  = time.Minute
+	gitLabBusyRetry = 5 * time.Second
+)
 
 // gitLabNoAuthBackoff is how long background monitor polling skips a host
 // after credential resolution reports errGitLabNoCredentials, avoiding a
@@ -27,10 +31,12 @@ const gitLabWebRetry = time.Minute
 const gitLabNoAuthBackoff = 10 * time.Minute
 
 // glabGate is a checkout's GitLab origin. Web is the project's web address
-// GitLab returned (withWeb); empty until read. base is the address its API
-// is under (gitLabAPIBase); api reads it, the default client when nil.
+// GitLab returned (withWeb), id its ID and forkOf the project it was forked
+// from; empty until read. base is the address its API is under
+// (gitLabAPIBase); api reads it, the default client when nil.
 type glabGate struct {
 	Host, Path, Dir, Web, remote, base string
+	id, forkOf                         int64
 	api                                *gitLabClient
 }
 
@@ -66,8 +72,9 @@ func (g glabGate) client() *gitLabClient {
 }
 
 type glabWeb struct {
-	web string
-	at  time.Time
+	found gitLabFound
+	// until is when a project that was not found is looked for again.
+	until time.Time
 }
 
 // glabGovernor owns GitLab's client, its web address cache, and its
@@ -75,7 +82,7 @@ type glabWeb struct {
 type glabGovernor struct {
 	mu  sync.Mutex
 	api *gitLabClient // guarded by mu
-	// webs holds each origin remote URL's project web address (withWeb).
+	// webs holds the project each origin remote URL was found to be (withWeb).
 	webs map[string]glabWeb
 	// noAuthUntil suppresses background monitor polling on hosts that
 	// returned errGitLabNoCredentials until the deadline expires or is cleared.
@@ -167,35 +174,32 @@ func glabOriginFromRemote(dir, remote string) (glabGate, bool) {
 	return glabGate{Host: host, Path: path, Dir: dir, remote: strings.TrimSpace(remote), base: gitLabAPIBase(remote)}, true
 }
 
-// withWeb sets gate.Web to the project's web address, read from GitLab once
-// per origin remote URL, so a new remote reads it again. A failed read
-// leaves Web empty and is tried again after gitLabWebRetry.
+// withWeb sets gate.Web to the project's web address, and the address of its
+// GitLab when the remote does not say it (findGitLabProject), read once per
+// origin remote URL, so a new remote reads it again. A failed read leaves both
+// as they are and is tried again after gitLabWebRetry or gitLabBusyRetry.
 func (g *glabGovernor) withWeb(ctx context.Context, gate glabGate) glabGate {
 	g.mu.Lock()
 	e, cached := g.webs[gate.remote]
 	g.mu.Unlock()
-	if cached && (e.web != "" || time.Since(e.at) < gitLabWebRetry) {
-		gate.Web = e.web
-		return gate
+	if cached && (e.found.web != "" || time.Now().Before(e.until)) {
+		return e.found.on(gate)
 	}
-	var project struct {
-		WebURL string `json:"web_url"`
-	}
-	var web string
-	if _, err := gitLabGetJSON(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err == nil {
-		web = glabWebURL(gate, project.WebURL)
-	}
+	found, passing := findGitLabProject(ctx, gate)
 	if ctx.Err() != nil {
 		return gate
+	}
+	retry := gitLabWebRetry
+	if passing {
+		retry = gitLabBusyRetry
 	}
 	g.mu.Lock()
 	if g.webs == nil {
 		g.webs = make(map[string]glabWeb)
 	}
-	g.webs[gate.remote] = glabWeb{web: web, at: time.Now()}
+	g.webs[gate.remote] = glabWeb{found: found, until: time.Now().Add(retry)}
 	g.mu.Unlock()
-	gate.Web = web
-	return gate
+	return found.on(gate)
 }
 
 // glabWebURL checks a project's web_url: http(s) with a host, no user,

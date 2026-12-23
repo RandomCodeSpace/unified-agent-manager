@@ -307,6 +307,8 @@ test('a GitLab Thread on a detached HEAD shows a No pipeline note in the work co
   try {
     const { page } = own;
     await own.signIn();
+    // In the Project folder, whose branch the case then takes away.
+    expect((await page.request.patch('/api/settings', { data: { threads_in_folder: true } })).ok()).toBe(true);
     await startYoloThread(page, own.project, 'detached head');
     await expect(threadState(page, 'Finished')).toBeVisible();
     git(workdir, 'checkout', '-q', '--detach');

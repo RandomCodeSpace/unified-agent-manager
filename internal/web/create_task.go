@@ -89,7 +89,7 @@ var createTaskTool = agentapi.HostTool{
 		"model":    stringProp("A model ID the owner enabled (uam op models). Without one, your own model, and your own effort unless you name one; the owner's default for new threads when yours is hidden."),
 		"effort":   stringProp("A reasoning effort the model offers (uam op models). Without one, the model's default."),
 		"worktree": map[string]any{"type": "boolean", "description": "In this thread's project, default true: the thread runs on a new branch in its own git worktree (a project outside git runs in its folder); false only when the owner asks for the project's own folder. In another project, default false: it runs in that project's own folder; true for a worktree."},
-		"base":     stringProp("For the worktree: the branch or commit its new branch starts from. Without one, your own branch when you work on one in that project (the thread then does not push; you merge its branch into yours), else the project's current branch."),
+		"base":     stringProp("For the worktree: the branch or commit its new branch starts from. Without one, your own branch when you work on one in that project (the thread then does not push; you merge its branch into yours), else the newest default branch of origin; the project's current branch when that has commits origin's default branch lacks, or there is no origin. Pass HEAD for the project's current branch."),
 		"wake":     map[string]any{"type": "boolean", "description": "Default false: its end notes wait for your next tool call or turn. true: when its turn ends or it is settled (not when the owner stopped it) and you are not running, uam starts a turn here with the note."},
 	}),
 	MainAgentOnly: true,
@@ -339,7 +339,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", errors.New("base is only for a worktree")
 	}
 	if worktree {
-		req.Place = &PlaceRequest{Mode: placeWorktree, Base: cmp.Or(in.Base, callerBranch)}
+		req.Place = &PlaceRequest{Mode: placeWorktree, Base: cmp.Or(in.Base, callerBranch), here: !otherProject}
 	}
 	switch {
 	case folder != "" && worktree:

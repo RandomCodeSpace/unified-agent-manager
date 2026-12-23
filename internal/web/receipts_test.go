@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -499,20 +500,24 @@ func TestLongRepliesAreReadInLinearTime(t *testing.T) {
 		"it says":             strings.Repeat("it says ", 6_000) + "x",
 		"someone else":        strings.Repeat("someone else ", 4_000) + "x",
 	} {
-		// The quickest of a few readings: a busy machine slows one, not each.
-		quickest := time.Hour
-		for range 5 {
-			started := time.Now()
+		took := workTime(func() {
 			replyClaims(text)
 			(turnFacts{final: text}).judgeClaims("/repo")
-			if quickest = min(quickest, time.Since(started)); quickest <= 3*time.Second {
-				break
-			}
-		}
-		if quickest > 3*time.Second {
-			t.Errorf("%s: %d bytes took %v", name, len(text), quickest)
+		})
+		if took > 3*time.Second {
+			t.Errorf("%s: %d bytes took %v", name, len(text), took)
 		}
 	}
+}
+
+// workTime is the processor time that work took. The clock also has the time
+// that a busy computer gives to others.
+func workTime(work func()) time.Duration {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	start := threadTime()
+	work()
+	return threadTime() - start
 }
 
 func pathsText(n int) string {

@@ -437,7 +437,7 @@ func TestGitLabMonitorAuthErrorDoesNotBackoffAndPreservesGCMRefresh(t *testing.T
 		fillsBefore, rejectsBefore := f.creds.counts()
 
 		// Prime the cached stale GCM token, then run a background monitor pass.
-		if _, err := f.api.token(t.Context(), "gitlab.example.com", f.repo, nil); err != nil {
+		if _, err := f.api.token(t.Context(), glabGate{Host: "gitlab.example.com", Dir: f.repo}, nil); err != nil {
 			t.Fatal(err)
 		}
 		f.m.gitLabMonitorPass(t.Context())

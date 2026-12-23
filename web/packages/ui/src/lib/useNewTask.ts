@@ -157,6 +157,8 @@ export function useNewTask({
           text = command ? `/${command.name} ${from.text}` : from.text;
           command = command && { ...command, args: from.text };
         }
+        // The task names the branch, not the command it is sent with.
+        const about = first.command?.args || first.text;
         s = await api.createSession({
           ...createRequest(projectId, first.settings, entry.id),
           ...(from && { name: from.name, issue: from.issue }),
@@ -165,9 +167,9 @@ export function useNewTask({
           ...(first.place && {
             place: {
               ...first.place,
-              ...(first.text.trim() &&
+              ...(about.trim() &&
                 (first.place.mode === 'branch' || (first.place.mode === 'worktree' && !first.place.branch)) && {
-                  about: first.text.slice(0, 2000),
+                  about: about.slice(0, 2000),
                 }),
             },
           }),

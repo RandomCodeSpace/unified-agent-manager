@@ -65,12 +65,17 @@ type reviewState struct {
 // gitReader is runGit for repo, with room for shipGitLimit bytes.
 type gitReader func(ctx context.Context, repo *gitRepo, args ...string) ([]byte, int, string, error)
 
-// reviewRequest is a branch's open pull or merge request as one read found it.
+// reviewRequest is a branch's pull or merge request as one read found it.
 type reviewRequest struct {
 	number, ref, url, head string
+	// landed is the commit that the merge made in base, "" when the host names
+	// none: a fast-forward has only head.
+	landed string
 	// repo is the repository on origin; base the branch the request merges into.
 	repo, base string
-	draft      bool
+	// state is requestOpen, requestMerged or requestClosed.
+	state string
+	draft bool
 	// unresolved counts the unresolved review threads; comments are theirs,
 	// oldest first, but the reader's own.
 	unresolved int
@@ -342,62 +347,115 @@ func (m *Manager) mergeRequest(ctx context.Context, dir string, github bool, req
 	return err
 }
 
+// The states of a pull or merge request.
+const (
+	requestOpen   = "open"
+	requestMerged = "merged"
+	requestClosed = "closed"
+)
+
 // findRequest is branch's newest pull or merge request on dir's origin that
 // is open, or with merged, merged; nil without one. One into base goes before a
 // newer one, unless base is "". Its reviews are not read.
 func (m *Manager) findRequest(ctx context.Context, dir, branch, base string, merged bool) (*reviewRequest, error) {
+	state := requestOpen
+	if merged {
+		state = requestMerged
+	}
+	reqs, err := m.requestsOf(ctx, dir, state, branch, false)
+	return pickRequest(reqs, base), err
+}
+
+// pickRequest is the first of reqs into base, else the newest; nil for none.
+func pickRequest(reqs []*reviewRequest, base string) *reviewRequest {
+	if len(reqs) == 0 {
+		return nil
+	}
+	return reqs[max(0, slices.IndexFunc(reqs, func(r *reviewRequest) bool { return r.base == base }))]
+}
+
+// requestsOf are the newest pull or merge requests on dir's origin that are in
+// state, or with "all" in any, newest first: those from branch, or with into,
+// those that merge into it. With "all" only the open ones when there are some:
+// among many, the list of all can leave one out. A fork's request can carry the
+// same branch name, and is never one of those from branch.
+func (m *Manager) requestsOf(ctx context.Context, dir, state, branch string, into bool) ([]*reviewRequest, error) {
+	if state == "all" {
+		if open, err := m.requestsOf(ctx, dir, requestOpen, branch, into); err != nil || len(open) > 0 {
+			return open, err
+		}
+	}
 	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
 	host, path, ok := parseRemote(remote)
 	if err != nil || !ok {
 		return nil, errNoHost
 	}
 	if host == "github.com" {
-		return m.gitHubRequest(ctx, dir, path, branch, base, merged)
+		return m.gitHubRequests(ctx, dir, path, state, branch, into)
 	}
 	gate, err := m.gitLabGate(ctx, dir)
-	if err != nil {
-		return nil, err
+	var reqs []*reviewRequest
+	if err == nil {
+		reqs, err = gitLabRequests(ctx, gate, state, branch, into)
 	}
-	return gitLabRequest(ctx, gate, branch, base, merged)
+	if err == nil && state == "all" && !into {
+		var above []*reviewRequest
+		above, err = gitLabForkRequests(ctx, gate, branch)
+		reqs = append(above, reqs...)
+	}
+	var refused *gitLabAPIError
+	if errors.Is(err, errGitLabNoCredentials) || errors.As(err, &refused) && refused.StatusCode >= http.StatusUnauthorized && refused.StatusCode <= http.StatusNotFound {
+		err = errNoAccess
+	}
+	return reqs, err
 }
 
-var errNoHost = errors.New("origin is not a GitHub or GitLab address")
+var (
+	errNoHost = errors.New("origin is not a GitHub or GitLab address")
+	// errNoAccess is a GitLab that has no such project for uam's account, or no
+	// account for uam. It says the same until the owner changes that.
+	errNoAccess = errors.New("GitLab gives UAM no access to the project (Settings → Accounts → GitLab)")
+)
 
-func (m *Manager) gitHubRequest(ctx context.Context, dir, repoPath, branch, base string, merged bool) (*reviewRequest, error) {
-	state := "open"
-	if merged {
-		state = "merged"
+func (m *Manager) gitHubRequests(ctx context.Context, dir, repoPath, state, branch string, into bool) ([]*reviewRequest, error) {
+	side := "--head"
+	if into {
+		side = "--base"
 	}
 	// --repo everywhere: gh would otherwise pick another remote, such as upstream.
-	out, err := m.runGH(ctx, dir, "pr", "list", "--repo", repoPath, "--head", branch, "--state", state, "--limit", "20", "--json", "number,url,headRefOid,isDraft,isCrossRepository,baseRefName")
-	type pullRequest struct {
+	out, err := m.runGH(ctx, dir, "pr", "list", "--repo", repoPath, side, branch, "--state", state, "--limit", "20", "--json", "number,url,state,headRefOid,isDraft,isCrossRepository,baseRefName,mergeCommit")
+	var prs []struct {
 		Number int    `json:"number"`
 		URL    string `json:"url"`
+		State  string `json:"state"`
 		Head   string `json:"headRefOid"`
 		Draft  bool   `json:"isDraft"`
 		Fork   bool   `json:"isCrossRepository"`
 		Base   string `json:"baseRefName"`
+		Merge  struct {
+			OID string `json:"oid"`
+		} `json:"mergeCommit"`
 	}
-	var prs []pullRequest
 	if err != nil || json.Unmarshal([]byte(out), &prs) != nil {
 		return nil, fmt.Errorf("pull requests not read: %v", err)
 	}
-	// A fork's pull request can carry the same branch name: never the Thread's.
-	prs = slices.DeleteFunc(prs, func(p pullRequest) bool { return p.Fork })
-	if len(prs) == 0 {
-		return nil, nil
+	var reqs []*reviewRequest
+	for _, pr := range prs {
+		if pr.Fork && !into {
+			continue
+		}
+		req := &reviewRequest{number: strconv.Itoa(pr.Number), ref: fmt.Sprintf("pull request #%d", pr.Number), head: pr.Head, landed: pr.Merge.OID, draft: pr.Draft, repo: repoPath, base: pr.Base, state: strings.ToLower(pr.State)}
+		if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil {
+			req.url = u.String()
+		}
+		reqs = append(reqs, req)
 	}
-	i := max(0, slices.IndexFunc(prs, func(p pullRequest) bool { return p.Base == base }))
-	pr := prs[i]
-	req := &reviewRequest{number: strconv.Itoa(pr.Number), ref: fmt.Sprintf("pull request #%d", pr.Number), head: pr.Head, draft: pr.Draft, repo: repoPath, base: pr.Base}
-	if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil {
-		req.url = u.String()
-	}
-	return req, nil
+	return reqs, nil
 }
 
 func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch, base string, merge bool) (*reviewRequest, error) {
-	req, err := m.gitHubRequest(ctx, dir, repoPath, branch, base, false)
+	reqs, err := m.gitHubRequests(ctx, dir, repoPath, requestOpen, branch, false)
+	req := pickRequest(reqs, base)
 	if err != nil || req == nil {
 		return nil, err
 	}
@@ -474,32 +532,74 @@ func (m *Manager) gitLabGate(ctx context.Context, dir string) (glabGate, error) 
 
 func gitLabProject(gate glabGate) string { return "projects/" + url.PathEscape(gate.Path) }
 
-func gitLabRequest(ctx context.Context, gate glabGate, branch, base string, merged bool) (*reviewRequest, error) {
-	state := "opened"
-	if merged {
-		state = "merged"
+// gitLabForkRequests are the open merge requests from branch of gate's project,
+// when that is a fork, into the project it was forked from. GitLab closes them
+// when the branch goes. A merged one proves nothing here: the fork may not have
+// the work.
+func gitLabForkRequests(ctx context.Context, gate glabGate, branch string) ([]*reviewRequest, error) {
+	if gate.id == 0 {
+		return nil, errors.New("the GitLab project was not read")
 	}
-	type mergeRequest struct {
+	if gate.forkOf == 0 {
+		return nil, nil
+	}
+	var mrs []struct {
+		IID    int64 `json:"iid"`
+		Source int64 `json:"source_project_id"`
+	}
+	_, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("projects/%d/merge_requests?state=opened&per_page=100&source_branch=%s", gate.forkOf, url.QueryEscape(branch)), &mrs)
+	var refused *gitLabAPIError
+	if errors.As(err, &refused) && (refused.StatusCode == http.StatusForbidden || refused.StatusCode == http.StatusNotFound) {
+		return nil, nil // who cannot see the requests there has opened none
+	}
+	if err != nil {
+		return nil, err
+	}
+	var reqs []*reviewRequest
+	for _, mr := range mrs {
+		if mr.Source == gate.id {
+			reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d of the project this is a fork of", mr.IID), state: requestOpen})
+		}
+	}
+	return reqs, nil
+}
+
+func gitLabRequests(ctx context.Context, gate glabGate, state, branch string, into bool) ([]*reviewRequest, error) {
+	if state == requestOpen {
+		state = "opened"
+	}
+	side := "source_branch"
+	if into {
+		side = "target_branch"
+	}
+	var mrs []struct {
 		IID          int64  `json:"iid"`
 		WebURL       string `json:"web_url"`
+		State        string `json:"state"`
 		SHA          string `json:"sha"`
 		Draft        bool   `json:"draft"`
 		Source       int64  `json:"source_project_id"`
 		Target       int64  `json:"target_project_id"`
 		TargetBranch string `json:"target_branch"`
+		Merge        string `json:"merge_commit_sha"`
+		Squash       string `json:"squash_commit_sha"`
 	}
-	var mrs []mergeRequest
-	if _, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests?state="+state+"&per_page=20&source_branch="+url.QueryEscape(branch), &mrs); err != nil {
+	if _, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests?state="+state+"&per_page=20&"+side+"="+url.QueryEscape(branch), &mrs); err != nil {
 		return nil, err
 	}
-	// A fork's merge request can carry the same branch name: never the Thread's.
-	mrs = slices.DeleteFunc(mrs, func(mr mergeRequest) bool { return mr.Source != mr.Target })
-	if len(mrs) == 0 {
-		return nil, nil
+	var reqs []*reviewRequest
+	for _, mr := range mrs {
+		if mr.Source != mr.Target && !into {
+			continue
+		}
+		// "locked" is one that GitLab merges at this moment.
+		is := mr.State
+		if is != requestMerged && is != requestClosed {
+			is = requestOpen
+		}
+		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.Host)})
 	}
-	i := max(0, slices.IndexFunc(mrs, func(mr mergeRequest) bool { return mr.TargetBranch == base }))
-	mr := mrs[i]
-	return &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, glabEnv: gate.client().glabTokenEnv(gate.Host)}, nil
+	return reqs, nil
 }
 
 func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string, merge bool) (*reviewRequest, error) {
@@ -508,7 +608,8 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 		return nil, err
 	}
 	project := gitLabProject(gate)
-	req, err := gitLabRequest(ctx, gate, branch, base, false)
+	reqs, err := gitLabRequests(ctx, gate, requestOpen, branch, false)
+	req := pickRequest(reqs, base)
 	if err != nil || req == nil {
 		return nil, err
 	}
@@ -620,7 +721,7 @@ func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ..
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- resolved glab, fixed subcommands, no shell.
-	cmd.Dir, cmd.Env = dir, append(append(append(os.Environ(), "NO_COLOR=1", "GLAB_CHECK_UPDATE=false"), keyringEnv()...), env...)
+	cmd.Dir, cmd.Env = dir, append(append(os.Environ(), glabEnv()...), env...)
 	cmd.WaitDelay = time.Second
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr

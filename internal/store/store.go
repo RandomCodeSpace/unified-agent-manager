@@ -78,6 +78,9 @@ type Config struct {
 	// directory), the branches uam made for Threads and has not deleted,
 	// whatever their prefix. Only the service sets it.
 	WebBranches map[string][]string `json:"web_branches,omitempty"`
+	// WebRemoteBranches are the branches uam made and deleted whose copy on
+	// origin is still to go. Only the service sets it.
+	WebRemoteBranches []WebRemoteBranch `json:"web_remote_branches,omitempty"`
 
 	// unknown captures any top-level JSON fields written by a newer binary so
 	// they round-trip untouched instead of being silently dropped (F33). It is
@@ -1033,8 +1036,10 @@ type WebPlace struct {
 	// made: uam never deletes or recreates that branch.
 	Existing bool `json:"existing,omitempty"`
 	// BranchRemoved marks a uam/ branch uam deleted once its work was proven
-	// on origin's default branch, so a reopen may start it again from there.
-	BranchRemoved bool `json:"branch_removed,omitempty"`
+	// merged, so a reopen may start it again from where the work is: origin's
+	// default branch, or the branch MergedInto names.
+	BranchRemoved bool   `json:"branch_removed,omitempty"`
+	MergedInto    string `json:"merged_into,omitempty"`
 	// PortBase is the first of the ten ports the Threads in the worktree
 	// have to themselves; 0 when none were free or an older version made it.
 	PortBase int `json:"port_base,omitempty"`
@@ -1255,6 +1260,11 @@ func (p *WebProject) UnmarshalJSON(data []byte) error {
 type WebSettings struct {
 	// WebSwitches are the settings that are off when absent.
 	WebSwitches
+
+	// RemoteNoticeAt is when a page first said that uam deletes merged
+	// branches on origin too, and RemoteNoticeClosed that the owner closed it.
+	RemoteNoticeAt     time.Time `json:"remote_notice_at,omitzero"`
+	RemoteNoticeClosed bool      `json:"remote_notice_closed,omitempty"`
 
 	TokenPrices map[string]map[string]WebTokenPrice `json:"token_prices,omitempty"`
 	// SendDefault is what Enter does while a turn runs: WebSendSteer or

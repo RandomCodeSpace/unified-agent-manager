@@ -1581,6 +1581,7 @@ func (m *Manager) shipEnded(ctx context.Context, id string, ship *store.WebShip,
 	m.mu.Unlock()
 	log.Info("ship ended", "session", id, "request", ship.Ref, "state", v.state)
 	if merged {
+		m.askAbout(ctx, at.dir, ship.Branch)
 		m.settleLanded()
 	}
 }

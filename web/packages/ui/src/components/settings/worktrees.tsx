@@ -1,4 +1,4 @@
-import { FolderOpen, ArrowUp, Check, CircleDot, TriangleAlert } from 'lucide-react';
+import { FolderOpen, TriangleAlert } from 'lucide-react';
 import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -7,58 +7,52 @@ import {
   describeError,
   offers,
   type CheckCommandFound,
+  type CleanResult,
   type DiskInfo,
+  type KeptBranch,
   type Project,
   type WorktreeEntry,
   type Worktrees,
 } from '../../api';
 import { cn } from '../../lib/cn';
-import { percentFree, sizeText } from '../../lib/worktrees';
+import { cleanedText, counted, percentFree, sizeText, worktreeSizeText } from '../../lib/worktrees';
 import { useApp, Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from '../common';
-import { Field } from '../TaskDefaults';
-import { TaskList, useTaskActions } from '../taskActions';
+import { Field, Row } from '../TaskDefaults';
+import { TaskList } from '../taskActions';
 import { Collapse, usePresence } from '../ui/collapse';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Input } from '../ui/input';
+import { Segmented } from '../ui/segmented';
 import { HelpTip } from '../ui/tooltip';
-import type { AddSetting, SearchSources, SettingsSave } from './parts';
+import { SETTINGS_SEGMENTS, SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
+import { BranchRow, WorktreeRow } from './worktree-rows';
 
 const RULE =
-  'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the thread removes it, and so does the hourly check once the work is on the default branch, which settles the thread too. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
-const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
+  'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it goes too once its work is merged: at that moment, or with the check that runs every hour and also settles a thread whose work is merged. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
 // A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
 const card = 'flex flex-col gap-2 px-1';
-/** While a size is still being measured, the list is read again this often. */
+/** While a size is still being measured, the sizes are read again this often. */
 const MEASURING_POLL_MS = 3000;
-const KB = 1024;
 const MB = 1024 ** 2;
 /** Floor for worktree size bar scaling so tiny/0-byte worktrees never render a full-width bar. */
 const MIN_BAR_BYTES = 10 * MB;
 
-/** Format a worktree size: delegate >= 1 MB to sizeText, show KB or < 1 KB for tiny non-zero worktrees, and 0 B for 0. */
-function worktreeSizeText(bytes: number): string {
-  if (bytes >= MB - 512) return sizeText(Math.max(bytes, MB));
-  if (bytes <= 0) return '0 B';
-  if (bytes < KB) return '< 1 KB';
-  return `${Math.round(bytes / KB)} KB`;
-}
-
 /**
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
  * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
- * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branchPrefix` is
- * the branch prefix field (BranchPrefixField), shown in Branches; each Project's setup command follows (SetupCard), and
+ * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branches` is
+ * where new threads start, the branch prefix field (BranchPrefixField) and the switch for the remote, shown in Branches; each Project's setup command follows (SetupCard), and
  * `checkGate` says the Check gate is on in Features, which shows each Project's check command (CheckGateCard).
  */
 export function WorktreesSettings({
   projectFolder,
-  branchPrefix,
+  branches,
   checkGate = false,
 }: Readonly<{
   projectFolder?: ReactNode;
-  branchPrefix?: ReactNode;
+  branches?: ReactNode;
   checkGate?: boolean;
 }>) {
   const api = useApi();
@@ -72,8 +66,8 @@ export function WorktreesSettings({
     };
   }, []);
   const load = useCallback(
-    () =>
-      api.worktrees().then(
+    (sizes = false) =>
+      api.worktrees(sizes).then(
         (l) => {
           if (!mounted.current) return;
           setList(l);
@@ -95,7 +89,7 @@ export function WorktreesSettings({
     let timer: number | undefined;
     const schedule = () => {
       timer = window.setTimeout(() => {
-        void load().finally(() => {
+        void load(true).finally(() => {
           if (active) schedule();
         });
       }, MEASURING_POLL_MS);
@@ -118,18 +112,18 @@ export function WorktreesSettings({
   return (
     <>
       <FolderCard list={list} projectFolder={projectFolder} />
-      {branchPrefix && (
+      {branches && (
         <section aria-labelledby="worktrees-branches-title" className={cn(card, 'gap-4')}>
           <h2 id="worktrees-branches-title" className="text-title text-ink">
             Branches
           </h2>
-          {branchPrefix}
+          {branches}
         </section>
       )}
       <SetupCard />
       {checkGate && <CheckGateCard />}
       {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
-      <WorktreeList list={list} total={total} measuring={measuring} onChanged={load} />
+      <WorktreeList list={list} total={total} measuring={measuring} onChanged={() => load()} />
       {list.removed.length > 0 && <RemovedCard list={list} />}
       {error && (
         <Note tone="error" role="alert">
@@ -447,6 +441,10 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
   );
 }
 
+/** What of the list is being confirmed: a worktree with files that would be lost, or a branch nothing proves merged. */
+type Asked = { worktree: WorktreeEntry; branch?: undefined } | { branch: KeptBranch; worktree?: undefined };
+
+/** The worktrees biggest first, then the branches UAM made that have no folder, each with why it stays, and one clean-up of all that is merged. */
 function WorktreeList({
   list,
   total,
@@ -455,148 +453,126 @@ function WorktreeList({
 }: Readonly<{ list: Worktrees; total: number; measuring: boolean; onChanged: () => Promise<void> }>) {
   const api = useApi();
   const { projects } = useContext(TaskList);
-  const actions = useTaskActions();
-  const confirm = useConfirm<WorktreeEntry>();
-  const [busy, setBusy] = useState<string | null>(null);
+  const onRemote = !useApp().settings.keep_remote_branches;
+  const confirm = useConfirm<Asked>();
+  const [busy, setBusy] = useState<'one' | 'all' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cleaned, setCleaned] = useState<CleanResult | null>(null);
+  const branches = list.branches ?? [];
+  const none = !list.worktrees.length && !branches.length;
   const largest = Math.max(MIN_BAR_BYTES, ...list.worktrees.map((w) => w.size_bytes ?? 0));
-  const remove = async (w: WorktreeEntry, force: boolean) => {
-    setBusy(w.path);
+  // What it did is said once the list shows it.
+  const run = async (what: 'one' | 'all', work: () => Promise<CleanResult | void>) => {
+    setBusy(what);
     setError(null);
+    setCleaned(null);
+    let done: CleanResult | void = undefined;
     try {
-      await api.removeWorktree(w.path, force);
-      confirm.close();
+      done = await work();
     } catch (e) {
-      // Changes appeared since the list was read: ask, as for a row that showed them.
-      if (e instanceof ApiError && e.body.code === 'worktree_unsaved' && !force)
-        confirm.ask({ ...w, uncommitted: Number((e.body.refs as string[] | undefined)?.[0]) || w.uncommitted || 1 });
-      else setError(describeError(e));
-    } finally {
-      setBusy(null);
-      await onChanged();
+      setError(describeError(e));
     }
+    await onChanged();
+    setBusy(null);
+    if (done) setCleaned(done);
   };
-  const target = confirm.target;
+  const remove = (w: WorktreeEntry, force: boolean) =>
+    run('one', async () => {
+      try {
+        await api.removeWorktree(w.path, force);
+        confirm.close();
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.body.code !== 'worktree_unsaved' || force) throw e;
+        // Changes appeared since the list was read: ask, as for a row that showed them.
+        confirm.ask({
+          worktree: { ...w, uncommitted: Number((e.body.refs as string[] | undefined)?.[0]) || w.uncommitted || 1 },
+        });
+      }
+    });
+  const removeBranch = (b: KeptBranch) => run('one', () => api.removeBranch(b).finally(confirm.close));
+  const projectOf = (id?: string) => projects.find((p) => p.id === id);
+  const { worktree, branch } = confirm.target ?? {};
   return (
     <section aria-labelledby="worktrees-title" className={card}>
-      <div className="flex flex-wrap items-center gap-x-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex shrink-0 items-center gap-1">
           <h2 id="worktrees-title" className="text-title text-ink">
-            Worktrees
+            Worktrees and branches
           </h2>
-          <HelpTip label="Worktrees" id="worktrees-help">
+          <HelpTip label="Worktrees and branches" id="worktrees-help">
             {RULE}
           </HelpTip>
         </div>
-        {list.worktrees.length > 0 && (
-          <span className="ml-auto text-ui text-body tabular-nums">
-            {list.worktrees.length} {list.worktrees.length === 1 ? 'worktree' : 'worktrees'} · {measuring && '≥ '}
-            {worktreeSizeText(total)}
-          </span>
+        {!none && (
+          <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="text-ui text-body tabular-nums">
+              {[
+                list.worktrees.length > 0 &&
+                  `${counted(list.worktrees.length, 'worktree')} · ${measuring ? '≥ ' : ''}${worktreeSizeText(total)}`,
+                branches.length > 0 && counted(branches.length, 'other branch', 'other branches'),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            <Button size="sm" disabled={busy !== null} onClick={() => void run('all', () => api.cleanMerged())}>
+              {busy === 'all' ? 'Cleaning up…' : onRemote ? 'Clean up merged, also on origin' : 'Clean up merged'}
+            </Button>
+          </div>
         )}
       </div>
-      {list.worktrees.length === 0 ? (
-        <Note>No worktrees. A thread started in a new worktree is listed here.</Note>
-      ) : (
-        <ul aria-label="Worktrees" className="-mx-2 flex flex-col">
-          {list.worktrees.map((w) => {
-            const project = projects.find((p) => p.id === w.project_id);
-            const loses = w.uncommitted > 0;
-            return (
-              <li
-                key={w.path}
-                className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-2 hover:bg-fill-hover"
-              >
-                <div className="flex w-32 shrink-0 flex-col items-end gap-1 max-sm:w-20">
-                  <span className="text-ui text-ink tabular-nums">
-                    {w.size_bytes === undefined ? (
-                      <span className="text-muted">Measuring…</span>
-                    ) : (
-                      `${w.size_partial ? '≥ ' : ''}${worktreeSizeText(w.size_bytes)}`
-                    )}
-                  </span>
-                  <span aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-sunken">
-                    <span
-                      className="block h-full origin-right rounded-full bg-accent"
-                      style={{ transform: `scaleX(${w.size_bytes ? Math.min(1, w.size_bytes / largest) : 0})` }}
-                    />
-                  </span>
-                </div>
-                <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    {project ? (
-                      <ProjectBadge badge={project.badge} />
-                    ) : (
-                      <span aria-hidden="true" className="mx-1 inline-block size-2 shrink-0" />
-                    )}
-                    {w.task_id ? (
-                      // The name truncates inside, so the button's own hit area (::after) is not clipped with it.
-                      <button
-                        type="button"
-                        className="relative flex min-w-0 text-left text-ui text-ink after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:underline pointer-coarse:after:-inset-y-3"
-                        onClick={() => actions.select(w.task_id!)}
-                      >
-                        <span className="min-w-0 truncate">{w.thread || 'New thread'}</span>
-                      </button>
-                    ) : (
-                      <span className="min-w-0 truncate text-ui text-muted">No thread</span>
-                    )}
-                    {w.stage && w.stage !== 'active' && <Chip fill="outline">{STAGE[w.stage]}</Chip>}
-                  </div>
-                  <span className="truncate font-mono text-code-sm text-muted" title={w.path}>
-                    {w.branch || w.path}
-                  </span>
-                </div>
-                <div className="ml-auto flex shrink-0 items-center justify-between gap-3 max-sm:w-full">
-                  <Pending w={w} />
-                  {/* Not shown while the service would refuse it whatever is confirmed (`unavailable`). */}
-                  {offers(w, 'remove') && (
-                    <Button
-                      size="sm"
-                      aria-label={`Remove worktree ${w.branch || w.path}`}
-                      disabled={busy !== null}
-                      onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <div role="status">{cleaned && <Note>{cleanedText(cleaned)}</Note>}</div>
       {error && (
         <Note tone="error" role="alert">
           {error}
         </Note>
       )}
+      <RemoteBranches remote={list.remote} />
+      {none ? (
+        <Note>No worktrees. A thread started in a new worktree is listed here.</Note>
+      ) : (
+        <ul aria-label="Worktrees and branches" className="-mx-2 flex flex-col">
+          {list.worktrees.map((w) => (
+            <WorktreeRow
+              key={w.path}
+              w={w}
+              project={projectOf(w.project_id)}
+              largest={largest}
+              busy={busy !== null}
+              onRemove={() => (w.uncommitted > 0 ? confirm.ask({ worktree: w }) : void remove(w, false))}
+            />
+          ))}
+          {branches.map((b) => (
+            <BranchRow
+              key={`${b.project_id}:${b.branch}`}
+              b={b}
+              project={projectOf(b.project_id)}
+              busy={busy !== null}
+              onDelete={() => confirm.ask({ branch: b })}
+            />
+          ))}
+        </ul>
+      )}
       <AlertDialog
         {...confirm.props}
         className="max-w-88"
-        title="Remove this worktree?"
-        description={
-          target
-            ? `${target.uncommitted} ${target.uncommitted === 1 ? 'file is' : 'files are'} not committed and will be lost.`
-            : undefined
-        }
-        confirmLabel="Remove worktree"
+        title={branch ? 'Delete this branch?' : 'Remove this worktree?'}
+        description={branch ? branchLoss(branch) : worktree && worktreeLoss(worktree)}
+        confirmLabel={branch ? 'Delete branch' : 'Remove worktree'}
         busy={busy !== null}
         onConfirm={() => {
-          if (target) void remove(target, true);
+          if (worktree) void remove(worktree, true);
+          else if (branch) void removeBranch(branch);
         }}
       >
-        {target?.branch && (
+        {(branch ?? worktree)?.branch && (
           <p className="mt-1 text-caption text-muted">
             Branch{' '}
             <Chip fill="well" className="h-auto px-1 font-mono text-ink">
-              {target.branch}
-            </Chip>{' '}
-            stays
-            {target.unpushed
-              ? `, with ${target.unpushed} ${target.unpushed === 1 ? 'commit' : 'commits'} not pushed`
-              : ''}
-            .
+              {(branch ?? worktree)?.branch}
+            </Chip>
+            {worktree &&
+              ` stays${worktree.unpushed ? `, with ${counted(worktree.unpushed, 'commit')} not pushed` : ''}.`}
+            {branch && (branch.pushed ? ' stays on origin.' : ' is not on origin.')}
           </p>
         )}
       </AlertDialog>
@@ -604,31 +580,35 @@ function WorktreeList({
   );
 }
 
-/** What removing loses, in words with a shape per kind, or a muted Saved. */
-function Pending({ w }: Readonly<{ w: WorktreeEntry }>) {
-  if (!w.uncommitted && !w.unpushed) {
-    return (
-      <span className="flex shrink-0 items-center gap-1 text-caption text-muted sm:w-36">
-        <Check aria-hidden="true" className="size-3.5" />
-        Saved
-      </span>
-    );
-  }
+const worktreeLoss = (w: WorktreeEntry) =>
+  `${w.uncommitted} ${w.uncommitted === 1 ? 'file is' : 'files are'} not committed and will be lost.`;
+
+/**
+ * What deleting an unproven branch loses, by the commits that are nowhere else. What a reset or an amend took off it is
+ * only in its reflog, which goes too and is not counted.
+ */
+const branchLoss = (b: KeptBranch) =>
+  b.commits
+    ? `${b.commits} ${b.commits === 1 ? 'commit is' : 'commits are'} on no other branch and will be lost.`
+    : 'Its commits are also on another branch or on origin. Older versions of them, from before a reset or an amend, are lost.';
+
+/** What UAM did with the copies on origin, and the ones that stay there, by the reason. */
+function RemoteBranches({ remote }: Readonly<{ remote?: Worktrees['remote'] }>) {
+  if (!remote) return null;
+  const reasons = new Map<string, string[]>();
+  for (const r of remote.refused ?? []) reasons.set(r.reason, [...(reasons.get(r.reason) ?? []), r.branch]);
   return (
-    <span className="flex shrink-0 flex-col gap-0.5 text-caption text-warning sm:w-36">
-      {w.uncommitted > 0 && (
-        <span className="flex items-center gap-1 whitespace-nowrap">
-          <CircleDot aria-hidden="true" className="size-3.5" />
-          {w.uncommitted} not committed
-        </span>
+    <>
+      {remote.deleted > 0 && (
+        <Note>UAM also deleted {counted(remote.deleted, 'merged branch', 'merged branches')} on origin.</Note>
       )}
-      {w.unpushed > 0 && (
-        <span className="flex items-center gap-1 whitespace-nowrap">
-          <ArrowUp aria-hidden="true" className="size-3.5" />
-          {w.unpushed} not pushed
-        </span>
-      )}
-    </span>
+      {[...reasons].map(([reason, branches]) => (
+        <Note key={reason}>
+          {branches.length === 1 ? `${branches[0]} stays` : `${branches.length} branches stay`} on origin: “{reason}”
+          UAM tries again when you choose the clean-up.
+        </Note>
+      ))}
+    </>
   );
 }
 
@@ -718,7 +698,22 @@ const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default
 
 export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
   add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
+  add(
+    'worktrees',
+    'threads-in-folder',
+    'New threads start in',
+    'place folder worktree branch origin default checkout',
+    settings.threads_in_folder ? 'Project folder' : 'New worktree from the remote',
+    ['New worktree from the remote', 'Project folder'],
+  );
   add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
+  add(
+    'worktrees',
+    'delete-remote-branches',
+    'Delete merged branches on the remote too',
+    'clean up origin github gitlab push',
+    !settings.keep_remote_branches,
+  );
   add('worktrees', 'setup-commands', 'Worktree setup', 'setup command install dependencies ports .worktreeinclude');
   if (settings.check_gate) add('worktrees', 'check-commands', 'Check commands', 'check gate command tests');
 }
@@ -745,8 +740,36 @@ export function WorktreesPage({
   const projectInput = useRef<HTMLInputElement>(null);
   const projectBrowse = useRef<HTMLButtonElement>(null);
   const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
-  const branchPrefix = loaded && (
-    <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
+  const branches = loaded && (
+    <>
+      <Row
+        id="threads-in-folder"
+        label="New threads start in"
+        help="A new worktree gives each thread its own copy of the repository, from the newest commit of the default branch on origin. A project without git or without a remote always uses its folder. You can pick another place for each thread."
+      >
+        <Segmented
+          aria-labelledby="threads-in-folder-label"
+          aria-describedby="threads-in-folder-help"
+          className={SETTINGS_SEGMENTS}
+          disabled={saving}
+          value={settings.threads_in_folder ? 'folder' : 'worktree'}
+          onValueChange={(v) => void save({ threads_in_folder: v === 'folder' })}
+          items={[
+            { value: 'worktree', label: 'New worktree from the remote' },
+            { value: 'folder', label: 'Project folder' },
+          ]}
+        />
+      </Row>
+      <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
+      <SwitchRow
+        id="delete-remote-branches"
+        label="Delete merged branches on the remote too"
+        help="UAM deletes a branch that it made once its pull or merge request is merged and nothing would be lost. With this on, it also deletes the copy on origin. That copy stays when somebody pushed to it after the merge, or when an open request merges into it."
+        checked={!settings.keep_remote_branches}
+        disabled={saving}
+        onChange={(on) => void save({ keep_remote_branches: !on })}
+      />
+    </>
   );
 
   // Where Add project starts browsing: the first field of Projects & worktrees' Folders card.
@@ -820,10 +843,6 @@ export function WorktreesPage({
     </form>
   );
   return (
-    <WorktreesSettings
-      projectFolder={projectFolder}
-      branchPrefix={branchPrefix}
-      checkGate={loaded && !!settings.check_gate}
-    />
+    <WorktreesSettings projectFolder={projectFolder} branches={branches} checkGate={loaded && !!settings.check_gate} />
   );
 }

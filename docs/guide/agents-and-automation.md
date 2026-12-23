@@ -98,7 +98,9 @@ here.
 What to know about a child Thread:
 
 - **Folder.** In the Project of its creator, it normally gets a new worktree and
-  branch. It commits there. The creator merges when you agree. In another
+  branch. It starts from the branch of its creator, or from the default branch of
+  origin when the creator works in the Project folder and has no commits of its own
+  there. It commits there. The creator merges when you agree. In another
   Project, it works in that Project's own folder, unless the agent asks for a
   worktree.
 - **Permissions.** It starts in Safe, or in Allow all if its creator is in Allow
@@ -262,8 +264,9 @@ more. A routine can use it also when Autopilot is off in Settings.
 **Runs in** decides the folder.
 
 - **Project folder** uses the branch and the local changes that are there.
-- **New worktree** gives each run its own branch and
-  [[guide/git-and-gitlab#Worktree setup|prepares it]]. When ten earlier
+- **New worktree** gives each run its own branch, from the default branch of origin, and
+  [[guide/git-and-gitlab#Worktree setup|prepares it]]. You cannot select another
+  branch. When ten earlier
   worktrees are still there, UAM skips the run. Settle old Threads to free them.
 - In **No Project**, each run gets an empty folder.
 

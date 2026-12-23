@@ -644,7 +644,7 @@ function RoutineDialog({
   const place: ThreadPlace = placeable ? chosenPlace : { mode: 'current' };
   const placeHint =
     place.mode === 'worktree'
-      ? 'Each run gets its own worktree and branch. Settling its thread removes the worktree and keeps the branch.'
+      ? 'Each run gets its own worktree and branch. Settling its thread removes the worktree, and the branch once it is merged.'
       : 'Each run works in the Project folder, beside the threads open there.';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

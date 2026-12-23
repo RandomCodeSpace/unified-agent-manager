@@ -92,7 +92,7 @@ func (m *Manager) listRemovedFiles(ctx context.Context, dir string, place *store
 		out.Reason = reason
 		return out, nil
 	}
-	base, err := m.worktreeBase(ctx, repo, place.Worktree, place.Branch, place.Existing, place.BranchRemoved)
+	base, err := m.worktreeBase(ctx, repo, place.Worktree, place.Branch, place.Existing, place.BranchRemoved, place.MergedInto)
 	if err != nil {
 		_, out.Reason = errorStatus(err)
 		return out, nil

@@ -43,8 +43,8 @@ const (
 // PlaceRequest is where a new Thread runs (CreateRequest.Place): on the
 // Project's current branch, on a new branch made in the Project's folder,
 // on an existing branch the folder switches to, or on a new branch in a new
-// git worktree started from Base ("" is HEAD), or in a new git worktree on
-// an existing Branch. It is also the body of
+// git worktree started from Base ("" is origin's default branch, worktreeSource),
+// or in a new git worktree on an existing Branch. It is also the body of
 // POST /api/sessions/{id}/git/branch (modes branch and switch).
 type PlaceRequest struct {
 	Mode string `json:"mode"`
@@ -60,6 +60,10 @@ type PlaceRequest struct {
 	// message of a Thread the browser creates before it sends that message.
 	// It only names the branch a place makes (workName).
 	About string `json:"about,omitempty"`
+	// here has a worktree without a base start from the Project's folder when
+	// that has commits origin's default branch lacks: the agent that asks for
+	// the Thread works there, and writes of what it sees.
+	here bool
 }
 
 // WorktreeInfo is the worktree a Thread runs in and the branch made for it,
@@ -107,7 +111,7 @@ const (
 // dir, whose folder is on branch ("" for none): without a repository with a
 // work tree and a commit there is no branch to make or switch to and no
 // worktree; a folder that is not on HEAD has no place in a new worktree;
-// origin's copy needs an origin and a named branch; a branch link is read
+// origin's copy needs an origin and a branch to name; a branch link is read
 // from an origin uam can parse. nil when git could not tell: everything is
 // then offered, and the option itself says why it fails.
 func projectUnavailable(ctx context.Context, dir, branch string) []string {
@@ -122,6 +126,10 @@ func projectUnavailable(ctx context.Context, dir, branch string) []string {
 	if repo == nil || !repo.hasHead {
 		out = []string{optionBranch, optionSwitch, optionWorktree, optionWorktreeRemote}
 	} else {
+		// A folder on no branch still has origin's default branch to start from.
+		if branch == "" {
+			branch = readDefaultBranch(ctx, dir)
+		}
 		remote, origin = originRemoteURL(ctx, dir)
 		// HEAD:./ is the Project's folder as HEAD has it.
 		if _, code, _, err := runGit(ctx, repo.git, dir, 4096, "rev-parse", "--verify", "--quiet", "HEAD:./"); err == nil && code != 0 {
@@ -285,7 +293,12 @@ func (m *Manager) makePlace(ctx context.Context, project Project, req *PlaceRequ
 	}
 	name := m.workName(ctx, project.ID, text, typed)
 	if req.Mode == placeWorktree {
-		return m.makeNewWorktree(ctx, project, repo, name, req.Base, req.Remote)
+		// Before any lock: a fetch can take a while.
+		source, err := m.worktreeSource(ctx, repo, req)
+		if err != nil {
+			return "", nil, none, err
+		}
+		return m.makeNewWorktree(ctx, project, repo, name, source)
 	}
 	branch, err := freeBranch(ctx, repo, m.branchPrefix(project.ID), name)
 	if err != nil {
@@ -302,7 +315,7 @@ var beforeMakeWorktree func(branch string)
 // worktrees.ops (taken before mu, never under it), so concurrent Threads
 // cannot pick the same name. If git still reports the branch exists (another
 // process), it retries once with a fresh name.
-func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gitRepo, name, base string, remote bool) (string, *store.WebPlace, func(), error) {
+func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gitRepo, name string, source worktreeSource) (string, *store.WebPlace, func(), error) {
 	none := func() {}
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
@@ -315,7 +328,7 @@ func (m *Manager) makeNewWorktree(ctx context.Context, project Project, repo *gi
 		if beforeMakeWorktree != nil {
 			beforeMakeWorktree(branch)
 		}
-		workdir, place, undo, err := m.makeWorktree(ctx, project, repo, branch, base, remote)
+		workdir, place, undo, err := m.makeWorktree(ctx, project, repo, branch, source)
 		if err == nil || attempt == 1 || !isBranchExistsError(err) {
 			return workdir, place, undo, err
 		}
@@ -524,6 +537,7 @@ func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo
 	}
 	log.Info("web thread branch made", "project", project.ID, "branch", branch)
 	m.recordBranch(repo.common, branch)
+	tip := branchTip(ctx, repo, branch)
 	undo := func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
@@ -533,33 +547,22 @@ func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo
 				return
 			}
 		}
-		_ = m.deleteMadeBranch(ctx, repo.top, branch)
+		_ = m.deleteMadeBranch(ctx, repo, branch, tip)
 	}
 	return project.Dir, &store.WebPlace{Mode: placeBranch, Branch: branch, Base: previous}, undo, nil
 }
 
 // makeWorktree adds a worktree (addWorktree) on branch, a new branch from
-// base. With remote it starts from origin's copy of the base branch,
-// fetched first.
-func (m *Manager) makeWorktree(ctx context.Context, project Project, repo *gitRepo, branch, base string, remote bool) (string, *store.WebPlace, func(), error) {
-	none := func() {}
-	_, baseRef := m.copilotWorktreeSettings(repo.top)
-	start, base := worktreeStart(ctx, repo, base, baseRef)
-	if remote {
-		// shortcut: origin only; a repository whose branches track another remote starts from origin's copy.
-		base = strings.TrimPrefix(base, "origin/")
-		if base == "" || base == "HEAD" {
-			return "", nil, none, newError(http.StatusBadRequest, "a worktree from the remote needs a base branch")
-		}
-		if _, err := runGitWrite(ctx, repo.top, nil, "fetch", "--no-tags", "origin", "+refs/heads/"+base+":refs/remotes/origin/"+base); err != nil {
-			return "", nil, none, gitFailed("Could not fetch origin/"+base+", so no worktree was made. Pick Local to start from "+base+" as it is here, or fix what git reports and send again", err)
-		}
-		start = "refs/remotes/origin/" + base
+// source.
+func (m *Manager) makeWorktree(ctx context.Context, project Project, repo *gitRepo, branch string, source worktreeSource) (string, *store.WebPlace, func(), error) {
+	if !refExists(ctx, repo, source.start+"^{commit}") {
+		return "", nil, func() {}, newError(http.StatusBadRequest, "%q is not a branch or commit of this repository", clipRunes(displaytext.Sanitize(source.start), maxDetailRunes))
 	}
-	if !refExists(ctx, repo, start+"^{commit}") {
-		return "", nil, none, newError(http.StatusBadRequest, "%q is not a branch or commit of this repository", clipRunes(displaytext.Sanitize(start), maxDetailRunes))
+	workdir, place, undo, err := m.addWorktree(ctx, project, repo, store.WebPlace{Mode: placeWorktree, Branch: branch, Base: source.base}, []string{"--no-track", "-b", branch}, source.start)
+	if err == nil && source.note != "" {
+		place.CopyNote = strings.TrimSpace(source.note + " " + place.CopyNote)
 	}
-	return m.addWorktree(ctx, project, repo, store.WebPlace{Mode: placeWorktree, Branch: branch, Base: base}, []string{"--no-track", "-b", branch}, start)
+	return workdir, place, undo, err
 }
 
 // existingWorktree adds a worktree on name, an existing branch: a local
@@ -646,6 +649,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	if !place.Existing {
 		m.recordBranch(repo.common, branch)
 	}
+	tip := branchTip(ctx, repo, branch)
 	undo := func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
@@ -657,7 +661,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 		m.forgetWorktreeLocked(path, place.PortBase)
 		m.mu.Unlock()
 		if !place.Existing {
-			_ = m.deleteMadeBranch(ctx, repo.top, branch)
+			_ = m.deleteMadeBranch(ctx, repo, branch, tip)
 		}
 	}
 	workdir := filepath.Join(path, filepath.FromSlash(strings.TrimSpace(string(prefix))))
@@ -677,8 +681,8 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 // the branch continues from what the conversation saw. The source is only
 // read; one with changes inside submodules or nested repositories is
 // refused, as they cannot be carried. A source worktree uam removed, which
-// held no changes, starts the branch from the source's branch, or from
-// origin's default branch when that branch went with it (settleMerged). It returns
+// held no changes, starts the branch from the source's branch, or from the
+// branch that has its work when that one went with it (mergedStart). It returns
 // the branch's folder, its place, the commit it starts at and the function
 // that takes them back.
 func (m *Manager) branchWorktree(ctx context.Context, project Project, source store.WebPlace, hint string) (string, *store.WebPlace, string, func(), error) {
@@ -694,12 +698,9 @@ func (m *Manager) branchWorktree(ctx context.Context, project Project, source st
 	_, statErr := os.Stat(source.Worktree)
 	if errors.Is(statErr, fs.ErrNotExist) {
 		dir, rev = repo.top, source.Branch
-		// A branch removed once its work was merged: origin's default
-		// branch holds that work.
+		// A branch removed once its work was merged: another holds it.
 		if !refExists(ctx, repo, "refs/heads/"+source.Branch) {
-			if def := readDefaultBranch(ctx, repo.top); def != "" {
-				rev = "refs/remotes/origin/" + def
-			}
+			rev = cmp.Or(mergedStart(ctx, repo, source.MergedInto), rev)
 		}
 	} else if statErr != nil {
 		return "", nil, "", none, newError(http.StatusConflict, "could not read the worktree: %s", shortError(statErr))
@@ -721,7 +722,7 @@ func (m *Manager) branchWorktree(ctx context.Context, project Project, source st
 			return "", nil, "", none, newError(http.StatusConflict, "Branch from here can't carry changes inside submodules or nested repositories: %s", clipRunes(displaytext.Sanitize(strings.Join(paths, ", ")), maxDetailRunes))
 		}
 	}
-	folder, place, undo, err := m.makeNewWorktree(ctx, project, repo, givenName(hint), start, false)
+	folder, place, undo, err := m.makeNewWorktree(ctx, project, repo, givenName(hint), worktreeSource{start: start})
 	if err != nil {
 		return "", nil, "", none, err
 	}
@@ -1162,42 +1163,96 @@ func (m *Manager) copilotWorktreeSettings(top string) (pathTemplate, baseRef str
 	return pathTemplate, baseRef
 }
 
-// worktreeFromDefault says whether Copilot's worktreeBaseRef for the
-// repository holding dir is "defaultBranch" (worktreeStart). False when git
-// cannot tell within branchTimeout.
-func (m *Manager) worktreeFromDefault(ctx context.Context, dir string) bool {
+// The values of Copilot's worktreeBaseRef.
+const (
+	baseRefDefault = "defaultBranch"
+	baseRefHead    = "head"
+)
+
+// worktreeBaseRef is Copilot's worktreeBaseRef for the repository holding dir,
+// "" without one. It is "" too when git cannot tell within branchTimeout.
+func (m *Manager) worktreeBaseRef(ctx context.Context, dir string) string {
 	git, err := execpath.Resolve("git")
 	if err != nil {
-		return false
+		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, branchTimeout)
 	defer cancel()
 	top := repoTop(ctx, git, dir)
 	if top == "" {
-		return false
+		return ""
 	}
 	_, baseRef := m.copilotWorktreeSettings(top)
-	return baseRef == "defaultBranch"
+	return baseRef
 }
 
-// worktreeStart is the ref a new worktree starts from and the name recorded
-// as its base ("" for a detached HEAD): base when given; else, by
-// worktreeBaseRef, the remote's
-// default branch for "defaultBranch" or the Project's current branch for
-// "head", the CLI's default.
-func worktreeStart(ctx context.Context, repo *gitRepo, base, baseRef string) (start, name string) {
-	if base != "" {
-		return base, base
-	}
-	if baseRef == "defaultBranch" {
-		out, code, _, err := runGit(ctx, repo.git, repo.top, 4096, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-		if ref := strings.TrimSpace(string(out)); err == nil && code == 0 && ref != "" {
-			return ref, strings.TrimPrefix(ref, "origin/")
+// worktreeSource is where a new worktree starts: the ref, and the branch
+// recorded as its base ("" for a detached HEAD). note tells the owner that the
+// ref may be old.
+type worktreeSource struct{ start, base, note string }
+
+// worktreeFetchTimeout is how long a new Thread waits for origin.
+const worktreeFetchTimeout = 8 * time.Second
+
+// worktreeSource finds where the new worktree of req starts. A base that is
+// given is that ref, or with Remote origin's copy of it; "HEAD" is what the
+// Project's folder has checked out. Without one it is origin's copy of its
+// default branch, so that work starts from what is merged and not from what
+// the folder happens to have; or what the folder has, when Copilot's
+// worktreeBaseRef says "head", origin has no default branch that is known, or
+// req.here needs it.
+//
+// Origin's copy is fetched first. When that fails, offline or for want of
+// access, the Thread starts from the last copy that is here, and note says so.
+// Without any copy it starts from what the folder has, or is refused when the
+// owner asked for origin's.
+func (m *Manager) worktreeSource(ctx context.Context, repo *gitRepo, req *PlaceRequest) (worktreeSource, error) {
+	_, baseRef := m.copilotWorktreeSettings(repo.top)
+	base, remote := req.Base, req.Remote
+	if base == "" && baseRef != baseRefHead {
+		def := readDefaultBranch(ctx, repo.top)
+		copied := "refs/remotes/origin/" + def
+		if def != "" && (remote || !req.here || refExists(ctx, repo, copied) && headIsIn(ctx, repo, copied)) {
+			base, remote = def, true
 		}
 	}
-	// A detached HEAD records no base: the agent is then told the default branch.
-	current, _ := readBranch(ctx, repo.top)
-	return "HEAD", current
+	if base == "" || base == "HEAD" {
+		// A detached HEAD records no base: the agent is then told the default branch.
+		base, _ = readBranch(ctx, repo.top)
+		if !remote {
+			return worktreeSource{start: "HEAD", base: base}, nil
+		}
+	}
+	if !remote {
+		return worktreeSource{start: base, base: base}, nil
+	}
+	// shortcut: origin only; a repository whose branches track another remote starts from origin's copy.
+	if base = strings.TrimPrefix(base, "origin/"); base == "" {
+		return worktreeSource{}, newError(http.StatusBadRequest, "a worktree from the remote needs a base branch")
+	}
+	source := worktreeSource{start: "refs/remotes/origin/" + base, base: base}
+	fetchCtx, cancel := context.WithTimeout(ctx, worktreeFetchTimeout)
+	defer cancel()
+	if err := fetchBranch(fetchCtx, repo.top, base); err != nil {
+		if !refExists(ctx, repo, source.start+"^{commit}") {
+			if !req.Remote {
+				log.Warn("new worktree starts from the folder's commit: no copy of its base", "base", base, "error", err)
+				here, _ := readBranch(ctx, repo.top)
+				return worktreeSource{start: "HEAD", base: here, note: fmt.Sprintf("UAM could not fetch origin/%s and has no copy of it. This worktree starts from the commit of the Project folder.", base)}, nil
+			}
+			return worktreeSource{}, gitFailed("Could not fetch origin/"+base+", so no worktree was made. Pick Local to start from the branch of the project's folder, or fix what git reports and send again", err)
+		}
+		log.Warn("new worktree starts from the last copy of its base", "base", base, "error", err)
+		at, _ := gitAnswer(ctx, repo)("log", "-1", "--format=%h of %cs", source.start)
+		source.note = fmt.Sprintf("UAM could not fetch origin/%s. This worktree starts from the last copy on this machine, commit %s.", base, at)
+	}
+	return source, nil
+}
+
+// headIsIn reports whether ref has every commit of what repo has checked out.
+func headIsIn(ctx context.Context, repo *gitRepo, ref string) bool {
+	_, code := gitAnswer(ctx, repo)("merge-base", "--is-ancestor", "HEAD", ref)
+	return code == 0
 }
 
 // makeWorktreesFolder makes dir, the worktrees folder inside a repository,
@@ -1375,13 +1430,14 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 
 // loadedPlace is a stored place, or nil when it is not one this version
 // can act on. It is read without its repository, so a branch uam recorded
-// in any repository counts as made.
+// in any repository counts as made, and so does one from before the record.
 func (m *Manager) loadedPlace(p *store.WebPlace) *store.WebPlace {
 	if p == nil {
 		return nil
 	}
 	// A branch uam made, in either mode, or one the owner chose for a worktree.
-	made := m.madeBranch("", p.Branch)
+	// The record goes with a branch that uam deleted as merged.
+	made := strings.HasPrefix(p.Branch, legacyBranchPrefix) || m.recordedAnywhere(p.Branch) || p.BranchRemoved && store.ValidMadeBranch(p.Branch)
 	if p.Mode == placeBranch && made || p.Mode == placeWorktree && (made || p.Existing) {
 		clone := *p
 		return &clone

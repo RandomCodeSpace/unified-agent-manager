@@ -7,6 +7,7 @@ import type {
   Backups,
   Badge,
   CLIRestart,
+  CleanResult,
   DeviceSignIn,
   DirList,
   FileList,
@@ -15,6 +16,7 @@ import type {
   ProviderCLI,
   ServiceStatus,
   Health,
+  KeptBranch,
   Alerts,
   AlertsChange,
   SessionStats,
@@ -170,10 +172,17 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     tokenPrices: () => call<TokenPriceCatalog>('GET', '/api/usage/prices'),
     utility: (before?: number, limit = 25) =>
       call<UtilityLog>('GET', `/api/utility?limit=${limit}${before ? `&before=${before}` : ''}`),
-    /** Settings → Worktrees: the Thread worktrees, the disk and the ones removed on settling. */
-    worktrees: () => call<Worktrees>('GET', '/api/worktrees'),
+    /** Settings → Worktrees: the Thread worktrees, the disk and the ones removed on settling. `sizes`: the last list with the sizes measured since, which reads no branch again. */
+    worktrees: (sizes = false) => call<Worktrees>('GET', sizes ? '/api/worktrees?sizes=1' : '/api/worktrees'),
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
+    /** The hourly clean-up, now: what is merged goes, on the remote too. */
+    cleanMerged: () => slow<CleanResult>('/api/worktrees/clean', {}),
+    /** A page shows that UAM deletes merged branches on origin too (`Settings.remote_notice`), or its owner closed that. */
+    remoteNotice: (closed: boolean) => call<void>('POST', '/api/worktrees/remote-notice', { closed }),
+    /** Deletes one branch UAM made, merged or not, at the commit that was shown; a copy on the remote stays. */
+    removeBranch: ({ project_id, branch, tip }: KeptBranch) =>
+      slow<void>('/api/worktrees/branch/remove', { project_id, branch, tip }),
     /** Settings → Session stats: scans every Copilot session journal on the server and rewrites its key=value file. */
     health: () => call<Health>('GET', '/api/health'),
     /** The report's file, with the checks as `health` answered them last. */

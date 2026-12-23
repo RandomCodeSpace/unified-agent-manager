@@ -149,16 +149,13 @@ func (m *Manager) glabSignedIn(ctx context.Context, gate glabGate, bin string) b
 var errSpecGlabTimeout = errors.New("glab timed out")
 
 // runSpecGlab runs glab with args in gate's folder, without a shell or
-// prompts, bounded by glabTimeout and glabOutputLimit. It adds keyringEnv,
-// so glab never starts a session bus of its own, and gate's glabTokenEnv,
-// so an environment token goes only to its own host.
+// prompts, bounded by glabTimeout and glabOutputLimit. It adds glabEnv, and
+// gate's glabTokenEnv, so an environment token goes only to its own host.
 func runSpecGlab(ctx context.Context, bin string, gate glabGate, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- glab from the GitLab client's lookup, fixed subcommands, validated iid, no shell.
-	env := append(os.Environ(), "NO_COLOR=1", "GLAB_CHECK_UPDATE=false")
-	env = append(env, keyringEnv()...)
-	cmd.Dir, cmd.Env = gate.Dir, append(env, gate.client().glabTokenEnv(gate.Host)...)
+	cmd.Dir, cmd.Env = gate.Dir, append(append(os.Environ(), glabEnv()...), gate.client().glabTokenEnv(gate.Host)...)
 	cmd.WaitDelay = time.Second
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr

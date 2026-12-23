@@ -20,6 +20,13 @@ async function draft(project: RegExp) {
   return r;
 }
 
+/** A draft whose owner picked the Project folder over the new worktree it starts with. */
+async function folderDraft(project: RegExp) {
+  const r = await draft(project);
+  await r.user.click(screen.getByRole('radio', { name: 'Project folder' }));
+  return r;
+}
+
 /** The strip under the composer: the element after the composer's form. */
 const strip = () => screen.getByRole('button', { name: /^Branch / }).parentElement!;
 
@@ -59,7 +66,7 @@ async function send(user: User, text: string) {
 
 describe('a draft Thread', () => {
   test('shows only the place and the branch, and the menu names the Thread that keeps the folder on its branch', async () => {
-    const { user } = await draft(/unified-agent-manager/);
+    const { user } = await folderDraft(/unified-agent-manager/);
     const where = within(screen.getByRole('radiogroup', { name: 'Where this thread runs' }));
     expect(where.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
     expect(where.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('false');
@@ -97,7 +104,7 @@ describe('a draft Thread', () => {
 
   test('Tab or Esc in Find a branch closes the Branch menu and leaves focus on the Branch button', async () => {
     guard({});
-    const { user } = await draft(/unified-agent-manager/);
+    const { user } = await folderDraft(/unified-agent-manager/);
     const branch = screen.getByRole('button', { name: /^Branch / });
     const menu = () => screen.queryByRole('dialog', { name: 'Switch the branch' });
     for (const key of ['{Tab}', '{Shift>}{Tab}{/Shift}', '{Escape}']) {
@@ -113,7 +120,7 @@ describe('a draft Thread', () => {
 
   test('Esc closes the Branch menu also while the focus is still on the Branch button, just after it opened', async () => {
     guard({});
-    const { user } = await draft(/unified-agent-manager/);
+    const { user } = await folderDraft(/unified-agent-manager/);
     const branch = screen.getByRole('button', { name: /^Branch / });
     await openBranches(user);
     fireEvent.keyDown(branch, { key: 'Escape' });
@@ -127,7 +134,7 @@ describe('a draft Thread', () => {
   test('uncommitted files leave only New branch, which is sent with the first message', async () => {
     guard({ uncommitted: 4 });
     const create = vi.spyOn(api, 'createSession');
-    const { user } = await draft(/unified-agent-manager/);
+    const { user } = await folderDraft(/unified-agent-manager/);
     const menu = await openBranches(user);
     expect(menu.getByText('4 files not committed. Commit them to switch to another branch.')).toBeTruthy();
     // Only a new branch takes the changes along, so it is the only row.
@@ -145,7 +152,7 @@ describe('a draft Thread', () => {
   test.each(['query', 'branch'])('the @ picker hides old files while the new %s loads', async (change) => {
     guard({});
     const files = vi.spyOn(api, 'projectFiles');
-    const { user } = await draft(/unified-agent-manager/);
+    const { user } = await folderDraft(/unified-agent-manager/);
     await user.type(composer(), '@redraw_');
     const option = { name: 'File internal/vterm/redraw_test.go' };
     expect(await screen.findByRole('option', option)).toBeTruthy();
@@ -166,7 +173,7 @@ describe('a draft Thread', () => {
     guard({});
     const create = vi.spyOn(api, 'createSession');
     const files = vi.spyOn(api, 'projectFiles');
-    const { user } = await draft(/unified-agent-manager/);
+    const { user } = await folderDraft(/unified-agent-manager/);
     let menu = await openBranches(user);
     await user.click(menu.getByRole('option', { name: /^feat\/settings-rail/ }));
     expect(screen.getByRole('button', { name: 'Branch feat/settings-rail' })).toBeTruthy();
@@ -191,43 +198,45 @@ describe('a draft Thread', () => {
     expect(create.mock.calls[0][0].place).toEqual({ mode: 'switch', branch: 'origin/release/1.4', remote: true });
   });
 
-  test("a new worktree makes a new branch from the folder's branch, shows no name before the first message, and its Thread shows it after", async () => {
+  test("starts in a new worktree from origin's default branch, shows no name before the first message, and its Thread shows it after", async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/unified-agent-manager/);
-    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
-    await waitFor(() =>
-      expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true'),
-    );
-    expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}Local`);
+    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(strip().textContent).toBe('Project folderNew worktreeorigin/mainRemote');
     const menu = await openBranches(user);
     // New branch first and checked, then the existing branches; no guard.
     const options = menu.getAllByRole('option');
-    expect(options[0].textContent).toBe(`New branch from ${FOLDER}`);
+    expect(options[0].textContent).toBe('New branch from origin/main');
     expect(options[0].getAttribute('aria-selected')).toBe('true');
     expect(menu.getByRole('option', { name: /^origin\/main/ })).toBeTruthy();
     expect(menu.queryByText(/is working/)).toBeNull();
     await user.keyboard('{Escape}');
-    // The toggle applies to the new branch: origin's copy of the folder's branch, fetched first.
-    await user.click(screen.getByRole('button', { name: /^Local: / }));
-    expect(screen.getByRole('button', { name: `Branch New branch from origin/${FOLDER}` }).textContent).toBe(
-      `origin/${FOLDER}`,
-    );
     await send(user, 'Try the new parser');
     expect(create.mock.calls[0][0].place).toEqual({
       mode: 'worktree',
-      base: FOLDER,
+      base: 'main',
       remote: true,
       about: 'Try the new parser',
     });
     // Once it exists: the worktree icon and its own branch; the branch it started from is in the name and tip.
-    const wt = await screen.findByLabelText(new RegExp(`^Worktree from ${FOLDER}, branch uam/[0-9a-f]{8}$`));
+    const wt = await screen.findByLabelText(/^Worktree from main, branch uam\/[0-9a-f]{8}$/);
     expect(wt.textContent).toMatch(/^uam\/[0-9a-f]{8}$/);
+  });
+
+  test('starts in the Project folder where Settings say so; New worktree is one press away', async () => {
+    const state = data.seed();
+    state.settings.threads_in_folder = true;
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user } = await draft(/unified-agent-manager/);
+    expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
+    expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}`);
+    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
+    expect(strip().textContent).toBe('Project folderNew worktreeorigin/mainRemote');
   });
 
   test('a new worktree on an existing branch checks it out, hides the toggle, and its Thread shows that branch', async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/unified-agent-manager/);
-    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
     let menu = await openBranches(user);
     await user.click(menu.getByRole('option', { name: /^origin\/main/ }));
     expect(strip().textContent).toBe('Project folderNew worktreeorigin/main');
@@ -235,7 +244,7 @@ describe('a draft Thread', () => {
     // New branch takes the toggle back.
     menu = await openBranches(user);
     await user.click(menu.getByRole('option', { name: /^New branch/ }));
-    expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}Local`);
+    expect(strip().textContent).toBe('Project folderNew worktreeorigin/mainRemote');
     menu = await openBranches(user);
     await user.click(menu.getByRole('option', { name: /^fix\/vterm-focus-replay/ }));
     await send(user, 'Finish the replay fix');
@@ -244,46 +253,31 @@ describe('a draft Thread', () => {
     expect(wt.textContent).toBe('fix/vterm-focus-replay');
   });
 
-  test('a new worktree starts from the local branch unless the toggle says Remote', async () => {
+  test("Local starts a new worktree from the Project folder's branch, and Remote from origin's default branch again", async () => {
     const create = vi.spyOn(api, 'createSession');
     const { user } = await draft(/unified-agent-manager/);
-    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
-    const toggle = await screen.findByRole('button', { name: /^Local: / });
-    await user.click(toggle);
-    const shown = screen.getByRole('button', { name: /^Branch / }).textContent ?? '';
-    expect(shown).toMatch(/^origin\//);
-    await send(user, 'Fetch and branch');
-    // The place names the branch the button shows, not whatever the server would pick without one.
-    expect(create.mock.calls[0][0].place).toEqual({
-      mode: 'worktree',
-      base: shown.slice('origin/'.length),
-      remote: true,
-      about: 'Fetch and branch',
-    });
-  });
-
-  test("a new worktree names origin's default branch when Copilot's worktreeBaseRef starts worktrees there", async () => {
-    const state = data.seed();
-    state.projects = state.projects.map((p) => (p.id === 'p1' ? { ...p, worktree_from_default: true } : p));
-    vi.spyOn(data, 'seed').mockReturnValue(state);
-    const create = vi.spyOn(api, 'createSession');
-    const { user } = await draft(/unified-agent-manager/);
-    await user.click(screen.getByRole('radio', { name: 'New worktree' }));
-    expect(screen.getByRole('button', { name: 'Branch New branch from main' }).textContent).toBe('main');
+    await user.click(screen.getByRole('button', { name: /^Remote: / }));
+    expect(screen.getByRole('button', { name: `Branch New branch from ${FOLDER}` }).textContent).toBe(FOLDER);
     await user.click(screen.getByRole('button', { name: /^Local: / }));
-    expect(screen.getByRole('button', { name: 'Branch New branch from origin/main' }).textContent).toBe('origin/main');
-    await send(user, 'Start from main');
-    expect(create.mock.calls[0][0].place).toEqual({
-      mode: 'worktree',
-      base: 'main',
-      remote: true,
-      about: 'Start from main',
-    });
+    expect(screen.getByRole('button', { name: 'Branch New branch from origin/main' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Remote: / }));
+    await send(user, 'Go on from here');
+    expect(create.mock.calls[0][0].place).toEqual({ mode: 'worktree', base: FOLDER, about: 'Go on from here' });
   });
 
-  test('the current branch sends no place', async () => {
+  test("Copilot's worktreeBaseRef: head starts a new worktree from the Project folder's branch", async () => {
+    const state = data.seed();
+    state.projects = state.projects.map((p) => (p.id === 'p1' ? { ...p, worktree_from_head: true } : p));
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    const { user } = await draft(/unified-agent-manager/);
+    expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}Local`);
+    await user.click(screen.getByRole('button', { name: /^Local: / }));
+    expect(strip().textContent).toBe('Project folderNew worktreeorigin/mainRemote');
+  });
+
+  test('the Project folder sends no place', async () => {
     const create = vi.spyOn(api, 'createSession');
-    const { user } = await draft(/notes-site/);
+    const { user } = await folderDraft(/notes-site/);
     await send(user, 'Add a sitemap');
     expect(create.mock.calls[0][0].place).toBeUndefined();
   });
@@ -398,13 +392,13 @@ describe('what the service says cannot work is not shown', () => {
     });
     const names = (menu: Awaited<ReturnType<typeof openBranches>>) =>
       menu.getAllByRole('option').map((o) => o.textContent);
-    const { user } = await draft(/unified-agent-manager/);
+    const { user } = await folderDraft(/unified-agent-manager/);
     let menu = await openBranches(user);
     expect(names(menu)).toEqual([`New branch from ${FOLDER}`, 'free', FOLDER, 'origin/new']);
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('radio', { name: 'New worktree' }));
     menu = await openBranches(user);
-    expect(names(menu)).toEqual([`New branch from ${FOLDER}`, 'free', 'origin/new']);
+    expect(names(menu)).toEqual(['New branch from origin/main', 'free', 'origin/new']);
   });
 
   test('a started Thread whose folder cannot change branch shows the branch as text', async () => {

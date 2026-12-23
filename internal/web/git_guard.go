@@ -156,6 +156,9 @@ func walkShellScript(script string, depth int, at shellCall, fn func(shellCall) 
 		words := make([]string, len(c.Args))
 		for i, w := range c.Args {
 			words[i] = glabLiteral(w.Parts)
+			if words[i] == "" && slices.Contains(words[:i], "push") && startsWithColon(w.Parts) {
+				words[i] = ":$" // it deletes a branch, whatever its name is
+			}
 		}
 		if at.changes(words, c.Assigns) {
 			return
@@ -709,6 +712,39 @@ func gitCommandOptions(sub string, args []string) []string {
 	return opts
 }
 
+// pushWords are the options of a git push, and its remote and refspecs, without
+// the values of the options: a push option for GitLab can be any text.
+func pushWords(args []string) (opts, refs []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return opts, append(refs, args[i+1:]...)
+		case !strings.HasPrefix(a, "-"):
+			refs = append(refs, a)
+			continue
+		case !strings.HasPrefix(a, "--") && strings.IndexByte(a, 'o') == len(a)-1,
+			slices.Contains([]string{"--push-option", "--repo", "--receive-pack", "--exec", "--recurse-submodules"}, a):
+			i++
+		}
+		opts = append(opts, a)
+	}
+	return opts, refs
+}
+
+// startsWithColon reports whether a word that the shell computes starts with a
+// colon as written.
+func startsWithColon(parts []syntax.WordPart) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	if q, ok := parts[0].(*syntax.DblQuoted); ok {
+		return startsWithColon(q.Parts)
+	}
+	lit, ok := parts[0].(*syntax.Lit)
+	return ok && strings.HasPrefix(lit.Value, ":")
+}
+
 // shortFlag is shortOption for a command whose short options in valued take
 // a value: the text after one is that value (-m"fix a" has no -a, -bfix no
 // -f).
@@ -797,11 +833,19 @@ func gitGuardCall(words, env []string) string {
 			return gitGuardLead + "worktrees are uam's to remove; settle the thread or let the owner remove it in Settings instead of git worktree remove --force."
 		}
 	case "push":
-		if short('f') || long("--force") || slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "+") }) {
+		var refs []string
+		opts, refs = pushWords(args)
+		if shortFlag(opts, 'n', "o") || long("--dry-run") {
+			return "" // it changes nothing
+		}
+		if shortFlag(opts, 'f', "o") || long("--force") || slices.ContainsFunc(refs, func(a string) bool { return strings.HasPrefix(a, "+") }) {
 			return gitGuardLead + "use git push --force-with-lease, which refuses to overwrite commits you have not seen, not --force, -f or a +refspec."
 		}
-		if short('d') || long("--delete") || long("--mirror") || long("--prune") || slices.ContainsFunc(args, func(a string) bool { return len(a) > 1 && a[0] == ':' }) {
-			return gitGuardLead + "this push deletes branches on the remote (--delete, --mirror, --prune or a :branch refspec); push your own branch by name and leave removing remote branches to the owner."
+		if long("--mirror") || long("--prune") {
+			return gitGuardLead + "git push --mirror and --prune delete every branch on the remote that is not here; push your own branch by name."
+		}
+		if shortFlag(opts, 'd', "o") || long("--delete") || slices.ContainsFunc(refs, func(a string) bool { return len(a) > 1 && a[0] == ':' }) {
+			return pushDeletes
 		}
 	case "stash":
 		if gitGuardStash(args) {

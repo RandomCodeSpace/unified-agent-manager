@@ -57,8 +57,13 @@ hides its controls and keeps your choices.
   or in simple English. A new Thread uses its own choice, else the one of its
   Project, else the default. A started Thread keeps its style.
 - **Projects & worktrees** has the first folder for **Add project**, the branch
-  prefix, the [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project,
-  the disk space and all worktrees.
+  prefix, whether new Threads start in a
+  [[guide/git-and-gitlab#Branches and worktrees|new worktree]] or in the Project
+  folder, the [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project,
+  the disk space, and all worktrees and branches that UAM made.
+  **Clean up merged** removes the ones that are
+  [[guide/git-and-gitlab#Cleanup and recovery|merged]]. **Delete merged branches on
+  the remote too** is on by default.
 - **SDD** has the settings for [[#SDD|Spec Kit and OpenSpec]].
 - **Archived** lists the [[guide/threads#Archived|archived Threads]].
 - **Commits & pull requests** has your

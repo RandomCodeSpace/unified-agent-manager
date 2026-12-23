@@ -600,6 +600,49 @@ export interface WorktreeEntry {
   unpushed: number;
   /** `remove` while Remove would be refused whatever is confirmed: its Thread is working, it is off its Thread's branch, git has it locked, or it is no longer a git worktree. */
   unavailable?: Unavailable[];
+  /** Why the clean-up leaves it, once no active Thread has it, and the open request it waits for. */
+  kept?: string;
+  url?: string;
+}
+
+/** A branch uam made that no listed worktree has checked out, and why it is still here (`kept`). */
+export interface KeptBranch {
+  project_id: string;
+  task_id?: string;
+  thread?: string;
+  stage?: 'active' | 'settled' | 'archived';
+  branch: string;
+  /** Its commit; deleting it needs the one that was shown. */
+  tip: string;
+  kept: string;
+  url?: string;
+  /** Commits on no other branch, tag or remote: what deleting it loses. */
+  commits: number;
+  /** A copy is on origin, which stays. */
+  pushed?: boolean;
+  /** `remove` while the service would refuse it: a Thread, a folder or a branch request has it. */
+  unavailable?: Unavailable[];
+}
+
+/** POST /api/worktrees/clean: what it removed, and the branches of finished work that stay. */
+export interface CleanResult {
+  worktrees: number;
+  branches: number;
+  stay: number;
+  /** The copies on origin whose deletion starts now, in the background. */
+  remote?: number;
+}
+
+/** The copies on origin of the branches UAM deleted: how many it deleted, and those that stay there. */
+export interface RemoteBranches {
+  deleted: number;
+  refused?: RefusedBranch[];
+}
+
+export interface RefusedBranch {
+  branch: string;
+  /** Why it stays: what UAM, origin or its host says. */
+  reason: string;
 }
 
 /** A worktree removed on its own when its Thread settled, was archived or deleted. */
@@ -760,6 +803,10 @@ export interface Worktrees {
   default_root?: string;
   disk?: DiskInfo;
   worktrees: WorktreeEntry[];
+  /** Absent without one, and from older servers. */
+  branches?: KeptBranch[];
+  /** Absent when there is nothing to say, and from older servers. */
+  remote?: RemoteBranches;
   removed: RemovedWorktree[];
 }
 
@@ -952,6 +999,12 @@ export interface Settings {
   ship_review?: boolean;
   /** Whether a Thread's pull or merge request is squash-merged once it is mergeable with its checks passed, no review thread is unresolved and the Thread is idle on its head; absent while off, the default. */
   merge_when_green?: boolean;
+  /** Whether the copy on origin of a merged branch UAM made stays when UAM deletes the local one; absent while it goes too, the default. */
+  keep_remote_branches?: boolean;
+  /** The pages say that UAM deletes merged branches on origin too, until the owner closes it. */
+  remote_notice?: boolean;
+  /** Whether new Threads start in the Project folder; absent while they start in a new worktree from origin's default branch, the default. */
+  threads_in_folder?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
   routine_events?: boolean;
   /** Whether the new thread page lists the open issues of the Project's GitHub or GitLab repository, read with gh or glab; absent while off, the default. */
@@ -1012,7 +1065,7 @@ export interface Settings {
 /** A first-step text in SDD, as `sdd_first_reset` names it. */
 export type SddFirstField = 'speckit_existing' | 'speckit_new' | 'openspec_existing' | 'openspec_new';
 
-export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts' | 'sdd_found'>> & {
+export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts' | 'sdd_found' | 'remote_notice'>> & {
   gitlab_hosts?: GitLabHostPatch[];
   /** Puts these first-step texts back to their defaults. */
   sdd_first_reset?: SddFirstField[];

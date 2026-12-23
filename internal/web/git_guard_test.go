@@ -710,3 +710,37 @@ func TestGitGuardAllowAllOtherCheckout(t *testing.T) {
 	check(other, "switch main", true)
 	check(other, "commit -am all", true)
 }
+
+// A branch that the shell names is not deleted unread, and what a push is told
+// for GitLab is no force and no deletion.
+func TestGitGuardReadsAPush(t *testing.T) {
+	t.Parallel()
+	for command, deny := range map[string]bool{
+		`git push origin ":$b"`:                                          true,
+		`git push origin :$b`:                                            true,
+		`git push origin ":refs/heads/$b"`:                               true,
+		`git push origin --delete $b`:                                    true,
+		`for b in one two; do git push origin --delete "$b"; done`:       true,
+		`for b in one two; do git push origin ":$b"; done`:               true,
+		`git branch -r | while read b; do git push -d origin "$b"; done`: true,
+		`git push origin "$b"`:                                           false,
+		`git push origin "HEAD:$b"`:                                      false,
+		`git push -omerge_request.draft origin feat`:                     false,
+		`git push -omerge_request.description=x origin feat`:             false,
+		`git push -omerge_request.label=bugfix origin feat`:              false,
+		`git push -uomerge_request.draft origin feat`:                    false,
+		`git push -o +x origin feat`:                                     false,
+		`git push -o :x origin feat`:                                     false,
+		`git push --push-option :x origin feat`:                          false,
+		`git push --dry-run --delete origin feat`:                        false,
+		`git push -n origin :feat`:                                       false,
+		`git push -fomerge_request.draft origin feat`:                    true,
+		`git push -o x origin +feat`:                                     true,
+		`git push -o x origin :feat`:                                     true,
+		`git push -o -f origin feat`:                                     false,
+	} {
+		if got := gitGuardToolUse(shellUse(command), gitGuard{}); (got != "") != deny {
+			t.Errorf("%s: %q", command, got)
+		}
+	}
+}

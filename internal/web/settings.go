@@ -406,6 +406,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	// A CLI lookup may have landed since current was read (lookSettingsSDD).
 	next.SDDFound = m.settings.SDDFound
 	reviewed := m.settings.ShipReview
+	next.RemoteNotice = m.settings.RemoteNotice && !next.KeepRemoteBranches
 	m.settings = next
 	if !next.Ship {
 		m.endShipsLocked()
@@ -429,7 +430,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 
 // loadedSettings are the settings the state file holds.
 func loadedSettings(w store.WebSettings) Settings {
-	s := Settings{WebSwitches: w.WebSwitches, HiddenModels: w.HiddenModels, TitleModel: w.TitleModel, DecisionModel: w.DecisionModel, CustomModels: customModelsView(w.CustomModels),
+	s := Settings{WebSwitches: w.WebSwitches, RemoteNotice: !w.RemoteNoticeAt.IsZero() && !w.RemoteNoticeClosed && !w.KeepRemoteBranches, HiddenModels: w.HiddenModels, TitleModel: w.TitleModel, DecisionModel: w.DecisionModel, CustomModels: customModelsView(w.CustomModels),
 		TaskDefaults: TaskDefaults(w.TaskDefaults), AllowAllLaunch: w.AllowAllLaunch == nil || *w.AllowAllLaunch, OutputStyle: w.OutputStyle, GitLabHosts: gitLabHostsView(w.GitLabHosts), SDDFound: lookSDD()}
 	for _, v := range valueSettings {
 		v.load(&w, &s)

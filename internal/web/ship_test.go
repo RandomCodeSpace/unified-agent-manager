@@ -68,8 +68,16 @@ type shipHost struct {
 	// after skip others that start so.
 	broken string
 	skip   int
-	// tip is the request's head once merged, when its branch may be gone.
-	tip string
+	// tip is the request's head once merged, when its branch may be gone, and
+	// landed the commit that the merge made.
+	tip    string
+	landed string
+	forked bool // origin is a fork on GitHub
+	fork   bool // the request is from a fork
+	onTop  bool // an open request merges into the branch
+	second bool // the branch has another request, still open
+	unread bool // GitLab names no commit for that one yet
+	hidden bool // the list of all requests is too long to have that one
 	// fail is what a command of that name answers with.
 	fail map[string]error
 }
@@ -121,6 +129,14 @@ func newShipHostWith(t *testing.T, github bool, prov *agenttest.Provider) *shipH
 // start starts a Manager on st that reaches the host. githubLoop does not
 // run in it: the test makes each pass.
 func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
+	// Its owner read long ago that uam deletes branches on origin. A test can
+	// start it again on a full disk.
+	if cfg, err := st.Load(); err != nil || cfg.WebSettings.RemoteNoticeAt.IsZero() {
+		noErr(h.t, st.Update(func(cfg *store.Config) error {
+			cfg.WebSettings.RemoteNoticeAt, cfg.WebSettings.RemoteNoticeClosed = time.Unix(1, 0), true
+			return nil
+		}))
+	}
 	m := NewManager(st, []agentapi.Provider{prov})
 	m.review.first, m.review.every = 0, 0
 	m.now = h.clock
@@ -197,7 +213,7 @@ func (h *shipHost) merge() {
 	}
 	h.tip = h.head()
 	h.onHost(h.base, func(dir string) { squashInto(h.t, dir, "origin/"+h.branch) })
-	h.state = "merged"
+	h.state, h.landed = "merged", h.rev("refs/heads/"+h.base)
 }
 
 // update brings the request's branch up to date with its base: a rebase on
@@ -229,19 +245,29 @@ func (h *shipHost) gh(args []string) (string, error) {
 	js := func(v any) (string, error) { out, err := json.Marshal(v); return string(out), err }
 	check := map[string]any{"name": "unit", "workflowName": "CI", "startedAt": "2026-01-02T00:00:00Z", "status": "COMPLETED", "conclusion": map[string]string{"success": "SUCCESS", "failed": "FAILURE"}[h.checks]}
 	switch {
+	case strings.HasPrefix(line, "pr list") && strings.Contains(line, "--base "):
+		if !h.onTop {
+			return "[]", nil
+		}
+		return js([]any{map[string]any{"number": 20, "url": "https://github.com/o/r/pull/20", "state": "OPEN", "headRefOid": h.rev("main"), "baseRefName": h.branch}})
 	case strings.HasPrefix(line, "pr list"):
 		want := map[string]string{"opened": "open"}[h.state]
 		if want == "" {
 			want = h.state
 		}
-		if h.state == "" || !strings.Contains(line, "--state "+want+" ") {
-			return "[]", nil
+		list := []any{}
+		if h.state != "" && (strings.Contains(line, "--state "+want+" ") || strings.Contains(line, "--state all ")) {
+			list = append(list, map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "state": strings.ToUpper(want), "headRefOid": h.head(), "baseRefName": h.base, "isCrossRepository": h.fork, "mergeCommit": map[string]string{"oid": h.landed}})
 		}
-		list := []any{map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "headRefOid": h.head(), "baseRefName": h.base}}
-		if h.newer != "" {
+		if h.second && (!h.hidden || !strings.Contains(line, "--state all ")) {
+			list = append([]any{map[string]any{"number": 14, "url": "https://github.com/o/r/pull/14", "state": "OPEN", "headRefOid": h.head(), "baseRefName": "main"}}, list...)
+		}
+		if h.newer != "" && len(list) > 0 {
 			list = append([]any{map[string]any{"number": 13, "url": "https://github.com/o/r/pull/13", "headRefOid": h.head(), "baseRefName": h.newer}}, list...)
 		}
 		return js(list)
+	case strings.HasPrefix(line, "repo view o/r --json isFork"):
+		return strconv.FormatBool(h.forked) + "\n", nil
 	case strings.HasPrefix(line, "api graphql"):
 		threads := []any{}
 		if h.open {
@@ -332,8 +358,12 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		return
 	}
-	if h.fail["pr list"] != nil {
-		w.WriteHeader(http.StatusForbidden)
+	if err := h.fail["pr list"]; err != nil {
+		code := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "sign") || strings.Contains(err.Error(), "auth login") {
+			code = http.StatusForbidden
+		}
+		w.WriteHeader(code)
 		return
 	}
 	pipeline := func() map[string]any {
@@ -348,13 +378,30 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"id": 42, "path_with_namespace": shipRepoPath})
 	case endpoint == "user":
 		send(map[string]any{"username": "me"})
+	case strings.HasPrefix(endpoint, project+"/merge_requests?") && strings.Contains(endpoint, "target_branch="):
+		list := []any{}
+		if h.onTop {
+			list = append(list, map[string]any{"iid": 20, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/20", "state": "opened", "sha": h.rev("main"), "source_project_id": 42, "target_project_id": 42, "target_branch": h.branch})
+		}
+		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests?"):
 		list := []any{}
+		if h.second && (!h.hidden || !strings.Contains(endpoint, "state=all&")) {
+			second := map[string]any{"iid": 14, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/14", "state": "opened", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": "main"}
+			if h.unread {
+				second["sha"] = nil
+			}
+			list = append(list, second)
+		}
 		if h.newer != "" && h.state == "opened" && strings.Contains(endpoint, "state=opened&") {
 			list = append(list, map[string]any{"iid": 6, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/6", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.newer})
 		}
-		if h.state != "" && strings.Contains(endpoint, "state="+h.state+"&") {
-			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.base})
+		if h.state != "" && (strings.Contains(endpoint, "state="+h.state+"&") || strings.Contains(endpoint, "state=all&")) {
+			source := 42
+			if h.fork {
+				source = 43
+			}
+			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "state": h.state, "sha": h.head(), "source_project_id": source, "target_project_id": 42, "target_branch": h.base, "merge_commit_sha": h.landed})
 		}
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests/5/discussions"):

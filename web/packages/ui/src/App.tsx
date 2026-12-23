@@ -88,6 +88,7 @@ import { conversation, useViewFocus } from './lib/useViewFocus';
 import { DiskNotice } from './components/DiskNotice';
 import type { SettingsPage } from './components/SettingsNav';
 import { UndoLine, bringBack, useUndoLine } from './components/UndoLine';
+import { RemoteNotice } from './components/RemoteNotice';
 import { UnreadableNotice } from './components/UnreadableNotice';
 import { Contained } from './components/VisualBoundary';
 import { editing, keysTaken, sessionsUpdate } from './lib/overlays';
@@ -564,8 +565,8 @@ export default function App() {
     },
     [noteOpener, setDrawerOpen],
   );
-  /** Settings on `page`. */
-  const openSettingsPage = (page: SettingsPage) => {
+  /** Settings on `page`, at `setting` when it is given. */
+  const openSettingsPage = (page: SettingsPage, setting?: string) => {
     noteOpener();
     setDrawerOpen(false);
     startTransition(() => {
@@ -573,7 +574,7 @@ export default function App() {
       setAccountFocus(null);
       setModelsFocus(false);
       setSddFocus(null);
-      setPageFocus({ page });
+      setPageFocus({ page, setting });
       setSettingsOpen(true);
       setRoutinesFor(null);
     });
@@ -1388,6 +1389,10 @@ export default function App() {
                       )}
                       <DiskNotice disk={state.loaded ? state.diskLow : undefined} onOpen={openSettingsPage} />
                       <UnreadableNotice entries={state.unreadable} />
+                      <RemoteNotice
+                        due={state.loaded && !!state.settings.remote_notice}
+                        onOpen={() => openSettingsPage('worktrees', 'delete-remote-branches')}
+                      />
                       {notice && (
                         <p
                           className="flex items-center gap-2 bg-error-wash px-4 py-1.5 text-caption text-error animate-fade-in"

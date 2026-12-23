@@ -48,11 +48,14 @@ func clonedRepo(t *testing.T) (dir, origin string) {
 // is what the Project reports, rows what each branch reports ("origin/x" is
 // a remote one; a branch not named reports nothing). offline marks a remote
 // that cannot be reached: no cheap check shows that, so what needs a fetch
-// stays offered and fails with a message that says what to do.
+// stays offered. A new branch then starts from the copy of origin's that is
+// here (copied) and says so; without one it fails with a message that says
+// what to do, as does the worktree on a branch of the remote.
 var placeStates = []struct {
 	name        string
 	build       func(t *testing.T) string
 	offline     bool
+	copied      bool
 	unavailable []string
 	rows        map[string][]string
 }{
@@ -106,6 +109,7 @@ var placeStates = []struct {
 			return dir
 		},
 		offline:     true,
+		copied:      true,
 		unavailable: []string{optionDetectLink},
 		rows:        map[string][]string{"main": {optionWorktree}, "origin/main": {optionWorktree}},
 	},
@@ -139,7 +143,7 @@ var placeStates = []struct {
 			gitIn(t, dir, "checkout", "-q", "--detach")
 			return dir
 		},
-		unavailable: []string{optionWorktreeRemote, optionDetectLink},
+		unavailable: []string{optionDetectLink}, // from origin's default branch
 		rows:        map[string][]string{"origin/main": {optionWorktree}},
 	},
 	{
@@ -202,12 +206,21 @@ var placeStates = []struct {
 	},
 }
 
+// fetchNeed is what an option needs of the remote.
+type fetchNeed int
+
+const (
+	needsNothing fetchNeed = iota
+	needsCopy              // origin's branch, or the last copy of it here
+	needsFetch             // the remote itself
+)
+
 // What a Project and its branches report as unavailable is exactly what the
 // service refuses, state by state: nothing left on offer fails, and nothing
 // that works is hidden. Each option is tried on a fresh copy of the state.
-// The two exceptions are named: a fetch from a remote that cannot be
-// reached, and the folder's changed files, which the branch menu shows as
-// its own guard (BranchList.Uncommitted).
+// The two exceptions are named: a remote that cannot be reached, and the
+// folder's changed files, which the branch menu shows as its own guard
+// (BranchList.Uncommitted).
 func TestUnavailableOptionsAreTheOnesRefused(t *testing.T) {
 	for _, st := range placeStates {
 		t.Run(st.name, func(t *testing.T) {
@@ -235,13 +248,22 @@ func TestUnavailableOptionsAreTheOnesRefused(t *testing.T) {
 
 			// try asks for place on a fresh copy of the state, and checks the
 			// answer against what was reported: offered must work.
-			try := func(what string, offered, needsFetch bool, place string) {
+			try := func(what string, offered bool, need fetchNeed, place string) {
 				id, _ := add()
-				code, _, no := createWithPlace(t, ts, id, place)
+				code, sum, no := createWithPlace(t, ts, id, place)
 				worked := code == http.StatusCreated
 				t.Logf("MATRIX | %s | %s | offered=%t | %d %s", st.name, what, offered, code, no.Error)
 				switch {
-				case st.offline && needsFetch:
+				case st.offline && st.copied && need == needsCopy:
+					// It works, and the Thread says that this may be old.
+					note := ""
+					if worked {
+						note = placeOf(ts.m, sum.ID).CopyNote
+					}
+					if !strings.HasPrefix(note, "UAM could not fetch origin/main. This worktree starts from the last copy on this machine") {
+						t.Errorf("%s from the copy answered %d %s, note %q", what, code, no.Error, note)
+					}
+				case st.offline && need != needsNothing:
 					// Offered, since nothing local knows the remote is gone:
 					// the answer says what to do instead.
 					if worked || offered && !strings.Contains(no.Error, "so no worktree was made. Pick ") {
@@ -252,23 +274,23 @@ func TestUnavailableOptionsAreTheOnesRefused(t *testing.T) {
 				}
 			}
 			off := func(list []string, option string) bool { return slices.Contains(list, option) }
-			try("folder: new branch", !off(p.Unavailable, optionBranch), false, `{"mode":"branch"}`)
-			try("worktree: new branch", !off(p.Unavailable, optionWorktree), false, `{"mode":"worktree"}`)
+			try("folder: new branch", !off(p.Unavailable, optionBranch), needsNothing, `{"mode":"branch"}`)
+			try("worktree: new branch", !off(p.Unavailable, optionWorktree), needsNothing, `{"mode":"worktree"}`)
 			base := ""
 			if p.Branch != "" {
 				base = `"base":"` + p.Branch + `",`
 			}
-			try("worktree: new branch from origin", !off(p.Unavailable, optionWorktreeRemote), true, `{"mode":"worktree",`+base+`"remote":true}`)
+			try("worktree: new branch from origin", !off(p.Unavailable, optionWorktreeRemote), needsCopy, `{"mode":"worktree",`+base+`"remote":true}`)
 			for _, b := range list.Branches {
-				name, remote := b.Name, ""
+				name, remote, need := b.Name, "", needsNothing
 				if b.Remote {
-					remote = `,"remote":true`
+					remote, need = `,"remote":true`, needsFetch
 				}
 				place := `"branch":"` + name + `"` + remote + `}`
 				// The menu's own guard: changed files keep the folder on its branch.
 				dirty := list.Uncommitted > 0 && (b.Remote || name != p.Branch)
-				try("folder: switch to "+name, !off(p.Unavailable, optionSwitch) && !off(b.Unavailable, optionSwitch) && !dirty, false, `{"mode":"switch",`+place)
-				try("worktree: on "+name, !off(p.Unavailable, optionWorktree) && !off(b.Unavailable, optionWorktree), b.Remote, `{"mode":"worktree",`+place)
+				try("folder: switch to "+name, !off(p.Unavailable, optionSwitch) && !off(b.Unavailable, optionSwitch) && !dirty, needsNothing, `{"mode":"switch",`+place)
+				try("worktree: on "+name, !off(p.Unavailable, optionWorktree) && !off(b.Unavailable, optionWorktree), need, `{"mode":"worktree",`+place)
 			}
 
 			w := ts.do(http.MethodPost, "/api/projects/"+id+"/branch-link/detect", "", withCookie(ts))

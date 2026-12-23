@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func glabTestGit(t *testing.T, dir string, args ...string) string {
@@ -126,6 +127,10 @@ func TestGlabWithWeb(t *testing.T) {
 			return
 		}
 		reads.Add(1)
+		if web.Load() == "busy" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		_, _ = io.WriteString(w, `{"web_url":"`+web.Load().(string)+`"}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -163,7 +168,10 @@ func TestGlabWithWeb(t *testing.T) {
 	}
 	g.mu.Lock()
 	for k, e := range g.webs {
-		e.at = e.at.Add(-gitLabWebRetry)
+		if time.Until(e.until) < gitLabWebRetry/2 {
+			t.Fatalf("looked for again after %s", time.Until(e.until))
+		}
+		e.until = time.Time{}
 		g.webs[k] = e
 	}
 	g.mu.Unlock()
@@ -182,5 +190,14 @@ func TestGlabWithWeb(t *testing.T) {
 	set(gitLabFakeToken, "https://other.example.com/group/elsewhere")
 	if gate := read(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || reads.Load() != 3 {
 		t.Fatalf("bad web_url = %q %q, %d reads", gate.Web, gate.webURL(), reads.Load())
+	}
+	// A GitLab that is busy is asked again soon.
+	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/busy")
+	set(gitLabFakeToken, "busy")
+	gate := read()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if left := time.Until(g.webs[gate.remote].until); gate.Web != "" || left > gitLabBusyRetry {
+		t.Fatalf("busy = %q, looked for again after %s", gate.Web, left)
 	}
 }

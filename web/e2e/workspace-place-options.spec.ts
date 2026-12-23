@@ -129,7 +129,7 @@ test('with changed files the folder offers only a new branch, and a worktree fro
   await expect(toggle(page)).toHaveAccessibleName(/^Remote: /);
   await send(page, 'start from the remote');
   await expect(page.getByRole('alert').filter({ hasText: 'Could not fetch origin/main' })).toContainText(
-    'Could not fetch origin/main, so no worktree was made. Pick Local to start from main as it is here, or fix what git reports and send again:',
+    "Could not fetch origin/main, so no worktree was made. Pick Local to start from the branch of the project's folder, or fix what git reports and send again:",
   );
   // Nothing was made, and the message is still there to send again.
   expect(worktrees(workdir)).toEqual([]);
@@ -151,7 +151,10 @@ test('Settings shows no Remove for a worktree whose Thread is working or that gi
   await expect(conversation(page).getByRole('button', { name: 'Allow once' }).first()).toBeVisible();
 
   await openSettings(page, 'Projects & worktrees');
-  const row = page.getByRole('list', { name: 'Worktrees' }).getByRole('listitem').filter({ hasText: tree.branch });
+  const row = page
+    .getByRole('list', { name: 'Worktrees and branches' })
+    .getByRole('listitem')
+    .filter({ hasText: tree.branch });
   const remove = row.getByRole('button', { name: `Remove worktree ${tree.branch}` });
   await expect(row).toBeVisible();
   await expect(remove).toHaveCount(0);

@@ -516,15 +516,11 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 			if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageActive {
 				t.Fatalf("settled by the quiet-week sweep: %+v", got)
 			}
-			// Settle anyway: the Thread settles and its worktree stays.
-			if _, err := ts.m.Settle(sum.ID); err != nil {
-				t.Fatal(err)
-			}
-			// What settling runs, called here so the refusal does not depend on timing.
+			// Settled anyway, its worktree stays. What settling runs is called
+			// here, so that nothing of it runs on behind the test.
+			setSession(ts.m, sum.ID, func(s *webSession) { s.stage = StageSettled })
 			refused("removal on settling", removeWorktree(t.Context(), path, branch, false, nil))
-			// Taking the lock waits for the settle's own removal to finish.
-			ts.m.worktrees.ops.Lock()
-			ts.m.worktrees.ops.Unlock() //nolint:staticcheck // SA2001: the empty section is the wait
+			ts.m.removeThreadWorktree(threadPutAway{place: placeOf(ts.m, sum.ID), dir: repo})
 			if worktreeGone(path) || gitOutput(t, path, "rev-parse", "HEAD") != commit || len(ts.m.removedLog()) != 0 {
 				t.Fatalf("worktree gone %v, removed %+v", worktreeGone(path), ts.m.removedLog())
 			}
@@ -727,11 +723,12 @@ func TestRestoreWaitsForBranchRemoval(t *testing.T) {
 	t.Parallel()
 	ts, repo, sum, land := mergedThread(t)
 	m, path, branch := ts.m, sum.Worktree.Path, sum.Worktree.Branch
-	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", branch)
-	land()
+	// Settled before the merge, so its branch stays.
 	_, err := m.Settle(sum.ID)
 	noErr(t, err)
 	waitUntil(t, "worktree removed", func() bool { return len(m.removedLog()) == 1 })
+	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", branch)
+	land()
 	_, err = m.Reopen(sum.ID)
 	noErr(t, err)
 	s, err := m.lookup(sum.ID)
@@ -753,7 +750,7 @@ func TestRestoreWaitsForBranchRemoval(t *testing.T) {
 		t.Fatalf("restore overtook the sweep: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	m.markBranchRemoved(repo, branch)
+	m.markBranchRemoved(repoOf(t.Context(), repo), branch, "")
 	m.worktrees.ops.Unlock()
 	noErr(t, <-restored)
 	if got, want := gitOutput(t, path, "rev-parse", "HEAD"), gitOutput(t, repo, "rev-parse", "origin/main"); got != want {

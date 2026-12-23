@@ -66,15 +66,19 @@ func TestRemovingAnOrphanWorktreeTakesItsMergedBranch(t *testing.T) {
 	repo := worktreeRepo(t)
 	ts := newTestServer(t, ServerConfig{})
 	addProject(t, ts.m, repo)
-	// Left by Threads since deleted: on the legacy uam/ prefix, so uam made them.
+	// Left by Threads since deleted. One is only known by its name: a colleague
+	// can have made it, so its folder goes on the owner's word and it stays.
 	root := t.TempDir()
-	for _, name := range []string{"merged", "unmerged"} {
+	for _, name := range []string{"merged", "unmerged", "unknown"} {
 		gitIn(t, repo, "worktree", "add", "-q", "-b", "uam/"+name, filepath.Join(root, name))
+		if name != "unknown" {
+			ts.m.recordBranch(repoOf(t.Context(), repo), "uam/"+name)
+		}
 	}
 	commitFile(t, filepath.Join(root, "unmerged"), "work.txt", "work\n")
 	list, err := ts.m.ListWorktrees(t.Context())
 	noErr(t, err)
-	if len(list.Worktrees) != 2 {
+	if len(list.Worktrees) != 3 {
 		t.Fatalf("worktrees = %+v", list.Worktrees)
 	}
 	for _, e := range list.Worktrees {
@@ -86,7 +90,7 @@ func TestRemovingAnOrphanWorktreeTakesItsMergedBranch(t *testing.T) {
 			t.Fatalf("%s not removed", e.Path)
 		}
 	}
-	if left := branchesOf(t, repo); slices.Contains(left, "uam/merged") || !slices.Contains(left, "uam/unmerged") {
-		t.Fatalf("branches left = %v, want uam/unmerged kept and uam/merged gone", left)
+	if left := branchesOf(t, repo); slices.Contains(left, "uam/merged") || !slices.Contains(left, "uam/unmerged") || !slices.Contains(left, "uam/unknown") {
+		t.Fatalf("branches left = %v, want uam/unmerged and uam/unknown kept and uam/merged gone", left)
 	}
 }

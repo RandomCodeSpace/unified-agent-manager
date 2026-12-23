@@ -160,10 +160,10 @@ func TestGitLabAuthChainOrderAndPinnedSource(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := authClient(srv, tc.creds, tc.env, tc.hosts...)
-			if got := c.source(t.Context(), "gitlab.example.com", ""); got != tc.want {
+			if got := c.source(t.Context(), glabGate{Host: "gitlab.example.com"}); got != tc.want {
 				t.Fatalf("source = %q, want %q", got, tc.want)
 			}
-			tok, err := c.token(t.Context(), "gitlab.example.com", "", nil)
+			tok, err := c.token(t.Context(), glabGate{Host: "gitlab.example.com"}, nil)
 			if tc.token == "" {
 				if !errors.Is(err, errGitLabNoCredentials) {
 					t.Fatalf("token err = %v", err)
@@ -212,7 +212,7 @@ func TestGitLabAuthExpiredGCMTokenRefreshesOnce(t *testing.T) {
 	srv := acceptServer(t, &requests, func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer fresh-oauth" })
 	creds := &fakeCredentials{tokens: []string{"stale-oauth", "fresh-oauth"}, helper: "manager\n"}
 	c := authClient(srv, creds, nil)
-	if _, err := c.token(t.Context(), "gitlab.example.com", "", nil); err != nil {
+	if _, err := c.token(t.Context(), glabGate{Host: "gitlab.example.com"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -234,7 +234,7 @@ func TestGitLabAuthExpiredGCMTokenRefreshesOnce(t *testing.T) {
 	if got := creds.rejects[0]; got != "protocol=https\nhost=gitlab.example.com\nusername=oauth2\npassword=stale-oauth\n\n" {
 		t.Fatalf("reject input = %q", got)
 	}
-	if tok, _ := c.token(t.Context(), "gitlab.example.com", "", nil); tok.token != "fresh-oauth" || tok.source != gitLabAuthGCM {
+	if tok, _ := c.token(t.Context(), glabGate{Host: "gitlab.example.com"}, nil); tok.token != "fresh-oauth" || tok.source != gitLabAuthGCM {
 		t.Fatalf("cached token = %+v", tok)
 	}
 }
@@ -289,9 +289,9 @@ func TestGitLabAuthForgetDuringResolution(t *testing.T) {
 		}
 		return []store.WebGitLabHost{{Host: host, AuthSource: gitLabAuthPAT, Token: token}}
 	})
-	first, err := c.token(t.Context(), host, "", nil)
+	first, err := c.token(t.Context(), glabGate{Host: host}, nil)
 	noErr(t, err)
-	got, err := c.token(t.Context(), host, "", nil)
+	got, err := c.token(t.Context(), glabGate{Host: host}, nil)
 	noErr(t, err)
 	if first.token != "new" || got != first || calls != 2 {
 		t.Fatal("lookup reused a token resolved before the settings change")
@@ -431,7 +431,7 @@ func TestGitLabHostSettings(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "glpat-secret") || !strings.Contains(w.Body.String(), `"gitlab_hosts":[{"host":"gitlab.example.com","auth_source":"pat","token_present":true}]`) {
 		t.Fatalf("save = %d %s", w.Code, w.Body)
 	}
-	if got := ts.m.glab.client().source(t.Context(), "gitlab.example.com", ""); got != gitLabAuthPAT {
+	if got := ts.m.glab.client().source(t.Context(), glabGate{Host: "gitlab.example.com"}); got != gitLabAuthPAT {
 		t.Fatalf("source after save = %q", got)
 	}
 	if w := ts.do(http.MethodGet, "/api/settings", "", auth); strings.Contains(w.Body.String(), "glpat-secret") || !strings.Contains(w.Body.String(), `"token_present":true`) {
@@ -450,7 +450,7 @@ func TestGitLabHostSettings(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"token_present":false`) {
 		t.Fatalf("clear = %d %s", w.Code, w.Body)
 	}
-	if got := ts.m.glab.client().source(t.Context(), "gitlab.example.com", ""); got == gitLabAuthPAT {
+	if got := ts.m.glab.client().source(t.Context(), glabGate{Host: "gitlab.example.com"}); got == gitLabAuthPAT {
 		t.Fatal("a cleared token was still used")
 	}
 	if w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_hosts":[]}`, auth); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "gitlab_hosts") {
@@ -502,7 +502,7 @@ func TestGitLabAuthGlabGetsTheEnvironmentTokenOnlyForItsHost(t *testing.T) {
 			if got, err := os.ReadFile(calls); err != nil || string(got) != tc.calls {
 				t.Fatalf("glab calls:\n%s\nwant:\n%s(%v)", got, tc.calls, err)
 			}
-			if got := c.source(t.Context(), tc.host, ""); got != tc.source {
+			if got := c.source(t.Context(), glabGate{Host: tc.host}); got != tc.source {
 				t.Fatalf("source = %q, want %q", got, tc.source)
 			}
 		})

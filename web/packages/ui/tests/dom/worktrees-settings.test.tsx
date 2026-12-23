@@ -13,7 +13,7 @@ async function openWorktrees(search = '') {
   const rendered = renderApp(`${search}#settings`);
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await rendered.user.click(screen.getByRole('button', { name: 'Projects & worktrees', exact: true }));
-  const list = within(await screen.findByRole('list', { name: 'Worktrees' }));
+  const list = within(await screen.findByRole('list', { name: 'Worktrees and branches' }));
   return { ...rendered, list };
 }
 
@@ -26,7 +26,8 @@ describe('Settings → Worktrees', () => {
     expect(screen.getByRole('heading', { name: 'Disk' })).toBeTruthy();
     expect(screen.getByText('64 GB free')).toBeTruthy();
     const rows = list.getAllByRole('listitem').map((li) => li.textContent);
-    expect(rows).toHaveLength(4);
+    // Four worktrees, then the three branches that have no folder.
+    expect(rows).toHaveLength(7);
     expect(rows[0]).toMatch(
       /1\.9 GB.*Fix re-attach redraw regression.*uam\/fix-reattach-redraw.*2 not committed.*3 not pushed/,
     );
@@ -62,6 +63,78 @@ describe('Settings → Worktrees', () => {
     expect(confirm.getByText(/stays, with 3 commits not pushed/)).toBeTruthy();
     await user.click(confirm.getByRole('button', { name: 'Remove worktree' }));
     await waitFor(() => expect(list.queryByText('Fix re-attach redraw regression')).toBeNull());
+  });
+
+  test('each row of finished work says why it stays; the request it waits for is a link', async () => {
+    const { list } = await openWorktrees();
+    expect(screen.getByText(/^4 worktrees · .* · 3 other branches$/)).toBeTruthy();
+    expect(rowOf(list, /Try a shorter status line/).getByText('Not merged')).toBeTruthy();
+    expect(rowOf(list, /Try a shorter status line/).getByText('3 commits only here')).toBeTruthy();
+    const open = rowOf(list, /uam\/post-reading-time/).getByRole('link', { name: 'Pull request #12 is open' });
+    expect(open.getAttribute('href')).toBe('https://github.com/example/notes-site/pull/12');
+    // An active thread's worktree has no reason, and files not committed are said once.
+    expect(rowOf(list, /Doctor/).queryByText(/merged/i)).toBeNull();
+    expect(rowOf(list, /Pin GitHub Actions/).getAllByText(/not committed/)).toHaveLength(1);
+  });
+
+  test('Clean up merged takes what is merged and says what stays', async () => {
+    const { user, list } = await openWorktrees();
+    await user.click(screen.getByRole('button', { name: 'Clean up merged, also on origin' }));
+    expect(await screen.findByText('Removed 1 branch. 3 stay. Now deleting 2 branches on origin.')).toBeTruthy();
+    // It is said once the list shows it.
+    expect(list.queryByText('Speed up the replay test')).toBeNull();
+    expect(list.getByText('Try a shorter status line')).toBeTruthy();
+    vi.spyOn(api, 'cleanMerged').mockRejectedValue(new Error('no connection'));
+    await user.click(screen.getByRole('button', { name: 'Clean up merged, also on origin' }));
+    const failed = (await screen.findByText('no connection')).closest('[role="alert"]')!;
+    // Where the result stood, not under a list that can be long.
+    const rows = screen.getByRole('list', { name: 'Worktrees and branches' });
+    expect(failed.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(/3 stay/)).toBeNull();
+  });
+
+  test('says how many branches went on origin, and why others stay there; with the switch off it names no origin', async () => {
+    const { user } = await openWorktrees();
+    expect(screen.getByText('UAM also deleted 7 merged branches on origin.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^uam\/release-notes stays on origin: “You can only delete protected branches using the web interface\.”/,
+      ),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('switch', { name: 'Delete merged branches on the remote too' }));
+    expect(await screen.findByRole('button', { name: 'Clean up merged' })).toBeTruthy();
+  });
+
+  test('Delete of a branch asks first and names what is lost', async () => {
+    const { user, list } = await openWorktrees();
+    await user.click(list.getByRole('button', { name: 'Delete branch uam/post-reading-time' }));
+    let confirm = within(await screen.findByRole('alertdialog', { name: 'Delete this branch?' }));
+    // What a reset took off the branch is only in its reflog, so nothing says that nothing is lost.
+    expect(
+      confirm.getByText(
+        'Its commits are also on another branch or on origin. Older versions of them, from before a reset or an amend, are lost.',
+      ),
+    ).toBeTruthy();
+    expect(confirm.getByText(/uam\/post-reading-time/).closest('p')!.textContent).toBe(
+      'Branch uam/post-reading-time stays on origin.',
+    );
+    await user.click(confirm.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    const spy = vi.spyOn(api, 'removeBranch');
+    await user.click(list.getByRole('button', { name: 'Delete branch uam/shorter-status-line' }));
+    confirm = within(await screen.findByRole('alertdialog', { name: 'Delete this branch?' }));
+    expect(confirm.getByText('3 commits are on no other branch and will be lost.')).toBeTruthy();
+    expect(confirm.getByText(/uam\/shorter-status-line/).closest('p')!.textContent).toBe(
+      'Branch uam/shorter-status-line is not on origin.',
+    );
+    await user.click(confirm.getByRole('button', { name: 'Delete branch' }));
+    await waitFor(() => expect(list.queryByText('Try a shorter status line')).toBeNull());
+    expect(spy.mock.calls[0][0]).toMatchObject({
+      project_id: 'p1',
+      branch: 'uam/shorter-status-line',
+      tip: 'b'.repeat(40),
+    });
   });
 
   test('the folder for new worktrees is shown, with nothing to change it: the setting no longer moves them', async () => {
@@ -127,7 +200,7 @@ describe('Settings → Worktrees', () => {
     };
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
     await rendered.user.click(screen.getByRole('button', { name: 'Projects & worktrees', exact: true }));
-    const list = within(await screen.findByRole('list', { name: 'Worktrees' }));
+    const list = within(await screen.findByRole('list', { name: 'Worktrees and branches' }));
     const rows = list.getAllByRole('listitem');
     expect(rows[0].textContent).toContain('4 KB');
     expect(rows[0].textContent).not.toContain('0 MB');

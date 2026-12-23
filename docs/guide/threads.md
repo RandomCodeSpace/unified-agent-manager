@@ -314,12 +314,10 @@ seven days. It skips pinned or open Threads, running or waiting work,
 unresolved rewinds, unseen failures and unsaved work detected above.
 Reopening restarts the seven days.
 
-A Thread on a new worktree branch of UAM can settle earlier, when its work is in
-origin's default branch. UAM looks only at the Git records on the machine. It fetches the
-base branch when the host said that the Thread's
-[[guide/git-and-gitlab#Ship|request was merged]]. A squash or a rebase counts when
-merging would add nothing. A merge that somebody took back also counts. UAM can then
-remove the worktree and the merged local branch.
+A Thread on a new worktree branch of UAM can settle earlier, when its work is
+merged. UAM asks GitHub or GitLab for the request of a branch that was pushed, and looks
+at the default branch of origin. It then removes the worktree and
+[[guide/git-and-gitlab#Cleanup and recovery|the merged branch]].
 
 A stash on the branch, changes that are not committed, or a history that is not clear can
 stop this. A Thread that UAM ships does not settle by itself. **Pin** a Thread to keep it.

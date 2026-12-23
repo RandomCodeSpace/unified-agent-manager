@@ -778,6 +778,18 @@ func (m *Manager) startRun(start routineStart, done func()) {
 	defer done()
 	r := start.routine
 	req := CreateRequest{ProjectID: r.ProjectID, Provider: r.Provider, Model: r.Model, Name: routineTaskName(r.Name, start.run.At), Prompt: m.routineRunPrompt(r, start.run), Mode: string(r.Mode), Place: routinePlace(r.Place), routineID: r.ID, autopilot: r.Autopilot}
+	// A routine made before new worktrees started from origin keeps its start.
+	if p := req.Place; p != nil && p.Mode == placeWorktree && p.Base == "" && !p.Remote {
+		m.mu.Lock()
+		dir := ""
+		if project := m.projects[r.ProjectID]; project != nil {
+			dir = project.Dir
+		}
+		m.mu.Unlock()
+		if m.worktreeBaseRef(m.ctx, dir) != baseRefDefault {
+			p.Base = "HEAD"
+		}
+	}
 	if r.Budget != nil {
 		req.budget = *r.Budget
 	}

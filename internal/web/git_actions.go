@@ -322,15 +322,15 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 	argv := append([]string{"-C", dir, "-c", "core.fsmonitor=false", literalPathspecs}, args...)
 	cmd := exec.CommandContext(ctx, git, argv...) // #nosec G204 G702 -- resolved git binary, fixed commands, user paths after --, no shell.
 	cmd.Stdin = stdin
-	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=true",
-		"LC_ALL=C", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1", "SSH_ASKPASS_REQUIRE=never"), append(gitCeiling(dir), env...)...)
+	cmd.Env = slices.Concat(os.Environ(), []string{"GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=true",
+		"LC_ALL=C", "GIT_PAGER=cat", "GIT_LITERAL_PATHSPECS=1"}, networkEnv(ctx, git, dir), gitCeiling(dir), env)
 	tail := &tailBuffer{limit: maxGitOutput}
 	cmd.Stdout, cmd.Stderr = tail, tail
 	cmd.WaitDelay = time.Second
 	err = ended(cmd.Run())
 	out := strings.TrimSpace(displaytext.SanitizeText(tail.String()))
 	if ctx.Err() != nil {
-		return out, newError(http.StatusGatewayTimeout, "git did not finish within %s", gitWriteTimeout)
+		return out, newError(http.StatusGatewayTimeout, "git did not finish in time")
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
@@ -340,6 +340,22 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 		return out, newError(http.StatusBadGateway, "git failed: %s", shortError(err))
 	}
 	return out, nil
+}
+
+// networkEnv keeps a git command from asking a person for a password, a
+// passphrase or a host key when it reaches a remote, as also a checkout can:
+// nobody is there, and it would wait until its time is over. Credential
+// helpers and the ssh agent answer as always. The ssh command is only set
+// where the owner chose none.
+func networkEnv(ctx context.Context, git, dir string) []string {
+	env := slices.Concat(gitCredentialEnv, []string{"SSH_ASKPASS_REQUIRE=never"})
+	if os.Getenv("GIT_SSH_COMMAND") != "" || os.Getenv("GIT_SSH") != "" {
+		return env
+	}
+	if own, code := gitAnswer(ctx, &gitRepo{git: git, top: dir})("config", "--get", "core.sshCommand"); code != 1 || own != "" {
+		return env // git has one, or could not tell
+	}
+	return append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 }
 
 // ended is the outcome of a command with a WaitDelay. A command that did its

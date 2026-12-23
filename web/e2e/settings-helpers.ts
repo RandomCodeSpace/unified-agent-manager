@@ -32,6 +32,8 @@ const UNSET: Record<string, unknown> = {
   ci_fix_loop: false,
   review_feedback: false,
   merge_when_green: false,
+  keep_remote_branches: false,
+  threads_in_folder: false,
   ship: false,
   ship_review: false,
   gitlab_auto_investigate: false,

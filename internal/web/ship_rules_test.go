@@ -857,7 +857,7 @@ func TestShipSaysWhyTheHostDidNotAnswer(t *testing.T) {
 		h.set(func(h *shipHost) {
 			h.fail["pr list"] = errors.New("gh pr: exit status 4: To get started with GitHub CLI, please run:\n  gh auth login")
 		})
-		want := "GitLab access was denied"
+		want := "GitLab gives UAM no access to the project"
 		if h.github {
 			want = "gh auth login"
 		}
