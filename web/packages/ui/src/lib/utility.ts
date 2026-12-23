@@ -15,6 +15,7 @@ const PURPOSES: Record<string, string> = {
   'decision-settle': 'Settle suggestion',
   'decision-title-check': 'Title check',
   'spec-suggest': 'Extension suggestions',
+  'ship-review': 'Review before a merge',
 };
 
 /** "Task title" for `title`; an unknown purpose reads as words. */

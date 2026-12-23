@@ -1304,13 +1304,7 @@ func (m *Manager) shipAskFiles(ctx context.Context, id string, ship *store.WebSh
 	if !slices.ContainsFunc(files, func(f string) bool { return !slices.Contains(ship.Files, f) }) {
 		return false, nil
 	}
-	names := make([]string, 0, maxShipFiles+1)
-	for _, f := range files[:min(len(files), maxShipFiles)] {
-		names = append(names, clipRunes(displaytext.Sanitize(f), 200))
-	}
-	if more := len(files) - len(names); more > 0 {
-		names = append(names, fmt.Sprintf("and %d more", more))
-	}
+	names := shipFileNames(files)
 	m.shipRound(id, ship, shipRound{
 		key: "files:" + strings.Join(files, "\x00"), state: shipFixing, reason: shipFiles, why: "does not have every changed file",
 		stuck: fmt.Sprintf("%d changed %s not in the request: %s", len(files), plural(len(files), "file is", "files are"), strings.Join(names[:min(len(names), 3)], ", ")),
@@ -1318,6 +1312,18 @@ func (m *Manager) shipAskFiles(ctx context.Context, id string, ship *store.WebSh
 		data:  strings.Join(names, "\n"), files: files,
 	})
 	return true, nil
+}
+
+// shipFileNames are files as a message names them, at most maxShipFiles.
+func shipFileNames(files []string) []string {
+	names := make([]string, 0, maxShipFiles+1)
+	for _, f := range files[:min(len(files), maxShipFiles)] {
+		names = append(names, clipRunes(displaytext.Sanitize(f), 200))
+	}
+	if more := len(files) - len(names); more > 0 {
+		names = append(names, fmt.Sprintf("and %d more", more))
+	}
+	return names
 }
 
 // shipFix has the failed checks sent to the agent. What no round can fix, or
