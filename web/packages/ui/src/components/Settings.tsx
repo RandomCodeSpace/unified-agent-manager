@@ -166,8 +166,10 @@ export function SettingsView({
     if (focusSdd) return 'sdd';
     return null;
   });
-  // A page its feature hides (SDD, Backups) leaves the rail; a link to it, or its open page, shows Features instead.
-  const page = chosen && featureHidden(chosen, settings) ? 'features' : chosen;
+  // A page this server cannot fill (SDD, Backups, an account) leaves the rail; a link to it, or its open page, shows
+  // Features instead.
+  const pages = offeredPages(meta, settings);
+  const page = chosen && !pages.some((p) => p.id === chosen) ? 'features' : chosen;
   const shown = page ?? (wide ? 'features' : null);
   const [query, setQuery] = useState('');
   const searching = !!query.trim();
@@ -279,7 +281,6 @@ export function SettingsView({
     motionNotice: motionDue && !visited.has('browser'),
   });
   const summary = pageSummary({ settings, meta, theme });
-  const pages = offeredPages(meta, settings);
   // Use only public labels and options. Reading mounted fields would miss unvisited pages and index private drafts.
   const { results, add } = settingSearch(query, pages);
   if (searching) for (const search of SEARCHES) search(add, { settings, meta, theme, motion, access: !!onLogout });

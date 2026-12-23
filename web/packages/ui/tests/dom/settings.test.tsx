@@ -549,6 +549,48 @@ describe('settings', () => {
     }
   });
 
+  test('a page without its data says what it waits for or why, never nothing', async () => {
+    install();
+    const fixture = seed();
+    const page = (change: Partial<AppContextValue>, focusAccount?: string) => {
+      const context: AppContextValue = {
+        meta: fixture.meta,
+        metaError: null,
+        loaded: true,
+        settings: fixture.settings,
+        dispatch: vi.fn(),
+        narrow: false,
+        usage: null,
+        refreshMeta: vi.fn(),
+        ...change,
+      };
+      return render(
+        <AppContext.Provider value={context}>
+          <SettingsView onClose={() => {}} focusAccount={focusAccount} />
+        </AppContext.Provider>,
+      );
+    };
+    const user = userEvent.setup();
+    let view = page({ meta: null }, 'copilot');
+    expect(screen.getByRole('region', { name: 'GitHub Copilot' }).getAttribute('aria-busy')).toBe('true');
+    view.unmount();
+    view = page({ meta: null, metaError: 'no route to host' }, 'copilot');
+    expect((await section('GitHub Copilot')).getByRole('alert').textContent).toContain('no route to host');
+    view.unmount();
+    view = page({ loaded: false });
+    await user.click(page_('Background AI'));
+    expect(screen.getByRole('region', { name: 'Background AI' }).getAttribute('aria-busy')).toBe('true');
+    view.unmount();
+    // No provider: no account page to open, and no model to show.
+    page(
+      { meta: { ...fixture.meta!, providers: [] }, settings: { ...fixture.settings, custom_models: [] } },
+      'copilot',
+    );
+    expect(page_('Features').getAttribute('aria-current')).toBe('page');
+    await user.click(page_('Models'));
+    expect((await section('Models')).getByText('No models are available.')).toBeTruthy();
+  });
+
   async function customModelSettings(change?: (context: AppContextValue) => void) {
     install();
     const fixture = seed();

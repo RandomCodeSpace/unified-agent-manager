@@ -66,6 +66,7 @@ export function ModelsPage({
 }: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { onScreen: boolean }>) {
   const { settings, meta, metaError, loaded } = useApp();
   const catalogPending = !meta && !metaError;
+  const groups = modelGroups(meta, settings);
   return (
     <>
       {!loaded || catalogPending ? (
@@ -77,7 +78,8 @@ export function ModelsPage({
           help="Hidden models leave the selection menus. Threads already using one keep it. New models appear automatically."
         >
           <CatalogError />
-          {modelGroups(meta, settings).map((p) => {
+          {meta && groups.length === 0 && <Note>No models are available.</Note>}
+          {groups.map((p) => {
             const hidden = settings.hidden_models?.[p.owner] ?? [];
             return (
               <div key={p.key} role="group" aria-label={`${p.label} models`} className="flex flex-col gap-1">

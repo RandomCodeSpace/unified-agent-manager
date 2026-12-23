@@ -202,7 +202,7 @@ Use **Load models** or save the provider before testing a new connection.
 the probabilities and winning option. A failure never triggers a retry through
 another API. The provider may charge
 for this request. The test uses no conversation data. Save the provider,
-then select the model under **Models**. Removing the model or changing
+then select the model under **Background AI**. Removing the model or changing
 its endpoint resets the choice to the account default.
 
 ## MCP servers

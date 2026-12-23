@@ -37,6 +37,7 @@ import { Collapse } from '../ui/collapse';
 import { HelpTip } from '../ui/tooltip';
 import {
   CatalogError,
+  PendingSection,
   Section,
   SwitchRow,
   NumberRow,
@@ -476,7 +477,7 @@ export function BackgroundAIPage({
   }
 >) {
   const { settings, meta, metaError, loaded } = useApp();
-  if (!loaded) return null;
+  if (!loaded) return <PendingSection id="background-ai" title="Background AI" label="Loading settings…" />;
   const providers = meta?.providers ?? [];
   const titled = titledProviders(meta);
   const problem = decisionProblem(providers, settings);
