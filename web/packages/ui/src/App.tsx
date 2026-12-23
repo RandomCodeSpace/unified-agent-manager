@@ -67,7 +67,7 @@ import { useMeta } from './lib/useMeta';
 import { useTitleToast } from './lib/useTitleToast';
 import { COARSE, useNewTask, type NewTaskDraft } from './lib/useNewTask';
 import { usePageTitle } from './lib/usePageTitle';
-import { useReadMarks } from './lib/useReadMarks';
+import { useLookedMarks } from './lib/useLookedMarks';
 import {
   ALL_ROUTINES,
   SETTINGS_HASH,
@@ -113,9 +113,6 @@ const SIDEBAR_OVER = '(max-width: 759px)';
 const FILTER_KEY = 'uam.projectFilter';
 /** When the owner last had each Task on screen, by this browser's clock: "Since you left" counts from it. */
 const LOOKED_KEY = 'uam.looked';
-const VIEWED_KEY = 'uam.viewed';
-
-/** When this browser first ran the Task list's read tracking: a Task never opened here and changed since is unread. */
 
 /** The shell fills the viewport and keeps clear of the notch, rounded corners and home indicator of an installed app (`viewport-fit=cover`). */
 
@@ -265,14 +262,7 @@ export default function App() {
   // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
   const viewOpen = settingsOpen || !!routinesFor;
   const viewShown = useRef(false);
-  const { setViewed, markViewed, hasNews, opened } = useReadMarks({
-    selectedId: state.selectedId,
-    sessions: state.sessions,
-    viewOpen,
-    viewShown,
-    LOOKED_KEY,
-    VIEWED_KEY,
-  });
+  const { markLooked, opened } = useLookedMarks({ selectedId: state.selectedId, viewOpen, viewShown, LOOKED_KEY });
   const setStreamKey = useEventStream({
     api,
     auth,
@@ -282,14 +272,12 @@ export default function App() {
     sweptMembership,
     confirmedDetail,
     checkVersion,
-    markViewed,
+    markLooked,
     setAuth,
     setNotice,
     setFilter,
-    setViewed,
     FILTER_KEY,
     LOOKED_KEY,
-    VIEWED_KEY,
   });
 
   const { loading, connection, mountedId, detailId, held, lateLoad } = usePaneLoad({
@@ -599,7 +587,6 @@ export default function App() {
     projects: state.projects,
     sessions: state.sessions,
     filter,
-    hasNews,
     selectedId: state.selectedId,
     select,
   });
@@ -711,7 +698,7 @@ export default function App() {
           id,
           async () => {
             const s = await api.stage(id, 'unarchive');
-            markViewed(id, s.updated_at);
+            markLooked(id);
             select(id);
             return s;
           },
@@ -768,7 +755,7 @@ export default function App() {
       api,
       openTaskDialog,
       rerun,
-      markViewed,
+      markLooked,
       putAway,
       askArchive,
       localTarget,
@@ -844,7 +831,7 @@ export default function App() {
   const selected = state.sessions.find((s) => s.id === state.selectedId) ?? null;
 
   const activity = useMemo(() => threadActivity(state.projects, state.sessions), [state.projects, state.sessions]);
-  const needsYouTasks = useMemo(() => needsYouCount(state.sessions, hasNews), [state.sessions, hasNews]);
+  const needsYouTasks = useMemo(() => needsYouCount(state.sessions), [state.sessions]);
   // On a phone the main pane's header starts with the drawer toggle; a collapsed sidebar keeps its toggle on the rail.
   // Held across renders, so the memoised Task header holds while the Task streams.
   const leading = useMemo(
@@ -935,7 +922,6 @@ export default function App() {
       projects={state.projects}
       sessions={state.sessions}
       selectedId={state.selectedId}
-      hasNews={hasNews}
       actions={actions}
       connection={connection}
       version={meta?.version}
@@ -1100,7 +1086,6 @@ export default function App() {
         <Home
           projects={state.projects}
           sessions={state.sessions}
-          hasNews={hasNews}
           filter={filter}
           onShowAll={() => applyFilter(null)}
           newTaskReady={meta !== null}
@@ -1108,6 +1093,9 @@ export default function App() {
           onAddProject={actions.onAddProject}
           onStartScratch={startTask}
           onSelect={select}
+          onMarkRead={(ids) =>
+            void api.markRead(ids).catch((e: unknown) => setNotice(`Could not mark as read: ${describeError(e)}`))
+          }
           customModels={customModels}
         />
       </div>
@@ -1169,7 +1157,6 @@ export default function App() {
                             <SidebarRail
                               activity={activity}
                               selectedId={routinesFor ? null : state.selectedId}
-                              hasNews={hasNews}
                               actions={actions}
                               connection={connection}
                               count={needsYouTasks}

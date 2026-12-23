@@ -1,17 +1,39 @@
 import { ChevronRight, CircleX, Clock3, FolderOpen, MessageCircleQuestion, SquarePen } from 'lucide-react';
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { readOnly, type CustomModel, type Project, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { hintPath } from '../lib/fileReferences';
-import { byActivity, filteredProject, needsYouNow, taskNeed, taskStatus, type Unread } from '../lib/tasks';
-import { Num, ProjectBadge, Sep, TaskTitle, TONE_TEXT, dateTime, timeAgo, useMinuteTick, type Tone } from './common';
+import {
+  byActivity,
+  endedUnread,
+  filteredProject,
+  needsYouNow,
+  outcomeFailures,
+  reportedAbove,
+  taskNeed,
+  taskStatus,
+} from '../lib/tasks';
+import {
+  LineCounts,
+  Num,
+  ProjectBadge,
+  Sep,
+  TaskTitle,
+  TONE_TEXT,
+  dateTime,
+  timeAgo,
+  useMedia,
+  useMinuteTick,
+  type Tone,
+} from './common';
+import { statusLabel } from './GitLabStrip';
+import { plural } from './TimeSplit';
 import { Button, rowClass } from './ui/button';
 
 export function Home({
   projects,
   sessions,
-  hasNews,
   filter = null,
   onShowAll,
   newTaskReady = true,
@@ -19,11 +41,11 @@ export function Home({
   onAddProject,
   onStartScratch,
   onSelect,
+  onMarkRead,
   customModels,
 }: Readonly<{
   projects: Project[];
   sessions: SessionSummary[];
-  hasNews: Unread;
   /** The sidebar's Project scope (one per shell): Home lists that Project alone, and says what needs you elsewhere. */
   filter?: string | null;
   /** Clears the sidebar's Project scope. */
@@ -34,6 +56,8 @@ export function Home({
   /** Opens a new Thread draft in the built-in No Project (scratch) folder, when the service offers one. */
   onStartScratch?: (projectId: string) => void;
   onSelect: (id: string) => void;
+  /** Marks these Threads as read, in every browser. */
+  onMarkRead: (ids: string[]) => void;
   /** Settings' custom models, so a failure on one is worded for its provider. */
   customModels?: readonly CustomModel[];
 }>) {
@@ -42,7 +66,7 @@ export function Home({
   // The sidebar's scope; a removed Project falls back to all of them, as the sidebar does.
   const scopedProject = filteredProject(projects, filter);
 
-  // Active Threads only, newest first; Home shows what needs your action and active budgets.
+  // Active Threads only, newest first; Home shows what needs your action, what is ready and active budgets.
   const everywhere = useMemo(
     () =>
       sessions
@@ -53,9 +77,12 @@ export function Home({
   );
   const inScope = (row: Row) => !scopedProject || row.project.id === scopedProject.id;
   const active = everywhere.filter(inScope);
-  const needs = active.filter(({ session }) => needsYouNow(session, hasNews));
+  const needs = active.filter(({ session }) => needsYouNow(session));
   // What the scope hides still needs you: the header's badges count it, and Home says where.
-  const elsewhere = scopedProject ? everywhere.filter((row) => !inScope(row) && needsYouNow(row.session, hasNews)) : [];
+  const elsewhere = scopedProject ? everywhere.filter((row) => !inScope(row) && needsYouNow(row.session)) : [];
+  // What finished unseen. A Thread that another one reports for has no row; marking the list read covers it too.
+  const ended = active.filter(({ session }) => endedUnread(session));
+  const ready = ended.filter(({ session }) => !reportedAbove(session, sessions));
   const budgets = active.filter(({ session }) => session.budget?.credits || session.budget?.quota_percent);
   const realProjects = useMemo(() => projects.filter((project) => !project.scratch), [projects]);
   const scratchProject = useMemo(() => projects.find((project) => project.scratch), [projects]);
@@ -143,8 +170,14 @@ export function Home({
         )}
 
         {!firstRun && elsewhere.length > 0 && <Elsewhere rows={elsewhere} onShowAll={onShowAll} />}
-        {!firstRun && needs.length > 0 && (
-          <NeedsYou rows={needs} hasNews={hasNews} onOpen={onSelect} customModels={customModels} />
+        {!firstRun && needs.length > 0 && <NeedsYou rows={needs} onOpen={onSelect} customModels={customModels} />}
+        {!firstRun && ready.length > 0 && (
+          <Ready
+            rows={ready}
+            where={where}
+            onOpen={onSelect}
+            onMarkRead={() => onMarkRead(ended.map(({ session }) => session.id))}
+          />
         )}
         {!firstRun && budgets.length > 0 && (
           <section aria-label="Budgets" className="mt-8">
@@ -161,7 +194,7 @@ export function Home({
 }
 
 type Row = { session: SessionSummary; project: Project };
-type Line = { text: ReactNode; tone: Tone; detail?: string };
+type Line = { text: ReactNode; tone: Tone; detail?: string; facts?: ReactNode };
 
 /** The Needs you groups, in order. The heading says what a row owes, in the attention tone, so the row carries the request alone. */
 const GROUPS = [
@@ -209,10 +242,9 @@ function needLeading(session: SessionSummary): ReactNode {
 /** Needs you, grouped by what you owe, each group in the list's order; a group without rows is not shown. */
 function NeedsYou({
   rows,
-  hasNews,
   onOpen,
   customModels,
-}: Readonly<{ rows: Row[]; hasNews: Unread; onOpen: (id: string) => void; customModels?: readonly CustomModel[] }>) {
+}: Readonly<{ rows: Row[]; onOpen: (id: string) => void; customModels?: readonly CustomModel[] }>) {
   return (
     <section aria-label="Needs you">
       {GROUPS.map(({ kind, label, note }) => {
@@ -232,7 +264,7 @@ function NeedsYou({
               rows={owed}
               onOpen={onOpen}
               leading={mixed ? ({ session }) => needLeading(session) : undefined}
-              line={(row) => needLine(row, hasNews, customModels)}
+              line={(row) => needLine(row, customModels)}
             />
           </section>
         );
@@ -242,12 +274,88 @@ function NeedsYou({
 }
 
 /** What a Needs you row says under its title: the request alone, else (nothing asked) the Thread's status. */
-function needLine({ session }: Row, hasNews: Unread, customModels?: readonly CustomModel[]): Line {
+function needLine({ session }: Row, customModels?: readonly CustomModel[]): Line {
   const need = taskNeed(session);
-  const text = need?.text ?? taskStatus(session, hasNews(session), undefined, customModels).text;
+  const text = need?.text ?? taskStatus(session, !!session.unread, undefined, customModels).text;
   // A permission's command or path under it, a path relative to the Thread's folder.
   const detail = need?.detail && (hintPath(need.detail, session.workdir) ?? need.detail);
   return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: 'muted', ...(detail ? { detail } : {}) };
+}
+
+/** The rows Ready for you shows before "Show all": what a low window (600px) or a phone holds, and a tall window. */
+const READY_CAP = { low: 6, tall: 12 };
+
+/** Ready for you: what finished while no page showed it, newest first, so it is also the summary of a night's work. */
+function Ready({
+  rows,
+  where,
+  onOpen,
+  onMarkRead,
+}: Readonly<{ rows: Row[]; where: string; onOpen: (id: string) => void; onMarkRead: () => void }>) {
+  const [all, setAll] = useState(false);
+  const cap = useMedia('(min-width: 960px) and (min-height: 800px)') ? READY_CAP.tall : READY_CAP.low;
+  // One more than the cap shows too: the button would take the room of the row it hides.
+  const capped = rows.length > cap + 1;
+  return (
+    <section aria-label="Ready for you" className="mt-8">
+      <div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 min-[960px]:px-2.5">
+        <h2 className="text-title font-semibold text-ink">
+          Ready for you <span className="font-medium text-muted tabular-nums">{rows.length}</span>
+        </h2>
+        {where && <p className="min-w-0 truncate text-caption text-muted">{where}</p>}
+        <Button variant="ghost" size="sm" className="ml-auto text-muted" onClick={onMarkRead}>
+          Mark all as read
+        </Button>
+      </div>
+      <Rows rows={capped && !all ? rows.slice(0, cap) : rows} onOpen={onOpen} line={readyLine} />
+      {capped && (
+        <Button variant="ghost" size="sm" className="mt-1 text-muted" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all (${rows.length})`}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * A Ready for you row: how the turn ended, then what must not be cut with a long outcome line: failed tests, the files
+ * the Thread changed and its merge request. Each is said once, so the outcome line leaves out what the facts say.
+ */
+function readyLine({ session }: Row): Line {
+  const { diff, merge_request: mr, outcome } = session;
+  const failures = outcomeFailures(outcome);
+  const said = (outcome ?? '')
+    .split('; ')
+    .filter((part) => !(diff?.files && /^\d+ files? changed$/.test(part)) && !outcomeFailures(part))
+    .join('; ');
+  const status = taskStatus(session, false);
+  const text = status.label === 'Finished' && !session.budget?.reached ? said || 'Finished' : status.text;
+  return {
+    text: text.charAt(0).toUpperCase() + text.slice(1),
+    tone: 'muted',
+    facts: (failures || !!diff?.files || mr) && (
+      <>
+        {failures && (
+          <span className="text-error">
+            <Sep />
+            {failures}
+          </span>
+        )}
+        {!!diff?.files && (
+          <span>
+            <Sep />
+            {plural(diff.files, 'file')} <LineCounts additions={diff.additions} deletions={diff.deletions} />
+          </span>
+        )}
+        {mr && (
+          <span>
+            <Sep />
+            MR !{mr.iid} {mr.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr.state).toLowerCase()}
+          </span>
+        )}
+      </>
+    ),
+  };
 }
 
 /** A Thread budget in a few words: reached, else what is spent of each limit set. */
@@ -279,7 +387,8 @@ function budgetStatus(b: NonNullable<SessionSummary['budget']>): { text: ReactNo
 
 /**
  * A Home list: a Thread per row inside a raised surface, opening it. Title and Project on one line, `line` on one line
- * under it, the time and chevron opposite. Under 960px nothing hovers, so the Project moves into the second line, which wraps to two.
+ * under it with its `facts` beside it, the time and chevron opposite. Under 960px nothing hovers, so the Project moves into
+ * the second line, which wraps to two, and the facts take a line of their own.
  */
 function Rows({
   rows,
@@ -327,21 +436,28 @@ function Rows({
                     <span className="truncate">{place}</span>
                   </span>
                 </span>
-                <span
-                  title={typeof shown.text === 'string' ? shown.text : undefined}
-                  className={cn(
-                    'col-span-2 col-start-2 row-start-2 line-clamp-2 text-caption min-[960px]:mt-0.5 min-[960px]:block min-[960px]:truncate',
-                    TONE_TEXT[shown.tone],
-                  )}
-                >
-                  <span className="text-muted min-[960px]:hidden">
-                    {place}
-                    <span aria-hidden="true" className="mx-1.5 text-faint">
-                      ·
+                <span className="contents min-[960px]:mt-0.5 min-[960px]:flex min-[960px]:min-w-0 min-[960px]:items-baseline min-[960px]:gap-3">
+                  <span
+                    title={typeof shown.text === 'string' ? shown.text : undefined}
+                    className={cn(
+                      'col-span-2 col-start-2 row-start-2 line-clamp-2 text-caption min-[960px]:block min-[960px]:truncate',
+                      TONE_TEXT[shown.tone],
+                    )}
+                  >
+                    <span className="text-muted min-[960px]:hidden">
+                      {place}
+                      <span aria-hidden="true" className="mx-1.5 text-faint">
+                        ·
+                      </span>
                     </span>
+                    <Sep />
+                    {shown.text}
                   </span>
-                  <Sep />
-                  {shown.text}
+                  {shown.facts && (
+                    <span className="col-span-2 col-start-2 row-start-3 flex shrink-0 flex-wrap items-baseline gap-x-3 text-caption text-muted tabular-nums">
+                      {shown.facts}
+                    </span>
+                  )}
                 </span>
                 {shown.detail && (
                   <span

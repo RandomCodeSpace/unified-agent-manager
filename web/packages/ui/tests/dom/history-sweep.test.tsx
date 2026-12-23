@@ -99,13 +99,11 @@ test('first snapshot and Task or Project membership changes still prune only sta
   localStorage.setItem('uam.draft.new.gone', 'gone');
   localStorage.setItem('uam.review.gone', 'gone');
   localStorage.setItem('uam.looked', JSON.stringify({ gone: 'old', t3: 'kept' }));
-  localStorage.setItem('uam.viewed', JSON.stringify({ gone: 'old', t3: 'kept' }));
   localStorage.setItem('uam.history-archive', JSON.stringify({ gone: 1, t3: 1 }));
   const app = await home();
   for (const key of ['uam.draft.gone', 'uam.draft.new.gone', 'uam.review.gone'])
     expect(localStorage.getItem(key)).toBeNull();
   expect(JSON.parse(localStorage.getItem('uam.looked')!)).toEqual({ t3: 'kept' });
-  expect(JSON.parse(localStorage.getItem('uam.viewed')!)).toEqual({ t3: 'kept' });
   expect(JSON.parse(localStorage.getItem('uam.history-archive')!)).toEqual({ t3: 1 });
 
   const original = app.snapshot();

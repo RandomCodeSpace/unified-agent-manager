@@ -5,7 +5,8 @@ import {
   filteredProject,
   groupTasks,
   mostRecentProject,
-  newsReader,
+  endedUnread,
+  reportedAbove,
   showsFinish,
   shownState,
   tasksOf,
@@ -243,13 +244,35 @@ test('the palette starts on the filtered project, else the most recently active 
   assert.equal(newTaskProject([p1, p2], sessions, null, 'x')?.id, 'p1');
 });
 
-test('unread checks use only the selected ID and recorded visit times', () => {
-  const hasNews = newsReader('selected', { visited: '2026-09-25T10:00:00Z' }, '2026-09-25T09:00:00Z');
-  assert.equal(hasNews({ id: 'selected', updated_at: '2026-09-25T11:00:00Z' }), false);
-  assert.equal(hasNews({ id: 'visited', updated_at: '2026-09-25T10:00:00Z' }), false);
-  assert.equal(hasNews({ id: 'visited', updated_at: '2026-09-25T10:00:01Z' }), true);
-  assert.equal(hasNews({ id: 'unvisited', updated_at: '2026-09-25T08:59:59Z' }), false);
-  assert.equal(hasNews({ id: 'unvisited', updated_at: '2026-09-25T09:00:01Z' }), true);
+test('Ready for you holds the Threads whose last turn ended unseen and that ask nothing', () => {
+  const at = '2026-09-25T10:00:00Z';
+  const row = (over: object) => endedUnread(s('x', 'p1', at, { unread: true, ...over }));
+  assert.equal(row({ state: 'completed' }), true);
+  // Stopped by a limit, or closed since it finished: ended all the same.
+  assert.equal(row({ state: 'cancelled' }), true);
+  assert.equal(row({ state: 'closed' }), true);
+  assert.equal(row({ state: 'completed', unread: undefined }), false);
+  assert.equal(row({ state: 'completed', stage: 'settled' }), false);
+  // It works again, or its subagents still do.
+  assert.equal(row({ state: 'working' }), false);
+  assert.equal(row({ state: 'completed', subagents_running: 1 }), false);
+  // Needs you lists these.
+  assert.equal(row({ state: 'failed' }), false);
+  assert.equal(row({ state: 'awaiting_answer' }), false);
+  assert.equal(row({ state: 'completed', messages_held: 1 }), false);
+});
+
+test('a Thread is reported above only while the Thread that started it works, or once that one ended a turn after it', () => {
+  const child = s('c', 'p1', '2026-09-25T10:00:00Z', { state: 'completed', spawned_by: 'p' });
+  const under = (at: string, over: object = {}) => reportedAbove(child, [child, s('p', 'p1', at, over)]);
+  assert.equal(under('2026-09-25T09:00:00Z', { state: 'completed' }), false);
+  assert.equal(under('2026-09-25T09:00:00Z', { state: 'working' }), true);
+  assert.equal(under('2026-09-25T09:00:00Z', { state: 'awaiting_permission' }), true);
+  // A fraction of a second later, which does not sort as text.
+  assert.equal(under('2026-09-25T10:00:00.5Z', { state: 'completed' }), true);
+  assert.equal(under('2026-09-25T11:00:00Z', { state: 'completed', stage: 'settled' }), false);
+  assert.equal(reportedAbove(child, [child]), false);
+  assert.equal(reportedAbove(s('o', 'p1', '2026-09-25T10:00:00Z', { state: 'completed' }), []), false);
 });
 
 test('a task whose turn ended shows Working while a subagent still runs', () => {
@@ -279,23 +302,22 @@ test('a compacting Task shows Working, compacting in its detail', async () => {
 
 test('the Tasks that need the user: a waiting request, or a failure not opened since', async () => {
   const { needsYouNow, needsYouCount } = await import('../src/lib/tasks.ts');
-  const unread = (t) => t.id.endsWith('*');
   const list = [
     s('ask', 'p1', '1', { state: 'awaiting_answer' }),
     s('pending', 'p1', '2', { state: 'working', pending: 1 }),
     s('held', 'p1', '7', { state: 'idle', messages_held: 1 }),
-    s('failed*', 'p1', '3', { state: 'failed' }),
+    s('failed*', 'p1', '3', { state: 'failed', unread: true }),
     s('failed-read', 'p1', '4', { state: 'failed' }),
-    s('broke*', 'p1', '5', { state: 'interrupted' }),
-    s('done*', 'p1', '6', { state: 'completed' }),
+    s('broke*', 'p1', '5', { state: 'interrupted', unread: true }),
+    s('done*', 'p1', '6', { state: 'completed', unread: true }),
     s('work', 'p1', '9', { state: 'working' }),
   ];
   assert.deepEqual(
-    list.filter((t) => needsYouNow(t, unread)).map((t) => t.id),
+    list.filter(needsYouNow).map((t) => t.id),
     ['ask', 'pending', 'held', 'failed*', 'broke*'],
   );
-  assert.equal(needsYouCount(list, unread), 5);
-  assert.equal(needsYouCount([s('x*', 'p1', '1', { state: 'failed', stage: 'settled' })], unread), 0);
+  assert.equal(needsYouCount(list), 5);
+  assert.equal(needsYouCount([s('x*', 'p1', '1', { state: 'failed', stage: 'settled', unread: true })]), 0);
 });
 
 test('the Task list puts the latest activity first whatever the state, newest first on a tie', async () => {

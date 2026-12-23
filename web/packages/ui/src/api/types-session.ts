@@ -145,6 +145,10 @@ export interface SessionSummary {
   rewind?: RewindStatus;
   /** The last completed turn in one line ("Fixed the flaky test; 3 files changed; tests pass"); absent while a turn runs or when there is nothing to say. */
   outcome?: string;
+  /** Its last turn ended while no visible page showed it, and none has since: the unread mark, the same in every browser. */
+  unread?: boolean;
+  /** The branch's GitLab merge request as the service last read it, an open one first; `state` is GitLab's ("opened", "merged", "closed"). */
+  merge_request?: { iid: number; state: string; draft?: boolean };
   /** Why the Thread can be settled, in a line: set while its last turn was judged finished and nothing of it runs, waits or is unsaved. It only suggests; absent otherwise. */
   settle_suggestion?: string;
   /** The settle check of the last completed turn: the decision model's pick (`done`, `asks`, `unfinished`, `failed`; absent for no clear answer) and when. Absent while the turn is not checked. */

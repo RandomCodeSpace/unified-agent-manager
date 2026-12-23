@@ -5,13 +5,6 @@ import { stopWords } from './stop.ts';
 
 const readOnly = (s: SessionSummary): boolean => s.stage === 'settled' || s.stage === 'archived';
 
-/** Keep this closure outside App: otherwise differently memoized callbacks can
- * chain shared App render contexts and retain prior transcripts on navigation. */
-export function newsReader(selectedId: string | null, viewed: Readonly<Record<string, string>>, loadedAt: string) {
-  return (session: SessionSummary) =>
-    session.id !== selectedId && session.updated_at > (viewed[session.id] ?? loadedAt);
-}
-
 /**
  * The state a Task shows on its card and header chip: Working while a subagent still runs after its turn completed (Copilot
  * lets background subagents outlive the turn that started them), and while the conversation compacts, unless it waits for the user.
@@ -47,34 +40,44 @@ function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
   return !!s.pending;
 }
 
-/** Whether a Task changed since it was last opened in this browser (`newsReader`). */
-export type Unread = (s: SessionSummary) => boolean;
-
-const never: Unread = () => false;
-
 /**
  * Whether a Task needs the user (the Needs you count, Alt+J/K): a request or a held message waits (`needsYou` in api.ts), or the Task failed
  * or was interrupted and has not been opened since. Never the shelves.
  */
-export function needsYouNow(s: SessionSummary, unread: Unread = never): boolean {
+export function needsYouNow(s: SessionSummary): boolean {
   if (readOnly(s)) return false;
   return (
     s.state === 'awaiting_permission' ||
     s.state === 'awaiting_answer' ||
     hasPending(s) ||
     (s.messages_held ?? 0) > 0 ||
-    ((s.state === 'failed' || s.state === 'interrupted') && unread(s))
+    ((s.state === 'failed' || s.state === 'interrupted') && !!s.unread)
   );
 }
 
 /** How many Tasks need the user: the count the tab title, the app badge and the drawer button carry. */
-export function needsYouCount(sessions: readonly SessionSummary[], unread: Unread = never): number {
-  return sessions.filter((s) => needsYouNow(s, unread)).length;
+export function needsYouCount(sessions: readonly SessionSummary[]): number {
+  return sessions.filter(needsYouNow).length;
 }
 
 export function isWorkingThread(s: SessionSummary): boolean {
   const state = shownState(s);
   return (state === 'starting' || state === 'working') && !taskNeed(s);
+}
+
+/** Whether a Thread's last turn ended unseen and asks nothing: Home's Ready for you, unless the Thread that started it reports for it. */
+export function endedUnread(s: SessionSummary): boolean {
+  return !!s.unread && !readOnly(s) && !needsYouNow(s) && !isWorkingThread(s);
+}
+
+/**
+ * Whether the active Thread that started `s` reports for it: the service hands it the end of `s`, so its running turn,
+ * or the one it ended since, covers that end. A parent that rested before then (its wake is off) says nothing.
+ */
+export function reportedAbove(s: SessionSummary, sessions: readonly SessionSummary[]): boolean {
+  const parent = s.spawned_by ? sessions.find((p) => p.id === s.spawned_by) : undefined;
+  if (!parent || readOnly(parent)) return false;
+  return isWorkingThread(parent) || !!taskNeed(parent) || Date.parse(parent.updated_at) >= Date.parse(s.updated_at);
 }
 
 /** One entry per working thread across projects, even if several of its subagents are running. */

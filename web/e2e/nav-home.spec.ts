@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import type { Page } from '@playwright/test';
 import {
   conversation,
   expect,
@@ -171,6 +173,106 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await expect(needs.getByRole('button')).toHaveCount(1);
     await expect(needs.getByRole('button', { name: /Waiting two/ })).toBeVisible();
   } finally {
+    await own.stop();
+  }
+});
+
+/** Puts the page in the background, or back: Chromium keeps a headless page visible. */
+const setVisible = (page: Page, visible: boolean) =>
+  page.evaluate(
+    (state) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    visible ? 'visible' : 'hidden',
+  );
+
+// Its own service: Home's lists cover every Thread of the service.
+test('Ready for you: a Thread that finished with no page on it is listed on every device until a visible page shows it, and Mark all as read empties the list everywhere', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  const own = await ownService(browser, uam.mock.url, workdir);
+  const { page: desktop, context } = own;
+  const phone = await browser.newContext({
+    baseURL: own.url,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    storageState: await context.storageState(),
+  });
+  try {
+    const api = async (route: string, data: unknown) => {
+      const res = await context.request.post(route, { data });
+      expect(res.ok(), `POST ${route}: ${res.status()}`).toBe(true);
+      return (await res.json()) as { id: string };
+    };
+    /** Runs one turn in a Thread no page has open, as a night's work does. */
+    const run = async (name: string, prompt: string) => {
+      const { id } = await api('/api/sessions', {
+        project_id: own.project.id,
+        provider: 'copilot',
+        model: MOCK_MODEL_ID,
+        mode: 'yolo',
+        name,
+      });
+      await api(`/api/sessions/${id}/prompt`, { text: prompt, request_id: randomUUID(), mode: 'send' });
+      return id;
+    };
+    const mobile = await phone.newPage();
+    const ready = (page: Page) => page.getByRole('region', { name: 'Ready for you' });
+    const row = (page: Page, name: string) => ready(page).getByRole('button', { name: new RegExp(name) });
+    await openHome(desktop);
+    await openHome(mobile);
+    await expect(ready(desktop)).toHaveCount(0);
+
+    model.toolRound(
+      'write the night file',
+      [
+        {
+          id: 'call_night',
+          name: 'create',
+          arguments: { path: path.join(workdir, 'night.txt'), file_text: 'one\ntwo\n' },
+        },
+      ],
+      'Night file written.',
+    );
+    const first = await run('Night job', 'write the night file');
+    for (const page of [desktop, mobile]) {
+      await expect(ready(page).getByRole('heading', { level: 2, name: 'Ready for you 1' })).toBeVisible();
+      await expect(row(page, 'Night job')).toContainText(own.project.name);
+      await expect(row(page, 'Night job')).toContainText('1 file +2');
+    }
+
+    // Open in a background tab, it is still unread everywhere.
+    await setVisible(desktop, false);
+    await desktop.evaluate((id) => (window.location.hash = `#task=${id}`), first);
+    await expect(conversation(desktop).getByText('Night file written.')).toBeVisible();
+    model.reply('answer in the night', 'Answered in the night.');
+    await run('Night answer', 'answer in the night');
+    // The later end reached the phone, so the open above was told, too: both are listed, newest first.
+    await expect(ready(mobile).getByRole('listitem')).toHaveCount(2);
+    await expect(ready(mobile).getByRole('listitem').first()).toContainText('Night answer');
+    await expect(row(mobile, 'Night job')).toBeVisible();
+
+    // The tab comes to the front: read, on the phone too.
+    await setVisible(desktop, true);
+    await expect(row(mobile, 'Night job')).toHaveCount(0);
+    await expect(row(mobile, 'Night answer')).toBeVisible();
+
+    await openHome(desktop);
+    await expect(ready(desktop).getByRole('listitem')).toHaveCount(1);
+    await ready(mobile).getByRole('button', { name: 'Mark all as read' }).click();
+    await expect(ready(mobile)).toHaveCount(0);
+    await expect(ready(desktop)).toHaveCount(0);
+    // The service keeps it: a new page starts from the same state.
+    await desktop.reload();
+    await expect(desktop.getByText('Nothing needs you.')).toBeVisible();
+    await expect(ready(desktop)).toHaveCount(0);
+  } finally {
+    await phone.close();
     await own.stop();
   }
 });

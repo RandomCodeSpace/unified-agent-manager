@@ -3,7 +3,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openSearch, renderApp, sidebar, type User } from './render';
+import { openSearch, renderApp, seedUnread, sidebar, type User } from './render';
 
 const row = (id: string) => within(document.querySelector<HTMLElement>(`[data-task-row="${id}"]`)!);
 
@@ -26,10 +26,10 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('the Task list', () => {
   test('lists unsettled threads across projects by latest activity and keeps each status in the row', async () => {
-    // Tasks never opened here and changed since the first visit are unread: t4 failed, t5 was interrupted, t3 finished.
+    // Every ended Task is unread: t4 failed, t5 was interrupted, t3 finished.
     // Finished and unread also holds t-chart, the chart demo (mock/charts.ts), t-cards, the cards demo (mock/surfaces.ts), and t21, which called an MCP server's tools;
     // Working holds t22, whose subagents still run after its turn.
-    localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
+    seedUnread();
     const { user } = renderApp();
     const side = await sidebar();
     const list = side.getByRole('list', { name: 'Unsettled threads' });
@@ -275,7 +275,7 @@ describe('the Task list', () => {
   });
 
   test('Working takes text-activity; Needs answer and Needs permission are solid tags; Error is its word; Finished is muted, never green', async () => {
-    localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
+    seedUnread();
     const { user } = renderApp();
     await sidebar();
     const label = (id: string) => document.querySelector<HTMLElement>(`[data-task-row="${id}"] [data-rung]`)!;
@@ -408,7 +408,7 @@ describe('the Task list', () => {
     });
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     try {
-      localStorage.setItem('uam.viewedSince', JSON.stringify('2020-01-01T00:00:00Z'));
+      seedUnread();
       renderApp();
       await sidebar();
       await waitFor(() => expect(document.title).toBe('(9) UAM · 4 working'));
@@ -423,23 +423,27 @@ describe('the Task list', () => {
     }
   });
 
-  test('read marks keep only existing Tasks, and do not advance while the page is hidden', async () => {
-    localStorage.setItem('uam.viewed', JSON.stringify({ 'deleted-long-ago': '2026-01-01T00:00:00Z' }));
+  test('last-looked marks keep only existing Tasks, and a hidden page neither looks at a Task nor reads it', async () => {
+    seedUnread();
     localStorage.setItem('uam.looked', JSON.stringify({ 'deleted-long-ago': '2026-01-01T00:00:00Z' }));
+    // The read marks an older version kept in this browser go: the service holds them.
+    localStorage.setItem('uam.viewed', JSON.stringify({ t3: '2026-01-01T00:00:00Z' }));
+    localStorage.setItem('uam.viewedSince', JSON.stringify('2026-01-01T00:00:00Z'));
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const eye = () => document.querySelector('[data-task-row="t3"] .lucide-eye');
     try {
       renderApp('#task=t3');
       await screen.findByRole('region', { name: 'Conversation' });
-      await waitFor(() => expect(localStorage.getItem('uam.viewed')).toBe('{}'));
-      expect(localStorage.getItem('uam.looked')).toBe('{}');
+      await waitFor(() => expect(localStorage.getItem('uam.looked')).toBe('{}'));
+      expect(localStorage.getItem('uam.viewed')).toBeNull();
+      expect(localStorage.getItem('uam.viewedSince')).toBeNull();
+      expect(eye()).not.toBeNull();
       // Back on screen: the open Task is seen now.
       visibility.mockReturnValue('visible');
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event('visibilitychange'));
-      await waitFor(() =>
-        expect(Object.keys(JSON.parse(localStorage.getItem('uam.viewed') ?? '{}') as object)).toEqual(['t3']),
-      );
+      await waitFor(() => expect(eye()).toBeNull());
       expect(Object.keys(JSON.parse(localStorage.getItem('uam.looked') ?? '{}') as object)).toEqual(['t3']);
     } finally {
       visibility.mockRestore();

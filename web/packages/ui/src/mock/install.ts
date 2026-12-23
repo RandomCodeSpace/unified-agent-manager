@@ -699,8 +699,18 @@ export function install(): {
       src.emit(name, { seq, ...payload });
     }
   }
+  /** The Task the visible page shows, as it last reported. */
+  let viewing = '';
+  const markRead = (ids: string[]) => {
+    for (const t of st.tasks) {
+      if (!t.unread || !ids.includes(t.id)) continue;
+      delete t.unread;
+      broadcast('session', { session: summary(t) });
+    }
+  };
   const touch = (t: MockTask, patch: Partial<MockTask> = {}) => {
     Object.assign(t, patch, { updated_at: now() });
+    if (patch.state === 'completed' && t.id !== viewing) t.unread = true;
     broadcast('session', { session: summary(t) });
   };
   const pushItem = (t: MockTask, item: Item) => {
@@ -1956,8 +1966,16 @@ export function install(): {
       return json(200, st.settings);
     }
     if (path === '/api/fs/dirs') return method === 'POST' ? makeDir(body) : listDirs(url);
-    // Which Task this tab shows: the real service skips pushes for it; the mock sends none.
-    if (path === '/api/viewing' && method === 'POST') return json(204);
+    // Which Task this tab shows: it is read, as the service marks it; the mock pushes nothing.
+    if (path === '/api/viewing' && method === 'POST') {
+      viewing = body.task as string;
+      markRead([viewing]);
+      return json(204);
+    }
+    if (path === '/api/read' && method === 'POST') {
+      markRead(body.tasks as string[]);
+      return json(204);
+    }
     // The stream named `stream` follows another Thread: its detail goes out as a thread frame, as the service sends it.
     if (path === '/api/events/watch' && method === 'POST') {
       const src = [...sources].find((s) => s.stream !== null && s.stream === body.stream);

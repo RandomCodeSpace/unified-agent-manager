@@ -149,9 +149,9 @@ test('Home words a custom provider failure for that provider, not as a Copilot s
     t.failure_kind = 'authentication';
     t.state_detail = '401 Unauthorized';
     title = t.name;
+    // Home lists a failed Thread under Needs you until a page shows it.
+    t.unread = true;
   });
-  // Home lists a failed Thread under Needs you while it has news: last viewed before its failure.
-  localStorage.setItem('uam.viewed', JSON.stringify({ t4: '2000-01-01T00:00:00.000Z' }));
   renderApp();
   await screen.findByRole('heading', { level: 1, name: /^Needs you/ });
   const main = screen.getByRole('main');

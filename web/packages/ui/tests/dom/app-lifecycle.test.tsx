@@ -2,30 +2,21 @@ import { act, fireEvent, renderHook, screen } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Meta } from '../../src/api';
 import { useMeta } from '../../src/lib/useMeta';
-import { useReadMarks } from '../../src/lib/useReadMarks';
+import { useLookedMarks } from '../../src/lib/useLookedMarks';
 import * as mockData from '../../src/mock/data';
 import { composer, fill, openTask, withUam } from './render';
 
 const { seed } = mockData;
 
-test('uncovering a Thread reads its latest update without another frame', async () => {
-  const session = { ...seed().tasks[0], updated_at: '2099-01-01T00:00:00Z' };
+test('a Thread under Settings is not looked at, and uncovering it is a look without another frame', async () => {
   const viewShown = { current: true };
-  const props = {
-    selectedId: session.id as string | null,
-    sessions: [session],
-    viewOpen: true,
-    viewShown,
-    LOOKED_KEY: 'uam.looked',
-    VIEWED_KEY: 'uam.viewed',
-  };
-  const { result, rerender } = renderHook(useReadMarks, { initialProps: props });
-  act(() => result.current.markViewed(session.id, session.updated_at));
-  expect(localStorage.getItem(props.VIEWED_KEY)).toBeNull();
+  const props = { selectedId: 't1' as string | null, viewOpen: true, viewShown, LOOKED_KEY: 'uam.looked' };
+  const { result, rerender } = renderHook(useLookedMarks, { initialProps: props });
+  act(() => result.current.markLooked('t1'));
+  expect(localStorage.getItem(props.LOOKED_KEY)).toBeNull();
   viewShown.current = false;
   await act(async () => rerender({ ...props, viewOpen: false }));
-  rerender({ ...props, viewOpen: false, selectedId: null });
-  expect(result.current.hasNews(session)).toBe(false);
+  expect(Object.keys(JSON.parse(localStorage.getItem(props.LOOKED_KEY) ?? '{}') as object)).toEqual(['t1']);
 });
 
 test.each(['success', 'failure'])('a late metadata %s cannot replace the reconnect catalog', async (outcome) => {

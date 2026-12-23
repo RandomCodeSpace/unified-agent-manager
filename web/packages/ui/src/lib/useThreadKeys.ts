@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useMemo } from 'react';
 import { readOnly, type Project, type SessionSummary } from '../api';
 import type { Auth } from '../state';
 import { keysTaken } from './overlays';
-import { cycleTask, needsYouNow, sidebarTasks, threadTree, type newsReader } from './tasks';
+import { cycleTask, needsYouNow, sidebarTasks, threadTree } from './tasks';
 
 /** The Thread shortcuts that work from anywhere: Alt+N for a new Thread, Alt+J and Alt+K through the Threads that need the owner. */
 export function useThreadKeys({
@@ -11,7 +11,6 @@ export function useThreadKeys({
   projects,
   sessions,
   filter,
-  hasNews,
   selectedId,
   select,
 }: {
@@ -20,7 +19,6 @@ export function useThreadKeys({
   projects: Project[];
   sessions: SessionSummary[];
   filter: string | null;
-  hasNews: ReturnType<typeof newsReader>;
   selectedId: string | null;
   select: (id: string | null) => void;
 }) {
@@ -47,9 +45,9 @@ export function useThreadKeys({
     const visible = new Set(active);
     return [...pinned, ...others]
       .flatMap(({ thread, children }) => [thread, ...children])
-      .filter((s) => visible.has(s) && needsYouNow(s, hasNews))
+      .filter((s) => visible.has(s) && needsYouNow(s))
       .map((s) => s.id);
-  }, [projects, sessions, filter, hasNews]);
+  }, [projects, sessions, filter]);
   // Read at the key press, so a press right after the rows commit (before passive effects run) sees them.
   const cycleNeedsYou = useEffectEvent((e: KeyboardEvent) => {
     const next = cycleTask(needsYouIds, selectedId, e.code === 'KeyJ' ? 1 : -1);
