@@ -237,6 +237,8 @@ export interface ComposerProps {
   onSent?: (mode: PromptMode) => void;
   /** Text to put in the composer, each time `n` changes ("Tell the agent why" after a Deny). */
   fill?: { text: string; n: number };
+  /** The Task is a copy from before a switch, its present state on the way: the composer takes text, and sends nothing. */
+  waiting?: boolean;
 }
 
 /**
@@ -262,7 +264,8 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.onThread !== b.onThread ||
     a.project !== b.project ||
     a.onSent !== b.onSent ||
-    a.fill !== b.fill
+    a.fill !== b.fill ||
+    a.waiting !== b.waiting
   )
     return false;
   if (a.session === b.session) return true;

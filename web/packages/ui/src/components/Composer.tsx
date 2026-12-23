@@ -151,6 +151,7 @@ function ComposerView({
   project,
   onSent,
   fill,
+  waiting = false,
 }: Readonly<ComposerProps>) {
   const api = useApi();
   const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
@@ -264,7 +265,8 @@ function ComposerView({
   const modeUnknown = !newTask && !!session.mode_unknown;
 
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const pendingCaretRef = useRef<number | null>(null);
+  // A kept draft opens with the caret after it, as `caret` says: what is typed next goes on from there.
+  const pendingCaretRef = useRef<number | null>(draft?.text.length || null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(0);
   const [executionOpen, setExecutionOpen] = useState(false);
@@ -553,6 +555,7 @@ function ComposerView({
     spec?.issue && issueStart(specCommand(t)?.rest ?? '')?.iid === spec.issue.iid ? spec.issue : null;
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
+    if (waiting) return 'Wait for the thread to load';
     if (cardWaits && !cmd) return CARD_FIRST;
     // An aside is a model call too; a bare `/btw` only shows the kept ones.
     if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
@@ -591,6 +594,7 @@ function ComposerView({
   // an open conversation's active objective or a working child Thread is left.
   const stepBlocked =
     !!busy ||
+    waiting ||
     locked ||
     working(session) ||
     !!session.compacting ||

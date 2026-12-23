@@ -81,12 +81,13 @@ import {
 } from './lib/useHashRoute';
 import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
-import { useTypeToCompose } from './lib/useTypeToCompose';
+import { COMPOSER_ID, useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
 import { UnreadableNotice } from './components/UnreadableNotice';
 import { Contained } from './components/VisualBoundary';
 import { editing, keysTaken, sessionsUpdate } from './lib/overlays';
 import {
+  EarlyText,
   EmptyPane,
   LoadingPane,
   LoadingVeil,
@@ -302,14 +303,16 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
-  // Focus the composer of a Task that was just created or chosen, once its detail is on screen; a read-only Task has nothing to type into,
+  // Focus the composer of a Task that was just created or chosen, once it is on screen; a read-only Task has nothing to type into,
   // and a rename the choosing double-click started keeps its input.
   const detailLocked = !!state.detail && readOnly(state.detail);
   useEffect(() => {
-    if (!detailId || detailId !== focusTask.current) return;
-    focusTask.current = null;
-    if (!detailLocked && !renaming) document.getElementById('composer-text')?.focus();
-  }, [detailId, detailLocked, selectTick, renaming]);
+    if (!mountedId || mountedId !== focusTask.current) return;
+    const box = document.getElementById(COMPOSER_ID);
+    if (!detailLocked && !renaming) box?.focus();
+    // A copy from before takes the focus too, and keeps it as the detail lands; one without a box leaves it to the detail.
+    if (detailId || (box && document.activeElement === box)) focusTask.current = null;
+  }, [mountedId, detailId, detailLocked, selectTick, renaming]);
 
   const { logout, onAuthLost } = useMemo(() => {
     const reset = () => {
@@ -885,6 +888,9 @@ export default function App() {
   if (state.detail && selected && state.detail.id === mountedId) shown = state.detail;
   else if (state.selectedId && selected && (state.previousCached || !lateLoad)) shown = state.previous ?? held.detail;
   const stale = !settingsOpen && !mismatched && !routinesFor && !newTask && !!shown && shown !== state.detail;
+  // A question that is not on screen yet may ask for a password: nothing typed before it shows is taken, or kept.
+  const asks = selected?.state === 'awaiting_answer';
+  const own = shown?.id === state.selectedId && (!asks || shown?.state === 'awaiting_answer');
   const project = shown ? state.projects.find((p) => p.id === shown.project_id) : undefined;
   const spawner = shown?.spawned_by ? state.sessions.find((s) => s.id === shown.spawned_by) : undefined;
   if (terminalId && !terminalProject) setTerminalId(null);
@@ -1302,10 +1308,18 @@ export default function App() {
                             </output>
                           )}
                         </div>
+                        {selected &&
+                          !view &&
+                          !newTask &&
+                          !mismatched &&
+                          !asks &&
+                          !(taskPane && own) &&
+                          !readOnly(selected) && <EarlyText key={selected.id} id={selected.id} focusTask={focusTask} />}
                         {/* Settings dims the workspace. Only Routines fully covers it and can skip its paint. */}
                         <WorkspacePane
                           className={cn('flex min-h-0 flex-1 flex-col', routinesShown && '[content-visibility:hidden]')}
                           stale={stale}
+                          own={own}
                           covered={!!view}
                         >
                           <CoveredContext.Provider value={!!view}>

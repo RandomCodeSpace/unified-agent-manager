@@ -1,8 +1,19 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from 'react';
 import type { Project, SessionDetail } from '../api';
 import type { State } from '../state';
 import { BAR_BOX, Loading, Skeleton, Spinner, TranscriptSkeleton, VIEW_BAR, useLate } from './common';
 import { cn } from '../lib/cn';
+import { NO_DRAFT, draftKey, readDraft, writeDraft } from '../lib/drafts';
+import { COMPOSER_ID, EARLY_ID } from '../lib/useTypeToCompose';
 import { useResizable } from '../lib/useResizable';
 import { Appear } from './ui/appear';
 import { EXIT_MS, usePresence } from './ui/collapse';
@@ -102,30 +113,58 @@ export function TerminalDock({
   );
 }
 
+/** What takes no input in a pane that waits: all of it, or with a message box that does, all beside the way to that box. */
+function shut(pane: HTMLElement, box: Element | null): HTMLElement[] {
+  if (!box) return [pane];
+  const out: HTMLElement[] = [];
+  for (let el = box; el !== pane; el = el.parentElement!)
+    for (const beside of el.parentElement!.children)
+      if (beside !== el && beside instanceof HTMLElement && !beside.inert) out.push(beside);
+  return out;
+}
+
 /**
  * The workspace, under Settings and Routines. While it still shows the Thread being left (`stale`), it takes no
  * input, but it turns inert only when someone reaches for it: a press or focus inside it, or focus already there
  * when the switch starts. A press is dropped. Setting `inert` restyles every node in the pane, which cost a quick
  * switch more than the switch itself; the new Thread usually replaces the pane first.
+ * With `own` the stale content is the chosen Thread's, from before: its message box takes text, as typing changes
+ * nothing on the service, and what is typed there stays when the Thread has loaded.
  */
 export function WorkspacePane({
   stale,
+  own = false,
   covered,
   className,
   children,
-}: Readonly<{ stale: boolean; covered: boolean; className?: string; children: React.ReactNode }>) {
+}: Readonly<{ stale: boolean; own?: boolean; covered: boolean; className?: string; children: React.ReactNode }>) {
   const pane = useRef<HTMLDivElement>(null);
   const reached = useRef(false);
+  const inert = useRef<HTMLElement[]>([]);
+  const isBox = (el: EventTarget | null) => own && el instanceof Element && el.id === COMPOSER_ID;
+  const reach = useCallback(() => {
+    reached.current = true;
+    const el = pane.current;
+    if (!el || inert.current.length) return;
+    inert.current = shut(el, own ? el.querySelector(`#${COMPOSER_ID}`) : null);
+    const focus = document.activeElement;
+    for (const part of inert.current) {
+      part.inert = true;
+      // WebKit leaves the focus in what turns inert, and the keys go on to it.
+      if (focus instanceof HTMLElement && part.contains(focus)) focus.blur();
+    }
+  }, [own]);
   useLayoutEffect(() => {
     const el = pane.current;
     if (!el) return;
-    reached.current = stale && (reached.current || el.contains(document.activeElement));
-    el.inert = covered || reached.current;
-  }, [covered, stale]);
-  const reach = () => {
-    reached.current = true;
-    if (pane.current) pane.current.inert = true;
-  };
+    const focus = document.activeElement;
+    reached.current = stale && (reached.current || (el.contains(focus) && !(own && focus?.id === COMPOSER_ID)));
+    el.inert = covered;
+    if (reached.current) reach();
+    return () => {
+      for (const part of inert.current.splice(0)) part.inert = false;
+    };
+  }, [covered, stale, own, reach]);
   return (
     <div
       ref={pane}
@@ -133,20 +172,50 @@ export function WorkspacePane({
       inert={covered}
       aria-hidden={covered || undefined}
       aria-busy={stale || undefined}
-      data-stale={stale || undefined}
+      data-stale={stale ? (own ? 'own' : 'left') : undefined}
       onPointerDownCapture={
         stale
           ? (e) => {
+              if (isBox(e.target)) return;
               e.preventDefault();
               e.stopPropagation();
               reach();
             }
           : undefined
       }
-      onFocusCapture={stale ? reach : undefined}
+      onFocusCapture={stale ? (e) => void (isBox(e.target) || reach()) : undefined}
     >
       {children}
     </div>
+  );
+}
+
+/**
+ * Takes what the owner types for a Thread that has no message box on screen yet, out of sight, into that Thread's
+ * draft, which its box starts from. The Thread just chosen (`focusTask`) gives it the focus, as its box does later.
+ */
+export function EarlyText({ id, focusTask }: Readonly<{ id: string; focusTask: RefObject<string | null> }>) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const key = draftKey(id);
+  // Read once the composer that left with this change has written its draft (an unmount's effects run first).
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.value = readDraft(key)?.text ?? '';
+    if (focusTask.current === id) el.focus({ preventScroll: true });
+  }, [key, id, focusTask]);
+  return (
+    <textarea
+      ref={box}
+      id={EARLY_ID}
+      aria-label="Type while the thread loads"
+      className="sr-only"
+      onChange={(e) => writeDraft(key, { ...NO_DRAFT, ...readDraft(key), text: e.target.value })}
+      onKeyDown={(e) => {
+        // Nothing is sent from here, and a key meant to send adds no line.
+        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) e.preventDefault();
+      }}
+    />
   );
 }
 

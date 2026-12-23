@@ -778,6 +778,7 @@ export const Task = memo(
                                   project={project}
                                   onSent={onSent}
                                   fill={fill}
+                                  waiting={!active}
                                 />
                               </div>
                             </div>
