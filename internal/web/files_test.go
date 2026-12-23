@@ -548,8 +548,8 @@ func TestSecureRequestSources(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := ts.do(http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`, tc.opts...)
-			if c := w.Result().Cookies(); len(c) != 1 || c[0].Secure != tc.secure {
-				t.Fatalf("session cookie = %+v, want Secure %v", c, tc.secure)
+			if c := w.Result().Cookies(); len(c) != 2 || c[0].Secure != tc.secure || c[1].Secure != tc.secure {
+				t.Fatalf("sign-in cookies = %+v, want Secure %v", c, tc.secure)
 			}
 			w = ts.do(http.MethodGet, viewURL(sum.ID, "notes.md"), "", append(append([]reqOpt{}, tc.opts...), withCookie(ts))...)
 			companion := false

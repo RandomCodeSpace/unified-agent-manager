@@ -157,6 +157,75 @@ func TestLoginBehindLoopbackProxyKeysForwardedClient(t *testing.T) {
 	}
 }
 
+// A browser that signed in before keeps signing in while other clients are
+// over their limit, behind a proxy that shares one address among them and at
+// the limit for all clients together. Log out leaves it known. Its own wrong
+// tries count, for it alone.
+func TestKnownBrowserSignsInWhileOthersAreLimited(t *testing.T) {
+	t.Parallel()
+	const good, bad = `{"token":"` + testToken + `"}`, `{"token":"wrong"}`
+	for name, others := range map[string]func(i int) reqOpt{
+		"one shared address": func(int) reqOpt { return withHeader("X-Forwarded-For", "203.0.113.9") },
+		"many addresses": func(i int) reqOpt {
+			return func(r *http.Request) {
+				r.RemoteAddr = "127.0.0.1:40000"
+				r.Header.Set("X-Forwarded-For", fmt.Sprintf("10.0.%d.%d", i/256, i%256))
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestServer(t, ServerConfig{})
+			w := ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", good)
+			var known *http.Cookie
+			for _, c := range w.Result().Cookies() {
+				if c.Name != cookieName {
+					known = c
+				}
+			}
+			if known == nil || !known.HttpOnly || known.SameSite != http.SameSiteStrictMode || known.Path != "/api/login" || known.MaxAge < cookieMaxAge {
+				t.Fatalf("known browser cookie = %+v", known)
+			}
+			session := func(r *http.Request) { r.AddCookie(w.Result().Cookies()[0]) }
+			ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", session)
+
+			tries := 0
+			for ; tries <= signInGlobal; tries++ {
+				if w := ts.do(http.MethodPost, "/api/login", bad, others(tries)); w.Code == http.StatusTooManyRequests {
+					break
+				}
+			}
+			ts.want(t, http.StatusTooManyRequests, http.MethodPost, "/api/login", good, others(tries+1))
+			browser := func(r *http.Request) { r.AddCookie(known) }
+			ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", good, others(tries+1), browser)
+
+			// A value UAM did not sign for this Host is no known browser.
+			for _, value := range []string{"", "x", known.Value + "0", strings.Replace(known.Value, ".", "0.", 1)} {
+				ts.want(t, http.StatusTooManyRequests, http.MethodPost, "/api/login", good, others(tries+1), func(r *http.Request) {
+					r.AddCookie(&http.Cookie{Name: known.Name, Value: value})
+				})
+			}
+			for range signInPerClient {
+				ts.want(t, http.StatusUnauthorized, http.MethodPost, "/api/login", bad, others(tries+1), browser)
+			}
+			ts.want(t, http.StatusTooManyRequests, http.MethodPost, "/api/login", good, others(tries+1), browser)
+		})
+	}
+}
+
+// Correct tokens leave the room for all clients together as it was.
+func TestSignInSuccessesDoNotUseTheSharedLimit(t *testing.T) {
+	t.Parallel()
+	l := newSignInLimiter()
+	for i := range signInGlobal + 1 {
+		r := signInRequest("192.0.2.1:1000")
+		if wait := l.admit(r); wait != 0 {
+			t.Fatalf("sign-in %d limited: %v", i+1, wait)
+		}
+		l.succeeded(r)
+	}
+}
+
 // The sign-in warnings name the client the limit counts, beside the peer.
 func TestLoginLogsTheClientTheLimitCounts(t *testing.T) {
 	logs := &lockedBuffer{}

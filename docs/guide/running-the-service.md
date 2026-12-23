@@ -259,7 +259,10 @@ A crash or a power loss does not block the next start.
 Each browser signs in with the access token that `uam web` prints and then
 stays signed in for 30 days. Sign-in is required even on loopback. Too many
 wrong tokens from one address, or in total, block sign-in for up to ten
-minutes.
+minutes. A browser that signed in before has its own limit, so other
+people's wrong tries do not block it. UAM knows it by a second cookie,
+which gives no access. It lasts a year from the sign-in, also after Log
+out, and ends with a new token.
 
 If `uam web status` reports an unauthenticated legacy service, run
 `uam web stop`, then `uam web`. UAM refuses to reuse that service.
@@ -378,8 +381,10 @@ uam.example.com {
 
 Preserve the original `Host`, forward the HTTPS scheme and disable event
 stream buffering. UAM trusts `X-Forwarded-Proto` and the last
-`X-Forwarded-For` address from loopback. A remote proxy shares one
-client sign-in limit across its users.
+`X-Forwarded-For` address from loopback, so the proxy must add the
+client's address itself. Behind a proxy on another machine, UAM sees one
+address: all browsers that never signed in share its
+[[#Access token and sign-ins|sign-in limit]].
 
 A request counts as HTTPS when its `Host` is an HTTPS public origin you
 registered, or when a proxy on loopback forwards the HTTPS scheme. UAM

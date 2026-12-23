@@ -216,6 +216,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	s.signSecret, s.signKey = signingSecret, signingKey(signingSecret, s.token)
 	s.kept = readKeptSignIn(filepath.Join(filepath.Dir(s.m.store.Path()), keptSignInFileName), s.signKey)
+	s.signIns.known = s.knownBrowser
 	s.revoked, err = openRevokedSessions(filepath.Join(filepath.Dir(s.m.store.Path()), signedOutFileName))
 	if err != nil {
 		return nil, err
@@ -652,7 +653,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.signIns.succeeded(r)
-	s.setCookie(w, r, sessionCookie(key, r.Host, time.Now().Add(cookieMaxAge*time.Second).Unix()), cookieMaxAge)
+	now := time.Now().Unix()
+	s.setCookie(w, r, cookieName, "/", sessionCookie(key, r.Host, now+cookieMaxAge), cookieMaxAge)
+	s.setCookie(w, r, knownCookieName, "/api/login", knownCookie(key, r.Host, now+knownMaxAge), knownMaxAge)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -675,7 +678,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		}
 		s.requests.end(mac, errSignedOut)
 	}
-	s.setCookie(w, r, "", -1)
+	s.setCookie(w, r, cookieName, "/", "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
 

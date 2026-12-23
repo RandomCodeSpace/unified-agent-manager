@@ -33,6 +33,9 @@ const (
 	cookieMaxAge   = 30 * 24 * 60 * 60
 	// fileSessionBytes is the length of a fileSession before its hex.
 	fileSessionBytes = 16
+	// knownCookieName marks a browser that signed in before (knownBrowser).
+	knownCookieName = "uam_known"
+	knownMaxAge     = 365 * 24 * 60 * 60
 	// fileKeyTTL bounds how long a file key (fileKey) opens a Task's files.
 	fileKeyTTL = 12 * time.Hour
 
@@ -164,6 +167,36 @@ func cookieMAC(key []byte, host, exp, nonce string) string {
 		mac.Write([]byte("uam-web-session-v4|" + strings.ToLower(host) + "|" + exp + "|" + nonce))
 	}
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// knownCookie derives the cookie of a browser that signed in, for the
+// request host until exp (Unix seconds). It opens nothing: sign-in attempts
+// with it are counted apart from everyone else's (signInLimiter). It stays
+// after Log out, and a new token ends it as it ends a session.
+func knownCookie(key []byte, host string, exp int64) string {
+	e, nonce := strconv.FormatInt(exp, 10), rand.Text()
+	return e + "." + nonce + "." + knownMAC(key, host, e, nonce)
+}
+
+func knownMAC(key []byte, host, exp, nonce string) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("uam-web-known-v1|" + strings.ToLower(host) + "|" + exp + "|" + nonce))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// knownBrowser names the browser r comes from by its known cookie's nonce,
+// or is "" when no valid cookie says that it signed in here before.
+func (s *Server) knownBrowser(r *http.Request) string {
+	_, key := s.accessToken()
+	for _, c := range r.CookiesNamed(knownCookieName) {
+		exp, rest, _ := strings.Cut(c.Value, ".")
+		nonce, mac, _ := strings.Cut(rest, ".")
+		until, err := strconv.ParseInt(exp, 10, 64)
+		if err == nil && time.Now().Unix() < until && subtle.ConstantTimeCompare([]byte(mac), []byte(knownMAC(key, r.Host, exp, nonce))) == 1 {
+			return nonce
+		}
+	}
+	return ""
 }
 
 // fileSession names the sign-in a file key or file cookie is issued under, so
@@ -308,9 +341,9 @@ func setFileCookie(w http.ResponseWriter, value, path string, maxAge int) {
 	})
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, name, path, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure is set for TLS/proxy HTTPS; loopback/SSH HTTP is supported, with HttpOnly and SameSiteStrict always set.
-		Name: cookieName, Value: value, Path: "/", MaxAge: maxAge,
+		Name: name, Value: value, Path: path, MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.secureRequest(r),
 	})
 }

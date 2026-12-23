@@ -28,8 +28,11 @@ test('a wrong token is refused; the real token signs in and the session survives
     await expect(home).toBeVisible();
     await expect(signIn).toBeHidden();
     const cookies = await context.cookies();
-    expect(cookies).toHaveLength(1);
-    expect(cookies[0].httpOnly).toBe(true);
+    // The session, and the mark of a browser that signed in before, which only sign-in gets.
+    expect(cookies.map((c) => [c.name, c.path, c.httpOnly]).sort()).toEqual([
+      ['uam_known', '/api/login', true],
+      ['uam_web', '/', true],
+    ]);
 
     await page.reload();
     await expect(home).toBeVisible();
