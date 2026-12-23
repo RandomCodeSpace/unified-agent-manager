@@ -348,7 +348,7 @@ const LOOKS = [
     'the row the work is at is marked "now" in the activity blue',
   ],
   [
-    'components/Changes.tsx',
+    'components/changes/openFile.tsx',
     /<p className="[^"]*\bbreak-all\b[^"]*"[^>]*>\{dir\}<span className="[^"]*\bfont-semibold\b[^"]*">\{name\}<\/span>/,
     'the open file shows its whole path, wrapping rather than clipping',
   ],
