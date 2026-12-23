@@ -62,7 +62,7 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
   return (
     <div className="flex flex-col gap-3">
       <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
-        <Button variant="secondary" onClick={onLogout}>
+        <Button onClick={onLogout}>
           <LogOut aria-hidden="true" />
           Log out
         </Button>
@@ -72,7 +72,7 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
         label="Other browsers"
         help="Ends the sign-in of every other browser and device at once, for example a lost phone. They can sign in again with the access token."
       >
-        <Button variant="secondary" disabled={busy} onClick={() => confirm.ask('others')}>
+        <Button disabled={busy} onClick={() => confirm.ask('others')}>
           <MonitorX aria-hidden="true" />
           Sign out all other browsers
         </Button>
@@ -83,7 +83,7 @@ export function AccessSettings({ onLogout }: Readonly<{ onLogout: () => void }>)
         label="Access token"
         help="What a browser signs in with. A new one replaces it at once and signs out all other browsers."
       >
-        <Button variant="secondary" disabled={busy} onClick={() => confirm.ask('token')}>
+        <Button disabled={busy} onClick={() => confirm.ask('token')}>
           <KeyRound aria-hidden="true" />
           Make a new access token
         </Button>
