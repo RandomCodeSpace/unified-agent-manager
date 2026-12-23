@@ -8,6 +8,7 @@ covers:
   - web/package.json
   - web/vite.config.ts
   - web/packages/ui/src/mock/
+  - web/scripts/screenshots.ts
 ---
 
 # UAM web interface
@@ -38,6 +39,20 @@ From `web/`, run `pnpm run dev` and append `?mock` to the printed URL.
 Use `?mock&perf=2000` to add a long conversation. The mock supplies
 scripted events, so check real delivery and reconnect behaviour against
 the service.
+
+## Make the README's pictures again
+
+After a visible change, make the three pictures in `docs/assets/screenshots`
+again. The script starts the mock itself and needs no service and no Copilot.
+From the repository root run
+
+```sh
+pnpm --dir web exec playwright install chromium   # once
+pnpm --dir web run screenshots
+```
+
+Look at each picture before you commit it. The mock holds only made-up
+projects and paths.
 
 ## Layout
 

@@ -27,7 +27,7 @@ test.each([
   expect(signedIn).not.toHaveBeenCalled();
 });
 
-// Sign in (docs/guide/getting-started.md, "Sign in"): the guide tells a blocked owner what the page says.
+// Sign in (docs/guide/getting-started.md, "5. Open UAM and sign in"): the guide tells a blocked owner what the page says.
 test('the guide gives the same advice as the page after too many attempts', () => {
   const guide = readFileSync(join(import.meta.dirname, '../../../../../docs/guide/getting-started.md'), 'utf8');
   expect(guide.replace(/\s+/g, ' ')).toContain('Wait a few minutes, then try again.');

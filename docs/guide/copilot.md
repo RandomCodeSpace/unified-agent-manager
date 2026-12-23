@@ -15,10 +15,10 @@ covers:
 
 ## GitHub Copilot sign-in
 
-Open **Settings → GitHub Copilot** to check the account and how it signed
-in. The first sign-in links the whole server to one GitHub account. This
-also affects the `copilot` command run as the service user. Logging out of
-your browser leaves Copilot signed in.
+Open **Settings → Accounts → GitHub Copilot** to check the account and how
+it signed in. The first sign-in links the whole server to one GitHub
+account. This also affects the `copilot` command run as the service user.
+Logging out of your browser leaves Copilot signed in.
 
 - **Sign in with GitHub**. Close open Copilot conversations first, since
   device sign-in restarts Copilot. Follow the GitHub link, enter the code
@@ -73,17 +73,17 @@ sending its message again. Idle Threads reopen on next use.
 Choose from the account's available models in the composer between turns.
 **Fusion** lets Copilot choose. After a subscription change, allow a few
 minutes for the list to refresh. Set a starting choice across Projects in
-**Settings → New threads**.
+**Settings → Threads → New threads**.
 
 ## Model visibility
 
-Use **Settings → Models** to hide models from pickers. Existing Threads
-keep their selections and can still run hidden models. If you hide the
-default model of **Settings → New threads**, new Threads start on Fusion,
-or on the first model shown, until you show it again or pick another
-default. The New threads page says so and offers both.
-New models appear automatically. Hiding a model doesn't prevent spending
-on it.
+Use **Settings → Models & AI → Models** to hide models from pickers.
+Existing Threads keep their selections and can still run hidden models. If
+you hide the default model of **Settings → Threads → New threads**, new
+Threads start on Fusion, or on the first model shown, until you show it
+again or pick another default. The New threads page says so and offers
+both. New models appear automatically. Hiding a model doesn't prevent
+spending on it.
 
 ## Effort
 
@@ -132,7 +132,7 @@ and hooks. **Hooks can run commands without asking for approval.** Check
 UAM doesn't edit these files. Change them with Copilot or an editor on
 the service host, then reopen the Thread to pick up the change.
 
-**Settings → Commits & pull requests** applies across
+**Settings → Threads → Commits & pull requests** applies across
 all Projects, including subagents. Set commit and PR guidance here.
 **Co-author** defaults off. Enable it with a name to specify the trailer,
 or leave the name blank for Copilot to choose. Reopen the Thread to use
@@ -146,12 +146,12 @@ so check current status before acting on an old warning.
 
 ## Custom models (bring your own model)
 
-Under **Settings → Custom providers**, add an OpenAI-compatible or System One endpoint.
-The endpoint handles your prompts and charges for usage separately from
-Copilot. UAM contacts the endpoint from the service host, which can
-reach loopback or private addresses unavailable to your browser.
-Verify the address before choosing **Load models**. That step already
-sends the key to the endpoint.
+Under **Settings → Models & AI → Custom providers**, add an
+OpenAI-compatible or System One endpoint. The endpoint handles your
+prompts and charges for usage separately from Copilot. UAM contacts the
+endpoint from the service host, which can reach loopback or private
+addresses unavailable to your browser. Verify the address before choosing
+**Load models**. That step already sends the key to the endpoint.
 
 1. Give the provider a name and base URL. All its models share that
    address and key.
@@ -167,7 +167,7 @@ sends the key to the endpoint.
 5. Under each chat model, expand **Reasoning effort** and select the levels
    the model accepts. Leave them unchecked to keep the provider default.
    After saving, choose a level in the composer's effort menu or in
-   **Settings → New threads**. **None** requests no reasoning and is
+   **Settings → Threads → New threads**. **None** requests no reasoning and is
    available only with Responses. These levels apply to chat turns.
 
 When you switch back to **Default** on a Responses model, Copilot CLI
@@ -181,12 +181,12 @@ Removing a model selected for Utility work clears that choice.
 
 ## Decision model
 
-In **Settings → Models → Decision model**, choose the account default,
-a listed Copilot decision model or a custom model. The selected model
-receives project names for requested icon suggestions when no local icon
-is found, CI details for failure classification and excerpts of
-conversations for settle checks. UAM never sends icon files to the model.
-Choose a provider you trust with that data.
+In **Settings → Models & AI → Models → Decision model**, choose the
+account default, a listed Copilot decision model or a custom model. The
+selected model receives project names for requested icon suggestions when
+no local icon is found, CI details for failure classification and excerpts
+of conversations for settle checks. UAM never sends icon files to the
+model. Choose a provider you trust with that data.
 
 Under **Custom providers**, choose **Decision only** or **Chat and decision**.
 For a new decision role, **Decision API** defaults to **System One**.

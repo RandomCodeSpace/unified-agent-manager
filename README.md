@@ -25,25 +25,26 @@ and history.
 <p align="center">
   <img src="docs/assets/screenshots/needs-you.png" alt="The UAM home page listing Threads that need an answer or a permission, with every Thread and its state in the sidebar" width="100%">
   <br>
-  <sub><b>Needs you.</b> The home page collects every question and permission request from all your projects. The sidebar shows each Thread's state at a glance: Working, Needs answer, Needs permission or Finished.</sub>
+  <sub><b>Needs you.</b> The home page collects every question and permission request from all your projects. The sidebar shows each Thread's state at a glance: Working, Needs answer, Needs permission, or a tick when it finished.</sub>
 </p>
 
 ## A tour
 
 ### Follow the work as it happens
 
-<img src="docs/assets/screenshots/conversation.png" alt="A Thread showing its todo list, a question from the agent, and five subagents working in parallel" width="100%">
+<img src="docs/assets/screenshots/conversation.png" alt="A Thread with a question from the agent in the conversation, and its todo list, agents and changed files beside it" width="100%">
 
-<sub>Copilot plans with a todo list, splits work across subagents, and shows
-every command it runs. Here a Thread checks accessibility with five subagents
-while it asks how to install a missing tool.</sub>
+<sub>Copilot plans with a todo list and splits work across subagents. The
+column beside the conversation shows both, with the files the Thread changed.
+Here a Thread checks accessibility and asks how to install a missing
+tool.</sub>
 
 ### Review every change
 
-<img src="docs/assets/screenshots/changes.png" alt="The Changes panel listing uncommitted and committed files a Thread changed, beside the conversation" width="100%">
+<img src="docs/assets/screenshots/changes.png" alt="The Changes panel with the files a Thread changed and the changed lines of one of them, beside the conversation" width="100%">
 
-<sub>The Changes panel lists the files a Thread changed, split into committed
-and not yet committed, so you can read each one before you ship it. Threads
+<sub>The Changes panel lists the files a Thread changed and shows the changed
+lines. Comment on a line or revert a change before you ship it. Threads
 can also work on their own branch or git worktree. See
 [Git and GitLab](docs/guide/git-and-gitlab.md).</sub>
 
@@ -70,30 +71,56 @@ can also work on their own branch or git worktree. See
 - **Since you left** sums up what happened while you were away.
   ([Since you left](docs/guide/threads.md#since-you-left))
 
+## UAM beside the GitHub Copilot app
+
+GitHub's own
+[Copilot app](https://docs.github.com/en/copilot/concepts/copilot-surfaces/github-copilot-app)
+is a desktop application for macOS, Linux and Windows. Both can run several
+Copilot tasks at once in separate git worktrees, and both can run prompts on a
+schedule.
+
+- **UAM fits** when you work in a browser, for example through Citrix or on a
+  phone, or when you use [GitLab](docs/guide/git-and-gitlab.md). It also fits
+  when you want [fixed guards](docs/guide/approvals-and-safety.md#git-guard)
+  for Git commands and
+  [routines](docs/guide/agents-and-automation.md#routines) that run on your
+  own Linux machine.
+- **The Copilot app fits** when you work on GitHub from your own desktop. It
+  has GitHub issues, pull requests and CI results built in, and it can run a
+  task in a cloud sandbox.
+
 ## Get started
 
-You need Linux, Node.js, and a current
-[GitHub Copilot CLI](https://github.com/github/copilot-cli) signed in to
-your Copilot account. If your CLI is too old, UAM shows the minimum
-version you need.
+You need Linux, a GitHub account with Copilot, and
+[Node.js](https://nodejs.org/en/download) 22 or newer for the Copilot CLI.
 
-1. **Install UAM.** Download an archive from
-   [Releases](https://github.com/RandomCodeSpace/unified-agent-manager/releases),
-   or install with Go:
+1. **Install UAM.** Get the release file with the commands in
+   [getting started](docs/guide/getting-started.md#2-install-uam), or install
+   with Go:
 
    ```sh
-   go install github.com/RandomCodeSpace/unified-agent-manager/cmd/uam@latest
+   go install -tags copilot_no_inprocess github.com/RandomCodeSpace/unified-agent-manager/cmd/uam@latest
    ```
 
-2. **Start it.**
+2. **Install the [GitHub Copilot CLI](https://github.com/github/copilot-cli).**
+   If it is too old later, UAM shows the version you need.
+
+   ```sh
+   npm install -g @github/copilot
+   ```
+
+3. **Start UAM.** Behind a company proxy,
+   [set its variables first](docs/guide/getting-started.md#1-set-the-company-proxy).
 
    ```sh
    uam web
    ```
 
-3. **Open the printed address** and sign in with the access token it shows.
-   Add a project folder, start a Thread, pick a model, and send your first
-   message.
+4. **Open the printed address** and sign in with the access token it shows.
+   Add a Project, start a Thread and send your first message.
+
+[Getting started](docs/guide/getting-started.md) has every step up to the first
+answer, and shows how to use UAM from a phone.
 
 UAM keeps running after you close the terminal or the browser. On systems with
 systemd it also starts itself at boot, without root
@@ -101,8 +128,6 @@ systemd it also starts itself at boot, without root
 machine, use the SSH forwarding command `uam web` prints, or see
 [running the service](docs/guide/running-the-service.md). Sign-in is always
 required.
-
-The full walk-through is in [getting started](docs/guide/getting-started.md).
 
 ## Commands
 
@@ -116,8 +141,10 @@ The full walk-through is in [getting started](docs/guide/getting-started.md).
 | `uam version` | Print the version |
 | `uam help` | Show help |
 
-`uam web` also accepts `--listen`, `--public-origin` and `--log-headers`; see
-the [web guide](docs/guide/index.md).
+`uam web` also accepts these flags:
+[`--listen`](docs/guide/running-the-service.md#listen-beyond-loopback),
+[`--public-origin`](docs/guide/running-the-service.md#same-host-https-reverse-proxy)
+and [`--log-headers`](docs/guide/running-the-service.md#log-request-headers).
 
 ## Good to know
 
@@ -152,10 +179,9 @@ make test-e2e
 make test-ui
 ```
 
-Release archives are static builds made with `-tags copilot_no_inprocess`;
-add that tag to `go install` for the same binary. Published tags already
-contain the built UI, so `go install` of a release does not need Node.js.
-See [testing](docs/testing/overview.md), [`web/README.md`](web/README.md) and
+Release archives are static builds made with `-tags copilot_no_inprocess`, as
+in the `go install` command above. Published tags already contain the built
+UI, so `go install` of a release does not need Node.js. See [testing](docs/testing/overview.md), [`web/README.md`](web/README.md) and
 [release preparation](docs/contributing/releasing.md).
 
 <details>

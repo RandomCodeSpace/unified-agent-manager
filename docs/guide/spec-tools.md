@@ -307,12 +307,12 @@ with the files that matched, or **Reason by the Utility model**.
 the extension for that Project until the catalog content changes, and
 leaves an **Undo** line until you close the view.
 
-- Settings → SDD with one Project picked shows **Suggested for
+- **Settings → Threads → SDD** with one Project picked shows **Suggested for
   <Project>** above the list, every suggestion, and **N dismissed ·
   Show** with **Suggest again** for each dismissed one.
 - A Spec Kit Thread's **Feature** panel shows up to 3 suggestions under
-  the installed extensions, with **See all**, which opens Settings → SDD
-  on the Project.
+  the installed extensions, with **See all**, which opens **Settings →
+  Threads → SDD** on the Project.
 
 ## Steps
 

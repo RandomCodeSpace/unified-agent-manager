@@ -20,10 +20,10 @@ Run `./scripts/docs help` for search and editing commands.
 | [[guide/backups]] | [docs/guide/backups.md](guide/backups.md) | current | Back up UAM's data and the Copilot sessions its Threads use, and restore a backup on this or another machine. | backups, export, import, restore, settings |
 | [[guide/conversation]] | [docs/guide/conversation.md](guide/conversation.md) | current | Composer, replies, diagrams, file previews, attachments, commands, /btw, queueing, branch, rewind, edit, export, and receipts. | conversation, composer, btw, queue, rewind, edit, receipts, evidence |
 | [[guide/copilot]] | [docs/guide/copilot.md](guide/copilot.md) | current | GitHub Copilot sign-in, models, effort, agents, skills, configuration, custom models (BYOM), and MCP servers. | copilot, models, effort, skills, byom, mcp, configuration |
-| [[guide/getting-started]] | [docs/guide/getting-started.md](guide/getting-started.md) | current | Requirements, starting uam web, connecting over SSH/LAN, signing in, boot service, installing as an app, and copying the source. | getting-started, install, sign-in, boot-service, pwa |
+| [[guide/getting-started]] | [docs/guide/getting-started.md](guide/getting-started.md) | current | From nothing to the first answer in eight steps, then a phone, updates and the boot service. | getting-started, install, copilot-cli, proxy, sign-in, phone, pwa, update, boot-service |
 | [[guide/git-and-gitlab]] | [docs/guide/git-and-gitlab.md](guide/git-and-gitlab.md) | current | Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration. | git, worktrees, changes, revert, gitlab |
 | [[guide/limitations]] | [docs/guide/limitations.md](guide/limitations.md) | current | Known limitations and out-of-scope behaviours of uam web. | limitations, caveats |
-| [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | current | Browser notifications, reconnecting, stopping/restarting uam web, network settings, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
+| [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | current | Browser notifications, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, access-token, file-links, reverse-proxy, loopback, daemon |
 | [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | current | Find a setting, turn features on or off, and configure Threads, models, accounts and the server. | settings, preferences, output-styles, task-defaults, configuration |
 | [[guide/spec-tools]] | [docs/guide/spec-tools.md](guide/spec-tools.md) | current | How a Thread follows Spec Kit or OpenSpec steps that a Project already uses. | spec-kit, openspec, threads, composer |
 | [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, sidebar ordering, Home, read state, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, home, unread, settle, archive, history, since-you-left |
@@ -56,7 +56,7 @@ Run `./scripts/docs help` for search and editing commands.
 
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
-| [[contributing/releasing]] | [docs/contributing/releasing.md](contributing/releasing.md) | current | How release tags, generated web bundles, version scripts, and GoReleaser packaging work. | releasing, goreleaser, versioning, ci |
+| [[contributing/releasing]] | [docs/contributing/releasing.md](contributing/releasing.md) | current | How release tags, generated web bundles, version scripts, and GoReleaser packaging work, and how to copy the source. | releasing, goreleaser, versioning, ci |
 | [[contributing/web]] | [web/README.md](../web/README.md) | current | Developing, mocking (?mock), building, linting, and testing the React/Vite SPA under web/. | web, vite, react, mock, frontend, contributing |
 
 ## Research & RFCs (`docs/research/`)

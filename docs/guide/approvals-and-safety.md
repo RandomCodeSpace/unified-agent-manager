@@ -19,10 +19,10 @@ Part of [[guide/index]].
 
 ## Approvals and questions
 
-New Threads start in **Safe** unless you change the default in Settings →
-New threads. In Safe, UAM leaves permission requests for you. Copilot
-can run some actions without requesting permission. UAM and provider
-rules can also refuse an action before you see a card.
+New Threads start in **Safe** unless you change the default in **Settings
+→ Threads → New threads**. In Safe, UAM leaves permission requests for
+you. Copilot can run some actions without requesting permission. UAM and
+provider rules can also refuse an action before you see a card.
 
 Open the Thread marked as needing input. Choose **Show** if the request
 is out of view. Review the command, path, proposed changes or URL and
@@ -147,12 +147,13 @@ and extra spending. These are instructions to the agent. UAM cannot
 infer the scope of your consent from a shell command.
 
 **Skip confirmation for direct Thread requests in Allow all** is on by
-default under Settings → Conversation → High risk. Turn it off to review
-every launch. A standalone command such as "Start thread" can authorize
-one launch in that turn. If you name a Project, UAM checks its name, ID
-or folder against the destination. Longer instructions and requests
-relayed by agents keep the launch card. A steer, Stop or leaving Allow
-all clears the shortcut. Asking to delegate never authorizes a Thread.
+default under **Settings → Threads → Conversation → High risk**. Turn it
+off to review every launch. A standalone command such as "Start thread"
+can authorize one launch in that turn. If you name a Project, UAM checks
+its name, ID or folder against the destination. Longer instructions and
+requests relayed by agents keep the launch card. A steer, Stop or leaving
+Allow all clears the shortcut. Asking to delegate never authorizes a
+Thread.
 
 A Thread with a budget always asks before spending outside it. When a
 launch also registers a Project in Allow all, one card covers both
@@ -211,15 +212,16 @@ shell will do or isolate it from your account.
 
 ## Execution mode
 
-The toolbar shows permissions and execution together. **Safe · Interactive**
-keeps you involved in both. **Plan** is for reviewing a proposed approach.
-**Autopilot** lets Copilot continue working across turns. Safe still
-holds permission requests in Autopilot. **Execution unknown** means
-the current execution mode could not be confirmed. A new Thread's draft
-offers the same choice, and Autopilot then starts before the first message.
-When an automatic continuation gives no reply and makes no tool call, UAM
-ends the run there. Copilot would otherwise continue up to its limit of
-continuations with nothing to show.
+The toolbar shows the effort, the permissions and the execution mode
+together, such as **Default · Safe**. It leaves out Interactive, the usual
+mode, in which Copilot stops after each turn and waits for you. **Plan**
+is for reviewing a proposed approach. **Autopilot** lets Copilot continue
+working across turns. Safe still holds permission requests in Autopilot.
+**Execution unknown** means the current execution mode could not be
+confirmed. A new Thread's draft offers the same choice, and Autopilot then
+starts before the first message. When an automatic continuation gives no
+reply and makes no tool call, UAM ends the run there. Copilot would
+otherwise continue up to its limit of continuations with nothing to show.
 
 **Allow all · Autopilot** combines continued execution with automatic
 permission grants. UAM asks you to confirm this combination, including
@@ -227,7 +229,7 @@ when you enter it through a command or plan review.
 
 ## Autopilot is a high-risk setting, off by default
 
-Enable it in Settings → Features → **Autopilot**.
+Enable it in **Settings → Features → Autopilot**.
 While disabled, UAM refuses commands such as `/autopilot` or `/goal`
 that would start it and withholds the corresponding plan actions.
 [[guide/agents-and-automation#Routines]] have their own Autopilot choice.
@@ -344,7 +346,7 @@ as the service user, with that user's credentials and without agent
 approval checks.** Enable it only if you would grant every token holder
 that access.
 
-In Settings → Features, enable **Terminal**, then open
+Enable **Settings → Features → Terminal**, then open
 it from the Thread header. Check the displayed directory before running
 anything, especially after switching Threads. The panel stays open.
 Use the new Thread's Terminal button to move to its Project or worktree.

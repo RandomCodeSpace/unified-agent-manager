@@ -1,7 +1,7 @@
 ---
 id: contributing/releasing
 kind: contributing
-summary: How release tags, generated web bundles, version scripts, and GoReleaser packaging work.
+summary: How release tags, generated web bundles, version scripts, and GoReleaser packaging work, and how to copy the source.
 status: current
 topics: [releasing, goreleaser, versioning, ci]
 covers:
@@ -19,6 +19,8 @@ covers:
   - scripts/version
   - scripts/test-version
   - scripts/test-next-alpha
+  - internal/cli/source.go
+  - internal/sourcebundle/
 ---
 
 # Release preparation
@@ -152,11 +154,13 @@ the tag and ancestry, validates the GoReleaser configuration, rebuilds and
 compares the tagged bundle, and runs govulncheck. A source commit without one (a
 run still going, or an unmerged alpha or beta source) runs the whole CI first.
 
-Require the `ci` job alongside CodeQL in branch protection. It needs every other
-job and fails when one failed or was cancelled, or was skipped although the
-`changes` outputs say it was needed, so a failed dependency cannot hide behind a
-skipped downstream job. The other jobs cannot be required by name, because most
-changes skip some of them. Coverage
+`main` requires three checks: the `ci` job of `ci.yml`, CodeQL and Socket
+Security. The last two are not workflows in this repository: CodeQL runs from
+GitHub's default code scanning setup and Socket Security is a GitHub App. The
+`ci` job needs every other job of its workflow and fails when one failed or was
+cancelled, or was skipped although the `changes` outputs say it was needed, so
+a failed dependency cannot hide behind a skipped downstream job. The other jobs
+cannot be required by name, because most changes skip some of them. Coverage
 thresholds are floors, not a guarantee that the percentage can never decrease.
 
 ## Merging
@@ -210,3 +214,20 @@ To run it now, start **Nightly alpha** from the Actions tab (or
 `gh workflow run nightly-alpha.yml`); it does nothing when there is no new
 commit. Stable releases stay manual: the owner prepares and pushes the tag as
 above.
+
+## Copy the source
+
+Each binary built with `make build`, `make install` or `go install` from a
+release tag carries the source tree it was built from, including the
+frontend. `uam source` writes that tree into a new or empty directory:
+
+```sh
+uam source --module gitlab.com/your-group/uam ./uam
+```
+
+`--module` moves the copy to another Go module path. Every text file then
+names the new path in place of the original: `go.mod`, Go imports, the
+Makefile, release settings and repository links. Without `--module` the copy
+is unchanged. The copy has no Git history; run `git init` in it to start one.
+A binary built with plain `go build` from a source checkout has no archive
+and says so.

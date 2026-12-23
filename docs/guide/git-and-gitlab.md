@@ -74,17 +74,17 @@ already exists, choose it under Local. UAM leaves a branch you selected
 in place when removing the worktree.
 
 **Names and locations.** UAM names new branches from the Thread name or
-first message. For example, “Add dark mode” can become `uam/add-dark-mode`.
-A new branch has no upstream yet. To publish it from its checkout, verify
-the current branch and run `git push -u origin HEAD`. **Settings → Projects
-& worktrees → Branch prefix** changes the default `uam/` for future
-branches. **Edit project → Branch prefix** overrides it for one Project.
-Renaming a Thread leaves its branch alone.
+first message. For example, “Add dark mode” can become
+`uam/add-dark-mode`. A new branch has no upstream yet. To publish it from
+its checkout, verify the current branch and run `git push -u origin HEAD`.
+**Settings → Threads → Projects & worktrees → Branch prefix** changes the
+default `uam/` for future branches. **Edit project → Branch prefix**
+overrides it for one Project. Renaming a Thread leaves its branch alone.
 
 Look under `<repository>/.worktrees/` unless you set Copilot's
-`worktreePathTemplate` in your user settings. **Settings → Projects &
-worktrees** lists managed worktrees, space used, pending work and recent
-removals. It also lists worktrees left in older locations.
+`worktreePathTemplate` in your user settings. **Settings → Threads →
+Projects & worktrees** lists managed worktrees, space used, pending work
+and recent removals. It also lists worktrees left in older locations.
 
 **Branching the conversation.** [[guide/conversation#Branch from here]]
 in a worktree makes a separate worktree at the source's **current commit**.
@@ -200,14 +200,14 @@ Two independent settings can act on the same failure.
 
 ## GitLab issues for specs
 
-**Settings → SDD → Start specs from GitLab issues**, off by default, lets
-a Thread's first Spec Kit or OpenSpec step start from one issue of the
-Project's GitLab project. It uses `glab`, not the credentials above:
-the Project's `origin` must be a GitLab remote, and `glab` must be
+**Settings → Threads → SDD → Start specs from GitLab issues**, off by
+default, lets a Thread's first Spec Kit or OpenSpec step start from one
+issue of the Project's GitLab project. It uses `glab`, not the credentials
+above: the Project's `origin` must be a GitLab remote, and `glab` must be
 installed and signed in for that host. UAM checks with
-`glab auth status --hostname <host>` once per host every five minutes,
-and reads each issue with one `glab issue view <iid> --output json`.
-It never lists or searches issues and never writes to them.
+`glab auth status --hostname <host>` once per host every five minutes, and
+reads each issue with one `glab issue view <iid> --output json`. It never lists or searches
+issues and never writes to them.
 
 Every `glab` run starts without a shell, with a 20-second limit and a
 1 MiB output limit. Where no session bus runs, UAM sets
