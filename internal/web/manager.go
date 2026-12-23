@@ -1,3 +1,22 @@
+// To find a fault, read these files in this order. The log names the Thread, the
+// request and the reason at each step.
+//
+// A message was sent twice:
+//   - queue.go: drain, sendNow and steerQueued take it from the queue
+//   - send.go: send gives it to the provider and keeps its outcome
+//   - sent_prompt.go: what a start does with one that was on its way
+//   - commands.go: ledgerLocked, which answers a request that comes again
+//
+// A worktree or branch was not deleted:
+//   - worktree_cleanup.go: removeThreadWorktree, as its Thread is put away
+//   - branch_sweep.go: mergedWork and takeWorktree, then and each hour
+//   - branch_merged.go: branchProof, whether the work is merged
+//
+// An approval did not come to the page:
+//   - pre_tool_use.go: what is refused, or made to ask, before a request
+//   - items.go: upsertInteractionLocked takes the provider's request
+//   - mode.go: decideLocked, whether UAM answers it (ship.go for a Ship)
+//   - session.go: public and pendingKinds, what the page gets
 package web
 
 import (
@@ -144,6 +163,11 @@ type Manager struct {
 	// branchReadHook, when set (under mu), runs after refreshBranches read
 	// git and before it applies the reads; tests interleave a switch there.
 	branchReadHook func()
+	// shipRuleHook, when set (under mu), runs before a Ship's limits read the
+	// disk for a permission request; tests make the disk slow there.
+	shipRuleHook func()
+	// shipRuleWait is how long that read may take before the owner is asked.
+	shipRuleWait time.Duration
 	// pendingMu orders unsaved git work reads the same way (git_pending.go).
 	pendingMu sync.Mutex
 	// settingsMu orders settings changes, so the stored and published
@@ -394,6 +418,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		cliKick:        make(chan struct{}, 1),
 		quotaTick:      quotaCheck,
 		spawnWait:      viewWait,
+		shipRuleWait:   10 * time.Second,
 
 		titleSlots: make(chan struct{}, maxTitleJobs),
 		imageJobs:  make(chan imageJob, maxImageJobs),

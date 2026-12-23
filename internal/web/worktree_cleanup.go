@@ -119,13 +119,15 @@ type worktreeSize struct {
 
 // worktreeState is the Manager's worktree bookkeeping: ops serialises
 // removing and recreating, sweeping the hourly clean-up (kickFinishedWork),
-// settling its settling, and remotes the deletions on origin; the rest is under
-// mu.
+// settling its settling, and remotes the deletions on origin; logging guards
+// the log of removals and its file, and is never taken while holding mu; the
+// rest is under mu.
 type worktreeState struct {
 	ops       sync.Mutex
 	sweeping  sync.Mutex
 	settling  sync.Mutex
 	remotes   sync.Mutex
+	logging   sync.Mutex
 	sizes     map[string]worktreeSize
 	queue     []string
 	measuring bool
@@ -866,6 +868,7 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	defer m.worktrees.ops.Unlock()
 	if info, err := lstatInParent(path); err != nil || !info.IsDir() {
 		if !errors.Is(err, fs.ErrNotExist) {
+			log.Info("worktree and branch kept", "session", put.log.TaskID, "why", "its folder cannot be read")
 			return true
 		}
 		m.mu.Lock()
@@ -877,7 +880,7 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	if put.dir != "" {
 		repo, _, _ = openRepo(m.ctx, put.dir)
 	}
-	var proof mergeProof
+	proof := mergeProof{kept: "UAM did not make it, or its project is gone"}
 	if repo != nil && m.madeBranch(repo.common, branch) {
 		// Read while the worktree is there: its HEAD's reflog goes with it.
 		// What the sweep read before can be old: a commit made since then
@@ -894,6 +897,9 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	removed.ProjectID, removed.TaskID, removed.Thread = put.log.ProjectID, put.log.TaskID, put.log.Thread
 	removed.BranchRemoved = proof.tip != "" && m.takeMergedBranch(repo, branch, proof) ||
 		put.deleted && m.removeThreadBranch(put.dir, path, branch)
+	if !removed.BranchRemoved {
+		log.Info("branch kept", "session", put.log.TaskID, "branch", branch, "why", cmp.Or(proof.kept, "it is needed, or git refused"))
+	}
 	m.logRemoved(removed)
 	return true
 }
@@ -1332,8 +1338,8 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 // removedLog is the worktrees removed on settling, newest first; empty, never
 // nil, so the list serves [] rather than null.
 func (m *Manager) removedLog() []RemovedWorktree {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.worktrees.logging.Lock()
+	defer m.worktrees.logging.Unlock()
 	m.loadRemovedLocked()
 	return append([]RemovedWorktree{}, m.worktrees.removed...)
 }
@@ -1342,6 +1348,8 @@ func (m *Manager) removedLogPath() string {
 	return filepath.Join(filepath.Dir(m.store.Path()), removedLogFile)
 }
 
+// loadRemovedLocked reads the log of removals once. The caller holds
+// worktrees.logging.
 func (m *Manager) loadRemovedLocked() {
 	if m.worktrees.loaded {
 		return
@@ -1367,17 +1375,15 @@ func (m *Manager) loadRemovedLocked() {
 // logRemoved records a removal on settling, keeping the newest
 // maxRemovedLog.
 func (m *Manager) logRemoved(r RemovedWorktree) {
-	m.mu.Lock()
+	m.worktrees.logging.Lock()
+	defer m.worktrees.logging.Unlock()
 	m.loadRemovedLocked()
 	list := append([]RemovedWorktree{r}, m.worktrees.removed...)
 	m.worktrees.removed = list[:min(len(list), maxRemovedLog)]
-	list = slices.Clone(m.worktrees.removed)
-	unreadable := m.worktrees.unreadable
-	m.mu.Unlock()
-	if unreadable {
+	if m.worktrees.unreadable {
 		return
 	}
-	data, err := json.Marshal(list)
+	data, err := json.Marshal(m.worktrees.removed)
 	if err == nil {
 		err = atomicfile.Write(m.removedLogPath(), ".worktrees-*", data)
 	}

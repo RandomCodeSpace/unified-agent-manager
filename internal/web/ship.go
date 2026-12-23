@@ -605,6 +605,11 @@ func (m *Manager) dropShipLocked(s *webSession) {
 		}
 	}
 	s.ship = nil
+	for _, ix := range s.interactions {
+		if ix.State == agentapi.InteractionPending && ix.judged() {
+			m.decideAgainLocked(s, ix)
+		}
+	}
 	m.persistLocked(s)
 }
 
@@ -1610,10 +1615,81 @@ func fetchBranch(ctx context.Context, dir, branch string) error {
 // request ix, whatever s's mode: only in a turn one of the Ship's own messages
 // started, not in one of the owner's or of another Thread. To leave the
 // provider's sandbox is more than the click gave: the repository's hooks would
-// leave it too. The caller holds mu.
+// leave it too. Nor does the click hold for a turn the owner stops. While
+// ix.judged it is not known yet (judgeShipLocked). The caller holds mu.
 func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
-	return s.shipping() && s.activeTiming >= 0 && s.turnOrigin == turnShip && ix.Kind == agentapi.InteractionPermission && ix.Cwd != "" && !ix.LeavesSandbox &&
-		shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}.allow(ix.Command)
+	if !s.shipping() || s.stopping() || s.activeTiming < 0 || s.turnOrigin != turnShip || ix.Kind != agentapi.InteractionPermission || ix.Cwd == "" || ix.LeavesSandbox {
+		ix.ship = nil
+		return false
+	}
+	l := shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}
+	if v := ix.ship; v == nil || v.limits != l || v.command != ix.Command {
+		m.judgeShipLocked(s, ix, l)
+	}
+	return ix.ship.allowed
+}
+
+// shipVerdict is whether limits allow command, false until known.
+type shipVerdict struct {
+	limits         shipLimits
+	command        string
+	known, allowed bool
+}
+
+// judged reports whether ix waits for its shipVerdict.
+func (ix *interaction) judged() bool {
+	return ix.ship != nil && !ix.ship.known
+}
+
+// judgeShipLocked finds out whether l allows ix's command without holding mu:
+// that reads the disk, and a slow one would hold up every Thread. Then the whole
+// decision runs again, on what holds by then: ix is answered, or waits for the
+// owner, as it does after a stop and when the disk takes too long. The caller
+// holds mu.
+func (m *Manager) judgeShipLocked(s *webSession, ix *interaction, l shipLimits) {
+	v := &shipVerdict{limits: l, command: ix.Command}
+	ix.ship = v
+	hook, stopSeq := m.shipRuleHook, s.stopSeq
+	answer := func(allowed bool) {
+		defer log.Recover("ship permission", &m.mu)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if ix.ship != v || v.known {
+			return
+		}
+		before := m.summaryLocked(s)
+		v.known, v.allowed = true, allowed && s.stopSeq == stopSeq
+		if ix.State != agentapi.InteractionPending || s.removed || m.closed {
+			return
+		}
+		m.decideAgainLocked(s, ix)
+		if ix.ship == v && v.allowed {
+			ix.ship = nil // held for another reason: a later look reads the disk again
+		}
+		m.changedLocked(s, before)
+	}
+	late := time.AfterFunc(m.shipRuleWait, func() { answer(false) })
+	m.wg.Go(func() {
+		if hook != nil {
+			hook()
+		}
+		allowed := false
+		func() {
+			defer log.Recover("ship rules") // then the owner decides
+			allowed = v.limits.allow(v.command)
+		}()
+		late.Stop()
+		answer(allowed)
+	})
+}
+
+// decideAgainLocked decides ix, which waited for its shipVerdict, on what holds
+// now. The caller holds mu and publishes the Thread.
+func (m *Manager) decideAgainLocked(s *webSession, ix *interaction) {
+	if !m.autoAllowLocked(s, ix) && !ix.claimed() {
+		m.childAskOnceLocked(s, ix)
+	}
+	m.publishInteractionLocked(s, ix)
 }
 
 // shipLimits is what a Ship's click allows: its repository on the host, its

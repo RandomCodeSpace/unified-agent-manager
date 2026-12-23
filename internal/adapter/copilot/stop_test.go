@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -646,5 +647,88 @@ func TestWebErrorShutdownReleasesTheSession(t *testing.T) {
 		if !closed {
 			t.Fatal("the session's tools were not stopped")
 		}
+	}
+}
+
+// slowSession is a session whose CLI takes a prompt or a mode change once
+// served is closed, unless the call was given up before that.
+type slowSession struct {
+	*runtimeSession
+	served  chan struct{}
+	started chan string
+}
+
+func (s slowSession) wait(ctx context.Context, call string) error {
+	s.started <- call
+	select {
+	case <-s.served:
+		return nil
+	case <-ctx.Done():
+		time.Sleep(time.Millisecond) // the call ends a moment after
+		s.mu.Lock()
+		s.toolCalls = append(s.toolCalls, call+" given up")
+		s.mu.Unlock()
+		return ctx.Err()
+	}
+}
+
+func (s slowSession) Send(ctx context.Context, msg copilot.MessageOptions) (string, error) {
+	if err := s.wait(ctx, "send"); err != nil {
+		return "", err
+	}
+	return s.runtimeSession.Send(ctx, msg)
+}
+
+func (s slowSession) SetExecutionMode(ctx context.Context, mode rpc.SessionMode) error {
+	if err := s.wait(ctx, "mode"); err != nil {
+		return err
+	}
+	return s.runtimeSession.SetExecutionMode(ctx, mode)
+}
+
+// What uam does to the session by itself ends with the conversation, before
+// the session detaches: a continuation of a stalled turn, or a mode change
+// after a Stop, that is on its way at Close never reaches the session that a
+// reopen has by then.
+func TestWebNothingActsOnTheSessionAfterClose(t *testing.T) {
+	shortStall(t)
+	webStopRPCWait = time.Minute
+	ctx := context.Background()
+	for call, start := range map[string]func(*testing.T, webHarness, *conversation){
+		"send": func(t *testing.T, h webHarness, _ *conversation) {
+			h.fs.onEvent(ev("ts-1", &rpc.AssistantTurnStartData{TurnID: "0"}))
+			waitFor(t, "the abort of the stalled request", func() bool { return h.fs.abortCount() == 1 })
+			abortedIdle(h, 1)
+		},
+		"mode": func(t *testing.T, h webHarness, c *conversation) {
+			c.control.Lock()
+			mustOK(t, h.conv.Cancel(ctx))
+			c.control.Unlock()
+		},
+	} {
+		t.Run(call, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, runtime, c := autopilotHarness(t)
+				startTurn(t, h)
+				slow := slowSession{runtime, make(chan struct{}), make(chan string, 4)}
+				useSession(h.conv, slow)
+				start(t, h, c)
+				if got := <-slow.started; got != call {
+					t.Fatalf("%s started, want %s", got, call)
+				}
+				before := len(h.fs.sentMessages())
+				mustOK(t, h.conv.Close(ctx))
+				close(slow.served)
+				synctest.Wait()
+				if n := len(h.fs.sentMessages()); n != before || runtime.mode() != "autopilot" {
+					t.Errorf("after Close: %d messages sent, mode %s", n-before, runtime.mode())
+				}
+				h.fs.mu.Lock()
+				defer h.fs.mu.Unlock()
+				if want := []string{call + " given up", "disconnect"}; !slices.Equal(h.fs.toolCalls, want) {
+					t.Errorf("calls = %q, want %q", h.fs.toolCalls, want)
+				}
+			})
+		})
 	}
 }

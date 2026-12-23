@@ -66,6 +66,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if err != nil {
 		return nil, err
 	}
+	c.ctx, c.end = context.WithCancel(context.Background())
 	c.tools, c.uamTools = gate, uamTools
 	if req.ConversationID == "" {
 		c.selected = req.Model
@@ -257,7 +258,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	// The open after the owner applies current settings turns the GitHub
 	// server off again, ending the Thread's own switch.
 	if req.ApplyMCPSettings {
-		go c.turnOffGitHubMCP(ctx)
+		go c.turnOffGitHubMCP()
 	}
 	// The first proof waits for the runtime to start its tools, which
 	// includes connecting the built-in GitHub MCP server when it is on (over

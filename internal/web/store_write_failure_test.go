@@ -3,13 +3,18 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -197,5 +202,88 @@ func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
 	}
 	if _, err := os.Stat(st.Path()); !os.IsNotExist(err) {
 		t.Fatalf("a new state file was written: %v", err)
+	}
+}
+
+// flushParts, ledgerLocked and a rewind drop the error of encoding these: no
+// value of them can fail. A field that could is found here.
+func TestSavedPartsAlwaysEncode(t *testing.T) {
+	t.Parallel()
+	custom := reflect.TypeFor[json.Marshaler]()
+	text := reflect.TypeFor[encoding.TextMarshaler]()
+	var check func(path string, typ reflect.Type)
+	check = func(path string, typ reflect.Type) {
+		switch kind := typ.Kind(); {
+		case typ == reflect.TypeFor[time.Time](): // of the clock, or read from JSON
+		case typ.Implements(custom) || typ.Implements(text) || reflect.PointerTo(typ).Implements(custom) || reflect.PointerTo(typ).Implements(text):
+			t.Errorf("%s (%s) encodes itself, which can fail", path, typ)
+		case kind == reflect.Pointer || kind == reflect.Slice || kind == reflect.Array:
+			check(path, typ.Elem())
+		case kind == reflect.Struct:
+			for f := range typ.Fields() {
+				if (f.IsExported() || f.Anonymous) && f.Tag.Get("json") != "-" {
+					check(path+"."+f.Name, f.Type)
+				}
+			}
+		case kind == reflect.Bool || kind == reflect.String || kind >= reflect.Int && kind <= reflect.Uintptr:
+		default:
+			t.Errorf("%s (%s) has values that do not encode", path, typ)
+		}
+	}
+	for _, v := range []any{QueuedPrompt{}, sentPrompt{}, Submission{}, agentapi.CommandResult{}, agentapi.RewindResult{}} {
+		check(reflect.TypeOf(v).Name(), reflect.TypeOf(v))
+	}
+}
+
+// The log says why a waiting message is held or sent, which gate decided a
+// permission request, and why a branch stays, by ids and without their text.
+func TestLogSaysWhatWasDecided(t *testing.T) {
+	var logs lockedBuffer
+	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { uamlog.SetLogger(previous) })
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, worktreeRepo(t), "")
+	conv := ts.prov.Last()
+	said := func(parts ...string) {
+		t.Helper()
+		waitUntil(t, strings.Join(parts, " "), func() bool {
+			return slices.ContainsFunc(strings.Split(logs.String(), "\n"), func(line string) bool {
+				return !slices.ContainsFunc(append(parts, sum.ID), func(part string) bool { return !strings.Contains(line, part) })
+			})
+		})
+	}
+	mustSubmit(t, ts.m, sum.ID, "first secret words", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	waits := mustUUID(t)
+	mustSubmit(t, ts.m, sum.ID, "second secret words", waits, ModeQueue, SubmissionQueued)
+	ts.m.mu.Lock()
+	ts.m.kickDrainLocked(ts.m.sessions[sum.ID])
+	ts.m.mu.Unlock()
+	said("queued message", waits, "held: the thread is busy")
+
+	ask := func(id string) {
+		conv.EmitInteraction(agentapi.Interaction{
+			ID: id, Kind: agentapi.InteractionPermission, Command: "cat secret-words", State: agentapi.InteractionPending,
+			Options: []agentapi.Option{{ID: "once", AllowOnce: true}, {ID: "deny", Reject: true}},
+		})
+	}
+	ask("held")
+	said("permission request", "request=held", "gate=owner", "allowed=false")
+	if _, err := ts.m.SetMode(sum.ID, string(store.ModeYolo)); err != nil {
+		t.Fatal(err)
+	}
+	said("permission request", "request=held", `gate="allow all"`, "allowed=true")
+
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	said("queued message", waits, "sent: accepted")
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitIdle(t, ts.m, sum.ID)
+	if _, err := ts.m.Settle(sum.ID); err != nil {
+		t.Fatal(err)
+	}
+	said("branch kept", sum.Worktree.Branch)
+	if strings.Contains(logs.String(), "secret") {
+		t.Errorf("the log has the text of a message or command:\n%s", logs.String())
 	}
 }

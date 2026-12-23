@@ -131,33 +131,63 @@ func (m *Manager) syncAssisted(provider string) {
 // the provider's policy or the request (one to leave the sandbox) leaves it to
 // a person, and also holds requests that use UAM itself (usesUAMLocked) and
 // calls preToolUse made ask.
-// It reports whether it claimed ix.
+// It reports whether it claimed ix, which it also does until it is known
+// whether the Ship allows it: then it runs again.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	ix.Hold = ""
-	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
-	shipped := s.mode != store.ModeYolo && !assisted && m.shipAllowsLocked(s, ix)
-	if s.mode != store.ModeYolo && !assisted && !shipped || !m.autoAnswerableLocked(s, ix) {
+	if !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
+	claimed, gate := m.decideLocked(s, ix)
+	if gate != "" {
+		id, request, mode := s.id, ix.ID, string(s.mode)
+		m.logLocked(func() {
+			log.Info("permission request", "session", id, "request", request, "mode", mode, "gate", gate, "allowed", claimed)
+		})
+	}
+	return claimed
+}
+
+// decideLocked is autoAllowLocked for a request uam may answer. It also names
+// the gate that decided, "" while a Ship's limits are not read yet.
+func (m *Manager) decideLocked(s *webSession, ix *interaction) (claimed bool, gate string) {
+	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
+	shipped := false
+	if s.mode != store.ModeYolo && !assisted {
+		if shipped = m.shipAllowsLocked(s, ix); ix.judged() {
+			return true, ""
+		} else if !shipped {
+			return false, "owner"
+		}
+	} else {
+		ix.ship = nil // its verdict no longer decides
+	}
 	decision := allowOnceDecision(ix)
+	gate = "allow all"
 	if s.mode != store.ModeYolo {
+		gate = "ship"
 		if !shipped {
-			decision = ix.Assisted.Accept
+			decision, gate = ix.Assisted.Accept, "assisted review"
 		}
 		// The request the CLI raises for a call preToolUse made ask says
 		// why in its own text; another held one tells the owner here.
 		if s.askedLocked(ix) {
-			return false
+			return false, "asked before the call"
 		}
-		if ix.Hold = m.usesUAMLocked(append([]string{ix.Command, ix.ToolArgs}, ix.URLs...)...); ix.Hold == "" && ix.LeavesSandbox && decision == "" {
+		if ix.Hold = m.usesUAMLocked(append([]string{ix.Command, ix.ToolArgs}, ix.URLs...)...); ix.Hold != "" {
+			return false, "uses UAM"
+		}
+		if ix.LeavesSandbox && decision == "" {
 			ix.Hold = sandboxHold
-		}
-		if ix.Hold != "" {
-			return false
+			return false, "leaves the sandbox"
 		}
 	}
+	if decision == "" {
+		return false, "the provider wants a person"
+	}
 	ix.shipped = shipped
-	return m.allowOnceLocked(s, ix, decision, assisted)
+	m.allowOnceLocked(s, ix, decision, assisted)
+	return true, gate
 }
 
 // autoAnswerableLocked reports whether uam may answer ix on its own at all:
@@ -186,15 +216,12 @@ func allowOnceDecision(ix *interaction) string {
 }
 
 // allowOnceLocked claims ix and answers it with decision, a single-use
-// allow, recorded as allowed by an assisted review or yolo. It reports whether
-// there was one. The caller holds m.mu.
-func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision string, assisted bool) bool {
-	if decision == "" {
-		return false
-	}
+// allow, recorded as allowed by an assisted review or yolo. The caller holds
+// m.mu.
+func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision string, assisted bool) {
 	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: decision, Auto: true, Assisted: assisted}
 	mode, stopSeq, retried := s.mode, s.stopSeq, ix.autoRetried
-	ix.answering, ix.yolo, ix.assisted = true, true, assisted
+	ix.answering, ix.yolo, ix.assisted, ix.ship = true, true, assisted, nil
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("automatic approval", &m.mu)
@@ -213,7 +240,7 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			if s.conv == conv && s.mode == mode && s.stopSeq == stopSeq && s.ixIdx[id] == ix && !ix.autoRetried && !s.budget.Reached && s.stage == StageActive {
-				ix.autoRetried = true
+				ix.autoRetried, ix.ship = true, nil
 				before := m.summaryLocked(s)
 				if m.autoAllowLocked(s, ix) {
 					m.publishInteractionLocked(s, ix)
@@ -222,7 +249,6 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 			}
 		}
 	}()
-	return true
 }
 
 // autoAllowPendingLocked applies yolo mode to every pending permission
@@ -232,9 +258,12 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 // allowed by that switch.
 func (m *Manager) autoAllowPendingLocked(s *webSession, switched bool) {
 	for _, ix := range s.interactions {
-		hold := ix.Hold
+		hold, judged := ix.Hold, ix.judged()
 		if m.autoAllowLocked(s, ix) {
 			ix.switched = switched && s.mode == store.ModeYolo && !ix.assisted
+			m.publishInteractionLocked(s, ix)
+		} else if judged && !ix.judged() {
+			m.childAskOnceLocked(s, ix)
 			m.publishInteractionLocked(s, ix)
 		} else if ix.Hold != hold {
 			m.publishInteractionLocked(s, ix)

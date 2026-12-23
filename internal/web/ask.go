@@ -32,7 +32,7 @@ type Ask struct {
 func (s *webSession) pendingAsk() *Ask {
 	var first *interaction
 	for _, ix := range s.interactions {
-		if ix.State != agentapi.InteractionPending || ix.yolo {
+		if ix.State != agentapi.InteractionPending || ix.claimed() {
 			continue
 		}
 		if ix.Kind == agentapi.InteractionPermission {

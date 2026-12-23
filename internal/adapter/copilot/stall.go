@@ -246,7 +246,11 @@ func (c *conversation) subagentToolRunningLocked(agentID string) bool {
 // then ends and the main agent goes on.
 func (c *conversation) cancelStalledSubagent(conv, agentID string) {
 	defer log.Recover("copilot stalled subagent cancel", &c.mu, &c.p.mu)
-	ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
+	if !c.begin() {
+		return
+	}
+	defer c.acting.Done()
+	ctx, cancel := context.WithTimeout(c.ctx, webStopRPCWait)
 	defer cancel()
 	if err := c.cancelSubagent(ctx, agentID, fmt.Sprintf(stopCauseStall, seconds(webStallAfter))); err != nil {
 		log.Warn("copilot stalled subagent not cancelled", "conversation", conv, "agent", agentID, "error", errText(err))
@@ -261,7 +265,11 @@ const emptyContinuationNote = "Autopilot stopped: its last automatic continuatio
 // gave nothing. A failed abort leaves the CLI to continue, as it would have.
 func (c *conversation) abortEmptyContinuation(sess sdkSession) {
 	defer log.Recover("copilot empty continuation abort", &c.mu, &c.p.mu)
-	ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
+	if !c.begin() {
+		return
+	}
+	defer c.acting.Done()
+	ctx, cancel := context.WithTimeout(c.ctx, webStopRPCWait)
 	defer cancel()
 	err := sess.Abort(ctx)
 	if err == nil {
@@ -277,7 +285,11 @@ func (c *conversation) abortEmptyContinuation(sess sdkSession) {
 // to Stop, and the watch looks again later.
 func (c *conversation) abortStalled(sess sdkSession) {
 	defer log.Recover("copilot stall abort", &c.mu, &c.p.mu)
-	ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
+	if !c.begin() {
+		return
+	}
+	defer c.acting.Done()
+	ctx, cancel := context.WithTimeout(c.ctx, webStopRPCWait)
 	defer cancel()
 	err := sess.Abort(ctx)
 	if err == nil {
@@ -318,7 +330,11 @@ func (c *conversation) continueStalledLocked() bool {
 // with the reason.
 func (c *conversation) sendContinuation(sess sdkSession, bound time.Duration) {
 	defer log.Recover("copilot stall continuation", &c.mu, &c.p.mu)
-	ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
+	if !c.begin() {
+		return
+	}
+	defer c.acting.Done()
+	ctx, cancel := context.WithTimeout(c.ctx, webStopRPCWait)
 	_, err := sess.Send(ctx, copilot.MessageOptions{Prompt: stallPrompt, DisplayPrompt: fmt.Sprintf(stallRetriedNote, seconds(bound)), Source: stallSource})
 	cancel()
 	if err == nil {
@@ -330,7 +346,7 @@ func (c *conversation) sendContinuation(sess sdkSession, bound time.Duration) {
 		}
 		// A Stop came while the continuation was on its way, and its abort
 		// reached the CLI first: abort what the continuation started, with
-		// time of its own.
+		// time of its own, also when the conversation ends meanwhile.
 		ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
 		defer cancel()
 		if err := sess.Abort(ctx); err != nil {

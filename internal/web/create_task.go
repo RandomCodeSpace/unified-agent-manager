@@ -1231,6 +1231,16 @@ func (m *Manager) childAskLocked(s *webSession, ix *interaction) {
 	m.childWaitingLocked(s)
 }
 
+// childAskOnceLocked is childAskLocked for a request that is the owner's again:
+// its creator can know of it. The caller holds mu.
+func (m *Manager) childAskOnceLocked(s *webSession, ix *interaction) {
+	if !ix.told {
+		m.childAskLocked(s, ix)
+	} else {
+		m.childWaitingLocked(s)
+	}
+}
+
 // childWaitingLocked keeps the creator of s told which question s waits on
 // for the owner: the newest one still open, when it is not the one the
 // creator was last told of; a waiting note not yet delivered goes once none
@@ -1242,7 +1252,7 @@ func (m *Manager) childWaitingLocked(s *webSession) {
 	}
 	var open *interaction
 	for j := len(s.interactions) - 1; j >= 0 && open == nil; j-- {
-		if o := s.interactions[j]; o.told && o.State == agentapi.InteractionPending && !o.yolo {
+		if o := s.interactions[j]; o.told && o.State == agentapi.InteractionPending && !o.claimed() {
 			open = o
 		}
 	}

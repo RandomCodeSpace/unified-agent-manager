@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -76,6 +77,7 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	}
 	if out.Deny != "" {
 		m.count("tool_refusals")
+		log.Info("tool call refused before a permission request", "session", s.id, "call", use.ToolCallID)
 	}
 	return out
 }

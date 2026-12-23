@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -755,5 +756,26 @@ func TestRestoreWaitsForBranchRemoval(t *testing.T) {
 	noErr(t, <-restored)
 	if got, want := gitOutput(t, path, "rev-parse", "HEAD"), gitOutput(t, repo, "rev-parse", "origin/main"); got != want {
 		t.Fatalf("restored tip = %s, want %s", got, want)
+	}
+}
+
+// The log of removals is read without the Manager's lock: a slow disk under it
+// holds up no Thread.
+func TestRemovedLogIsReadWithoutTheLock(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	noErr(t, syscall.Mkfifo(m.removedLogPath(), 0o600)) // a read waits for the writer
+	read := make(chan []RemovedWorktree, 1)
+	go func() { read <- m.removedLog() }()
+	disk, err := os.OpenFile(m.removedLogPath(), os.O_WRONLY, 0) // the read has begun
+	noErr(t, err)
+	free := lockWithin(&m.mu, 5*time.Second)
+	if free {
+		m.mu.Unlock()
+	}
+	_, err = disk.WriteString(`[{"path":"/first"}]`)
+	noErr(t, errors.Join(err, disk.Close()))
+	if got := <-read; !free || len(got) != 1 || got[0].Path != "/first" {
+		t.Fatalf("lock free while it is read %v, removed = %+v", free, got)
 	}
 }

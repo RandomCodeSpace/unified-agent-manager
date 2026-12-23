@@ -178,11 +178,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 			ix.Resolution = "Automatic approval failed. You can answer this request."
 			m.upsertItemLocked(s, agentapi.Item{ID: "auto-answer-" + ix.ID, Kind: agentapi.ItemNotice, Text: ix.Title + ": " + ix.Resolution, Time: m.now()}, true)
 			// The request is the owner's now: the creator hears of it.
-			if !ix.told {
-				m.childAskLocked(s, ix)
-			} else {
-				m.childWaitingLocked(s)
-			}
+			m.childAskOnceLocked(s, ix)
 			m.publishInteractionLocked(s, ix)
 		}
 		m.changedLocked(s, before)
@@ -196,7 +192,7 @@ func interactionOpen(ix *interaction) error {
 	case agentapi.InteractionExpired:
 		return newError(http.StatusGone, msgInteractionExpired)
 	case agentapi.InteractionPending:
-		if ix.answering {
+		if ix.answering || ix.judged() {
 			return newError(http.StatusConflict, "the interaction is already being answered")
 		}
 		return nil

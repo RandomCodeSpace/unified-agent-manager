@@ -197,6 +197,36 @@ func (m *Manager) pauseQueueLocked(s *webSession) {
 		s.queue[i].Waits = false
 	}
 	s.queuePaused, s.queueChanged = true, true
+	id, request, state := s.id, s.queue[0].RequestID, s.state()
+	m.logLocked(func() { log.Info("queue paused", "session", id, "request", request, "state", state) })
+}
+
+// queueHeldLocked is why nothing of s's queue can be sent now, "" when its head
+// may go. The caller holds mu.
+func (m *Manager) queueHeldLocked(s *webSession) string {
+	switch {
+	case len(s.queue) == 0:
+		return "nothing to send"
+	case m.closed:
+		return "UAM stops"
+	case s.removed:
+		return "the thread is deleted"
+	case s.retryDue:
+		return "a retry goes first"
+	case m.backups.hold != nil:
+		return "a backup runs"
+	case s.queuePaused && !s.queue[0].Waits:
+		return "the queue is paused"
+	case s.queueSending != nil:
+		return "another message is on its way"
+	case busy(s.state()):
+		return "the thread is busy"
+	case s.budget.Reached:
+		return "the budget is reached"
+	case s.compacting && s.conv != nil:
+		return "a compaction runs"
+	}
+	return ""
 }
 
 // kickDrainLocked has the queue's head sent once nothing else holds s.op.
@@ -221,9 +251,19 @@ func (m *Manager) kickDrainLocked(s *webSession) {
 func (m *Manager) drain(s *webSession) {
 	s.op.Lock()
 	defer s.op.Unlock()
+	// Of the head: held and why, or sent and how. Logged once mu is free.
+	var request, result string
+	defer func() {
+		if request != "" && result != "" {
+			log.Info("queued message", "session", s.id, "request", request, "result", result)
+		}
+	}()
 	m.awaitConfirmed(s) // that message may come back before the head
 	m.mu.Lock()
 	m.awaitQueueLocked(s)
+	if len(s.queue) > 0 {
+		request = s.queue[0].RequestID
+	}
 	if reqID := m.steerablePeerLocked(s); reqID != "" {
 		m.mu.Unlock()
 		if err := m.steerQueued(s, reqID, true); err != nil {
@@ -234,7 +274,8 @@ func (m *Manager) drain(s *webSession) {
 	}
 	// A compaction that holds the conversation holds the queue, and so does a
 	// backup: its end kicks the drain again. A due retry goes first.
-	if m.closed || s.retryDue || m.backups.hold != nil || s.removed || len(s.queue) == 0 || s.queuePaused && !s.queue[0].Waits || s.queueSending != nil || busy(s.state()) || s.budget.Reached || s.compacting && s.conv != nil {
+	if why := m.queueHeldLocked(s); why != "" {
+		result = "held: " + why
 		m.mu.Unlock()
 		return
 	}
@@ -243,6 +284,7 @@ func (m *Manager) drain(s *webSession) {
 		// The owner's message goes at once all the same, past what waits.
 		i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return !s.heldForAnswer(&q) && (q.Waits || !s.queuePaused) })
 		if i < 0 {
+			result = "held: the answer to another thread goes first"
 			m.mu.Unlock()
 			return
 		}
@@ -250,11 +292,13 @@ func (m *Manager) drain(s *webSession) {
 		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
 		s.queueChanged = true
 		m.changedLocked(s, before)
+		request = q.RequestID
 	}
 	if s.ownerStop > s.queue[0].stopMark {
 		// The owner stopped the Thread: what was queued before that, and
 		// whatever uam or another Thread queued, waits, paused, until the
 		// owner resumes the queue.
+		result = "held: the owner stopped the thread"
 		m.pauseQueueLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -262,11 +306,13 @@ func (m *Manager) drain(s *webSession) {
 	}
 	if m.mayStartLocked(s, &s.queue[0]) && m.joinSetupLocked(s) {
 		// Its end drains the queue.
+		result = "held: the worktree is set up first"
 		m.mu.Unlock()
 		return
 	}
 	if s.queue[0].wakes() && !hasWakeNote(s) {
 		// An earlier turn delivered the notes this wake turn was for.
+		result = "dropped: an earlier turn had its notes"
 		s.queue = slices.Delete(s.queue, 0, 1)
 		s.queueChanged = true
 		m.changedLocked(s, before)
@@ -276,17 +322,20 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	if m.dropStaleResumeLocked(s) {
+		result = "dropped: the interrupted turn is not continued any more"
 		m.kickDrainLocked(s)
 		m.mu.Unlock()
 		return
 	}
 	if !m.mayStartLocked(s, &s.queue[0]) {
 		m.holdHeadLocked(s)
+		result = "held: waits to start, " + m.waitingLocked(s).Reason
 		m.mu.Unlock()
 		return
 	}
 	head := s.queue[0]
 	if head.SpecKit != "" {
+		result = "held: Spec Kit is prepared first"
 		m.startSpecKitLocked(s)
 		m.mu.Unlock()
 		return
@@ -294,6 +343,7 @@ func (m *Manager) drain(s *webSession) {
 	turnAutopilotOn := (head.Routine || head.autopilot && m.settings.Autopilot) && (s.conv == nil || s.autopilotGen != s.gen)
 	s.refused = false
 	if head.CompactFirst {
+		result = "held: compacted first"
 		s.starting = true
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -303,6 +353,7 @@ func (m *Manager) drain(s *webSession) {
 	}
 	if r := head.resume; r != nil {
 		// Sent once or dropped, as at a start without a limit.
+		result = "sent: continues an interrupted turn"
 		s.starting = true
 		s.startAfter, s.placed = nil, false
 		s.takeResumeLocked()
@@ -346,6 +397,7 @@ func (m *Manager) drain(s *webSession) {
 		}
 		m.mu.Unlock()
 		if why != "" {
+			result = "dropped: its sender may not send it now"
 			return
 		}
 	}
@@ -374,6 +426,9 @@ func (m *Manager) drain(s *webSession) {
 	}
 	if err == nil && !refused {
 		sub, err = m.send(s, in, head.RequestID)
+	}
+	if result = "sent: " + sub.Status; err != nil {
+		result = "held: not sent" // or dropped, as its sender or Ship ended
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -526,6 +581,7 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	m.count("prompt_steered")
 
 	_, err = m.steer(s, conv, in, uploads, reqID)
+	log.Info("queued message sent into the running turn", "session", s.id, "request", reqID, "refused", err != nil)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -678,6 +734,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 		m.broadcastLocked("steered_peer", s.id, func(seq uint64) any { return steeredPeerEvent{Seq: seq, SessionID: s.id, Peer: peer, Evicted: evicted} })
 	}})
 	cancel()
+	log.Info("queued message sent into the running turn", "session", s.id, "request", reqID, "refused", err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain))
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

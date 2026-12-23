@@ -146,6 +146,11 @@ func (m *Manager) persistLoop() {
 	}
 }
 
+// logLocked runs write, which writes a log line, once mu is free: the log is a
+// file, and a slow disk must not hold up every Thread. write reads nothing that mu
+// guards. The caller holds mu, and m is not closed.
+func (m *Manager) logLocked(write func()) { m.wg.Go(write) }
+
 type recordPatch struct {
 	id, provider, name, convID string
 	mode                       store.Mode
@@ -234,6 +239,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 	if len(patches) == 0 && !writeDeclined {
 		return nil, nil
 	}
+	// These cannot fail to encode (TestSavedPartsAlwaysEncode).
 	for i := range patches {
 		if len(patches[i].queue) > 0 {
 			patches[i].web.Queue, _ = json.Marshal(patches[i].queue)

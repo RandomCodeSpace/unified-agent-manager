@@ -1271,3 +1271,107 @@ func (h *shipHost) asked() int {
 	defer h.mu.Unlock()
 	return h.lists
 }
+
+// While the disk is slow a request of a Ship's turn holds up no Thread and
+// waits for nobody. Once the disk answered, what holds by then decides it.
+func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		meanwhile  func(*Manager, *webSession) // mu is held
+		state      agentapi.InteractionState
+		resolution string
+		atOnce     bool // the owner is asked before the disk answers
+	}{
+		{"allowed", func(*Manager, *webSession) {}, agentapi.InteractionAnswered, shipResolution, false},
+		{"the Ship ended", func(m *Manager, s *webSession) { m.dropShipLocked(s) }, agentapi.InteractionPending, "", true},
+		{"it came again and leaves the sandbox", func(m *Manager, s *webSession) {
+			in := s.ixIdx["push"].Interaction
+			in.LeavesSandbox = true
+			m.upsertInteractionLocked(s, in)
+		}, agentapi.InteractionPending, "", true},
+		{"Allow all", func(m *Manager, s *webSession) {
+			s.mode = store.ModeYolo
+			m.autoAllowPendingLocked(s, true)
+		}, agentapi.InteractionAnswered, switchedResolution, false},
+		{"Allow all, but a person must decide", func(m *Manager, s *webSession) {
+			s.mode = store.ModeYolo
+			s.ixIdx["push"].Options = []agentapi.Option{{ID: "deny", Reject: true}}
+			m.autoAllowPendingLocked(s, true)
+		}, agentapi.InteractionPending, "", true},
+		{"the owner stopped the turn", func(m *Manager, s *webSession) {
+			m.mu.Unlock()
+			defer m.mu.Lock()
+			if _, err := m.Cancel(s.id); err != nil {
+				t.Error(err)
+			}
+		}, agentapi.InteractionPending, "", false},
+		{"the disk does not answer", func(m *Manager, s *webSession) {
+			m.mu.Unlock()
+			defer m.mu.Lock()
+			waitUntil(t, "the owner is asked", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				return !s.ixIdx["push"].judged()
+			})
+		}, agentapi.InteractionPending, "", true},
+		{"expired", func(m *Manager, s *webSession) { m.expirePendingLocked(s, "stopped") }, agentapi.InteractionExpired, "stopped", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, true)
+			h.ship(true)
+			waitUntil(t, "the message", func() bool { return len(sentTexts(h.conv)) == 1 })
+			h.conv.EmitTurn(agentapi.TurnWorking, "")
+			reads, answer := make(chan struct{}), make(chan struct{})
+			h.m.mu.Lock()
+			h.m.shipRuleHook = func() {
+				reads <- struct{}{}
+				answer <- struct{}{}
+			}
+			silent := tc.name == "the disk does not answer"
+			if h.m.shipRuleWait = time.Minute; silent {
+				h.m.shipRuleWait = 50 * time.Millisecond
+			}
+			h.m.mu.Unlock()
+			go h.conv.EmitInteraction(agentapi.Interaction{
+				ID: "push", Kind: agentapi.InteractionPermission, Command: "git push -u origin " + h.branch, Cwd: h.wt, State: agentapi.InteractionPending,
+				Options: []agentapi.Option{{ID: "once", AllowOnce: true}, {ID: "deny", Reject: true}},
+			})
+			<-reads
+			if !lockWithin(&h.m.mu, 5*time.Second) {
+				<-answer
+				t.Fatal("the lock is held while the disk is read")
+			}
+			s := h.m.sessions[h.id]
+			permissions, _ := s.pendingKinds()
+			ix := s.ixIdx["push"]
+			if !silent && (permissions != 0 || !ix.public().Auto || interactionOpen(ix) == nil) {
+				t.Errorf("the request waits for the owner while the disk is read: %+v", ix.public())
+			}
+			tc.meanwhile(h.m, s)
+			if tc.atOnce && (interactionOpen(ix) != nil || !ix.told || ix.public().Auto) {
+				t.Errorf("the owner is not asked before the disk answers: %+v", ix.public())
+			}
+			h.m.mu.Unlock()
+			<-answer
+			waitUntil(t, "the decision", func() bool {
+				h.m.mu.Lock()
+				defer h.m.mu.Unlock()
+				return !ix.judged() && ix.State == tc.state && ix.Resolution == tc.resolution
+			})
+			if tc.state == agentapi.InteractionPending {
+				// It is the owner's, and its creator would know.
+				h.m.mu.Lock()
+				told := ix.told && !ix.public().Auto
+				h.m.mu.Unlock()
+				if !told {
+					t.Error("the request still waits for nobody")
+				}
+				if _, err := h.m.Answer(h.id, "push", agentapi.Answer{Decision: "deny"}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}
