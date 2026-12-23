@@ -106,7 +106,8 @@ What to know about a child Thread:
   Project, it works in that Project's own folder, unless the agent asks for a
   worktree.
 - **Permissions.** It starts in Safe, or in Allow all if its creator is in Allow
-  all. If the creator leaves Allow all, the child goes back to Safe.
+  all. If the creator then leaves Allow all, the child goes back to Safe and stays
+  there. A child whose mode you set yourself keeps it.
 - **Spending.** It has no budget. Set one in the child. If the creator has a
   budget, UAM asks you before the child starts.
 - **Model.** It uses the model and effort of its creator, unless the agent names
@@ -138,7 +139,7 @@ you at the first message. Choose **Allow**. If one of the Threads works without
 you, choose **Link and allow**.
 
 A pair can send six messages, replies included. Then UAM asks you again. You can
-change this number (2 to 40), end the pair with **Unlink** or block it with
+change this number (even, 2 to 40), end the pair with **Unlink** or block it with
 **Deny** in **Linked threads**.
 
 **Each Thread pays for its own work.** A message that starts a turn gets the last
@@ -265,9 +266,10 @@ more. A routine can use it also when Autopilot is off in Settings.
 | **Stop a run after** | 30 minutes, with the time that a run waits for you |
 | **Budget for each run** | None |
 
-UAM skips a run while the Thread of the last run still works. Skipped runs do not
-count. **History** shows the last 100 runs with their Threads. To stop a run, stop
-its Thread. **Pause** only stops new runs.
+UAM skips a run while the Thread of the last run still works. Each try to start a
+Thread counts for the daily limit, also **Run now** and a try that fails. Skipped runs
+do not count. **History** shows the last 100 runs with their Threads. To stop a run,
+stop its Thread. **Pause** only stops new runs.
 
 After downtime UAM catches up once for missed scheduled runs. A one-time
 routine still runs up to 12 hours after its time. Later it shows as
@@ -287,7 +289,8 @@ A routine can also start when something happens in the repository.
 UAM needs `gh` for GitHub, or access to GitLab, and an `origin` that names the
 repository. It looks every five minutes and starts one run for each new event.
 Events from before you made or resumed the routine do not count. Many events at
-once can push older ones out.
+once can push older ones out. An event waits while the last run works. **If UAM skips
+its run because of a limit, the event does not come again.**
 
 UAM leaves out requests from forks. It counts a label only from a person with
 triage rights on GitHub or the Reporter role on GitLab. **Use Safe for public
