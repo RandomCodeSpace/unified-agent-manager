@@ -96,7 +96,7 @@ func (m *Manager) fetchMerged() {
 		if err != nil || repo == nil || !m.madeBranch(repo.common, c.branch) || !refExists(m.ctx, repo, "refs/remotes/origin/"+c.branch+"^{commit}") {
 			continue
 		}
-		req, err := m.findRequest(m.ctx, c.path, c.branch, true)
+		req, err := m.findRequest(m.ctx, c.path, c.branch, "", true)
 		if err != nil || req == nil {
 			log.Debug("merged request not found", "session", c.id, "error", err)
 			continue

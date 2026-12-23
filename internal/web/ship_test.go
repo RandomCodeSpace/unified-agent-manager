@@ -59,6 +59,12 @@ type shipHost struct {
 	lists  int    // how often a Ship read GitLab's list of requests
 	refuse string // the status GitLab answers with instead, and its Retry-After
 	after  string
+	newer  string // the base of a newer request from the same branch
+	wants  string // the state of a reviewer on GitLab
+	// broken is the start of the git command that ends without an answer, once,
+	// after skip others that start so.
+	broken string
+	skip   int
 	// tip is the request's head once merged, when its branch may be gone.
 	tip string
 	// fail is what a command of that name answers with.
@@ -79,6 +85,9 @@ func newShipHost(t *testing.T, github bool) *shipHost {
 	writeGitIdentity(t, h.host)
 	ssh := filepath.Join(root, "ssh")
 	noErr(t, os.WriteFile(ssh, []byte("#!/bin/sh\nfor cmd; do :; done\nexec ${cmd%% *} '"+h.bare+"'\n"), 0o755))
+	for _, repo := range []string{h.repo, h.bare, h.host} {
+		gitIn(t, repo, "config", "gc.auto", "0") // for uam's own git too
+	}
 	server := "git@gitlab.example.com:"
 	if github {
 		server = "git@github.com:"
@@ -108,6 +117,7 @@ func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
 	m := NewManager(st, []agentapi.Provider{prov})
 	m.review.first, m.review.every = 0, 0
 	m.now = h.clock
+	m.review.git = h.git
 	h.m = m
 	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) { return h.gh(args) })
 	m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
@@ -116,6 +126,24 @@ func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
 	m.glab.useClient(gitLabTestClient(srv))
 	noErr(h.t, m.Start(context.Background()))
 	h.t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+}
+
+// git is uam's git, but for the one command that is broken.
+func (h *shipHost) git(ctx context.Context, repo *gitRepo, args ...string) ([]byte, int, string, error) {
+	h.mu.Lock()
+	hit := h.broken != "" && strings.HasPrefix(strings.Join(args, " "), h.broken)
+	if hit && h.skip > 0 {
+		h.skip--
+		hit = false
+	}
+	if hit {
+		h.broken = ""
+	}
+	h.mu.Unlock()
+	if hit {
+		return nil, -1, "", nil // killed
+	}
+	return runGit(ctx, repo.git, repo.top, 1<<20, args...)
 }
 
 func (h *shipHost) set(change func(h *shipHost)) {
@@ -202,7 +230,11 @@ func (h *shipHost) gh(args []string) (string, error) {
 		if h.state == "" || !strings.Contains(line, "--state "+want+" ") {
 			return "[]", nil
 		}
-		return js([]any{map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "headRefOid": h.head(), "baseRefName": h.base}})
+		list := []any{map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "headRefOid": h.head(), "baseRefName": h.base}}
+		if h.newer != "" {
+			list = append([]any{map[string]any{"number": 13, "url": "https://github.com/o/r/pull/13", "headRefOid": h.head(), "baseRefName": h.newer}}, list...)
+		}
+		return js(list)
 	case strings.HasPrefix(line, "api graphql"):
 		threads := []any{}
 		if h.open {
@@ -305,6 +337,9 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"username": "me"})
 	case strings.HasPrefix(endpoint, project+"/merge_requests?"):
 		list := []any{}
+		if h.newer != "" && h.state == "opened" && strings.Contains(endpoint, "state=opened&") {
+			list = append(list, map[string]any{"iid": 6, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/6", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.newer})
+		}
 		if h.state != "" && strings.Contains(endpoint, "state="+h.state+"&") {
 			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.base})
 		}
@@ -313,6 +348,12 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		list := []any{}
 		if h.open {
 			list = append(list, map[string]any{"notes": []any{map[string]any{"id": 31, "body": "Say why.", "author": map[string]any{"id": 7, "username": "bob"}, "resolvable": true}}})
+		}
+		send(list)
+	case strings.HasPrefix(endpoint, project+"/merge_requests/5/reviewers"):
+		list := []any{}
+		if h.wants != "" {
+			list = append(list, map[string]any{"user": map[string]any{"username": "ann", "state": "active"}, "state": "reviewed"}, map[string]any{"user": map[string]any{"username": "bob", "state": "active"}, "state": h.wants})
 		}
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/members/all/"):
@@ -869,7 +910,16 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 	if v := h.view(); v.State != shipOpening {
 		t.Fatalf("while the turn goes on = %+v", v)
 	}
-	if text := h.openRequest(); !strings.Contains(text, "UAM restarted during your last turn") {
+	h.m.mu.Lock()
+	h.m.sessions[h.id].mode = store.ModeSafe
+	h.m.mu.Unlock()
+	if text := h.turn(1, func() {
+		if !h.ask("push", "git push -u origin "+h.branch, h.wt) {
+			t.Error("the turn that goes on is the Ship's no more")
+		}
+		h.push("work.txt", "work\n")
+		h.set(func(h *shipHost) { h.state = "opened" })
+	}); !strings.Contains(text, "UAM restarted during your last turn") {
 		t.Fatalf("message = %s", text)
 	}
 	h.want(shipChecks, "")
@@ -994,43 +1044,52 @@ func TestShipAllowsInSafe(t *testing.T) {
 	here := t.TempDir()
 	writeRepoFile(t, here, "notes.md", "It is.\n")
 	for command, want := range map[string]bool{
-		"git add work.txt && git commit -m 'feat: work' && git push -u origin b": true,
-		"git commit -am \"fix: a\"\ngit push origin HEAD:b":                      true,
-		"git push --set-upstream origin HEAD:refs/heads/b":                       true,
-		"gh pr create --base main --head b --title 'T' --body 'It is.'":          true,
-		"gh pr create -B main -H b -t T --body-file notes.md":                    true,
-		"glab mr create --target-branch=main -s b -t T -d D --yes":               true,
-		"git push":                                                 false,
-		"git push -u origin HEAD":                                  false,
-		"git push origin main":                                     false,
-		"git push origin b:main":                                   false,
-		"git push --force origin b":                                false,
-		"git push --force-with-lease origin b":                     false,
-		"git push origin +b":                                       false,
-		"git push --receive-pack=./x origin b":                     false,
-		"git -c core.hooksPath=x push origin b":                    false,
-		"git commit -F notes.md":                                   false,
-		"git commit --amend -m x":                                  false,
-		"git commit -m":                                            false,
-		"gh pr create --head b --base release":                     false,
-		"gh pr create --head b --base main --repo other/r":         false,
-		"gh pr create --head b --base main --body-file /etc/hosts": false,
-		"gh pr merge 12":                                           false,
-		"gh pr create --head b --base main extra":                  false,
-		"glab mr merge 5":                                          false,
-		"git push origin b; rm -rf x":                              false,
-		"git push origin b || true":                                false,
-		"git push origin b &":                                      false,
-		"git push origin b > out":                                  false,
-		"GIT_SSH_COMMAND=x git push origin b":                      false,
-		"git commit -m \"$(cat notes.md)\"":                        false,
-		"(git push origin b)":                                      false,
-		"git":                                                      false,
-		"":                                                         false,
-		"git push origin 'b":                                       false,
-		"go test ./...":                                            false,
+		"git add work.txt && git commit -m 'feat: work' && git push -u origin b":                         true,
+		"git commit -am \"fix: a\"\ngit push origin HEAD:b":                                              true,
+		"git push --set-upstream origin HEAD:refs/heads/b":                                               true,
+		"gh pr create --repo o/r --base main --head b --title 'T' --body 'It is.'":                       true,
+		"gh pr create -R o/r -B main -H b -t T --body-file notes.md":                                     true,
+		"glab mr create --repo https://gitlab.example.com/o/r --target-branch=main -s b -t T -d D --yes": true,
+		"gh pr create --base main --head b --title 'T' --body 'It is.'":                                  false,
+		"gh pr create --repo parent/r --base main --head b --title 'T' --body B":                         false,
+		"glab mr create --target-branch=main -s b -t T -d D --yes":                                       false,
+		"glab mr create --repo o/r --target-branch=main -s b -t T -d D --yes":                            false,
+		"glab mr create --repo https://gitlab.example.com/parent/r --target-branch=main -s b -t T --yes": false,
+		"git push":                                                    false,
+		"git push -u origin HEAD":                                     false,
+		"git push origin main":                                        false,
+		"git push origin b:main":                                      false,
+		"git push --force origin b":                                   false,
+		"git push --force-with-lease origin b":                        false,
+		"git push origin +b":                                          false,
+		"git push --receive-pack=./x origin b":                        false,
+		"git -c core.hooksPath=x push origin b":                       false,
+		"git commit -F notes.md":                                      false,
+		"git commit --amend -m x":                                     false,
+		"git commit -m":                                               false,
+		"gh pr create --repo o/r --head b --base release":             false,
+		"gh pr create --repo o/r --head b --base main --repo other/r": false,
+		"gh pr create --repo o/r --head b --base main --body-file /etc/hosts": false,
+		"gh pr merge 12": false,
+		"gh pr create --repo o/r --head b --base main extra": false,
+		"glab mr merge 5":                     false,
+		"git push origin b; rm -rf x":         false,
+		"git push origin b || true":           false,
+		"git push origin b &":                 false,
+		"git push origin b > out":             false,
+		"GIT_SSH_COMMAND=x git push origin b": false,
+		"git commit -m \"$(cat notes.md)\"":   false,
+		"(git push origin b)":                 false,
+		"git":                                 false,
+		"":                                    false,
+		"git push origin 'b":                  false,
+		"go test ./...":                       false,
 	} {
-		if got := (shipLimits{branch: "b", base: "main", folder: here, cwd: here}).allow(command); got != want {
+		repo := "o/r"
+		if strings.HasPrefix(command, "glab") {
+			repo = "https://gitlab.example.com/o/r"
+		}
+		if got := (shipLimits{repo: repo, branch: "b", base: "main", folder: here, cwd: here}).allow(command); got != want {
 			t.Errorf("allow(%q) = %v", command, got)
 		}
 	}
@@ -1256,7 +1315,7 @@ func TestReadGitLabShipStates(t *testing.T) {
 	for body, want := range map[string]shipState{
 		// Another commit's pipeline says nothing, one of the merged result only
 		// that it has not passed.
-		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b"}}`:                                     {state: "open"},
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b"}}`:                                     {state: "open", late: true},
 		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b","ref":"refs/merge-requests/5/merge"}}`: {state: "open"},
 		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"failed","sha":"b","ref":"refs/merge-requests/5/merge"}}`:  {state: "open", checks: checksFailed, failed: []string{"pipeline #9 failed"}},
 		`{"state":"locked","detailed_merge_status":"mergeable"}`:                                                                      {state: "open"},
@@ -1268,7 +1327,7 @@ func TestReadGitLabShipStates(t *testing.T) {
 		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{"projects/group%2Fsub%2Frepo/merge_requests/5": {body: body}})
 		got, err := readGitLabShip(t.Context(), gate, "5")
 		noErr(t, err)
-		if got.state != want.state || got.hold != want.hold || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && got.pipeline.SHA != got.head {
+		if got.state != want.state || got.hold != want.hold || got.late != want.late || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && got.pipeline.SHA != got.head {
 			t.Errorf("%s = %+v, want %+v", body, got, want)
 		}
 	}

@@ -551,7 +551,7 @@ type webSession struct {
 	specEvaluating, specEvalAgain                    bool
 	// originArm is the origin of the turn a send is starting, until it
 	// opens, and turnOrigin that of the last opened turn (turnOwner,
-	// turnSpec or turnOther).
+	// turnSpec, turnShip or turnOther).
 	originArm, turnOrigin int
 	// resuming is this Thread's interrupted turn, from the start until
 	// resumeInterrupted looked at it.

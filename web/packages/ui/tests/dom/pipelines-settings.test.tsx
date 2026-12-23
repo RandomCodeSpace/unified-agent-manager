@@ -73,7 +73,7 @@ describe('Pipelines & reviews', () => {
     ).toMatch(/never forced, never as an admin, never past a rule/);
     const ship = section.getByRole('switch', { name: 'Ship' });
     expect(document.getElementById(ship.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /goes on when you turn this off/,
+      /Turned off, it ends the Ships that run/,
     );
     await user.click(ship);
     await waitFor(() => expect(ship.getAttribute('aria-checked')).toBe('false'));

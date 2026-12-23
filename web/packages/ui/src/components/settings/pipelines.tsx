@@ -85,7 +85,7 @@ export function PipelinesPage({ saving, save }: Readonly<Pick<SettingsSave, 'sav
       <SwitchRow
         id="ship"
         label="Ship"
-        help="Offers Ship in a Thread's menu and in Changes. One click has the agent commit, push and open a pull request or merge request. UAM then follows it for that Thread alone, sends failed checks, review comments and conflicts back to the agent, and merges it into its base branch once its checks pass, or only opens it if you choose so. A Ship that runs goes on when you turn this off."
+        help="Offers Ship in a Thread's menu and in Changes. One click has the agent commit, push and open a pull request or merge request. UAM then follows it for that Thread alone, sends failed checks, review comments and conflicts back to the agent, and merges it into its base branch once its checks pass, or only opens it if you choose so. Turned off, it ends the Ships that run, as Stop shipping does."
         checked={!!settings.ship}
         disabled={saving}
         onChange={(ship) => void save({ ship })}

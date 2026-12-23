@@ -514,7 +514,7 @@ func TestReviewGitHubLaterPages(t *testing.T) {
 				}
 				return tc.initial, nil
 			})
-			req, err := m.readGitHubReview(t.Context(), "", "o/r", "main", true)
+			req, err := m.readGitHubReview(t.Context(), "", "o/r", "main", "", true)
 			noErr(t, err)
 			if req == nil || req.green {
 				t.Fatal("later review page did not block the merge")
@@ -550,7 +550,7 @@ func TestReviewGitHubLaterPages(t *testing.T) {
 			}
 			return "", errors.New("review page unavailable")
 		})
-		if req, err := m.readGitHubReview(t.Context(), "", "o/r", "main", true); err == nil || req != nil || len(gh.ran("pr view")) != 0 {
+		if req, err := m.readGitHubReview(t.Context(), "", "o/r", "main", "", true); err == nil || req != nil || len(gh.ran("pr view")) != 0 {
 			t.Errorf("continued with incomplete review data, changed viewer=%t", changedViewer)
 		}
 	}

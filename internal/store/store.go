@@ -335,7 +335,7 @@ type TurnTiming struct {
 	ID string `json:"id"`
 	// Origin is where the turn came from, for a continuation after a
 	// restart: "owner" (the owner's message), "spec" (a spec step uam
-	// sent), or "" for anything else.
+	// sent), "ship" (a message of the Thread's Ship), or "" for anything else.
 	Origin     string    `json:"origin,omitempty"`
 	UserItemID string    `json:"user_item_id,omitempty"`
 	StartedAt  time.Time `json:"started_at"`
@@ -434,9 +434,11 @@ type WebShip struct {
 	StartedAt time.Time `json:"started_at"`
 	// Merge is false when the owner chose to have the request opened only.
 	Merge bool `json:"merge,omitempty"`
-	// Branch is shipped into Base; both are fixed by the click.
+	// Branch is shipped into Base of Repo, origin's repository as gh or glab is
+	// given it; all are fixed by the click.
 	Branch string `json:"branch"`
 	Base   string `json:"base"`
+	Repo   string `json:"repo,omitempty"`
 	// Prompt is the request ID of the message that asked the agent to open
 	// the request; empty when one was open already.
 	Prompt string `json:"prompt,omitempty"`

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,8 +21,9 @@ import (
 )
 
 // Ship has a switch, off by default: off, no Thread can ship and the refusal
-// names the switch; a Ship that runs goes on when it goes off, and can still
-// be stopped. The switch is kept across a restart.
+// names the switch, and a Ship that runs ends, with the message it still has
+// queued. The switch is kept across a restart, and no Ship starts again there
+// while it is off.
 func TestShipSwitch(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, true)
@@ -34,8 +36,12 @@ func TestShipSwitch(t *testing.T) {
 	if sum := summaryOf(t, h.m, h.id); sum.ShipBase != "" {
 		t.Fatalf("off: ship base = %q", sum.ShipBase)
 	}
-	if body := h.ts.want(t, http.StatusConflict, http.MethodPost, path, `{"merge":true}`, withCookie(h.ts)).Body.String(); !strings.Contains(body, "Turn on Ship under Settings › Threads › Pipelines & reviews") {
-		t.Fatalf("off: %s", body)
+	var refusal struct {
+		Error string `json:"error"`
+	}
+	noErr(t, json.Unmarshal(h.ts.want(t, http.StatusConflict, http.MethodPost, path, `{"merge":true}`, withCookie(h.ts)).Body.Bytes(), &refusal))
+	if refusal.Error != "Turn on Ship under Settings › Threads › Pipelines & reviews first" {
+		t.Fatalf("off: %s", refusal.Error)
 	}
 	patch(`{"ship":null}`, http.StatusBadRequest)
 	sub, _, err := h.m.Subscribe("")
@@ -46,23 +52,43 @@ func TestShipSwitch(t *testing.T) {
 	if sum := nextSession(t, sub); sum.ID != h.id || sum.ShipBase != "main" {
 		t.Fatalf("on: %s ships into %q", sum.ID, sum.ShipBase)
 	}
-	h.set(func(h *shipHost) { h.checks = "running" })
 	h.ship(true)
 	patch(`{"ship":false}`, http.StatusOK)
-	h.openRequest()
-	h.want(shipChecks, "")
-	if sum := summaryOf(t, h.m, h.id); sum.ShipBase != "" {
-		t.Fatalf("off again: ship base = %q", sum.ShipBase)
+	if sum := summaryOf(t, h.m, h.id); sum.Ship != (ShipView{}) || sum.ShipBase != "" {
+		t.Fatalf("off again: ship = %+v into %q", sum.Ship, sum.ShipBase)
 	}
-	h.ts.want(t, http.StatusOK, http.MethodPost, path+"/stop", "", withCookie(h.ts))
-	if v := h.view(); v != (ShipView{}) {
-		t.Fatalf("after Stop shipping = %+v", v)
+	h.openRequest()
+	h.m.shipPass(t.Context())
+	if v := h.view(); v != (ShipView{}) || h.merges() != 0 {
+		t.Fatalf("ship = %+v, %d merges", v, h.merges())
+	}
+	// One whose message waits behind the owner's turn takes the message along.
+	patch(`{"ship":true}`, http.StatusOK)
+	mustSubmit(t, h.m, h.id, "hello", mustUUID(t), ModeSend, SubmissionAccepted)
+	h.conv.EmitTurn(agentapi.TurnWorking, "")
+	writeRepoFile(t, h.wt, "more.txt", "more\n")
+	h.ship(true)
+	patch(`{"ship":false}`, http.StatusOK)
+	if d := detail(t, h.m, h.id); len(d.Queue) != 0 {
+		t.Fatalf("queue = %+v", d.Queue)
 	}
 	patch(`{"ship":true}`, http.StatusOK)
+	h.ship(true)
 	st := h.m.store
 	noErr(t, h.m.Shutdown(context.Background()))
-	if m := startManager(t, st, agenttest.NewProvider("fake", allCaps)); !m.Settings().Ship {
-		t.Fatal("the switch was not kept")
+	restarted := func() (Settings, *store.WebShip, []QueuedPrompt) {
+		m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+		defer func() { noErr(t, m.Shutdown(context.Background())) }()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.settings, cloneShip(m.sessions[h.id].ship), slices.Clone(m.sessions[h.id].queue)
+	}
+	if set, ship, _ := restarted(); !set.Ship || ship == nil {
+		t.Fatalf("on after a restart: %v, ship %+v", set.Ship, ship)
+	}
+	noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.Ship = false; return nil }))
+	if set, ship, queue := restarted(); set.Ship || ship != nil || len(queue) != 0 {
+		t.Fatalf("off after a restart: %v, ship %+v, queue %+v", set.Ship, ship, queue)
 	}
 }
 
@@ -73,10 +99,14 @@ func TestShipLoopWakesAtATurnsEnd(t *testing.T) {
 	h.set(func(h *shipHost) { h.state, h.checks = "opened", "running" })
 	h.push("work.txt", "work\n")
 	h.ship(true)
+	<-h.m.review.wake // the click's own
 	h.m.review.first, h.m.review.every = 1<<40, 1<<40
 	h.m.wg.Add(1)
 	go h.m.supervise("test loop", h.m.githubLoop)
 	h.conv.EmitTurn(agentapi.TurnWorking, "")
+	if n := h.ran("pr view 12"); n != 0 {
+		t.Fatalf("%d reads before the turn ended", n)
+	}
 	h.conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitUntil(t, "the request to be read", func() bool { return h.ran("pr view 12") > 0 })
 }
@@ -256,7 +286,8 @@ func TestShipAsksOnceAboutChangedFiles(t *testing.T) {
 
 // GitHub can report one fast check before the others start: a new head waits
 // even when all it has passed. GitLab's pipeline counts for its own commit
-// only.
+// only: while the newest commit has none, nothing is merged, and the owner is
+// told when none comes.
 func TestShipWaitsForTheHeadsOwnChecks(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, true)
@@ -276,8 +307,99 @@ func TestShipWaitsForTheHeadsOwnChecks(t *testing.T) {
 	lab.ship(true)
 	lab.openRequest()
 	lab.want(shipChecks, "")
+	for range 2 {
+		lab.later(shipGrace)
+		lab.want(shipNeedsYou, "no pipeline ran for the newest commit")
+	}
 	if lab.merges() != 0 {
 		t.Fatal("merged on another commit's pipeline")
+	}
+	lab.set(func(h *shipHost) { h.other = "" })
+	lab.m.shipPass(t.Context())
+	if v := lab.view(); v.State != shipMerged {
+		t.Fatalf("ship = %+v", v)
+	}
+}
+
+// GitLab holds no merge for a reviewer who asked for changes unless a rule
+// says so: uam reads the reviewers before it merges.
+func TestShipWaitsForAReviewerOnGitLab(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.checks, h.wants = "success", "requested_changes" })
+	h.want(shipWaiting, shipDiscussions)
+	if h.merges() != 0 {
+		t.Fatal("merged over a reviewer who asked for changes")
+	}
+	h.set(func(h *shipHost) { h.wants = "approved" })
+	h.m.shipPass(t.Context())
+	if v := h.view(); v.State != shipMerged {
+		t.Fatalf("ship = %+v", v)
+	}
+}
+
+// Of two open requests from the branch the Ship follows the one into its
+// base, not the newest.
+func TestShipFollowsTheRequestIntoItsBase(t *testing.T) {
+	t.Parallel()
+	bothHosts(t, func(t *testing.T, h *shipHost) {
+		h.set(func(h *shipHost) { h.newer = "release" })
+		h.opened("running")
+		if v := h.view(); !strings.HasSuffix(v.Ref, "12") && !strings.HasSuffix(v.Ref, "!5") {
+			t.Fatalf("ship = %+v", v)
+		}
+	})
+}
+
+// A git command that did not run says nothing about the branch: the owner is
+// not told that commits are missing or are somebody else's, nothing moves, and
+// the read is tried again.
+func TestShipReadsAgainWhenGitDidNotRun(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		github bool
+		broken string
+		skip   int
+	}{
+		{false, "rev-parse HEAD", 0}, {false, "rev-parse HEAD", 1}, {false, "rev-parse --verify", 0}, {false, "rev-parse --verify", 1},
+		{false, "merge-base", 0}, {false, "merge-base", 1}, {false, "merge-base", 2}, {false, "merge-tree", 0},
+		{false, "reflog", 0}, {false, "rev-list", 0}, {false, "rev-list", 1}, {false, "cherry", 0}, {false, "cherry", 1}, {false, "diff", 0},
+		{true, "rev-parse --verify", 1}, {true, "merge-base", 1}, {true, "merge-base", 2}, {true, "merge-tree", 0}, {true, "cherry", 0},
+	} {
+		t.Run(fmt.Sprintf("%v/%s %d", tc.github, tc.broken, tc.skip), func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, tc.github)
+			h.opened("running")
+			h.set(func(h *shipHost) {
+				h.onHost("main", func(dir string) { commitFile(t, dir, "first.txt", "first\n") })
+			})
+			gitIn(t, h.wt, "fetch", "-q", "origin")
+			gitIn(t, h.wt, "merge", "-q", "--no-ff", "-m", "merge the base", "origin/main")
+			gitIn(t, h.wt, "push", "-q", "origin", h.branch)
+			h.want(shipChecks, "")
+			h.set(func(h *shipHost) {
+				h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
+				h.status = "need_rebase"
+			})
+			h.m.shipPass(t.Context()) // the host updates the branch
+			before := h.local()
+			h.set(func(h *shipHost) { h.broken, h.skip = tc.broken, tc.skip })
+			h.m.shipPass(t.Context())
+			h.set(func(h *shipHost) {
+				if h.broken != "" {
+					t.Fatalf("%q was not asked", tc.broken)
+				}
+			})
+			if v := h.view(); v.State != shipChecks || h.local() != before || len(sentTexts(h.conv)) != 1 {
+				t.Fatalf("ship = %+v, moved %v, messages %q", v, h.local() != before, sentTexts(h.conv))
+			}
+			h.later(time.Minute)
+			h.want(shipChecks, "")
+			if h.local() != h.rev("refs/heads/"+h.branch) {
+				t.Fatal("the read was not tried again")
+			}
+		})
 	}
 }
 
@@ -489,7 +611,7 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 			noErr(t, os.Symlink(filepath.Join(outside, "private.md"), filepath.Join(h.wt, "link.md")))
 			noErr(t, os.Symlink("notes.md", filepath.Join(h.wt, "near.md")))
 			noErr(t, os.Symlink(outside, filepath.Join(h.wt, "away")))
-			create := "gh pr create --base main --head " + h.branch + " --title T"
+			create := "gh pr create --repo o/r --base main --head " + h.branch + " --title T"
 			h.ship(true)
 			h.turn(1, func() {
 				for i, tc := range []struct {
@@ -519,10 +641,11 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 					{create + " --body-file " + filepath.Join(h.wt, "notes.md"), h.wt, false},
 					{create + " --body-file ../notes.md", filepath.Join(h.wt, "docs"), false},
 					{create + " --body-file missing.md", h.wt, false},
-					{"gh pr create --base main --title T --body B", h.wt, false},
-					{"gh pr create --head " + h.branch + " --title T --body B", h.wt, false},
-					{"glab mr create --target-branch main --source-branch " + h.branch + " --title T --description D --yes", h.wt, true},
-					{"glab mr create --target-branch main --title T --description D --yes", h.wt, false},
+					{"gh pr create --repo o/r --base main --title T --body B", h.wt, false},
+					{"gh pr create --repo o/r --head " + h.branch + " --title T --body B", h.wt, false},
+					{"gh pr create --base main --head " + h.branch + " --title T --body B", h.wt, false},
+					{"glab mr create --repo o/r --target-branch main --source-branch " + h.branch + " --title T --description D --yes", h.wt, true},
+					{"glab mr create --repo o/r --target-branch main --title T --description D --yes", h.wt, false},
 				} {
 					if got := h.ask(fmt.Sprintf("p%d", i), tc.command, tc.cwd); got != tc.want {
 						t.Errorf("%s in %q: allowed %v", tc.command, tc.cwd, got)
@@ -535,13 +658,136 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 	for _, github := range []bool{true, false} {
 		h := newShipHost(t, github)
 		h.ship(true)
-		want := "`glab mr create --target-branch main --source-branch " + h.branch + " --yes`"
+		want := "`glab mr create --repo https://gitlab.example.com/o/r --target-branch main --source-branch " + h.branch + " --yes`"
 		if github {
-			want = "`gh pr create --base main --head " + h.branch + "`"
+			want = "`gh pr create --repo o/r --base main --head " + h.branch + "`"
 		}
 		if text := h.turn(1, nil); !strings.Contains(text, want) {
 			t.Errorf("message = %s", text)
 		}
+	}
+}
+
+// What the click allows, it allows in the turns of the Ship's own messages.
+// In a turn the owner starts while the Ship runs, the owner answers.
+func TestShipAllowsOnlyInItsOwnTurns(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	if _, err := h.m.SetMode(h.id, string(store.ModeSafe)); err != nil {
+		t.Fatal(err)
+	}
+	push := "git push -u origin " + h.branch
+	h.set(func(h *shipHost) { h.checks = "running" })
+	h.ship(true)
+	h.turn(1, func() {
+		if !h.ask("opening", push, h.wt) {
+			t.Error("not allowed in the turn that opens the request")
+		}
+		h.push("work.txt", "work\n")
+		h.set(func(h *shipHost) { h.state = "opened" })
+	})
+	h.want(shipChecks, "")
+	if h.ask("between", push, h.wt) {
+		t.Error("allowed between two turns")
+	}
+	mustSubmit(t, h.m, h.id, "something else", mustUUID(t), ModeSend, SubmissionAccepted)
+	h.turn(2, func() {
+		if h.ask("owner", push, h.wt) {
+			t.Error("allowed in the owner's turn")
+		}
+	})
+	h.set(func(h *shipHost) { h.status = "conflict" })
+	h.m.shipPass(t.Context())
+	h.turn(3, func() {
+		if !h.ask("round", push, h.wt) {
+			t.Error("not allowed in a round")
+		}
+	})
+}
+
+// A host that does not answer at the click is said at once, in one line, and
+// nothing starts.
+func TestShipSaysWhyTheHostDidNotAnswer(t *testing.T) {
+	t.Parallel()
+	bothHosts(t, func(t *testing.T, h *shipHost) {
+		h.set(func(h *shipHost) {
+			h.fail["pr list"] = errors.New("gh pr: exit status 4: To get started with GitHub CLI, please run:\n  gh auth login")
+		})
+		want := "GitLab access was denied"
+		if h.github {
+			want = "gh auth login"
+		}
+		_, err := h.m.Ship(t.Context(), h.id, true)
+		if statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "\n") {
+			t.Fatalf("Ship = %v", err)
+		}
+		if v := h.view(); v != (ShipView{}) || len(sentTexts(h.conv)) != 0 {
+			t.Fatalf("ship = %+v, messages %q", v, sentTexts(h.conv))
+		}
+	})
+}
+
+// The names go into the message as part of a command: one the shell could read
+// in another way is refused.
+func TestShipRefusesNamesAShellCouldRead(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	refused := func(branch, base string) {
+		t.Helper()
+		h.m.mu.Lock()
+		s := h.m.sessions[h.id]
+		s.branch, s.place.Base = branch, "origin/"+base
+		h.m.mu.Unlock()
+		if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "has characters uam does not put into a command") {
+			t.Errorf("%s into %s: Ship = %v", branch, base, err)
+		}
+	}
+	for _, name := range []string{"fix;id", "fix$(id)", "fix`id`", "fix'x", "fix&x", "fix|x", "fix>x", "fix(x)", "fix!x", "fix%x", "fix\u00e9", "#12"} {
+		refused(name, "main")
+	}
+	refused(h.branch, "ma;in")
+	gitIn(t, h.repo, "remote", "set-url", "origin", "git@github.com:o/r;id.git")
+	h.m.mu.Lock()
+	h.m.sessions[h.id].place.Base = "origin/main"
+	h.m.mu.Unlock()
+	if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "o/r;id” has characters") {
+		t.Errorf("repository: Ship = %v", err)
+	}
+	if !shipName.MatchString("user@host/feat.x_1+2-3#4") {
+		t.Error("a plain name is refused")
+	}
+}
+
+// A list of changed files too long to read holds the merge: the files past its
+// end would not be named.
+func TestShipHoldsForTooManyChangedFiles(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.set(func(h *shipHost) { h.checks = "running" })
+	h.ship(true)
+	h.turn(1, func() {
+		// Committed, and not in the folder: git calls each one deleted.
+		blob := gitOutput(t, h.wt, "rev-parse", "HEAD:README.md")
+		long := strings.Repeat(strings.Repeat("d", 200)+"/", 19)
+		var index strings.Builder
+		for i := range maxStatusBytes/len(long) + 2 {
+			fmt.Fprintf(&index, "100644 %s\t%s%d\n", blob, long, i)
+		}
+		cmd := exec.Command("git", "-C", h.wt, "update-index", "--index-info")
+		cmd.Stdin = strings.NewReader(index.String())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		gitIn(t, h.wt, "commit", "-q", "-m", "many")
+		gitIn(t, h.wt, "push", "-q", "-u", "origin", h.branch)
+		h.set(func(h *shipHost) { h.state = "opened"; h.run++ })
+	})
+	h.want(shipChecks, "")
+	h.later(shipGrace)
+	h.set(func(h *shipHost) { h.checks = "success" })
+	h.want(shipNeedsYou, "too many changed files")
+	if h.merges() != 0 || len(sentTexts(h.conv)) != 1 {
+		t.Fatalf("%d merges, %d messages", h.merges(), len(sentTexts(h.conv)))
 	}
 }
 

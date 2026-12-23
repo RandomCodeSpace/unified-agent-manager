@@ -482,13 +482,16 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.originArm = lastTurnOrigin(s)
 	case in.spec != nil:
 		s.specArm, s.originArm = &in.spec.auto, turnSpec
+	case s.ships(reqID):
+		s.originArm = turnShip
 	case !isPeerRequest(reqID):
 		s.originArm = turnOwner
 	default:
 		s.originArm = turnOther
 	}
-	if s.originArm == turnOwner && in.resume == nil && s.spec != nil && s.spec.Pending != nil {
-		// The owner's message takes over from the step that was due.
+	if in.resume == nil && in.spec == nil && !isPeerRequest(reqID) && s.spec != nil && s.spec.Pending != nil {
+		// The owner's message, or their Ship's, takes over from the step that
+		// was due.
 		s.spec.Pending = nil
 		s.specRev++
 		m.persistLocked(s)

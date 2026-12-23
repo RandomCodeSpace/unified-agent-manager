@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,8 +33,8 @@ import (
 // branch up to date with its base, merge, fetch the base, settle. A conflict,
 // and a branch that is out of step with the host's copy, go to the agent as a
 // round, within maxCIRounds. uam never approves, never resolves a discussion
-// and never force-pushes. Settings › ship offers it; a running Ship goes on
-// when that is turned off.
+// and never force-pushes. Settings › ship offers it; turned off, it ends the
+// Ships that run.
 //
 // The state is kept with the Thread (store.WebShip), so a restart goes on
 // with it. The owner's Stop and a reached budget hold it, as they hold every
@@ -78,7 +79,8 @@ const (
 	shipMergeTries = 2
 	shipMergeWait  = 30 * time.Minute
 	// shipOpenWait is how long after its turn the host may take to list the
-	// request the agent opened.
+	// request the agent opened, and how long GitLab may take to start a pipeline
+	// for a new head.
 	shipOpenWait = 30 * time.Second
 	// shipReadTries is how many reads in a row may fail before the owner is
 	// told, and shipHoldMax the longest wait between them.
@@ -224,6 +226,9 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	if base == "" {
 		return SessionSummary{}, newError(http.StatusConflict, "this thread has no branch of its own to ship")
 	}
+	if err := shipNames(branch, base); err != nil {
+		return SessionSummary{}, err
+	}
 	repo, reason, err := openRepo(ctx, dir)
 	if err != nil {
 		return SessionSummary{}, err
@@ -231,29 +236,39 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	if repo == nil {
 		return SessionSummary{}, newError(http.StatusConflict, "%s", reason)
 	}
-	git := gitAnswer(ctx, repo)
-	if head, _ := git("symbolic-ref", "--quiet", "--short", "HEAD"); head != branch {
+	git := m.shipGit(ctx, repo)
+	if head, _ := git.maybe("symbolic-ref", "--quiet", "--short", "HEAD"); git.err == nil && head != branch {
 		return SessionSummary{}, newError(http.StatusConflict, "this folder is not on %s any more; try again", branch)
 	}
-	remote, _ := git("remote", "get-url", "origin")
-	host, _, ok := parseRemote(remote)
+	remote, _ := glabGit(ctx, dir, "remote", "get-url", "origin")
+	host, path, ok := parseRemote(remote)
 	if !ok {
 		return SessionSummary{}, newError(http.StatusConflict, "%s", errNoHost)
 	}
-	if !refExists(ctx, repo, "refs/remotes/origin/"+base+"^{commit}") {
+	if err := shipNames(host + "/" + path); err != nil {
+		return SessionSummary{}, err
+	}
+	if !git.has("refs/remotes/origin/"+base) && git.err == nil {
 		return SessionSummary{}, newError(http.StatusConflict, "origin has no branch %s to merge into; push it first", base)
 	}
-	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Branch: branch, Base: base, State: shipOpening, StateAt: m.now()}
+	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Repo: shipRepo(host, path), Branch: branch, Base: base, State: shipOpening, StateAt: m.now()}
 	entries, truncated, err := repo.status(ctx)
-	if saved := err == nil && !truncated && len(entries) == 0; saved && !working {
-		if n, code := git("rev-list", "--count", "refs/remotes/origin/"+base+"..HEAD"); code == 0 && n == "0" {
-			return SessionSummary{}, newError(http.StatusConflict, "this thread has no work to ship yet")
-		}
-		if req, err := m.findRequest(ctx, dir, branch, false); err == nil && req != nil && req.base == base {
-			if _, code := git("merge-base", "--is-ancestor", "HEAD", req.head); code == 0 {
-				ship.State = shipChecks
-			}
-		}
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	saved := !truncated && len(entries) == 0 && !working
+	if saved && git.out("rev-list", "--count", "refs/remotes/origin/"+base+"..HEAD") == "0" {
+		return SessionSummary{}, newError(http.StatusConflict, "this thread has no work to ship yet")
+	}
+	req, err := m.findRequest(ctx, dir, branch, base, false)
+	if err != nil {
+		return SessionSummary{}, newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", host, shortError(err))
+	}
+	if saved && req != nil && req.base == base && git.has(req.head) && git.ask("merge-base", "--is-ancestor", "HEAD", req.head) {
+		ship.State = shipChecks
+	}
+	if git.err != nil {
+		return SessionSummary{}, newError(http.StatusBadGateway, "nothing was started: %s", shortError(git.err))
 	}
 	if ship.State == shipOpening {
 		if ship.Prompt, err = newUUID(); err != nil {
@@ -289,7 +304,7 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	m.mu.Unlock()
 	m.ciForget(dir)
 	if ship.Prompt != "" {
-		sub, err := m.Submit(id, PromptRequest{Text: shipPrompt(host == "github.com", branch, base, merge), RequestID: ship.Prompt, Mode: ModeQueue})
+		sub, err := m.Submit(id, PromptRequest{Text: shipPrompt(host == "github.com", ship.Repo, branch, base, merge), RequestID: ship.Prompt, Mode: ModeQueue})
 		if err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
 			err = newError(http.StatusConflict, "the thread did not take the message: %s", sub.Error)
 		}
@@ -312,6 +327,31 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	log.Info("ship started", "session", id, "branch", branch, "base", base, "merge", merge, "asked", ship.Prompt != "")
 	m.wakeShips()
 	return m.Summary(id)
+}
+
+// shipName is a name that a shell reads as it is written, wherever it stands
+// in a command.
+var shipName = regexp.MustCompile(`^[A-Za-z0-9._/@+][A-Za-z0-9._/@+#-]*$`)
+
+// shipNames refuses the first of names, a branch or a repository, that the
+// message to the agent could not name in a command.
+func shipNames(names ...string) error {
+	for _, name := range names {
+		if !shipName.MatchString(name) {
+			return newError(http.StatusConflict, "“%s” has characters uam does not put into a command; only letters, digits and . _ / @ + # - can be shipped", clipRunes(displaytext.Sanitize(name), maxNameRunes))
+		}
+	}
+	return nil
+}
+
+// shipRepo names origin's repository for --repo. Without it gh, and glab too,
+// open a fork's request in the repository it was forked from. A GitLab is named
+// with its address: glab takes a path alone for its default host's.
+func shipRepo(host, path string) string {
+	if host == "github.com" {
+		return path
+	}
+	return "https://" + host + "/" + path
 }
 
 // shipStartLocked reports why ship may not start in s now, after the slow
@@ -341,11 +381,11 @@ func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
 
 // shipPrompt asks the agent to open the request. The Thread's place note
 // (placeInstructionsLocked) and git rules say how.
-func shipPrompt(github bool, branch, base string, merge bool) string {
-	// Both branches by name, as shipLimits wants them.
-	request, create := "merge request", "glab mr create --target-branch "+base+" --source-branch "+branch+" --yes"
+func shipPrompt(github bool, repo, branch, base string, merge bool) string {
+	// The repository and both branches by name, as shipLimits wants them.
+	request, create := "merge request", "glab mr create --repo "+repo+" --target-branch "+base+" --source-branch "+branch+" --yes"
 	if github {
-		request, create = "pull request", "gh pr create --base "+base+" --head "+branch
+		request, create = "pull request", "gh pr create --repo "+repo+" --base "+base+" --head "+branch
 	}
 	then := "uam watches its checks and merges it once they pass, so do not merge it yourself"
 	if !merge {
@@ -396,6 +436,16 @@ func (m *Manager) dropShipLocked(s *webSession) {
 	}
 	s.ship = nil
 	m.persistLocked(s)
+}
+
+// endShipsLocked ends every running Ship, as Stop shipping does: the owner
+// turned the switch off. The caller holds mu and publishes the changes.
+func (m *Manager) endShipsLocked() {
+	for _, s := range m.sessions {
+		if s.shipping() {
+			m.dropShipLocked(s)
+		}
+	}
 }
 
 // wakeShips has githubLoop read the running Ships now.
@@ -514,8 +564,10 @@ type shipState struct {
 	// hold is what else keeps it from merging: conflict, behind, checking,
 	// or a reason a waiting Ship shows; "" for nothing.
 	hold string
-	// pipeline is the head's failed GitLab pipeline.
+	// pipeline is the head's own GitLab pipeline; late is set while the newest
+	// one is an older commit's, so that the head has none yet.
 	pipeline gitLabPipelineResponse
+	late     bool
 }
 
 const (
@@ -631,8 +683,11 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 	// Only the head's own pipeline counts. One of the merged result has a
 	// commit of its own: it never lets a merge through, and holds one until it
 	// has passed.
-	own := view.Pipeline != nil && view.Pipeline.SHA == view.SHA
-	if p := view.Pipeline; own || p != nil && strings.HasSuffix(p.Ref, "/merge") && p.Status != "success" {
+	p := view.Pipeline
+	own := p != nil && p.SHA == view.SHA
+	result := p != nil && strings.HasSuffix(p.Ref, "/merge")
+	v.late = p != nil && !own && !result
+	if own || result && p.Status != "success" {
 		if own {
 			v.pipeline = *p
 		}
@@ -719,6 +774,10 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 		})
 	case v.hold == holdBehind && ship.Merge:
 		m.shipBringUpToDate(ctx, id, ship, at, req, stale)
+	case v.late && m.now().Sub(ship.HeadAt) < shipOpenWait:
+		m.shipTo(id, ship, shipChecks, "")
+	case v.late:
+		m.shipNeedsYou(id, ship, "no pipeline ran for the newest commit")
 	case v.checks == checksRunning || v.hold == holdChecking && v.checks != checksFailed:
 		m.shipTo(id, ship, shipChecks, "")
 	case v.checks == checksFailed:
@@ -752,7 +811,7 @@ func (m *Manager) shipWithoutRequest(ctx context.Context, id string, ship *store
 		if err != nil {
 			return err
 		}
-		req, err := m.findRequest(ctx, at.dir, ship.Branch, true)
+		req, err := m.findRequest(ctx, at.dir, ship.Branch, ship.Base, true)
 		if err != nil {
 			return err
 		}
@@ -778,6 +837,67 @@ func (m *Manager) shipWithoutRequest(ctx context.Context, id string, ship *store
 
 var errNoShipRepo = errors.New("the thread's folder is in no repository")
 
+// shipGitLimit bounds what a git command of a Ship may say.
+const shipGitLimit = 1 << 20
+
+// shipGit asks git about a Ship's branch. A command that did not run, was
+// ended, or failed says nothing about the branch, so it is neither a yes nor a
+// no: the first one is kept in err and no other runs. The caller uses nothing
+// it read then, and the read of the request is tried again (shipRead).
+type shipGit struct {
+	run func(args ...string) ([]byte, int, string, error)
+	err error
+}
+
+func (m *Manager) shipGit(ctx context.Context, repo *gitRepo) *shipGit {
+	return &shipGit{run: func(args ...string) ([]byte, int, string, error) {
+		if m.review.git != nil {
+			return m.review.git(ctx, repo, args...)
+		}
+		return runGit(ctx, repo.git, repo.top, shipGitLimit, args...)
+	}}
+}
+
+// maybe is what git said, and whether it did not answer with a plain no
+// (exit 1).
+func (g *shipGit) maybe(args ...string) (string, bool) {
+	if g.err != nil {
+		return "", false
+	}
+	out, code, stderr, err := g.run(args...)
+	switch {
+	case err != nil:
+		g.err = err
+	case len(out) >= shipGitLimit:
+		g.err = fmt.Errorf("git %s said too much", args[0])
+	case code == 0:
+		return strings.TrimSpace(string(out)), true
+	case code != 1:
+		g.err = fmt.Errorf("git %s ended with %d: %s", args[0], code, gitMessage(stderr))
+	}
+	return "", false
+}
+
+// ask is git's answer to a question of yes or no.
+func (g *shipGit) ask(args ...string) bool {
+	_, yes := g.maybe(args...)
+	return yes
+}
+
+// out is what git said where a no is no answer.
+func (g *shipGit) out(args ...string) string {
+	out, ok := g.maybe(args...)
+	if !ok && g.err == nil {
+		g.err = fmt.Errorf("git %s failed", args[0])
+	}
+	return out
+}
+
+// has reports whether the repository here has the commit, or the branch.
+func (g *shipGit) has(commit string) bool {
+	return g.ask("rev-parse", "--verify", "--quiet", commit+"^{commit}")
+}
+
 // shipFollow brings the branch here to the request's head when only the host
 // has moved it: an update uam asked for, or commits of others the owner
 // accepted. Commits of others it did not accept stop it there. It moves a
@@ -789,18 +909,18 @@ func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip
 	if err != nil || repo == nil {
 		return "", false, cmp.Or(err, errNoShipRepo)
 	}
-	git := gitAnswer(ctx, repo)
-	local, _ := git("rev-parse", "HEAD")
-	if local == ship.Head {
-		return "", true, nil
+	git := m.shipGit(ctx, repo)
+	local := git.out("rev-parse", "HEAD")
+	if git.err != nil || local == ship.Head {
+		return "", git.err == nil, git.err
 	}
 	// The commits only: origin/<branch> stays what this checkout has seen,
 	// which is what git push --force-with-lease goes by.
 	if _, err := runGitWrite(ctx, repo.top, nil, "fetch", "--no-tags", "--refmap=", "origin", "refs/heads/"+ship.Branch); err != nil {
 		return "", false, err
 	}
-	if !refExists(ctx, repo, ship.Head+"^{commit}") {
-		return "", false, nil // the branch moved again; the next read has its new head
+	if !git.has(ship.Head) {
+		return "", false, git.err // without one the branch moved again; the next read has its new head
 	}
 	theirs, err := shipTheirs(ctx, git, repo, ship, local)
 	if err != nil {
@@ -811,7 +931,10 @@ func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip
 		m.updateShip(id, ship, func(w *store.WebShip) { w.TheirHead, w.Theirs = w.Head, theirs })
 		return "", false, nil
 	}
-	if _, code := git("merge-base", "--is-ancestor", local, ship.Head); code != 0 {
+	if !git.ask("merge-base", "--is-ancestor", local, ship.Head) {
+		if git.err != nil {
+			return "", false, git.err
+		}
 		if local != ship.UpdateOf {
 			m.shipRound(id, ship, shipRound{
 				key: "push:" + local + ":" + ship.Head, state: shipFixing, reason: shipCommits, why: "does not have every commit",
@@ -820,7 +943,11 @@ func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip
 			})
 			return "", false, nil
 		}
-		if lost := shipLost(git, ship, local); lost > 0 {
+		lost, err := shipLost(git, ship, local)
+		if err != nil {
+			return "", false, err
+		}
+		if lost > 0 {
 			m.shipNeedsYou(id, ship, fmt.Sprintf("%d %s not in the request after its update", lost, plural(lost, "commit here is", "commits here are")))
 			return "", false, nil
 		}
@@ -831,11 +958,19 @@ func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip
 		return "", false, nil // another Thread works in this repository
 	}
 	defer end()
-	if entries, truncated, err := repo.status(ctx); err != nil || truncated || len(entries) > 0 || shipOverwrites(ctx, repo, local, ship.Head) {
+	entries, truncated, err := repo.status(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	stays := truncated || len(entries) > 0 || shipOverwrites(git, repo.top, local, ship.Head)
+	if git.err != nil {
+		return "", false, git.err
+	}
+	if stays {
 		return fmt.Sprintf(" First bring this checkout to origin/%s, which is newer, without losing files that are not committed or that git ignores.", ship.Branch), true, nil
 	}
-	if now, _ := git("rev-parse", "HEAD"); now != local {
-		return "", false, nil
+	if now := git.out("rev-parse", "HEAD"); now != local {
+		return "", false, git.err
 	}
 	// --keep refuses rather than lose a change to a tracked file.
 	if _, err := runGitWrite(ctx, repo.top, nil, "reset", "--keep", ship.Head); err != nil {
@@ -850,12 +985,9 @@ func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip
 // accepted, the base's, and what the host made of them when uam asked it to
 // update the branch: a commit with the same patch, or a merge of the base that
 // holds nothing but its two sides.
-func shipTheirs(ctx context.Context, git func(...string) (string, int), repo *gitRepo, ship *store.WebShip, local string) (int, error) {
-	if _, code := git("merge-base", "--is-ancestor", ship.Head, local); code == 0 {
-		return 0, nil
-	}
-	if had, code := git("reflog", "show", "--format=%H", "HEAD"); code == 0 && slices.Contains(strings.Fields(had), ship.Head) {
-		return 0, nil
+func shipTheirs(ctx context.Context, git *shipGit, repo *gitRepo, ship *store.WebShip, local string) (int, error) {
+	if git.ask("merge-base", "--is-ancestor", ship.Head, local) || slices.Contains(strings.Fields(git.out("reflog", "show", "--format=%H", "HEAD")), ship.Head) || git.err != nil {
+		return 0, git.err
 	}
 	if err := fetchBranch(ctx, repo.top, ship.Base); err != nil {
 		return 0, err
@@ -867,86 +999,70 @@ func shipTheirs(ctx context.Context, git func(...string) (string, int), repo *gi
 			args = append(args, known)
 		}
 	}
-	out, code := git(args...)
-	if code != 0 {
-		return 0, errors.New("the commits of the request could not be compared")
-	}
 	var commits [][]string
 	fresh := map[string]bool{}
-	for line := range strings.Lines(out) {
+	for line := range strings.Lines(git.out(args...)) {
 		if f := strings.Fields(line); len(f) > 0 {
 			commits, fresh[f[0]] = append(commits, f), true
 		}
 	}
 	if len(commits) == 0 || ship.UpdateOf == "" {
-		return len(commits), nil
+		return len(commits), git.err
 	}
-	same, _ := git("cherry", ship.UpdateOf, ship.Head)
+	same := git.out("cherry", ship.UpdateOf, ship.Head)
 	theirs := 0
 	for _, c := range commits {
 		switch {
 		case len(c) == 2 && strings.Contains("\n"+same+"\n", "\n- "+c[0]+"\n"):
-		case len(c) == 3 && !fresh[c[1]] && shipOnBase(git, c[2], base) && shipMergeTree(git, c[1], c[2]) == shipTree(git, c[0]):
+		case len(c) == 3 && !fresh[c[1]] && git.ask("merge-base", "--is-ancestor", c[2], base) && shipMerges(git, c[1], c[2], c[0]):
 		default:
 			theirs++
 		}
 	}
-	return theirs, nil
+	return theirs, git.err
 }
 
-func shipOnBase(git func(...string) (string, int), commit, base string) bool {
-	_, code := git("merge-base", "--is-ancestor", commit, base)
-	return code == 0
-}
-
-func shipTree(git func(...string) (string, int), commit string) string {
-	tree, _ := git("rev-parse", "--verify", "--quiet", commit+"^{tree}")
-	return cmp.Or(tree, "no tree")
-}
-
-// shipMergeTree is the tree a clean merge of a and b gives, "" without one.
-func shipMergeTree(git func(...string) (string, int), a, b string) string {
-	tree, code := git("merge-tree", "--write-tree", a, b)
-	if code != 0 {
-		return ""
-	}
-	return firstLine(tree)
+// shipMerges reports whether a clean merge of a and b gives exactly the files
+// of commit.
+func shipMerges(git *shipGit, a, b, commit string) bool {
+	tree, clean := git.maybe("merge-tree", "--write-tree", a, b)
+	return clean && firstLine(tree) == git.out("rev-parse", "--verify", "--quiet", commit+"^{tree}")
 }
 
 // shipLost counts the commits here that the updated head does not have: each
 // one it left behind needs an equal patch there. A merge has none, so with one
 // the head has to hold exactly what this branch and its new base give.
-func shipLost(git func(...string) (string, int), ship *store.WebShip, local string) int {
-	out, code := git("cherry", ship.Head, local)
-	merges, mergesRead := git("rev-list", "--merges", ship.Head+".."+local)
-	if code != 0 || mergesRead != 0 {
-		return 1
-	}
-	lost := strings.Count("\n"+out, "\n+ ")
-	if n := len(strings.Fields(merges)); n > 0 {
-		onto, _ := git("merge-base", ship.Head, "refs/remotes/origin/"+ship.Base)
-		if onto == "" || shipMergeTree(git, local, onto) != shipTree(git, ship.Head) {
+func shipLost(git *shipGit, ship *store.WebShip, local string) (int, error) {
+	lost := strings.Count("\n"+git.out("cherry", ship.Head, local), "\n+ ")
+	if n := len(strings.Fields(git.out("rev-list", "--merges", ship.Head+".."+local))); n > 0 {
+		if onto, ok := git.maybe("merge-base", ship.Head, "refs/remotes/origin/"+ship.Base); !ok || !shipMerges(git, local, onto, ship.Head) {
 			lost += n
 		}
 	}
-	return lost
+	return lost, git.err
 }
 
 // shipOverwrites reports whether moving from one commit to another would
-// write a file where one is that git does not track here. git replaces an
-// ignored one without a word.
-func shipOverwrites(ctx context.Context, repo *gitRepo, from, to string) bool {
-	const limit = 1 << 20
-	out, code, _, err := runGit(ctx, repo.git, repo.top, limit, "diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", from, to)
-	if err != nil || code != 0 || len(out) >= limit {
+// write a file where one is that git does not track here, in the working tree
+// top. git replaces an ignored one without a word.
+func shipOverwrites(git *shipGit, top, from, to string) bool {
+	if git.err != nil {
 		return true
+	}
+	out, code, stderr, err := git.run("diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", from, to)
+	if err != nil || code != 0 {
+		git.err = cmp.Or(err, fmt.Errorf("git diff ended with %d: %s", code, gitMessage(stderr)))
+		return true
+	}
+	if len(out) >= shipGitLimit {
+		return true // a file past the end of the list would not be seen
 	}
 	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		if name == "" {
 			continue
 		}
 		// A file where the path needs a folder is no ErrNotExist either.
-		if _, err := os.Lstat(filepath.Join(repo.top, name)); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(top, name)); !errors.Is(err, fs.ErrNotExist) {
 			return true
 		}
 	}
@@ -1040,21 +1156,24 @@ func (m *Manager) shipRound(id string, ship *store.WebShip, r shipRound) {
 
 // shipAskFiles asks the agent, once for each file, about changed files that
 // are not committed when the merge is due. It reports whether that holds the
-// merge now; files git does not track do not.
+// merge now; files git does not track do not. A list too long to read does:
+// the files past its end would not be named.
 func (m *Manager) shipAskFiles(ctx context.Context, id string, ship *store.WebShip, at shipPlace, stale string) (bool, error) {
 	repo, _, err := openRepo(ctx, at.dir)
 	if err != nil || repo == nil {
 		return false, cmp.Or(err, errNoShipRepo)
 	}
-	entries, _, err := repo.status(ctx)
+	entries, truncated, err := repo.statusWith(ctx, "no")
 	if err != nil {
 		return false, err
 	}
+	if truncated {
+		m.shipNeedsYou(id, ship, "too many changed files here are not committed")
+		return true, nil
+	}
 	var files []string
 	for _, e := range entries {
-		if !e.untracked {
-			files = append(files, e.path)
-		}
+		files = append(files, e.path)
 	}
 	slices.Sort(files)
 	if !slices.ContainsFunc(files, func(f string) bool { return !slices.Contains(ship.Files, f) }) {
@@ -1154,6 +1273,14 @@ func (m *Manager) shipMerge(ctx context.Context, id string, ship *store.WebShip,
 	case (ship.State != shipMerging || ship.Reason != "") && ship.MergeTries > 0 && since < shipGrace:
 		return nil // refused, and tried again soon
 	}
+	if !at.github {
+		if asks, err := m.gitLabAsksChanges(ctx, at.dir, req.number); err != nil {
+			return err
+		} else if asks {
+			m.shipTo(id, ship, shipWaiting, shipDiscussions)
+			return nil
+		}
+	}
 	if !m.updateShip(id, ship, func(w *store.WebShip) {
 		w.State, w.Reason = shipMerging, ""
 		w.MergeTries++
@@ -1174,6 +1301,30 @@ func (m *Manager) shipMerge(ctx context.Context, id string, ship *store.WebShip,
 		m.shipTo(id, ship, shipMerging, shipRefused)
 	}
 	return err
+}
+
+// gitLabAsksChanges reports whether a reviewer of the merge request asked for
+// changes: without a rule of a paid plan GitLab does not hold the merge for it.
+// A GitLab too old for the list has no such reviews.
+func (m *Manager) gitLabAsksChanges(ctx context.Context, dir, number string) (bool, error) {
+	gate, err := m.gitLabGate(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	var reviewers []struct {
+		State string `json:"state"`
+	}
+	_, err = gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests/"+number+"/reviewers?per_page=100", &reviewers)
+	var refused *gitLabAPIError
+	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	for _, r := range reviewers {
+		if r.State == "requested_changes" {
+			return true, err
+		}
+	}
+	return false, err
 }
 
 // shipEnded ends the Ship of a request that is merged or closed. After a
@@ -1226,16 +1377,19 @@ func fetchBranch(ctx context.Context, dir, branch string) error {
 }
 
 // shipAllowsLocked reports whether the owner's Ship click already allowed the
-// request ix, whatever s's mode. To leave the provider's sandbox is more than
-// the click gave: the repository's hooks would leave it too. The caller holds mu.
+// request ix, whatever s's mode: only in a turn one of the Ship's own messages
+// started, not in one of the owner's or of another Thread. To leave the
+// provider's sandbox is more than the click gave: the repository's hooks would
+// leave it too. The caller holds mu.
 func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
-	return s.shipping() && ix.Kind == agentapi.InteractionPermission && ix.Cwd != "" && !ix.LeavesSandbox &&
-		shipLimits{branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}.allow(ix.Command)
+	return s.shipping() && s.activeTiming >= 0 && s.turnOrigin == turnShip && ix.Kind == agentapi.InteractionPermission && ix.Cwd != "" && !ix.LeavesSandbox &&
+		shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}.allow(ix.Command)
 }
 
-// shipLimits is what a Ship's click allows: its branch, its base, the Thread's
-// folder, and the folder a command runs in, which has to be that or below.
-type shipLimits struct{ branch, base, folder, cwd string }
+// shipLimits is what a Ship's click allows: its repository on the host, its
+// branch, its base, the Thread's folder, and the folder a command runs in,
+// which has to be that or below.
+type shipLimits struct{ repo, branch, base, folder, cwd string }
 
 // allow reports whether command does nothing but commit, push the branch to
 // origin by name and without force, and open its request into the base. Text
@@ -1321,13 +1475,18 @@ func (l shipLimits) call(words []string) bool {
 	for _, name := range from {
 		flags[name] = is(l.branch)
 	}
+	origin := []string{"--repo", "-R"}
+	for _, name := range origin {
+		flags[name] = is(l.repo)
+	}
 	rest, given, ok := onlyFlags(args[1:], flags, bare...)
-	// Both branches by name: what the program would pick instead can be another
-	// folder's or another base.
+	// The repository and both branches by name: what the program would pick
+	// instead can be the one a fork came from, another folder's branch or another
+	// base.
 	has := func(names []string) bool {
 		return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(given, n) })
 	}
-	return ok && len(rest) == 0 && has(into) && has(from)
+	return ok && len(rest) == 0 && l.repo != "" && has(origin) && has(into) && has(from)
 }
 
 // onlyFlags splits args into the options given and the rest, and reports

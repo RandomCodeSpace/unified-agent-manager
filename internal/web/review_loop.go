@@ -58,7 +58,12 @@ type reviewState struct {
 	first, every time.Duration
 	// glab runs the GitLab CLI for a merge; tests replace it (useGlab).
 	glab func(ctx context.Context, dir string, env []string, args ...string) (string, error)
+	// git runs the git commands a Ship reads its branch with; tests replace it.
+	git gitReader
 }
+
+// gitReader is runGit for repo, with room for shipGitLimit bytes.
+type gitReader func(ctx context.Context, repo *gitRepo, args ...string) ([]byte, int, string, error)
 
 // reviewRequest is a branch's open pull or merge request as one read found it.
 type reviewRequest struct {
@@ -168,12 +173,16 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	}
 	st, readAt := m.Settings(), m.now()
 	var req *reviewRequest
-	// A Ship reads the merge state itself (readShip).
-	merge := st.MergeWhenGreen && ship == nil
+	// A Ship reads the merge state itself (readShip), of the request into its
+	// base.
+	merge, base := st.MergeWhenGreen, ""
+	if ship != nil {
+		merge, base = false, ship.Base
+	}
 	if host == "github.com" {
-		req, err = m.readGitHubReview(ctx, dir, path, branch, merge)
+		req, err = m.readGitHubReview(ctx, dir, path, branch, base, merge)
 	} else {
-		req, err = m.readGitLabReview(ctx, dir, branch, merge)
+		req, err = m.readGitLabReview(ctx, dir, branch, base, merge)
 	}
 	if ship != nil {
 		if err == nil {
@@ -323,26 +332,27 @@ func (m *Manager) mergeRequest(ctx context.Context, dir string, github bool, req
 }
 
 // findRequest is branch's newest pull or merge request on dir's origin that
-// is open, or with merged, merged; nil without one. Its reviews are not read.
-func (m *Manager) findRequest(ctx context.Context, dir, branch string, merged bool) (*reviewRequest, error) {
+// is open, or with merged, merged; nil without one. One into base goes before a
+// newer one, unless base is "". Its reviews are not read.
+func (m *Manager) findRequest(ctx context.Context, dir, branch, base string, merged bool) (*reviewRequest, error) {
 	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
 	host, path, ok := parseRemote(remote)
 	if err != nil || !ok {
 		return nil, errNoHost
 	}
 	if host == "github.com" {
-		return m.gitHubRequest(ctx, dir, path, branch, merged)
+		return m.gitHubRequest(ctx, dir, path, branch, base, merged)
 	}
 	gate, err := m.gitLabGate(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	return gitLabRequest(ctx, gate, branch, merged)
+	return gitLabRequest(ctx, gate, branch, base, merged)
 }
 
 var errNoHost = errors.New("origin is not a GitHub or GitLab address")
 
-func (m *Manager) gitHubRequest(ctx context.Context, dir, repoPath, branch string, merged bool) (*reviewRequest, error) {
+func (m *Manager) gitHubRequest(ctx context.Context, dir, repoPath, branch, base string, merged bool) (*reviewRequest, error) {
 	state := "open"
 	if merged {
 		state = "merged"
@@ -362,10 +372,11 @@ func (m *Manager) gitHubRequest(ctx context.Context, dir, repoPath, branch strin
 		return nil, fmt.Errorf("pull requests not read: %v", err)
 	}
 	// A fork's pull request can carry the same branch name: never the Thread's.
-	i := slices.IndexFunc(prs, func(p pullRequest) bool { return !p.Fork })
-	if i < 0 {
+	prs = slices.DeleteFunc(prs, func(p pullRequest) bool { return p.Fork })
+	if len(prs) == 0 {
 		return nil, nil
 	}
+	i := max(0, slices.IndexFunc(prs, func(p pullRequest) bool { return p.Base == base }))
 	pr := prs[i]
 	req := &reviewRequest{number: strconv.Itoa(pr.Number), ref: fmt.Sprintf("pull request #%d", pr.Number), head: pr.Head, draft: pr.Draft, repo: repoPath, base: pr.Base}
 	if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil {
@@ -374,8 +385,8 @@ func (m *Manager) gitHubRequest(ctx context.Context, dir, repoPath, branch strin
 	return req, nil
 }
 
-func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch string, merge bool) (*reviewRequest, error) {
-	req, err := m.gitHubRequest(ctx, dir, repoPath, branch, false)
+func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch, base string, merge bool) (*reviewRequest, error) {
+	req, err := m.gitHubRequest(ctx, dir, repoPath, branch, base, false)
 	if err != nil || req == nil {
 		return nil, err
 	}
@@ -452,7 +463,7 @@ func (m *Manager) gitLabGate(ctx context.Context, dir string) (glabGate, error) 
 
 func gitLabProject(gate glabGate) string { return "projects/" + url.PathEscape(gate.Path) }
 
-func gitLabRequest(ctx context.Context, gate glabGate, branch string, merged bool) (*reviewRequest, error) {
+func gitLabRequest(ctx context.Context, gate glabGate, branch, base string, merged bool) (*reviewRequest, error) {
 	state := "opened"
 	if merged {
 		state = "merged"
@@ -471,21 +482,22 @@ func gitLabRequest(ctx context.Context, gate glabGate, branch string, merged boo
 		return nil, err
 	}
 	// A fork's merge request can carry the same branch name: never the Thread's.
-	i := slices.IndexFunc(mrs, func(mr mergeRequest) bool { return mr.Source == mr.Target })
-	if i < 0 {
+	mrs = slices.DeleteFunc(mrs, func(mr mergeRequest) bool { return mr.Source != mr.Target })
+	if len(mrs) == 0 {
 		return nil, nil
 	}
+	i := max(0, slices.IndexFunc(mrs, func(mr mergeRequest) bool { return mr.TargetBranch == base }))
 	mr := mrs[i]
 	return &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, glabEnv: gate.client().glabTokenEnv(gate.Host)}, nil
 }
 
-func (m *Manager) readGitLabReview(ctx context.Context, dir, branch string, merge bool) (*reviewRequest, error) {
+func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string, merge bool) (*reviewRequest, error) {
 	gate, err := m.gitLabGate(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
 	project := gitLabProject(gate)
-	req, err := gitLabRequest(ctx, gate, branch, false)
+	req, err := gitLabRequest(ctx, gate, branch, base, false)
 	if err != nil || req == nil {
 		return nil, err
 	}

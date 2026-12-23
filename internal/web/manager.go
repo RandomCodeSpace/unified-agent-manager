@@ -565,6 +565,11 @@ func (m *Manager) Start(ctx context.Context) error {
 		if rec.Web != nil {
 			s.place = m.loadedPlace(rec.Web.Place)
 		}
+		if s.shipping() && !m.settings.Ship {
+			// The service ended before the switch had ended it.
+			m.dropShipLocked(s)
+			m.dirty[s.id] = struct{}{}
+		}
 		// An unclean exit leaves the running state on disk. A clean stop
 		// stores it separately so an old interruption never becomes new work.
 		prior := s.base
