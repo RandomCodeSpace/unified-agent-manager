@@ -1,23 +1,11 @@
 import { useApi } from '../ApiContext';
 import { flushSync } from 'react-dom';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { describeError, modelName, type Fusion, type FusionPhase, type Subagent, type SubagentStatus } from '../api';
-import { fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
+import { modelName, type Fusion, type Subagent } from '../api';
 import { cn } from '../lib/cn';
 import { FLASH_MS } from './ui/collapse';
-import {
-  commandRunning,
-  countSubagents,
-  families,
-  inFilter,
-  indexGroups,
-  matches,
-  subagentNoun,
-  type BackgroundCommand,
-  type FollowUp,
-  type IndexFilter,
-} from '../lib/subagents';
+import { countSubagents, indexGroups, subagentNoun, type FollowUp, type IndexFilter } from '../lib/subagents';
 import { Note, useApp } from './common';
 import { Button, rowClass } from './ui/button';
 import { Input } from './ui/input';
@@ -37,37 +25,9 @@ import {
   type SheetTo,
 } from './Subagents';
 import { READER_ROOM, SubagentReader, FusionPhaseReader } from './subagents/readers';
-
-/** The kinds of row the list holds; a chip shows only one kind, and pressed again all. */
-type RowKind = 'all' | 'fusion' | 'subagents' | 'commands';
-const KINDS: { key: Exclude<RowKind, 'all'>; label: string }[] = [
-  { key: 'fusion', label: 'Fusion' },
-  { key: 'subagents', label: 'Subagents' },
-  { key: 'commands', label: 'Commands' },
-];
-const NO_FUSIONS: readonly Fusion[] = [];
-/** A Fusion turn's key in the list: its route's ID, else when it routed. */
-const fusionKey = (f: Fusion) => f.id ?? f.started_at ?? '';
-/** A phase's and a command's state as the status filters and counts read a subagent's; a planned phase has none. */
-const phaseState = (p: FusionPhase) => {
-  const status = phaseStatus(p);
-  return status ? [{ status }] : [];
-};
-const commandState = (c: BackgroundCommand) => ({
-  status: commandRunning(c) ? ('running' as const) : (c.status as SubagentStatus),
-});
-
-const FILTERS: { key: IndexFilter; label: string; tone: string }[] = [
-  { key: 'running', label: 'Running', tone: 'text-activity' },
-  { key: 'failed', label: 'Failed', tone: 'text-error' },
-  { key: 'done', label: 'Done', tone: 'text-body' },
-  { key: 'stopped', label: 'Stopped', tone: 'text-muted' },
-  { key: 'all', label: 'All', tone: 'text-body' },
-];
-/** An older message's group shows this many rows before "N more · Show all"; one with a row more shows them all. */
-const GROUP_ROWS = 3;
-/** A filter chip: a ghost `xs` Button in a capsule; pressed is the ghost's own `aria-pressed` fill. */
-const CHIP = 'rounded-full px-2 font-normal tabular-nums pointer-coarse:min-h-11';
+import { type RowKind, NO_FUSIONS, fusionKey, phaseState, commandState, listRows } from './subagents/listRows';
+import { FilterChips } from './subagents/chips';
+import { OlderSubagents } from './subagents/older';
 
 /**
  * The strip sheet's Subagents tab (DESIGN.md subagent sheet): the list, the index of the Thread's
@@ -165,73 +125,14 @@ export function SubagentSheetBody({
     row?.focus();
   };
   const pool = reply === null ? groups : groups.filter((g) => g.key === reply);
-  const all = pool.flatMap((g) => g.subagents);
-  const hit = (s: Subagent) => !query || matches(s, rowSummary(summaries, s, interactions), query);
-  const q = query.trim().toLowerCase();
-  const says = (...parts: (string | undefined)[]) => !q || parts.join(' ').toLowerCase().includes(q);
-  // The chips and the groups count what the search finds.
-  const found = new Set(all.filter(hit));
-  const foundPhases = new Set(
-    pool
-      .flatMap((g) => g.fusions.flatMap((f) => f.phases))
-      .filter((p) =>
-        says(fusionStep(p.kind), p.model && modelName(meta, provider, p.model), p.effort, phaseCaption(p)),
-      ),
-  );
-  const foundCommands = new Set(pool.flatMap((g) => g.commands).filter((x) => says(x.command, x.description)));
-  const kinds: Record<RowKind, number> = {
-    all: found.size + foundPhases.size + foundCommands.size,
-    fusion: foundPhases.size,
-    subagents: found.size,
-    commands: foundCommands.size,
-  };
-  // Kind chips only where the list holds more than one kind.
-  const mixed = [kinds.fusion, kinds.subagents, kinds.commands].filter(Boolean).length > 1;
-  const showsKind = (k: RowKind) => kind === 'all' || kind === k;
-  const c = countSubagents([
-    ...(showsKind('subagents') ? found : []),
-    ...(showsKind('fusion') ? [...foundPhases].flatMap(phaseState) : []),
-    ...(showsKind('commands') ? [...foundCommands].map(commandState) : []),
-  ]);
-  const planned = showsKind('fusion') ? [...foundPhases].filter((p) => !phaseStatus(p)).length : 0;
-  const counts: Record<IndexFilter, number> = {
-    all: c.total + planned,
-    running: c.running,
-    failed: c.failed,
-    done: c.done,
-    stopped: c.stopped,
-  };
-  const filter = picked ?? (counts.running ? 'running' : 'all');
-  const shown = pool
-    .flatMap((g) => {
-      const matched = showsKind('subagents') ? g.subagents.filter((s) => inFilter(s, filter) && found.has(s)) : [];
-      // Each under the one that spawned it, running first, as in the conversation.
-      const rows = families(matched).flatMap((f) => f.rows);
-      const refs = showsKind('subagents') ? g.refs.filter((f) => inFilter(f.subagent, filter) && hit(f.subagent)) : [];
-      const phases = showsKind('fusion')
-        ? g.fusions.flatMap((f) =>
-            f.phases.flatMap((p, at) =>
-              foundPhases.has(p) && (filter === 'all' || phaseState(p).some((x) => inFilter(x, filter)))
-                ? [{ fusion: f, phase: p, at }]
-                : [],
-            ),
-          )
-        : [];
-      const cmds = showsKind('commands')
-        ? g.commands.filter((x) => foundCommands.has(x) && inFilter(commandState(x), filter))
-        : [];
-      return rows.length || refs.length || phases.length || cmds.length
-        ? [{ ...g, matched, rows, refs, phases, cmds }]
-        : [];
-    })
-    // Caps defer: the newest message shown (after the search and filters) shows all its rows, older ones three until "Show all".
-    .map((g, at) => ({
-      ...g,
-      cap:
-        reply !== null || at === 0 || g.rows.length <= GROUP_ROWS + 1 || expanded.has(g.key)
-          ? g.rows.length
-          : GROUP_ROWS,
-    }));
+  const { all, kinds, mixed, counts, filter, shown } = listRows(pool, {
+    query,
+    kind,
+    picked,
+    whole: (g, at) => reply !== null || at === 0 || expanded.has(g.key),
+    summary: (s) => rowSummary(summaries, s, interactions),
+    model: (id) => modelName(meta, provider, id),
+  });
   const from = reply === null ? undefined : groups.find((g) => g.key === reply);
   // A reference row shows the subagent's own row in its first reply's group, lifting what hides it there, and flashes it.
   const showOriginal = (f: FollowUp) => {
@@ -288,53 +189,16 @@ export function SubagentSheetBody({
               : `Search ${subagentNoun(all.length)}`
           }
         />
-        <div role="group" aria-label="Show by status" className="flex flex-wrap items-center gap-1">
-          {FILTERS.filter((f) => f.key === 'all' || f.key === filter || counts[f.key]).map((f) => (
-            <Button
-              key={f.key}
-              variant="ghost"
-              size="xs"
-              aria-pressed={filter === f.key}
-              className={cn(CHIP, filter !== f.key && (counts[f.key] ? f.tone : 'text-muted'))}
-              onClick={() => setFilter(f.key)}
-            >
-              {f.label} {counts[f.key]}
-            </Button>
-          ))}
-          {mixed && (
-            <span role="group" aria-label="Show by kind" className="contents">
-              <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-hairline" />
-              {KINDS.filter((k) => kinds[k.key]).map((k) => (
-                <Button
-                  key={k.key}
-                  variant="ghost"
-                  size="xs"
-                  aria-pressed={kind === k.key}
-                  className={CHIP}
-                  onClick={() => setKind(kind === k.key ? 'all' : k.key)}
-                >
-                  {k.label} {kinds[k.key]}
-                </Button>
-              ))}
-            </span>
-          )}
-          {reply !== null && (
-            <>
-              <span className="flex-1" />
-              <Button
-                variant="secondary"
-                size="xs"
-                title="Show every message's subagents"
-                className={cn(CHIP, 'gap-1 text-body [&_svg]:size-3')}
-                onClick={() => setReply(null)}
-              >
-                From {from?.time ? clock(from.time) : 'this reply'}
-                <X aria-hidden="true" className="text-muted" />
-                <span className="sr-only">, show every message's subagents</span>
-              </Button>
-            </>
-          )}
-        </div>
+        <FilterChips
+          counts={counts}
+          filter={filter}
+          onFilter={setFilter}
+          kinds={mixed ? kinds : null}
+          kind={kind}
+          onKind={setKind}
+          from={reply === null ? undefined : from?.time ? clock(from.time) : 'this reply'}
+          onWholeList={() => setReply(null)}
+        />
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Arrow keys move between the row buttons inside. */}
         <div
           ref={list}
@@ -506,36 +370,4 @@ function indexTitle(key: string, text: string): string {
   if (!key) return 'Earlier in the conversation';
   if (key === 'start') return 'Before the first message';
   return text ? `“${text}”` : 'An earlier message';
-}
-
-/** Subagents only Copilot's record still lists: read a page at a time, only when asked, and merged into the groups above. */
-function OlderSubagents({ sessionId, before }: Readonly<{ sessionId: string; before: string }>) {
-  const api = useApi();
-  const { dispatch } = useApp();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function load() {
-    setBusy(true);
-    setError(null);
-    try {
-      const page = await api.olderSubagents(sessionId, before);
-      dispatch({ type: 'subagents_older', sessionId, before, page });
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="flex flex-col items-start gap-1 px-2 pt-1">
-      <Button size="sm" loading={busy} onClick={() => void load()}>
-        Show older subagents
-      </Button>
-      {error && (
-        <Note tone="error" role="alert">
-          Could not load older subagents: {error}
-        </Note>
-      )}
-    </div>
-  );
 }
