@@ -12,6 +12,7 @@ import {
   changesPanel,
   commit,
   git,
+  startYoloThread,
 } from './workspace-helpers';
 
 test("a turn's changes stay as that turn left them after a later turn", async ({ page, project, model, workdir }) => {
@@ -47,8 +48,8 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
   const reader = page.getByRole('dialog', { name: "This turn's changes" });
   await expect(reader.getByRole('listitem')).toHaveCount(1);
   await expect(reader.getByRole('listitem')).toContainText('one.txt');
-  // Relative to the Thread folder; the full path is the row's title.
-  await expect(reader.getByTitle(one)).toHaveText('one.txt');
+  // Relative to the Thread folder; the full path is the row's title (a temp folder can be under a link).
+  await expect(reader.getByTitle(fs.realpathSync(one))).toHaveText('one.txt');
   await reader.getByRole('button', { name: 'Open current changes' }).click();
   await expect(reader).toBeHidden();
   const files = page
@@ -62,6 +63,30 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
 
   await conv.getByRole('button', { name: 'Turn actions' }).first().click();
   await expect(page.getByRole('menuitem', { name: "This turn's changes", exact: true })).toBeVisible();
+});
+
+test("a file the agent names through a link to the folder counts among the turn's changes", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const link = `${workdir}-link`;
+  fs.symlinkSync(workdir, link);
+  model.toolRound(
+    'write through the link',
+    [{ id: 'call_link', name: 'create', arguments: { path: path.join(link, 'linked.txt'), file_text: '1\n2\n' } }],
+    'Written through the link.',
+  );
+  await startYoloThread(page, project, 'write through the link');
+  const conv = conversation(page);
+  await expect(conv.getByText('Written through the link.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await capturedTurn(page, 0);
+  await conv.getByRole('button', { name: 'Changed 1 file +2', exact: true }).click();
+  const reader = page.getByRole('dialog', { name: "This turn's changes" });
+  await expect(reader.getByRole('listitem')).toHaveCount(1);
+  await expect(reader.getByTitle(path.join(fs.realpathSync(workdir), 'linked.txt'))).toHaveText('linked.txt');
 });
 
 test('a shell-written file reads Session tracking and cannot be reverted; outside changes sit apart', async ({

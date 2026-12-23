@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -92,6 +93,7 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 		facts = agentapi.NativeTurnChanges{Status: "unknown"}
 	}
 	rec := checkedTurnChanges(timing, facts)
+	targets := turnFileTargets(rec)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := slices.IndexFunc(s.turnTimings, func(t TurnTiming) bool {
@@ -120,7 +122,7 @@ func (m *Manager) captureTurnChanges(s *webSession, reader agentapi.TurnChangeRe
 	if retry && (s.activeTiming >= 0 || rec.Counts.Status == "busy") {
 		return true
 	}
-	rec = ownTurnChanges(rec, s.workdir, s.realWorkdir)
+	rec = ownTurnChanges(rec, targets, s.workdir, s.realWorkdir)
 	current := s.turnTimings[i]
 	current.Changes = &rec.Counts
 	s.turnTimings[i] = current
@@ -167,25 +169,52 @@ func checkedTurnChanges(t TurnTiming, f agentapi.NativeTurnChanges) TurnChanges 
 	return TurnChanges{TimingID: t.ID, EndedAt: t.EndedAt, Counts: store.TurnChangeCounts{Status: "available", EventID: strings.Clone(f.EventID), Files: f.Files, Additions: f.Additions, Deletions: f.Deletions, Omitted: f.Omitted}, Files: files}
 }
 
+// turnFileTargets resolves the symbolic links in the paths of the files that
+// recs list. It reads the disk, so the caller does not hold mu.
+func turnFileTargets(recs ...TurnChanges) map[string]string {
+	targets := map[string]string{}
+	for _, rec := range recs {
+		for _, f := range rec.Files {
+			if _, known := targets[f.Path]; !known {
+				targets[f.Path] = resolvedPath(f.Path)
+			}
+		}
+	}
+	return targets
+}
+
 // ownTurnChanges leaves out the files outside the Thread's folder: a scratch
 // file the agent wrote elsewhere (its session state, the temp folder) is no
-// change of the Thread's. The omitted rows stay counted.
-func ownTurnChanges(rec TurnChanges, dirs ...string) TurnChanges {
+// change of the Thread's. A file of the folder that the agent named through a
+// link is its own, and gets the row of the path in the folder (targets, from
+// turnFileTargets). The omitted rows stay counted.
+func ownTurnChanges(rec TurnChanges, targets map[string]string, dirs ...string) TurnChanges {
+	if rec.Counts.Status != "available" {
+		return rec
+	}
 	own := func(path string) bool {
 		return slices.ContainsFunc(dirs, func(dir string) bool { return dir != "" && withinOwnDir(dir, path) })
 	}
-	if rec.Counts.Status != "available" || !slices.ContainsFunc(rec.Files, func(f agentapi.NativeTurnFile) bool { return !own(f.Path) }) {
-		return rec
-	}
 	files := make([]agentapi.NativeTurnFile, 0, len(rec.Files))
+	at := map[string]int{}
 	for _, f := range rec.Files {
-		if own(f.Path) {
-			files = append(files, f)
+		if target := targets[f.Path]; !own(f.Path) && own(target) {
+			f.Path = target
+		}
+		if !own(f.Path) {
+			rec.Counts.Files--
+			rec.Counts.Additions -= f.Additions
+			rec.Counts.Deletions -= f.Deletions
 			continue
 		}
-		rec.Counts.Files--
-		rec.Counts.Additions -= f.Additions
-		rec.Counts.Deletions -= f.Deletions
+		if i, listed := at[f.Path]; listed {
+			rec.Counts.Files--
+			files[i].Additions += f.Additions
+			files[i].Deletions += f.Deletions
+			continue
+		}
+		at[f.Path] = len(files)
+		files = append(files, f)
 	}
 	rec.Files = files
 	return rec
@@ -261,7 +290,7 @@ func (m *Manager) TurnChanges(id, timingID string) (TurnChanges, error) {
 	checked := checkedTurnChanges(timing, f)
 	// A turn kept before files outside the folder were left out has its
 	// rows filtered here, and its counts once they are (ownStoredTurnChangesLocked).
-	own := ownTurnChanges(checked, workdir, realWorkdir)
+	own := ownTurnChanges(checked, turnFileTargets(checked), workdir, realWorkdir)
 	if checked.Counts != *timing.Changes && own.Counts != *timing.Changes || !record.EndedAt.Equal(timing.EndedAt) {
 		return TurnChanges{}, newError(http.StatusNotFound, "this turn's native file rows are unavailable")
 	}
@@ -288,6 +317,7 @@ func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
 		defer log.Recover("turn changes", &m.mu)
 		defer m.wg.Done()
 		kept := readAllTurnChanges(path)
+		targets := turnFileTargets(slices.Collect(maps.Values(kept))...)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		changed := false
@@ -296,7 +326,7 @@ func (m *Manager) ownStoredTurnChangesLocked(s *webSession) {
 			if !ok || t.Changes == nil || rec.Counts != *t.Changes || !rec.EndedAt.Equal(t.EndedAt) {
 				continue
 			}
-			own := ownTurnChanges(rec, s.workdir, s.realWorkdir)
+			own := ownTurnChanges(rec, targets, s.workdir, s.realWorkdir)
 			if own.Counts == rec.Counts {
 				continue
 			}

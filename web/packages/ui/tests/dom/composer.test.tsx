@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import * as mockData from '../../src/mock/data';
@@ -340,6 +340,35 @@ describe('sending', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(composer().value).toBe('half a thought'));
     await user.click(sendButton('Send'));
+  });
+
+  test('a message refused after a switch away and back comes back before what was typed since', async () => {
+    const { user } = await openTask('t3');
+    let refuse = () => {};
+    const prompt = vi
+      .spyOn(api, 'prompt')
+      .mockReturnValue(
+        new Promise((_, reject) => (refuse = () => reject(new ApiError(503, 'the service is restarting')))),
+      );
+    onTestFinished(() => prompt.mockRestore());
+    const go = async (id: string, title: string | RegExp) => {
+      history.pushState(null, '', `/#task=${id}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await waitFor(() => expect(document.querySelector('main h1')?.textContent).toMatch(title));
+      await waitFor(() => expect(document.querySelector('main [data-stale]')).toBeNull());
+    };
+    const title = document.querySelector('main h1')!.textContent!;
+    await fill(user, composer(), 'sent on a slow line');
+    await user.keyboard('{Enter}');
+    await go('t4', 'Bump GitHub Actions pins');
+    expect(composer().value).toBe('');
+    // The message is on its way: the box starts without it.
+    await go('t3', title);
+    expect(composer().value).toBe('');
+    await fill(user, composer(), 'and one more thing');
+    await act(async () => refuse());
+    expect(await box().findByText('Your last message was not sent: the service is restarting')).toBeTruthy();
+    expect(composer().value).toBe('sent on a slow line\n\nand one more thing');
   });
 
   test('a draft attachment the service no longer holds is marked expired, Send names it, and without it the message sends', async () => {

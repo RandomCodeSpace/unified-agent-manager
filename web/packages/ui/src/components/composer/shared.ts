@@ -23,7 +23,6 @@ import {
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
 import { formatCredits } from '../../lib/cost';
-import { draftForgotten, parseDraft, serializeDraft, type Draft } from '../../lib/drafts';
 import { peerText } from '../../lib/transcript';
 import { sameOutsideTranscript } from '../../state';
 import { type Pending } from '../Attachments';
@@ -133,26 +132,6 @@ export const CHOICE_ICON = { steer: ArrowUp, queue: ListEnd } as const;
 /** The key that does the action Enter does not while a turn runs. */
 export const MODIFIED_KEY = navigator.platform.startsWith('Mac') ? '⌘+Enter' : 'Ctrl+Enter';
 
-// Storage may be unavailable (private mode, quota): the composer works without a draft then.
-export function readDraft(key: string): Draft | null {
-  try {
-    return parseDraft(localStorage.getItem(key));
-  } catch {
-    return null;
-  }
-}
-
-export function writeDraft(key: string, draft: Draft) {
-  if (draftForgotten(key)) return;
-  const raw = serializeDraft(draft);
-  try {
-    if (raw) localStorage.setItem(key, raw);
-    else localStorage.removeItem(key);
-  } catch {
-    /* The draft lives in state until the next write. */
-  }
-}
-
 export const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /** A stored upload back as a done chip (a draft's, or a past prompt's); an image shows its stored copy. */
@@ -259,6 +238,8 @@ export interface ComposerProps {
   onSent?: (mode: PromptMode) => void;
   /** Text to put in the composer, each time `n` changes ("Tell the agent why" after a Deny). */
   fill?: { text: string; n: number };
+  /** The Task is a copy from before a switch, its present state on the way: the composer takes text, and sends nothing. */
+  waiting?: boolean;
 }
 
 /**
@@ -284,7 +265,8 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.onThread !== b.onThread ||
     a.project !== b.project ||
     a.onSent !== b.onSent ||
-    a.fill !== b.fill
+    a.fill !== b.fill ||
+    a.waiting !== b.waiting
   )
     return false;
   if (a.session === b.session) return true;

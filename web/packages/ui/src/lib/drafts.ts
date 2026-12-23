@@ -1,7 +1,7 @@
 // A composer draft kept per Task in localStorage (`uam.draft.<id>`), so switching Tasks or
 // reloading keeps what was typed; a new Task's, which has no id until its first Send, per
-// Project (`uam.draft.new.<projectId>`). Rules, and the Tasks deleted while this page is open;
-// the Composer owns the storage calls.
+// Project (`uam.draft.new.<projectId>`). Rules, the storage calls, the Tasks deleted while this
+// page is open and the messages on their way.
 
 import type { Model, PromptSettings, TaskSettings } from '../api';
 import type { Kind } from './attachments';
@@ -77,6 +77,75 @@ export function parseDraft(raw: string | null): Draft | null {
   } catch {
     return null;
   }
+}
+
+export const NO_DRAFT: Draft = { text: '', files: [], attachments: [] };
+
+/** Messages sent and not answered yet, by draft key: a composer that opens meanwhile starts without them. */
+const sending = new Map<string, Draft>();
+/** Takes back a message that did not go, by draft key: the composer open there, which did not send it itself. */
+const takers = new Map<string, (sent: Draft, why: string) => void>();
+
+/** The stored draft, unless its text is `sent`. Storage may be unavailable (private mode, quota): there is none then. */
+function stored(key: string, sent?: string): Draft | null {
+  try {
+    const draft = parseDraft(localStorage.getItem(key));
+    return draft?.text === sent ? null : draft;
+  } catch {
+    return null;
+  }
+}
+
+export const readDraft = (key: string): Draft | null => stored(key, sending.get(key)?.text);
+
+export function writeDraft(key: string, draft: Draft): void {
+  if (draftForgotten(key)) return;
+  const raw = serializeDraft(draft);
+  // A message on its way stays stored until its answer, or until something is typed: a reload brings it back.
+  if (!raw && sending.has(key)) return;
+  try {
+    if (raw) localStorage.setItem(key, raw);
+    else localStorage.removeItem(key);
+  } catch {
+    /* The draft lives in state until the next write. */
+  }
+}
+
+/** A message that did not go and what was typed since, as one draft: the message first. */
+export const joinDrafts = (sent: Draft, typed: Draft | null): Draft => ({
+  ...typed,
+  text: typed?.text.trim() ? `${sent.text}\n\n${typed.text}` : sent.text,
+  files: [...new Set([...sent.files, ...(typed?.files ?? [])])],
+  attachments: [...sent.attachments, ...(typed?.attachments ?? [])],
+});
+
+/**
+ * `sent` is on its way to the service. The returned call says how that ended: the message went and leaves `left`, or
+ * it did not (`why`). With the composer that sent it `gone`, what was typed on `key` since stays: it is stored
+ * instead of `left`, and joins a message that did not go. A composer still open holds its own text.
+ */
+export function draftSent(key: string, sent: Draft) {
+  sending.set(key, sent);
+  return (gone: boolean, end: { left: Draft } | { why: string }) => {
+    if (sending.get(key) === sent) sending.delete(key);
+    const typed = gone ? stored(key, sent.text) : null;
+    if ('left' in end) {
+      if (!typed) writeDraft(key, end.left);
+      return;
+    }
+    if (!gone) return;
+    const take = takers.get(key);
+    if (take) take(sent, end.why);
+    else writeDraft(key, joinDrafts(sent, typed));
+  };
+}
+
+/** The composer open on `key` takes back a message that an earlier one sent there and that did not go, until the returned call. */
+export function takeBack(key: string, take: (sent: Draft, why: string) => void): () => void {
+  takers.set(key, take);
+  return () => {
+    if (takers.get(key) === take) takers.delete(key);
+  };
 }
 
 /**

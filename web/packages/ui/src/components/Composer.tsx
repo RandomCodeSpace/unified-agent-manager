@@ -41,7 +41,7 @@ import {
   pruneFiles,
   triggerAt,
 } from '../lib/composer';
-import { changeSettings, draftKey, newTaskKey } from '../lib/drafts';
+import { NO_DRAFT, changeSettings, draftKey, draftSent, newTaskKey, readDraft } from '../lib/drafts';
 import { failureWords } from '../lib/failure';
 import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
 import { visibleModels } from '../lib/models';
@@ -84,11 +84,9 @@ import {
   LIMITS_TEXT,
   LIST_ID,
   NO_CHOICES,
-  readDraft,
   sameComposerProps,
   storedUpload,
   useBudgetWarning,
-  writeDraft,
   type ComposerProps,
 } from './composer/shared';
 import { useComposerAttachments } from './composer/useComposerAttachments';
@@ -154,6 +152,7 @@ function ComposerView({
   project,
   onSent,
   fill,
+  waiting = false,
 }: Readonly<ComposerProps>) {
   const api = useApi();
   const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
@@ -197,6 +196,14 @@ function ComposerView({
   /** Says where a command's output went: the panel does not take focus, so nothing else would. */
   const [announced, setAnnounced] = useState('');
   const pending = useRef<{ key: string; id: string } | null>(null);
+  /** This composer has left the screen: an answer to its send finds what was typed on the Task since (lib/drafts). */
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const refocus = useRef(false);
   const live = LIVE.includes(session.state);
   // A stop the service took holds "Stopping…" until the turn ends: the provider may take seconds to wind down.
@@ -259,7 +266,8 @@ function ComposerView({
   const modeUnknown = !newTask && !!session.mode_unknown;
 
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const pendingCaretRef = useRef<number | null>(null);
+  // A kept draft opens with the caret after it, as `caret` says: what is typed next goes on from there.
+  const pendingCaretRef = useRef<number | null>(draft?.text.length || null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(0);
   const [executionOpen, setExecutionOpen] = useState(false);
@@ -548,6 +556,7 @@ function ComposerView({
     spec?.issue && issueStart(specCommand(t)?.rest ?? '')?.iid === spec.issue.iid ? spec.issue : null;
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
+    if (waiting) return 'Wait for the thread to load';
     if (cardWaits && !cmd) return CARD_FIRST;
     // An aside is a model call too; a bare `/btw` only shows the kept ones.
     if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
@@ -588,6 +597,7 @@ function ComposerView({
   // an open conversation's active objective or a working child Thread is left.
   const stepBlocked =
     !!busy ||
+    waiting ||
     locked ||
     working(session) ||
     !!session.compacting ||
@@ -634,6 +644,7 @@ function ComposerView({
     refocus.current = true;
     setBusy('send');
     setError(null);
+    const ended = draftSent(storageKey, modes.draftNow);
     try {
       await newTask.send({
         settings: {
@@ -661,10 +672,12 @@ function ComposerView({
         uploads: heldUploads,
       });
       // The Task exists and holds the message now (or its composer does); this draft is done.
-      modes.clearLatestDraft();
+      ended(gone.current, { left: NO_DRAFT });
+      if (!gone.current) modes.clearLatestDraft();
       if (issue) spec?.dropIssue();
       return true;
     } catch (e) {
+      ended(gone.current, { why: describeError(e) });
       setError(describeError(e));
       return false;
     } finally {
@@ -730,6 +743,7 @@ function ComposerView({
     refocus.current = true;
     setBusy(promptMode);
     setError(null);
+    const ended = draftSent(storageKey, modes.draftNow);
     try {
       const sub = asCommand
         ? await api.command(session.id, asCommand.name, asCommand.args, id, extras)
@@ -755,13 +769,15 @@ function ComposerView({
         }
         setPromptSettings(null);
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
-        writeDraft(storageKey, { text: prefill, files: [], attachments: [] });
+        ended(gone.current, { left: { ...NO_DRAFT, text: prefill } });
         if (!asCommand) onSent?.(promptMode);
         const sentIssue = asCommand ? null : turnIssue(t);
         if (sentIssue) void spec?.recordIssue(session.id, sentIssue);
         return true;
       }
+      ended(gone.current, { why: sub.error || `it was ${sub.status}` });
     } catch (e) {
+      ended(gone.current, { why: describeError(e) });
       if (
         !asCommand &&
         promptMode === 'steer' &&

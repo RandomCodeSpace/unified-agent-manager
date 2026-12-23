@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DRAFT_PREFIX,
+  NO_DRAFT,
   changeSettings,
   createRequest,
   draftKey,
+  draftSent,
   newTaskKey,
   parseDraft,
+  readDraft,
   serializeDraft,
   staleDraftKeys,
   sweepsStale,
+  takeBack,
+  writeDraft,
 } from '../src/lib/drafts.ts';
 
 const full = {
@@ -125,4 +130,67 @@ test('a snapshot sweeps local state of missing Tasks only while the service can 
   assert.equal(sweepsStale({}), true);
   assert.equal(sweepsStale({ save_error: '' }), true);
   assert.equal(sweepsStale({ save_error: 'the saved state could not be read and was set aside' }), false);
+});
+
+/** A browser's storage for the calls that read and write drafts. */
+function storage(t) {
+  const held = new Map();
+  const before = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => held.get(k) ?? null,
+    setItem: (k, v) => held.set(k, v),
+    removeItem: (k) => held.delete(k),
+  };
+  t.after(() => (globalThis.localStorage = before));
+  return held;
+}
+const typed = { ...NO_DRAFT, text: 'typed since' };
+
+test('a message on its way is no draft, and stays stored for a reload until its answer', (t) => {
+  const held = storage(t);
+  writeDraft('k', full);
+  const ended = draftSent('k', full);
+  assert.equal(readDraft('k'), null, 'a composer that opens now starts without it');
+  writeDraft('k', NO_DRAFT);
+  assert.deepEqual(parseDraft(held.get('k')), full, 'the empty composer does not clear it');
+  ended(true, { left: NO_DRAFT });
+  assert.equal(held.has('k'), false);
+});
+
+test('a message that went leaves what was typed since; its own composer says what is left', (t) => {
+  storage(t);
+  writeDraft('k', full);
+  const ended = draftSent('k', full);
+  writeDraft('k', typed);
+  assert.deepEqual(readDraft('k'), typed);
+  ended(true, { left: { ...NO_DRAFT, text: 'a prefill' } });
+  assert.deepEqual(readDraft('k'), typed);
+  draftSent('k', typed)(false, { left: { ...NO_DRAFT, text: 'a prefill' } });
+  assert.equal(readDraft('k').text, 'a prefill');
+});
+
+test('a message that did not go comes back before what was typed since, to the open composer when there is one', (t) => {
+  storage(t);
+  writeDraft('k', full);
+  draftSent('k', full)(true, { why: 'offline' });
+  assert.deepEqual(readDraft('k'), full, 'nothing typed: the message as it was');
+  let ended = draftSent('k', full);
+  writeDraft('k', { ...typed, files: ['docs/web.md', 'a.go'] });
+  ended(true, { why: 'offline' });
+  assert.deepEqual(readDraft('k'), {
+    text: `${full.text}\n\ntyped since`,
+    files: ['docs/web.md', 'a.go'],
+    attachments: full.attachments,
+  });
+  const taken = [];
+  const stop = takeBack('k', (sent, why) => taken.push([sent.text, why]));
+  // The composer that sent it is still open: it holds the text itself.
+  draftSent('k', full)(false, { why: 'offline' });
+  assert.deepEqual(taken, []);
+  draftSent('k', full)(true, { why: 'offline' });
+  assert.deepEqual(taken, [[full.text, 'offline']]);
+  stop();
+  ended = draftSent('k', full);
+  ended(true, { why: 'offline' });
+  assert.equal(taken.length, 1);
 });

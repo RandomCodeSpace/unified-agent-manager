@@ -2,8 +2,9 @@
 // and Settled's "Show all" mount their rows a batch a frame, and a wheel scroll opens no row tips.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { WorkspacePane } from '../../src/components/Panes';
+import { EarlyText, WorkspacePane } from '../../src/components/Panes';
 import { Tip, TooltipProvider } from '../../src/components/ui/tooltip';
+import { draftKey, readDraft, writeDraft } from '../../src/lib/drafts';
 import { useTypeToCompose } from '../../src/lib/useTypeToCompose';
 import { renderApp, sidebar } from './render';
 
@@ -47,11 +48,14 @@ test('focus reaching the outgoing Thread, or already in it when the switch start
   view.rerender(<Pane stale />);
   act(() => screen.getByRole('button', { name: 'Old Thread action' }).focus());
   expect(pane().inert).toBe(true);
+  // WebKit leaves the focus in what turns inert, and keys would still reach it.
+  expect(document.activeElement).toBe(document.body);
   view.rerender(<Pane stale={false} />);
   expect(pane().inert).toBe(false);
   act(() => screen.getByRole('button', { name: 'Old Thread action' }).focus());
   view.rerender(<Pane stale />);
   expect(pane().inert).toBe(true);
+  expect(document.activeElement).toBe(document.body);
 });
 
 test('a covering view makes the pane inert and hidden, stale or not', () => {
@@ -85,6 +89,77 @@ test("typing right after a switch does not land in the outgoing Thread's message
   view.rerender(<Composer stale={false} />);
   fireEvent.keyDown(next, { key: 'a' });
   expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
+});
+
+function OwnPane({ stale, own }: Readonly<{ stale: boolean; own: boolean }>) {
+  useTypeToCompose('in');
+  return (
+    <>
+      <button type="button">Next Thread</button>
+      <WorkspacePane stale={stale} own={own} covered={false}>
+        <header>
+          <button type="button">Thread action</button>
+        </header>
+        <form>
+          <textarea id="composer-text" aria-label="Message" />
+          <button type="button">Send</button>
+        </form>
+      </WorkspacePane>
+    </>
+  );
+}
+
+test("the chosen Thread's own copy takes text in its box while it loads, and nothing beside the box", () => {
+  const view = render(<OwnPane stale own />);
+  const box = screen.getByRole('textbox', { name: 'Message' });
+  const parts = () => ['header', 'form > button'].map((at) => view.container.querySelector<HTMLElement>(at)!.inert);
+  const next = screen.getByRole('button', { name: 'Next Thread' });
+  next.focus();
+  fireEvent.keyDown(next, { key: 'a' });
+  expect(document.activeElement).toBe(box);
+  // Focus and a press in the box shut nothing.
+  expect(fireEvent.pointerDown(box)).toBe(true);
+  expect(parts()).toEqual([false, false]);
+  // A press beside it is dropped, and everything but the way to the box takes no input.
+  expect(fireEvent.pointerDown(screen.getByRole('button', { name: 'Thread action' }))).toBe(false);
+  expect(parts()).toEqual([true, true]);
+  expect(box.closest('[inert]')).toBeNull();
+  expect(document.activeElement).toBe(box);
+  // Another Thread is chosen meanwhile: this one is left, its box too.
+  view.rerender(<OwnPane stale own={false} />);
+  expect(box.closest('[inert]')).not.toBeNull();
+  view.rerender(<OwnPane stale={false} own />);
+  expect(box.closest('[inert]')).toBeNull();
+  expect(parts()).toEqual([false, false]);
+});
+
+test('text typed for a Thread with no box on screen goes into its draft, after what it held', () => {
+  const kept = { text: 'Kept', files: ['a.go'], attachments: [] };
+  writeDraft(draftKey('t'), kept);
+  const chosen = { current: 't' };
+  const view = render(
+    <>
+      <Composer stale />
+      <EarlyText id="t" focusTask={chosen} />
+    </>,
+  );
+  const early = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Type while the thread loads' });
+  expect(document.activeElement).toBe(early);
+  expect(early.value).toBe('Kept');
+  fireEvent.change(early, { target: { value: 'Kept and more' } });
+  expect(readDraft(draftKey('t'))).toEqual({ ...kept, text: 'Kept and more' });
+  // A key meant to send adds no line; Shift+Enter does.
+  expect(fireEvent.keyDown(early, { key: 'Enter' })).toBe(false);
+  expect(fireEvent.keyDown(early, { key: 'Enter', shiftKey: true })).toBe(true);
+  // A key pressed elsewhere goes there too, not to the Thread left.
+  const next = screen.getByRole('button', { name: 'Next Thread' });
+  next.focus();
+  fireEvent.keyDown(next, { key: 'a' });
+  expect(document.activeElement).toBe(early);
+  view.unmount();
+  // A Thread that nobody chose just now, as after a reload, takes no focus.
+  render(<EarlyText id="t" focusTask={{ current: null }} />);
+  expect(document.activeElement).toBe(document.body);
 });
 
 /** Counts the Thread list's rows after each commit, as the commit lands (before any frame). */

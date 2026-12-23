@@ -101,6 +101,10 @@ In a new Thread, also choose
 In an existing Thread, a draft and uploaded files can survive a reload.
 Before the first send, only the new draft's text is kept.
 
+You can type as soon as you choose a Thread. The text goes to that
+Thread, after the draft it holds, also while the Thread still loads. Send
+waits until it has loaded.
+
 ## Work column
 
 The work column sits at the right of the conversation on a wide screen.

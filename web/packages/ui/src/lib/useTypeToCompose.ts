@@ -2,6 +2,11 @@ import { useEffect } from 'react';
 import type { Auth } from '../state';
 import { keysTaken } from './overlays';
 
+/** The open Thread's message box. */
+export const COMPOSER_ID = 'composer-text';
+/** The unseen one that stands in for it until the chosen Thread is on screen (Panes EarlyText). */
+export const EARLY_ID = 'early-text';
+
 export function useTypeToCompose(auth: Auth) {
   // Start typing in the viewed Task without first clicking its message box.
   // Focus synchronously so the browser inserts the first character normally.
@@ -26,12 +31,12 @@ export function useTypeToCompose(auth: Auth) {
       )
         return;
       if (keysTaken() || window.getSelection()?.isCollapsed === false) return;
-      const composer = document.getElementById('composer-text');
+      const composer = document.getElementById(EARLY_ID) ?? document.getElementById(COMPOSER_ID);
       if (
         !(composer instanceof HTMLTextAreaElement) ||
         composer.disabled ||
         composer.readOnly ||
-        composer.closest('[inert], [data-stale]') ||
+        composer.closest('[inert], [data-stale="left"]') ||
         !composer.getClientRects().length
       )
         return;
