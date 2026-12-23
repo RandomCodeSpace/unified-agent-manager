@@ -81,20 +81,33 @@ the newest prompt or Escape returns to your draft. Editing recalled text
 makes it your draft. Review the selected files and uploads separately,
 since recalling a prompt changes only the text.
 
-The row under the text has the same controls in every Thread: attach,
-the model, and one settings chip such as **High · Safe**. At the right
-are the branch, **Stop** while a turn runs, and Send. An unknown price
-means UAM has no price for that model.
+The row under the text has the same buttons in every Thread. Each one
+has one subject:
 
-The settings chip opens one menu for effort, permissions, execution mode
-(when Autopilot is on in Settings) and context size. Its last rows open
-the **Tools** panel: **Context 42% used**, **Usage**, **Agent** and the
-other tabs the Thread has. The chip shows **Allow all** and **Autopilot**
-in the attention colour. When the context is 80% full or more, it also
-shows the share, for example **Context 91%**. On a phone the chip shows
-only these warnings, or **…**. Model and agent usage can describe the
-same requests, so avoid adding those totals together. See
-[[guide/usage-and-budgets]].
+- **Attach** adds files.
+- **The model** says who works and how hard, for example **GPT-6 Luna
+  Low**. Its menu lists the models. Under the list are the effort and,
+  where the model has a choice, the context size. Without an effort word
+  the model uses its default. An unknown price means UAM has no price
+  for that model.
+- **The shield** says what the agent may do: **Safe**, **Assisted** or
+  **Allow all**. Its menu also has the **Autopilot** switch when
+  Autopilot is on in Settings. **Allow all** and **Autopilot** show in
+  the attention colour. See [[guide/approvals-and-safety]].
+- **The ring** says how full the context is, for example **42%**. It
+  changes colour from 80%. It opens the **Tools** panel on **Context**.
+  The panel also has **Usage**, **Agent** and the other tabs the Thread
+  has. Before the first context report, **…** opens the same panel. A
+  custom agent shows its name beside the ring.
+
+At the right are the branch, **Stop** while a turn runs, and Send. When
+the row is short, the branch goes first, then the effort word. Then the
+model's name becomes shorter. On a phone, Safe is the shield alone, and
+Autopilot beside **Allow all** is an arrows sign. While a turn runs and
+you type on a very small phone, the ring waits until you send.
+
+Model and agent usage can describe the same requests, so avoid adding
+those totals together. See [[guide/usage-and-budgets]].
 
 In a new Thread, also choose
 [[guide/git-and-gitlab#Branches and worktrees|where the work runs]].
