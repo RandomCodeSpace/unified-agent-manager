@@ -73,6 +73,11 @@ func cloneWebState(w *WebState) {
 	w.SettleVerdict = clonePtr(w.SettleVerdict)
 	w.SubagentLabels = maps.Clone(w.SubagentLabels)
 	w.OwnerStop = clonePtr(w.OwnerStop)
+	w.RunningWork = cloneDeep(w.RunningWork, func(k *WebWork) {
+		k.Agents = slices.Clone(k.Agents)
+		k.Commands = slices.Clone(k.Commands)
+	})
+	w.SentPrompt = slices.Clone(w.SentPrompt)
 	w.Budget = cloneDeep(w.Budget, cloneBudget)
 	w.Handoff = clonePtr(w.Handoff)
 	w.MemoryNotes = slices.Clone(w.MemoryNotes)

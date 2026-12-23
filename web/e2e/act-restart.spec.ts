@@ -2,7 +2,7 @@
 // And of the subagents that outlived their turn: which stopped, and the agent told so that it can start them again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, lastUserText, newThread, openHome, send, test, threadState } from './harness';
+import { conversation, expect, lastUserText, newThread, openHome, rowName, send, test, threadState } from './harness';
 import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
@@ -183,7 +183,7 @@ test('subagents still running after their turn: a restart names them and marks t
     };
     const row = page
       .getByRole('list', { name: 'Unsettled threads' })
-      .getByRole('button', { name: new RegExp(`^${own.project.name} Interrupted `) });
+      .getByRole('button', { name: rowName({ project: own.project.name, state: 'Interrupted' }) });
     await openHome(page);
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
