@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type MouseEvent,
   type RefObject,
@@ -22,6 +23,7 @@ import { editing } from '../../lib/overlays';
 import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
+import { findTurn, onTurnTarget, takeTurnTarget, turnTarget } from '../../lib/turnTarget';
 import { type Action, type HistoryRequest } from '../../state';
 import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
 import { EXIT_MS, FLASH_MS } from '../ui/collapse';
@@ -110,8 +112,14 @@ export function useTaskHistory({
   }, [locateError]);
 
   // The place to come back to, until the view is there. `seeking` hides the conversation while the pages that hold it are read.
-  const returning = useRef(places.get(session.id));
+  // A turn to open at goes before it.
+  const target = useSyncExternalStore(onTurnTarget, () => turnTarget(session.id));
+  const returning = useRef(target ? undefined : places.get(session.id));
   const [seeking, setSeeking] = useState(false);
+  const sought =
+    target && findTurn(session.items, target, { older: !!session.history_before, newer: !!session.history_after });
+  /** Which way to read on for it; a read that failed ends the search. */
+  const towards = historyRequest?.error ? undefined : sought?.read;
   /** Whether the reader has moved this view: a scroll of its own (rows taking their height) is not a new place. */
   const moved = useRef(false);
   const atBottom = useRef(!places.has(session.id));
@@ -332,6 +340,7 @@ export function useTaskHistory({
     const el = scrollerRef.current;
     if (!el) return;
     returning.current = undefined;
+    takeTurnTarget(session.id);
     historyAbort.current?.abort();
     historyAbort.current = null;
     if (session.history_after)
@@ -610,6 +619,34 @@ export function useTaskHistory({
   }
 
   /**
+   * Goes to the turn a search hit names. While its message is not in the window it reads one page towards it, and the
+   * render with that page goes on; so does the one with a newer snapshot, which drops the pages read. A turn the
+   * conversation does not hold leaves the view where it is.
+   */
+  const goToTurn = useEffectEvent(async (current: () => boolean) => {
+    returning.current = undefined;
+    if (towards) {
+      const page = await loadEarlier(
+        towards === 'older' ? session.history_before : session.history_after,
+        true,
+        towards,
+      );
+      if (page || !current() || historyAbort.current) return;
+    }
+    takeTurnTarget(session.id);
+    if (sought?.id) await jumpToReply(sought.id);
+  });
+  const ready = active && hydrated && session.history !== 'loading' && !historyRequest?.loading;
+  useEffect(() => {
+    if (!target || !ready) return;
+    let current = true;
+    void settle(0).then(() => (current ? goToTurn(() => current) : undefined));
+    return () => {
+      current = false;
+    };
+  }, [target, ready, session.items]);
+
+  /**
    * "Jump to where you stopped": scroll to the first of `ids` on screen, its own row or the folded
    * run that holds it, once no finger is down and the view has stopped moving (iOS WebKit jumps
    * on a scroll write mid-scroll). The strip has done its job then.
@@ -735,7 +772,7 @@ export function useTaskHistory({
 
   return {
     jump,
-    seeking,
+    seeking: seeking || !!towards,
     windowReset,
     locateError,
     setLocateError,

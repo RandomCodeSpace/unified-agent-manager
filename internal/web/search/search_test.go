@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -82,6 +83,132 @@ func TestFind(t *testing.T) {
 	}
 	if got, _ := f.Find(t.Context(), `lunch)*`, ""); len(got.Hits) != 1 || got.Hits[0].ThreadID != "b" {
 		t.Fatalf("lunch = %+v", got)
+	}
+}
+
+// turnStore is a Copilot home whose session store holds n turns of each
+// conversation, as the CLI keeps them: a row in turns and one in search_index.
+func turnStore(tb testing.TB, convs []string, n int, text func(conv string, turn int) (message, reply string)) string {
+	tb.Helper()
+	home := tb.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(home, storeFile))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	tx, err := db.Begin()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		tb.Helper()
+		if _, err := tx.Exec(query, args...); err != nil {
+			tb.Fatal(err)
+		}
+	}
+	exec(`CREATE VIRTUAL TABLE search_index USING fts5(content, session_id UNINDEXED, source_type UNINDEXED, source_id UNINDEXED)`)
+	exec(`CREATE TABLE turns (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, turn_index INTEGER NOT NULL,
+		user_message TEXT, assistant_response TEXT, timestamp TEXT DEFAULT (datetime('now')), UNIQUE(session_id, turn_index))`)
+	at := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	for turn := range n {
+		for _, conv := range convs {
+			message, reply := text(conv, turn)
+			exec(`INSERT INTO turns (session_id, turn_index, user_message, assistant_response, timestamp) VALUES (?, ?, ?, ?, ?)`,
+				conv, turn, message, reply, at.Add(time.Duration(turn)*time.Minute).Format("2006-01-02T15:04:05.000Z"))
+			exec(`INSERT INTO search_index VALUES (?, ?, 'turn', ?)`, message+"\n"+reply, conv, fmt.Sprintf("%s:turn:%d", conv, turn))
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		tb.Fatal(err)
+	}
+	return home
+}
+
+// A hit names the turn it is in: the start of its message and when it ended,
+// which tell a page where to open the Thread. A passage of a checkpoint, a turn
+// the store has no row of, and a store without the table have none.
+func TestFindNamesTheTurn(t *testing.T) {
+	t.Parallel()
+	home := turnStore(t, []string{"conv-a", "conv-b", "conv-c", "conv-d"}, 3, func(conv string, turn int) (string, string) {
+		if conv == "conv-a" && turn == 1 {
+			return "Please fix the\x1b[31m redraw\n" + strings.Repeat("long ", 200), "Done."
+		}
+		return fmt.Sprintf("message %d", turn), "nothing to see"
+	})
+	open := func() *sql.DB {
+		db, err := sql.Open("sqlite", filepath.Join(home, storeFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open()
+	for _, q := range []string{
+		`INSERT INTO search_index VALUES ('a redraw checkpoint', 'conv-b', 'checkpoint_overview', 'conv-b:checkpoint:1')`,
+		`INSERT INTO search_index VALUES ('a redraw turn that is gone', 'conv-c', 'turn', 'conv-c:turn:9')`,
+		`INSERT INTO turns (session_id, turn_index, user_message, timestamp) VALUES ('conv-d', 7, 'the redraw at an odd time', '2026-12-02 09:30:15')`,
+		`INSERT INTO search_index VALUES ('the redraw at an odd time', 'conv-d', 'turn', 'conv-d:turn:7')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	f := New(fakeCore{home, []feature.Thread{{ID: "a", ConversationID: "conv-a"}, {ID: "b", ConversationID: "conv-b"}, {ID: "c", ConversationID: "conv-c"}, {ID: "d", ConversationID: "conv-d"}}})
+	turns := func() map[string]*Turn {
+		t.Helper()
+		got, err := f.Find(t.Context(), "redraw", "")
+		if err != nil || !got.Available || len(got.Hits) != 4 {
+			t.Fatalf("search = %+v, %v", got, err)
+		}
+		out := map[string]*Turn{}
+		for _, h := range got.Hits {
+			out[h.ThreadID] = h.Turn
+		}
+		return out
+	}
+	got := turns()
+	if a := got["a"]; a == nil || !strings.HasPrefix(a.Message, "Please fix the redraw long long") || len(a.Message) > maxTurnMessage+4 || !a.EndedAt.Equal(time.Date(2026, 12, 1, 8, 1, 0, 0, time.UTC)) {
+		t.Fatalf("turn of a = %+v", a)
+	}
+	if d := got["d"]; d == nil || d.Message != "the redraw at an odd time" || !d.EndedAt.Equal(time.Date(2026, 12, 2, 9, 30, 16, 0, time.UTC)) {
+		t.Fatalf("turn of d = %+v", d)
+	}
+	if got["b"] != nil || got["c"] != nil {
+		t.Fatalf("turns of b and c = %+v, %+v", got["b"], got["c"])
+	}
+	// A layout the CLI changed costs the place, not the search.
+	db = open()
+	if _, err := db.Exec(`DROP TABLE turns`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	if got := turns(); got["a"] != nil {
+		t.Fatalf("without the table: %+v", got["a"])
+	}
+}
+
+// BenchmarkFind searches 200 conversations of 500 turns for a word that is in
+// each: 30 Threads are found, and their turns looked up.
+func BenchmarkFind(b *testing.B) {
+	var convs []string
+	var threads []feature.Thread
+	for i := range 200 {
+		conv := fmt.Sprintf("conv-%03d", i)
+		convs, threads = append(convs, conv), append(threads, feature.Thread{ID: fmt.Sprintf("t%d", i), ConversationID: conv})
+	}
+	home := turnStore(b, convs, 500, func(conv string, turn int) (string, string) {
+		words := strings.Repeat(fmt.Sprintf("word%d and %s follow. ", turn%97, conv), 12)
+		if turn%50 == 7 {
+			words += "The flaky redraw is here."
+		}
+		return "message " + words, "reply " + words
+	})
+	f := New(fakeCore{home, threads})
+	for b.Loop() {
+		if got, err := f.Find(b.Context(), "flaky redraw", ""); err != nil || len(got.Hits) != maxHits {
+			b.Fatalf("%d hits, %v", len(got.Hits), err)
+		}
 	}
 }
 

@@ -1884,9 +1884,20 @@ export function install(): {
                 .replace(/\s+/g, ' ');
               const at = Math.max(0, text.toLowerCase().indexOf(words[0]));
               const start = Math.max(0, at - 40);
+              // The turn it is in: from its message to the last item before the next one.
+              const main = t.items.filter((i) => !i.agent_id);
+              const here = main.findIndex((i) => i.text === text);
+              const own = main
+                .slice(0, here + 1)
+                .map((i) => i.kind)
+                .lastIndexOf('user');
+              const next = main.findIndex((i, n) => n > here && i.kind === 'user');
               return [
                 {
                   thread_id: t.id,
+                  ...(own >= 0 && {
+                    turn: { message: main[own].text!.slice(0, 200), ended_at: main.at(next < 0 ? -1 : next - 1)!.time },
+                  }),
                   snippet: [
                     { text: (start ? '…' : '') + text.slice(start, at) },
                     { text: text.slice(at, at + words[0].length), match: true },

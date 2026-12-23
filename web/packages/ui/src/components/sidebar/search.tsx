@@ -4,6 +4,7 @@ import { useApi } from '../../ApiContext';
 import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
+import { openAtTurn } from '../../lib/turnTarget';
 import { ProjectBadge } from '../common/status';
 import { KeyHints, SearchProjects } from '../ProjectPicker';
 import { useTaskActions } from '../taskActions';
@@ -77,7 +78,10 @@ function ConversationHits({
                 <button
                   type="button"
                   data-hit=""
-                  onClick={() => a.select(s.id)}
+                  onClick={() => {
+                    if (h.turn) openAtTurn(s.id, h.turn);
+                    a.select(s.id);
+                  }}
                   className={cn(
                     baseRowClass,
                     'flex-col items-stretch gap-0.5 px-2.5 py-2 text-caption focus-visible:-outline-offset-2',

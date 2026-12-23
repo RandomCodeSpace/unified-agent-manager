@@ -261,7 +261,13 @@ export interface Changes {
 export interface SearchResults {
   available: boolean;
   reason?: string;
-  hits: { thread_id: string; snippet: { text: string; match?: boolean }[] }[];
+  hits: { thread_id: string; snippet: { text: string; match?: boolean }[]; turn?: SearchTurn }[];
+}
+
+/** The turn a search hit is in: how its message starts and when it ended. Absent for a passage of a compaction, or when the index does not tell. */
+export interface SearchTurn {
+  message: string;
+  ended_at: string;
 }
 
 /** One command of a turn that ran checks, as the service read it (GET /api/sessions/{id}/evidence). */

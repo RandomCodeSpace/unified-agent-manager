@@ -34,6 +34,7 @@ const (
 	maxRows         = 200
 	maxHits         = 30
 	maxSnippetRunes = 300
+	maxTurnMessage  = 200
 	storeFile       = "session-store.db"
 	unavailable     = "Search in conversations is unavailable: "
 )
@@ -76,6 +77,17 @@ type Hit struct {
 	ThreadID string `json:"thread_id"`
 	Snippet  []Part `json:"snippet"`
 	Source   string `json:"source,omitempty"`
+	// Turn, in a search of all Threads, is the turn the passage is in, for a
+	// page to open the Thread there; nil when the store does not tell.
+	Turn *Turn `json:"turn,omitempty"`
+}
+
+// Turn is one row of the CLI's turns: the start of the message that began it,
+// and when it ended. A page finds the message by both. The row's number is no
+// use to it: a rewind changes what the numbers count.
+type Turn struct {
+	Message string    `json:"message"`
+	EndedAt time.Time `json:"ended_at"`
 }
 
 // Part is a run of a passage; Match marks the query's words.
@@ -141,6 +153,7 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 	}
 	defer func() { _ = rows.Close() }()
 	seen := map[string]bool{}
+	var sources []string // of the hits, for turnsOf
 	for rows.Next() && len(out.Hits) < maxHits {
 		var session, sourceType, sourceID, snippet sql.NullString
 		if err := rows.Scan(&session, &sourceType, &sourceID, &snippet); err != nil {
@@ -155,14 +168,51 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 		if conv != "" {
 			hit.Source = passageSource(sourceType.String, sourceID.String)
 		}
-		out.Hits = append(out.Hits, hit)
+		out.Hits, sources = append(out.Hits, hit), append(sources, sourceID.String)
 	}
 	if err := rows.Err(); err != nil && ctx.Err() != nil {
 		return out, feature.Errorf(http.StatusGatewayTimeout, "the search took too long; try more specific words")
 	}
 	out.Available = true
+	if conv == "" {
+		_ = rows.Close() // the one connection is for turnsOf now
+		turnsOf(ctx, db, out.Hits, sources)
+	}
 	return out, nil
 }
+
+// turnsOf names the turn of each hit, whose source_id is in sources. It reads
+// one row for each by its unique key; what cannot be read leaves the hit
+// without a turn.
+func turnsOf(ctx context.Context, db *sql.DB, hits []Hit, sources []string) {
+	stmt, err := db.PrepareContext(ctx, `SELECT substr(user_message, 1, ?), timestamp FROM turns WHERE session_id = ? AND turn_index = ?`)
+	if err != nil {
+		return
+	}
+	defer func() { _ = stmt.Close() }()
+	for i, source := range sources {
+		at := strings.LastIndex(source, turnMark)
+		if at < 0 {
+			continue
+		}
+		var message, ended sql.NullString
+		if stmt.QueryRowContext(ctx, 2*maxTurnMessage, source[:at], source[at+len(turnMark):]).Scan(&message, &ended) != nil {
+			continue
+		}
+		end, err := time.Parse(time.RFC3339, ended.String)
+		if err != nil {
+			// SQLite's own time, the column's default, is cut to the second.
+			end, err = time.Parse(time.DateTime, ended.String)
+			end = end.Add(time.Second)
+		}
+		if err == nil {
+			hits[i].Turn = &Turn{Message: displaytext.Clip(strings.Join(strings.Fields(displaytext.Sanitize(message.String)), " "), maxTurnMessage), EndedAt: end.UTC()}
+		}
+	}
+}
+
+// turnMark parts a turn's source_id into its session and its number.
+const turnMark = ":turn:"
 
 // ftsQuery is q as an FTS5 query: each word a quoted string, all required,
 // the last one also a prefix, so typing never makes a syntax error. Words
@@ -259,8 +309,8 @@ func (f *Feature) handleSearch(w http.ResponseWriter, r *http.Request) {
 // source_id ends ":turn:<index>"), else its source type in words.
 func passageSource(sourceType, sourceID string) string {
 	if sourceType == "turn" {
-		if i := strings.LastIndex(sourceID, ":turn:"); i >= 0 {
-			return "turn " + sourceID[i+len(":turn:"):]
+		if i := strings.LastIndex(sourceID, turnMark); i >= 0 {
+			return "turn " + sourceID[i+len(turnMark):]
 		}
 	}
 	return strings.ReplaceAll(sourceType, "_", " ")

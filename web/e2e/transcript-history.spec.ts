@@ -8,6 +8,7 @@ import path from 'node:path';
 import {
   conversation,
   expect,
+  openSearch,
   send,
   startThread,
   test,
@@ -330,4 +331,27 @@ test("after a service restart the conversation is read back from Copilot's recor
   } finally {
     await own.stop();
   }
+});
+
+test('a hit of the conversation search opens its Thread at that turn, older pages included', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply(ask(2), `${answer(2)}\n\nA zebra crosses here.\n\n\`\`\`text\n${bulk(2)}\n\`\`\`\n`, { chunkSize: 8000 });
+  await history(page, project, model, 7);
+  const long = page.url();
+  // Another Thread is on screen, and this browser holds only the newest page of the first.
+  model.reply('something else', 'Else it is.');
+  await startThread(page, project, 'something else');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const { dialog, search } = await openSearch(page);
+  await search.fill('zebra');
+  const hits = dialog.getByRole('region', { name: 'In conversations' });
+  await hits.getByRole('button').first().click();
+  await expect(page).toHaveURL(long);
+  const reply = conversation(page).getByText('A zebra crosses here.', { exact: true });
+  await expect(reply).toBeInViewport();
+  await expect(conversation(page).getByText(answer(7), { exact: true })).not.toBeInViewport();
+  await expect(page.getByText(/not in the retained history/)).toHaveCount(0);
 });
