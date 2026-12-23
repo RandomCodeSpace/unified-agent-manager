@@ -40,7 +40,7 @@ import {
 } from '../lib/previewContext';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { changedTurns } from '../lib/todos';
-import { defaultPlace, FOLDER } from '../lib/places';
+import { defaultPlace } from '../lib/places';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
 import { extensionStepsOn } from '../lib/spec';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
@@ -1018,9 +1018,7 @@ export function NewTaskPane({
   // Where the Thread runs: chosen at the composer's foot, applied by the first message.
   const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
   const [pickedPlace, setPlace] = useState<ThreadPlace | null>(null);
-  // A spec step starts where its files are.
-  const besideSpecs = spec.choice === 'accept' && !!spec.state?.local_only;
-  const place = pickedPlace ?? (besideSpecs ? FOLDER : defaultPlace(project, settings));
+  const place = pickedPlace ?? defaultPlace(project, settings);
   const placed = placeable && place.mode !== 'current';
   // The Thread it starts after; '' starts it at once.
   const [after, setAfter] = useState('');

@@ -51,9 +51,6 @@ type SpecState struct {
 	// SpecsRepo is where the Project's new specs go when it has a specs
 	// repo (specs_repo.go); nil keeps them in its folder.
 	SpecsRepo *SpecsRepoState `json:"specs_repo,omitempty"`
-	// LocalOnly is set in a Project's state when its folder has files of the
-	// tool that origin's default branch does not (specFilesLocal).
-	LocalOnly bool `json:"local_only,omitempty"`
 }
 
 // SpecsRepoState is a Project's folder in its specs repo: Label names it,
@@ -248,37 +245,7 @@ func (m *Manager) ProjectSpec(id string) (SpecState, error) {
 	if settings.specEnabled(spectools.SpecKit) {
 		_, extensions = spectools.InstalledExtensions(st.ToolDir(spectools.SpecKit, dir))
 	}
-	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Extensions: extensions, SpecsRepo: state,
-		LocalOnly: st.Tool != "" && !scratch && state == nil && specFilesLocal(m.ctx, dir)}, nil
-}
-
-// specFilesLocal reports whether dir has files of a spec tool that origin's
-// default branch does not have: a new worktree starts without them.
-func specFilesLocal(ctx context.Context, dir string) bool {
-	ctx, cancel := context.WithTimeout(ctx, branchTimeout)
-	defer cancel()
-	repo, _, err := openRepo(ctx, dir)
-	def := readDefaultBranch(ctx, dir)
-	if err != nil || repo == nil || def == "" {
-		return false
-	}
-	folders := []string{"--", ".specify", "specs", "openspec", ".github", ".claude/skills", ".agents/skills"}
-	for _, args := range [][]string{
-		{"ls-files", "-z", "--others"},
-		{"diff", "-z", "--no-ext-diff", "--name-only", "--relative", "--diff-filter=A", "refs/remotes/origin/" + def},
-	} {
-		out, code, _, err := runGit(ctx, repo.git, dir, maxStatusBytes, append(args, folders...)...)
-		if err != nil || code != 0 {
-			continue
-		}
-		for name := range strings.SplitSeq(string(out), "\x00") {
-			// The skill folders and .github hold other files too.
-			if name != "" && (!strings.HasPrefix(name, ".") || strings.HasPrefix(name, ".specify/") || strings.Contains(name, "/speckit") || strings.Contains(name, "/openspec")) {
-				return true
-			}
-		}
-	}
-	return false
+	return SpecState{Enabled: true, Tool: st.Tool, Tools: st.Tools, SetupDismissed: dismissed, Extensions: extensions, SpecsRepo: state}, nil
 }
 
 // specState reads dir, whose tools Detect found as st, for a Thread whose

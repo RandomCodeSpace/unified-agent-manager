@@ -39,8 +39,7 @@ Project does not use one of them, you do not need this page.
 2. Start a new Thread. Above the message box, choose **Use Spec Kit** or **Use
    OpenSpec**. If the Project does not have the tool yet, UAM offers its
    [[#Setup]].
-3. Write what you want to build. Choose **Run** for the first step. While the spec files
-   are only in the Project folder and not on origin, the Thread starts in that folder.
+3. Write what you want to build. Choose **Run** for the first step.
 4. Read the result. Choose **Run** for the next step.
 
 **Settings → Features → Spec-driven development** turns this on or off, for one tool
