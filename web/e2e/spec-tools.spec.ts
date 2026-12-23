@@ -179,11 +179,11 @@ test('the SDD constitution from a local file is written into a Project that Set 
     const form = page.locator('form').filter({ has: field });
     await expect(form.getByText('Local file')).toBeVisible();
     await form.getByRole('button', { name: 'Save Constitution' }).click();
+    // Save is disabled while it saves too, so only the setting says that it is saved.
+    await expect
+      .poll(async () => (await (await context.request.get(`${url}/api/settings`)).json()) as object)
+      .toMatchObject({ sdd_speckit_constitution: org });
     await expect(form.getByRole('button', { name: 'Save Constitution' })).toBeDisabled();
-    const saved = (await (await context.request.get(`${url}/api/settings`)).json()) as {
-      sdd_speckit_constitution?: string;
-    };
-    expect(saved.sdd_speckit_constitution).toBe(org);
 
     await openHome(page);
     await newThread(page, project);

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { type Locator, type Page } from '@playwright/test';
 import { conversation, expect, startThread, test, threadState, type Project, type Model } from './harness';
+import { readSettings } from './settings-helpers';
 import { startWorktreeThread } from './workspace-helpers';
 
 /** Opens a finished Thread in `project` to hang the terminal on. */
@@ -81,6 +82,8 @@ test('the Terminal setting gates the header button, and turning it off ends the 
       const terminal = page.getByRole('switch', { name: 'Terminal' });
       await terminal.setChecked(on);
       await expect(terminal).toBeChecked({ checked: on });
+      // The switch turns before the service has the setting, and a command sent until then is refused.
+      await expect.poll(() => readSettings(uam)).toMatchObject({ terminal: on });
       await page.goBack();
       await expect(threadState(page, 'Finished')).toBeVisible();
     };
@@ -123,7 +126,7 @@ test('a command runs in a real shell in the Project folder: its output streams a
     await run(dock, 'pwd > pwd.txt; echo oops >&2; exit 3', 3);
     expect(fs.readFileSync(path.join(workdir, 'pwd.txt'), 'utf8').trim()).toBe(workdir);
     await expect(log(dock).locator('pre .text-error')).toHaveText('oops');
-    await expect(log(dock).getByText(/^Exit 3 · \d+ms$/)).toBeVisible();
+    await expect(log(dock).getByText(/^Exit 3 · (\d+ms|\d+\.\ds)$/)).toBeVisible();
     await expect(commandLine(dock)).toHaveValue('');
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
   } finally {

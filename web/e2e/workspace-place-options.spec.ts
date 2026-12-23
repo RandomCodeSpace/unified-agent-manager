@@ -25,6 +25,7 @@ async function branchRows(page: Page, menu: 'Switch the branch' | 'Worktree bran
   await branchButton(page).click();
   const dialog = page.getByRole('dialog', { name: menu });
   await expect(dialog.getByRole('option').first()).toHaveText(/^New branch/);
+  await expect(dialog.getByText('Reading branches…')).toHaveCount(0);
   const rows = await dialog
     .getByRole('option')
     .evaluateAll((els) => els.map((e) => e.firstElementChild?.nextElementSibling?.textContent ?? ''));
