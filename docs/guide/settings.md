@@ -50,6 +50,9 @@ hides its controls and keeps your choices.
 
 - **New threads** sets the model, the effort, the context size and the mode with which
   a Thread starts, and when Copilot [[guide/usage-and-budgets#Compacting|compacts]].
+  **New threads start in** is a
+  [[guide/git-and-gitlab#Branches and worktrees|new worktree from the remote]], or
+  the Project folder.
   **Open issues on the new thread page**, off by default, lets you start
   [[guide/git-and-gitlab#Threads from open issues|Threads from issues]].
 - **Conversation** has the settings in the [[#Conversation|table below]].
@@ -58,7 +61,10 @@ hides its controls and keeps your choices.
   Project, else the default. A started Thread keeps its style.
 - **Projects & worktrees** has the first folder for **Add project**, the branch
   prefix, the [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project,
-  the disk space and all worktrees.
+  the disk space, and all worktrees and branches that UAM made.
+  **Clean up merged** removes the ones that are
+  [[guide/git-and-gitlab#Cleanup and recovery|merged]]. **Delete merged branches on
+  the remote too** is on by default.
 - **SDD** has the settings for [[#SDD|Spec Kit and OpenSpec]].
 - **Archived** lists the [[guide/threads#Archived|archived Threads]].
 - **Commits & pull requests** has your

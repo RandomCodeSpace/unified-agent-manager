@@ -37,8 +37,11 @@ and how to connect GitLab.
 
 ## Branches and worktrees
 
-Choose where the Thread works before you send its first message. The choice is
-below the message box.
+A new Thread starts in a **new worktree** from the default branch of origin. You
+can choose another place before you send the first message. The choice is below
+the message box. A Project without Git or without a remote starts in its folder.
+To start each Thread in the Project folder, set **Settings → Threads → New
+threads → New threads start in**.
 
 | Choice | What happens |
 |---|---|
@@ -51,10 +54,14 @@ folder later, it changes for **every Thread there**. First let their work
 finish, and commit or stash changed files. A Thread in its own worktree keeps
 its branch.
 
-**The base of a new worktree.** **Local** starts from the commit on this
-machine. **Remote** gets origin's newest commit first. If that fails, your
-message stays in the message box: correct the Git access or choose **Local**.
-Uncommitted changes of the Project folder do not come along.
+**The base of a new worktree.** **Remote** gets origin's newest commit first. If
+that fails, UAM uses the last copy on this machine, and a line in the Thread says
+so. Without such a copy, your message stays in the message box: correct the Git
+access or choose **Local**. **Local** starts from the branch that the Project
+folder has now, with the commits that you did not push.
+Uncommitted changes of the Project folder do not come along. When the Copilot
+setting `worktreeBaseRef` of the repository is `head`, a new worktree starts from
+the branch of the Project folder.
 
 **An existing branch.** To commit to a branch that exists, select it instead of
 making a new one. No other checkout may use it. UAM does not delete a branch
@@ -73,7 +80,8 @@ folder.
 
 Worktrees are in `<repository>/.worktrees/`, unless `worktreePathTemplate` in
 your Copilot user settings names another place. **Settings → Threads →
-Projects & worktrees** lists them with their size and unsaved work.
+Projects & worktrees** lists them with their size and unsaved work, and the
+branches that UAM made.
 
 **Branching the conversation.** [[guide/conversation#Branch from here]] in a
 worktree makes a second worktree from the **current commit**, with the
@@ -101,17 +109,46 @@ available, look for a Thread or a Terminal command that runs there, a Git lock
 or another branch. If commits are on no branch, run `git branch <name>` in the
 worktree first.
 
-Manual settlement normally leaves the branch. Deleting the Thread can
-also delete its UAM-created branch if Git considers it merged into its
-upstream or, without one, the repository's HEAD. **That upstream may be
-the feature branch itself.** UAM can also clean up branches after their
-work lands on the default branch, including after manual settlement.
-It recognizes recorded branches and the legacy `uam/` namespace.
+**Merged branches.** UAM deletes a branch that it made when the work is merged
+and nothing would be lost. It does this when you put the Thread away, and every
+hour for the branches that stayed. The work is merged when one of these is true:
+
+- The default branch of origin has all the changes. A squash or a rebase counts.
+- GitHub or GitLab says that the pull or merge request of the branch is merged,
+  with the last commit of the branch. A merge that somebody took back counts too.
+
+The branch on origin goes too, after GitHub or GitLab answers that no open request
+is from it or merges into it. It stays when somebody pushed to it after the merge,
+or when UAM did not make it. To keep all of them, set **Delete merged branches on the remote too** to off in
+**Projects & worktrees**.
+
+**Branches that stay.** The list **Worktrees and branches** in **Settings →
+Threads → Projects & worktrees** says for each one why it is still there:
+
+| Reason | What you can do |
+|---|---|
+| Not merged | Merge it, or delete it if you do not need it. |
+| A request is open | Merge or close the request. |
+| Moved after the merge | It has commits that the request did not have. Look at them first. |
+| Files not committed | Commit them, or remove the worktree. |
+| It had commits that are on no branch now | Such commits can be lost. Look with `git reflog`. |
+| A stash was made on it | Use or drop the stash. |
+| The default branch of origin is not known here | Run `git remote set-head origin --auto` in the Project folder. Until then, new Threads also start in that folder. |
+
+**Clean up merged** does the check of the hour now and says what it removed. To
+delete one branch that is not merged, use **Delete** in its row. UAM first says
+how many commits you lose. A copy on origin stays.
+
+When you delete a Thread, its branch also goes when Git itself takes it as merged
+into its upstream or, without one, into the branch of the Project folder. **That
+upstream can be the copy of the branch on origin.** That copy then stays until
+the host says that it is merged.
 
 To continue a Thread whose worktree is gone, send a message. UAM makes the
 worktree again from the branch. Until then, the `@` list shows the files of the
-branch. If UAM removed the merged branch, it starts from origin's default
-branch. If the branch is gone for another reason, restore it yourself first.
+branch. If UAM removed the merged branch, it starts from the branch that has the
+work, normally origin's default branch. If the branch is gone for another reason,
+restore it yourself first.
 
 ## Worktree setup
 
