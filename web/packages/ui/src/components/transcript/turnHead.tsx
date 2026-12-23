@@ -30,10 +30,11 @@ import {
   NO_TONES,
   sameEntries,
   sameList,
+  sameProps,
   sameTones,
   streamingIn,
-  type RenderContext,
   type ReplyEnd,
+  type StepContext,
   type TurnChange,
   type TurnEnding,
 } from './shared';
@@ -165,7 +166,7 @@ export const TurnHead = memo(
     /** When the turn ended: its recorded end, else its last reply's time. */ at?: string;
     summary: TurnSummary;
     entries: Entry[];
-    ctx: RenderContext;
+    ctx: StepContext;
     /** The subagents the reply spawned: a chip in the details that opens their list in the agents sheet. */ subagents?: Subagent[];
     /** The reply's `task` calls, loaded or not. */ calls?: number;
     /** The reply's key (its message's id, "start" before any): the chip opens the sheet's list filtered to it. */ replyKey?: string;
@@ -457,37 +458,21 @@ export const TurnHead = memo(
       </>
     );
   },
-  (a, b) => {
-    // Its counts and its steps follow from its entries and these context fields alone; `summary` is rebuilt every render.
-    return (
-      a.id === b.id &&
-      a.agentId === b.agentId &&
-      a.working === b.working &&
-      Object.is(a.ctx.liveSince, b.ctx.liveSince) &&
-      a.timing === b.timing &&
-      a.at === b.at &&
-      sameList(a.subagents ?? NO_SUBAGENTS, b.subagents ?? NO_SUBAGENTS) &&
-      a.calls === b.calls &&
-      a.replyKey === b.replyKey &&
-      sameTones(a.tones ?? NO_TONES, b.tones ?? NO_TONES, b.subagents ?? NO_SUBAGENTS) &&
-      a.ctx.live === b.ctx.live &&
-      a.ctx.sessionId === b.ctx.sessionId &&
-      a.ctx.replyActions === b.ctx.replyActions &&
-      a.ctx.approvals === b.ctx.approvals &&
-      a.ctx.specHooks?.key === b.ctx.specHooks?.key &&
-      streamingIn(a.entries, a.ctx.streamingId) === streamingIn(b.entries, b.ctx.streamingId) &&
-      sameEntries(a.entries, b.entries) &&
-      a.entries.every((e) => !e.item || a.ctx.subagentOf?.(e.item) === b.ctx.subagentOf?.(e.item)) &&
-      a.reply === b.reply &&
-      a.noReply === b.noReply &&
-      a.caption === b.caption &&
-      a.end === b.end &&
-      a.edits === b.edits &&
-      a.gitlab === b.gitlab &&
-      a.stamps === b.stamps &&
-      a.ending === b.ending
-    );
-  },
+  (a, b) =>
+    sameProps(a, b, {
+      entries: sameEntries,
+      // What it says, whatever it was counted from.
+      summary: (x, y) => JSON.stringify(x) === JSON.stringify(y),
+      subagents: (x = NO_SUBAGENTS, y = NO_SUBAGENTS) => sameList(x, y),
+      tones: (x = NO_TONES, y = NO_TONES) => sameTones(x, y, b.subagents ?? NO_SUBAGENTS),
+      ctx: (x, y) =>
+        sameProps(x, y, {
+          streamingId: (m, n) => streamingIn(a.entries, m) === streamingIn(b.entries, n),
+          subagentOf: (m, n) => a.entries.every((e) => !e.item || m?.(e.item) === n?.(e.item)),
+          specHooks: (m, n) => m?.key === n?.key,
+          notes: (m, n) => sameList([...(m ?? [])], [...(n ?? [])]),
+        }),
+    }),
 );
 
 /**

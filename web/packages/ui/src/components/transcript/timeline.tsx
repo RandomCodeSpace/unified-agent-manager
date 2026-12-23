@@ -57,7 +57,7 @@ import { Collapse } from '../ui/collapse';
 import { ContextMenu, Menu, useLazyContextMenu } from '../ui/menu';
 import { UamTool } from '../ui/uam';
 import { Turn, useThinkingOpen } from './messages';
-import { Copyable, contained, isDiff, type RenderContext } from './shared';
+import { Copyable, contained, isDiff, type StepContext } from './shared';
 import { STEP_LINE, StepButton, StepFrame, StepGap, edgeOf, type Edge } from './stepFrame';
 import { NativeEdits, ToolImages, ToolMark, toolProgress, useToolActions } from './tools';
 
@@ -569,7 +569,7 @@ export function Timeline({
   entries,
   ctx,
   agentId,
-}: Readonly<{ id: string; entries: Entry[]; ctx: RenderContext; agentId?: string }>) {
+}: Readonly<{ id: string; entries: Entry[]; ctx: StepContext; agentId?: string }>) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const reveal = useRef(-1);

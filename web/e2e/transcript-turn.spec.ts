@@ -1,7 +1,17 @@
 // A turn's foot and what it links to: the end line, receipts, file reference tags, background command output.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, startThread, test, threadState, toggleDetails } from './harness';
+import {
+  conversation,
+  expect,
+  send,
+  startThread,
+  test,
+  threadState,
+  toggleDetails,
+  turnDetails,
+  type Project,
+} from './harness';
 import { yolo } from './transcript-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -278,4 +288,65 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
     .getByRole('complementary', { name: 'Command output' })
     .or(page.getByRole('dialog', { name: 'Command output' }));
   await expect(output.getByRole('region', { name: 'Output of npm run build' })).toContainText('exit 1');
+});
+
+test("a turn's details count its changed files again when the plan file is known after the turn ended", async ({
+  page,
+  uam,
+  model,
+  workdir,
+}) => {
+  // Outside Git the end line has no files part, so the count in the details is the only one.
+  const dir = `${workdir}-plain`;
+  fs.mkdirSync(dir);
+  const project = (await uam.api('POST', '/api/projects', { dir })) as Project;
+  // The page does not learn where the plan is until the case says so; the stream's frames pass byte for byte otherwise.
+  const hide = (text: string) => text.replaceAll('"plan_path":', '"plan_hide":');
+  let seq = 0;
+  let heard = Date.now();
+  const streams: ((frame: string) => void)[] = [];
+  await page.route('**/api/sessions/**', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: hide(await response.text()) });
+  });
+  await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
+    const server = ws.connectToServer();
+    streams.push((frame) => ws.send(Buffer.from(frame)));
+    server.onMessage((m) => {
+      if (typeof m === 'string') return ws.send(m);
+      const text = m.toString('latin1');
+      heard = Date.now();
+      for (const [, n] of text.matchAll(/"seq":(\d+)/g)) seq = Math.max(seq, Number(n));
+      ws.send(Buffer.from(hide(text), 'latin1'));
+    });
+    ws.onMessage((m) => server.send(m));
+  });
+
+  model.reply('open the folder', 'It is open.');
+  const id = (await startThread(page, project, 'open the folder')).split('#task=')[1];
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await yolo(page, uam.api);
+  const plan = path.join(uam.home, '.copilot', 'session-state', id, 'plan.md');
+  model.toolRound(
+    'write the plan and the code',
+    [
+      { id: 'call_plan', name: 'create', arguments: { path: plan, file_text: '# Plan\n' } },
+      { id: 'call_code', name: 'create', arguments: { path: path.join(dir, 'a.go'), file_text: 'package a\n' } },
+    ],
+    'Both are written.',
+  );
+  await send(page, 'write the plan and the code');
+  const conv = conversation(page);
+  await expect(conv.getByText('Both are written.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await toggleDetails(turnDetails(page));
+  await expect(conv.getByText('2 files changed')).toBeVisible();
+
+  // Any other news of the Thread would draw the line again: wait until the service has said nothing for a second.
+  await expect.poll(() => Date.now() - heard).toBeGreaterThan(1000);
+  const frame = { seq: seq + 1, session_id: id, plan_version: 99, plan_path: plan };
+  for (const push of streams) push(`event: plan_version\ndata: ${JSON.stringify(frame)}\n\n`);
+  await expect(conv.getByText('1 file changed')).toBeVisible();
+  await expect(conv.getByText('2 files changed')).toHaveCount(0);
 });

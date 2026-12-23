@@ -203,3 +203,33 @@ test('a native continuation keeps the first checkpoint inspectable and the last 
   expect(view.container.querySelector('[data-turn-details]')!.textContent).toContain('Progress update');
   expect(view.getByText('First pass done.')).toBeTruthy();
 });
+
+test("a turn's details count its changed files anew when the plan file is known after the turn ended", () => {
+  const edit = (id: string, s: number, path: string): Item => ({
+    id,
+    kind: 'tool',
+    time: at(s),
+    tool: { name: 'edit', status: 'completed', path, display_arg: path },
+  });
+  const items = [user, edit('plan', 1, '/state/plan.md'), edit('code', 2, '/w/a.go'), say('done', 'Both are written.')];
+  const ended: TurnTiming = { ...timing, state: 'completed', ended_at: at(4) };
+  // Outside Git the end line has no files part of its own, so the count in the details is the only one.
+  const draw = (planPath?: string) => (
+    <Transcript
+      {...props}
+      items={items}
+      turnTimings={turnTimings}
+      live={false}
+      working={false}
+      changedLine={false}
+      planPath={planPath}
+    />
+  );
+  const turnTimings = [ended];
+  const view = render(draw());
+  fireEvent.click(view.getByRole('button', { name: activity }));
+  expect(view.getByText('2 files changed')).toBeTruthy();
+  view.rerender(draw('/state/plan.md'));
+  expect(view.queryByText('2 files changed')).toBeNull();
+  expect(view.getByText('1 file changed')).toBeTruthy();
+});
