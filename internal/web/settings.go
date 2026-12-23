@@ -41,6 +41,7 @@ func (m *Manager) Settings() Settings {
 // CompactionThreshold works the same way, store.MinCompactionThreshold to
 // store.MaxCompactionThreshold; the default itself is stored as nil.
 // SettleCheckMinutes too, one of store.SettleCheckMinutes.
+// ThreadLimit is 1 to store.MaxThreadLimit, or 0 for no limit.
 type SettingsPatch struct {
 	// Switches turns settings of store.WebSwitches on or off, by JSON key.
 	Switches          map[string]bool
@@ -60,6 +61,7 @@ type SettingsPatch struct {
 	SuggestSettle       *bool
 	CompactionThreshold **int
 	SettleCheckMinutes  **int
+	ThreadLimit         *int
 	FailureRetry        *bool
 	// ResumeTurns is store.ResumeNever, resumeAllowAll or store.ResumeAlways.
 	ResumeTurns    *string
@@ -252,6 +254,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	if c := p.SettleCheckMinutes; c != nil && *c != nil && !slices.Contains(store.SettleCheckMinutes, **c) {
 		return Settings{}, newError(http.StatusBadRequest, "settle_check_minutes must be one of %v", store.SettleCheckMinutes)
+	}
+	if n := p.ThreadLimit; n != nil && (*n < 0 || *n > store.MaxThreadLimit) {
+		return Settings{}, newError(http.StatusBadRequest, "thread_limit must be 1 to %d, or 0 for no limit", store.MaxThreadLimit)
 	}
 	var mrPrompt string
 	if p.GitLabMRPrompt != nil {
@@ -504,10 +509,13 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			next.SettleCheckMinutes = nil
 		}
 	}
+	if p.ThreadLimit != nil {
+		next.ThreadLimit = *p.ThreadLimit
+	}
 	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && next.WebSwitches == current.WebSwitches && next.retriesFailures() == current.retriesFailures() && next.ResumeTurns == current.ResumeTurns && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && next.WebSwitches == current.WebSwitches && next.retriesFailures() == current.retriesFailures() && next.ResumeTurns == current.ResumeTurns && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && next.ThreadLimit == current.ThreadLimit && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if investigate {
@@ -578,6 +586,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SuggestSettle = next.SuggestSettle
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
 		cfg.WebSettings.SettleCheckMinutes = next.SettleCheckMinutes
+		cfg.WebSettings.ThreadLimit = next.ThreadLimit
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
 		cfg.WebSettings.DecisionModel = decision
 		cfg.WebSettings.TitleModel = withProviders(cfg.WebSettings.TitleModel, titles)
@@ -626,6 +635,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	// Spec auto-run turned on: the steps due go (spec_auto.go).
 	m.specEvaluateAllLocked()
+	// A higher limit, or none, has room for Threads that wait.
+	m.startWaitingLocked()
 	return next, nil
 }
 

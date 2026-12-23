@@ -156,6 +156,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 				info.SignInRejected = false
 				info.Reason = mismatchReason(p, acct, link)
 				m.infos[name] = info
+				m.startWaitingLocked()
 				m.mu.Unlock()
 				return acct
 			}
@@ -173,6 +174,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 			info.Reason = rejectedReason(p)
 		}
 		m.infos[name] = info
+		m.startWaitingLocked() // what waits to start says so
 		m.mu.Unlock()
 		m.kickQuota(name)
 		return acct
@@ -218,6 +220,7 @@ func (m *Manager) checkAvailability(ctx context.Context, p agentapi.Provider, li
 	}
 	m.infos[name] = info
 	m.askAgainLocked(name)
+	m.startWaitingLocked() // what waited for the sign-in
 	m.mu.Unlock()
 	if wasStarting != info.Starting {
 		log.Info("web provider availability", "provider", name, "starting", info.Starting, "available", info.Available, "reason", info.Reason)

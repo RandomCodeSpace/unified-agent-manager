@@ -117,7 +117,7 @@ func (m *Manager) ownerStopTreeLocked(root *webSession) *stopBranch {
 			s.stopSeq++
 			branch.opening = true
 		}
-		if s == root || branch.opening || len(branch.children) > 0 || s.stage == StageActive && s.conv != nil &&
+		if s == root || branch.opening || len(branch.children) > 0 || m.waitsLocked(s) || s.retry != nil || s.stage == StageActive && s.conv != nil &&
 			(turnRunning(s.state()) || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution != nil && s.execution.Mode == "autopilot") {
 			return branch
 		}
@@ -203,10 +203,11 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 			}
 		}
 	}
-	// A prompt that waits for its compaction is work to stop: the queue it
-	// waits in is paused below, and it keeps its words.
-	compactFirst := len(s.queue) > 0 && s.queue[0].CompactFirst && !s.queuePaused
-	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !compactFirst && !setup {
+	// A prompt that waits for its compaction, or to start, is work to stop:
+	// the queue it waits in is paused below, and it keeps its words. So is a
+	// failed turn that uam would try again.
+	waits := len(s.queue) > 0 && s.queue[0].CompactFirst && !s.queuePaused || m.waitsLocked(s) || s.retry != nil
+	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !waits && !setup {
 		m.mu.Unlock()
 		return false, nil
 	}
@@ -216,6 +217,7 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		m.holdStopLocked(s)
 	}
 	before := m.summaryLocked(s)
+	m.cancelRetryLocked(s, "")
 	if !foreground && !busy(state) {
 		s.setBase(StateCancelled, reason)
 		s.stopCode = by

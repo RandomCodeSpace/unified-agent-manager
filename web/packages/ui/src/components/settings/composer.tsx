@@ -4,6 +4,8 @@ import { resumeText } from '../../lib/utility';
 import { Note, useApp } from '../common';
 import { ROW_GRID, Row } from '../TaskDefaults';
 import { Segmented } from '../ui/segmented';
+import { Select } from '../ui/select';
+import { Switch } from '../ui/switch';
 import {
   PendingSection,
   Section,
@@ -17,6 +19,9 @@ import {
 /** How often finished Threads are checked for the settle suggestion, in minutes (store.SettleCheckMinutes). */
 const SETTLE_CHECK_MINUTES = [5, 15, 30, 60];
 const DEFAULT_SETTLE_CHECK_MINUTES = 15;
+/** How many Threads may work at the same time (store.MaxThreadLimit), and the number a limit starts with. */
+const THREAD_LIMITS = Array.from({ length: 20 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
+const FIRST_THREAD_LIMIT = 4;
 /** The choices of Resume interrupted turns; In Allow all is the default. */
 const RESUME_TURNS = [
   { value: 'never', label: 'Never' },
@@ -45,6 +50,13 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
       SETTLE_CHECK_MINUTES.map((n) => `${n} min`),
     );
   }
+  add(
+    'composer',
+    'thread-limit',
+    'Threads that work at the same time',
+    'limit parallel concurrent waiting line start memory rate limit',
+    settings.thread_limit ? String(settings.thread_limit) : 'No limit',
+  );
   add(
     'composer',
     'provider-icons',
@@ -176,6 +188,30 @@ export function ComposerPage({
             </div>
           </div>
         )}
+        <Row
+          id="thread-limit"
+          label="Threads that work at the same time"
+          help="With a limit, further threads wait and start by themselves, your messages first. A thread that waits for you or for another thread does not count."
+        >
+          <Switch
+            aria-label="Limit the threads that work at the same time"
+            aria-describedby="thread-limit-help"
+            checked={!!settings.thread_limit}
+            disabled={saving}
+            onCheckedChange={(on) => void save({ thread_limit: on ? FIRST_THREAD_LIMIT : null })}
+          />
+          {!!settings.thread_limit && (
+            <Select
+              className="h-8"
+              aria-label="Threads that work at the same time"
+              aria-describedby="thread-limit-help"
+              value={String(settings.thread_limit)}
+              disabled={saving}
+              items={THREAD_LIMITS}
+              onValueChange={(v) => void save({ thread_limit: Number(v) })}
+            />
+          )}
+        </Row>
         <SwitchRow
           id="provider-icons"
           label="Show provider icons on Threads"

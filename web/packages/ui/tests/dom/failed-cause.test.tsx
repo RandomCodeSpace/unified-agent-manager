@@ -213,6 +213,28 @@ test('while UAM retries by itself nothing reads as an error: the row, the header
   expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
 });
 
+test('a due retry that waits for a place says why in place of the time, and leaves its queue paused', async () => {
+  withFailed((t) => {
+    t.failure_kind = 'rate_limit';
+    t.state_detail = '429 too many requests';
+    t.items = t.items.filter((i) => i.kind !== 'notice');
+    t.retry = { at: new Date(Date.now() - 5_000).toISOString(), attempt: 1, of: 3 };
+    t.queued = 1;
+    t.queue_paused = true;
+    t.queue = [{ request_id: 'q1', text: 'Then the docs.', queued_at: t.updated_at }];
+    t.waiting = { reason: 'limit', limit: 1, retry: true };
+  });
+  await openTask('t4');
+  const notice = (await log().findByText(/^Rate limit reached\./)).closest('[data-turn-end]')!;
+  expect(notice.textContent).toMatch(/^Retrying: Rate limit reached\. Waiting to start: 1 of 1 thread works\./);
+  expect(notice.textContent).not.toMatch(/Retrying in/);
+  expect(notice.querySelector('[role="alert"]')).toBeNull();
+  // The queue's message is not what waits: no Start now, and why is said once.
+  expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+  expect(screen.queryByText('1 of 1 thread works')).toBeNull();
+});
+
 test('Retry failed turns is on by default and saves off', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });

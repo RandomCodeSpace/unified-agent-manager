@@ -354,7 +354,8 @@ after its current assignment.
   composer shows the first waiting message and the count, for example
   **2 waiting**. Select the count to open the queue. Edit the text of
   your own waiting prompt and choose **Save** to keep its place, or
-  cancel it before dispatch.
+  cancel it before dispatch. With a limit of working Threads, the line
+  also says [[guide/threads#Threads that wait to start|why the message waits]].
 
 In **Settings → Threads → Conversation**, choose **Send now** (default) or
 **After this turn** for Enter. Ctrl+Enter (Cmd+Enter on Mac) takes the
@@ -412,12 +413,16 @@ continue before queued follow-ups. It never sends your message again.
 - **Full context.** UAM compacts the conversation and continues once.
 
 While it waits, the Thread is **Retrying** instead of **Error**, and the last
-turn's line shows when the next try is due. The Thread does not alert you,
-count under **Needs you** or offer **Resend last prompt**. To go on at once,
-send a message. A parent Thread or a routine's run waits with it. The wait
-survives a restart of UAM. Stop, a new message, settlement, archiving or
-reaching the budget ends it. The time limit of a routine comes first: UAM
-sends no retry after it.
+turn's line shows when the next try is due. With a limit of working Threads, a
+due try can [[guide/threads#Threads that wait to start|wait for a place]], and
+the line says why. To go on at once, send a message; when no place is free,
+choose **Start now**.
+
+The Thread does not alert you, count under **Needs you** or offer **Resend
+last prompt** while it waits. A parent Thread or a routine's run waits with
+it. The wait survives a restart of UAM. Stop, a new message, settlement,
+archiving or reaching the budget ends it. The time limit of a routine comes
+first: UAM sends no retry after it.
 
 When a retry cannot be sent, UAM waits again while tries are left. It gives
 up when none is left, when you are signed out, when the compaction fails or

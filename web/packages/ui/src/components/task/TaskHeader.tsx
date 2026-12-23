@@ -31,7 +31,7 @@ import {
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
-import { BUDGET_REACHED, STOPPED_BY_YOU, commandsLeft, type ShownState } from '../../lib/tasks';
+import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
 import { stopWords } from '../../lib/stop';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
@@ -110,6 +110,7 @@ function headerState(
   let icon: ReactNode;
   // "Stopped", with what stopped it when it was not you (lib/stop).
   const stop = state === 'cancelled' ? stopWords(session) : null;
+  if (session.waiting) return { word: WAITING, detail: waitingWhy(session.waiting) };
   // Working is a still dot in its tone: the one moving mark in the pane is the strip's live line.
   if (turnBusy(state)) icon = <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-activity" />;
   if (state === 'working' && session.budget?.wrapping_up) {
@@ -228,9 +229,10 @@ function HeaderState({
     );
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
+  const status = stopped ? 'Stopped' : shown.word === WAITING ? WAITING : STATE_LABELS[state];
   return (
     <StateLabel
-      status={stopped ? 'Stopped' : (STATE_LABELS[state] as StatusWord)}
+      status={status as StatusWord}
       bare={phone}
       text={shown.word}
       icon={shown.icon}

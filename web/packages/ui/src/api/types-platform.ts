@@ -886,6 +886,8 @@ export interface Settings {
   utility_unlimited?: boolean;
   /** The share of the context, in percent (50 to 90), at which a Task's conversation starts compacting; omitted for the default, 80. PATCH null puts it back. */
   compact_threshold?: number | null;
+  /** How many Threads work at the same time, 1 to 20; absent for no limit, the default. PATCH null turns it off. */
+  thread_limit?: number | null;
   /** Whether a turn that edited files has its Project's check command run, a failure going back to the agent up to twice per message (`check-gate-v1`); absent while off, the default. */
   check_gate?: boolean;
   /** Whether UAM finds Spec Kit and OpenSpec in a Thread's folder and guides the Thread through their steps (on by default). */

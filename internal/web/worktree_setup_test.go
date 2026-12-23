@@ -502,6 +502,7 @@ func TestQueuedRoutineMessageKeepsItsAutopilot(t *testing.T) {
 	ts, sum, conv := setupThread(t, setupRepo(t, ""), "true")
 	ts.m.mu.Lock()
 	s := ts.m.sessions[sum.ID]
+	s.autopilotGen = s.gen // its launch turned Autopilot on
 	ts.m.mu.Unlock()
 	if _, err := ts.m.submit(s, turnInput{text: "nightly", routine: true, launch: true}, mustUUID(t), ModeSend); err != nil {
 		t.Fatal(err)

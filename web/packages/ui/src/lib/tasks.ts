@@ -1,4 +1,13 @@
-import type { CustomModel, GitPending, Item, Project, SessionDetail, SessionState, SessionSummary } from '../api';
+import type {
+  CustomModel,
+  GitPending,
+  Item,
+  Project,
+  SessionDetail,
+  SessionState,
+  SessionSummary,
+  WaitingToStart,
+} from '../api';
 import { failureWords } from './failure.ts';
 import { stripInlineMarkdown } from './markdown.ts';
 import { stopWords } from './stop.ts';
@@ -41,6 +50,27 @@ export function showsFinish(
   );
 }
 
+/** The state of a Thread that waits to start its next turn. */
+export const WAITING = 'Waiting to start';
+
+/** How the Thread another one starts after ended without letting it start. */
+const ENDED = {
+  failed: 'failed',
+  stopped: 'was stopped',
+  interrupted: 'was interrupted',
+  archived: 'was archived',
+  deleted: 'was deleted',
+} as const;
+
+/** Why a Thread waits to start: "4 of 4 threads work", "Starts after Fix the build", "Waits for Fix the build, which failed". */
+export function waitingWhy({ reason, limit = 1, title, ended }: WaitingToStart): string {
+  if (reason === 'account') return 'Its account is signed out';
+  if (reason === 'restart') return 'Starts after the restart of UAM';
+  if (reason === 'limit') return limit === 1 ? '1 of 1 thread works' : `${limit} of ${limit} threads work`;
+  const name = title || 'another thread';
+  return ended ? `Waits for ${name}, which ${ENDED[ended]}` : `Starts after ${name}`;
+}
+
 /** Something waits in the Task: a positive count, or a bare flag (`pendingCount` in api.ts). */
 function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
   if (typeof s.pending === 'number') return s.pending > 0;
@@ -49,7 +79,7 @@ function hasPending(s: Pick<SessionSummary, 'pending'>): boolean {
 
 /**
  * Whether a Task needs the user (the Needs you count, Alt+J/K): a request or a held message waits (`needsYou` in api.ts), or the Task failed
- * for good or was interrupted and has not been opened since. Never the shelves.
+ * for good or was interrupted and has not been opened since, unless it waits to start again. Never the shelves.
  */
 export function needsYouNow(s: SessionSummary): boolean {
   if (readOnly(s)) return false;
@@ -58,7 +88,7 @@ export function needsYouNow(s: SessionSummary): boolean {
     s.state === 'awaiting_answer' ||
     hasPending(s) ||
     (s.messages_held ?? 0) > 0 ||
-    ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !!s.unread)
+    ((s.state === 'failed' || s.state === 'interrupted') && !s.retry && !s.waiting && !!s.unread)
   );
 }
 
@@ -72,9 +102,19 @@ export function isWorkingThread(s: SessionSummary): boolean {
   return (state === 'starting' || state === 'working') && !taskNeed(s);
 }
 
+/** The Threads of a Project a new one can start after, newest activity first: those whose work has not ended, and the one already `chosen`. */
+export function startsAfter(sessions: readonly SessionSummary[], projectId: string, chosen?: string): SessionSummary[] {
+  const unfinished = (s: SessionSummary) =>
+    !readOnly(s) &&
+    (isWorkingThread(s) || !!taskNeed(s) || !!s.waiting || !!s.queued || (s.background_tasks_running ?? 0) > 0);
+  return sessions
+    .filter((s) => s.project_id === projectId && (s.id === chosen || unfinished(s)))
+    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+}
+
 /** Whether a Thread's last turn ended unseen and asks nothing: Home's Ready for you, unless the Thread that started it reports for it. */
 export function endedUnread(s: SessionSummary): boolean {
-  return !!s.unread && !s.retry && !readOnly(s) && !needsYouNow(s) && !isWorkingThread(s);
+  return !!s.unread && !s.retry && !s.waiting && !readOnly(s) && !needsYouNow(s) && !isWorkingThread(s);
 }
 
 /**
@@ -146,6 +186,7 @@ type TaskStatus = {
     | 'Needs permission'
     | 'Starting'
     | 'Working'
+    | typeof WAITING
     | 'Finished'
     | 'Retrying'
     | 'Error'
@@ -236,6 +277,7 @@ export function taskStatus(
   if (s.stage === 'archived') return { label: 'Archived', text: 'Archived', tone: 'muted' };
   const input = inputStatus(s);
   if (input) return input;
+  if (s.waiting) return { label: WAITING, text: `${WAITING} · ${waitingWhy(s.waiting)}`, tone: 'muted' };
   const state = shownState(s);
   switch (state) {
     case 'starting':

@@ -478,6 +478,7 @@ func (m *Manager) releaseSetupLocked(run *worktreeSetup, note string) {
 		}
 		before := m.summaryLocked(s)
 		s.setup = nil
+		s.placed = len(s.queue) > 0 || s.queueSending != nil || s.starting
 		s.place.SetupNote = cmp.Or(note, s.place.SetupNote)
 		m.changedLocked(s, before)
 		m.kickDrainLocked(s)

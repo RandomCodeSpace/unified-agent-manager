@@ -37,6 +37,21 @@ export interface ModelUsage {
   requests?: number;
 }
 
+/**
+ * Why a Thread waits to start: `limit` Threads work, as many as Settings allows; it starts after another Thread
+ * (`thread`, with its `title` and how it `ended` when that cannot let it start); its provider is signed out
+ * (`account`); or a planned restart of UAM comes first.
+ */
+export interface WaitingToStart {
+  reason: 'limit' | 'thread' | 'account' | 'restart';
+  limit?: number;
+  thread?: string;
+  title?: string;
+  ended?: 'failed' | 'stopped' | 'interrupted' | 'archived' | 'deleted';
+  /** The retry of the failed turn waits (`retry`), not the queue's first message. */
+  retry?: boolean;
+}
+
 export interface SessionSummary {
   id: string;
   project_id: string;
@@ -184,6 +199,8 @@ export interface SessionSummary {
   queue_paused?: boolean;
   /** The queue's head is on its way to the agent: it has left `queued`, and its turn has not started. */
   sending?: boolean;
+  /** Why the Thread waits to start its next turn; absent while it does not. */
+  waiting?: WaitingToStart;
   state: SessionState;
   state_detail?: string;
   /** When uam's own stop interrupted the turn, while the Thread stays interrupted; absent otherwise, also after a crash. */

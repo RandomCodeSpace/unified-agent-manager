@@ -503,13 +503,23 @@ func (m *Manager) sweepLoop() {
 			m.autoSettle()
 			m.removeLandedBranches()
 		case <-h.C:
-			m.evictHistories()
-			m.closeIdleConversations()
-			m.settleCheckTick()
-			// Only stats each No Project Thread's folder, so it runs every minute.
-			m.sweepScratch()
+			m.sweepMinute()
 		}
 	}
+}
+
+// sweepMinute is what sweepLoop does every minute.
+func (m *Manager) sweepMinute() {
+	m.evictHistories()
+	m.closeIdleConversations()
+	m.settleCheckTick()
+	// The line starts at each event; a place forgotten there costs a minute.
+	m.mu.Lock()
+	m.lineUsed = true
+	m.startWaitingLocked()
+	m.mu.Unlock()
+	// Only stats each No Project Thread's folder, so it runs every minute.
+	m.sweepScratch()
 }
 
 // checkUploadsLocked resolves a prompt's upload IDs for the Task: at most

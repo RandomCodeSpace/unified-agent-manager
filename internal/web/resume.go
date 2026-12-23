@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -60,10 +61,14 @@ func (r interruptedTurn) prompt() string {
 	}
 }
 
-// sentLeads reports whether r's message is the first in the queue. The caller
-// holds mu.
+// sentLeads reports whether r's message came back and is the first in the
+// queue, but for r itself when it waits to start there. The caller holds mu.
 func (r interruptedTurn) sentLeads() bool {
-	return len(r.s.queue) != 0 && r.s.queue[0].RequestID == r.sent.RequestID
+	queue := r.s.queue
+	if len(queue) != 0 && queue[0].resume != nil {
+		queue = queue[1:]
+	}
+	return r.sent != nil && r.sent.back && len(queue) != 0 && queue[0].RequestID == r.sent.RequestID
 }
 
 // note is what the agent is told beside the owner's message uam sends again
@@ -287,7 +292,9 @@ func (m *Manager) uamSendGuardLocked(s *webSession) error {
 	return nil
 }
 
-// Open conversations serially so a restart does not launch every runtime at once.
+// Open conversations serially so a restart does not launch every runtime at
+// once. With a limit of working Threads the turns wait in its line instead
+// (queueResumeLocked).
 func (m *Manager) resumeInterrupted(turns []interruptedTurn) {
 	defer m.wg.Done()
 	defer log.Recover("resume interrupted turns", &m.mu)
@@ -299,26 +306,25 @@ func (m *Manager) resumeInterrupted(turns []interruptedTurn) {
 // resumeTurn continues r with one prompt: the owner's message when the stop
 // surely kept it from the agent, else uam's own.
 func (m *Manager) resumeTurn(r interruptedTurn) {
+	r.s.op.Lock()
+	defer r.s.op.Unlock()
+	m.awaitConfirmed(r.s)
+	m.sendContinuation(r)
+}
+
+// sendContinuation is resumeTurn once the check of r's message has ended. The
+// caller holds s.op.
+func (m *Manager) sendContinuation(r interruptedTurn) {
 	s := r.s
-	s.op.Lock()
-	defer s.op.Unlock()
 	defer func() {
 		m.mu.Lock()
 		s.resuming = nil
+		m.startWaitingLocked() // a Thread that starts after this one
 		m.mu.Unlock()
 	}()
-	m.awaitConfirmed(s)
 	m.mu.Lock()
-	ok := m.canResumeLocked(&r)
-	back := r.sent != nil && r.sent.back
-	resend := back && r.sentLeads()
-	if back && !resend && !r.sent.Steer {
-		// The owner took the message back, and it never began the turn:
-		// only the work stopped.
-		r.state = resumeBackground
-		ok = ok && r.work != nil
-	}
-	if !ok || resend {
+	ok := m.resumableLocked(&r)
+	if !ok || r.sentLeads() {
 		m.mu.Unlock()
 		if ok {
 			m.resend(r)
@@ -339,6 +345,12 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	}
 	if err != nil || sub.Status != SubmissionAccepted {
 		log.Warn("could not resume interrupted turn", "session", s.id, "status", sub.Status, "error", err)
+		if errors.Is(err, errShuttingDown) {
+			// Nothing was sent: the next start continues it.
+			m.mu.Lock()
+			m.markResumeLocked(&r)
+			m.mu.Unlock()
+		}
 		if opened {
 			m.mu.Lock()
 			defer m.mu.Unlock()
@@ -347,4 +359,18 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 			m.changedLocked(s, before)
 		}
 	}
+}
+
+// resumableLocked is canResumeLocked once the check of the message uam was
+// sending as it stopped has ended. The caller holds mu.
+func (m *Manager) resumableLocked(r *interruptedTurn) bool {
+	if r.sent != nil && r.sent.back && !r.sentLeads() && !r.sent.Steer {
+		// The owner took the message back, and it never began the turn:
+		// only the work stopped.
+		r.state = resumeBackground
+		if r.work == nil {
+			return false
+		}
+	}
+	return m.canResumeLocked(r)
 }

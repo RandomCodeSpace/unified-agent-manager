@@ -88,6 +88,7 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'suggest_replies',
   'suggest_settle',
   'compact_threshold',
+  'thread_limit',
   'failure_retry',
   'resume_turns',
   'spec_tools',
@@ -1592,6 +1593,14 @@ export function install(): {
         st.settings = t === null || t === 80 ? rest : { ...rest, compact_threshold: t };
         broadcast('settings', { settings: st.settings });
       }
+      if (body.thread_limit !== undefined) {
+        const n = Number(body.thread_limit ?? 0);
+        if (!Number.isInteger(n) || n < 0 || n > 20)
+          return fail(400, 'thread_limit must be 1 to 20, or 0 for no limit');
+        const { thread_limit: _, ...rest } = st.settings;
+        st.settings = n ? { ...rest, thread_limit: n } : rest;
+        broadcast('settings', { settings: st.settings });
+      }
       if (body.terminal !== undefined) {
         if (typeof body.terminal !== 'boolean') return fail(400, 'terminal must be true or false');
         st.settings = { ...st.settings, terminal: body.terminal };
@@ -2359,12 +2368,17 @@ export function install(): {
       if (r[2] === 'resume') drain(t);
       return json(204);
     }
-    // A queued prompt sent into the running turn now, as a steer.
+    // A queued prompt sent into the running turn now, as a steer, or the start of a Thread that waits.
     if ((r = m(/^\/api\/sessions\/([^/]+)\/queue\/([^/]+)\/steer$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
       const q = t.queue?.find((x) => x.request_id === decodeURIComponent(r![2]));
       if (!q) return fail(404, 'queued prompt not found');
+      if (t.waiting) {
+        touch(t, { waiting: undefined });
+        drain(t);
+        return json(204);
+      }
       if (!busy(t)) return fail(409, 'no turn is running');
       t.queue = t.queue!.filter((x) => x !== q);
       broadcast('queue', { session_id: t.id, queue: t.queue, paused: !!t.queue_paused }, t.id);

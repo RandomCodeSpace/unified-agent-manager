@@ -286,7 +286,9 @@ Each Thread uses the model, mode, effort, output style, files and place that
 the composer shows. If you tick more than one issue, UAM selects a new
 worktree for each Thread so that their changes stay apart. You can change
 this below the composer. One issue opens its Thread. Several leave you on the
-page, with the new Threads in the sidebar.
+page, with the new Threads in the sidebar. When a limit of working Threads
+leaves no place for all of them, a line above the composer says how many
+[[guide/threads#Threads that wait to start|wait to start]].
 
 The Thread's name is the issue's number and title. **Open issue #12** in the
 Thread's menu and **Issue #12** in the work column open the issue. While a

@@ -540,6 +540,15 @@ func TestThreadStates(t *testing.T) {
 		{web.SessionSummary{State: web.StateIdle, Sending: true}, stateWorking, stillWorks},
 		{web.SessionSummary{State: web.StateFailed, Retry: &web.FailureRetry{}}, stateWorking, stillWorks},
 		{web.SessionSummary{State: web.StateFailed, Queued: 1}, stateWorking, stillWorks},
+		// One that waits to start goes on by itself, whatever its last turn
+		// did or a pause holds behind its next message, unless it needs a
+		// person for it.
+		{web.SessionSummary{State: web.StateIdle, Queued: 1, Waiting: web.WaitingToStart{Reason: "limit", Limit: 1}}, stateWorking, stillWorks},
+		{web.SessionSummary{State: web.StateInterrupted, Queued: 2, QueuePaused: true, Waiting: web.WaitingToStart{Reason: "limit", Limit: 1}}, stateWorking, stillWorks},
+		{web.SessionSummary{State: web.StateIdle, Queued: 1, Waiting: web.WaitingToStart{Reason: "thread", Thread: "a"}}, stateWorking, stillWorks},
+		{web.SessionSummary{State: web.StateIdle, Queued: 1, Waiting: web.WaitingToStart{Reason: "restart"}}, stateWorking, stillWorks},
+		{web.SessionSummary{State: web.StateIdle, Queued: 1, Waiting: web.WaitingToStart{Reason: "thread", Thread: "a", Ended: "failed"}}, statePaused, exitPerson},
+		{web.SessionSummary{State: web.StateIdle, Queued: 1, Waiting: web.WaitingToStart{Reason: "account"}}, stateSignIn, exitPerson},
 		{web.SessionSummary{State: web.StateCompleted, Denied: "Run ls"}, stateStopped, exitFailed},
 		{web.SessionSummary{State: web.StateClosed}, stateIdle, 0},
 	} {

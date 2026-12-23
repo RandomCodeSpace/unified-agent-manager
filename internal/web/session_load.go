@@ -179,9 +179,19 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		}
 		if s.stage == StageActive {
 			// Nothing is sent again without the owner seeing it: the queue
-			// waits, paused, until they resume or clear it.
+			// waits, paused, until they resume or clear it. What waited to
+			// start keeps its place in the line.
 			s.queue = loadedQueue(web.Queue)
-			s.queuePaused = len(s.queue) > 0
+			s.queuePaused = slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits })
+			for i := range s.queue {
+				if s.queue[i].Waits {
+					s.queue[i].stopMark = s.stopSeq // no Stop held it
+				}
+			}
+			s.startAfter = web.StartAfter
+			// The first message still waits: its words are the title until a
+			// model gives one.
+			s.titleFallback = s.title != "" && len(s.turnTimings) == 0 && len(s.queue) > 0 && s.queue[0].Waits
 			s.unconfirmed = loadedSentPrompt(web)
 		}
 		if web.RequestID != "" {

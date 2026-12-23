@@ -3,9 +3,10 @@ import { memo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { effortLabel } from '../../lib/composer';
+import { waitingWhy } from '../../lib/tasks';
 import { peerText } from '../../lib/transcript';
 import { QueuedExtras } from '../Attachments';
-import { Summary } from '../common';
+import { Summary, useApp } from '../common';
 import { Button } from '../ui/button';
 import { Collapse, usePresence } from '../ui/collapse';
 import { AlertDialog, useConfirm } from '../ui/dialog';
@@ -38,6 +39,7 @@ function ComposerQueueView({
   action: (label: string, op: () => Promise<unknown>) => Promise<void>;
 }>) {
   const api = useApi();
+  const { openAccount } = useApp();
   // Cancelling a queued prompt or clearing the queue loses its text, so each is confirmed first (DESIGN.md Confirmations).
   const discard = useConfirm<
     { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; count: number }
@@ -56,6 +58,9 @@ function ComposerQueueView({
   const [shownQueue, setShownQueue] = useState(queue);
   if (queue.length > 0 && queue !== shownQueue) setShownQueue(queue);
   const [queueAtMount] = useState(queue.length > 0);
+  // The pause does not hold a message that waits to start before the rest of its queue.
+  const waiting = session.waiting?.retry ? undefined : session.waiting;
+  const paused = !!session.queue_paused && !waiting;
   // One waiting message's text, edited in its row; it ends when the message leaves the queue.
   const [queueEdit, setQueueEdit] = useState<{ id: string; text: string } | null>(null);
   if (queueEdit && !queue.some((q) => q.request_id === queueEdit.id)) setQueueEdit(null);
@@ -81,21 +86,44 @@ function ComposerQueueView({
           <QueueStrip
             count={shownQueue.length}
             first={shownQueue[0] ? queuedLabel(shownQueue[0]) : ''}
-            note={shownQueue[0]?.unchecked ? UNCHECKED : ''}
+            note={
+              shownQueue[0]?.unchecked ? (
+                <span className="text-warning">{UNCHECKED}</span>
+              ) : (
+                waiting && waitingWhy(waiting)
+              )
+            }
             editing={!!queueEdit}
             controls={
               <>
                 {/* After this turn goes without saying; a pause, a worktree's setup or a compaction first does not. */}
-                {(session.queue_paused || session.setup_started_at || shownQueue[0]?.compact_first) && (
+                {(paused || session.setup_started_at || shownQueue[0]?.compact_first) && (
                   <span className="shrink-0">
-                    {session.queue_paused
-                      ? 'Paused'
-                      : session.setup_started_at
-                        ? 'Sent after the setup'
-                        : 'Sent after compacting'}
+                    {paused ? 'Paused' : session.setup_started_at ? 'Sent after the setup' : 'Sent after compacting'}
                   </span>
                 )}
-                {session.queue_paused && (
+                {waiting?.reason === 'account' && openAccount && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-6"
+                    onClick={() => openAccount(session.provider || 'copilot')}
+                  >
+                    Sign in
+                  </Button>
+                )}
+                {waiting && waiting.reason !== 'account' && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-6"
+                    disabled={!!busy || locked}
+                    onClick={() => void action('queue', () => api.steerQueued(session.id, shownQueue[0].request_id))}
+                  >
+                    Start now
+                  </Button>
+                )}
+                {paused && (
                   <Button
                     size="sm"
                     variant="secondary"
@@ -254,7 +282,7 @@ function QueueStrip({
 }: Readonly<{
   count: number;
   first: string;
-  note: string;
+  note: ReactNode;
   editing: boolean;
   controls: ReactNode;
   children: ReactNode;
@@ -287,7 +315,7 @@ function QueueStrip({
         </Popover.Root>
         {controls}
       </div>
-      {note && <p className="px-3.5 pt-0.5 text-caption text-warning">{note}</p>}
+      {note && <p className="px-3.5 pt-0.5 text-caption text-muted [overflow-wrap:anywhere]">{note}</p>}
     </>
   );
 }

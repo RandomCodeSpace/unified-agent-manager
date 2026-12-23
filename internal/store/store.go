@@ -734,11 +734,24 @@ type WebState struct {
 	// SentPrompt is the owner's message on its way to the provider, as the
 	// web service holds it; empty once its outcome is known.
 	SentPrompt json.RawMessage `json:"sent_prompt,omitempty"`
+	// StartAfter is the Thread this one's first turn waits for; nil once it
+	// started or when it waits for none.
+	StartAfter *WebStartAfter `json:"start_after,omitempty"`
 	// Spec is the Thread's Spec Kit or OpenSpec workflow; nil before the
 	// owner was offered one.
 	Spec *WebSpec `json:"spec,omitempty"`
 
 	unknown map[string]json.RawMessage
+}
+
+// WebStartAfter is a Thread another one starts after: Thread is its ID and
+// Title its title as last known, which outlives it. Ended says why it cannot
+// let the other start: "failed", "stopped", "interrupted", "archived" or
+// "deleted"; empty while it may still finish.
+type WebStartAfter struct {
+	Thread string `json:"thread"`
+	Title  string `json:"title,omitempty"`
+	Ended  string `json:"ended,omitempty"`
 }
 
 // WebWork is the work of a Thread that outlives its turn: running subagents
@@ -1199,6 +1212,9 @@ type WebSettings struct {
 	// checked for the settle suggestion, one of SettleCheckMinutes; nil
 	// means DefaultSettleCheckMinutes.
 	SettleCheckMinutes *int `json:"settle_check_minutes,omitempty"`
+	// ThreadLimit is how many Threads work at the same time, 1 to
+	// MaxThreadLimit; 0 means no limit.
+	ThreadLimit int `json:"thread_limit,omitempty"`
 	// CompactionThreshold is the share of the context, in percent, at which
 	// a Task's conversation starts compacting, MinCompactionThreshold to
 	// MaxCompactionThreshold; nil means the provider default
@@ -1303,6 +1319,9 @@ const (
 var SettleCheckMinutes = []int{5, 15, 30, 60}
 
 const DefaultSettleCheckMinutes = 15
+
+// MaxThreadLimit bounds WebSettings.ThreadLimit.
+const MaxThreadLimit = 20
 
 // WebGitLabHost configures direct-HTTP authentication for one GitLab host.
 // AuthSource is ""/"auto" (sealed PAT -> env -> git credential manager -> glab),
@@ -1868,6 +1887,10 @@ func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys boo
 		cfg.WebSettings.SettleCheckMinutes = nil
 	}
 	cleanResumeTurns(&cfg.WebSettings)
+	if n := cfg.WebSettings.ThreadLimit; n < 0 || n > MaxThreadLimit {
+		log.Warn("clearing invalid stored thread limit")
+		cfg.WebSettings.ThreadLimit = 0
+	}
 	migrateProjectDefaults(cfg)
 	return dropped, plainKeys
 }

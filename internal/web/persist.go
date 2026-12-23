@@ -67,6 +67,7 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 		})
 	}
 	summary := m.summaryLocked(s)
+	s.shownWaiting = summary.Waiting
 	m.broadcastLocked("session", "", func(seq uint64) any { return sessionEvent{Seq: seq, Session: summary} })
 	m.noticeLocked(s, before, summary)
 	m.childEndLocked(s, before, summary)
@@ -87,6 +88,7 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 		default:
 		}
 	}
+	m.startWaitingLocked()
 }
 
 // lazyFlushDelay bounds how long a model call's token counts wait in memory:
@@ -201,7 +203,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			commandResult, _ = json.Marshal(key.commandResult)
 		}
 		patches = append(patches, recordPatch{
-			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(), sent: s.savedSentPrompt(), paused: s.queuePaused,
+			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(), sent: s.savedSentPrompt(), paused: s.queuePaused && !s.opensLater(),
 			web: store.WebState{
 				Turn: key.turn, TurnTimings: timings, RequestID: key.reqID, RequestStatus: key.reqStatus, RequestError: key.reqError, CommandResult: commandResult, CommandSubmissions: json.RawMessage(key.commandLedger), UpdatedAt: s.updatedAt, Detail: s.detail,
 				ProjectID: key.projectID, Model: key.model, Effort: key.effort, ContextSize: key.contextSize, Agent: key.agent, OutputStyle: key.style, Skills: keySkills(key.skills), Title: key.title,
@@ -210,7 +212,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), Retry: key.retry, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
 				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), Review: cloneReviewLoop(s.review), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
 				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), MessageOutcomes: slices.Clone(s.messageOutcomes),
-				Spec: cloneSpec(s.spec), Issue: s.issue,
+				Spec: cloneSpec(s.spec), Issue: s.issue, StartAfter: s.startAfter,
 			},
 		})
 	}

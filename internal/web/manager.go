@@ -192,7 +192,16 @@ type Manager struct {
 	creating  map[string]chan struct{}
 	epoch     string
 	seq       uint64
-	subs      map[*Subscriber]struct{}
+	// lineOpen is set once Start loaded everything: before it no Thread that
+	// waits to start may start (startWaitingLocked).
+	lineOpen bool
+	// lineUsed is set where a prompt gets its Waits mark or a Thread its
+	// startAfter, and cleared by a look at the line that finds neither.
+	// lineLooking is set during a look and lineAgain when it needs another
+	// one; lineLooks counts them, for tests.
+	lineUsed, lineLooking, lineAgain bool
+	lineLooks                        int
+	subs                             map[*Subscriber]struct{}
 	// sessionSubs indexes subs by the session they follow (addSubLocked).
 	sessionSubs map[string]map[*Subscriber]struct{}
 	closed      bool
@@ -529,7 +538,8 @@ func (m *Manager) Start(ctx context.Context) error {
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, FailureRetry: suggestSetting(cfg.WebSettings.FailureRetry == nil || *cfg.WebSettings.FailureRetry), ResumeTurns: cfg.WebSettings.ResumeTurns, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
-		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
+		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD(),
+		ThreadLimit: cfg.WebSettings.ThreadLimit}
 	m.settings.loadSpecTools(cfg.WebSettings)
 	m.settings.loadFirstSteps(&cfg.WebSettings)
 	if p := cfg.WebSettings.BranchPrefix; p != nil {
@@ -584,6 +594,10 @@ func (m *Manager) Start(ctx context.Context) error {
 			}
 			s.setBase(StateInterrupted, s.interruptedWhy(cut, work))
 			s.updatedAt, s.unseenEnd = m.now(), true
+			if cut {
+				// What waited behind the turn waits for the owner now.
+				m.pauseQueueLocked(s)
+			}
 			m.dirty[s.id] = struct{}{}
 		}
 		// A question is asked again once: a startup after the re-ask leaves
@@ -604,6 +618,13 @@ func (m *Manager) Start(ctx context.Context) error {
 			// The restart ended its wrap-up: it gets the handoff of uam's facts.
 			m.finishWrapLocked(s, "", "uam restarted during the wrap-up")
 		}
+	}
+	if m.settings.ThreadLimit > 0 {
+		// The continuations wait in the line with the rest.
+		for i := range resume {
+			m.queueResumeLocked(&resume[i])
+		}
+		resume = nil
 	}
 	// A stop between a creator's save and its started Task's can leave the
 	// Task marked as still having the creator's yolo: it follows the creator
@@ -694,6 +715,10 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.wg.Add(1)
 		go m.resumeInterrupted(resume)
 	}
+	m.mu.Lock()
+	m.lineOpen, m.lineUsed = true, true
+	m.startWaitingLocked()
+	m.mu.Unlock()
 	return nil
 }
 
@@ -755,7 +780,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 		m.mu.Unlock()
 		return true, nil
 	}
-	if mode == shutdownIdleOnly && (m.busyTasksLocked() > 0 || m.updatingCLI()) {
+	if mode == shutdownIdleOnly && (m.restartBusyLocked() > 0 || m.updatingCLI()) {
 		m.mu.Unlock()
 		return false, nil
 	}
@@ -776,6 +801,11 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 		st, work := s.state(), s.runningWork()
 		if cut := busy(st) && st != StateStarting; cut || work != nil {
 			s.setBase(StateInterrupted, s.interruptedWhy(cut, work))
+			for i := range s.queue {
+				// What waited behind the turn loads paused, as it does without
+				// a limit (interruptedTurn.queueOpen).
+				s.queue[i].Waits = s.queue[i].Waits && !cut
+			}
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
 			m.cancelRetryLocked(s, "")
@@ -807,7 +837,8 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 		m.expirePendingLocked(s, "the uam web service stopped")
 		m.endSubagentsLocked(s)
 		m.forgetBackgroundTaskStateLocked(s)
-		// The queue stays for the last save; the next start loads it paused.
+		// The queue stays for the last save; the next start loads it paused,
+		// but for what waits to start.
 		m.changedLocked(s, before)
 	}
 	for sub := range m.subs {
