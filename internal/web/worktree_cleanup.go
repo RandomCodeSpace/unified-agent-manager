@@ -119,13 +119,15 @@ type worktreeSize struct {
 
 // worktreeState is the Manager's worktree bookkeeping: ops serialises
 // removing and recreating, sweeping the hourly clean-up (kickFinishedWork),
-// settling its settling, and remotes the deletions on origin; the rest is under
-// mu.
+// settling its settling, and remotes the deletions on origin; logging guards
+// the log of removals and its file, and is never taken while holding mu; the
+// rest is under mu.
 type worktreeState struct {
 	ops       sync.Mutex
 	sweeping  sync.Mutex
 	settling  sync.Mutex
 	remotes   sync.Mutex
+	logging   sync.Mutex
 	sizes     map[string]worktreeSize
 	queue     []string
 	measuring bool
@@ -1332,8 +1334,8 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 // removedLog is the worktrees removed on settling, newest first; empty, never
 // nil, so the list serves [] rather than null.
 func (m *Manager) removedLog() []RemovedWorktree {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.worktrees.logging.Lock()
+	defer m.worktrees.logging.Unlock()
 	m.loadRemovedLocked()
 	return append([]RemovedWorktree{}, m.worktrees.removed...)
 }
@@ -1342,6 +1344,8 @@ func (m *Manager) removedLogPath() string {
 	return filepath.Join(filepath.Dir(m.store.Path()), removedLogFile)
 }
 
+// loadRemovedLocked reads the log of removals once. The caller holds
+// worktrees.logging.
 func (m *Manager) loadRemovedLocked() {
 	if m.worktrees.loaded {
 		return
@@ -1367,17 +1371,15 @@ func (m *Manager) loadRemovedLocked() {
 // logRemoved records a removal on settling, keeping the newest
 // maxRemovedLog.
 func (m *Manager) logRemoved(r RemovedWorktree) {
-	m.mu.Lock()
+	m.worktrees.logging.Lock()
+	defer m.worktrees.logging.Unlock()
 	m.loadRemovedLocked()
 	list := append([]RemovedWorktree{r}, m.worktrees.removed...)
 	m.worktrees.removed = list[:min(len(list), maxRemovedLog)]
-	list = slices.Clone(m.worktrees.removed)
-	unreadable := m.worktrees.unreadable
-	m.mu.Unlock()
-	if unreadable {
+	if m.worktrees.unreadable {
 		return
 	}
-	data, err := json.Marshal(list)
+	data, err := json.Marshal(m.worktrees.removed)
 	if err == nil {
 		err = atomicfile.Write(m.removedLogPath(), ".worktrees-*", data)
 	}
