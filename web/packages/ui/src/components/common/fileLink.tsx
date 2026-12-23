@@ -63,25 +63,15 @@ function middleOf(name: string): number {
   return graphemes.segment(name).containing(name.length - kept)?.index ?? 0;
 }
 
-/** A name on one line that is cut in its middle when it does not fit, so its extension stays; `before` stands muted before it. */
+/** A name on one line that is cut in its middle when it does not fit, so its extension stays. `before` stands muted before it, and gives way first. */
 function Name({ before, name }: Readonly<{ before?: string; name: string }>) {
-  const cut = middleOf(name);
-  const muted = before && <span className="text-muted">{before}</span>;
+  const cut = middleOf(name) || name.length;
   // The direction of a name is its own, whatever stands around it.
-  if (!cut)
-    return (
-      <bdi className="min-w-0 truncate whitespace-pre">
-        {muted}
-        {name}
-      </bdi>
-    );
   return (
     <bdi className="flex min-w-0">
-      <span className="min-w-0 truncate whitespace-pre">
-        {muted}
-        {name.slice(0, cut)}
-      </span>
-      <span className="shrink-0 whitespace-pre">{name.slice(cut)}</span>
+      {before && <span className="min-w-0 shrink-[1000] truncate whitespace-pre text-muted">{before}</span>}
+      <span className="min-w-0 truncate whitespace-pre">{name.slice(0, cut)}</span>
+      {cut < name.length && <span className="shrink-0 whitespace-pre">{name.slice(cut)}</span>}
     </bdi>
   );
 }

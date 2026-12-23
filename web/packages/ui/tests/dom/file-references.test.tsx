@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type ComponentProps } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Changes, Item } from '../../src/api';
@@ -6,6 +6,7 @@ import { FileReferencesProvider } from '../../src/components/FileReferences';
 import { Markdown, PlainText, SessionContext, WorkdirContext } from '../../src/components/common';
 import { FilePreview, useFilePreview } from '../../src/components/FilePreview';
 import { Transcript } from '../../src/components/Transcript';
+import { ToolRow } from '../../src/components/transcript/tools';
 import { PreviewContext, TempRootContext } from '../../src/lib/previewContext';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
@@ -747,22 +748,138 @@ test("the row's menu opens each file with a recorded edit, which has no key of i
   expect(within(panel).getByText('src/two/a.go', { exact: false })).toBeTruthy();
 });
 
+/** A reply of a Thread whose temporary folder is `/tmp`. */
+const Reply = ({ text, opened }: { text: string; opened: PreviewOpener | null }) => (
+  <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={items}>
+    <PreviewContext.Provider value={opened}>
+      <TempRootContext.Provider value={{ temp_root: '/tmp' }}>
+        <SessionContext.Provider value="task">
+          <WorkdirContext.Provider value="/repo">
+            <Markdown text={text} />
+          </WorkdirContext.Provider>
+        </SessionContext.Provider>
+      </TempRootContext.Provider>
+    </PreviewContext.Provider>
+  </FileReferencesProvider>
+);
+type PreviewOpener = NonNullable<ComponentProps<typeof PreviewContext.Provider>['value']>;
+/** The service has each file that it is asked for. */
+const everyFile = () =>
+  vi.mocked(fetch).mockImplementation(async (_, init) => {
+    const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
+    return Response.json({ files: paths.map((p) => ({ path: p, exists: true, kind: 'file' })) });
+  });
+/** Every path the page asked the service for. */
+const asked = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.flatMap(([url, init]) =>
+      String(url).endsWith('/files/resolve') ? (JSON.parse(String(init?.body)) as { paths: string[] }).paths : [],
+    );
+
+test('a temporary file is asked for by a click alone, in plain text and with a line too', async () => {
+  everyFile();
+  const path = 'src/never-named.go';
+  const opened = vi.fn();
+  const text = `Log in /tmp/run.log, \`/tmp/x.log:12\` and [there](/tmp/y.log:3), not \`${path}\`.`;
+  const { rerender } = render(<Reply text={text} opened={opened} />);
+  await waitFor(() => expect(asked()).toEqual([path]));
+  await screen.findByRole('link', { name: `Open ${path}` });
+  const chips = screen.getAllByRole('button', { name: /open temporary file/i });
+  expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+    'Open temporary file /tmp/run.log',
+    'Open temporary file /tmp/x.log',
+    'there, open temporary file /tmp/y.log',
+  ]);
+  for (const chip of chips) fireEvent.click(chip);
+  expect(opened.mock.calls.map(([target]) => [target.tempPath, target.hash])).toEqual([
+    ['/tmp/run.log', ''],
+    ['/tmp/x.log', '#L12'],
+    ['/tmp/y.log', '#L3'],
+  ]);
+  // Where nothing opens one, its path is what it is.
+  rerender(<Reply text={text} opened={null} />);
+  expect(screen.queryAllByRole('button')).toEqual([]);
+  expect(document.querySelector('.md')?.textContent).toBe(
+    `Log in /tmp/run.log, /tmp/x.log:12 and there, not ${path.split('/').pop()}.`,
+  );
+  expect(asked()).toEqual([path]);
+});
+
+test('a file named in the words of a web link stays a word of that link', async () => {
+  render(<Reply text={`[\`${path}\` on the web](https://a.example/) and \`${path}\``} opened={vi.fn()} />);
+  await screen.findByRole('link', { name: `Open ${path}` });
+  const web = document.querySelector('a[href="https://a.example/"]')!;
+  expect(web.querySelector('a, button')).toBeNull();
+  expect(web.querySelector('code')?.textContent).toBe(path);
+  expect(document.querySelectorAll('a')).toHaveLength(2);
+});
+
+test('the row of a command says the command, whatever it changed, and that of Show file names the file once', () => {
+  const row = (tool: object) => {
+    const item = {
+      id: 'call',
+      kind: 'tool',
+      time: '2026-10-05T10:00:00Z',
+      tool: { status: 'completed', ...tool },
+    } as Item;
+    const { container, unmount } = render(
+      <PreviewContext.Provider value={vi.fn()}>
+        <SessionContext.Provider value="task">
+          <WorkdirContext.Provider value="/repo">
+            <ToolRow item={item} live={false} sessionId="task" />
+          </WorkdirContext.Provider>
+        </SessionContext.Provider>
+      </PreviewContext.Provider>,
+    );
+    const button = container.querySelector<HTMLElement>('button[aria-expanded]')!;
+    const said = [button.textContent, button.querySelector('[data-row-file]')?.getAttribute('title')];
+    unmount();
+    return said;
+  };
+  const file_edits = [{ path: '/repo/dist/app.js', kind: 'modified', diff_status: 'missing' }];
+  expect(row({ name: 'bash', input: '{"command":"npm run build"}', file_edits })).toEqual([
+    expect.stringContaining('npm run build'),
+    undefined,
+  ]);
+  const made = { input: '{"path":"/repo/dist/app.js"}', file_paths: ['/repo/dist/app.js'] };
+  expect(row({ name: 'create', ...made, file_edits })[1]).toBe('dist/app.js');
+
+  const show = {
+    id: 'show',
+    kind: 'tool',
+    time: '2026-10-05T10:00:00Z',
+    tool: {
+      name: 'uam_show_file',
+      status: 'completed',
+      input: '{"path":"report.md"}',
+      file_paths: ['/repo/report.md'],
+      declaration: { artifact_id: 'r', path: '/repo/report.md', title: 'Report' },
+    },
+  } as Item;
+  const ask = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
+  render(<Conversation entries={[ask, show, { ...items[1], text: 'Done.' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  const seen = screen.getByRole('button', { name: /Show file/ }).cloneNode(true) as HTMLElement;
+  for (const hidden of seen.querySelectorAll('.sr-only')) hidden.remove();
+  expect(seen.textContent?.match(/report\.md/g)).toHaveLength(1);
+});
+
+test('a name keeps its place in a narrow line: what stands before it is cut first', async () => {
+  const [one, two] = ['folder/of/one/kind/run.go', 'folder/of/two/kind/run.go'];
+  everyFile();
+  render(<Reply text={`\`${one}\` and \`${two}\``} opened={vi.fn()} />);
+  const link = await screen.findByRole('link', { name: `Open ${one}` });
+  const [folder, name, ...rest] = link.querySelector('bdi')!.children;
+  expect([folder.textContent, name.textContent, rest.length]).toEqual(['one/kind/', 'run.go', 0]);
+  expect(folder.className).toContain('shrink-[1000]');
+  expect(folder.className).toContain('truncate');
+});
+
 test('an image that links to a file stands beside its link, and a web link holds no button', async () => {
   const opened = vi.fn();
   const text = `[![shot](/tmp/owned.png)](${path}) and \`/tmp/run.log\` and [![web](/tmp/web.png)![local](shots/a.png)](https://a.example/)`;
-  render(
-    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={items}>
-      <PreviewContext.Provider value={opened}>
-        <TempRootContext.Provider value={{ temp_root: '/tmp' }}>
-          <SessionContext.Provider value="task">
-            <WorkdirContext.Provider value="/repo">
-              <Markdown text={text} />
-            </WorkdirContext.Provider>
-          </SessionContext.Provider>
-        </TempRootContext.Provider>
-      </PreviewContext.Provider>
-    </FileReferencesProvider>,
-  );
+  render(<Reply text={text} opened={opened} />);
   await waitFor(() => expect(document.querySelector(`a[href$="${path}"]`)).toBeTruthy());
   const image = screen.getByRole('button', { name: 'shot, open temporary file /tmp/owned.png' });
   expect(image.textContent).toBe('shottemporary');
