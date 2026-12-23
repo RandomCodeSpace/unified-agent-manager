@@ -100,7 +100,7 @@ export const CardedThreads = createContext(NO_CARDS);
  * in plain words (`sentence`), and what the provider said (`detail`), in the turn's details.
  */
 export interface TurnEnding {
-  word: 'Failed' | 'Interrupted' | 'Stopped';
+  word: 'Failed' | 'Retrying' | 'Interrupted' | 'Stopped';
   sentence?: string;
   /** The turn is tried again by itself: said after the sentence, counted down (`RetryIn`). */
   retry?: NonNullable<SessionSummary['retry']>;

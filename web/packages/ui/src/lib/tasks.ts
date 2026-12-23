@@ -5,13 +5,20 @@ import { stopWords } from './stop.ts';
 
 const readOnly = (s: SessionSummary): boolean => s.stage === 'settled' || s.stage === 'archived';
 
+/** What a Task shows for its state: `retrying` is a failed turn that UAM tries again by itself, so nothing is lost yet. */
+export type ShownState = SessionState | 'retrying';
+
 /**
  * The state a Task shows on its card and header chip: Working while a subagent still runs after its turn completed (Copilot
- * lets background subagents outlive the turn that started them), and while the conversation compacts, unless it waits for the user.
+ * lets background subagents outlive the turn that started them), and while the conversation compacts, unless it waits for the user;
+ * Retrying, not Error, until UAM gives a failed turn up.
  */
-export function shownState(s: Pick<SessionSummary, 'state' | 'subagents_running' | 'compacting'>): SessionState {
+export function shownState(
+  s: Pick<SessionSummary, 'state' | 'subagents_running' | 'compacting' | 'retry'>,
+): ShownState {
   if (s.compacting && s.state !== 'awaiting_permission' && s.state !== 'awaiting_answer' && s.state !== 'starting')
     return 'working';
+  if (s.state === 'failed' && s.retry) return 'retrying';
   return (s.state === 'completed' || s.state === 'idle') && s.subagents_running > 0 ? 'working' : s.state;
 }
 
@@ -140,6 +147,7 @@ type TaskStatus = {
     | 'Starting'
     | 'Working'
     | 'Finished'
+    | 'Retrying'
     | 'Error'
     | 'Interrupted'
     | 'Stopped'
@@ -253,6 +261,10 @@ export function taskStatus(
       if (s.denied && !s.budget?.reached)
         return { label: 'Stopped', text: `${STOPPED_BY_YOU}: you denied ${s.denied}`, tone: 'muted' };
       return finishedStatus(s, unread);
+    case 'retrying': {
+      const cause = failureWords(s, undefined, custom)?.cause;
+      return { label: 'Retrying', text: cause ? `Retrying · ${cause}` : 'Retrying', tone: 'warning' };
+    }
     // It names the cause when the provider gave one (lib/failure), in a custom provider's words on its models.
     case 'failed':
       return {

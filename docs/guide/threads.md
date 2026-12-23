@@ -144,7 +144,8 @@ messages does not group them. Subagents stay in the conversation.
 
 Each Thread is one line with its Project's badge, its title and one state
 at the right. **Answer** and **Permission** mean that it needs yours, and
-**Error**, **Stopped** and **Interrupted** say how it ended. A ring means that
+**Error**, **Stopped** and **Interrupted** say how it ended. **Retrying**
+means that a turn failed and UAM tries again by itself. A ring means that
 it works. A finished Thread shows only the time of its last activity: work,
 messages and a new title are activity, a change of mode, effort or model is
 not.

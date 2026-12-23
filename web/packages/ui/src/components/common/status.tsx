@@ -18,21 +18,23 @@ import {
   Eye,
   MessageCircleQuestion,
   Pause,
+  RotateCw,
   ShieldQuestionMark,
   Square,
   TriangleAlert,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { taskName, type Badge, type BadgeColor, type Project, type SessionState, type SessionSummary } from '../../api';
+import { taskName, type Badge, type BadgeColor, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
+import type { ShownState } from '../../lib/tasks';
 import type { BlockTone } from '../ui/blocks';
 import { chipVariants } from '../ui/chip';
 import { Spinner } from '../ui/spinner';
 import { useApp } from './primitives';
 import { uamText } from '../ui/uam';
 
-export const STATE_LABELS: Record<SessionState, string> = {
+export const STATE_LABELS: Record<ShownState, string> = {
   idle: 'Idle',
   starting: 'Starting',
   working: 'Working',
@@ -41,6 +43,7 @@ export const STATE_LABELS: Record<SessionState, string> = {
   completed: 'Finished',
   cancelled: 'Stopped',
   failed: 'Error',
+  retrying: 'Retrying',
   interrupted: 'Interrupted',
   closed: 'Idle',
 };
@@ -133,6 +136,7 @@ const STATUS_MARKS = {
   Starting: { icon: WorkingMark, tone: 'text-activity', rung: 'live' },
   Working: { icon: WorkingMark, tone: 'text-activity', rung: 'live' },
   Finished: { icon: CircleCheck, tone: 'text-success', rung: 'done' },
+  Retrying: { icon: RotateCw, tone: 'text-warning', rung: 'live' },
   Error: { icon: TriangleAlert, tone: 'text-error', rung: 'bad' },
   Interrupted: { icon: Pause, tone: 'text-warning', rung: 'bad' },
   Stopped: { icon: Square, tone: 'text-faint', rung: 'off' },

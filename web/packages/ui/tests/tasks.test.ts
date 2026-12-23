@@ -286,6 +286,24 @@ test('a task whose turn ended shows Working while a subagent still runs', () => 
   assert.equal(shownState({ state: 'failed', subagents_running: 1 }), 'failed');
 });
 
+test('a failed Thread that UAM tries again reads Retrying in the calm tone, and Error once UAM gave up', async () => {
+  const { taskStatus } = await import('../src/lib/tasks.ts');
+  const retry = { at: '2026-10-01T12:01:00Z', attempt: 1, of: 3 };
+  const failed = { state: 'failed', failure_kind: 'rate_limit' } as const;
+  const status = (extra: object) => taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { ...failed, ...extra }), true);
+  assert.equal(shownState({ ...failed, subagents_running: 0, retry }), 'retrying');
+  assert.deepEqual(status({ retry }), {
+    label: 'Retrying',
+    text: 'Retrying · Rate limit reached',
+    tone: 'warning',
+  });
+  assert.deepEqual(status({ retry, failure_kind: 'other' }), { label: 'Retrying', text: 'Retrying', tone: 'warning' });
+  assert.deepEqual(status({}), { label: 'Error', text: 'Rate limit reached', tone: 'error' });
+  // What works now, or waits for you, is said first.
+  assert.equal(status({ retry, compacting: true }).label, 'Working');
+  assert.equal(status({ retry, pending: 1 }).label, 'Needs answer');
+});
+
 test('a compacting Task shows Working, compacting in its detail', async () => {
   const { taskStatus } = await import('../src/lib/tasks.ts');
   for (const state of ['idle', 'completed', 'working', 'cancelled'])

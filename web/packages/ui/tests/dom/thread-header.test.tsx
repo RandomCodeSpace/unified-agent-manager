@@ -159,6 +159,7 @@ test('one state vocabulary: a waiting Thread reads Needs answer or Needs permiss
     completed: 'Finished',
     cancelled: 'Stopped',
     failed: 'Error',
+    retrying: 'Retrying',
     interrupted: 'Interrupted',
     closed: 'Idle',
   });

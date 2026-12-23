@@ -244,6 +244,7 @@ const CHILD_ENDS: Record<string, { state: string; words: string; icon: LucideIco
   owner: { state: 'Stopped by you', words: 'stopped by you', icon: CircleStop, tone: 'text-faint' },
   cancelled: { state: 'Stopped', words: 'stopped', icon: CircleStop, tone: 'text-faint' },
   failed: { state: 'Failed', words: 'failed', icon: TriangleAlert, tone: 'text-error' },
+  retrying: { state: 'Retrying', words: 'retrying', icon: RotateCw, tone: 'text-warning' },
   interrupted: { state: 'Interrupted', words: 'interrupted', icon: Pause, tone: 'text-warning' },
   settled: { state: 'Settled', words: 'settled', icon: Archive, tone: 'text-faint' },
   archived: { state: 'Archived', words: 'archived', icon: Archive, tone: 'text-faint' },
@@ -518,14 +519,15 @@ function childNow(events: ChildEvent[], live?: SessionSummary) {
   const asks = events.slice(lastEnd + 1).filter(openAsk);
   const need = live && taskNeed(live);
   const waiting = live ? !!need : asks.length > 0;
-  const working =
-    !waiting && (live ? ['starting', 'working'].includes(shownState(live)) : lastEnd !== events.length - 1);
-  // A turn after the last recorded end (a message, a restart) ended as the Thread's own state says, and so does a Thread made active again.
+  const state = live && shownState(live);
+  const working = !waiting && (state ? ['starting', 'working'].includes(state) : lastEnd !== events.length - 1);
+  // A turn after the last recorded end (a message, a restart) ended as the Thread's own state says, and so does a Thread made
+  // active again. One that UAM tries again has not ended.
   const end =
     waiting || working
       ? undefined
-      : live && (lastEnd !== events.length - 1 || (lastEnd >= 0 && !turnEnd(events[lastEnd])))
-        ? live.state
+      : live && (state === 'retrying' || lastEnd !== events.length - 1 || (lastEnd >= 0 && !turnEnd(events[lastEnd])))
+        ? state
         : (events[lastEnd]?.end ?? live?.state);
   return { waiting, working, end, lastEnd, question: asks.at(-1)?.ask || need?.text || 'It waits for your answer' };
 }

@@ -409,16 +409,18 @@ continue before queued follow-ups. It never sends your message again.
   does not retry a weekly limit. After three failures in a row it stops.
 - **Full context.** UAM compacts the conversation and continues once.
 
-The last turn's line shows when the next try is due. The Thread does not
-alert you or count under **Needs you** while it waits. A parent Thread or a
-routine's run waits with it. The wait survives a restart of UAM. Stop, a
-new message, settlement, archiving or reaching the budget ends it. The time
-limit of a routine comes first: UAM sends no retry after it.
+While it waits, the Thread is **Retrying** instead of **Error**, and the last
+turn's line shows when the next try is due. The Thread does not alert you,
+count under **Needs you** or offer **Resend last prompt**. To go on at once,
+send a message. A parent Thread or a routine's run waits with it. The wait
+survives a restart of UAM. Stop, a new message, settlement, archiving or
+reaching the budget ends it. The time limit of a routine comes first: UAM
+sends no retry after it.
 
 When a retry cannot be sent, UAM waits again while tries are left. It gives
 up when none is left, when you are signed out, when the compaction fails or
-when the agent may already have the retry. Then the turn has failed: UAM
-alerts you, and the queue stays paused.
+when the agent may already have the retry. Then the Thread shows **Error**,
+UAM alerts you, and the queue stays paused.
 
 **Settings → Threads → Conversation → Offer Fusion when a model is
 rate-limited** is off by default. When it is on and a model hits its rate

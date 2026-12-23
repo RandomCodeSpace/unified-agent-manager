@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+import { askArgs, conversation, expect, rowName, send, startThread, test, threadState, toolResult } from './harness';
 
 test('Allow once runs the shell command and shows its output', async ({ page, project, model, workdir }) => {
   model.toolRound(
@@ -191,14 +191,27 @@ test('a rate limit ends the turn, says when UAM tries again, and the next prompt
   model.fail('break please', 429, 'mock rate limit');
   model.reply('recover please', 'Recovered after the failure.');
   await startThread(page, project, 'break please');
-  await expect(threadState(page, 'Error')).toBeVisible({ timeout: 45_000 });
-  await expect(conversation(page).getByText(/Rate limit reached\. Retrying in \d+s \(1 of 3\)/)).toBeVisible();
+  // UAM goes on by itself, so nothing reads as an error: not the head, the row, the turn's line or the composer.
+  await expect(threadState(page, 'Retrying')).toBeVisible({ timeout: 45_000 });
+  const cause = conversation(page).locator('[data-turn-end] [title^="Rate limit reached"]');
+  await expect(cause).toHaveText(/^Rate limit reached\. Retrying in \d+s \(1 of 3\)\.$/);
   await expect(conversation(page).getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Resend last prompt' })).toHaveCount(0);
+  const row = page
+    .getByRole('list', { name: 'Unsettled threads' })
+    .getByRole('button', { name: rowName({ project: project.name, state: 'Retrying' }) });
+  await expect(row.getByText('Retrying')).toBeVisible();
   await expect(conversation(page).getByText(/429 mock rate limit/)).toBeHidden();
   // A phone shows the whole cause, on more than one line where it has to.
   const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(threadState(page, 'Retrying')).toBeVisible();
+  await page.getByRole('button', { name: /^Show sidebar/ }).click();
+  await page.mouse.move(195, 600); // a row under the pointer shows its button in place of the state
+  await expect(row.getByText('Retrying')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeHidden();
   await page.setViewportSize({ width: 320, height: 640 });
-  const cause = conversation(page).locator('[data-turn-end] [title^="Rate limit reached"]');
   await expect
     .poll(() => cause.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]))
     .toEqual([0, 0]);

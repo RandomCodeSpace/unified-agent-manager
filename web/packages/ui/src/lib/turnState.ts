@@ -1,6 +1,7 @@
 // Where a turn stands, read the same way by the status line, the transcript and the composer.
 
-import type { Item, SessionState, TurnTiming } from '../api';
+import type { Item, TurnTiming } from '../api';
+import type { ShownState } from './tasks.ts';
 
 /**
  * A turn's timing as the page reads it: `idle` none yet, `running` no end, `ended` it has an end,
@@ -22,4 +23,4 @@ export const isRealUserTurn = (item: Pick<Item, 'kind' | 'delivery'>) => item.ki
 export const openCall = (status?: string) => status === 'pending' || status === 'running';
 
 /** The Thread runs a turn, or is starting to. */
-export const turnBusy = (state: SessionState) => state === 'working' || state === 'starting';
+export const turnBusy = (state: ShownState) => state === 'working' || state === 'starting';

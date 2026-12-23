@@ -82,10 +82,10 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   model.reply('queued follow-up', 'Follow-up answered.');
   heldTurn(model, workdir, 'run the second turn', 'call_second', { content: 'Never reached.' });
   model.reply('queued behind a stop', 'Resumed and answered.');
-  // After its write the third turn's model call fails: a 429 ends the turn once the CLI gives up retrying (5 to 9 s).
+  // After its write the third turn's model call fails: a 401 ends the turn, and UAM does not retry it by itself.
   heldTurn(model, workdir, 'run the third turn', 'call_third', {
-    status: 429,
-    error: { message: 'mock rate limit', type: 'rate_limit_error' },
+    status: 401,
+    error: { message: 'mock refusal', type: 'authentication_error' },
   });
   model.reply('queued then cleared', 'Never sent.');
   const sent = (prompt: string) => model.served().some((s) => s.fixture === `reply ${prompt}`);

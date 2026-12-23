@@ -199,7 +199,7 @@ test('after a failed turn, Resend last prompt puts the prompt and its upload bac
   model,
 }) => {
   model.reply('before the failure', 'Ready.');
-  model.fail('this one fails', 429, 'rate limited by the test');
+  model.fail('this one fails', 401, 'refused by the test');
   await startThread(page, project, 'before the failure');
   await expect(threadState(page, 'Finished')).toBeVisible();
 

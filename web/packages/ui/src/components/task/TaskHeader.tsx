@@ -23,7 +23,6 @@ import {
   type Changes as ChangesData,
   type Project,
   type SessionDetail,
-  type SessionState,
   type SessionSummary,
   type SpecFeature,
   type SpecIssueRef,
@@ -32,7 +31,7 @@ import {
 import { cn } from '../../lib/cn';
 import { failureWords } from '../../lib/failure';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
-import { BUDGET_REACHED, STOPPED_BY_YOU, commandsLeft } from '../../lib/tasks';
+import { BUDGET_REACHED, STOPPED_BY_YOU, commandsLeft, type ShownState } from '../../lib/tasks';
 import { stopWords } from '../../lib/stop';
 import { awaitsUser } from '../../lib/transcript';
 import { turnBusy } from '../../lib/turnState';
@@ -63,7 +62,7 @@ export interface HeaderProps {
   /** The Task, read for its summary alone: the comparator below holds the header through frames that change nothing else. */
   session: SessionDetail;
   project: Project | undefined;
-  state: SessionState;
+  state: ShownState;
   changes: ChangesData | null;
   /** What the finished turn's own record shows failed ("tests fail, a claim contradicted"), for the chip's hover only; '' when nothing did. */
   failures: string;
@@ -102,7 +101,7 @@ export interface HeaderProps {
  */
 function headerState(
   session: SessionSummary,
-  state: SessionState,
+  state: ShownState,
   failures: string,
   failureCause?: string,
 ): { word: string; detail?: string; icon?: ReactNode } {
@@ -122,6 +121,9 @@ function headerState(
   } else if (state === 'closed' && session.not_started) {
     // A new branch is closed only until its first message.
     detail = 'Branched; starts with your first message';
+  } else if (state === 'failed' || state === 'retrying') {
+    // Why it failed, when known (lib/failure); its own text stays in the conversation.
+    detail = failureCause ?? failureWords(session)?.cause;
   } else if (state !== session.state) {
     detail = `${session.subagents_running} ${session.subagents_running === 1 ? 'subagent' : 'subagents'} running`;
   } else if (state === 'completed' && session.denied && !session.budget?.reached) {
@@ -139,9 +141,6 @@ function headerState(
     word = 'Can settle';
     detail = session.settle_suggestion;
     icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
-  } else if (state === 'failed') {
-    // Why it failed, when known (lib/failure); its own text stays in the conversation.
-    detail = failureCause ?? failureWords(session)?.cause;
   }
   return { word, detail, icon };
 }

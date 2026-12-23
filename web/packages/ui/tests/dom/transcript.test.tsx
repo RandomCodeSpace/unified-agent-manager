@@ -1171,6 +1171,15 @@ describe('started threads', () => {
     view.rerender(withList([summary('child-2', { state: 'interrupted' })], [restarted]));
     expect(card.getByText('Interrupted')).toBeTruthy();
     expect(card.queryByText('Completed')).toBeNull();
+    // A failed turn that UAM tries again is not its end.
+    const retry = { at: at('16:42:00'), attempt: 1, of: 3 };
+    for (const events of [restarted, tokens]) {
+      view.rerender(withList([summary('child-2', { state: 'failed', retry })], [events]));
+      expect(card.getByText('Retrying')).toBeTruthy();
+      expect(card.queryByText('Failed')).toBeNull();
+    }
+    view.rerender(withList([summary('child-2', { state: 'failed' })], [restarted]));
+    expect(card.getByText('Failed')).toBeTruthy();
   });
 
   test("a live thread's new question shows while it still waits", () => {

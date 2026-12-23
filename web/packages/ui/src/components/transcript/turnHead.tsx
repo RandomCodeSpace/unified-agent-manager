@@ -91,7 +91,12 @@ function earlyEnd(timing: TurnTiming | undefined, ending: TurnEnding | undefined
   if (timing?.state === 'failed') return { word: 'Failed' as const };
   return undefined;
 }
-const EARLY_TONE = { Stopped: 'text-ink', Interrupted: 'text-warning', Failed: 'text-error' } as const;
+const EARLY_TONE = {
+  Stopped: 'text-ink',
+  Interrupted: 'text-warning',
+  Retrying: 'text-warning',
+  Failed: 'text-error',
+} as const;
 
 /**
  * Text uam writes for the agent ("uam budget: …", "uam fuse: …") is not an error of the owner's: say what happened in
@@ -526,7 +531,7 @@ function TurnFacts({
 
 /**
  * An early end on the end line, in its tone: "Failed: <the cause and what to do>", on a phone over more than one line. A
- * failure that is not retried is announced.
+ * failure that is not retried is announced; one that is says "<the cause>. Retrying in 28s (1 of 3)." alone.
  */
 function Early({ early }: Readonly<{ early: TurnEnding }>) {
   return (
@@ -534,10 +539,10 @@ function Early({ early }: Readonly<{ early: TurnEnding }>) {
       className={cn('min-w-0 truncate max-sm:line-clamp-4 max-sm:whitespace-normal', EARLY_TONE[early.word])}
       title={early.sentence}
     >
-      {early.word}
+      {!early.retry && early.word}
       {early.sentence && (
         <>
-          {': '}
+          {!early.retry && ': '}
           <span role={early.alert ? 'alert' : undefined}>{early.sentence}</span>
           {early.retry && <RetryIn retry={early.retry} />}
         </>

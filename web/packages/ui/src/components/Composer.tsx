@@ -494,8 +494,9 @@ function ComposerView({
   }, [live, busy]);
 
   // After a turn that failed, was stopped or was interrupted, the last prompt can come back into an empty
-  // composer: its text and its stored uploads (file references are not recorded on the item). Never sent by itself.
-  const failedTurn = session.state === 'failed' || session.state === 'interrupted' || session.state === 'cancelled';
+  // composer: its text and its stored uploads (file references are not recorded on the item). Never sent by itself. Not
+  // while UAM tries a failed turn again.
+  const failedTurn = !session.retry && ['failed', 'interrupted', 'cancelled'].includes(session.state);
   const lastSent =
     failedTurn && !locked && !text.trim() && !files.length && !attachments.uploads.length
       ? lastPrompt(session.items)
