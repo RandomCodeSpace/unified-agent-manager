@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
+  useCallback,
   lazy,
   Suspense,
   useEffect,
@@ -645,6 +646,17 @@ export function ComposerQuestion({
   const text = agentForm && !several && reason ? `${reason} ${question.text}` : question.text;
   // `more`: the list's end is below the box's foot.
   const [more, end] = useScrolled();
+  // A question whose tab already reads as its words, whole, does not say them again under the tabs.
+  const [tabWhole, setTabWhole] = useState(false);
+  const measureTab = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const read = () => setTabWhole(el.scrollWidth <= el.clientWidth);
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const saidByTab = several && tabWhole && (question.header || question.text) === question.text;
   const anyThatApply = question.multiple && (!question.field || agentForm);
   const aside = interaction.agent_id || anyThatApply || hint;
   const marks = questions.map((q, i) =>
@@ -689,7 +701,7 @@ export function ComposerQuestion({
               {reason && <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{interaction.detail}</p>}
             </div>
           )}
-          <div id={labelId} className="text-title text-ink">
+          <div id={labelId} className={cn('text-title text-ink', saidByTab && 'sr-only')}>
             {/* A form's tabs name each question: the title shows once. */}
             {question.header && !several && (
               <span className="mb-0.5 block text-caption font-normal text-muted">{question.header}</span>
@@ -756,16 +768,17 @@ export function ComposerQuestion({
       </div>
     </>
   );
-  // The whole block, the answer row under it included, takes at most 40% of the window (50% on a phone, and in a low
-  // window as far as a question with four options needs it): the options scroll inside it.
+  // The block takes the height its question needs up to 22rem (or 40% of a tall window), as long as the header, the
+  // answer row and a few lines of the conversation keep theirs: the options scroll inside it. On a phone the block and
+  // the answer row take half of the screen.
   const block =
-    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[max(40dvh-3.5rem,min(14rem,50dvh-3.5rem))] max-sm:max-h-[calc(50dvh-3.5rem)]';
+    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[max(40dvh-3.5rem,min(22rem,75dvh-7rem))] max-sm:max-h-[calc(50dvh-3.5rem)]';
   if (!several) return <div className={block}>{body}</div>;
   const done = marks.filter((m) => m === 'answered').length;
   return (
     <div className={block}>
       {(fromLine || reason) && (
-        <div className="max-h-24 shrink-0 overflow-y-auto text-ui text-ink">
+        <div className="max-h-[min(6rem,12dvh)] shrink-0 overflow-y-auto text-ui text-ink">
           {fromLine && <span className="block text-caption text-muted">{interaction.title}</span>}
           {reason &&
             (agentForm ? (
@@ -808,7 +821,9 @@ export function ComposerQuestion({
                       mark === 'recommended' && 'text-muted',
                     )}
                   />
-                  <span className="min-w-0 truncate">{label}</span>
+                  <span ref={i === tab ? measureTab : undefined} className="min-w-0 truncate">
+                    {label}
+                  </span>
                   <span className="sr-only">
                     {mark === 'answered'
                       ? ', answered'
