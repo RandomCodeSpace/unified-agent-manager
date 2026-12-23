@@ -336,9 +336,6 @@ func TestRestoreOnAnotherMachineRemapsAndUnlocksSecrets(t *testing.T) {
 	t.Parallel()
 	src := newBackupEnv(t, true, withSecrets)
 	src.addThreads(t)
-	org := filepath.Join(src.home, "org", "constitution.md")
-	writeBackupFile(t, org, "# Org constitution\n")
-	src.ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"sdd_speckit_constitution":"~/org/constitution.md"}`, src.auth)
 	_, data := src.export(t, `{"passphrase":"`+testPassphrase+`"}`)
 	if bytes.Contains(data, []byte(testModelKey)) || bytes.Contains(data, []byte("synthetic-mcp-env")) {
 		t.Fatal("the archive holds a secret in clear")
@@ -432,13 +429,6 @@ func TestRestoreOnAnotherMachineRemapsAndUnlocksSecrets(t *testing.T) {
 	noErr(t, err)
 	if string(mcp) != `{"mcpServers":{}}` {
 		t.Fatal("the restore replaced the target's own mcp-config.json")
-	}
-	copied := filepath.Join(dst.config, "sdd-org", "constitution", "constitution.md")
-	if cfg.WebSettings.SDDSpecKitConstitution != copied {
-		t.Fatalf("constitution setting = %q", cfg.WebSettings.SDDSpecKitConstitution)
-	}
-	if got, err := os.ReadFile(copied); err != nil || string(got) != "# Org constitution\n" {
-		t.Fatalf("constitution copy = %q %v", got, err)
 	}
 	if last, _ := backup.LastImport(dst.config); last == nil || last.Counts.Threads != 2 {
 		t.Fatalf("last import = %+v", last)

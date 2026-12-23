@@ -1,21 +1,11 @@
-import {
-  AppWindow,
-  ChartLine,
-  CheckCircle2,
-  CircleDashed,
-  CircleDot,
-  CircleX,
-  FileText,
-  GitPullRequest,
-} from 'lucide-react';
+import { AppWindow, ChartLine, CheckCircle2, CircleDashed, CircleDot, CircleX, GitPullRequest } from 'lucide-react';
 import { memo, useContext, type ReactNode } from 'react';
-import type { EvidenceCheck, Ship, SpecFeature, SpecIssueRef, SpecTool } from '../../api';
+import type { EvidenceCheck, IssueRef, Ship } from '../../api';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { issueHost } from '../../lib/issues';
 import { shipStuck, shipWords } from '../../lib/ship';
 import { ArtifactsRevisionContext, usePreview } from '../../lib/previewContext';
-import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { useArtifacts, versionTarget } from '../../lib/useArtifacts';
 import { clockTime } from '../common';
 import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, hasGitLab, pipelineNote } from '../GitLabStrip';
@@ -28,18 +18,16 @@ export interface WorkLinks {
   checks?: { outcome: EvidenceCheck['outcome']; words: string; at?: string };
   pages: number;
   charts: number;
-  spec?: { tool: SpecTool; feature: SpecFeature } | null;
-  issue?: SpecIssueRef;
+  issue?: IssueRef;
   ship?: Ship;
 }
 
-/** What opens from the column: Changes (on a file, or the first), the evidence, published pages, pinned charts, the spec feature. */
+/** What opens from the column: Changes (on a file, or the first), the evidence, published pages, pinned charts. */
 export interface WorkActions {
   openChanges: (path?: string) => void;
   openEvidence: () => void;
   toggleArtifacts: () => void;
   toggleCharts: () => void;
-  toggleSpec: () => void;
 }
 
 const CHECK_MARK = {
@@ -77,12 +65,12 @@ function PageRows({ sessionId }: Readonly<{ sessionId: string }>) {
 
 /** Whether the checks and links section has something of this Thread's own: the Project's pinned charts alone open no column. */
 export function hasLinks(links: WorkLinks, gitlab: boolean) {
-  return !!(links.checks || links.pages || links.spec || links.issue || links.ship || gitlab);
+  return !!(links.checks || links.pages || links.issue || links.ship || gitlab);
 }
 
 /**
  * The checks and links, without a head: the finished turn's checks with their time (they open Changes, where the
- * evidence is), the branch's merge requests and pipeline, the issue the Thread started from, published pages, pinned charts and the spec feature. Rows only for what exists.
+ * evidence is), the branch's merge requests and pipeline, the issue the Thread started from, published pages and pinned charts. Rows only for what exists.
  */
 export const LinksSection = memo(function LinksSection({
   sessionId,
@@ -99,7 +87,7 @@ export const LinksSection = memo(function LinksSection({
     .sort((a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid);
   const pipeline = gl?.state.pipeline;
   if (!links.charts && !hasLinks(links, hasGitLab(gl?.state))) return null;
-  const { checks, pages, charts, spec, issue, ship } = links;
+  const { checks, pages, charts, issue, ship } = links;
   // The Ship's request leads, with its state in place of the host's word for it.
   const shipName = ship?.ref ? ship.ref.charAt(0).toUpperCase() + ship.ref.slice(1) : 'Ship';
   const shipState = ship ? shipWords(ship) : '';
@@ -261,13 +249,6 @@ export const LinksSection = memo(function LinksSection({
         {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
         {pages > 0 && <PageRows sessionId={sessionId} />}
         {charts > 0 && buttonRow('charts', <ChartLine />, 'Pinned charts', actions.toggleCharts, charts)}
-        {spec &&
-          buttonRow(
-            'spec',
-            <FileText />,
-            `${SPEC_TOOL_LABEL[spec.tool]}: ${headerWords(spec.feature)}`,
-            actions.toggleSpec,
-          )}
       </ul>
     </section>
   );

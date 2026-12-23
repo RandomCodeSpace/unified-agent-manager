@@ -56,9 +56,9 @@ import type {
   PinnedChart,
   Reference,
   Scope,
-  SpecCheckResult,
-  SpecIssueRef,
-  SpecState,
+  IssueRef,
+  SpecFeature,
+  SpecKitChoice,
   Surface,
   SurfaceAction,
   ThreadPlace,
@@ -133,7 +133,7 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       /** Turn autopilot on before the first message; refused while the Autopilot setting is off. */
       autopilot?: boolean;
       /** The issue the Thread starts from; refused while another open Thread of the Project has it. */
-      issue?: SpecIssueRef;
+      issue?: IssueRef;
       /** The Thread of this Project whose work ends before this one's first turn starts. */
       start_after?: string;
     }) => slow<SessionSummary>('/api/sessions', body),
@@ -243,7 +243,7 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       extras: PromptExtras & {
         settings?: PromptSettings;
         compact_first?: boolean;
-        spec_step?: boolean;
+        spec_kit?: SpecKitChoice;
         reopen?: boolean;
       } = {},
     ) => {
@@ -312,10 +312,10 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     attachmentUrl: (id: string, attachmentId: string) => `/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`,
     /** An image file of the Task's directory, by absolute path or one relative to it. */
     rawFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/raw?path=${enc(path)}`,
-    /** Any file of the Task's directory by its "/"-separated path relative to it, as a path so a page's relative links resolve to its siblings; with `specs`, of its Project's specs repo folder; with `project`, that one file of another Project's folder. */
-    viewFileUrl: (id: string, path: string, from: { specs?: boolean; project?: string } = {}) =>
+    /** Any file of the Task's directory by its "/"-separated path relative to it, as a path so a page's relative links resolve to its siblings; with `project`, that one file of another Project's folder. */
+    viewFileUrl: (id: string, path: string, from: { project?: string } = {}) =>
       `/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}${
-        from.project ? `?project=${enc(from.project)}` : from.specs ? '?specs=1' : ''
+        from.project ? `?project=${enc(from.project)}` : ''
       }`,
     /** A published artifact's page: that version's, or without one the latest's (the stable link). */
     artifactUrl: (id: string, artifactId: string, version?: number) =>
@@ -534,20 +534,9 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       call<McpSignIn>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/sign-in`, { again }),
     finishMcpSignIn: (id: string, name: string, url: string) =>
       call<void>('POST', `/api/sessions/${enc(id)}/mcp/servers/${enc(name)}/sign-in/finish`, { url }),
-    /** Where the Thread is in its spec tool's workflow, read from the files on disk. */
-    spec: (id: string, signal?: AbortSignal) =>
-      call<SpecState>('GET', `/api/sessions/${enc(id)}/spec`, undefined, false, signal),
-    /** Answers the offer (accept, decline), offers it again after a decline, or skips an optional step; the answer is the new state. */
-    specAction: (
-      id: string,
-      body:
-        | { action: 'accept'; issue?: SpecIssueRef }
-        | { action: 'decline' | 'reoffer' | 'clear_issue' | 'hold' | 'resume' }
-        | { action: 'skip'; step: string }
-        | { action: 'issue'; issue: SpecIssueRef }
-        | { action: 'hook'; step: string; when: 'before' | 'after'; skill: string },
-    ) => call<SpecState>('POST', `/api/sessions/${enc(id)}/spec`, body),
-    /** Finds the tools again and reloads the Thread's skills (Check again). */
-    specCheck: (id: string) => call<SpecCheckResult>('POST', `/api/sessions/${enc(id)}/spec/check`),
+    /** The feature that the Thread builds with Spec Kit, read from disk; null for none. */
+    specFeature: async (id: string, signal?: AbortSignal) =>
+      (await call<{ feature?: SpecFeature }>('GET', `/api/sessions/${enc(id)}/spec`, undefined, false, signal))
+        .feature ?? null,
   };
 }

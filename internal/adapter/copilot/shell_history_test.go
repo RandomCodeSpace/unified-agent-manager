@@ -205,9 +205,8 @@ printf '%s\n' "$HISTFILE:$HISTSIZE" > "${BASH_SOURCE[0]%/*}/$1.result"
 }
 
 // The CLI UAM starts gets the AUTO_APPROVAL feature flag that assisted
-// permissions need, added to any flags the service's environment sets,
-// OpenSpec's telemetry and update check off, and the rest of that
-// environment unchanged.
+// permissions need, added to any flags the service's environment sets, and
+// the rest of that environment unchanged.
 func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 	for inherited, want := range map[string]string{
 		"":                      "AUTO_APPROVAL",
@@ -235,9 +234,8 @@ func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 	t.Setenv("COPILOT_CLI_ENABLED_FEATURE_FLAGS", "AHP_CLIENT")
 	t.Setenv("UAM_TEST_OUTPUT", filepath.Join(dir, "environment"))
 	t.Setenv("UAM_TEST_KEEP", "inherited")
-	t.Setenv("OPENSPEC_TELEMETRY", "1")
 	t.Setenv("PATH", dir)
-	script := "#!" + sh + "\nprintf '%s\\n%s\\n%s %s\\n' \"$COPILOT_CLI_ENABLED_FEATURE_FLAGS\" \"$UAM_TEST_KEEP\" \"$OPENSPEC_TELEMETRY\" \"$OPENSPEC_NO_UPDATE_CHECK\" > \"$UAM_TEST_OUTPUT\"\n"
+	script := "#!" + sh + "\nprintf '%s\\n%s\\n' \"$COPILOT_CLI_ENABLED_FEATURE_FLAGS\" \"$UAM_TEST_KEEP\" > \"$UAM_TEST_OUTPUT\"\n"
 	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o700))
 	client, err := newSDKClient()
 	mustOK(t, err)
@@ -248,7 +246,7 @@ func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 		t.Fatal("stub unexpectedly completed the SDK handshake")
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "environment"))
-	if want := "AHP_CLIENT,AUTO_APPROVAL\ninherited\n0 1\n"; err != nil || string(data) != want {
+	if want := "AHP_CLIENT,AUTO_APPROVAL\ninherited\n"; err != nil || string(data) != want {
 		t.Fatalf("child environment = %q, %v; want %q", data, err, want)
 	}
 	if os.Getenv("COPILOT_CLI_ENABLED_FEATURE_FLAGS") != "AHP_CLIENT" {

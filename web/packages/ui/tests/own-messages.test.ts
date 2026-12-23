@@ -42,7 +42,7 @@ test('what UAM or another thread sent is no message of the user, and each turn c
       { user_item_id: 'wake', woke: [{}] },
       { user_item_id: 'pipeline', ci: {} },
       { user_item_id: 'resume', uam_prompt: 'resume' },
-      { user_item_id: 'step', spec_auto: { after: 'plan', mode: 'yolo' } },
+      { user_item_id: 'step', uam_prompt: 'constitution' },
       { user_item_id: 'last' },
       { state: 'working' },
     ]),
@@ -82,6 +82,11 @@ test('the start of a message and of the reply that ends its turn, only from what
   assert.deepEqual(messageStart(items, 'a'), { text: 'Fix this and that', reply: 'done' });
   assert.deepEqual(messageStart(items, 'b'), { text: undefined, reply: undefined });
   assert.deepEqual(messageStart(items, 'elsewhere'), {});
+  // What the service added for Spec Kit is not the user's.
+  const spec = said('c', 6, {
+    text: 'Export as CSV.\n\nBuild this with the Spec Kit skills of this project: specify and plan.',
+  });
+  assert.deepEqual(messageStart([spec], 'c'), { text: 'Export as CSV.', reply: undefined });
 });
 
 test('neighbours share a mark when the height has no room for one each, and every message keeps its own part of it', () => {

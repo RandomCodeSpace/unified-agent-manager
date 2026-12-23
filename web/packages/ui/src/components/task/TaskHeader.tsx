@@ -7,7 +7,6 @@ import {
   CircleStop,
   Ellipsis,
   FileDiff,
-  FileText,
   PanelRight,
   Pencil,
   Settings,
@@ -24,16 +23,12 @@ import {
   type Project,
   type SessionDetail,
   type SessionSummary,
-  type SpecFeature,
-  type SpecIssueRef,
-  type SpecTool,
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { THREAD_ACTIONS } from '../../lib/overlays';
 import { failureWords } from '../../lib/failure';
 import { plural } from '../../lib/plural';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
-import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
 import { stopWords } from '../../lib/stop';
 import { awaitsUser } from '../../lib/transcript';
@@ -79,12 +74,6 @@ export interface HeaderProps {
   onToggleCharts: () => void;
   artifactsOpen: boolean;
   onToggleArtifacts: () => void;
-  /** The Thread's Spec Kit feature or OpenSpec change, while it follows one: its button opens the Feature panel. */
-  spec: { tool: SpecTool; feature: SpecFeature } | null;
-  /** The issue the Thread, or its first spec step, started from: the work column links it, and so does the menu. */
-  issue?: SpecIssueRef;
-  specOpen: boolean;
-  onToggleSpec: () => void;
   terminal: boolean;
   terminalOpen: boolean;
   onTerminal: (projectId: string) => void;
@@ -268,9 +257,9 @@ function HeaderState({
 /**
  * The Thread's 44px header: its icon, name and state, then the work column's button, Terminal and the actions menu.
  * Changes and the pages on the web are in the work column, and in the actions menu too, so they stay near while the
- * column is closed; pinned charts, published pages and the spec feature are in the menu only where nothing else on the
- * screen opens them, and on a phone, where the count line that does is away at times. A phone folds Terminal into the
- * menu. The branch is on the composer's control row (PlaceFoot).
+ * column is closed; pinned charts and published pages are in the menu only where nothing else on the screen opens them,
+ * and on a phone, where the count line that does is away at times. A phone folds Terminal into the menu. The branch is
+ * on the composer's control row (PlaceFoot).
  */
 export const TaskHeader = memo(
   function TaskHeader({
@@ -287,10 +276,6 @@ export const TaskHeader = memo(
     onToggleCharts,
     artifactsOpen,
     onToggleArtifacts,
-    spec,
-    issue,
-    specOpen,
-    onToggleSpec,
     terminal,
     terminalOpen,
     onTerminal,
@@ -344,17 +329,6 @@ export const TaskHeader = memo(
         takesFocus: !artifactsOpen,
         onSelect: onToggleArtifacts,
       });
-    if (spec && !elsewhere)
-      work.push({
-        key: 'spec',
-        label: specOpen
-          ? `Close ${spec.tool === 'speckit' ? 'feature' : 'change'}`
-          : `${SPEC_TOOL_LABEL[spec.tool]}: ${headerWords(spec.feature)}`,
-        icon: <FileText />,
-        takesFocus: !specOpen,
-        onSelect: onToggleSpec,
-      });
-
     const web: ActionItem[] = [];
     const page = (key: string, label: string, alone: string, icon: ReactNode, url: string) =>
       web.push({ key, label, alone, icon, onSelect: () => window.open(url, '_blank', 'noopener,noreferrer') });
@@ -382,6 +356,7 @@ export const TaskHeader = memo(
         <KindGlyph r={{ kind: 'mr', id: mr.iid }} draft={mr.draft} />,
         mr.web_url,
       );
+    const { issue } = session;
     if (issue) page('issue', `Issue #${issue.iid}`, `Open issue #${issue.iid}`, <CircleDot />, issue.url);
     const projectWeb = project?.web_url;
     if (projectWeb)

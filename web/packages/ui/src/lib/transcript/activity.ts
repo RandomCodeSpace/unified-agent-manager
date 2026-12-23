@@ -198,8 +198,6 @@ export interface ActivityContext {
   approvals?: Map<string, Interaction[]>;
   /** The Task's scratch plan file (`scratchPlan`): editing it changes no file of the Task. */
   scratch?: (path: string) => boolean;
-  /** The Spec Kit hook steps the turn's replies printed (lib/specHooks): they count as steps of their own. */
-  hooks?: number;
   notes?: ReadonlySet<Item>;
   /** A task call can fail before a subagent is created. Only a known agent has its own row. */
   subagentOf?: (item: Item) => Subagent | undefined;
@@ -340,9 +338,8 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
         other++;
     }
   }
-  const hooks = ctx.hooks ?? 0;
   const notes = ctx.notes?.size ?? 0;
-  count += hooks + notes;
+  count += notes;
   const asked = (outcome: AskedQuestion['outcome']) => outcomes.filter((o) => o === outcome).length;
   failed += asked('failed');
   const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null =>
@@ -354,7 +351,6 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
     quiet(read.size && `${plural(read.size, 'file')} read`),
     quiet(searches && plural(searches, 'search', 'searches')),
     quiet(other && plural(other, 'tool')),
-    quiet(hooks && plural(hooks, 'hook')),
     quiet(asked('answered') && `${plural(asked('answered'), 'question')} answered`),
     quiet(asked('declined') && `${plural(asked('declined'), 'question')} declined`),
     quiet(asked('cancelled') && `${plural(asked('cancelled'), 'question')} cancelled`),

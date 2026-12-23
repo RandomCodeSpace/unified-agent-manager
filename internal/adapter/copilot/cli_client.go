@@ -18,7 +18,6 @@ import (
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
 
 // newSDKClient points the SDK at the installed CLI, which lists skills by
@@ -47,15 +46,13 @@ func installedCLI() (string, os.FileInfo, error) {
 // and turn on the feature assisted permissions need, without changing the
 // service environment or the manual web terminal. export adds the local
 // usage export; a client that runs no model leaves it out, so it creates no
-// export file. OpenSpec's telemetry and update check are off for every
-// command the CLI runs. The service took the custom model keys out of its
+// export file. The service took the custom model keys out of its
 // environment (store.TakeCustomModelKeys) and gives the CLI each key with
 // the session (byom).
 func sdkClientAt(path string, export bool) sdkClient {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, journalRotation+"=") })
 	env = append(withFeatureFlag(env, "AUTO_APPROVAL"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
 	env = withDefault(env, wsMaxAge, "15")
-	env = spectools.OpenSpecOffline(env)
 	env = withDefault(env, skillListBudget, "1")
 	if owner := cliOwner(); owner != "" {
 		env = append(env, CLIOwnerEnv+"="+owner)

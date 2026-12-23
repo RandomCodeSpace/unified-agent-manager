@@ -509,10 +509,6 @@ func (m *Manager) stageExport(root *os.Root, man backup.Manifest, dirs map[strin
 	store.SetUnreadableAside(&cfg, data)
 	home, _ := m.userHomeDir()
 	remapConfig(&cfg, man, dirs, m.configDir(), home, m.now().UTC())
-	// A specs repo choice the remapped configuration refuses is removed with
-	// its note now; one that is not on this machine is kept.
-	dropInvalidSpecsRepos(&cfg, m.specsBoundsFor(&cfg))
-	repointOrgFiles(&cfg.WebSettings, root, m.configDir())
 	keyFile := filepath.Join("uam", backup.KeyFileName)
 	if secrets != nil {
 		applySecrets(&cfg.WebSettings, *secrets)
@@ -633,19 +629,6 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		}
 		cfg.WebBranches = branches
 	}
-	// A specs repo missing here moves with the home folder when it is there,
-	// else keeps its path, which the Feature panel reports as not found.
-	for pid, p := range cfg.WebProjects {
-		if p.SpecsRepo == nil || isDir(p.SpecsRepo.Dir) {
-			continue
-		}
-		if rest, ok := under(p.SpecsRepo.Dir, man.Machine.Home); ok && man.Machine.Home != "" && home != "" && (rest == "" || filepath.IsLocal(rest)) && isDir(filepath.Join(home, rest)) {
-			r := *p.SpecsRepo
-			r.Dir = filepath.Join(home, rest)
-			p.SpecsRepo = &r
-			cfg.WebProjects[pid] = p
-		}
-	}
 	w := &cfg.WebSettings
 	if rest, ok := under(w.DefaultProjectDir, man.Machine.Home); ok && man.Machine.Home != "" && home != "" {
 		w.DefaultProjectDir = filepath.Join(home, rest)
@@ -654,21 +637,6 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		w.DefaultProjectDir = ""
 	}
 	w.WorktreesDir, w.WorktreeRoots = "", nil
-}
-
-// repointOrgFiles points the SDD org file settings at the copies a backup
-// staged under sdd-org/<kind>/; a setting whose file it left out is kept.
-func repointOrgFiles(w *store.WebSettings, root *os.Root, configDir string) {
-	for kind, source := range orgSettings(w) {
-		if *source == "" || strings.HasPrefix(*source, "https://") {
-			continue
-		}
-		entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(filepath.Join("uam", sddOrgDir, kind)))
-		if err != nil || len(entries) != 1 {
-			continue
-		}
-		*source = filepath.Join(configDir, sddOrgDir, kind, entries[0].Name())
-	}
 }
 
 // keepSealed marks the sealed values a backup carries, such as the ones an

@@ -29,7 +29,6 @@ func TestMain(m *testing.M) {
 	if dir, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
 		_ = os.Setenv("TMPDIR", dir)
 	}
-	specLookPath = testSpecLookPath
 	startSaveRetry = 50 * time.Millisecond
 	// A test runs the passes itself: one of the loops' own would come in
 	// between on a machine that is slow enough.

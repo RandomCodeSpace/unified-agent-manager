@@ -14,7 +14,6 @@ import { searchNewTasks } from './new-tasks';
 import { searchOutputStyles } from './output-styles';
 import type { Catalog, SearchSources } from './parts';
 import { searchPipelines } from './pipelines';
-import { searchSdd } from './sdd';
 import { searchUam } from './uam';
 import { searchWorktrees } from './worktrees';
 
@@ -23,7 +22,6 @@ const SEARCHES = [
   searchNewTasks,
   searchComposer,
   searchWorktrees,
-  searchSdd,
   searchFeatures,
   searchModels,
   searchBackgroundAI,

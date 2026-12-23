@@ -961,24 +961,12 @@ export interface Settings {
   thread_limit?: number | null;
   /** Whether a turn that edited files has its Project's check command run, a failure going back to the agent up to twice per message (`check-gate-v1`); absent while off, the default. */
   check_gate?: boolean;
-  /** Whether UAM finds Spec Kit and OpenSpec in a Thread's folder and guides the Thread through their steps (on by default). */
-  spec_tools: boolean;
-  /** Whether Spec Kit is selected while `spec_tools` is on. Older servers omit both choices. */
-  speckit_enabled?: boolean;
-  /** As `speckit_enabled`, for OpenSpec. */
-  openspec_enabled?: boolean;
-  /** Whether UAM suggests Spec Kit extensions for each Project with Spec Kit set up, from its facts and one Utility call per catalog change; absent while off, the default. */
-  sdd_suggest_extensions?: boolean;
-  /** Whether a step UAM sends names the agent `sdd_step_agent_map` maps it to (Send steps to agents); absent while off, the default. */
-  sdd_step_agents?: boolean;
-  /** The step agents by step key (`STEP_AGENT_ROWS`); a step not listed is Copilot decides. */
-  sdd_step_agent_map?: Record<string, string>;
-  /** Whether a first Spec Kit or OpenSpec step can start from an issue of the Project's GitLab project, read with one glab call; absent while off, the default. */
-  sdd_gitlab_issues?: boolean;
-  /** Whether a Spec Kit Thread shows its extensions' hooks in the turn timeline and their commands in More steps; absent while off, the default. */
-  sdd_extension_steps?: boolean;
-  /** Whether a Project can keep its new specs in a separate git checkout, its specs repo (`Project.specs_repo`); absent while off, the default. */
-  sdd_specs_repo?: boolean;
+  /** Whether a new Thread can build its first message with Spec Kit; absent while off, the default. */
+  spec_kit?: boolean;
+  /** The constitution of the company, for a project without one: an absolute path or an https address; absent for none. PATCH `''` clears it. */
+  spec_kit_constitution?: string;
+  /** The Spec Kit extensions that a new setup installs, by name; absent for none. */
+  spec_kit_extensions?: string[];
   /** `false` when a turn that failed on a rate limit (after the reset the provider reported, at most a day, else 30 s, 2 min and 5 min) or a full context (compacted, once) is not continued by itself (`failure-retry-v1`); absent while it is, the default. */
   failure_retry?: boolean;
   /** Whether the Decision model checks a Thread's title every third turn that ends with a reply, and the Utility model retitles it when the title is out of date; absent while off, the default. Renamed, pinned and settled Threads are skipped. */
@@ -1039,46 +1027,10 @@ export interface Settings {
   branch_prefix?: string;
   /** Domains (host names, wildcard subdomains or IPv4 addresses, with optional port) added to the CSP of agent-made pages; omitted when empty. */
   trusted_domains?: string[];
-  /** Which spec CLIs are on UAM's PATH (`specify`, `openspec`); read only, from a newer service. The SDD page shows with either. */
-  sdd_found?: { speckit: boolean; openspec: boolean };
-  /** The Spec Kit constitution an init writes when the Project has none: an absolute or `~/` path, or an https address; absent for none. PATCH `''` clears it. */
-  sdd_speckit_constitution?: string;
-  /** The Spec Kit `extension-catalogs.yml` an init writes, as `sdd_speckit_constitution`. */
-  sdd_speckit_catalogs?: string;
-  /** The OpenSpec `config.yaml` an init writes when the Project has none, as `sdd_speckit_constitution`. */
-  sdd_openspec_config?: string;
-  /**
-   * The text sent with Spec Kit's first step after a setup in a Project with code: the effective value, the default
-   * (`DEFAULT_SDD_FIRST`) until set; '' sends the step alone. Absent from an older service. PATCH `''` stores none.
-   */
-  sdd_speckit_first_existing?: string;
-  /** As `sdd_speckit_first_existing`, for a Project with no code yet. */
-  sdd_speckit_first_new?: string;
-  /** As `sdd_speckit_first_existing`, for OpenSpec's first step. */
-  sdd_openspec_first_existing?: string;
-  /** As `sdd_openspec_first_existing`, for a Project with no code yet. */
-  sdd_openspec_first_new?: string;
-  /** Whether UAM starts a Thread's next guided spec step by itself when one ends: in Allow all at once, in Assisted when the Decision model finds no question left for the owner (on by default; absent from an older service). */
-  spec_auto_run?: boolean;
 }
 
-/** A first-step text in SDD, as `sdd_first_reset` names it. */
-export type SddFirstField = 'speckit_existing' | 'speckit_new' | 'openspec_existing' | 'openspec_new';
-
-export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts' | 'sdd_found' | 'remote_notice'>> & {
+export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts' | 'remote_notice'>> & {
   gitlab_hosts?: GitLabHostPatch[];
-  /** Puts these first-step texts back to their defaults. */
-  sdd_first_reset?: SddFirstField[];
-};
-
-/** The first-step texts the service uses until the owner sets them. */
-export const DEFAULT_SDD_FIRST: Record<SddFirstField, string> = {
-  speckit_existing:
-    'Review the repository structure, README, and CI configuration. Establish principles that preserve public API compatibility, respect existing service boundaries, reuse current dependencies, and run our existing test suite.',
-  speckit_new: '',
-  openspec_existing:
-    'Read the repository structure, README, and CI configuration, and describe how the system is built today before proposing any change.',
-  openspec_new: '',
 };
 
 /** The prefix of new Thread branches while `Settings.branch_prefix` is absent. */

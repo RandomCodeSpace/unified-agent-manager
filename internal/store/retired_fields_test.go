@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -88,40 +89,34 @@ func TestBudgetSavesItsCurrentValue(t *testing.T) {
 	}
 }
 
-// A saved spec workflow loads as the field, not as a newer version's: a
-// later save writes the current one, also once it is gone.
-func TestSpecSavesItsCurrentValue(t *testing.T) {
-	var web WebState
-	ok(t, json.Unmarshal([]byte(`{"turn":"completed","spec":{"mode":"accepted","tool":"speckit","ran":["specify"],"skipped":["clarify"]}}`), &web))
-	if web.Spec == nil || web.Spec.Tool != "speckit" || len(web.Spec.Ran) != 1 || len(web.Spec.Skipped) != 1 || len(web.unknown) != 0 {
-		t.Fatalf("loaded = %+v", web)
+// A store of a version with the first Spec Kit and OpenSpec integration
+// loads. A Thread that was in a step, with the next one due, is an ordinary
+// Thread, and the next save drops all that the integration kept.
+func TestRetiredSpecWorkflowDropsOnSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	ok(t, os.WriteFile(path, []byte(`{"schema_version":4,
+		"sessions":{"fake:abc12345":{"id":"abc12345","agent":"fake","web":{"turn":"completed","future_field":1,
+			"turn_timings":[{"request_id":"r1","spec_auto":{"after":"specify","mode":"yolo"}}],
+			"spec":{"mode":"accepted","tool":"speckit","ran":["specify"],"auto_sent":["plan"],"issue":{"iid":3,"url":"https://git.corp.example/a/b/-/issues/3"},
+				"pending":{"after":"specify","ran":true,"state":"sending","next":"plan"}}}}},
+		"web_projects":{"p1":{"id":"p1","name":"App","dir":"/srv/app","created_at":"2026-12-01T10:00:00Z","future_field":1,"spec_setup_dismissed":true,"spec_suggest":{"catalog":"c"},"step_agents":{"speckit.plan":"reviewer"},
+			"specs_repo":{"dir":"/srv/specs","folder":"app"},"specs_repo_note":"n"}},
+		"web_settings":{"future_field":1,"spec_tools_off":true,"speckit_off":true,"openspec_off":true,"spec_auto_run":true,"sdd_step_agent_map":{"speckit.plan":"reviewer"},
+			"sdd_speckit_constitution":"~/c.md","sdd_speckit_catalogs":"~/e.yml","sdd_openspec_config":"~/o.yaml",
+			"sdd_speckit_first_existing":"","sdd_speckit_first_new":"a","sdd_openspec_first_existing":"b","sdd_openspec_first_new":"c",
+			"sdd_suggest_extensions":true,"sdd_step_agents":true,"sdd_gitlab_issues":true,"sdd_extension_steps":true,"sdd_specs_repo":true}}`), 0o600))
+	s, err := Open(path)
+	ok(t, err)
+	cfg, err := s.Load()
+	ok(t, err)
+	if web := cfg.Sessions["fake:abc12345"].Web; web == nil || web.Turn != "completed" || len(web.Queue) != 0 || web.Issue != (WebIssue{}) || len(cfg.WebProjects) != 1 {
+		t.Fatalf("loaded %+v and %+v", web, cfg.WebProjects)
 	}
-	next := *web.Spec
-	next.Ran = append(next.Ran, "plan")
-	web.Update(WebState{Turn: "completed", Spec: &next})
-	if encoded, _ := json.Marshal(web); !strings.Contains(string(encoded), `"ran":["specify","plan"]`) {
-		t.Fatalf("saved = %s", encoded)
-	}
-	web.Update(WebState{Turn: "completed"})
-	if encoded, _ := json.Marshal(web); strings.Contains(string(encoded), "spec") {
-		t.Fatalf("removed spec saved as %s", encoded)
-	}
-}
-
-// A Project's dismissed setup offer loads, saves, and is dropped once
-// cleared.
-func TestSpecSetupDismissedSavesItsCurrentValue(t *testing.T) {
-	var p WebProject
-	ok(t, json.Unmarshal([]byte(`{"id":"p1","spec_setup_dismissed":true}`), &p))
-	if !p.SpecSetupDismissed || len(p.unknown) != 0 {
-		t.Fatalf("loaded = %+v", p)
-	}
-	if encoded, _ := json.Marshal(p); !strings.Contains(string(encoded), `"spec_setup_dismissed":true`) {
-		t.Fatalf("saved = %s", encoded)
-	}
-	p.SpecSetupDismissed = false
-	if encoded, _ := json.Marshal(p); strings.Contains(string(encoded), "spec_setup") {
-		t.Fatalf("cleared saved as %s", encoded)
+	ok(t, s.Update(func(*Config) error { return nil }))
+	saved, err := os.ReadFile(path)
+	ok(t, err)
+	if got := string(saved); regexp.MustCompile(`"(spec\w*|sdd_\w*|openspec_\w*|step_agents)"`).MatchString(got) || strings.Count(got, `"future_field"`) != 3 {
+		t.Fatalf("saved = %s", got)
 	}
 }
 

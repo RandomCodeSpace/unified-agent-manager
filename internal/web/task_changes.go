@@ -131,7 +131,6 @@ func (s *webSession) note(n itemNote) bool {
 		if n.at.After(s.turnStart) {
 			s.turnStart = n.at
 		}
-		s.armPendingHook(n.at)
 		return false
 	}
 	projectEdit := false
@@ -331,18 +330,30 @@ func (r *gitRepo) sessionBase(ctx context.Context, since time.Time) string {
 	if since.IsZero() || !r.hasHead {
 		return ""
 	}
-	out, code, _, err := runGit(ctx, r.git, r.top, 4096, "rev-list", "-1", "--first-parent", "--before=@"+strconv.FormatInt(since.Unix(), 10), "HEAD")
+	second := strconv.FormatInt(since.Unix(), 10)
+	out, code, _, err := runGit(ctx, r.git, r.top, 4096, "rev-list", "-20", "--first-parent", "--timestamp", "--before=@"+second, "HEAD")
 	if err != nil || code != 0 {
 		return ""
 	}
-	if base := strings.TrimSpace(string(out)); base != "" {
-		return base
+	for line := range strings.Lines(string(out)) {
+		at, commit, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if ok && (at != second || !r.writtenAfter(commit, since)) {
+			return commit
+		}
 	}
 	out, code, _, err = runGit(ctx, r.git, r.top, 4096, "hash-object", "-t", "tree", "/dev/null")
 	if err != nil || code != 0 {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// writtenAfter reports whether commit came after t in t's own second, which
+// is all a commit's time tells: its object file has the exact time. Git packs
+// that file later, so without one the commit is old.
+func (r *gitRepo) writtenAfter(commit string, t time.Time) bool {
+	info, err := os.Stat(filepath.Join(r.common, "objects", commit[:2], commit[2:]))
+	return err == nil && info.ModTime().After(t)
 }
 
 // committedSince maps each of paths that differs between base and HEAD to

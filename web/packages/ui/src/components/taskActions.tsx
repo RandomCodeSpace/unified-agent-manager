@@ -72,10 +72,10 @@ export interface TaskActions {
   /** Downloads the whole conversation as a Markdown file. */
   exportMarkdown?: (id: string) => void;
   /**
-   * Opens a new Thread draft in the Project with `text` as its message (a handoff), after any text the draft holds, or
-   * before it with `first` (a command); nothing is sent.
+   * Opens a new Thread draft in the Project with `text` as its message (a handoff), after any text the draft holds;
+   * nothing is sent.
    */
-  continueFrom?: (projectId: string, text: string, first?: boolean) => void;
+  continueFrom?: (projectId: string, text: string) => void;
 }
 
 export const TaskActionsContext = createContext<TaskActions>({

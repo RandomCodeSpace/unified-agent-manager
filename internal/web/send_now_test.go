@@ -109,7 +109,6 @@ func TestSendNowRefusals(t *testing.T) {
 			s.queue[1].CI = &store.TurnCI{}
 			s.queue[1].RequestID = ciRequestPrefix + s.queue[1].RequestID
 		}, http.StatusBadRequest, "only your own message"},
-		"a guided step": {func(s *webSession) { s.queue[1].step = &specStep{} }, http.StatusConflict, "a turn of its own"},
 		"a stop": {func(s *webSession) {
 			s.ownerStop, s.provRunning, s.provGen, s.provTurn, s.stopTurn = 1, true, s.gen, 1, 1
 		}, http.StatusConflict, "being stopped"},

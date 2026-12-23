@@ -16,8 +16,7 @@ import (
 // and utility_unlimited.
 var switchKeys = strings.Fields(`check_gate retitle_threads auto_mode_recovery
 	secret_input ci_fix_loop review_feedback merge_when_green routine_events backups
-	thread_messages handoff_evidence provider_icons autopilot gitlab_auto_investigate sdd_suggest_extensions
-	sdd_step_agents sdd_gitlab_issues sdd_extension_steps sdd_specs_repo`)
+	thread_messages handoff_evidence provider_icons autopilot gitlab_auto_investigate`)
 
 // savedSettings reads the web settings in the file at path, by key.
 func savedSettings(t *testing.T, path string) map[string]any {

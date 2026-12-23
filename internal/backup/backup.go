@@ -125,6 +125,8 @@ func validName(name string) bool {
 
 // The UAM data an archive carries: files by name, and trees by folder.
 var (
+	// The last two trees are in backups of UAM's earlier versions only; a
+	// restore leaves them out.
 	uamFiles = []string{"sessions.json", "web-token-usage.json", "web-token-usage.db"}
 	uamTrees = []string{"web-attachments", "scratch", "charts", "sdd-org", "specs-repos"}
 )

@@ -19,7 +19,7 @@ export const SETTINGS_GROUPS = [
         id: 'features',
         label: 'Features',
         keywords:
-          'feature features switch on off enable disable spec-driven development sdd spec kit speckit openspec workflow workflows check gate command messaging message messages threads each other uam_send autopilot unattended event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore major',
+          'feature features switch on off enable disable check gate command messaging message messages threads each other uam_send autopilot unattended event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore major spec kit',
       },
     ],
   },
@@ -49,12 +49,6 @@ export const SETTINGS_GROUPS = [
         label: 'Projects & worktrees',
         keywords:
           'default project location folder folders directory home path worktree worktrees disk space free size branch branches prefix name remove clean settle',
-      },
-      {
-        id: 'sdd',
-        label: 'SDD',
-        keywords:
-          'spec-driven development spec kit speckit specify openspec constitution extension catalogs config yaml org organization defaults setup file path address https download files project',
       },
       {
         id: 'archived',

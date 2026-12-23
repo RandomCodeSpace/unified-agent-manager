@@ -229,12 +229,10 @@ describe('starting Threads', () => {
     await waitFor(() => expect(composer()?.value).toContain('## GitHub issue #412'));
   });
 
-  test('what fails after the owner left the page goes to the notice, and the spec offer waits while issues are ticked', async () => {
+  test('what fails after the owner left the page goes to the notice', async () => {
     let answer: (e: Error) => void = () => {};
-    const { user } = await openPage('p1', 'openissues=1&spec=offer');
-    expect(await screen.findByRole('group', { name: 'Spec tools' })).toBeTruthy();
+    const { user } = await openPage();
     await user.click(await box(/^#412 /));
-    expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull();
     await user.click(await box(/^#398 /));
     vi.spyOn(api, 'readIssue').mockImplementation(() => new Promise((_, reject) => (answer = reject)));
     await user.click(screen.getByRole('button', { name: 'Start 2 threads' }));
@@ -276,31 +274,6 @@ describe('starting Threads', () => {
     expect(screen.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
     expect(composer().value).toBe('Fix this.');
     expect(prompts(mock)).toHaveLength(sent);
-  });
-
-  test('the draft’s spec step and issue stay behind when issues are ticked, and are there again after', async () => {
-    const record = vi.spyOn(api, 'specAction');
-    const { user, mock } = await openPage('p1', 'openissues=1&spec=offer&issues=1');
-    await user.click(
-      within(await screen.findByRole('group', { name: 'Spec tools' })).getByRole('button', { name: 'Use Spec Kit' }),
-    );
-    const steps = () => screen.findByRole('group', { name: 'Spec steps' });
-    await user.click(await within(await steps()).findByRole('button', { name: 'From issue' }));
-    await user.type(within(await steps()).getByRole('textbox', { name: 'GitLab issue number or address' }), '#128');
-    await user.click(within(await steps()).getByRole('button', { name: 'Read issue' }));
-    await screen.findByRole('region', { name: 'GitLab issue #128' });
-    await user.click(await box(/^#412 /));
-    await user.click(await box(/^#398 /));
-    expect(screen.queryByRole('group', { name: 'Spec steps' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Start 2 threads' }));
-    await waitFor(() => expect(prompts(mock)).toHaveLength(2));
-    for (const p of prompts(mock)) {
-      expect(p.body.text).toMatch(/^Work on this issue/);
-      expect(p.body.spec_step).toBeUndefined();
-    }
-    expect(await steps()).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'GitLab issue #128' })).toBeTruthy();
-    expect(record).not.toHaveBeenCalled();
   });
 
   test('at most ten are ticked at once', async () => {

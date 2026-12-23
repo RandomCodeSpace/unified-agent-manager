@@ -27,6 +27,8 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
     pendingCaret.current = null;
     textarea.current?.setSelectionRange(c, c);
   }, [text]);
+  // The request ID that the draft's message went under before, while its words are the same.
+  const [sentAs, setSentAs] = useState(draft?.sentAs);
   /** Replaces the text, the caret at its end unless told. */
   function put(next: string, at = next.length) {
     setText(next);
@@ -50,6 +52,8 @@ export function useMessageBox(session: SessionDetail, newTask: NewTask | undefin
     textarea,
     put,
     placeCaret,
+    sentAs: text.trim() === draft?.text.trim() ? sentAs : undefined,
+    setSentAs,
   };
 }
 

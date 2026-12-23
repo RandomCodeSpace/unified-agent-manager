@@ -455,7 +455,7 @@ the checks in the work column, or open **Changes → Evidence**.
 
 ## Side panels
 
-Changes, a file, an output, charts, pages and the spec open in a panel at the
+Changes, a file, an output, charts and pages open in a panel at the
 right. Close the panel to see the work column again. Drag the line beside it to
 change its width. A double click resets it.
 

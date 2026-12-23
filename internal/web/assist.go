@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
 // The assist features (docs/guide/conversation.md): replies suggested after a turn, the
@@ -577,9 +578,10 @@ func (m *Manager) Rerun(ctx context.Context, id string, req RerunRequest) (Sessi
 }
 
 // ownerMessage reports whether it is a message the owner sent the main
-// agent, not one the CLI generated to continue an autopilot turn.
+// agent, not one the CLI generated to continue an autopilot turn or uam's for
+// Spec Kit's constitution.
 func ownerMessage(it agentapi.Item) bool {
-	return it.AgentID == "" && it.Kind == agentapi.ItemUser && it.Delivery != agentapi.DeliveryAutopilot
+	return it.AgentID == "" && it.Kind == agentapi.ItemUser && it.Delivery != agentapi.DeliveryAutopilot && it.Text != speckit.Constitution
 }
 
 func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {

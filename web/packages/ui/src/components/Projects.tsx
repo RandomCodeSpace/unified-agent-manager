@@ -1,6 +1,6 @@
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
-import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw, RotateCcw } from 'lucide-react';
+import { ArrowRight, Check, Clock, FolderMinus, FolderOpen, History, RefreshCw } from 'lucide-react';
 import { Suspense, lazy, useEffect, useRef, useState, type SubmitEvent } from 'react';
 import {
   PICKED_BADGE_COLORS,
@@ -12,16 +12,12 @@ import {
   type BranchLinkDetection,
   type Project,
   type SessionSummary,
-  type SpecTool,
 } from '../api';
-import { Loading, Note, ProjectBadge, useApp, useSettings } from './common';
+import { Loading, Note, ProjectBadge, useApp } from './common';
 import { cn } from '../lib/cn';
-import { specToolEnabled } from '../lib/spec';
 import { cleanPath } from '../lib/folders';
 import { styleItems } from './OutputStyles';
 import { SkillChoices } from './SkillChoices';
-import { StepAgentsTable, stepAgentProvider, stepAgentsDiffer, useStepAgentChoices } from './spec/StepAgents';
-import { SpecsRepoField, sameSpecsRepo, specsFolderProblem } from './spec/SpecsRepo';
 import { PreviousSessionsDialog, canImport } from './PreviousSessions';
 import { Field } from './TaskDefaults';
 import { Button } from './ui/button';
@@ -260,116 +256,6 @@ const detectedFrom = (d: BranchLinkDetection | null) =>
       : ' Built from the origin remote.';
 
 /**
- * Project settings' Spec Kit extensions (p1), for a Project with Spec Kit: what it has installed, and Manage, which
- * opens Settings → SDD on it. Installing stays there.
- */
-function SpecExtensionsRow({ project, onManage }: Readonly<{ project: Project; onManage?: () => void }>) {
-  const api = useApi();
-  const [installed, setInstalled] = useState<{ id: string; name: string }[] | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    api.projectSpec(project.id, controller.signal).then(
-      (s) => {
-        const speckit = s.tools?.find((t) => t.tool === 'speckit');
-        setInstalled(speckit?.configured && s.extensions ? s.extensions : null);
-      },
-      // A service without the spec routes, or one that could not read them: no row.
-      () => {},
-    );
-    return () => controller.abort();
-  }, [api, project.id]);
-  if (!installed) return null;
-  return (
-    <section aria-label="Spec Kit extensions" className="flex min-w-0 items-center gap-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h3 className="text-ui font-medium text-ink">Spec Kit extensions</h3>
-        <p className="text-caption text-muted">
-          {installed.length
-            ? `${installed.length} installed: ${installed.map((e) => e.name).join(', ')}`
-            : 'None installed'}
-        </p>
-      </div>
-      {onManage && (
-        <Button variant="secondary" size="sm" aria-label="Manage Spec Kit extensions" onClick={onManage}>
-          Manage
-        </Button>
-      )}
-    </section>
-  );
-}
-
-/**
- * Project settings' step agents (rsa D), while Settings → SDD sends steps to agents: Settings' table for the tools set
- * up in the Project, with its own agents offered too. A row that follows Settings shows the Settings value in grey;
- * a changed row is plain with a dot. Saved with the dialog.
- */
-function ProjectStepAgents({
-  project,
-  value,
-  onChange,
-}: Readonly<{ project: Project; value: Record<string, string>; onChange: (next: Record<string, string>) => void }>) {
-  const api = useApi();
-  const settings = useSettings();
-  const base = settings.sdd_step_agent_map ?? {};
-  const { agents, error } = useStepAgentChoices(true, project.id, stepAgentProvider(settings));
-  const [tools, setTools] = useState<SpecTool[] | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    api.projectSpec(project.id, controller.signal).then(
-      (s) => setTools((s.tools ?? []).filter((t) => t.configured).map((t) => t.tool)),
-      () => setTools([]),
-    );
-    return () => controller.abort();
-  }, [api, project.id]);
-  if (!tools) return null;
-  const found = settings.sdd_found;
-  const shown = (tools.length ? tools : (['speckit', 'openspec'] as const).filter((t) => !found || found[t])).filter(
-    (tool) => specToolEnabled(settings, tool),
-  );
-  if (!shown.length) return null;
-  const differ = stepAgentsDiffer(value, base);
-  return (
-    <section aria-labelledby="edit-step-agents" className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 id="edit-step-agents" className="text-ui font-semibold text-ink">
-          Step agents
-        </h3>
-        {differ > 0 && (
-          <span className="flex items-center gap-1.5 text-ui text-muted">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-activity" />
-            {differ} differ{differ === 1 ? 's' : ''} from Settings
-          </span>
-        )}
-        <span className="flex-1" />
-        {Object.keys(value).length > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => onChange({})}>
-            <RotateCcw />
-            Use Settings for all
-          </Button>
-        )}
-      </div>
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
-      <StepAgentsTable
-        id="edit-step-agent"
-        tools={shown}
-        agents={agents}
-        value={value}
-        base={base}
-        onChange={onChange}
-      />
-      <p className="text-caption text-muted">
-        A row that follows Settings shows the Settings value in grey. Picking the same agent as Settings makes the row
-        follow Settings again.
-      </p>
-    </section>
-  );
-}
-
-/**
  * The one place for a Project: its name, with Previous sessions (import) and Remove project
  * opening over it, so closing either lands back here. What new Tasks start with is in Settings.
  */
@@ -392,7 +278,7 @@ export function EditProjectDialog({
   onRoutines?: () => void;
 }) {
   const api = useApi();
-  const { meta, settings, openSdd } = useApp();
+  const { meta, settings } = useApp();
   const first = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(project.name);
   const [draftBadge, setBadge] = useState<Badge>();
@@ -422,15 +308,6 @@ export function EditProjectDialog({
   const globalPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
   const builtin = meta?.output_styles ?? [];
   const styled = !!(settings.output_styles?.length || builtin.length);
-  const [stepAgents, setStepAgents] = useState(project.step_agents ?? {});
-  // Specs go to: the Project's own folder (null) or a specs repo, with Settings → SDD → Allow a specs repo on.
-  const specsShown = !project.scratch && !!settings.sdd_specs_repo && settings.spec_tools !== false;
-  const [specs, setSpecs] = useState(project.specs_repo ?? null);
-  const specsChanged = specsShown && !sameSpecsRepo(specs, project.specs_repo);
-  const specsProblem =
-    specsChanged && specs ? (specs.dir ? specsFolderProblem(specs.folder) : 'Choose the specs repo.') : '';
-  const stepAgentsShown = !project.scratch && settings.sdd_step_agents && settings.spec_tools !== false;
-  const stepAgentsChanged = stepAgentsShown && JSON.stringify(stepAgents) !== JSON.stringify(project.step_agents ?? {});
   const [skills, setSkills] = useState(project.skills);
   const skillsChanged = JSON.stringify(skills) !== JSON.stringify(project.skills);
   const [detecting, setDetecting] = useState(false);
@@ -450,7 +327,7 @@ export function EditProjectDialog({
     try {
       // An untouched link is not sent, so a rename never turns off one still to be detected.
       const changed = link.trim() !== (project.branch_link ?? '');
-      let updated = await api.updateProject(project.id, {
+      const updated = await api.updateProject(project.id, {
         name: name.trim(),
         ...(draftBadge && {
           badge: { icon: badge.icon ?? '', color: badge.color, pinned: !!badge.pinned },
@@ -459,9 +336,7 @@ export function EditProjectDialog({
         ...(style !== (project.output_style ?? '') && { output_style: style }),
         ...(skillsChanged && { skills: skills ?? null }),
         ...(prefix.trim() !== (project.branch_prefix ?? '') && { branch_prefix: prefix.trim() }),
-        ...(stepAgentsChanged && { step_agents: stepAgents }),
       });
-      if (specsChanged) updated = await api.setSpecsRepo(project.id, specs);
       onUpdated(updated);
       onClose();
     } catch (err) {
@@ -515,7 +390,7 @@ export function EditProjectDialog({
             form="edit-project"
             variant="primary"
             loading={busy}
-            disabled={!name.trim() || generating || !!specsProblem}
+            disabled={!name.trim() || generating}
           >
             Save
           </Button>
@@ -667,38 +542,6 @@ export function EditProjectDialog({
             />
           </Field>
         )}
-        {settings.spec_tools !== false && (specsShown || !!project.specs_repo_note) && (
-          <section aria-labelledby="edit-specs" className="flex min-w-0 flex-col gap-2">
-            <h3 id="edit-specs" className="text-ui font-medium text-ink">
-              Specs
-            </h3>
-            {project.specs_repo_note && <Note tone="warn">{project.specs_repo_note}.</Note>}
-            {specsShown && (
-              <SpecsRepoField
-                projectName={project.name}
-                value={specs}
-                onChange={setSpecs}
-                disabled={busy}
-                moved={!project.specs_repo}
-              />
-            )}
-            {specsProblem && <Note tone="error">{specsProblem}</Note>}
-          </section>
-        )}
-        {!project.scratch && specToolEnabled(settings, 'speckit') && (
-          <SpecExtensionsRow
-            project={project}
-            onManage={
-              openSdd && settings.sdd_found?.speckit
-                ? () => {
-                    onClose();
-                    openSdd(project.id);
-                  }
-                : undefined
-            }
-          />
-        )}
-        {stepAgentsShown && <ProjectStepAgents project={project} value={stepAgents} onChange={setStepAgents} />}
         {!project.scratch && <DirectoryAccess key={project.id} id={project.id} project collapsed />}
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
           <h3 id="edit-skills" className="text-caption text-muted">

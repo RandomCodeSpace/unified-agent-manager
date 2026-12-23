@@ -35,7 +35,7 @@ export type Auth = 'checking' | 'in' | 'out';
 export const loggedIn = (r: { authenticated: boolean; required?: boolean }) => r.authenticated || r.required === false;
 
 /** The service's defaults, in force until its snapshot arrives (and on a service too old to send one). */
-export const DEFAULT_SETTINGS: Settings = { send_default: 'steer', terminal: false, spec_tools: true };
+export const DEFAULT_SETTINGS: Settings = { send_default: 'steer', terminal: false };
 
 /** A frame that arrived for a subagent while its transcript fetch was in flight. */
 export type Buffered = Extract<UpdateData, { name: 'item' | 'delta' | 'tool_output' | 'subagent' | 'items_trimmed' }>;
@@ -1063,7 +1063,6 @@ export const SUMMARY_KEYS = Object.keys({
   spawned_by: 1,
   routine_id: 1,
   pinned: 1,
-  spec_rev: 1,
   no_settle_suggestion: 1,
   ship: 1,
   ship_base: 1,
@@ -1084,6 +1083,7 @@ export const SUMMARY_KEYS = Object.keys({
   compact_threshold: 1,
   compact_first_at: 1,
   setup_started_at: 1,
+  setup_spec_kit: 1,
   stop_reason: 1,
   failure_kind: 1,
   retry: 1,

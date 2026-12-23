@@ -39,20 +39,10 @@ import type {
   Routine,
   RoutineInput,
   SearchResults,
+  SpecKitStatus,
   SkillOption,
-  SpecExtensionResult,
-  SpecExtensions,
   IssueStart,
   OpenIssues,
-  SpecIssue,
-  SpecIssueStatus,
-  SpecSuggestions,
-  SpecOrgChoices,
-  SpecSetupResult,
-  SpecState,
-  SpecTool,
-  SpecsRepoChoice,
-  SpecsRepoFolder,
 } from './types-workspace.ts';
 
 export function workspaceEndpoints({ call, download, slow, runCommand, uploadBackup }: Transport) {
@@ -125,7 +115,6 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
         branch_prefix?: string;
         check_command?: string;
         setup_command?: string;
-        step_agents?: Record<string, string>;
       },
     ) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),
     /** The check command found in each Project's folder, by Project ID; a Project with none is absent. */
@@ -236,12 +225,6 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
         'GET',
         `/api/projects/${enc(projectId)}/agents?provider=${encodeURIComponent(provider)}`,
       ),
-    /** The agents a step can be mapped to: the ones the model may start, without built-in and Spec Kit's own agents. Without a Project, Copilot's user, plugin and remote agents; with one, also the Project's own. */
-    stepAgents: (projectId: string | null, provider: string) =>
-      call<{ agents: ConfigurationDefinition[] }>(
-        'GET',
-        `${projectId ? `/api/projects/${enc(projectId)}` : '/api'}/step-agents?provider=${encodeURIComponent(provider)}`,
-      ),
     /** The skills a Thread of the Project can be offered, without uam's own, and the Project's own list, absent for every skill (`thread-skills-v1`). */
     projectSkills: (projectId: string) =>
       call<{ skills: SkillOption[]; project_skills?: string[] }>('GET', `/api/projects/${enc(projectId)}/skills`),
@@ -276,68 +259,14 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
       call<Routine>('PATCH', `/api/routines/${enc(id)}`, body),
     deleteRoutine: (id: string) => call<void>('DELETE', `/api/routines/${enc(id)}`),
     runRoutine: (id: string) => call<Routine>('POST', `/api/routines/${enc(id)}/run`),
-    /** The folders a specs repo can be: Project folders, recent folders and their neighbours, git checkouts first. */
-    specsRepos: async () => (await call<{ folders: SpecsRepoFolder[] }>('GET', '/api/specs-repos')).folders,
-    /** One folder as the chooser lists it. */
-    checkSpecsRepo: (dir: string, signal?: AbortSignal) =>
-      call<SpecsRepoFolder>('GET', `/api/specs-repos/check?dir=${enc(dir)}`, undefined, false, signal),
-    /** New specs repo: makes `name` in `parent` and runs git init there; nothing is pushed. */
-    createSpecsRepo: (parent: string, name: string) =>
-      call<SpecsRepoFolder>('POST', '/api/specs-repos', { parent, name }),
-    /** Where a Project's new specs go: a specs repo, or null for its own folder. Nothing moves. */
-    setSpecsRepo: (id: string, specsRepo: SpecsRepoChoice | null) =>
-      call<Project>('PUT', `/api/projects/${enc(id)}/specs-repo`, { specs_repo: specsRepo }),
-    /** The spec tools in a Project's folder, for a new Thread's draft (no `thread` or `feature`). */
-    projectSpec: (id: string, signal?: AbortSignal) =>
-      call<SpecState>('GET', `/api/projects/${enc(id)}/spec`, undefined, false, signal),
-    /** Whether the Project offers From issue; the service checks glab's sign-in once per host and keeps it a while. */
-    specIssueStatus: (id: string, signal?: AbortSignal) =>
-      call<SpecIssueStatus>('GET', `/api/projects/${enc(id)}/spec/issue`, undefined, false, signal),
-    /** Reads one issue of the Project's GitLab project: `#128`, `128` or its address. */
-    readSpecIssue: (id: string, ref: string) => call<SpecIssue>('POST', `/api/projects/${enc(id)}/spec/issue`, { ref }),
+    /** Whether Spec Kit can be put in the Project's folder, or is there. */
+    specKitStatus: (projectId = '', signal?: AbortSignal) =>
+      call<SpecKitStatus>('GET', `/api/spec-kit?project=${enc(projectId)}`, undefined, false, signal),
     /** The open issues of the Project's repository; the service keeps its answer for a minute. */
     openIssues: (id: string, signal?: AbortSignal) =>
       call<OpenIssues>('GET', `/api/projects/${enc(id)}/issues`, undefined, false, signal),
     /** Reads one open issue, for a new Thread that does `instruction` with it. */
     readIssue: (id: string, number: number, instruction: string) =>
       call<IssueStart>('POST', `/api/projects/${enc(id)}/issues/${number}`, { instruction }),
-    /** "Not in this Project": stops offering to set a spec tool up there. */
-    dismissSpecSetup: (id: string) => call<void>('POST', `/api/projects/${enc(id)}/spec`, { action: 'dismiss_setup' }),
-    /** Offer again: offers to set a spec tool up in the Project again; the answer is the Project's state. */
-    offerSpecSetup: (id: string) => call<SpecState>('POST', `/api/projects/${enc(id)}/spec`, { action: 'offer_setup' }),
-    /**
-     * Runs the tool's own init (or adds Copilot to it) in the Project's folder; it may take up to a minute. An init first
-     * writes the org files, with `org_files` changing or skipping their defaults for this Project.
-     */
-    setupSpec: (id: string, tool: SpecTool, mode: 'init' | 'add_copilot', org_files?: SpecOrgChoices) =>
-      slow<SpecSetupResult>(`/api/projects/${enc(id)}/spec/setup`, { tool, mode, ...(org_files && { org_files }) }),
-    /**
-     * The Spec Kit extensions built into `specify` and listed in the org catalogs, with the Projects that have each;
-     * `refresh` reads the catalogs again.
-     */
-    specExtensions: (refresh = false, signal?: AbortSignal) =>
-      call<SpecExtensions>('GET', `/api/spec/extensions${refresh ? '?refresh=1' : ''}`, undefined, false, signal),
-    /** The Spec Kit extensions suggested for a Project; the first read after a catalog change may wait on the Utility model. */
-    specSuggestions: (projectId: string, refresh = false, signal?: AbortSignal) =>
-      call<SpecSuggestions>(
-        'GET',
-        `/api/projects/${enc(projectId)}/spec/suggestions${refresh ? '?refresh=1' : ''}`,
-        undefined,
-        false,
-        signal,
-      ),
-    /**
-     * "Not useful" (`dismiss`) hides a suggestion for the Project until the catalog changes; `undo` brings it back.
-     * `catalog` is the list's `catalog`: the service refuses (409) a change for catalogs that changed since.
-     */
-    changeSpecSuggestion: (
-      projectId: string,
-      body: { action: 'dismiss' | 'undo'; id: string; source: string; catalog: string },
-    ) => call<void>('POST', `/api/projects/${enc(projectId)}/spec/suggestions`, body),
-    /** Installs or removes a Spec Kit extension in a Project with Spec Kit's own command. */
-    changeSpecExtension: (
-      projectId: string,
-      body: { action: 'install' | 'remove'; id: string; version: string; source: string },
-    ) => slow<SpecExtensionResult>(`/api/projects/${enc(projectId)}/spec/extensions`, body),
   };
 }

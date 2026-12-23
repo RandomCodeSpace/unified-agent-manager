@@ -41,7 +41,7 @@ answer.
 | See and limit what the work costs | [[guide/usage-and-budgets]] |
 | Get alerts, check the service, sign out a lost device, open UAM from other machines | [[guide/running-the-service]] |
 | Start Threads from a script, cron or CI | [[guide/scripts]] |
-| Work with Spec Kit or OpenSpec | [[guide/spec-tools]] |
+| Write a specification and a plan before the code, with Spec Kit | [[guide/spec-tools]] |
 | Move UAM to another machine or go back to earlier data | [[guide/backups]] |
 | Find a setting | [[guide/settings]] |
 

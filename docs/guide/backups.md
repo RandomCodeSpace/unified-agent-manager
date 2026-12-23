@@ -32,7 +32,7 @@ go back to earlier data.
 | Uploads, pinned charts and No Project folders | The access token and the sign-ins of browsers |
 | The Copilot sessions of the Threads | The sign-ins of Copilot and of MCP servers |
 | Usage for each day | Push notifications of browsers |
-| The [[guide/spec-tools#Specs repo|specs repo]] folders without `.git`, while **Allow a specs repo** is on, also when SDD is off | The environment file of the boot service |
+| | The environment file of the boot service |
 
 Two options add more:
 
@@ -77,8 +77,6 @@ What changes on a new machine:
   name of its branch.
 - Copilot sessions and settings of MCP servers that are already on the machine stay as
   they are.
-- The folders of a specs repo go to `specs-repos/<Project ID>/` in UAM's config folder.
-  UAM never writes them into a specs repo.
 
 **To go back**, choose **Restore** on the automatic backup. It brings back the earlier
 data with its keys.

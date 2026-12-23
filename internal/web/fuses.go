@@ -107,9 +107,6 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		if args := m.stampGitLabCommit(ctx, s, use); args != nil {
 			out.Args = args
 		}
-		if args := m.specKitEnvArgs(s, use, out.Args); args != nil {
-			out.Args = args
-		}
 	}
 	if out.Deny == "" && out.Ask {
 		// Only a call that goes on to a request is recorded: a refused one
@@ -193,19 +190,14 @@ func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(contex
 	mergeBranch, _ := m.mergesIntoCreatorLocked(s)
 	across, readAcross := s.allowAllOwnerAgent(use.AgentID), s.allowAllOwnerThread()
 	folder := s.workdir
-	specs := m.specsDirLocked(m.projects[s.projectID])
-	specsRepos, shellDir := m.specsReposLocked(), cmp.Or(use.Workdir, s.workdir)
 	return func(ctx context.Context) (string, bool) {
 		if mergeBranch != "" {
 			if deny := noPushToolUse(use, mergeBranch); deny != "" {
 				return deny, false
 			}
 		}
-		if deny := specsGitDeny(use, shellDir, specs, specsRepos); deny != "" {
-			return deny, false
-		}
 		deny := gitGuardToolUse(use, gitGuard{
-			worktree: scope, specs: specs, across: across, readAcross: readAcross, folder: folder,
+			worktree: scope, across: across, readAcross: readAcross, folder: folder,
 			shared: func(dir string) bool { return m.sharesFolder(ctx, s, dir) },
 			known: func(dir string) bool {
 				m.mu.Lock()

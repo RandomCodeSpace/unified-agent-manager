@@ -154,8 +154,7 @@ Thread. Copilot CLI 1.0.129 sends an empty one for **Default** with Responses.
 ## Decision model
 
 UAM asks this model small questions: does a title still fit, is a Thread finished,
-what failed in a GitLab pipeline, did a spec step leave a question for you, which icon
-fits a Project. Choose it in **Settings → Models & AI → Background AI → Decision model**.
+what failed in a GitLab pipeline, which icon fits a Project. Choose it in **Settings → Models & AI → Background AI → Decision model**.
 
 **It gets parts of your conversations, CI logs and Project names.** Choose a
 provider that may read them.

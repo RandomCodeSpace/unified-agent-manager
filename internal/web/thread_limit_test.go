@@ -1004,7 +1004,7 @@ func TestThreadsFromIssuesWaitInTheLine(t *testing.T) {
 	var sums []SessionSummary
 	create := func(number int64) (SessionSummary, error) {
 		return m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: fmt.Sprintf("#%d", number), RequestID: mustUUID(t),
-			Issue: &store.WebSpecIssue{IID: number, URL: fmt.Sprintf("https://github.com/o/r/issues/%d", number)}})
+			Issue: &store.WebIssue{IID: number, URL: fmt.Sprintf("https://github.com/o/r/issues/%d", number)}})
 	}
 	for number := range int64(3) {
 		sum, err := create(number + 1)

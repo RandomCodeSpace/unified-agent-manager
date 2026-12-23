@@ -146,7 +146,7 @@ func (m *Manager) isScratchFolder(dir string) bool {
 	if err != nil {
 		return false
 	}
-	info, err := os.Lstat(dir)
+	info, err := lstatInParent(dir)
 	return err == nil && info.IsDir() && filepath.Dir(resolvedPath(dir)) == resolvedPath(root)
 }
 

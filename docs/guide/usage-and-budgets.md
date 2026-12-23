@@ -139,9 +139,7 @@ uam stats read < codes.txt
 UAM makes some model calls of its own. They cost credits too. Two models do them:
 
 - the **Utility model** writes titles, suggested replies, notes, and branch names for
-  messages in another alphabet. It also gives reasons for
-  [[guide/spec-tools#Suggestions|Spec Kit extensions]] and investigates failed GitLab
-  pipelines;
+  messages in another alphabet. It also investigates failed GitLab pipelines;
 - the [[guide/copilot#Decision model|Decision model]] answers small questions.
 
 **Settings → Models & AI → Background AI** has both models and one daily limit.

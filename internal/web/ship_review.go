@@ -636,3 +636,19 @@ func shipDiff(git *shipGit, base, head string) (diff string, files, left []strin
 	slices.Sort(left)
 	return text.String(), files, left
 }
+
+// lastReplyText is the text of the main agent's last reply in items, after
+// the owner's last message; "" when there is none.
+func lastReplyText(items []agentapi.Item) string {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		switch {
+		case it.AgentID != "":
+		case it.Kind == agentapi.ItemUser:
+			return ""
+		case it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "":
+			return it.Text
+		}
+	}
+	return ""
+}

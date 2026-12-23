@@ -467,7 +467,6 @@ export const TurnHead = memo(
         sameProps(x, y, {
           streamingId: (m, n) => streamingIn(a.entries, m) === streamingIn(b.entries, n),
           subagentOf: (m, n) => a.entries.every((e) => !e.item || m?.(e.item) === n?.(e.item)),
-          specHooks: (m, n) => m?.key === n?.key,
           notes: (m, n) => sameList([...(m ?? [])], [...(n ?? [])]),
         }),
     }),

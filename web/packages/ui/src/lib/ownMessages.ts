@@ -1,6 +1,7 @@
 // The user's messages, for the rail beside the conversation (components/task/MessageRail.tsx), and where the rail's
 // marks stand: pure, so the unit tests run in node.
 import type { Item, OutlineItem, SessionDetail } from '../api';
+import { splitSpecKit } from './specKit.ts';
 import { mergeOutline } from './subagents.ts';
 import { isRealUserTurn } from './turnState.ts';
 
@@ -19,9 +20,7 @@ export interface OwnMessages {
 
 /** The messages that UAM or another thread started a turn with, by id. */
 export const othersMessages = (timings: SessionDetail['turn_timings'] = []): string[] =>
-  timings.flatMap((t) =>
-    t.user_item_id && (t.peer || t.woke || t.ci || t.uam_prompt || t.spec_auto) ? [t.user_item_id] : [],
-  );
+  timings.flatMap((t) => (t.user_item_id && (t.peer || t.woke || t.ci || t.uam_prompt) ? [t.user_item_id] : []));
 
 /**
  * The messages the user started a turn with, oldest first: the loaded ones, and those the service lists before their
@@ -73,9 +72,9 @@ export function messageStart(items: readonly Item[], id: string): { text?: strin
   return { text: startOf(items[at].text), reply: startOf(reply) };
 }
 
-/** The start of `text` in one line, without the marks of Markdown that only mean something drawn. */
+/** The start of `text` in one line, without the part for Spec Kit and the marks of Markdown that only mean something drawn. */
 const startOf = (text: string | undefined) =>
-  text
+  (text && (splitSpecKit(text)?.own ?? text))
     ?.slice(0, 600)
     .replace(/^\s*(?:#{1,6}|[-*>]|```\w*)\s*/gm, '')
     .replace(/[*`]+/g, '')

@@ -3,7 +3,7 @@
 // Project (`uam.draft.new.<projectId>`). Rules, the storage calls, the Tasks deleted while this
 // page is open and the messages on their way.
 
-import type { Model, PromptSettings, TaskSettings } from '../api';
+import type { Model, PromptSettings, SpecKitChoice, TaskSettings } from '../api';
 import type { Kind } from './attachments';
 
 export const DRAFT_PREFIX = 'uam.draft.';
@@ -33,6 +33,10 @@ export interface Draft {
   files: string[];
   attachments: DraftAttachment[];
   settings?: PromptSettings;
+  /** The message is to be built with Spec Kit. */
+  specKit?: SpecKitChoice;
+  /** The message was sent under this request ID, and may have arrived: unchanged, it goes under the same one. */
+  sentAs?: string;
 }
 
 const KINDS: ReadonlySet<string> = new Set(['image', 'pdf', 'text', 'file']);
@@ -73,6 +77,8 @@ export function parseDraft(raw: string | null): Draft | null {
     ) {
       d.settings = { model: settings.model, effort: settings.effort, context_size: settings.context_size };
     }
+    if (o.specKit === 'all' || o.specKit === 'plan') d.specKit = o.specKit;
+    if (typeof o.sentAs === 'string' && o.sentAs) d.sentAs = o.sentAs;
     return draftEmpty(d) ? null : d;
   } catch {
     return null;

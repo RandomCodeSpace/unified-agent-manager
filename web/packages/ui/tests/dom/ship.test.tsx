@@ -165,7 +165,6 @@ function links(ship: Partial<Ship>, requests: GitLabPipelineState['merge_request
             openEvidence: noop,
             toggleArtifacts: noop,
             toggleCharts: noop,
-            toggleSpec: noop,
           }}
         />
       </GitLabItemsContext.Provider>

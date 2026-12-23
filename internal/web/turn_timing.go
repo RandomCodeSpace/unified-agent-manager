@@ -7,6 +7,29 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
+// The origins of a turn (webSession.turnOrigin): a message of the owner's, one
+// of the Thread's Ship (ship.go), or anything else.
+const (
+	turnOther = iota
+	turnOwner
+	turnShip
+)
+
+// turnOriginNames are the origins as a turn's timing saves them.
+var turnOriginNames = map[int]string{turnOwner: "owner", turnShip: "ship"}
+
+// lastTurnOrigin is the origin of s's last turn, as its timing saved it.
+func lastTurnOrigin(s *webSession) int {
+	if n := len(s.turnTimings); n > 0 {
+		for o, name := range turnOriginNames {
+			if s.turnTimings[n-1].Origin == name {
+				return o
+			}
+		}
+	}
+	return turnOther
+}
+
 // Keep no more timing records than the bounded transcript can show. Timings
 // belong to UAM: provider history must never invent or replace these records.
 const maxTurnTimings = maxItems
@@ -22,11 +45,9 @@ func (m *Manager) observeTurnTimingLocked(s *webSession, state agentapi.TurnStat
 		if err != nil {
 			return nil
 		}
-		// The turn's origin, for spec auto-run (spec_auto.go), saved with
-		// it: an owner's message, a spec step uam sent, or anything else.
 		s.turnOrigin, s.originArm = s.originArm, turnOther
-		timing := TurnTiming{ID: id, UserItemID: s.pendingTimingUser, StartedAt: m.now(), State: StateWorking, Peer: s.peerArm, Woke: s.wokeArm, CI: s.ciArm, UAMPrompt: s.promptArm, SpecAuto: s.specArm, Origin: turnOriginNames[s.turnOrigin]}
-		s.pendingTimingUser, s.wokeArm, s.ciArm, s.promptArm, s.specArm = "", nil, nil, "", nil
+		timing := TurnTiming{ID: id, UserItemID: s.pendingTimingUser, StartedAt: m.now(), State: StateWorking, Peer: s.peerArm, Woke: s.wokeArm, CI: s.ciArm, UAMPrompt: s.promptArm, Origin: turnOriginNames[s.turnOrigin]}
+		s.pendingTimingUser, s.wokeArm, s.ciArm, s.promptArm = "", nil, nil, ""
 		// A turn opening runs: its end is one for the creator's card, even
 		// when it opens and ends while the Thread is starting.
 		s.turnRan = !s.sendUndone

@@ -265,17 +265,11 @@ func TestCopilotHomeMustBeAbsolute(t *testing.T) {
 	}
 }
 
-// Org files: an absolute path is copied; a missing or oversized one is left
-// out. Usage detail without a database adds nothing. The Copilot CLI's
-// version goes in the manifest, and a large MCP configuration is left out.
+// Usage detail without a database adds nothing. The Copilot CLI's version
+// goes in the manifest, and a large MCP configuration is left out.
 func TestExportOptionalParts(t *testing.T) {
 	t.Parallel()
 	e := newBackupEnv(t, true, nil)
-	catalogs := filepath.Join(e.home, "catalogs.yml")
-	writeBackupFile(t, catalogs, "catalogs: []\n")
-	big := filepath.Join(e.home, "config.yaml")
-	writeBackupFile(t, big, strings.Repeat("x", maxOrgFileBytes+1))
-	e.ts.want(t, http.StatusOK, http.MethodPatch, "/api/settings", `{"sdd_speckit_catalogs":"`+catalogs+`","sdd_openspec_config":"`+big+`","sdd_speckit_constitution":"/nowhere/constitution.md"}`, e.auth)
 	writeBackupFile(t, filepath.Join(e.copilot, "mcp-config.json"), strings.Repeat(" ", maxMCPConfigBytes+1))
 	e.m.cli.mu.Lock()
 	e.m.cliStatusLocked("copilot").Running = "1.0.128"
@@ -284,7 +278,7 @@ func TestExportOptionalParts(t *testing.T) {
 	a, err := backup.Read(context.Background(), bytes.NewReader(data), nil, nil)
 	noErr(t, err)
 	names := strings.Join(entryNames(a), " ")
-	if !strings.Contains(names, "uam/sdd-org/extension_catalogs/catalogs.yml") || strings.Contains(names, "config.yaml") || strings.Contains(names, "constitution") || strings.Contains(names, usageDBName) {
+	if strings.Contains(names, usageDBName) {
 		t.Fatalf("entries = %s", names)
 	}
 	if a.Manifest.CopilotCLIVersion != "1.0.128" {

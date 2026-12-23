@@ -4,7 +4,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -25,11 +24,8 @@ import {
 import { registerRealWorkdir } from '../../lib/filePaths';
 import { completedChanges } from '../../lib/transcript';
 import { useFilePreview } from '../../lib/useFilePreview';
-import { specRow } from '../../lib/spec';
 import type { ChangesPlace, ChangesTurn } from '../changes/useShownFile';
 import { CommandOutputPanel, type CommandOutput } from '../CommandOutput';
-import { markNextFeature, useSpec, type SpecControl } from '../spec/useSpec';
-import { useTaskActions } from '../taskActions';
 import { Contained } from '../VisualBoundary';
 import { usePresence } from '../ui/collapse';
 
@@ -37,7 +33,7 @@ import { usePresence } from '../ui/collapse';
 // Thread is idle. The module, once here, is rendered directly: it never suspends, so an open never
 // waits for React's fallback throttle (about 300 ms) the lazy wrappers incur on their first render.
 /** The lazy side panels that have rendered once: a lazy wrapper's first render suspends, to an empty fallback. */
-const lazyShown = new Set<'changes' | 'charts' | 'artifacts' | 'spec'>();
+const lazyShown = new Set<'changes' | 'charts' | 'artifacts'>();
 /** The Changes sheet brings the diff library: it loads with the first sheet opened, or in the idle time after a Task renders. */
 const ChangesSheet = lazy(() =>
   import('../Changes').then((m) => {
@@ -58,18 +54,10 @@ const ArtifactsPanel = lazy(() =>
     return { default: m.ArtifactsPanel };
   }),
 );
-/** A spec tool's Feature panel loads with its first opening, never with the Task. */
-const FeaturePanel = lazy(() =>
-  import('../spec/FeaturePanel').then((m) => {
-    lazyShown.add('spec');
-    return { default: m.FeaturePanel };
-  }),
-);
 const FilePreview = lazy(() => import('../FilePreview').then((m) => ({ default: m.FilePreview })));
 
 export function useTaskSidePanels({
   session,
-  project,
   live,
   liveItems,
   historyGeneration,
@@ -81,7 +69,6 @@ export function useTaskSidePanels({
   scrollerRef,
 }: {
   session: SessionDetail;
-  project: Project | undefined;
   live: boolean;
   liveItems: Item[];
   historyGeneration: number;
@@ -102,8 +89,6 @@ export function useTaskSidePanels({
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   /** A command's output in its side panel; like the other right panels, it replaces them. */
   const [output, setOutput] = useState<CommandOutput | null>(null);
-  /** The spec tool's Feature panel (Spec Kit, OpenSpec), a right panel like the pinned charts. */
-  const [specOpen, setSpecOpen] = useState(false);
 
   const alive = useRef(false);
   useEffect(() => {
@@ -116,7 +101,6 @@ export function useTaskSidePanels({
   const previewOpened = useCallback(() => {
     setChartsOpen(false);
     setArtifactsOpen(false);
-    setSpecOpen(false);
     setOutput(null);
     onSheet(false);
   }, [onSheet]);
@@ -131,13 +115,12 @@ export function useTaskSidePanels({
   );
   const closePreview = preview.close;
   useLayoutEffect(() => {
-    if (sheetOpen || chartsOpen || artifactsOpen || specOpen || output) closePreview(false);
-  }, [sheetOpen, chartsOpen, artifactsOpen, specOpen, output, closePreview]);
+    if (sheetOpen || chartsOpen || artifactsOpen || output) closePreview(false);
+  }, [sheetOpen, chartsOpen, artifactsOpen, output, closePreview]);
   // The Changes sheet can open from outside the header (a settle guard); it replaces the other panels.
   if (sheetOpen && chartsOpen) setChartsOpen(false);
   if (sheetOpen && artifactsOpen) setArtifactsOpen(false);
   if (sheetOpen && output) setOutput(null);
-  if (sheetOpen && specOpen) setSpecOpen(false);
 
   // The badge count follows turn boundaries, completed file-changing tools and captured turn changes. The open sheet
   // also reports its refreshed default list; a tool completion during a badge read queues another.
@@ -195,7 +178,6 @@ export function useTaskSidePanels({
   const sheetPresence = usePresence(sheetOpen);
   const chartsPresence = usePresence(chartsOpen);
   const artifactsPresence = usePresence(artifactsOpen);
-  const specPresence = usePresence(specOpen);
   const outputPresence = usePresence(!!output);
   const [lastOutput, setLastOutput] = useState<CommandOutput | null>(null);
   if (output && output !== lastOutput) setLastOutput(output);
@@ -217,7 +199,6 @@ export function useTaskSidePanels({
       [sheetPresence, sheetOpen],
       [chartsPresence, chartsOpen],
       [artifactsPresence, artifactsOpen],
-      [specPresence, specOpen],
       [outputPresence, !!output],
       [{ mounted: previewPresence.mounted, onClosed: previewClosed }, !!preview.selection],
     ] as const)
@@ -228,7 +209,6 @@ export function useTaskSidePanels({
     ((sheetOpen && lazyShown.has('changes')) ||
       (chartsOpen && lazyShown.has('charts')) ||
       (artifactsOpen && lazyShown.has('artifacts')) ||
-      (specOpen && lazyShown.has('spec')) ||
       output ||
       preview.selection)
   )
@@ -242,7 +222,6 @@ export function useTaskSidePanels({
     closePreview(false);
     setChartsOpen(false);
     setArtifactsOpen(false);
-    setSpecOpen(false);
     setOutput(null);
     onSheet(true);
   }, [onSheet, closePreview]);
@@ -271,23 +250,11 @@ export function useTaskSidePanels({
     (path?: string) => (path ? openTurnChanges({ files: [path], latest: true }) : openChanges()),
     [openChanges, openTurnChanges],
   );
-  // A changed file opens whole in the file viewer, its changes marked (Lens); it replaces Changes. A file of the
-  // Project's specs repo (`specs`, its folder's label) opens from there, named as outside the Thread's folder, with no
-  // Lens: Changes does not track it.
+  // A changed file opens whole in the file viewer, its changes marked (Lens); it replaces Changes.
   const openChangedFile = useCallback(
-    (path: string, opener: HTMLElement, specs?: string) => {
+    (path: string, opener: HTMLElement) => {
       const name = path.slice(path.lastIndexOf('/') + 1);
-      preview.open(
-        specs
-          ? {
-              url: api.viewFileUrl(session.id, path, { specs: true }),
-              name,
-              description: `${specs}/${path}`,
-              badge: 'specs repo',
-            }
-          : { url: api.viewFileUrl(session.id, path), name, description: path, path, frameable: true },
-        opener,
-      );
+      preview.open({ url: api.viewFileUrl(session.id, path), name, description: path, path, frameable: true }, opener);
     },
     [preview, api, session.id],
   );
@@ -297,7 +264,6 @@ export function useTaskSidePanels({
     setOutput(null);
     onSheet(false);
     setArtifactsOpen(false);
-    setSpecOpen(false);
     setChartsOpen((open) => !open);
   }, [onSheet, closePreview]);
   const closeCharts = useCallback(() => setChartsOpen(false), []);
@@ -306,7 +272,6 @@ export function useTaskSidePanels({
     setOutput(null);
     onSheet(false);
     setChartsOpen(false);
-    setSpecOpen(false);
     setArtifactsOpen((open) => !open);
   }, [onSheet, closePreview]);
   const closeArtifacts = useCallback(() => setArtifactsOpen(false), []);
@@ -317,7 +282,6 @@ export function useTaskSidePanels({
       closePreview(false);
       setChartsOpen(false);
       setArtifactsOpen(false);
-      setSpecOpen(false);
       onSheet(false, false);
       setOutput(next);
     },
@@ -335,7 +299,6 @@ export function useTaskSidePanels({
     closePreview(false);
     setChartsOpen(false);
     setArtifactsOpen(false);
-    setSpecOpen(false);
     setOutput(null);
     onSheet(false, false);
   }, [closePreview, onSheet]);
@@ -362,65 +325,6 @@ export function useTaskSidePanels({
   // Stable, so the memoized header can take it (Set up git here reads Changes again).
   const refreshChanges = useCallback(() => setChangesTick((t) => t + 1), []);
 
-  // The spec tool's state is read on the Changes badge's events, when a skill loads (a step starts running), when the
-  // workdir or the history changes, and when a subagent or background task ends: it may tick tasks after the turn.
-  const skillCalls = liveItems.flatMap((item) => (item.tool?.name === 'skill' ? [item.id] : [])).join('\n');
-  const background = `${session.subagents_running}:${session.background_tasks_running ?? 0}`;
-  const specBase = useSpec({
-    sessionId: session.id,
-    projectId: session.project_id,
-    projectName: project?.name ?? '',
-    refresh: `${live}:${changesTick}:${skillCalls}:${session.workdir}:${session.epoch}:${historyGeneration}:${background}:${session.spec_rev ?? 0}`,
-  });
-  const toggleSpec = useCallback(() => {
-    closePreview(false);
-    setOutput(null);
-    onSheet(false);
-    setChartsOpen(false);
-    setArtifactsOpen(false);
-    setSpecOpen((open) => !open);
-  }, [onSheet, closePreview]);
-  const closeSpec = useCallback(() => setSpecOpen(false), []);
-  const { continueFrom } = useTaskActions();
-  const projectId = session.project_id;
-  const startNext = useMemo(
-    () =>
-      continueFrom &&
-      (() => {
-        markNextFeature(projectId);
-        continueFrom(projectId, '');
-      }),
-    [continueFrom, projectId],
-  );
-  const permission = session.mode_unknown ? undefined : session.mode;
-  const spec: SpecControl = useMemo(
-    () => ({
-      ...specBase,
-      permission,
-      panelOpen: specOpen,
-      togglePanel: toggleSpec,
-      reviewChanges: openChanges,
-      startNext,
-    }),
-    [specBase, permission, specOpen, toggleSpec, openChanges, startNext],
-  );
-  // The header's button and the panel: a Thread that took the tool and has a feature (or change) on disk, or one on a
-  // version UAM does not read, for its files.
-  const shownSpec = specRow(specBase.state, {});
-  const specShown =
-    shownSpec?.kind === 'step' || shownSpec?.kind === 'done'
-      ? { tool: shownSpec.tool, feature: shownSpec.feature }
-      : shownSpec?.kind === 'warning' && shownSpec.feature
-        ? { tool: shownSpec.tool.tool, feature: shownSpec.feature }
-        : null;
-  const specFeature = specShown?.feature ?? null;
-  const specTool = specShown?.tool ?? null;
-  const specHeader = useMemo(
-    () => (specFeature && specTool ? { tool: specTool, feature: specFeature } : null),
-    [specFeature, specTool],
-  );
-  if (specOpen && !specHeader) setSpecOpen(false);
-
   // Warm the Changes sheet's code once the Task is on screen, so the first View changes opens at once.
   useEffect(() => {
     const timer = window.setTimeout(() => void import('../Changes'), 2000);
@@ -428,12 +332,11 @@ export function useTaskSidePanels({
   }, []);
 
   // A panel open at the conversation's right holds the work column's place.
-  const anyOpen = sheetOpen || chartsOpen || artifactsOpen || specOpen || !!output || !!preview.selection;
+  const anyOpen = sheetOpen || chartsOpen || artifactsOpen || !!output || !!preview.selection;
   const anyMounted =
     sheetPresence.mounted ||
     chartsPresence.mounted ||
     artifactsPresence.mounted ||
-    specPresence.mounted ||
     outputPresence.mounted ||
     previewPresence.mounted;
 
@@ -453,12 +356,6 @@ export function useTaskSidePanels({
     artifactsOpen,
     output,
     outputView,
-    spec,
-    specHeader,
-    specOpen,
-    specPresence,
-    toggleSpec,
-    closeSpec,
     preview,
     previewView,
     closePreview,
@@ -570,22 +467,6 @@ export function TaskSidePanels({
               onClose={panels.closeArtifacts}
               onClosed={panels.artifactsPresence.onClosed}
               onOpen={panels.preview.open}
-            />
-          </Suspense>
-        )}
-      </Contained>
-      <Contained what="This panel" of={panels.specOpen}>
-        {panels.specPresence.mounted && panels.specHeader && (
-          <Suspense fallback={null}>
-            <FeaturePanel
-              tool={panels.specHeader.tool}
-              feature={panels.specHeader.feature}
-              control={panels.spec}
-              inline={sidePanelInline}
-              open={panels.specOpen}
-              onClose={panels.closeSpec}
-              onClosed={panels.specPresence.onClosed}
-              onOpenFile={panels.openChangedFile}
             />
           </Suspense>
         )}

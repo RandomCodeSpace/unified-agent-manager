@@ -14,7 +14,6 @@ const PURPOSES: Record<string, string> = {
   'decision-ci-failure-kind': 'CI failure kind',
   'decision-settle': 'Settle suggestion',
   'decision-title-check': 'Title check',
-  'spec-suggest': 'Extension suggestions',
   'ship-review': 'Review before a merge',
 };
 

@@ -442,7 +442,6 @@ test('the work column names the newest five pages with their versions, and a pre
           openEvidence: noop,
           toggleArtifacts: list,
           toggleCharts: noop,
-          toggleSpec: noop,
         }}
       />
     </PreviewContext.Provider>,

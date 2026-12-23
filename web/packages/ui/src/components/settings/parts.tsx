@@ -276,8 +276,7 @@ export function useSettingsSave(): SettingsSave & { error: string | null } {
   }
 
   /**
-   * Trusted domains and SDD's org files save without the optimistic step, so a server validation error leaves the saved
-   * value untouched; the refusal comes back for the field to show.
+   * Trusted domains save without the optimistic step, so a server validation error leaves the saved value untouched; the refusal comes back for the field to show.
    */
   async function saveChecked(patch: SettingsPatch): Promise<string | null> {
     const sequence = ++saveSequence.current;

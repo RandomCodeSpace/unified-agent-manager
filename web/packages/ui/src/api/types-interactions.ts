@@ -1,4 +1,5 @@
 import type { Attachment, CommandResult, TaskDefaults } from './types-platform.ts';
+import type { SpecKitChoice } from './types-workspace.ts';
 
 export type InteractionKind = 'permission' | 'question' | 'plan_review';
 export type InteractionState = 'pending' | 'answered' | 'rejected' | 'expired';
@@ -159,6 +160,8 @@ export interface QueuedPrompt {
   settings?: PromptSettings;
   /** Set for another Thread's message, or the reply to this Thread's. */
   from?: TurnPeer;
+  /** Set while the message waits for Spec Kit in the Thread's folder. */
+  spec_kit?: SpecKitChoice;
   /** Set while the message waits for the compaction its owner asked for (Compact first). */
   compact_first?: boolean;
   /** Set when UAM stopped while it sent the message and could not check if it arrived: the owner sends or removes it. */
@@ -383,7 +386,5 @@ export interface TurnTiming {
   /** The share of the Thread's budget used, in percent, when uam told the agent in this turn to wrap up; absent when it did not. */
   budget_wrap_at?: number;
   /** uam sent the turn's prompt on its own: after a restart (`resume_*`) or at the budget (`wrap`). It is uam's caption, not the owner's message. */
-  uam_prompt?: 'resume_answer' | 'resume_permission' | 'resume' | 'wrap' | 'ship';
-  /** UAM sent the turn's spec step by itself when the step `after` ended: in Allow all, or in Assisted with the Decision model's reason; `ask`, its request that the agent ask about the tasks Implement left open. */
-  spec_auto?: { after: string; mode: 'yolo' | 'assisted'; reason?: string; ask?: boolean };
+  uam_prompt?: 'resume_answer' | 'resume_permission' | 'resume' | 'wrap' | 'ship' | 'constitution';
 }

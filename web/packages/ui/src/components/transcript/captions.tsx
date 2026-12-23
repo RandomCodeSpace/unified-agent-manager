@@ -1,5 +1,5 @@
 // The captions of the turns uam starts on its own: a restart or the budget, and a pipeline or a review.
-import { ChevronRight, Gauge, RotateCw, Ship } from 'lucide-react';
+import { ChevronRight, Gauge, ListTree, RotateCw, Ship } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
@@ -31,6 +31,7 @@ const UAM_PROMPTS: Record<NonNullable<TurnTiming['uam_prompt']>, { one: string; 
   },
   wrap: { one: 'asked the agent for a handoff', fold: '', row: '' },
   ship: { one: 'asked the agent to commit, push and open the request', fold: '', row: '' },
+  constitution: { one: 'asked the agent for the constitution first', fold: '', row: '' },
 };
 
 /**
@@ -48,7 +49,9 @@ export function UamPromptCaption({ turns, className }: Readonly<{ turns: UamProm
       ? [Gauge, ' stopped the work at the budget']
       : kind === 'ship'
         ? [Ship, ' ships this thread']
-        : [RotateCw, ' restarted'];
+        : kind === 'constitution'
+          ? [ListTree, ' prepared Spec Kit']
+          : [RotateCw, ' restarted'];
   const dot = <span className="text-faint"> · </span>;
   const same = turns.every((t) => t.timing.uam_prompt === kind);
   const at = last.timing.started_at;

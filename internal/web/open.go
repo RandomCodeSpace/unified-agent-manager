@@ -12,7 +12,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
@@ -148,13 +147,8 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	if s.autoInvestigation || s.routineID != "" {
 		req.Instructions = strings.TrimSpace(req.Instructions + "\n\nThis is an automated run. Stay within its assigned Project and instructions. You cannot add Projects or launch Threads. Report unmet prerequisites in your result.")
 	}
-	if note := m.specsNoteLocked(s); note != "" {
-		req.Instructions = strings.TrimSpace(req.Instructions + "\n\n" + note)
-	}
 	req.OutputStyle = m.outputStyleLocked(s)
 	req.Skills = s.skillChoice
-	req.SpecKitSkills = m.settings.specEnabled(spectools.SpecKit)
-	req.OpenSpecSkills = m.settings.specEnabled(spectools.OpenSpec)
 	req.AdditionalDirectories = m.directoriesLocked(s)
 	s.openStyle = req.OutputStyle
 	if t := m.settings.CompactionThreshold; t != nil {
@@ -181,12 +175,14 @@ func (s *webSession) unusedLocked() bool {
 	reached := func(sub Submission) bool {
 		return (sub.Status == SubmissionAccepted || sub.Status == SubmissionUncertain) && !strings.HasPrefix(sub.RequestID, launchRequestPrefix)
 	}
+	// A notice is uam's, such as one on the setup of the folder.
+	said := func(it agentapi.Item) bool { return it.Kind != agentapi.ItemNotice }
 	switch s.base {
 	case StateIdle, StateCancelled, StateClosed, StateFailed:
 	default:
 		return false // an older version kept no timing of its turns
 	}
-	return s.stage == StageActive && len(s.turnTimings) == 0 && len(s.items) == 0 && !s.imported && s.terminalID == "" && s.fork == nil && s.sent == nil && s.unconfirmed == nil &&
+	return s.stage == StageActive && len(s.turnTimings) == 0 && !slices.ContainsFunc(s.items, said) && !s.imported && s.terminalID == "" && s.fork == nil && s.sent == nil && s.unconfirmed == nil &&
 		!slices.ContainsFunc(s.submissions, reached) && !slices.ContainsFunc(s.commandSubmissions, reached)
 }
 

@@ -2,6 +2,7 @@ import { ChevronDown, ListEnd, Pencil, X } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
+import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { effortLabel } from '../../lib/composer';
 import { waitingWhy } from '../../lib/tasks';
 import { peerText } from '../../lib/transcript';
@@ -13,7 +14,7 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
 import { Tip } from '../ui/tooltip';
-import { ownQueued, queuedFrom, queuedLabel, sizeWords } from './shared';
+import { ownQueued, queuedFrom, queuedLabel, queuedWords, sizeWords } from './shared';
 import { QueuedText } from './UamMentions';
 
 /** Such a message waits for the owner: sending it again may repeat it. */
@@ -23,6 +24,7 @@ const UNCHECKED = 'UAM could not check if this message arrived.';
 function sendNowOff(session: SessionDetail, q: QueuedPrompt): string {
   if (session.budget?.reached) return 'The budget is reached.';
   if (q.compact_first) return 'It waits for the compaction.';
+  if (q.spec_kit || splitSpecKit(q.text) || isConstitution(q.text)) return 'It starts a turn of its own.';
   const other = [
     q.settings && q.settings.model !== session.model && 'model',
     q.settings && q.settings.effort !== (session.effort ?? '') && 'effort',
@@ -208,7 +210,7 @@ function ComposerQueueView({
                           autoFocus
                           rows={2}
                           aria-label="Edit waiting message"
-                          data-draft={queueEdit.text === q.text ? undefined : ''}
+                          data-draft={queueEdit.text === queuedWords(q) ? undefined : ''}
                           value={queueEdit.text}
                           readOnly={!!busy}
                           onChange={(e) => setQueueEdit({ id: q.request_id, text: e.target.value })}
@@ -238,7 +240,7 @@ function ComposerQueueView({
                     ) : (
                       q.text && (
                         <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                          <QueuedText text={q.text} />
+                          <QueuedText text={queuedWords(q)} />
                         </span>
                       )
                     )}
@@ -270,7 +272,7 @@ function ComposerQueueView({
                       className="text-muted"
                       aria-label={`Edit waiting message: ${queuedLabel(q)}`}
                       disabled={!!busy || locked}
-                      onClick={() => setQueueEdit({ id: q.request_id, text: q.text })}
+                      onClick={() => setQueueEdit({ id: q.request_id, text: queuedWords(q) })}
                     >
                       <Pencil />
                     </Button>

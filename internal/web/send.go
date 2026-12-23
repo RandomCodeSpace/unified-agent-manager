@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
 func validRequestID(id string) bool { return feature.ValidUUID(id) }
@@ -40,8 +41,6 @@ type turnInput struct {
 	woke []store.TurnWoke
 	// ci names the failed pipeline a ci turn sends back (ci_loop.go).
 	ci *store.TurnCI
-	// spec marks a spec step uam sends by itself (spec_auto.go).
-	spec *specQueued
 	// wrap marks the wrap-up prompt, the one send a reached budget takes.
 	wrap bool
 	// routine marks a routine run's first message, which keeps the
@@ -60,11 +59,8 @@ type turnInput struct {
 	// compactFirst has the conversation compacted before the prompt is
 	// sent (compact_first.go).
 	compactFirst bool
-	// specStep marks a guided step's turn: submit adds the step's agent
-	// lines (SpecStepTurn) into step, which the send records when the turn
-	// goes. A queued step keeps step until it is sent.
-	specStep bool
-	step     *specStep
+	// specKit is PromptRequest.SpecKit.
+	specKit string
 	// reopen has the prompt make a settled Thread active again
 	// (PromptRequest.Reopen). Past submit's checks it is set only when the
 	// Thread was settled: a prompt that is not taken then leaves no record.
@@ -88,6 +84,8 @@ func (in turnInput) uamPrompt() string {
 		return "wrap"
 	case in.resume != nil:
 		return in.resume.kind()
+	case in.text == speckit.Constitution:
+		return "constitution"
 	}
 	return ""
 }
@@ -123,7 +121,10 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 		// A message of only files or uploads goes with no text, not blanks.
 		req.Text = ""
 	}
-	if len(req.Text) > maxPromptBytes {
+	if err := m.checkSpecKit(req.SpecKit); err != nil {
+		return Submission{}, err
+	}
+	if specKitTooLong(req.Text, req.SpecKit) {
 		return Submission{}, newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
 	}
 	s, err := m.lookup(id)
@@ -133,7 +134,7 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 	if err := m.refuseSignedOut(s, req.Settings); err != nil {
 		return Submission{}, err
 	}
-	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specStep: req.SpecStep, reopen: req.Reopen}, req.RequestID, mode)
+	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specKit: req.SpecKit, reopen: req.Reopen}, req.RequestID, mode)
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
@@ -205,14 +206,6 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	if _, err := checkFiles(workdir, in.files); err != nil {
 		return Submission{}, err
 	}
-	if in.specStep && in.step == nil {
-		// Under s.op, after the request was found new: a retry finds the
-		// first request and keeps its text. Recorded only once it is sent.
-		if key, _ := stepKey(in.text); key != "" {
-			text, agents := m.SpecStepTurn(s.id, in.text)
-			in.text, in.step = text, &specStep{key: key, agents: agents}
-		}
-	}
 	m.mu.Lock()
 	m.awaitQueueLocked(s)
 	held, err := m.holdPromptLocked(in.command)
@@ -233,7 +226,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	in.compactFirst = in.compactFirst && !busy(state) && (!s.compacting || s.conv == nil) && s.queueSending == nil && len(s.queue) == 0
 	settingUp := s.setup != nil && in.command == ""
 	waits := in.command == "" && !held && !behind && !busy(state) && s.queueSending == nil && m.newWaitsLocked(s, in, reqID)
-	willQueue := held || in.compactFirst || behind || settingUp || waits || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
+	willQueue := held || in.specKit != "" || in.compactFirst || behind || settingUp || waits || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
 	if in.command == "" {
@@ -505,20 +498,10 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		return Submission{}, errStoppedFirst
 	}
 	// The first prompt in a new worktree waits for its setup. A continuation
-	// or a spec step uam sends by itself follows a turn that ran there.
-	if in.resume == nil && in.spec == nil && !in.wrap && m.startSetupLocked(s) {
+	// follows a turn that ran there.
+	if in.resume == nil && !in.wrap && m.startSetupLocked(s) {
 		m.mu.Unlock()
 		return Submission{}, errSettingUp
-	}
-	// A spec step uam queued by itself goes only while nothing took over
-	// during the open or the git wait, and after whatever else is queued.
-	if in.spec != nil && (s.queued() || !m.specSendableLocked(s, in.spec)) {
-		m.mu.Unlock()
-		return Submission{}, errSpecOvertaken
-	}
-	if in.spec != nil {
-		// Saved before the provider has it (reservePrompt).
-		m.specSendingLocked(s, in.spec)
 	}
 	before := m.summaryLocked(s)
 	prevBase, prevDetail, prevKind := s.base, s.detail, s.failKind
@@ -536,26 +519,17 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	owner := in.fromOwner(reqID)
 	m.endCheckGateLocked(s, owner)
 	m.cancelRetryLocked(s, owner)
-	s.ciArm, s.specArm = in.ci, nil
+	s.ciArm = in.ci
 	switch {
 	case in.resume != nil:
 		// A continuation after a restart keeps the interrupted turn's origin.
 		s.originArm = lastTurnOrigin(s)
-	case in.spec != nil:
-		s.specArm, s.originArm = &in.spec.auto, turnSpec
 	case s.ships(reqID):
 		s.originArm = turnShip
 	case owner:
 		s.originArm = turnOwner
 	default:
 		s.originArm = turnOther
-	}
-	if owner && s.spec != nil && s.spec.Pending != nil {
-		// The owner's message, or their Ship's, takes over from the step that
-		// was due.
-		s.spec.Pending = nil
-		s.specRev++
-		m.persistLocked(s)
 	}
 	wasPeerLed := s.peerLed
 	switch {
@@ -568,8 +542,6 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if s.promptArm == "" && s.shipping() && reqID == s.ship.Prompt {
 		s.promptArm = "ship"
 	}
-	// The step's agents, from now: the turn that starts next is the step's.
-	m.recordSpecAgentsLocked(s, in.step)
 	prevReasked, prevResume, prevProvTurn := s.reasked, resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, s.provTurn
 	m.unmarkResumeLocked(s)
 	if cut := cmp.Or(in.resume, in.resend); cut != nil {
@@ -618,10 +590,6 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			err = peerBlockedError(blocked)
 		} else if reqID == s.shipDropped {
 			err = errShipStopped
-		} else if in.spec != nil && !m.specStillSendingLocked(s, in.spec, mark) {
-			// A Hold, Safe, a decline or the switch off while the mark was
-			// saved: the step does not go.
-			err = errSpecOvertaken
 		} else if in.reopen && s.reopening == nil {
 			err = errShuttingDown // which settled the Thread again
 		} else {
@@ -687,9 +655,6 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if in.ci != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.ciArm = nil
 	}
-	if in.spec != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		s.specArm = nil
-	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.originArm = turnOther
 		s.setPeerLed(m, wasPeerLed)
@@ -713,14 +678,6 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		// service stops.
 		s.resumeTurn, s.stoppedWork, s.resuming = prevResume.turn, prevResume.work, prevResume.of
 		s.reasked = prevReasked
-		m.dirty[s.id] = struct{}{}
-	}
-	if in.spec != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		// The step never went: a stop meanwhile leaves no turn to continue.
-		s.resumeTurn = ""
-		if s.base == StateInterrupted {
-			s.base, s.detail, s.failKind = prevBase, prevDetail, prevKind
-		}
 		m.dirty[s.id] = struct{}{}
 	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
@@ -755,7 +712,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	log.Warn("web prompt submission failed", "session", s.id, "error", err)
 	var blocked peerBlockedError
 	switch {
-	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
+	case errors.Is(err, errStoppedFirst), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
 		m.unreserve(s, reqID)
 		return Submission{}, err
 	case reserveErr != nil:
@@ -803,11 +760,6 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	if err := m.reservePrompt(s, reqID, sent, saved, false); err != nil {
 		return Submission{}, errNotReserved(err)
 	}
-	m.mu.Lock()
-	if in.owner {
-		m.specDropPendingLocked(s)
-	}
-	m.mu.Unlock()
 	prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()}
 	if in.queued && saved {
 		prompt.SteerAccepted = func(id string) { m.steerTaken(s, conv, sent, id) }
@@ -944,10 +896,9 @@ func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
 // as interrupted (loadMessagesLocked). reopen is set for a prompt that reopens a
 // settled Thread: it is refused when a stop settled the Thread again.
 func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved, reopen bool) error {
-	if strings.HasPrefix(reqID, specRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) {
-		// A spec step's sending mark is saved before the send: a restart
-		// holds a step that may have gone (loadSpec). So is the end of a
-		// failed turn's wait: a restart does not continue the turn again.
+	if strings.HasPrefix(reqID, retryRequestPrefix) {
+		// The end of a failed turn's wait is saved before the send: a restart
+		// does not continue the turn again.
 		return m.saveState()
 	}
 	if isPeerRequest(reqID) {

@@ -11,7 +11,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -23,13 +22,6 @@ var valueSettings = []valueSetting{
 	value("default_project_dir", beText, cleanProjectDir),
 	valueAs("branch_prefix", beText, storedBranchPrefix, loadedStoredPrefix, func(_ *Manager, _, v string) (string, error) { return cleanBranchPrefix(v) }),
 	valueAs("trusted_domains", "be a list of domains", as[[]string], slices.Clone[[]string], cleanTrustedDomains),
-	value("sdd_speckit_constitution", beText, cleanOrgSource),
-	value("sdd_speckit_catalogs", beText, cleanOrgSource),
-	value("sdd_openspec_config", beText, cleanOrgSource),
-	valueAs("sdd_step_agent_map", "map step keys to agent IDs", as[map[string]string], loadedStepAgents,
-		func(_ *Manager, key string, v map[string]string) (map[string]string, error) {
-			return cleanStepAgents(key, v, false)
-		}).orNull(),
 	value("token_prices", "map providers and models to input/output prices and optional cache prices", cleanTokenPrices),
 	valueAs("send_default", beText, as[string], loadedSendDefault, cleanSendDefault).orNull(),
 	value("utility_daily_limit", beWholeOrNull, cleanUtilityLimit).orNull().savedBy(loadUtilityLimit, saveUtilityLimit),
@@ -37,6 +29,8 @@ var valueSettings = []valueSetting{
 	wholeOr("settle_check_minutes", store.DefaultSettleCheckMinutes, checkSettleMinutes),
 	value("thread_limit", beWholeOrNull, cleanThreadLimit).orNull(),
 	value("resume_turns", beResumeTurns, cleanResumeTurns),
+	value("spec_kit_constitution", beText, cleanSpecKitConstitution),
+	value("spec_kit_extensions", "be a list of names", cleanSpecKitExtensions),
 	value("gitlab_mr_prompt", beText, cleanPrompt(defaultMRPrompt)),
 	value("commit_prompt", beText, cleanPrompt(defaultCommitPrompt)),
 	value("output_styles", "be a list of {name, text}", func(_ *Manager, _ string, v []store.WebOutputStyle) ([]store.WebOutputStyle, error) {
@@ -44,7 +38,6 @@ var valueSettings = []valueSetting{
 	}),
 	value("coauthor", "be an object with enabled and name", cleanCoAuthor),
 	value[bool]("terminal", beTrueOrFalse, nil),
-	value[bool]("spec_auto_run", beTrueOrFalse, nil),
 	// On by default: nil while on.
 	valueAs[bool]("suggest_replies", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),
 	valueAs[bool]("suggest_settle", beTrueOrFalse, suggestSetting, loadedSuggestion, nil),
@@ -53,13 +46,9 @@ var valueSettings = []valueSetting{
 
 // ruledSettings are the settings whose rule needs others, the providers or the
 // saved keys, or whose saved form is another one. Here is only what PATCH
-// takes; UpdateSettings checks and keeps them. The first-step texts are in
-// sdd_first.go.
+// takes; UpdateSettings checks and keeps them.
 var ruledSettings = []settingInput{
 	input[string]("output_style", beText),
-	input[bool]("spec_tools", beTrueOrFalse),
-	input[bool]("speckit_enabled", beTrueOrFalse),
-	input[bool]("openspec_enabled", beTrueOrFalse),
 	input[bool]("allow_all_launch", beTrueOrFalse),
 	input[TaskDefaults]("task_defaults", "be an object with provider, model, effort, context_size and mode"),
 	input[string]("decision_model", beText),
@@ -207,30 +196,7 @@ func (p *SettingsPatch) decode(key string, raw json.RawMessage) error {
 	if i := slices.IndexFunc(ruledSettings, func(in settingInput) bool { return in.key == key }); i >= 0 {
 		return take(ruledSettings[i])
 	}
-	if i := sddFirstIndex(key); i >= 0 {
-		// Decoding would turn invalid UTF-8 into U+FFFD and save it.
-		if !utf8.Valid(raw) {
-			return bad("be valid UTF-8")
-		}
-		p.SDDFirst[i] = new(string)
-		if null || json.Unmarshal(raw, p.SDDFirst[i]) != nil {
-			return bad(beText)
-		}
-		return nil
-	}
 	switch {
-	case key == "sdd_first_reset":
-		var names []string
-		if json.Unmarshal(raw, &names) != nil || names == nil {
-			return bad("be a list of first-step text names")
-		}
-		for _, name := range names {
-			i := sddResetIndex(name)
-			if i < 0 {
-				return newError(http.StatusBadRequest, "sdd_first_reset names unknown text %s", name)
-			}
-			p.SDDFirstReset[i] = true
-		}
 	case key == "hidden_models":
 		if p.HiddenModels = hiddenModelsBody(raw); p.HiddenModels == nil {
 			return bad("map providers to lists of model IDs")
@@ -280,14 +246,6 @@ func cleanTrustedDomains(_ *Manager, _ string, list []string) ([]string, error) 
 		return nil, newError(http.StatusBadRequest, "%s", err.Error())
 	}
 	return list, nil
-}
-
-func cleanOrgSource(_ *Manager, key, source string) (string, error) {
-	source, err := spectools.CleanOrgSource(source)
-	if err != nil {
-		return "", newError(http.StatusBadRequest, "%s %s", key, err.Error())
-	}
-	return source, nil
 }
 
 func cleanTokenPrices(_ *Manager, _ string, prices map[string]map[string]store.WebTokenPrice) (map[string]map[string]store.WebTokenPrice, error) {

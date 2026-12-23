@@ -192,13 +192,6 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 	if len(p.detail) > maxInteractionText || !utf8.ValidString(p.detail) || strings.ContainsFunc(p.detail, func(r rune) bool { return unicode.Is(unicode.Cf, r) }) {
 		return gitPreview{}, errGitPreview
 	}
-	use := agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": p.command}}
-	m.mu.Lock()
-	specs, repos := m.specsDirLocked(m.projects[s.projectID]), m.specsReposLocked()
-	m.mu.Unlock()
-	if deny := specsGitDeny(use, a.dir, specs, repos); deny != "" {
-		return p, errors.New(deny)
-	}
 	copy(p.state[:], h.Sum(nil))
 	return p, nil
 }
@@ -215,6 +208,11 @@ func pinnedGit(repo *gitRepo) (string, error) {
 		overrides += "$" + "{" + key + "+x}"
 	}
 	return "test -z \"" + overrides + "\" && " + shellQuote(repo.git) + " -C " + shellQuote(repo.top), nil
+}
+
+// shellQuote quotes s as one single-quoted shell word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func approvalPath(s string) bool {

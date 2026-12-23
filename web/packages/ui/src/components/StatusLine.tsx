@@ -21,7 +21,7 @@ import {
   type RefObject,
 } from 'react';
 import { sameOutsideTranscript } from '../state';
-import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail } from '../api';
+import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail, type SpecFeature } from '../api';
 import { cn } from '../lib/cn';
 import { lineCountsText } from '../lib/cost';
 import { retryWords, stopWords } from '../lib/stop';
@@ -121,7 +121,11 @@ export interface Live {
  */
 export function liveLine(session: SessionDetail, compacting: boolean): Live | null {
   if (session.setup_started_at)
-    return { mark: 'dot', phase: 'Setting up the worktree', since: session.setup_started_at };
+    return {
+      mark: 'dot',
+      phase: session.setup_spec_kit ? 'Preparing Spec Kit' : 'Setting up the worktree',
+      since: session.setup_started_at,
+    };
   const phase = session.turn_activity?.phase;
   if (compacting || phase?.by === 'compaction')
     return {
@@ -241,13 +245,15 @@ const Sep = ({ className }: Readonly<{ className?: string }>) => (
 );
 
 /** The work column's sections, in their order; the count line and the header's menu open the column at one. */
-export type WorkSection = 'todos' | 'agents' | 'changes' | 'links';
+export type WorkSection = 'todos' | 'agents' | 'spec' | 'changes' | 'links';
 
 /** What the count line counts, each only when the column holds it: the current todo list, the agents, the changes, and that it has checks and links. */
 export interface WorkCounts {
   todos?: { done: number; total: number };
   /** Running agents and commands, else all of them. */
   agents?: { running: number; total: number };
+  /** The Spec Kit feature, with its tasks once they are written. */
+  spec?: SpecFeature;
   changes?: { files: number; additions: number; deletions: number; known: boolean };
   links?: boolean;
 }
@@ -295,8 +301,8 @@ export const CountLine = memo(
     const cue = useCue(hidden ? null : line, session, timing?.id ?? '');
     const shown = hidden ? null : exceptional(line);
     const row = useRef<HTMLDivElement>(null);
-    const { todos, agents, changes, links } = showCounts && !hidden ? counts : NO_COUNTS;
-    const any = !!(todos || agents || changes || links);
+    const { todos, agents, spec, changes, links } = showCounts && !hidden ? counts : NO_COUNTS;
+    const any = !!(todos || agents || spec || changes || links);
     const rowShown = any || !!shown;
     const arrow = (
       <Appear show={jump} className={cn('shrink-0', !rowShown && 'ml-auto')}>
@@ -365,6 +371,16 @@ export const CountLine = memo(
                       onClick={(e) => onOpen('agents', e.currentTarget)}
                     >
                       Agents {agents.total > 0 && <span className={NUM}>{agents.running || agents.total}</span>}
+                    </button>
+                  )}
+                  {spec && (
+                    <button
+                      type="button"
+                      className={COUNT}
+                      aria-label={`Spec, ${spec.tasks ? `${spec.tasks.done} of ${spec.tasks.total} tasks` : spec.name}. Show it`}
+                      onClick={(e) => onOpen('spec', e.currentTarget)}
+                    >
+                      Spec {spec.tasks && <span className={NUM}>{`${spec.tasks.done} of ${spec.tasks.total}`}</span>}
                     </button>
                   )}
                   {changes && (

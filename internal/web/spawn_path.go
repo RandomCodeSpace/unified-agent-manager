@@ -74,7 +74,6 @@ func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCa
 	workdir := caller.workdir
 	across := caller.allowAllOwnerAgent(call.AgentID)
 	dest.leftYolo = caller.leftYolo
-	repos := m.specsReposLocked()
 	m.mu.Unlock()
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -105,9 +104,6 @@ func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCa
 	}
 	if m.inScratch(path) {
 		return dest, errors.New("this folder belongs to No Project")
-	}
-	if inSpecsRepo(path, repos) {
-		return dest, errors.New("this folder belongs to a shared specs repository")
 	}
 	info, err := os.Stat(path)
 	missing := errors.Is(err, fs.ErrNotExist)
