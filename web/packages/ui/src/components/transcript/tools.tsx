@@ -65,8 +65,9 @@ export function useToolActions(item: Item, open: boolean, toggle: () => void, se
   const { name, arg } = toolLabel(t);
   // The files a local file tool read or wrote open in the preview, as their links in a reply do, and so does each one
   // with a recorded edit, whose row has no key of its own for it.
+  const named = localHints(item, workdir ?? '').slice(0, 5);
   const edited = (t?.file_edits ?? []).flatMap((edit) => hintPath(edit.path, workdir ?? '') ?? []);
-  const files = sessionId && openFile ? [...new Set([...localHints(item, workdir ?? '').slice(0, 5), ...edited])] : [];
+  const files = sessionId && openFile ? [...new Set([...named, ...edited])] : [];
   const tails = nameTails(files);
   const items: ActionItem[] = [
     { key: 'toggle', label: open ? 'Collapse' : 'Expand', icon: <ChevronRight />, onSelect: toggle },
@@ -94,8 +95,9 @@ export function useToolActions(item: Item, open: boolean, toggle: () => void, se
     },
   ];
   const copyRaw = () => (t?.output || t?.has_output ? outputCopy.copyBody('output') : inputCopy.copyBody('input'));
-  // The one file that a finished call names stands as its link in the row: a click on it opens the file, not the row.
-  const file = t?.status === 'completed' && files.length === 1 ? files[0] : undefined;
+  // The one file that a finished file tool names stands as its link in the row: a click on it opens the file, not the
+  // row. A command's row says the command, whatever it changed.
+  const file = t?.status === 'completed' && named.length && files.length === 1 ? files[0] : undefined;
   return {
     items,
     anchor,

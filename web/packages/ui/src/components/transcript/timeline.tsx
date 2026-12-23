@@ -236,7 +236,7 @@ const StepCall = memo(function StepCall({
               running={running && t?.status === 'running'}
               className="align-bottom"
             />
-            {words.uam.arg && ` · ${words.uam.arg}`}
+            {words.uam.arg && !file && ` · ${words.uam.arg}`}
           </>
         ) : file ? (
           words.label.slice(0, -name!.length).trimEnd()
