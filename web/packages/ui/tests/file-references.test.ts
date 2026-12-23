@@ -262,45 +262,100 @@ test('a path in plain text links only the exact file, and no search is made for 
   assert.equal(owner.cache.exact('src/none.ts'), null);
 });
 
-test('a name that was missing while a tool changed a file is searched for again; a failed search is tried again later', async (t) => {
-  const { root } = mentions(t, ['gen.py']);
-  const answers = [];
-  const owner = new FileReferences('/repo', (paths, _signal, search) =>
-    search
-      ? new Promise((resolve, reject) => answers.push({ resolve, reject }))
-      : Promise.resolve({ files: paths.map((path) => ({ path, exists: false, kind: 'unavailable', search: true })) }),
-  );
-  t.after(() => owner.stop());
-  owner.observe(root);
-  owner.start();
-  await tick();
-  await tick();
-  assert.equal(answers.length, 1);
-  owner.setItems('main', [tool('create', ['/repo/tools/gen.py'])]);
-  await tick();
-  answers[0].resolve({ files: [{ path: 'gen.py', exists: false, kind: 'unavailable' }] });
-  await tick();
-  assert.equal(owner.cache.get('gen.py'), undefined, 'the answer is from before the edit');
-  assert.equal(answers.length, 2);
-  answers[1].resolve({ files: [{ path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' }] });
-  await tick();
-  assert.equal(owner.cache.answer('gen.py')?.target, 'tools/gen.py');
+for (const [said, file] of [
+  ['missing', { exists: false, kind: 'unavailable' }],
+  ['another file', { exists: false, kind: 'file', target: 'old/gen.py' }],
+])
+  test(`a search from before a tool changed a file does not say that a name is ${said}: it is made again`, async (t) => {
+    const { root } = mentions(t, ['gen.py']);
+    const answers = [];
+    const owner = new FileReferences('/repo', (paths, _signal, search) =>
+      search
+        ? new Promise((resolve) => answers.push(resolve))
+        : Promise.resolve({ files: paths.map((path) => ({ path, exists: false, kind: 'unavailable', search: true })) }),
+    );
+    t.after(() => owner.stop());
+    owner.observe(root);
+    owner.start();
+    await tick();
+    await tick();
+    assert.equal(answers.length, 1);
+    owner.setItems('main', [tool('create', ['/repo/tools/gen.py'])]);
+    await tick();
+    answers[0]({ files: [{ path: 'gen.py', ...file }] });
+    await tick();
+    assert.equal(owner.cache.get('gen.py'), undefined, 'the answer is from before the edit');
+    assert.equal(answers.length, 2);
+    answers[1]({ files: [{ path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' }] });
+    await tick();
+    assert.equal(owner.cache.answer('gen.py')?.target, 'tools/gen.py');
+  });
 
-  owner.cache.clear();
-  owner.focus();
-  await tick();
-  await tick();
-  assert.equal(answers.length, 3);
-  answers[2].reject(new Error('transport'));
-  await tick();
-  assert.equal(owner.cache.get('gen.py'), undefined);
-  owner.focus();
-  await tick();
-  await tick();
-  assert.equal(answers.length, 4);
-  answers[3].resolve({ files: [{ path: 'gen.py', exists: false, kind: 'unavailable' }] });
-  await tick();
-  assert.equal(owner.cache.get('gen.py'), false);
+for (const failing of ['exact paths', 'the search'])
+  test(`${failing}: a failure is tried again by its timer, and a refusal is an answer`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { root } = mentions(t, ['gen.py']);
+    let fail = new Error('transport');
+    let calls = 0;
+    const owner = new FileReferences('/repo', async (paths, _signal, search) => {
+      if (search !== (failing === 'the search'))
+        return { files: paths.map((path) => ({ path, exists: false, kind: 'unavailable', search: true })) };
+      calls++;
+      if (fail) throw fail;
+      return { files: paths.map((path) => ({ path, exists: false, kind: 'file', target: `tools/${path}` })) };
+    });
+    const settle = async (ms = 0) => {
+      t.mock.timers.tick(ms);
+      for (let i = 0; i < 12; i++) {
+        t.mock.timers.tick(0);
+        await Promise.resolve();
+      }
+    };
+    t.after(() => owner.stop());
+    owner.observe(root);
+    owner.start();
+    await settle();
+    assert.equal(calls, 1);
+    assert.equal(owner.cache.get('gen.py'), undefined);
+    await settle(1_999);
+    assert.equal(calls, 1);
+    fail = null;
+    await settle(1);
+    assert.equal(calls, 2);
+    assert.equal(owner.cache.answer('gen.py')?.target, 'tools/gen.py');
+
+    // An instance without the route: the mention is code, not one that waits for ever.
+    owner.cache.clear();
+    fail = Object.assign(new Error('not found'), { status: 404 });
+    owner.focus();
+    await settle();
+    assert.equal(calls, 3);
+    assert.equal(owner.cache.get('gen.py'), false);
+    assert.equal(owner.cache.exact('gen.py'), null);
+    await settle(60_000);
+    assert.equal(calls, 3);
+  });
+
+test('what tools named stays known through a disconnect, also of a subagent that was closed', (t) => {
+  dom(t, 0);
+  const client = {};
+  const lookup = async (paths) => answer(paths);
+  const first = new FileReferences('/repo', lookup, taskFileCache(client, 'task', '/repo'));
+  first.setItems('main', [tool('view', ['Makefile'])]);
+  first.setItems('agent', [tool('view', ['.env'])]);
+  first.removeItems('agent');
+  first.stop();
+  const second = new FileReferences('/repo', lookup, taskFileCache(client, 'task', '/repo'));
+  // The page has no items until the connection is back.
+  second.setItems('main', []);
+  assert.equal(second.eligible('Makefile', 'Makefile'), true);
+  assert.equal(second.eligible('.env', '.env'), true);
+  second.setItems('main', [tool('view', ['README.md'])]);
+  assert.equal(second.eligible('Makefile', 'Makefile'), false);
+  assert.equal(second.eligible('.env', '.env'), true);
+  // A lost sign-in forgets them.
+  second.cache.clear();
+  assert.equal(second.eligible('.env', '.env'), false);
 });
 
 for (const exists of [true, false])

@@ -51,11 +51,25 @@ export class FileCache {
       answer?: FileAnswer;
     }
   >();
+  /**
+   * The paths that tools named, by the source of their items (the Thread, a subagent). They stay for the Thread's
+   * lifetime on this page, so a link that relies on one does not go back to code while the page has no items: during a
+   * disconnect, or of a subagent that was closed.
+   */
+  private readonly hints = new Map<string, ReadonlySet<string>>();
   /** Paths that are no file themselves, for the mentions that no search is made for, until when. */
   private readonly noExact = new Map<string, number>();
   expired?: (path: string) => void;
   constructor(expired?: (path: string) => void) {
     this.expired = expired;
+  }
+  hinted(path: string): boolean {
+    return [...this.hints.values()].some((paths) => paths.has(path));
+  }
+  setHints(source: string, paths: ReadonlySet<string>) {
+    this.hints.delete(source);
+    this.hints.set(source, paths);
+    while (this.hints.size > MAX_HINT_SOURCES) this.hints.delete(this.hints.keys().next().value!);
   }
   bytes = 0;
   get size() {
@@ -140,6 +154,7 @@ export class FileCache {
     this.entries.delete(path);
   }
   clear() {
+    this.hints.clear();
     this.noExact.clear();
     this.entries.clear();
     this.bytes = 0;
@@ -163,6 +178,7 @@ interface Root {
 }
 
 const MAX_TASK_CACHES = 32;
+const MAX_HINT_SOURCES = 256;
 const taskCaches = new WeakMap<object, Map<string, FileCache>>();
 
 /**
@@ -250,11 +266,7 @@ export class FileReferences {
    * name (`.env`, which prose uses for a kind of file) only when a tool named it.
    */
   eligible(text: string, path: string) {
-    return (
-      text.includes('/') ||
-      (looksLikePath(text) && !/^\.[^.]+$/.test(text)) ||
-      [...this.sources.values()].some((source) => source.hints.has(path))
-    );
+    return text.includes('/') || (looksLikePath(text) && !/^\.[^.]+$/.test(text)) || this.cache.hinted(path);
   }
   start() {
     this.active = true;
@@ -337,6 +349,8 @@ export class FileReferences {
     if (previous && (previous.hints.size !== hints.size || [...previous.hints].some((path) => !hints.has(path))))
       changed = true;
     this.sources.set(source, { items, hints });
+    // A page that waits for its items says nothing of them.
+    if (items.length) this.cache.setHints(source, hints);
     if (invalidated) {
       this.epoch++;
       this.controller?.abort();
@@ -351,7 +365,7 @@ export class FileReferences {
       this.demand();
     }
   }
-  /** A closed source's hints stay for the Task's lifetime, so links that rely on them never drop back to code. */
+  /** A closed source's hints stay (`FileCache`), so links that rely on them never drop back to code. */
   removeItems(source: string) {
     const previous = this.sources.get(source);
     if (previous?.items.length) this.sources.set(source, { items: [], hints: previous.hints });
@@ -473,7 +487,7 @@ export class FileReferences {
       this.emit();
       void this.searchNames();
     } catch (error) {
-      this.failed(error, controller.signal);
+      this.failed(error, controller.signal, paths);
     } finally {
       if (this.controller === controller) this.controller = undefined;
       this.demand();
@@ -491,19 +505,15 @@ export class FileReferences {
     try {
       const result = await this.resolve(paths, controller.signal, true);
       if (!this.active || controller.signal.aborted) return;
-      const missing = new Set(
-        result.files.filter((file) => file.kind === 'unavailable' && !file.matches).map((file) => file.path),
-      );
-      for (const path of paths) {
-        // A tool changed a file meanwhile: a name that was missing is searched for again.
-        if (epoch === this.epoch || !missing.has(path)) this.names.delete(path);
-      }
-      for (const file of result.files) if (!this.names.has(file.path)) this.keep(file);
       this.retryDelay = RETRY_MS;
+      // A tool changed a file meanwhile: what this says is from before, so the names are searched for again.
+      if (epoch !== this.epoch) return;
+      for (const path of paths) this.names.delete(path);
+      for (const file of result.files) this.keep(file);
       this.emit();
     } catch (error) {
       for (const path of paths) this.names.delete(path);
-      this.failed(error, controller.signal);
+      this.failed(error, controller.signal, paths);
     } finally {
       if (this.searching === controller) this.searching = undefined;
       void this.searchNames();
@@ -517,13 +527,24 @@ export class FileReferences {
   }
   /**
    * Never cache transport or auth failures. Retry the visible candidates with backoff, as a slow or briefly unreachable
-   * instance must not leave them unlinked for good; a refusal (an instance without file lookups) waits for new demand
-   * instead.
+   * instance must not leave them unlinked for good. A refusal (an instance without file lookups) is an answer: they are
+   * code, and a new mention asks again.
    */
-  private failed(error: unknown, signal: AbortSignal) {
+  private failed(error: unknown, signal: AbortSignal, paths: readonly string[]) {
+    if (!this.active || signal.aborted) return;
     const status = (error as { status?: unknown }).status;
     const transient = typeof status !== 'number' || status === 0 || status === 429 || status >= 500;
-    if (!transient || !this.active || signal.aborted || this.retry !== undefined) return;
+    if (!transient) {
+      // A lost sign-in clears the cache by itself.
+      if (status === 401) return;
+      for (const path of paths) {
+        this.cache.set(path, false);
+        this.cache.setNoExact(path);
+      }
+      this.emit();
+      return;
+    }
+    if (this.retry !== undefined) return;
     this.retry = setTimeout(() => {
       this.retry = undefined;
       this.attempted = new WeakSet();
