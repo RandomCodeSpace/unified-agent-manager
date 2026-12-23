@@ -356,12 +356,14 @@ func TestStopReturnsWhenTheCallerGivesUp(t *testing.T) {
 	}
 }
 
-// folderFiles reads every file under dir, so a test can prove none changed.
+// folderFiles reads every file under dir, so a test can prove none changed. It
+// leaves out the memory that the readers of the usage database share: a running
+// service changes it when it only reads.
 func folderFiles(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	noErr(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || strings.HasSuffix(path, ".db-shm") {
 			return err
 		}
 		info, err := d.Info()
