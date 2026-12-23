@@ -514,6 +514,15 @@ export function install(): {
       epoch,
       items: t.items.slice(start),
       history_before: start > 0 ? itemCursor(t.items[start].id) : '',
+      outline: t.items
+        .filter((i) => i.kind === 'user' || (i.kind === 'tool' && i.tool?.name === 'task'))
+        .map(({ id, kind, time, text, delivery, tool }) => ({
+          id,
+          kind,
+          time,
+          delivery,
+          ...(kind === 'user' ? { text: text?.trim().split('\n')[0].slice(0, 160) } : { tool: { name: tool!.name } }),
+        })),
     };
   };
   // The service's counts across the Threads and the Threads behind them, from their phases as the service derives
@@ -2730,7 +2739,7 @@ export function install(): {
     if ((r = m(/^\/api\/sessions\/([^/]+)\/attachments$/)) && method === 'POST') {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
-      if (t.stage && t.stage !== 'active') return fail(409, `a ${t.stage} thread takes no attachments`);
+      if (t.stage === 'archived') return fail(409, 'the thread is archived');
       const bytes = raw ?? new Uint8Array();
       const sniffed = sniff(bytes);
       if ('status' in sniffed) return fail(sniffed.status, sniffed.error);
@@ -2806,7 +2815,8 @@ export function install(): {
       switch (r[2]) {
         case 'prompt': {
           received.push({ route: 'prompt', session: t.id, body });
-          if (t.stage && t.stage !== 'active') return fail(409, `a ${t.stage} thread takes no messages`);
+          const reopens = t.stage === 'settled' && body.reopen === true;
+          if (t.stage && t.stage !== 'active' && !reopens) return fail(409, `a ${t.stage} thread takes no messages`);
           // As the service: blank text beside files or uploads goes as none; a step's Run gets its agent lines.
           const typed = String(body.text ?? '').trim() ? String(body.text) : '';
           const text = body.spec_step
@@ -2816,6 +2826,7 @@ export function install(): {
           if (extras instanceof Response) return extras;
           if (!text && !extras.files.length && !extras.attachments.length)
             return fail(400, 'prompt text, a file or an attachment is required');
+          if (reopens) touch(t, { stage: 'active', state: 'completed', settled_at: undefined, settled_by: undefined });
           const withAttachments = extras.attachments.length ? { attachments: extras.attachments } : {};
           const sub = {
             request_id: String(body.request_id ?? ''),

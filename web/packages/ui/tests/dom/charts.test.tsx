@@ -367,7 +367,7 @@ describe('charts', () => {
     await user.click(dialog.getByRole('button', { name: 'Pin' }));
     await waitFor(() => expect(tools.getByText('Pinned')).toBeTruthy());
     const menu = await openMenu(user, 'Thread actions');
-    expect(menu.getByRole('menuitem', { name: 'Pinned charts, 3' })).toBeTruthy();
+    expect(menu.getByRole('menuitem', { name: 'Pinned charts 3' })).toBeTruthy();
   });
 
   test('a pin or unpin by an agent changes what the chart tools offer, without a reload', async () => {
@@ -392,12 +392,12 @@ describe('charts', () => {
     await api.unpinChart('p1', pin.id);
     await waitFor(() => expect(tools.getByRole('button', { name: 'Pin to project' })).toBeTruthy());
     const menu = await openMenu(user, 'Thread actions');
-    expect(menu.getByRole('menuitem', { name: 'Pinned charts, 2' })).toBeTruthy();
+    expect(menu.getByRole('menuitem', { name: 'Pinned charts 2' })).toBeTruthy();
   });
 
   test('the pinned charts panel shows each chart, refreshes on demand and unpins', async () => {
     const { user } = await openTask('t-chart');
-    await openFromMenu(user, 'Pinned charts, 2');
+    await openFromMenu(user, 'Pinned charts 2');
     const panel = within(await screen.findByRole('region', { name: 'Charts pinned to unified-agent-manager' }));
     const commits = within(await panel.findByRole('region', { name: 'Commits per day, September' }));
     expect(commits.getByText('5')).toBeTruthy();

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
+import { openTool } from './composer-helpers';
 import { conversation, expect, newThread, openHome, searchableTools, send, test, threadState } from './harness';
 import { mockMcpServer } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -9,10 +10,9 @@ import { ownService } from './shell-helpers';
 // MCP tools are loaded on demand: a request names the tool for the model to search for, and carries no definition of it.
 const TOOL = '"pack_echo"';
 
-/** Opens the open Thread's MCP servers dialog and returns the row of `name`. */
+/** Opens the open Thread's MCP servers dialog from the composer's Tools and returns the row of `name`. */
 async function openMcp(page: Page) {
-  await page.getByRole('button', { name: 'Thread actions' }).click();
-  await page.getByRole('menuitem', { name: 'MCP servers…' }).click();
+  await (await openTool(page, 'Agent')).getByRole('button', { name: 'MCP servers…' }).click();
   const dialog = page.getByRole('dialog', { name: 'MCP servers' });
   const row = (name: string) =>
     dialog

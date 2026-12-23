@@ -14,7 +14,7 @@ import { useChildWork, working } from './childWork';
 
 /** What Send does now, and why it cannot: nothing is sent here (useSend), only decided. */
 export function useSendRules({
-  task: { session, newTask, answering, live, locked, waiting },
+  task: { session, newTask, answering, live, locked, shut, waiting },
   box: { text, files },
   attachments,
   pickers,
@@ -56,6 +56,8 @@ export function useSendRules({
   /** Why nothing can be sent now; empty when it can. */
   function describeBlocked(): string {
     if (waiting) return 'Wait for the thread to load';
+    // Its commands, `/btw` with them, are the open conversation's; only a message reopens it.
+    if (locked && pickers.pendingCommand) return 'Reopen the thread first to run a command';
     if (cardWaits && !cmd) return CARD_FIRST;
     // An aside is a model call too; a bare `/btw` only shows the kept ones.
     if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
@@ -81,12 +83,7 @@ export function useSendRules({
     ? answerEmpty
     : !issues && !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
   const cannotSubmit =
-    !!busy ||
-    locked ||
-    (session.state === 'starting' && !settingUp) ||
-    empty ||
-    !!blocked ||
-    (editing && !edit.preview);
+    !!busy || shut || (session.state === 'starting' && !settingUp) || empty || !!blocked || (editing && !edit.preview);
   // A spec step's Run needs no typed text: its command alone is a turn. It waits for the turn, an upload, the budget and a card.
   // The Thread still works after its turn while a subagent, a background task, a compaction, a queue that is not paused,
   // an open conversation's active objective or a working child Thread is left.

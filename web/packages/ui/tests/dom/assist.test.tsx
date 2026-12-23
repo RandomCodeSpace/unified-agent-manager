@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
-import { composer, openMenu, openTask, renderApp } from './render';
+import { composer, openTask, pickInSubmenu, renderApp } from './render';
 
 /** The suggestion's accessible description, present while the ghost shows. */
 const ghost = () => document.getElementById('composer-suggestion');
@@ -118,8 +118,7 @@ describe('assist', () => {
 
   test('Run again opens a new task linked to the one it repeats', async () => {
     const { user } = await openTask('t3');
-    const menu = await openMenu(user, 'Thread actions');
-    await user.click(menu.getByRole('menuitem', { name: 'Run again' }));
+    await pickInSubmenu(user, 'Run again', 'With the same model');
     expect(await screen.findByText(/Runs again the last message of/)).toBeTruthy();
     await waitFor(() => expect(window.location.hash).not.toBe('#task=t3'));
   });

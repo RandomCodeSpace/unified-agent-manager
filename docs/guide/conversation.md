@@ -44,6 +44,10 @@ You can scroll up while Copilot writes. **Jump to bottom** follows the reply
 again. A very long reply shows only its start until it is complete. **Show full
 message** opens a shortened one.
 
+From eight messages on, a wide window with a mouse shows **your messages** as thin marks at
+the left edge. Point at one to read it, and click to go there. With the keyboard, Tab to
+the marks, use the arrow keys and press Enter.
+
 ## Composer layout
 
 The row under the text has the same buttons in each Thread. Each button has one
@@ -54,7 +58,7 @@ subject.
 | **Attach**, the paper clip | Add files. |
 | **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. |
 | **The shield**, such as **Safe** | Choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
-| **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. |
+| **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. Under **Agent** are also the MCP servers and **Close conversation…**. |
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 
@@ -67,12 +71,17 @@ At the right are the branch, **Stop** while a turn runs, and Send.
   part of the model's name. **Safe** is only the shield, and Autopilot beside
   **Allow all** is a sign with two arrows. While a turn runs and you type on a very
   small phone, the ring comes back after you send.
-- A settled or archived Thread is read-only. Its row shows the state and **Reopen** or
-  **Unarchive**. In a narrow row, one button shows its model, permission and branch.
+- **To continue a settled Thread, write to it.** Send opens it again with your message. If
+  UAM cannot give the message to the agent, the Thread stays settled. Your text stays in the
+  box with the reason, and Send tries again. Reading the Thread or typing a draft does not
+  open it. **Reopen** opens it without a message, for a command or to change the model.
+- An archived Thread is read-only until you **Unarchive** it. In a narrow row, one button
+  shows its model, permission and branch, as in a settled one.
 
 A message can have 256 KiB. On the first line, Up brings back earlier messages,
 without their files. Escape returns to your draft. UAM keeps the draft of a
-Thread, with uploaded files, when you reload the page. You can type while a Thread
+Thread, with uploaded files, when you reload the page. A pencil in the sidebar marks a
+Thread with a draft. You can type while a Thread
 still loads. Send waits until it has loaded.
 
 ## Work column
@@ -204,6 +213,8 @@ Use the paper clip, paste, or drop files on the page.
 | One other file | 10 MiB |
 | Pasted text that becomes the file `pasted-text.txt` | more than 8 KiB |
 
+- UAM makes a larger PNG, JPEG or WebP smaller before it sends it. Point at the
+  name of the file to see what was done.
 - **Keep as text** puts a pasted file back into the message.
 - For images and PDFs, choose a model that reads them. If Send is blocked,
   change the model or remove the file.
@@ -234,6 +245,10 @@ sees the question or the answer.
 `/btw` alone opens the saved answers of the Thread. Ask one question at a time.
 Copilot reports no usage for them, so the Thread's
 [[guide/usage-and-budgets#Budget|budget]] does not count them.
+
+Select text in a reply to ask aside about that part. The small bar at the text also
+has **Quote**, which puts it in your message, and **Copy**. A draft in the message
+box stays: it comes back after the question.
 
 ## Prompt delivery
 
@@ -398,12 +413,12 @@ one. **Conversation only** is the default. You can also restore the files, as in
 If sending fails after the rewind, the conversation is already shorter. Read the
 reason before you try again.
 
-## Run again and Try with another model
+## Run again
 
-Both are in the Thread's menu. They start a new Thread in the same folder with
+**Run again** in the Thread's menu starts a new Thread in the same folder with
 your last message, but without its attachments and without the conversation.
-**Run again** sends at once. **Try with another model…** asks for the model
-first.
+**With the same model** sends at once. **With another model…** asks for the
+model first.
 
 ## Export as Markdown
 

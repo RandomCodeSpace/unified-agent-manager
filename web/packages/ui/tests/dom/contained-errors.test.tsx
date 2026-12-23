@@ -87,12 +87,12 @@ test('a Changes panel that throws closes from its failure line, and opening it a
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   panelThrows = true;
   const { user } = await openTask('t1');
-  await openFromMenu(user, /^Changes, 3 files$/);
+  await openFromMenu(user, /^Changes 3 files$/);
   expect(await screen.findByText('This panel could not be shown.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Close changes' }));
   await waitFor(() => expect(screen.queryByText('This panel could not be shown.')).toBeNull());
   panelThrows = false;
-  await openFromMenu(user, /^Changes, 3 files$/);
+  await openFromMenu(user, /^Changes 3 files$/);
   expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
   quiet.mockRestore();
 });

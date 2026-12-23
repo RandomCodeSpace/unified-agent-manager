@@ -1,9 +1,9 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { openTool, toolsButton } from './composer-helpers';
 import {
   conversation,
   expect,
-  pressMenuKey,
   type Project,
   send,
   startThread,
@@ -30,9 +30,13 @@ const idleThread = async (api: Api, project: Project, name: string) =>
   ).id;
 
 const threads = (page: Page) => page.getByRole('navigation', { name: 'Threads' });
-const menu = async (page: Page) => {
-  await page.getByRole('main').getByRole('button', { name: 'Thread actions' }).click();
-  return page.getByRole('menu');
+/** Closes the open Thread's conversation from the composer's Tools, and confirms. */
+const closeConversation = async (page: Page) => {
+  await (await openTool(page, 'Agent')).getByRole('button', { name: 'Close conversation…' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
+  await confirm.getByRole('button', { name: 'Close conversation' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(threadState(page, 'Idle')).toBeVisible();
 };
 
 test('Settings opens over the Thread; Esc and × bring it back with its scroll position, open rows and Changes panel, and focus on the gear', async ({
@@ -153,16 +157,14 @@ test('Close conversation asks first, closes the CLI session, and the next messag
   await startThread(page, project, 'remember the colour teal');
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  await (await menu(page)).getByRole('menuitem', { name: 'Close conversation' }).click();
-  const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
-  await confirm.getByRole('button', { name: 'Close conversation' }).click();
-  await expect(confirm).toBeHidden();
-  await expect(threadState(page, 'Idle')).toBeVisible();
-  const items = await menu(page);
-  await expect(items.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
-  await expect(items.getByRole('menuitem', { name: 'Close conversation' })).toHaveCount(0);
+  await closeConversation(page);
+  await expect(toolsButton(page)).toBeFocused();
+  // A closed one has nothing to close; its MCP servers stay.
+  const tools = await openTool(page, 'Agent');
+  await expect(tools.getByRole('button', { name: 'MCP servers…' })).toBeVisible();
+  await expect(tools.getByRole('button', { name: 'Close conversation…' })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(items).toBeHidden();
+  await expect(tools).toBeHidden();
 
   await send(page, 'which colour was it');
   await expect(conversation(page).getByText('It was teal.')).toBeVisible();
@@ -172,16 +174,9 @@ test('Close conversation asks first, closes the CLI session, and the next messag
     next.messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('remember the colour teal')),
   ).toBe(true);
 
-  // The row menu closes it too.
-  // The Project's only Thread; its title may not have landed before the close.
-  await threads(page)
-    .getByRole('button', { name: rowName({ project: project.name }) })
-    .focus();
-  await pressMenuKey(page);
-  await page.getByRole('menu').getByRole('menuitem', { name: 'Close conversation' }).click();
-  await confirm.getByRole('button', { name: 'Close conversation' }).click();
-  await expect(confirm).toBeHidden();
-  await expect(threadState(page, 'Idle')).toBeVisible();
+  // On a phone the panel is a sheet, and closes it too.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await closeConversation(page);
 });
 
 test('Close keeps the conversation closed while a slash draft waits; typing in the composer loads the commands again', async ({
@@ -202,11 +197,7 @@ test('Close keeps the conversation closed while a slash draft waits; typing in t
   });
   const open = async () => ((await uam.api('GET', `/api/sessions/${id}`)) as { open: boolean }).open;
 
-  await (await menu(page)).getByRole('menuitem', { name: 'Close conversation' }).click();
-  const confirm = page.getByRole('alertdialog', { name: 'Close this conversation?' });
-  await confirm.getByRole('button', { name: 'Close conversation' }).click();
-  await expect(confirm).toBeHidden();
-  await expect(threadState(page, 'Idle')).toBeVisible();
+  await closeConversation(page);
   // One frame after the closed state shows: the list would have been asked for by now.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
   expect(listed).toEqual([]);

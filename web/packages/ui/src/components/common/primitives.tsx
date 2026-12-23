@@ -1,3 +1,4 @@
+import { Sparkles } from 'lucide-react';
 import {
   createContext,
   startTransition,
@@ -6,14 +7,17 @@ import {
   useEffect,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import { type AccountUsage, type Meta, type Settings } from '../../api';
 import { cn } from '../../lib/cn';
 import { DEFAULT_SETTINGS, type Action } from '../../state';
+import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Spinner } from '../ui/spinner';
+import { Tip } from '../ui/tooltip';
 
 /** Values shared by most of the tree, each seldom new; avoids threading meta/dispatch through every layer. */
 export interface AppContextValue {
@@ -266,27 +270,38 @@ export function useMinuteTick(): number {
   return tick;
 }
 
+/** How long after it took the focus from the field a tap may take to click, in ms. */
+const TAP_MS = 300;
+
 /**
  * In-place rename (T3 Code): an input that takes the row's place, selects its text,
  * saves on Enter or blur and cancels on Esc. IME composition is left alone. An empty
- * value is allowed: it clears the name so the provider's title shows again.
+ * value is allowed: it clears the name so the provider's title shows again. `onSuggest`
+ * puts "Suggest a title" at its end, which ends the edit without saving what is typed.
  */
 export function InlineName({
   initial,
   onSave,
   onCancel,
+  onSuggest,
+  suggesting = false,
   className,
   label = 'Name',
 }: Readonly<{
   initial: string;
   onSave: (value: string) => void;
   onCancel: () => void;
+  /** Has a model write the name; absent where none can. */
+  onSuggest?: () => void;
+  /** One is being written: another waits for it. */
+  suggesting?: boolean;
   className?: string;
   label?: string;
 }>) {
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
+  const pressed = useRef(false);
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
@@ -297,9 +312,16 @@ export function InlineName({
     if (save) onSave(value.trim());
     else onCancel();
   };
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+  const onBlur = (e: FocusEvent<HTMLElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    if (!pressed.current) return finish(true);
+    // On iOS a tap on the button takes the focus from the field, to nowhere, and then clicks: the click goes first.
+    pressed.current = false;
+    window.setTimeout(() => finish(true), TAP_MS);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && e.target === ref.current) {
       e.preventDefault();
       finish(true);
     } else if (e.key === 'Escape') {
@@ -309,18 +331,48 @@ export function InlineName({
     }
   };
   return (
-    <Input
-      ref={ref}
-      size="sm"
-      aria-label={label}
-      className={className}
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
+    // The field and its button are one: the name is saved when the focus leaves both.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- It only hears what its field and button do.
+    <span
+      className={cn('relative flex min-w-0 flex-1 items-center', className)}
       onKeyDown={onKeyDown}
-      onBlur={() => finish(true)}
+      onBlur={onBlur}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-    />
+    >
+      <Input
+        ref={ref}
+        size="sm"
+        aria-label={label}
+        className={cn('h-full', onSuggest && 'pr-8')}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      {onSuggest && (
+        <Tip label={suggesting ? 'A title is being written' : 'Suggest a title'}>
+          <Button
+            size="icon-sm"
+            aria-label="Suggest a title"
+            // Not `disabled`: a press on a disabled button takes the focus out of the field, which saves it.
+            aria-disabled={suggesting || undefined}
+            className="absolute right-0.5 text-muted"
+            // The press leaves the focus in the field, so nothing is saved before the click.
+            onPointerDown={() => {
+              pressed.current = true;
+            }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              pressed.current = false;
+              if (suggesting || done.current) return;
+              finish(false);
+              onSuggest();
+            }}
+          >
+            <Sparkles />
+          </Button>
+        </Tip>
+      )}
+    </span>
   );
 }
 

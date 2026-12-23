@@ -358,7 +358,7 @@ test('the Charts panel runs no command when it opens, and only a pin the owner m
     return route.fulfill({ json: { ...pin('owner', 'Owner pin', true), at: new Date().toISOString() } });
   });
   await page.getByRole('button', { name: 'Thread actions' }).click();
-  await page.getByRole('menuitem', { name: /^Pinned charts, \d+$/ }).click();
+  await page.getByRole('menuitem', { name: /^Pinned charts \d+$/ }).click();
   const panel = page.getByRole('region', { name: /^Charts pinned to / });
   await expect(panel.getByRole('region', { name: 'Legacy pin' }).getByText(/^Snapshot, /)).toBeVisible();
   await expect(panel.getByRole('button', { name: /^Refresh Legacy pin/ })).toHaveCount(0);

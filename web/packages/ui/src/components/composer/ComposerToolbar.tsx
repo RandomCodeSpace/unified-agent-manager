@@ -99,11 +99,19 @@ function AnswerRow({
               anchor={trigger.anchor}
             />
             <ToolsButton task={task} trigger={trigger} onlyFull />
+            {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu, with the Tools
+                panel, whose ring the row has no room for. */}
+            <StopMenu
+              session={session}
+              stop={stop}
+              autopilot={settings.autopilot}
+              busy={busy}
+              locked={locked}
+              tools={trigger}
+            />
           </>
         )}
       </Tools>
-      {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu. */}
-      <StopMenu session={session} stop={stop} autopilot={settings.autopilot} busy={busy} locked={locked} />
       {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
       {question && answering.interaction.elicitation && (
         <Tip label="Dismiss this form without declining it">
@@ -141,7 +149,8 @@ function AnswerRow({
 
 /**
  * One control row (DESIGN.md Composer), each button with one subject: Attach, the model and the permission at left; the
- * ring, the branch, Stop and Send at right. A settled or archived Thread has this row alone, 44px: its state and Reopen first.
+ * ring, the branch, Stop and Send at right. A settled Thread has its state and Reopen first and its settings as text; an
+ * archived one has this row alone, 44px.
  */
 function ControlRow({
   task,
@@ -158,7 +167,7 @@ function ControlRow({
   busy,
   project,
 }: Readonly<ToolbarProps>) {
-  const { session, newTask, subagent, locked } = task;
+  const { session, newTask, subagent, locked, shut } = task;
   const settledRow = locked && !subagent;
   const settingsLocked = !!busy || locked;
   const permission = (
@@ -174,12 +183,18 @@ function ControlRow({
     <div
       className={cn(
         '@container/toolbar flex min-w-0 items-center gap-1',
-        settledRow ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2 max-[23rem]:gap-0.5 max-[23rem]:px-1',
+        settledRow && shut ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2 max-[23rem]:gap-0.5 max-[23rem]:px-1',
       )}
     >
       {settledRow && (
         <>
-          <span className="mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
+          <span
+            className={cn(
+              'mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink',
+              // A narrow row has Attach and Send too: the text field above says that a message reopens it.
+              !shut && 'ml-1.5 @max-md/toolbar:sr-only',
+            )}
+          >
             <Archive aria-hidden="true" className="size-3.5 text-muted @max-md/toolbar:hidden" />
             {session.stage === 'settled' ? 'Settled' : 'Archived'}
           </span>
@@ -192,7 +207,7 @@ function ControlRow({
           )}
         </>
       )}
-      {!locked && <AttachButton task={task} attach={attach} />}
+      {!shut && <AttachButton task={task} attach={attach} />}
       {settings.catalogPending ? (
         // One bar in the chips' 28px height with the delayed Loading line over it, so the row keeps its height and
         // the composer does not move when the catalogs land.
@@ -273,7 +288,7 @@ function ControlRow({
         {subagent ? (
           <NoSendButton />
         ) : (
-          !locked && <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
+          !shut && <SendButton task={task} message={message} rules={rules} busy={busy} handlers={handlers} />
         )}
       </span>
     </div>

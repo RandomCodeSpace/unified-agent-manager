@@ -121,7 +121,8 @@ export const MAX_FILE_REFS = 20;
 export const LIST_ID = 'composer-picker';
 /** The composer's form: Try again on the new thread page sends it. */
 export const COMPOSER_FORM = 'composer-form';
-export const LIMITS_TEXT = 'Images up to 3 MiB, any other file up to 10 MiB · 5 per message';
+export const LIMITS_TEXT =
+  'Images up to 3 MiB (larger ones are made smaller), any other file up to 10 MiB · 5 per message';
 /** Typing pauses this long before the draft is written. */
 export const DRAFT_DELAY = 250;
 /** A touch screen: focusing the composer would raise the keyboard over the conversation (as App's select). */
@@ -194,6 +195,8 @@ export interface NewTask {
   projectId: string;
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
+  /** No Project: there is no file for `@` to add. */
+  noFiles?: boolean;
   /** False when nothing more is to be said here: the page names what did not start, and the draft stays. */
   send: (first: FirstMessage) => Promise<boolean>;
   /** How many open issues are ticked: Send starts a Thread from each, with the text as its instruction. */
@@ -240,8 +243,23 @@ export interface ComposerTask {
   live: boolean;
   /** The composer changes nothing: the Task is read-only, or a subagent is on screen. */
   locked: boolean;
+  /**
+   * The composer takes no message: the Task is archived, or a subagent is on screen. A settled one is `locked` but takes
+   * one, which reopens it as it is sent.
+   */
+  shut: boolean;
   /** The Task is a copy from before a switch: the composer takes text, and sends nothing. */
   waiting: boolean;
+}
+
+/**
+ * Text for the message box, one per press (`n`): the start of a reply ("Tell the agent why" after a Deny), or, with
+ * `how`, text selected in a reply (QuoteBar), to quote in the message or to ask aside about.
+ */
+export interface Fill {
+  text: string;
+  n: number;
+  how?: 'quote' | 'aside';
 }
 
 export interface ComposerProps {
@@ -263,8 +281,8 @@ export interface ComposerProps {
   project?: Project;
   /** A prompt the service accepted or queued, in the mode it went. */
   onSent?: (mode: PromptMode) => void;
-  /** Text to put in the composer, each time `n` changes ("Tell the agent why" after a Deny). */
-  fill?: { text: string; n: number };
+  /** Text to put in the composer, each time `n` changes. */
+  fill?: Fill;
   /** The Task is a copy from before a switch, its present state on the way: the composer takes text, and sends nothing. */
   waiting?: boolean;
 }

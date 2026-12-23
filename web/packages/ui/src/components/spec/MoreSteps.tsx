@@ -1,16 +1,13 @@
-import { Menu as BaseMenu } from '@base-ui/react/menu';
-import { Bug, ChevronDown, ChevronRight, CircleDot, GitBranch, Lightbulb, Puzzle } from 'lucide-react';
+import { Bug, ChevronDown, CircleDot, GitBranch, Lightbulb, Puzzle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { SpecCommandSet, SpecFeature, SpecHook } from '../../api';
-import { cn } from '../../lib/cn';
 import { commandWord, extensionStepsOn, setName } from '../../lib/spec';
 import { hookLabel } from '../../lib/specHooks';
 import { useSettings } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
-import { Menu, type ActionItem } from '../ui/menu';
+import { Menu, Submenu, type ActionItem } from '../ui/menu';
 import type { SpecControl } from './useSpec';
-import { itemClass, menuClass } from '../ui/floating';
 
 /** A set with more commands than this folds into one line that opens a submenu. */
 const FOLD_OVER = 3;
@@ -137,20 +134,17 @@ export function MoreSteps({
 /** A long set as one line, "Intake, Research, Define, Shape, Decide  5 ›", that opens its commands. */
 function FoldedSet({ set, items }: Readonly<{ set: SpecCommandSet; items: ActionItem[] }>) {
   return (
-    <BaseMenu.SubmenuRoot>
-      <BaseMenu.SubmenuTrigger className={cn(itemClass, 'data-popup-open:bg-fill')}>
-        {setIcon(set)}
-        <span className="min-w-0 flex-1 truncate">{items.map((i) => i.label).join(', ')}</span>
-        <span className="text-caption text-muted tabular-nums">{items.length}</span>
-        <ChevronRight />
-      </BaseMenu.SubmenuTrigger>
-      <BaseMenu.Portal>
-        <BaseMenu.Positioner side="right" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-          <BaseMenu.Popup className={cn(menuClass, 'w-max max-w-[min(22rem,calc(100vw-16px))]')}>
-            <Menu.Actions items={items} />
-          </BaseMenu.Popup>
-        </BaseMenu.Positioner>
-      </BaseMenu.Portal>
-    </BaseMenu.SubmenuRoot>
+    <Submenu
+      className="w-max max-w-[min(22rem,calc(100vw-16px))]"
+      row={
+        <>
+          {setIcon(set)}
+          <span className="min-w-0 flex-1 truncate">{items.map((i) => i.label).join(', ')}</span>
+          <span className="text-caption text-muted tabular-nums">{items.length}</span>
+        </>
+      }
+    >
+      <Menu.Actions items={items} />
+    </Submenu>
   );
 }

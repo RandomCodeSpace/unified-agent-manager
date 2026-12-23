@@ -84,7 +84,7 @@ test('a Project added with the folder picker gets its first Thread on the first 
   await expect(page.getByRole('heading', { level: 1, name: 'Mock title for the first thread' })).toBeVisible();
 });
 
-test('Regenerate title asks the model again from the conversation and replaces a typed name, kept after a reload', async ({
+test("Suggest a title, in the name's field, asks the model again from the conversation and replaces a typed name, kept after a reload", async ({
   page,
   project,
   model,
@@ -117,8 +117,14 @@ test('Regenerate title asks the model again from the conversation and replaces a
   await expect(badge.locator('img')).toHaveCount(0);
   fs.mkdirSync(path.join(project.dir, 'public'));
   fs.writeFileSync(path.join(project.dir, 'public/favicon.svg'), projectLogo);
-  await (await menu()).getByRole('menuitem', { name: 'Regenerate title' }).click();
+  // The name half typed is not saved on the way.
+  await (await menu()).getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('main').getByRole('textbox', { name: 'Thread name' }).fill('Half ty');
+  const named: string[] = [];
+  page.on('request', (r) => r.method() === 'PATCH' && named.push(r.postData() ?? ''));
+  await page.getByRole('main').getByRole('button', { name: 'Suggest a title' }).click();
   await expect(heading('Spinning widget fix')).toBeVisible();
+  expect(named).toEqual([]);
   await expect(badge.locator('img')).toHaveJSProperty('naturalWidth', 24);
   await page.reload();
   await expect(heading('Spinning widget fix')).toBeVisible();

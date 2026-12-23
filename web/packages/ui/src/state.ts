@@ -694,7 +694,7 @@ export function reducer(state: State, action: Action): State {
               ...detail,
               seq: d.seq,
               history: d.history,
-              outline: undefined,
+              outline: d.outline,
               history_reason: d.history_reason,
               history_before: d.history_before,
               history_truncated: d.history_truncated,
@@ -772,6 +772,7 @@ export function reducer(state: State, action: Action): State {
               items: trimItems(detail.items, d.items, ''),
               recent_items: detail.recent_items ? trimItems(detail.recent_items, d.items, '') : undefined,
               history_index: detail.history_index ? trimItems(detail.history_index, d.items, '') : undefined,
+              outline: detail.outline && trimItems(detail.outline, d.items, ''),
             },
           };
           for (const agentId of new Set(d.items.flatMap((it) => (it.agent_id ? [it.agent_id] : [])))) {
@@ -979,7 +980,11 @@ function applyFrame(items: Item[], frame: Buffered, agentId: string): Item[] {
   return items;
 }
 
-function trimItems(items: Item[], removed: { id: string; agent_id?: string }[], agentId: string): Item[] {
+function trimItems<T extends { id: string }>(
+  items: T[],
+  removed: { id: string; agent_id?: string }[],
+  agentId: string,
+): T[] {
   const ids = new Set(removed.filter((it) => (it.agent_id ?? '') === agentId).map((it) => it.id));
   return ids.size ? items.filter((it) => !ids.has(it.id)) : items;
 }

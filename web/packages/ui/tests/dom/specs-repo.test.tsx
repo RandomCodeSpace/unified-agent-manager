@@ -5,7 +5,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { MOCK_SPECS_REPO } from '../../src/mock/specs-repo';
-import { withUam, composer, renderApp, sidebar, type User, openFromMenu } from './render';
+import { withUam, composer, renderApp, sidebar, type User, openFeature } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -166,7 +166,7 @@ describe('a Thread with a specs repo', () => {
   test('the Feature panel says where the feature is, and its files open from the specs repo', async () => {
     const { user } = open('#task=t3', 'tasks', '1');
     await waitFor(() => expect(composer()?.disabled).toBe(false));
-    await openFromMenu(user, /^Spec Kit: Tasks/);
+    await openFeature(user, /^Spec Kit: Tasks/);
     const panel = within(await screen.findByRole('region', { name: "The feature's steps" }));
     expect(panel.getByText(/^specs repo · team-specs\/unified-agent-manager\//)).toBeTruthy();
     const file = panel.getByTitle(/^team-specs\/unified-agent-manager\/specs\/.+\/spec\.md$/);

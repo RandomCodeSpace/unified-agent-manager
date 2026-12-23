@@ -240,7 +240,8 @@ func (m *Manager) upload(id, name string, data []byte, selectedModel *string) (a
 	case selectedModel != nil && (model == "" || m.modelLocked(s.provider, model).ID == ""):
 		err = newError(http.StatusBadRequest, "model must be an offered model ID")
 	default:
-		if err = s.readOnlyLocked(); err == nil {
+		// A settled Thread takes a draft's files: its next prompt can reopen it.
+		if err = s.readOnlyLocked(); err == nil || s.stage == StageSettled {
 			err = mediaAllowed(model, m.modelLocked(s.provider, model).Media, mime)
 		}
 	}

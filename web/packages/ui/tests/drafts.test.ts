@@ -7,6 +7,7 @@ import {
   createRequest,
   draftKey,
   draftSent,
+  hasDraft,
   newTaskKey,
   parseDraft,
   readDraft,
@@ -14,6 +15,7 @@ import {
   staleDraftKeys,
   sweepsStale,
   takeBack,
+  watchDrafts,
   writeDraft,
 } from '../src/lib/drafts.ts';
 
@@ -155,6 +157,62 @@ test('a message on its way is no draft, and stays stored for a reload until its 
   assert.deepEqual(parseDraft(held.get('k')), full, 'the empty composer does not clear it');
   ended(true, { left: NO_DRAFT });
   assert.equal(held.has('k'), false);
+});
+
+test('the sidebar hears when a Thread starts or stops holding a draft, not of each word', (t) => {
+  const held = storage(t);
+  held.set('uam.draft.a', JSON.stringify(full));
+  held.set('uam.draft.set', JSON.stringify({ ...NO_DRAFT, settings: { model: 'm', effort: '', context_size: '' } }));
+  let calls = 0;
+  const stop = watchDrafts(() => calls++);
+  t.after(stop);
+  assert.equal(hasDraft('a'), true, 'one kept from before');
+  assert.equal(hasDraft('set'), false, 'only a chosen model is no message');
+  assert.equal(hasDraft('b'), false);
+  const key = draftKey('b');
+  for (const text of ['t', 'ty', 'typ']) writeDraft(key, { ...NO_DRAFT, text });
+  assert.equal(calls, 1);
+  assert.equal(hasDraft('b'), true);
+  writeDraft(key, { ...NO_DRAFT, text: '  ' });
+  assert.equal(hasDraft('b'), false);
+  writeDraft(key, full);
+  const ended = draftSent(key, full);
+  assert.equal(hasDraft('b'), false, 'one on its way is no draft');
+  ended(true, { why: 'offline' });
+  assert.equal(hasDraft('b'), true, 'and is one again when it did not go');
+  draftSent(key, full)(true, { left: NO_DRAFT });
+  assert.equal(hasDraft('b'), false);
+  assert.equal(calls, 6);
+});
+
+test('what another tab wrote counts also when nothing watched, and when it cleared the whole storage', (t) => {
+  const held = storage(t);
+  const listeners = new Set<(e: { key: string | null }) => void>();
+  // Node has neither: a page hears of another tab's writes on its window.
+  const page = globalThis as unknown as Record<string, unknown>;
+  page.addEventListener = (_: string, f: never) => listeners.add(f);
+  page.removeEventListener = (_: string, f: never) => listeners.delete(f);
+  t.after(() => {
+    delete page.addEventListener;
+    delete page.removeEventListener;
+  });
+  const tell = (key: string | null) => {
+    for (const f of listeners) f({ key });
+  };
+  const key = draftKey('c');
+  // Nothing watches yet, and no event tells of the other tab.
+  writeDraft(key, full);
+  assert.equal(hasDraft('c'), true);
+  held.delete(key);
+  assert.equal(hasDraft('c'), false, 'sent by another tab');
+  let calls = 0;
+  const stop = watchDrafts(() => calls++);
+  t.after(stop);
+  for (const id of ['c', 'd']) writeDraft(draftKey(id), full);
+  assert.deepEqual([hasDraft('c'), hasDraft('d'), calls], [true, true, 2]);
+  held.clear();
+  tell(null);
+  assert.deepEqual([hasDraft('c'), hasDraft('d'), calls], [false, false, 4]);
 });
 
 test('a message that went leaves what was typed since; its own composer says what is left', (t) => {

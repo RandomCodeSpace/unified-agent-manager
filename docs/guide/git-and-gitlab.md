@@ -108,10 +108,10 @@ the feature branch itself.** UAM can also clean up branches after their
 work lands on the default branch, including after manual settlement.
 It recognizes recorded branches and the legacy `uam/` namespace.
 
-To continue a Thread whose worktree is gone, reopen it and send a message. UAM
-makes the worktree again from the branch. If UAM removed the merged branch, it
-starts from origin's default branch. If the branch is gone for another reason,
-restore it yourself first.
+To continue a Thread whose worktree is gone, send a message. UAM makes the
+worktree again from the branch. Until then, the `@` list shows the files of the
+branch. If UAM removed the merged branch, it starts from origin's default
+branch. If the branch is gone for another reason, restore it yourself first.
 
 ## Worktree setup
 
@@ -330,12 +330,15 @@ folder without a repository, **Set up git here** makes one. The
 
 ## Project web link
 
-The Thread's menu has two links to the web.
+**Open on the web** in the Thread's menu has the pages of the Thread, with its
+merge request and its issue.
 
-- **Open project on the web** opens the repository. The same link is beside the
-  Project in **Search**.
-- **Open fix-login on the web** opens the branch, here `fix-login`. If the
-  branch is not on origin, the entry says so and opens the default branch.
+- **Project** opens the repository. The same link is beside the Project in
+  **Search**.
+- **Branch fix-login** opens the branch, here `fix-login`. If the branch is not
+  on origin, the entry says so and opens the default branch.
+
+With one page only, the menu names that page itself.
 
 UAM finds both addresses from `origin`. For another host, open **Edit project →
 Branch link** and enter an address with `{branch}` once, such as
@@ -396,8 +399,8 @@ page, with the new Threads in the sidebar. With a limit of working Threads, a li
 above the message box tells how many
 [[guide/threads#Threads that wait to start|wait to start]].
 
-The Thread's name is the issue's number and title. **Open issue #12** in the
-Thread's menu and **Issue #12** in the work column open the issue. While a
+The Thread's name is the issue's number and title. **Issue #12** opens the
+issue, in the work column and in the Thread's menu under **Open on the web**. While a
 Thread with the issue is open, the list shows **In a thread** in place of a
 check box, and UAM starts no second one in that Project. Settle or archive
 the Thread to start again from the issue.

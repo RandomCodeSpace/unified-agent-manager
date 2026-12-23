@@ -280,9 +280,9 @@ test.describe('on a phone', () => {
     await expect(values).toBeHidden();
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      await expect(bar.getByText('Settled', { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(bar.getByRole('button', { name: /^Model: |^Permissions: / })).toHaveCount(0);
-      for (const b of [reopen, values, toolsButton(page)]) await expect(b).toBeInViewport({ ratio: 1 });
+      const sends = bar.getByRole('button', { name: 'Send', exact: true });
+      for (const b of [reopen, values, toolsButton(page), sends]) await expect(b).toBeInViewport({ ratio: 1 });
       await usable(page, bar);
     }
     await values.tap();

@@ -213,7 +213,7 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   const reviewer = agents.getByRole('radio', { name: 'reviewer Reviews code carefully' });
   // While the turn runs the choice cannot change.
   await expect(reviewer).toBeDisabled();
-  await tools.getByRole('button', { name: 'Close' }).click();
+  await tools.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Stop turn' }).click();
   await expect(threadState(page, 'Stopped')).toBeVisible();
 
@@ -221,7 +221,7 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   await expect(reviewer).toBeEnabled();
   await reviewer.click();
   await expect(reviewer).toBeChecked();
-  await tools.getByRole('button', { name: 'Close' }).click();
+  await tools.getByRole('button', { name: 'Close', exact: true }).click();
   await send(page, 'review this please');
   await expect(conversation(page).getByText('Reviewed.')).toBeVisible();
   const served = model.served();

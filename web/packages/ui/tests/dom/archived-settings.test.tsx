@@ -42,8 +42,13 @@ describe('Settings → Archived', () => {
   test("a row's menu holds the Task actions; Delete confirms, then the row leaves", async () => {
     const { user, list } = await openArchived();
     const menu = await openMenu(user, 'Actions for Pin GitHub Actions to Node 24');
-    expect(menu.getByRole('menuitem', { name: 'Run again' })).toBeTruthy();
-    expect(menu.getByRole('menuitem', { name: 'Export as Markdown' })).toBeTruthy();
+    expect(menu.getAllByRole('menuitem').map((row) => row.textContent)).toEqual([
+      'Rename',
+      'Run again',
+      'Export as Markdown',
+      'Unarchive',
+      'Delete',
+    ]);
     await user.click(menu.getByRole('menuitem', { name: 'Delete' }));
     const confirm = await screen.findByRole('alertdialog', { name: /Delete “Pin GitHub Actions to Node 24”\?/ });
     await user.click(within(confirm).getByRole('button', { name: 'Delete thread' }));

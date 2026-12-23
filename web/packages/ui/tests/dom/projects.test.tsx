@@ -5,7 +5,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
 import { AddProjectDialog, RemoveProjectDialog } from '../../src/components/Projects';
 import { install } from '../../src/mock/install';
-import { openMenu, openSearch, openTask, renderApp, sidebar, type User } from './render';
+import { openMenu, openSearch, openTask, pickInSubmenu, renderApp, sidebar, type User } from './render';
 
 async function addProjectDialog(user: User) {
   const side = await sidebar();
@@ -477,14 +477,12 @@ describe('project filter', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     onTestFinished(() => open.mockRestore());
     const known = await openTask('t8');
-    await known.user.click(
-      (await openMenu(known.user, 'Thread actions')).getByRole('menuitem', { name: 'Open project on the web' }),
-    );
+    await pickInSubmenu(known.user, 'Open on the web', 'Project');
     expect(open).toHaveBeenCalledWith('https://gitlab.example.com/web/notes-site', '_blank', 'noopener,noreferrer');
     known.unmount();
     const unknown = await openTask('t6');
     const menu = await openMenu(unknown.user, 'Thread actions');
-    expect(menu.queryByRole('menuitem', { name: 'Open project on the web' })).toBeNull();
+    expect(menu.queryByRole('menuitem', { name: /on the web$/ })).toBeNull();
   });
 
   test('Search scopes thread names and conversations, then clears the scope without losing the query', async () => {

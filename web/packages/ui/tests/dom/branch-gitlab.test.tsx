@@ -9,7 +9,7 @@ import { api, type GitLabPipelineState } from '../../src/api';
 import { GitLabItemsContext, useGitLabOrigin } from '../../src/components/GitLabStrip';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
-import { withUam, openMenu, openTask, wide } from './render';
+import { withUam, openMenu, openSubmenu, openTask, wide } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -285,9 +285,10 @@ test('the merge request is a row of the work column, and the actions menu holds 
   expect(await screen.findByRole('link', { name: 'Merge request !42: open' })).toBeTruthy();
   const header = screen.getByRole('group', { name: /^State: / });
   expect(within(header).queryByRole('link')).toBeNull();
-  const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: /^Open (?!project on).+ on the web$|is not pushed/ })).toBeTruthy();
-  expect(menu.getByRole('menuitem', { name: 'Open merge request !42' })).toBeTruthy();
+  await openMenu(user, 'Thread actions');
+  const web = await openSubmenu(user, 'Open on the web');
+  expect(web.getByRole('menuitem', { name: /^Branch / })).toBeTruthy();
+  expect(web.getByRole('menuitem', { name: 'Merge request !42' })).toBeTruthy();
 });
 
 test.each(['Check out a branch to follow its pipelines.', 'The tracked commit is no longer on the current branch.'])(

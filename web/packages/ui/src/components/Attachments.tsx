@@ -40,6 +40,10 @@ export interface Pending {
   abort?: () => void;
   /** The pasted text a paste chip holds, for Keep as text. */
   text?: string;
+  /** What is done to the image before it uploads: "Making it smaller…". */
+  working?: string;
+  /** What was done to it: "made smaller: 4032 × 3024 to 2000 × 1500". */
+  note?: string;
 }
 
 const KIND_LABEL: Record<Kind, string> = { image: 'Image', pdf: 'PDF', text: 'Text', file: 'File' };
@@ -76,6 +80,7 @@ function Thumb({
 /** The chip's second line: the refusal, the upload's progress, or the stored file's size and type. */
 function uploadState(item: Pending): string | undefined {
   if (item.status === 'error') return item.error;
+  if (item.working) return item.working;
   if (item.status === 'uploading') return `Uploading… ${Math.round(item.progress * 100)}%`;
   return `${formatSize(item.size)} · ${KIND_LABEL[item.kind]}`;
 }
@@ -107,9 +112,14 @@ export function UploadChip({
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <span
           className="truncate text-ui text-ink"
-          title={item.text === undefined ? item.name : item.text.split('\n', 6).join('\n').slice(0, 400)}
+          title={
+            item.text === undefined
+              ? [item.name, item.note].filter(Boolean).join(', ')
+              : item.text.split('\n', 6).join('\n').slice(0, 400)
+          }
         >
           {item.name}
+          {item.note && <span className="sr-only">, {item.note}</span>}
         </span>
         <span
           className={cn('truncate text-caption tabular-nums text-muted', failed && 'text-error')}

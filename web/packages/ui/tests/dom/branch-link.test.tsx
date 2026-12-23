@@ -1,28 +1,24 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
-import { openMenu, openSearch, openTask, sidebar, type User } from './render';
+import { editProject, openMenu, openSearch, openSubmenu, openTask, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
 const GITHUB_PATH = 'M9 19c';
 const GITLAB_PATH = 'M21 14l';
 
-async function editProject(user: User, name: string) {
-  const side = await sidebar();
-  await user.click(side.getByRole('button', { name: 'Search threads' }));
-  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: `Edit ${name}` }));
-  return within(await screen.findByRole('dialog', { name: /Edit project/ }));
-}
-
 const mark = (link: HTMLElement) => link.querySelector('path')?.getAttribute('d') ?? '';
 
 /** The branch's row in the Thread menu: its mark, and the address a press opens. */
 async function branchItem(user: User, name: string) {
   const open = vi.spyOn(window, 'open').mockReturnValue(null);
-  const item = (await openMenu(user, 'Thread actions')).getByRole('menuitem', { name });
+  await openMenu(user, 'Thread actions');
+  const item = (await openSubmenu(user, 'Open on the web')).getByRole('menuitem', { name });
   const svg = item.querySelector('svg')!;
-  await user.click(item);
+  act(() => item.focus());
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(open).toHaveBeenCalled());
   const [href, target, features] = open.mock.lastCall ?? [];
   open.mockRestore();
   expect(target).toBe('_blank');
@@ -32,7 +28,7 @@ async function branchItem(user: User, name: string) {
 
 test("the Thread menu opens a pushed branch on GitHub, with GitHub's mark", async () => {
   const { user } = await openTask('t3');
-  const branch = await branchItem(user, 'Open feat/web-project-defaults-and-sidebar-revamp on the web');
+  const branch = await branchItem(user, 'Branch feat/web-project-defaults-and-sidebar-revamp');
   expect(branch.href).toBe(
     'https://github.com/RandomCodeSpace/unified-agent-manager/tree/feat/web-project-defaults-and-sidebar-revamp',
   );
@@ -41,14 +37,14 @@ test("the Thread menu opens a pushed branch on GitHub, with GitHub's mark", asyn
 
 test('an unpushed branch opens the default branch and says so', async () => {
   const { user } = await openTask('t15');
-  const branch = await branchItem(user, 'uam/remove-unused-exports is not pushed: open main');
+  const branch = await branchItem(user, 'Branch main: uam/remove-unused-exports is not pushed');
   expect(branch.href).toBe('https://github.com/RandomCodeSpace/unified-agent-manager/tree/main');
 });
 
-test('a Project without a branch link has no branch link', async () => {
+test('a Thread with no page on the web has no row for one', async () => {
   const { user } = await openTask('t6');
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.queryByRole('menuitem', { name: /^(?:Open \S+ on the web|.*is not pushed)/ })).toBeNull();
+  expect(menu.queryByRole('menuitem', { name: /web|is not pushed/ })).toBeNull();
 });
 
 test('a self-hosted GitLab project keeps its mark in Search and the Thread menu', async () => {
@@ -64,13 +60,14 @@ test('a self-hosted GitLab project keeps its mark in Search and the Thread menu'
   expect(link.getAttribute('href')).toBe(url);
   expect(mark(link)).toMatch(new RegExp(`^${GITLAB_PATH}`));
   await user.keyboard('{Escape}');
-  const menu = await openMenu(user, 'Thread actions');
-  expect(mark(menu.getByRole('menuitem', { name: 'Open project on the web' }))).toMatch(new RegExp(`^${GITLAB_PATH}`));
+  await openMenu(user, 'Thread actions');
+  const web = await openSubmenu(user, 'Open on the web');
+  expect(mark(web.getByRole('menuitem', { name: 'Project' }))).toMatch(new RegExp(`^${GITLAB_PATH}`));
 });
 
 test('Edit project detects, refuses and saves the branch link, and the Thread menu follows it', async () => {
   const { user } = await openTask('t8');
-  const branch = await branchItem(user, 'Open main on the web');
+  const branch = await branchItem(user, 'Branch main');
   expect(branch.href).toBe('https://gitlab.example.com/web/notes-site/-/tree/main');
   expect(branch.mark).toMatch(new RegExp(`^${GITLAB_PATH}`));
 
@@ -96,11 +93,11 @@ test('Edit project detects, refuses and saves the branch link, and the Thread me
     name: 'notes-site',
     branch_link: 'https://code.example.com/notes/tree/{branch}',
   });
-  const plain = await branchItem(user, 'Open main on the web');
+  const plain = await branchItem(user, 'Branch main');
   expect(plain.href).toBe('https://code.example.com/notes/tree/main');
   expect(plain.svg.classList.contains('lucide-external-link')).toBe(true);
 
-  // A rename leaves the link out; clearing it takes the row out of the menu.
+  // A rename leaves the link out; clearing it leaves the project alone, which then stands in the menu itself.
   dialog = await editProject(user, 'notes-site');
   await user.click(dialog.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
@@ -111,7 +108,8 @@ test('Edit project detects, refuses and saves the branch link, and the Thread me
   await user.clear(dialog.getByRole('textbox', { name: 'Branch link' }));
   await user.click(dialog.getByRole('button', { name: 'Save' }));
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.queryByRole('menuitem', { name: 'Open main on the web' })).toBeNull();
+  expect(menu.queryByRole('menuitem', { name: 'Open on the web' })).toBeNull();
+  expect(menu.getByRole('menuitem', { name: 'Open project on the web' })).toBeTruthy();
   requests.mockRestore();
 });
 

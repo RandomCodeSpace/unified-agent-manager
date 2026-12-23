@@ -154,6 +154,20 @@ test('server trims remove only matching agent items and replay in order across a
   assert.equal(fresh.agents.helper.items[0].text, 'recreated after trim');
 });
 
+test('a server trim takes a message out of the outline too, so no mark stands for one that is gone', () => {
+  let state = loading();
+  const outline = ['old', 'kept'].map((id) => ({ id, kind: 'user', time: '2026-12-01T10:00:00Z', text: id }));
+  state = { ...state, detail: { ...state.detail, outline } };
+  const trim = { name: 'items_trimmed', seq: 11, session_id: 'task', items: [{ id: 'kept', agent_id: 'helper' }] };
+  state = update(state, trim);
+  assert.equal(state.detail.outline, outline);
+  state = update(state, { ...trim, seq: 12, items: [{ id: 'old' }] });
+  assert.deepEqual(
+    state.detail.outline.map((item) => item.id),
+    ['kept'],
+  );
+});
+
 test('tool output deltas batch in order and a final item replaces the streamed output', () => {
   const start = {
     id: 'tool',

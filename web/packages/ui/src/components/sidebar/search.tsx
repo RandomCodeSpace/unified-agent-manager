@@ -5,6 +5,8 @@ import { describeError, taskName, type Project, type SearchResults, type Session
 import { cn } from '../../lib/cn';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
 import { openAtTurn } from '../../lib/turnTarget';
+import { useLateCode } from '../../lib/useLateCode';
+import { useCodeLost } from '../common/primitives';
 import { ProjectBadge } from '../common/status';
 import { KeyHints, SearchProjects } from '../ProjectPicker';
 import { useTaskActions } from '../taskActions';
@@ -15,11 +17,16 @@ import type { WorkspaceActions } from './controls';
 import { NAV, onListKeyDown } from './keys';
 import { ThreadLists } from './tree';
 
+/** The pages of Settings name what can be found, and are read with the first word typed here; without them the search goes on. */
+const loadHits = () => import('./settingHits');
+
 /** The name matches the search shows; the status line counts the rest. */
 const SPOTLIGHT_CAP = 50;
 
 /** Words shorter than this search names only: a prefix that short matches nearly every conversation. */
 const CONVERSATION_QUERY = 3;
+/** And words shorter than this name nearly every setting. */
+const SETTINGS_QUERY = 2;
 
 /**
  * The Threads whose conversation holds the search words, under the name matches: the Copilot CLI's own index, read
@@ -142,6 +149,7 @@ export function SearchDialog({
     setSpotlight(false);
   };
   const searching = !!query.trim();
+  const settings = useLateCode(query.trim().length >= SETTINGS_QUERY && loadHits, useCodeLost());
   const matches = useMemo(
     () => (spotlight && searching ? sidebarTasks(projects, sessions, actions.filter, query) : []),
     [spotlight, searching, projects, sessions, actions.filter, query],
@@ -165,6 +173,12 @@ export function SearchDialog({
         sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
         listed={new Set(named.map((s) => s.id))}
       />
+      {settings && (
+        <settings.SettingHits
+          query={query}
+          onOpen={(page, setting) => leaveSearch(() => actions.onSettings({ page, setting }))}
+        />
+      )}
     </>
   );
   const pickProject = (id: string | null) => {
@@ -230,7 +244,11 @@ export function SearchDialog({
           ref={search}
           type="search"
           aria-label="Search threads"
-          placeholder={chosen ? 'Search threads and conversations' : 'Search projects, threads and conversations'}
+          placeholder={
+            chosen
+              ? 'Search threads, conversations and settings'
+              : 'Search projects, threads, conversations and settings'
+          }
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={searchKeys}

@@ -65,6 +65,10 @@ type turnInput struct {
 	// goes. A queued step keeps step until it is sent.
 	specStep bool
 	step     *specStep
+	// reopen has the prompt make a settled Thread active again
+	// (PromptRequest.Reopen). Past submit's checks it is set only when the
+	// Thread was settled: a prompt that is not taken then leaves no record.
+	reopen bool
 }
 
 // fromOwner reports whether the prompt, sent as reqID, is the owner's: their
@@ -129,7 +133,7 @@ func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
 	if err := m.refuseSignedOut(s, req.Settings); err != nil {
 		return Submission{}, err
 	}
-	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specStep: req.SpecStep}, req.RequestID, mode)
+	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specStep: req.SpecStep, reopen: req.Reopen}, req.RequestID, mode)
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
@@ -162,7 +166,8 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, errShuttingDown
 	}
-	if err := s.readOnlyLocked(); err != nil {
+	in.reopen = in.reopen && s.stage == StageSettled
+	if err := s.readOnlyLocked(); err != nil && !in.reopen {
 		m.mu.Unlock()
 		return Submission{}, err
 	}
@@ -187,6 +192,14 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	}
 	workdir := s.workdir
 	m.mu.Unlock()
+	if in.reopen {
+		// Its files are there once its worktree is.
+		release, err := m.reopenWorktree(s)
+		if err != nil {
+			return Submission{}, err
+		}
+		defer release()
+	}
 	// Checked before anything is queued or sent; a queued prompt's files are
 	// checked again when it is sent.
 	if _, err := checkFiles(workdir, in.files); err != nil {
@@ -252,6 +265,18 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		return Submission{}, err
 	}
 	defer m.holdUploadsLocked(uploads)()
+	if in.reopen {
+		// Nothing stands against the prompt now. s.op has kept the stage since.
+		err := m.reopenForPromptLocked(s)
+		if m.closed {
+			_, err = m.settleAgainLocked(s), errShuttingDown
+		}
+		if err != nil {
+			m.mu.Unlock()
+			return Submission{}, err
+		}
+		defer m.settleAgain(s) // unless the prompt is taken
+	}
 	if in.owner && (willQueue || mode == ModeSteer && turnRunning(state) || !busy(state) && s.queueSending == nil) {
 		// Here the request is new (s.op is held, and no outcome of it was
 		// found) and nothing of it has reached the provider. A message that
@@ -286,6 +311,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	s.starting = true
 	m.mu.Unlock()
 	defer m.releasePlace(s)
+	defer m.settleAgain(s) // before the place is free
 	if selection == current {
 		// Let checkedPrompt/openLocked retain their saved-model and holder
 		// checks. A queued snapshot keeps settings for dispatch validation.
@@ -311,14 +337,21 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 // caller holds s.op and mu, which it releases.
 func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*upload, reqID string, resume, waits bool) (Submission, error) {
 	sub, err := m.enqueueLocked(s, in, uploads, reqID, waits)
-	if err == nil && resume {
-		m.resumeQueueLocked(s)
+	reopening := s.reopening
+	if err == nil {
+		s.reopening = nil // the queue has it
+		if resume {
+			m.resumeQueueLocked(s)
+		}
 	}
 	m.mu.Unlock()
 	if err == nil {
 		err = m.saveQueued(s, reqID)
 	}
 	if err != nil {
+		m.mu.Lock()
+		s.reopening = reopening // submit settles it again
+		m.mu.Unlock()
 		return Submission{}, err
 	}
 	return sub, nil
@@ -338,6 +371,17 @@ func (m *Manager) unsent(s *webSession, reqID, msg string) (Submission, error) {
 // was sent and nothing was recorded; otherwise the outcome is recorded, and a
 // prompt that was not accepted pauses the queue.
 func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, error) {
+	// refuse ends a prompt the provider had nothing of for err.
+	refuse := func(err error) (Submission, error) {
+		if in.reopen {
+			if m.isClosed() {
+				err = errShuttingDown
+			}
+			return Submission{}, err
+		}
+		_, msg := errorStatus(err)
+		return m.unsent(s, reqID, msg)
+	}
 	if sub, found, err := m.checkedPrompt(s, reqID); found || err != nil {
 		return sub, err
 	}
@@ -351,8 +395,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		if errors.Is(err, errShuttingDown) || errors.Is(err, errStoppedFirst) {
 			return Submission{}, err
 		}
-		_, msg := errorStatus(err)
-		return m.unsent(s, reqID, msg)
+		return refuse(err)
 	}
 	if in.settings != nil {
 		m.mu.Lock()
@@ -364,15 +407,13 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			return Submission{}, errTurnRunning
 		}
 		if selectionErr != nil {
-			_, msg := errorStatus(selectionErr)
-			return m.unsent(s, reqID, msg)
+			return refuse(selectionErr)
 		}
 		// An unchanged empty model is a legacy provider-default selection.
 		// It needs no switch (SetModel intentionally rejects a new empty ID).
 		if current != *in.settings {
 			if _, err := m.setModelLocked(s, &in.settings.Model, &in.settings.Effort, &in.settings.ContextSize); err != nil {
-				_, msg := errorStatus(err)
-				return m.unsent(s, reqID, msg)
+				return refuse(err)
 			}
 		}
 	}
@@ -384,7 +425,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.mu.Unlock()
 	realWorkdir := realPath(workdir)
 	if conv == nil {
-		return m.unsent(s, reqID, msgConversationNotOpen)
+		return refuse(newError(http.StatusConflict, msgConversationNotOpen))
 	}
 	var files []agentapi.File
 	var blobs []agentapi.Blob
@@ -395,8 +436,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		blobs, err = m.readBlobs(s.id, uploads)
 	}
 	if err != nil {
-		_, msg := errorStatus(err)
-		return m.unsent(s, reqID, msg)
+		return refuse(err)
 	}
 	if in.command != "" {
 		if err := m.commandOffered(conv, in.command); err != nil {
@@ -418,7 +458,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if s.conv != conv {
 		m.mu.Unlock()
-		return m.unsent(s, reqID, msgConversationNotOpen)
+		return refuse(newError(http.StatusConflict, msgConversationNotOpen))
 	}
 	// Stop may have reached a spawned Thread while its first conversation
 	// was opening.
@@ -559,8 +599,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.mu.Unlock()
 
 	sent, saved := m.sentPromptOf(s, in, uploads, reqID, in.resend != nil && in.resend.sent.Steer)
-	reserveErr := m.reservePrompt(s, reqID, sent, saved)
+	reserveErr := m.reservePrompt(s, reqID, sent, saved, in.reopen)
 	err = reserveErr
+	var reopening *settledAs
 	if err == nil {
 		// Saving the reservation gave a Stop time too. This is the last
 		// check before the provider has the prompt: a Stop after it finds
@@ -574,7 +615,11 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			// A Hold, Safe, a decline or the switch off while the mark was
 			// saved: the step does not go.
 			err = errSpecOvertaken
+		} else if in.reopen && s.reopening == nil {
+			err = errShuttingDown // which settled the Thread again
 		} else {
+			// From here on the provider may have it: the Thread is active.
+			reopening, s.reopening = s.reopening, nil
 			// The turn's events can arrive before the send returns.
 			m.armPeerLocked(s, in.peer)
 			s.restartNote = ""
@@ -679,14 +724,28 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.setBase(StateCancelled, "")
 		s.stopReason, s.stopBy, s.stopCode = "", "", stopOwner
 	}
+	if reopening != nil && !m.closed && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		// The provider surely did not take it. A stopping service cannot tell:
+		// the next start does (checkSent).
+		s.reopening = reopening
+	}
+	settled := s.reopening != nil
+	var closing agentapi.Conversation
+	if settled {
+		closing = m.settleAgainLocked(s)
+		before = m.summaryLocked(s)
+	}
 	// A state put back after a send that started no turn is no turn's end.
 	s.sendUndone = s.turnSeq == mark
 	m.changedLocked(s, before)
 	s.sendUndone = false
 	m.mu.Unlock()
+	if closing != nil {
+		m.closeConversation(closing)
+	}
 	log.Warn("web prompt submission failed", "session", s.id, "error", err)
 	switch {
-	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken):
+	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken), errors.Is(err, errShuttingDown):
 		m.unreserve(s, reqID)
 		return Submission{}, err
 	case reserveErr != nil:
@@ -697,6 +756,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	case errors.Is(err, agentapi.ErrUnsupported):
 		m.unreserve(s, reqID)
 		return Submission{}, newError(http.StatusConflict, "this provider has no commands")
+	case settled:
+		m.unreserve(s, reqID)
+		return Submission{}, newError(http.StatusBadGateway, "the agent did not take the message: %s", shortError(err))
 	case errors.Is(err, agentapi.ErrSubmissionUncertain):
 		// Never resubmit: the provider may already be working on it.
 		return m.recordSubmission(s, reqID, SubmissionUncertain,
@@ -728,7 +790,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		return Submission{}, err
 	}
 	sent, saved := m.sentPromptOf(s, in, uploads, reqID, true)
-	if err := m.reservePrompt(s, reqID, sent, saved); err != nil {
+	if err := m.reservePrompt(s, reqID, sent, saved, false); err != nil {
 		return Submission{}, errNotReserved(err)
 	}
 	m.mu.Lock()
@@ -869,8 +931,9 @@ func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
 // saved with it, for the next start to decide on (sent_prompt.go).
 // An error means nothing is reserved and nothing may be sent. A peer message
 // is not reserved: it is never retried by its request ID, and a restart ends it
-// as interrupted (loadPairsLocked).
-func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved bool) error {
+// as interrupted (loadPairsLocked). reopen is set for a prompt that reopens a
+// settled Thread: it is refused when a stop settled the Thread again.
+func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved, reopen bool) error {
 	if strings.HasPrefix(reqID, specRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) {
 		// A spec step's sending mark is saved before the send: a restart
 		// holds a step that may have gone (loadSpec). So is the end of a
@@ -889,6 +952,12 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, s
 	}
 	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "prompt outcome has not been confirmed; it will not be repeated", Time: m.now()}
 	m.mu.Lock()
+	if s.reopening != nil {
+		s.reopening.reserved = reqID
+	} else if reopen {
+		m.mu.Unlock()
+		return errShuttingDown
+	}
 	s.ledgerLocked(reqID, &reserved)
 	s.sent, s.handed = nil, sent
 	if saved {

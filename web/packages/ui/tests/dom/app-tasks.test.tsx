@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, readOnly } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { fill, renderApp, sidebar } from './render';
+import { closeConversation, fill, openTool, renderApp, sidebar, suggestTitle } from './render';
 
 const header = () => document.querySelector<HTMLElement>('main h1') ?? screen.getByRole('heading', { level: 1 });
 
@@ -244,36 +244,36 @@ describe('task lifecycle', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());
   });
 
-  test('the thread menu opens its Project settings, and turns the settle suggestion off and on again', async () => {
+  test('the finished state in the header opens the settle check: its last result, Check now, and whether UAM suggests settling', async () => {
+    const state = data.seed();
+    const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    state.tasks.find((t) => t.id === 't3')!.settle_check = { choice: 'asks', at };
+    vi.spyOn(data, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
-    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Project settings…' }));
-    const dialog = within(await screen.findByRole('dialog', { name: /Edit project/ }));
-    expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveProperty('value', 'unified-agent-manager');
-    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Edit project/ })).toBeNull());
-    // Off, the settle check skips the thread, so the menu offers no check either.
-    let menu = within(await openMenu(user));
-    expect(menu.getByRole('menuitem', { name: /^Check if it can settle/ })).toBeTruthy();
-    await user.click(menu.getByRole('menuitem', { name: /^Never suggest settling/ }));
-    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-    menu = within(await openMenu(user));
-    await waitFor(() => expect(menu.getByRole('menuitem', { name: /^Suggest settling/ })).toBeTruthy());
-    expect(menu.queryByRole('menuitem', { name: /^Check if it can settle/ })).toBeNull();
-    await user.click(menu.getByRole('menuitem', { name: /^Suggest settling/ }));
-    await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-    menu = within(await openMenu(user));
-    await waitFor(() => expect(menu.getByRole('menuitem', { name: /^Check if it can settle/ })).toBeTruthy());
-    expect(menu.getByRole('menuitem', { name: /^Never suggest settling/ })).toBeTruthy();
+    const check = vi.spyOn(api, 'checkSettle');
+    await user.click(within(document.querySelector('main')!).getByRole('button', { name: 'Finished' }));
+    const settle = within(await screen.findByRole('dialog', { name: 'Settle suggestion' }));
+    expect(settle.getByText('Last check: asks you something · 2h ago')).toBeTruthy();
+    const now = settle.getByRole('button', { name: 'Check now' }) as HTMLButtonElement;
+    const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
+    // Off, the settle check skips the thread, so there is no check to start either.
+    await user.click(suggest);
+    await waitFor(() => expect(suggest.getAttribute('aria-checked')).toBe('false'));
+    expect(now.disabled).toBe(true);
+    await user.click(suggest);
+    await waitFor(() => expect(now.disabled).toBe(false));
+    expect(suggest.getAttribute('aria-checked')).toBe('true');
+    await user.click(now);
+    await waitFor(() => expect(check).toHaveBeenCalledWith('t3'));
   });
 
-  test('archive asks first, then the task is read-only; delete removes it and its draft', async () => {
+  test('archive makes the task read-only; delete removes it and its draft', async () => {
     localStorage.setItem('uam.draft.t10', JSON.stringify({ text: 'unsent words', files: [], attachments: [] }));
     const { user } = renderApp('#task=t10');
     await waitFor(() => expect(header().textContent).toBe('Bump dependencies'));
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Archive' }));
-    const confirm = await screen.findByRole('alertdialog', { name: 'Archive this thread?' });
-    await user.click(within(confirm).getByRole('button', { name: 'Archive thread' }));
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Delete' }));
     const del = await screen.findByRole('alertdialog', { name: /Delete “Bump dependencies”\?/ });
@@ -288,17 +288,12 @@ describe('task lifecycle', () => {
   test('close conversation confirms first', async () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
-    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Close conversation' }));
-    const confirm = await screen.findByRole('alertdialog', { name: 'Close this conversation?' });
-    await user.click(within(confirm).getByRole('button', { name: 'Close conversation' }));
-    await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
-    await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
-    const menu = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('[role="menu"]');
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    expect(within(menu).queryByRole('menuitem', { name: 'Close conversation' })).toBeNull();
+    await closeConversation(user);
+    // The focus is back at the ring, and a closed conversation has nothing to close.
+    await waitFor(() => expect(document.activeElement?.id).toBe('composer-tools'));
+    const tools = await openTool(user, 'Agent');
+    expect(tools.getByRole('button', { name: 'MCP servers…' })).toBeTruthy();
+    expect(tools.queryByRole('button', { name: 'Close conversation…' })).toBeNull();
   });
 
   test('rename in the header saves the new name', async () => {
@@ -365,25 +360,30 @@ describe('task lifecycle', () => {
     }
   });
 
-  test('Regenerate title replaces the name with the new title, is disabled while it is made, and a refusal is the notice line', async () => {
+  test('Suggest a title replaces the name with the new title, is disabled while it is made, and a refusal is the notice line', async () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
-    const item = async () => within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' });
-    await user.click(await item());
-    // While the title is made the item waits: a second request would be refused.
-    await waitFor(async () => expect((await item()).getAttribute('aria-disabled')).toBe('true'));
+    const asked = vi.spyOn(api, 'regenerateTitle');
+    onTestFinished(() => vi.restoreAllMocks());
+    await suggestTitle(user);
+    // While the title is made the button waits: a second request would be refused. The field keeps its focus and its words.
+    await user.click(await screen.findByRole('button', { name: 'Rename thread' }));
+    const wait = await screen.findByRole('button', { name: 'Suggest a title' });
+    expect(wait.getAttribute('aria-disabled')).toBe('true');
+    await user.click(wait);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Thread name' }));
+    expect(asked).toHaveBeenCalledTimes(1);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(header().textContent).toBe('Regenerated title'), { timeout: 3000 });
-    vi.spyOn(api, 'regenerateTitle').mockRejectedValueOnce(new ApiError(422, 'no model can title this thread'));
-    await user.click(await item());
+    asked.mockRejectedValueOnce(new ApiError(422, 'no model can title this thread'));
+    await suggestTitle(user);
     expect(await screen.findByText(/Could not regenerate the title: no model can title this thread/)).toBeTruthy();
   });
 
-  test('Regenerate title says when it is done whether a new title was made or the old one was kept', async () => {
+  test('Suggest a title says when it is done whether a new title was made or the old one was kept', async () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
-    const regenerate = async () =>
-      user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    const regenerate = () => suggestTitle(user);
     const region = () => document.querySelector('[data-title-toast]')!;
     const toast = () => region().textContent;
     // One live region stays mounted and its text changes in place.
@@ -405,12 +405,12 @@ describe('task lifecycle', () => {
     expect(header().textContent).toBe('Regenerated title');
   });
 
-  test('Regenerate title says nothing about a Thread deleted while its title was made', async () => {
+  test('Suggest a title says nothing about a Thread deleted while its title was made', async () => {
     const { user } = renderApp('#task=t3');
     onTestFinished(() => vi.restoreAllMocks());
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const asked = vi.spyOn(api, 'regenerateTitle');
-    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    await suggestTitle(user);
     await act(async () => {
       // Accepted, then deleted at once: the mock makes the title a second later.
       expect((await asked.mock.results[0].value).title_pending).toBe(true);
@@ -423,7 +423,7 @@ describe('task lifecycle', () => {
     expect(document.querySelector('[data-title-toast]')?.textContent).toBe('');
   });
 
-  test('Regenerate title leaves title_pending to the stream: a reply that lands after the job ended does not undo it', async () => {
+  test('Suggest a title leaves title_pending to the stream: a reply that lands after the job ended does not undo it', async () => {
     const { user } = renderApp('#task=t3');
     onTestFinished(() => vi.restoreAllMocks());
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
@@ -434,17 +434,14 @@ describe('task lifecycle', () => {
       await new Promise((done) => setTimeout(done, 1600));
       return { ...s, title_pending: true, updated_at: '2999-01-01T00:00:00Z' };
     });
-    await user.click(within(await openMenu(user)).getByRole('menuitem', { name: 'Regenerate title' }));
+    await suggestTitle(user);
     await waitFor(
       () => expect(document.querySelector('[data-title-toast]')?.textContent).toBe('Title updated: Regenerated title'),
       { timeout: 4000 },
     );
-    await waitFor(async () =>
-      expect(
-        within(await openMenu(user))
-          .getByRole('menuitem', { name: 'Regenerate title' })
-          .getAttribute('aria-disabled'),
-      ).toBeNull(),
+    await user.click(await screen.findByRole('button', { name: 'Rename thread' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Suggest a title' }).getAttribute('aria-disabled')).toBeNull(),
     );
     expect(screen.queryByText('Waiting for a title…')).toBeNull();
   });
@@ -459,11 +456,16 @@ describe('task lifecycle', () => {
         .getAttribute('aria-disabled'),
     ).toBe('true');
     expect(document.querySelector('[data-task-row="t1"] [data-settle]')).toBeNull();
-    // Settle and Archive are disabled for the same reason: it shows once and describes both.
-    const reason = within(menu).getByText(/Stop the turn, answer what is waiting/);
-    expect(reason.id).toBeTruthy();
-    for (const name of [/^Settle/, /^Archive$/])
-      expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-describedby')).toBe(reason.id);
+    // Settle and Archive are disabled for the same reason: the menu says it in a few words, a resting pointer and a
+    // screen reader get the sentence.
+    for (const name of ['Settle when it is done', 'Archive']) {
+      const item = within(menu).getByRole('menuitem', {
+        name,
+        description: /^To settle or archive this thread, stop the turn or let it end/,
+      });
+      expect(item.title).toMatch(/^To settle or archive this thread, stop the turn/);
+      expect(document.getElementById(item.getAttribute('aria-describedby')!)!.textContent).toBe(item.title);
+    }
   });
 
   test('a finished task that compacts between turns cannot be settled or archived and says why', async () => {
@@ -476,9 +478,15 @@ describe('task lifecycle', () => {
     const { user } = renderApp('#task=t3');
     await waitFor(() => expect(header().textContent).toBe('Doctor: add terminal line'));
     const menu = await openMenu(user);
-    for (const name of [/^Settle/, /^Archive$/])
-      expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
-    expect(within(menu).getByText(/wait for a compaction to finish/)).toBeTruthy();
+    for (const name of ['Settle after compaction', 'Archive'])
+      expect(
+        within(menu)
+          .getByRole('menuitem', {
+            name,
+            description: 'To settle or archive this thread, wait until the compaction ends.',
+          })
+          .getAttribute('aria-disabled'),
+      ).toBe('true');
     expect(document.querySelector('[data-task-row="t3"] [data-settle]')).toBeNull();
   });
 });

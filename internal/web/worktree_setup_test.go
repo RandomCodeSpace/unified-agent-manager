@@ -766,3 +766,39 @@ func TestRunAgainWaitsForTheSetup(t *testing.T) {
 	_, err := ts.m.Cancel(sum.ID)
 	noErr(t, err)
 }
+
+// The agent is told the ports its worktree has: a removal still under way
+// frees the range the Thread had, for another Thread to get.
+func TestReopenTellsTheAgentThePortsItHas(t *testing.T) {
+	t.Parallel()
+	repo := worktreeRepo(t)
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := worktreeThread(t, ts, repo, "")
+	had := placeOf(ts.m, sum.ID).PortBase
+	ts.m.worktrees.ops.Lock() // the removal waits
+	_, err := ts.m.Settle(sum.ID)
+	noErr(t, err)
+	_, err = ts.m.Reopen(sum.ID)
+	noErr(t, err)
+	answer := make(chan error, 1)
+	go func() {
+		_, err := ts.m.Submit(sum.ID, PromptRequest{Text: "go on", RequestID: mustUUID(t)})
+		answer <- err
+	}()
+	waitUntil(t, "the open to wait for the removal", func() bool { return summaryOf(t, ts.m, sum.ID).State == StateStarting })
+	// The removal ends first, and another Thread gets the range it frees.
+	noErr(t, removeWorktree(t.Context(), sum.Worktree.Path, sum.Worktree.Branch, false, nil))
+	ts.m.mu.Lock()
+	ts.m.forgetWorktreeLocked(sum.Worktree.Path, had)
+	ts.m.holdPortsLocked(had)
+	ts.m.mu.Unlock()
+	ts.m.worktrees.ops.Unlock()
+	noErr(t, <-answer)
+	has := placeOf(ts.m, sum.ID).PortBase
+	if has == had || has == 0 {
+		t.Errorf("the worktree has ports from %d, which another Thread has now (%d)", has, had)
+	}
+	if got, want := ts.prov.Last().Request().Instructions, fmt.Sprintf(" Use ports %d-", has); !strings.Contains(got, want) {
+		t.Errorf("the agent is not told %q:\n%s", want, got)
+	}
+}

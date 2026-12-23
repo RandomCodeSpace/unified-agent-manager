@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type ContextInfo, type SessionDetail, type TaskUsageMetrics } from '../../src/api';
 import type { AppContextValue } from '../../src/components/common';
+import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
 import * as data from '../../src/mock/data';
 import { composer, renderApp, setBudget } from './render';
 import { toolsApp, toolsTree } from './tools';
@@ -103,9 +104,31 @@ test('the Tools panel opens on a tab per tool, switched with the arrow keys', as
   await waitFor(() => expect(document.activeElement).toBe(button));
 });
 
+test('a dialog picked just before the conversation changed does not open at a later Escape', async () => {
+  const withMcp = { ...session, capabilities: { ...session.capabilities, mcp: true } } as SessionDetail;
+  const { rerender, onAgent } = draw(withMcp);
+  const open = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    return within(await screen.findByRole('dialog', { name: 'Tools' }));
+  };
+  await userEvent.click((await open()).getByRole('tab', { name: 'Agent' }));
+  act(() => {
+    screen.getByRole('button', { name: 'MCP servers…' }).click();
+    rerender(toolsTree({ session: { ...withMcp, model: 'other' }, onAgent }));
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull());
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await open();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tools' })));
+  await act(async () => void (await vi.dynamicImportSettled()));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 test('a tool the Task cannot show has no tab, and a Task with no tools has no row', async () => {
   const view = draw({
     ...session,
+    open: false,
     context: undefined,
     capabilities: { usage_metrics: true } as SessionDetail['capabilities'],
   });
@@ -116,8 +139,44 @@ test('a tool the Task cannot show has no tab, and a Task with no tools has no ro
   // The foot names no arrow keys for a single tab.
   expect(panel.queryByText('switch tab')).toBeNull();
   view.unmount();
-  draw({ ...session, context: undefined, capabilities: {} as SessionDetail['capabilities'] });
+  draw({ ...session, open: false, context: undefined, capabilities: {} as SessionDetail['capabilities'] });
   expect(screen.queryByRole('button', { name: /^Tools/ })).toBeNull();
+});
+
+test.each<[string, Partial<SessionDetail>, string[]]>([
+  ['open, with MCP servers', { open: true }, ['MCP servers…', 'Close conversation…']],
+  ['closed, with MCP servers', { open: false }, ['MCP servers…']],
+  ['open, without MCP servers', { open: true, capabilities: {} as never }, ['Close conversation…']],
+  ['settled', { open: true, stage: 'settled' }, []],
+])('the connection of a Thread that is %s is on the Agent tab', async (_what, over, want) => {
+  const close = vi.fn();
+  const mcp = { mcp: true } as SessionDetail['capabilities'];
+  vi.spyOn(api, 'taskMcp').mockReturnValue(new Promise(() => {}));
+  render(
+    <TaskActionsContext value={{ busy: {}, close } as unknown as TaskActions}>
+      {toolsTree({ session: { ...session, context: undefined, capabilities: mcp, ...over } })}
+    </TaskActionsContext>,
+  );
+  if (!want.length) return expect(screen.queryByRole('button', { name: /^Tools/ })).toBeNull();
+  const open = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
+    return within(panel.getByRole('region', { name: 'Connection' }));
+  };
+  let rows = await open();
+  expect(rows.getAllByRole('button').map((b) => b.textContent)).toEqual(want);
+  // Each opens its dialog once the panel is gone and has given the focus back.
+  if (want.includes('Close conversation…')) {
+    await userEvent.click(rows.getByRole('button', { name: 'Close conversation…' }));
+    await waitFor(() => expect(close).toHaveBeenCalledWith('task-1'));
+    expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull();
+    rows = want.length > 1 ? await open() : rows;
+  }
+  if (want.includes('MCP servers…')) {
+    await userEvent.click(rows.getByRole('button', { name: 'MCP servers…' }));
+    expect(await screen.findByRole('dialog', { name: 'MCP servers' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull();
+  }
 });
 
 test('Tools stays open while its Thread closes or opens, and each tab follows the open state', async () => {
@@ -180,14 +239,14 @@ test('a Project without custom agents has no Agent tab, unless the Task names an
   const read = vi
     .spyOn(api, 'taskAgents')
     .mockResolvedValue({ agents: [] } as unknown as Awaited<ReturnType<typeof api.taskAgents>>);
-  const view = render(tree({ ...session, context: undefined, capabilities: caps }));
+  const view = render(tree({ ...session, open: false, context: undefined, capabilities: caps }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Usage']);
   view.unmount();
   // A Task whose agent is gone keeps the tab, so the owner can pick again.
-  render(tree({ ...session, context: undefined, capabilities: caps, agent: 'gone' }));
+  render(tree({ ...session, open: false, context: undefined, capabilities: caps, agent: 'gone' }));
   await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
   const again = within(await screen.findByRole('dialog', { name: 'Tools' }));
   expect(again.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Usage', 'Agent']);
@@ -236,7 +295,11 @@ test('skills the Thread loaded show on the Agent tab, even without custom agents
   expect(
     await within(both.getByRole('region', { name: 'Agent' })).findByRole('radio', { name: /Reviewer/ }),
   ).toBeTruthy();
-  expect(both.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Agent', 'Skills']);
+  expect(both.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Agent',
+    'Skills',
+    'Connection',
+  ]);
 });
 
 test('the Agent tab shows the sandbox only when it is on or turned off for the Thread', async () => {
@@ -247,7 +310,7 @@ test('the Agent tab shows the sandbox only when it is on or turned off for the T
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   const caps = { usage: true, custom_agents: true } as SessionDetail['capabilities'];
   const tabs = async (sandbox: SessionDetail['sandbox']) => {
-    const view = render(tree({ ...session, context: undefined, capabilities: caps, sandbox }));
+    const view = render(tree({ ...session, open: false, context: undefined, capabilities: caps, sandbox }));
     await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
     const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
     return { view, panel, names: panel.getAllByRole('tab').map((t) => t.textContent) };

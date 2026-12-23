@@ -18,7 +18,7 @@ import {
 import type { FirstMessage } from '../components/Composer';
 import type { Action } from '../state';
 import { kindOf } from './attachments';
-import { createRequest, draftKey, serializeDraft, type DraftAttachment } from './drafts';
+import { createRequest, draftKey, writeDraft, type DraftAttachment } from './drafts';
 import { sessionsUpdate } from './overlays';
 
 /** A touch screen: focusing the composer would raise the keyboard over the conversation just opened. */
@@ -224,12 +224,8 @@ export function useNewTask({
         }
       }
       if (failed) {
-        try {
-          const raw = serializeDraft({ text, files: first.files, attachments: sent });
-          if (raw) localStorage.setItem(draftKey(s.id), raw);
-        } catch {
-          // Storage unavailable: the notice still says what happened.
-        }
+        // Without a storage the notice still says what happened.
+        writeDraft(draftKey(s.id), { text, files: first.files, attachments: sent });
       }
       const fallback = fellBack ? 'Assisted is unavailable, so this thread starts in Safe.' : null;
       if (issue?.stay) {

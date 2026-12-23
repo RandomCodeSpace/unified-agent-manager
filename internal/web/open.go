@@ -236,7 +236,9 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		if s.convID == "" {
 			detail = "this session has no provider conversation id; uam will not create a replacement"
 		}
-		s.setBase(StateFailed, detail)
+		if s.reopening == nil {
+			s.setBase(StateFailed, detail)
+		}
 		m.finishOpeningLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -252,9 +254,20 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	stopCtx, stopOpen := context.WithCancelCause(m.ctx)
 	defer stopOpen(nil)
 	s.stopOpen = stopOpen
-	if p := s.place; p != nil && p.Worktree != "" && p.PortBase == 0 && s.stage == StageActive {
-		// Its worktree was removed, and its ports with it; the instructions
-		// below name the new ones.
+	s.compacting, s.compactingBackground = false, false
+	active := s.stage == StageActive
+	m.changedLocked(s, before)
+	m.mu.Unlock()
+
+	var worktreeErr error
+	if active {
+		worktreeErr = m.restoreWorktree(m.ctx, s)
+	}
+	m.mu.Lock()
+	before = m.summaryLocked(s)
+	// Read only now: a removal of the worktree that was under way took the
+	// ports back, and the instructions below name the ones it has.
+	if p := s.place; active && worktreeErr == nil && p != nil && p.Worktree != "" && p.PortBase == 0 {
 		p.PortBase = m.freePortsLocked()
 		m.shareWorktreeLocked(p)
 	}
@@ -265,7 +278,6 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	withHistory, unused := m.infos[s.provider].Capabilities.History, s.unusedLocked()
 	model, effort, contextSize := s.model, s.effort, cmp.Or(s.contextSize, "default")
 	req.Model, req.Effort, req.ContextSize = model, effort, contextSize
-	s.compacting, s.compactingBackground = false, false
 	// The same conversation reopens with the context its last report gave.
 	if s.convID == "" {
 		s.context = nil
@@ -278,11 +290,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		selectionErr = m.assistedSupportLocked(s.provider)
 	}
 	m.changedLocked(s, before)
-	m.mu.Unlock()
-
-	worktreeErr := m.restoreWorktree(m.ctx, s)
 	// A worktree missing at Start was not located; restoring brings it back.
-	m.mu.Lock()
 	located := s.checkout.Common != ""
 	m.mu.Unlock()
 	if !located {
@@ -373,6 +381,10 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 			m.rereadRewindLocked(s)
 		}
 		m.autoAllowPendingLocked(s, false)
+	case err != nil && s.reopening != nil:
+		// Nothing is open, and the prompt stays with the owner (submit).
+		m.settleAgainLocked(s)
+		before = m.summaryLocked(s)
 	case stopped:
 		// The Stop said what the Thread is now.
 	case err != nil && s.gen == gen:

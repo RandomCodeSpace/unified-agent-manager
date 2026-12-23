@@ -182,7 +182,7 @@ function Entry({ row }: Readonly<{ row: Row }>) {
         }
       >
         <Clamp noun="question" height={44}>
-          <p className="break-words text-ui font-medium text-ink">
+          <p className="break-words whitespace-pre-line text-ui font-medium text-ink">
             <Question text={row.question} />
           </p>
         </Clamp>

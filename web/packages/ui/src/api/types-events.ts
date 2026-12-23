@@ -15,6 +15,7 @@ import type {
   ItemKind,
   LoadedSkill,
   ModelCalls,
+  OutlineItem,
   Representation,
   ScheduleSnapshot,
   SessionDetail,
@@ -111,6 +112,8 @@ export type UpdateData =
       items: Item[];
       subagents: Subagent[];
       subagents_before?: string;
+      /** As in the detail; absent from older services. */
+      outline?: OutlineItem[];
     }
   | { name: 'queue'; seq: number; session_id: string; queue: QueuedPrompt[]; paused: boolean }
   | { name: 'session'; seq: number; session: SessionSummary }

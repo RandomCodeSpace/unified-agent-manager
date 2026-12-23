@@ -78,7 +78,7 @@ export function SuggestionGhost({ text, onUse }: Readonly<{ text: string; onUse:
   );
 }
 
-/* ---------- Try with another model ---------- */
+/* ---------- Run again with another model ---------- */
 
 /**
  * Picks the model a Task's last message runs again on, in a new Task with its other settings.
@@ -110,7 +110,7 @@ export function TryModelDialog({
         setModel('');
         setError('');
       }}
-      title="Try with another model"
+      title="Run again with another model"
       description="Starts a new thread in the same project with this thread's last message and settings, on the model you choose. Attachments are not sent again."
       footer={
         <>

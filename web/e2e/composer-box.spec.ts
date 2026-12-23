@@ -204,13 +204,14 @@ test('with the send default After this turn, Enter queues and Ctrl+Enter sends n
   }
 });
 
-test("a settled Thread's composer is one row with Reopen; Reopen gives the box back, focused", async ({
+test("a settled Thread's box takes a draft without reopening it; Send reopens it with the message, and Reopen focuses the box", async ({
   page,
   uam,
   project,
   model,
 }) => {
   model.reply('settle me', 'Ready to settle.');
+  model.reply('back again', 'Here I am.');
   const url = await startThread(page, project, 'settle me');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const box = page.getByRole('textbox', { name: 'Message' });
@@ -219,23 +220,28 @@ test("a settled Thread's composer is one row with Reopen; Reopen gives the box b
       .getByRole('button', { name: 'Model: Mock' })
       .or(page.getByRole('button', { name: 'Reopen', exact: true })),
   });
-  const open = (await form.boundingBox())!.height;
-
   await uam.api('POST', `/api/sessions/${url.split('#task=')[1]}/settle`);
   const reopen = form.getByRole('button', { name: 'Reopen', exact: true });
   await expect(reopen).toBeVisible();
   await expect(form.getByText('Settled', { exact: true })).toBeVisible();
-  // One row: no box, no Send, no Attach.
-  await expect(box).toHaveCount(0);
-  await expect(form.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
-  await expect(form.getByRole('button', { name: /^Attach files/ })).toHaveCount(0);
-  const settled = (await form.boundingBox())!.height;
-  expect(settled).toBeLessThan(open - 40);
-  expect(settled).toBeLessThanOrEqual(64);
+  await expect(box).toHaveAttribute('placeholder', 'Write to reopen this thread');
 
   await reopen.click();
   await expect(box).toBeFocused();
-  await expect(form.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
-  await page.keyboard.type('back again');
+  await expect(reopen).toHaveCount(0);
+  await uam.api('POST', `/api/sessions/${url.split('#task=')[1]}/settle`);
+  await expect(reopen).toBeVisible();
+
+  // Typing, and a reload with the draft, leave it settled.
+  await box.fill('back again');
+  const id = url.split('#task=')[1];
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), `uam.draft.${id}`)).toContain('back again');
+  await page.reload();
   await expect(box).toHaveValue('back again');
+  await expect(reopen).toBeVisible();
+  await box.press('Enter');
+  await expect(conversation(page).getByText('Here I am.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(box).toHaveValue('');
+  await expect(reopen).toHaveCount(0);
 });

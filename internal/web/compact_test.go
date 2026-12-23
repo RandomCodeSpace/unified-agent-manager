@@ -439,9 +439,22 @@ func TestCompactReasoningClosedAgentAndPreview(t *testing.T) {
 	if state := s.previews["helper"]; state.timer != nil {
 		t.Fatal("final left preview timer")
 	}
+	// A conversation read again, as after a rewind, comes with its outline: the
+	// page lists the messages of pages it has not loaded.
+	m.upsertItemLocked(s, agentapi.Item{ID: "first", Kind: agentapi.ItemUser, Text: "Fix it\nnow"}, false)
+	for i := range firstPageItems {
+		m.upsertItemLocked(s, agentapi.Item{ID: fmt.Sprintf("later-%d", i), Kind: agentapi.ItemAssistant, Text: "text"}, false)
+	}
 	m.publishHistoryLocked(s)
 	m.mu.Unlock()
-	frameOf(t, main, "history")
+	again := frameOf(t, main, "history")
+	var items []compactItem
+	var outline []outlineItem
+	decodeField(t, again, "items", &items)
+	decodeField(t, again, "outline", &outline)
+	if len(outline) != 1 || outline[0].ID != "first" || outline[0].Text != "Fix it" || len(items) == 0 || items[0].ID == "first" {
+		t.Fatalf("outline = %+v, first item %+v", outline, items[0])
+	}
 	frameOf(t, detail, "detail_reset")
 }
 

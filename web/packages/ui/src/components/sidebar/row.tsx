@@ -14,6 +14,7 @@ import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button, rowClass as baseRowClass } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
+import { DraftMark } from './draftMark';
 import { NAV, navRows } from './keys';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
@@ -303,6 +304,8 @@ export function TaskRowContent({
         </span>
       )}
       {providers && <ProviderStack use={providers} selected={selected} />}
+      {/* Beside the state, never in its place; the open Thread shows its box, and an archived one has none. */}
+      {!selected && session.stage !== 'archived' && <DraftMark id={session.id} />}
       <span
         data-slot=""
         className={cn(
@@ -446,7 +449,9 @@ export const TaskRow = memo(function TaskRow({
               endRename();
               a.cancelRename();
             }}
-            className="h-7 min-w-0 flex-1"
+            onSuggest={a.regenerateTitle && (() => a.regenerateTitle!(s.id))}
+            suggesting={!!s.title_pending || !!a.titling?.[s.id]}
+            className="h-7"
             label="Thread name"
           />
         </div>
@@ -478,6 +483,7 @@ export const TaskRow = memo(function TaskRow({
                 <ProjectBadge badge={project.badge} />
                 <span className="sr-only">{project.name}, </span>
                 <TaskTitle session={s} className={cn('min-w-0 flex-1 truncate', selected && 'font-semibold')} />
+                {!selected && <DraftMark id={s.id} />}
               </>
             ) : (
               <TaskRowContent
@@ -506,7 +512,7 @@ export const TaskRow = memo(function TaskRow({
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
             className="pointer-events-none absolute inset-y-0 right-1.5 my-auto text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
-            onClick={() => settle.onSelect()}
+            onClick={settle.onSelect}
           >
             <SettleIcon aria-hidden="true" />
           </Button>

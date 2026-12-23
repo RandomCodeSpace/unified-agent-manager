@@ -280,7 +280,7 @@ describe('settings in the toolbar', () => {
     expect(screen.queryByText('Loading the model catalog…')).toBeNull();
   });
 
-  test('the row holds Attach, the model, the permission, the branch, Stop and Send, in that order and nothing else', async () => {
+  test('the row holds Attach, the model, the permission, the Tools, the branch, Stop and Send, in that order and nothing else', async () => {
     await openTask('t1');
     const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
     const row = model.closest('form')!.lastElementChild!.querySelector('#composer-model')!.parentElement!;
@@ -289,6 +289,8 @@ describe('settings in the toolbar', () => {
       expect.stringMatching(/^Attach files/),
       expect.stringMatching(/^Model: Fusion/),
       'Permissions: Safe',
+      // The Tools under the name of their one tab: this thread has no figures of its context yet.
+      'Agent',
       expect.stringMatching(/^(?:Branch|.*feat\/)/),
       'Stop turn',
       'Send now',
@@ -772,7 +774,7 @@ describe('composer menus and notices', () => {
     expect(screen.getByRole('button', { name: /^Attach files/ }).getAttribute('aria-label')).not.toMatch(/\.$/);
   });
 
-  test('a settled task is one row with Reopen, working Tools and no disabled pickers; Reopen brings the text field back, focused', async () => {
+  test('a settled task has Reopen first on its row, working Tools and no disabled pickers; Reopen focuses the text field', async () => {
     const { user } = renderApp('#task=t11');
     const reopen = await screen.findByRole('button', { name: 'Reopen' });
     const row = reopen.parentElement!;
@@ -785,8 +787,11 @@ describe('composer menus and notices', () => {
         })
       ).textContent,
     ).toBe('Claude Haiku 4.5');
-    for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
-    expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
+    expect(document.getElementById('composer-model')).toBeNull();
+    // Only Send, which has nothing to send yet.
+    expect(
+      [...row.querySelectorAll('[aria-disabled="true"], :disabled')].map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Send']);
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
     // The permission opens to values alone, so it has no arrow of a menu.
     const permissions = within(row).getByRole('button', { name: 'Permissions: Safe' });

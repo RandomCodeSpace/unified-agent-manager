@@ -297,6 +297,10 @@ test('history replacement and a new service epoch discard pending pages and old 
   assert.deepEqual(ids(state.detail.history_index), ['replacement']);
   assert.equal(state.detail.outline, undefined);
   assert.equal(state.detail.history_after, '');
+  // The service sends the outline of the replacement with it.
+  const outline = [{ ...item('kept-prompt'), kind: 'user' }];
+  const listed = { name: 'history', seq: 32, history: 'loaded', history_truncated: false, items: [], subagents: [] };
+  assert.equal(update(state, { ...listed, outline }).detail.outline, outline);
 
   state = begin(loaded(all));
   const mismatched = { ...pending, before: state.historyRequest.before, page: { ...pending.page, epoch: 'new' } };

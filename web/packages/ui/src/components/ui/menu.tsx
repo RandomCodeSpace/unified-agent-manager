@@ -1,6 +1,6 @@
 import { ContextMenu as BaseContextMenu } from '@base-ui/react/context-menu';
 import { Menu as BaseMenu } from '@base-ui/react/menu';
-import { Check } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import {
   createContext,
   useCallback,
@@ -22,12 +22,18 @@ export interface ActionItem {
   key: string;
   label: string;
   icon?: ReactNode;
-  onSelect: () => void;
+  onSelect?: () => void;
   disabled?: boolean;
   /** Why it is disabled; shown under the item so the rule is visible, not guessed. */
   reason?: string;
-  /** Its keyboard shortcut, shown at the row's end. */
+  /** More about the row than its words, for a pointer that rests on it and for a screen reader; nothing is drawn. */
+  title?: string;
+  /** A few muted words at the row's end: its keyboard shortcut, a count, why it waits. */
   hint?: string;
+  /** Opens these beside it instead of an action of its own. A single one takes the row's place, none leaves no row. */
+  items?: ActionItem[];
+  /** Its words when it stands in the menu alone, without the submenu that names what it is about. */
+  alone?: string;
   /** A second line under the label (what the action last found). */
   detail?: string;
   /** The action moves focus itself (an inline editor); the closing menu then leaves focus alone. */
@@ -89,8 +95,23 @@ function useDeferredActions(onOpenChangeComplete?: (open: boolean) => void) {
   return { ctx, onComplete };
 }
 
+/** The rows as they are drawn: a submenu of one entry is that entry, in the submenu's place, and one of none is no row. */
+function drawn(items: ActionItem[]): ActionItem[] {
+  let separator = false;
+  return items.flatMap((item) => {
+    separator ||= !!item.separator;
+    if (item.items && !item.items.length) return [];
+    const [only, more] = item.items ?? [];
+    const row = only && !more ? { ...only, label: only.alone ?? only.label } : item;
+    const out = { ...row, separator };
+    separator = false;
+    return [out];
+  });
+}
+
 /** Items disabled in a row for the same reason (Settle and Archive on a busy Thread) show it once, under the last, and each is described by it. */
-function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['defer'], id: string) {
+function renderActions(parts: MenuParts, given: ActionItem[], defer: Deferred['defer'], id: string) {
+  const items = drawn(given);
   const reason = (it?: ActionItem) => (it?.disabled && it.reason) || undefined;
   const shownUnder = (i: number) => {
     let last = i;
@@ -100,31 +121,51 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
   return items.map((it, i) => (
     <div key={it.key} className="contents">
       {it.separator && <parts.Separator className={separatorClass} />}
-      <parts.Item
-        className={cn(
-          itemClass,
-          // Two lines: the icon stands beside the first one, the label.
-          it.detail && 'items-start [&>svg]:mt-0.5',
-          it.danger && dangerItemClass,
-          it.warning && warningItemClass,
-        )}
-        disabled={it.disabled}
-        aria-label={it.detail ? it.label : undefined}
-        aria-describedby={reason(it) ? shownUnder(i) : it.detail ? `${id}-detail-${i}` : undefined}
-        onClick={() => defer(it.onSelect, it.takesFocus)}
-      >
-        {it.icon}
-        <span className="min-w-0 flex-1 break-words">
-          {it.label}
-          {it.detail && (
-            <span id={`${id}-detail-${i}`} className="block max-w-64 text-caption text-muted">
-              {it.detail}
-            </span>
+      {it.items && (
+        <Submenu
+          row={
+            <>
+              {it.icon}
+              <span className="min-w-0 flex-1 truncate">{it.label}</span>
+            </>
+          }
+        >
+          {renderActions(parts, it.items, defer, `${id}-${i}`)}
+        </Submenu>
+      )}
+      {!it.items && (
+        <parts.Item
+          className={cn(
+            itemClass,
+            // Two lines: the icon stands beside the first one, the label.
+            it.detail && 'items-start [&>svg]:mt-0.5',
+            it.danger && dangerItemClass,
+            it.warning && warningItemClass,
           )}
+          disabled={it.disabled}
+          title={it.title}
+          aria-label={it.detail ? it.label : undefined}
+          aria-describedby={reason(it) ? shownUnder(i) : it.detail || it.title ? `${id}-detail-${i}` : undefined}
+          onClick={() => it.onSelect && defer(it.onSelect, it.takesFocus)}
+        >
+          {it.icon}
+          <span className="min-w-0 flex-1 break-words">
+            {it.label}
+            {it.detail && (
+              <span id={`${id}-detail-${i}`} className="block max-w-64 text-caption text-muted">
+                {it.detail}
+              </span>
+            )}
+          </span>
+          {it.hint && <span className="shrink-0 text-caption text-muted">{it.hint}</span>}
+          {it.end}
+        </parts.Item>
+      )}
+      {it.title && !it.detail && (
+        <span id={`${id}-detail-${i}`} hidden>
+          {it.title}
         </span>
-        {it.hint && <span className="text-caption text-muted">{it.hint}</span>}
-        {it.end}
-      </parts.Item>
+      )}
       {reason(it) && reason(items[i + 1]) !== reason(it) && (
         <p id={`${id}-${i}`} className="max-w-64 px-2 pb-1.5 text-caption text-muted">
           {it.reason}
@@ -132,6 +173,40 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
       )}
     </div>
   ));
+}
+
+/**
+ * A row (`row`, before its chevron) that opens a menu of its own beside it, on hover, a press or the right arrow. Where
+ * neither side has the room (a phone) it opens under or over the row. One part for both kinds of menu below.
+ */
+export function Submenu({
+  row,
+  className,
+  children,
+}: Readonly<{ row: ReactNode; className?: string; children: ReactNode }>) {
+  return (
+    <BaseMenu.SubmenuRoot>
+      <BaseMenu.SubmenuTrigger className={cn(itemClass, 'data-popup-open:bg-fill')}>
+        {row}
+        <ChevronRight />
+      </BaseMenu.SubmenuTrigger>
+      <BaseMenu.Portal>
+        <BaseMenu.Positioner
+          side="inline-end"
+          align="start"
+          sideOffset={4}
+          alignOffset={-4}
+          collisionPadding={8}
+          collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'end' }}
+          className="z-50 outline-hidden"
+        >
+          <BaseMenu.Popup data-popup="" className={cn(menuClass, className)}>
+            {children}
+          </BaseMenu.Popup>
+        </BaseMenu.Positioner>
+      </BaseMenu.Portal>
+    </BaseMenu.SubmenuRoot>
+  );
 }
 
 /* ---------- Dropdown menu ---------- */

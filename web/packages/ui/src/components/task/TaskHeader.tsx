@@ -10,7 +10,7 @@ import {
   FileText,
   PanelRight,
   Pencil,
-  Plug,
+  Settings,
   SquareTerminal,
   TriangleAlert,
 } from 'lucide-react';
@@ -31,6 +31,7 @@ import {
 import { cn } from '../../lib/cn';
 import { THREAD_ACTIONS } from '../../lib/overlays';
 import { failureWords } from '../../lib/failure';
+import { plural } from '../../lib/plural';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
 import { BUDGET_REACHED, STOPPED_BY_YOU, WAITING, commandsLeft, waitingWhy, type ShownState } from '../../lib/tasks';
@@ -53,6 +54,7 @@ import {
   type StatusWord,
 } from '../common';
 import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
+import { SettleChip } from './SettleChip';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
@@ -86,15 +88,18 @@ export interface HeaderProps {
   terminal: boolean;
   terminalOpen: boolean;
   onTerminal: (projectId: string) => void;
-  onMcp: (open: boolean) => void;
   /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
   evidence?: boolean;
+  /** Pinned charts, published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. A phone has them in the menu too. */
+  linksShown: boolean;
   /** The work column's button, while the column can sit beside the conversation: whether it shows, and the toggle. */
   column?: { shown: boolean; onToggle: () => void } | null;
   /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
   spawnerName?: string;
   spawnerBadge?: Badge;
 }
+
+const CAN_SETTLE = 'Can settle';
 
 /**
  * The header's state in words, the same few as the Thread list's (lib/tasks taskStatus); who stopped it, a phase or the
@@ -142,7 +147,7 @@ function headerState(
     detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ');
   } else if (state === 'completed' && session.settle_suggestion) {
     // The Thread list's settle suggestion, in the same word.
-    word = 'Can settle';
+    word = CAN_SETTLE;
     detail = session.settle_suggestion;
     icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
   }
@@ -232,28 +237,40 @@ function HeaderState({
     );
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
+  // Where its settle check is, of a thread that the service checks: completed, and not about to go on.
+  const settles = state === 'completed' && !session.waiting;
   const status = stopped
     ? 'Stopped'
     : shown.word === WAITING || shown.word === SHIP_STUCK
       ? shown.word
       : STATE_LABELS[state];
-  return (
+  const label = (
     <StateLabel
       status={status as StatusWord}
       bare={phone}
       text={shown.word}
       icon={shown.icon}
       title={shown.detail ?? (finished ? 'Turn finished' : undefined)}
-      className={cn(!phone && 'ml-1', (finished || stopped || shown.word === BUDGET_REACHED) && 'text-muted')}
+      className={cn(
+        !phone && !settles && 'ml-1',
+        (finished || stopped || shown.word === BUDGET_REACHED) && 'text-muted',
+      )}
     />
+  );
+  if (!settles) return label;
+  return (
+    <SettleChip session={session} phone={phone}>
+      {label}
+    </SettleChip>
   );
 }
 
 /**
  * The Thread's 44px header: its icon, name and state, then the work column's button, Terminal and the actions menu.
- * Changes, the branch on the web, its merge request, pinned charts, published pages and the spec feature are in the
- * work column, and in the actions menu too, so they stay one click away while the column is closed. A phone folds
- * Terminal into the menu. The branch is on the composer's control row (PlaceFoot).
+ * Changes and the pages on the web are in the work column, and in the actions menu too, so they stay near while the
+ * column is closed; pinned charts, published pages and the spec feature are in the menu only where nothing else on the
+ * screen opens them, and on a phone, where the count line that does is away at times. A phone folds Terminal into the
+ * menu. The branch is on the composer's control row (PlaceFoot).
  */
 export const TaskHeader = memo(
   function TaskHeader({
@@ -277,8 +294,8 @@ export const TaskHeader = memo(
     terminal,
     terminalOpen,
     onTerminal,
-    onMcp,
     evidence,
+    linksShown,
     column,
     spawnerName,
     spawnerBadge,
@@ -294,10 +311,11 @@ export const TaskHeader = memo(
     const work: ActionItem[] = [];
     // The Thread's own read also tells of a folder in no repository, such as a No Project folder.
     if (!noGit && !changes?.no_git) {
-      const files = changes?.supported ? changes.files.length : null;
+      const files = changes?.supported ? changes.files.length : 0;
       work.push({
         key: 'changes',
-        label: !files ? 'Changes' : `Changes, ${files} ${files === 1 ? 'file' : 'files'}`,
+        label: 'Changes',
+        hint: files ? plural(files, 'file') : undefined,
         icon: <FileDiff />,
         takesFocus: true,
         onSelect: onOpenChanges,
@@ -305,91 +323,95 @@ export const TaskHeader = memo(
     } else if (evidence)
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
     work.push(...shipActions(session, actions));
-    // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
-    const branchHref = session.branch_link_url;
-    const branch = session.branch ?? project?.branch;
-    if (branchHref)
-      work.push({
-        key: 'branch-link',
-        label:
-          session.branch_link_branch === branch
-            ? `Open ${branch} on the web`
-            : `${branch} is not pushed: open ${session.branch_link_branch}`,
-        icon: <HostMark href={branchHref} />,
-        onSelect: () => window.open(branchHref, '_blank', 'noopener,noreferrer'),
-      });
-    const mr = [...(gitlab?.merge_requests ?? [])].sort(
-      (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
-    )[0];
-    if (mr)
-      work.push({
-        key: 'merge-request',
-        label: `Open merge request !${mr.iid}`,
-        icon: <KindGlyph r={{ kind: 'mr', id: mr.iid }} draft={mr.draft} />,
-        onSelect: () => window.open(mr.web_url, '_blank', 'noopener,noreferrer'),
-      });
-    if (issue)
-      work.push({
-        key: 'issue',
-        label: `Open issue #${issue.iid}`,
-        icon: <CircleDot />,
-        onSelect: () => window.open(issue.url, '_blank', 'noopener,noreferrer'),
-      });
+    const elsewhere = linksShown && !phone;
     const pinned = project?.charts ?? 0;
-    if (pinned > 0)
+    if (pinned > 0 && !elsewhere)
       work.push({
         key: 'charts',
-        label: chartsOpen ? 'Close pinned charts' : `Pinned charts, ${pinned}`,
+        label: chartsOpen ? 'Close pinned charts' : 'Pinned charts',
+        hint: chartsOpen ? undefined : String(pinned),
         icon: <ChartLine />,
+        takesFocus: !chartsOpen,
         onSelect: onToggleCharts,
       });
     const published = session.artifacts ?? 0;
-    if (published > 0)
+    if (published > 0 && !elsewhere)
       work.push({
         key: 'artifacts',
-        label: artifactsOpen ? 'Close published pages' : `Published pages, ${published}`,
+        label: artifactsOpen ? 'Close published pages' : 'Published pages',
+        hint: artifactsOpen ? undefined : String(published),
         icon: <AppWindow />,
+        takesFocus: !artifactsOpen,
         onSelect: onToggleArtifacts,
       });
-    if (spec)
+    if (spec && !elsewhere)
       work.push({
         key: 'spec',
         label: specOpen
           ? `Close ${spec.tool === 'speckit' ? 'feature' : 'change'}`
           : `${SPEC_TOOL_LABEL[spec.tool]}: ${headerWords(spec.feature)}`,
         icon: <FileText />,
+        takesFocus: !specOpen,
         onSelect: onToggleSpec,
       });
+
+    const web: ActionItem[] = [];
+    const page = (key: string, label: string, alone: string, icon: ReactNode, url: string) =>
+      web.push({ key, label, alone, icon, onSelect: () => window.open(url, '_blank', 'noopener,noreferrer') });
+    // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
+    const branchHref = session.branch_link_url;
+    const branch = session.branch ?? project?.branch;
+    if (branchHref) {
+      const pushed = session.branch_link_branch === branch;
+      page(
+        'branch-link',
+        pushed ? `Branch ${branch}` : `Branch ${session.branch_link_branch}: ${branch} is not pushed`,
+        pushed ? `Open ${branch} on the web` : `${branch} is not pushed: open ${session.branch_link_branch}`,
+        <HostMark href={branchHref} />,
+        branchHref,
+      );
+    }
+    const mr = [...(gitlab?.merge_requests ?? [])].sort(
+      (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
+    )[0];
+    if (mr)
+      page(
+        'merge-request',
+        `Merge request !${mr.iid}`,
+        `Open merge request !${mr.iid}`,
+        <KindGlyph r={{ kind: 'mr', id: mr.iid }} draft={mr.draft} />,
+        mr.web_url,
+      );
+    if (issue) page('issue', `Issue #${issue.iid}`, `Open issue #${issue.iid}`, <CircleDot />, issue.url);
+    const projectWeb = project?.web_url;
+    if (projectWeb)
+      page(
+        'project-web',
+        'Project',
+        'Open project on the web',
+        <HostMark href={projectWeb} branchLink={project.branch_link} />,
+        projectWeb,
+      );
+
+    const onPhone: ActionItem[] = [];
     if (phone && terminal && project)
-      work.push({
+      onPhone.push({
         key: 'terminal',
         label: terminalOpen ? 'Close terminal' : 'Open terminal',
         icon: <SquareTerminal />,
         takesFocus: !terminalOpen,
         onSelect: () => onTerminal(project.id),
       });
-    const items = [
-      ...taskMenuItems(session, actions, 'header'),
-      ...work.map((item, i) => ({ ...item, separator: i === 0 })),
-    ];
-    const projectWeb = project?.web_url;
-    if (projectWeb)
-      items.push({
-        key: 'project-web',
-        label: 'Open project on the web',
-        icon: <HostMark href={projectWeb} branchLink={project.branch_link} />,
-        separator: !work.length,
-        onSelect: () => window.open(projectWeb, '_blank', 'noopener,noreferrer'),
+    // A phone has Search behind the list of threads: three steps from here, where a desktop has two.
+    const { editProject } = actions;
+    if (phone && editProject && project)
+      onPhone.push({
+        key: 'project-settings',
+        label: 'Project settings…',
+        icon: <Settings />,
+        onSelect: () => editProject(project.id),
       });
-    if (session.capabilities.mcp && (session.stage ?? 'active') === 'active')
-      items.push({
-        key: 'mcp',
-        label: 'MCP servers…',
-        icon: <Plug />,
-        takesFocus: true,
-        separator: !work.length && !projectWeb,
-        onSelect: () => onMcp(true),
-      });
+    const items = taskMenuItems(session, actions, 'header', { work, web, phone: onPhone });
     const renamable = canRename(session, actions);
     // The state is the card's still fill and its name (DESIGN.md Thread header); a read-only Thread's stage chip stands for it.
     const shown = headerState(session, state, failures, failureCause);
@@ -412,6 +434,8 @@ export const TaskHeader = memo(
                 className="h-8 max-w-md text-title"
                 onSave={(v) => void actions.rename(session.id, v)}
                 onCancel={actions.cancelRename}
+                onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
+                suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
               />
             ) : (
               <h1
@@ -422,7 +446,7 @@ export const TaskHeader = memo(
                 <TaskTitle session={session} />
               </h1>
             )}
-            {/* The state, in the Thread list's label (StateLabel). A phone keeps the glyph alone, and a settled or archived one says so in its composer row, so the squeezed title keeps the room. */}
+            {/* The state, in the Thread list's label (StateLabel); a finished thread's opens its settle check. A phone keeps the glyph alone, and a settled or archived one says so in its composer row, so the squeezed title keeps the room. */}
             <HeaderState session={session} state={state} shown={shown} phone={phone} />
             {/* A Task action in flight is words: nothing in the header turns. */}
             {busy && <output className="shrink-0 text-caption text-muted">Updating…</output>}

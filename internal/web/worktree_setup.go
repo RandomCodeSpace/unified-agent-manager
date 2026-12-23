@@ -82,7 +82,9 @@ func (m *Manager) prepareWorktree(ctx context.Context, project Project, workdir 
 	if len(files) > 0 {
 		place.Prepared = &files
 	}
-	if place.PortBase == 0 {
+	// Its earlier range, unless another worktree got that when a removal under
+	// way freed it.
+	if place.PortBase == 0 || m.worktrees.ports[place.PortBase] {
 		place.PortBase = m.freePortsLocked()
 	}
 	p := m.projects[project.ID]

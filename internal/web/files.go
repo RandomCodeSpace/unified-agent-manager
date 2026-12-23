@@ -18,6 +18,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 const (
@@ -57,16 +58,46 @@ type FileList struct {
 
 // Files lists up to limit paths in the Task's directory whose path matches
 // q, for the @ picker. Git lists them, so .gitignore applies; parent
-// directories are added, symbolic links are left out.
+// directories are added, symbolic links are left out. While the Task's
+// worktree is removed it lists the files of its branch, which the next prompt
+// brings back (restoreWorktree).
 func (m *Manager) Files(ctx context.Context, id, q string, limit int) (FileList, error) {
 	s, err := m.lookup(id)
 	if err != nil {
 		return FileList{}, err
 	}
 	m.mu.Lock()
-	workdir := s.workdir
+	workdir, place, dir := s.workdir, s.clonedPlace(), ""
+	if p := m.projects[s.projectID]; p != nil {
+		dir = p.Dir
+	}
 	m.mu.Unlock()
+	if place != nil && place.Worktree != "" && dir != "" {
+		if _, err := os.Lstat(place.Worktree); errors.Is(err, fs.ErrNotExist) {
+			return m.listRemovedFiles(ctx, dir, place, q, limit)
+		}
+	}
 	return listFiles(ctx, workdir, q, limit)
+}
+
+// listRemovedFiles is listFiles for the removed worktree of place, made in the
+// repository of the Project in dir: the files it has once it is back.
+func (m *Manager) listRemovedFiles(ctx context.Context, dir string, place *store.WebPlace, q string, limit int) (FileList, error) {
+	out := FileList{Files: []FileEntry{}}
+	repo, reason, err := openRepo(ctx, dir)
+	if err != nil {
+		return out, err
+	}
+	if repo == nil {
+		out.Reason = reason
+		return out, nil
+	}
+	base, err := m.worktreeBase(ctx, repo, place.Worktree, place.Branch, place.Existing, place.BranchRemoved)
+	if err != nil {
+		_, out.Reason = errorStatus(err)
+		return out, nil
+	}
+	return listBaseFiles(ctx, dir, base, q, limit)
 }
 
 // ProjectFiles is Files for a Project's directory, for the @ picker of a new

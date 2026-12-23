@@ -231,7 +231,8 @@ func (m *Manager) publishHistoryLocked(s *webSession) {
 			Items           []compactItem     `json:"items"`
 			Subagents       []compactSubagent `json:"subagents"`
 			SubagentsBefore string            `json:"subagents_before,omitempty"`
-		}{historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.historyReason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s)}
+			Outline         []outlineItem     `json:"outline,omitempty"`
+		}{historyEvent{Seq: seq, SessionID: s.id, History: s.historyState(), HistoryReason: s.historyReason, Truncated: v.truncated(s), Before: &page.Before}, m.epoch, compactRepresentation, page.Items, s.compactSubagents(), m.subagentsBeforeLocked(s), s.compactOutline(v.items)}
 	})
 	m.broadcastFilteredLocked("detail_reset", s.id, func(sub *Subscriber) bool { return sub.detail }, func(seq uint64) any { return detailBarrier{seq, m.epoch, s.id} })
 }

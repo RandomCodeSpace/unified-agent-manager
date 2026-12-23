@@ -7,8 +7,10 @@ import {
   openChanges,
   openMenu,
   openSubagentIndex,
+  openSubmenu,
   openTask,
   openWork,
+  pickInSubmenu,
   sidebar,
   wide,
   type User,
@@ -437,6 +439,13 @@ describe('changes', () => {
     const conversation = screen.getByRole('region', { name: 'Conversation' });
     await user.click(conversation.querySelector('button[aria-expanded="false"]')!);
     expect(panel()).not.toBeNull();
+    // A click in the gutter that goes to a message (task/MessageRail.tsx) is for its mark.
+    const rail = document.createElement('div');
+    rail.dataset.messageRail = rail.dataset.pointed = '';
+    document.body.append(rail);
+    await user.click(conversation);
+    expect(panel()).not.toBeNull();
+    rail.remove();
     await user.click(conversation);
     await waitFor(() => expect(panel()).toBeNull());
   });
@@ -717,7 +726,7 @@ describe('changes', () => {
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(aside('Changes')).toBeNull());
-    await menuItem('Pinned charts, 2');
+    await menuItem('Pinned charts 2');
     await waitFor(() => expect(aside('Pinned charts')).toBeTruthy());
     await menuItem('Changes');
     expect(aside('Pinned charts')).toBeNull();
@@ -779,7 +788,7 @@ describe('changes', () => {
     };
     try {
       const { user } = await openTask('t-chart');
-      await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Pinned charts, 2' }));
+      await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Pinned charts 2' }));
       await waitFor(() => expect(aside('Pinned charts')).toBeTruthy());
       await overSettings(user, 'Pinned charts');
       await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: /^Changes/ }));
@@ -865,7 +874,7 @@ describe('one working ring per place', () => {
 });
 
 describe('the Task header', () => {
-  test('the menu opens the newest open merge request on the web and the published pages in the panel', async () => {
+  test('the menu opens the newest open merge request on the web; the published pages are in the work column, and in the menu only where that has no place', async () => {
     wide();
     const state = mockData.seed();
     state.tasks.find((t) => t.id === 't20')!.artifacts = 2;
@@ -888,16 +897,22 @@ describe('the Task header', () => {
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t20');
     await screen.findByRole('link', { name: 'Merge request !6: open' });
-    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Open merge request !6' }));
+    await pickInSubmenu(user, 'Open on the web', 'Merge request !6');
     expect(open).toHaveBeenCalledWith(
       'https://gitlab.example.com/g/r/-/merge_requests/6',
       '_blank',
       'noopener,noreferrer',
     );
-    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Published pages, 2' }));
+    // Closed, the column is one press away in the header; so the menu does not repeat what it holds.
+    await user.click(screen.getByRole('button', { name: 'Work column' }));
+    const menu = await openMenu(user, 'Thread actions');
+    expect(menu.queryByRole('menuitem', { name: /^(Published pages|Pinned charts)/ })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Work column' }));
+    await user.click(await screen.findByRole('button', { name: 'Published pages, 2' }));
     expect(await screen.findByRole('complementary', { name: 'Published pages' })).toBeTruthy();
   });
-  test('it holds the title, the state, the work column button, Terminal and the menu; the menu reaches Changes, the branch, charts and pages', async () => {
+  test('it holds the title, the state, the work column button, Terminal and the menu; the menu reaches Changes and the branch', async () => {
     wide();
     const { user } = await openTask('t20');
     const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
@@ -911,9 +926,11 @@ describe('the Task header', () => {
     );
     const menu = await openMenu(user, 'Thread actions');
     expect(menu.getByRole('menuitem', { name: /^Changes/ })).toBeTruthy();
-    expect(menu.getByRole('menuitem', { name: /^Open feat\/\S+ on the web$/ })).toBeTruthy();
-    expect(menu.getByRole('menuitem', { name: 'Pinned charts, 2' })).toBeTruthy();
-    await user.keyboard('{Escape}');
+    expect(menu.queryByRole('menuitem', { name: /^Pinned charts/ })).toBeNull();
+    expect(
+      (await openSubmenu(user, 'Open on the web')).getByRole('menuitem', { name: /^Branch feat\/\S+$/ }),
+    ).toBeTruthy();
+    await user.keyboard('{Escape}{Escape}');
   });
 
   test("the branch and the Project's pinned charts alone open no work column", async () => {

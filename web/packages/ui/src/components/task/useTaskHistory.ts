@@ -67,6 +67,18 @@ function follow(el: HTMLElement) {
   if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) el.scrollTop = el.scrollHeight;
 }
 
+/**
+ * Whether item `id` comes after the loaded ones: the outline of the whole conversation says when it was. The index holds
+ * only the newest items, so it can lack both; it answers for an item that the outline does not list.
+ */
+function liesAfter({ items, history_index: known = items, outline }: SessionDetail, id: string): boolean {
+  const last = items.at(-1);
+  if (!last) return false;
+  const later = Date.parse(outline?.find((item) => item.id === id)?.time ?? '') - Date.parse(last.time);
+  if (later) return later > 0;
+  return known.findIndex((item) => item.id === id) > known.findIndex((item) => item.id === last.id);
+}
+
 export function useTaskHistory({
   session,
   compactWindow,
@@ -180,6 +192,9 @@ export function useTaskHistory({
   const historyLive = useRef(active);
   // Resume with the committed window and cursors, never the handler that saw a busy read.
   const waiting = useRef<((resume?: typeof bring) => void) | null>(null);
+  const [, wake] = useState(0);
+  /** The jumps to a message or an item so far: a newer one ends the one under way. */
+  const jumps = useRef(0);
   const historyRetryAt = useRef(0);
   /** The page before the last one that landed, read as it landed: scrolling on finds it here instead of waiting for the network. */
   const readAhead = useRef<{ before: string; page: Promise<HistoryPage | null>; controller: AbortController } | null>(
@@ -333,6 +348,8 @@ export function useTaskHistory({
     } finally {
       window.clearTimeout(timeout);
       if (historyAbort.current === controller) historyAbort.current = null;
+      // A page that landed at once rendered before this: nothing else would let the one that waits go on.
+      if (waiting.current) wake((n) => n + 1);
     }
   }
 
@@ -421,24 +438,22 @@ export function useTaskHistory({
 
   /**
    * Page the transcript until item `id` is in the window, synchronously so it is in the DOM at once; false when the history held does not reach it.
-   * `null` brings the first item: every older page, then the window widened to its start.
+   * `null` brings the first item: every older page, then the window widened to its start. It stops at the page under
+   * way, undefined, once it is no longer `wanted`.
    */
-  async function bring(id: string | null): Promise<boolean | undefined> {
+  async function bring(id: string | null, wanted = () => true): Promise<boolean | undefined> {
     if (historyRequest?.loading || historyAbort.current || handed.current) {
       const resume = await new Promise<typeof bring | undefined>((resolve) => {
         waiting.current?.();
         waiting.current = resolve;
       });
-      return resume?.(id);
+      return resume?.(id, wanted);
     }
     let current = latestSession.current;
     const at = (c: SessionDetail) =>
       id === null ? (c.history_before ? -1 : 0) : c.items.findIndex((item) => item.id === id);
     let index = at(current);
-    const known = current.history_index ?? current.items;
-    const target = known.findIndex((item) => item.id === id);
-    const end = known.findIndex((item) => item.id === current.items.at(-1)?.id);
-    const direction = id !== null && target > end && end >= 0 ? 'newer' : 'older';
+    const direction = id !== null && liesAfter(current, id) ? 'newer' : 'older';
     const visited = new Set<string>();
     while (index < 0 && visited.size < 200) {
       const cursor = direction === 'older' ? current.history_before : current.history_after;
@@ -446,6 +461,7 @@ export function useTaskHistory({
       visited.add(cursor);
       const page = await loadEarlier(cursor, true, direction);
       if (!page) return undefined;
+      if (!wanted()) return undefined;
       current = latestSession.current;
       index = at(current);
     }
@@ -527,7 +543,9 @@ export function useTaskHistory({
     const subagents = latestSession.current.subagents;
     const spawned = parentMap(subagents).get(toolCallId);
     const call = (spawned && mainCall(spawned, subagents)) ?? toolCallId;
-    const found = await bring(call);
+    const mine = ++jumps.current;
+    const wanted = () => jumps.current === mine;
+    const found = await bring(call, wanted);
     if (found === undefined) return;
     if (!found) {
       setLocateError(
@@ -566,7 +584,7 @@ export function useTaskHistory({
     // The folds open over EXIT_MS; the row lands where it ends up.
     await settle(EXIT_MS);
     const el = own() ?? (fold?.isConnected ? fold : null);
-    if (!el) return;
+    if (!el || !wanted()) return;
     // A quarter of the view down, so the rows above it (the one that spawned it) stay in sight.
     land(el, Math.max(LAND_MARGIN, Math.round((scrollerRef.current?.clientHeight ?? 0) / 4)));
     // A message or activity row takes focus outside the tab order so a keyboard can read on from there.
@@ -596,6 +614,24 @@ export function useTaskHistory({
     land(turn.firstElementChild instanceof HTMLElement ? turn.firstElementChild : turn);
   }
 
+  /** Scroll to the user's message `id`, reading the pages up to it, and flash it; false when it is not there. */
+  async function jumpToMessage(id: string): Promise<boolean> {
+    setLocateError('');
+    takeTurnTarget(session.id);
+    const mine = ++jumps.current;
+    // A search hit that is picked meanwhile goes before it.
+    const wanted = () => jumps.current === mine && !turnTarget(session.id);
+    const found = await bring(id, wanted);
+    if (found === false) setLocateError('That message is not in the retained history.');
+    if (!found) return false;
+    await settle(0);
+    if (!wanted()) return false;
+    const row = log.current && historyRow(log.current, id);
+    if (!row) return false;
+    land(row);
+    return true;
+  }
+
   /**
    * Goes to the turn a search hit names. While its message is not in the window it reads one page towards it, and the
    * render with that page goes on; so does the one with a newer snapshot, which drops the pages read. A search that read
@@ -611,7 +647,8 @@ export function useTaskHistory({
       const read = loadEarlier(towards === 'older' ? session.history_before : session.history_after, true, towards);
       if (!historyAbort.current) return;
       turnPage(session.id, towards);
-      if ((await read) || !current() || historyAbort.current) return;
+      const page = await read;
+      if (page || !current() || historyAbort.current) return;
     }
     takeTurnTarget(session.id);
     if (sought?.id) await jumpToReply(sought.id);
@@ -779,6 +816,7 @@ export function useTaskHistory({
     jumpToBottom,
     locate,
     jumpToReply,
+    jumpToMessage,
     jumpTo,
     scrollHandlers: {
       onScroll,
