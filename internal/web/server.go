@@ -397,7 +397,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}/diff", s.handleItemDiff)
 	mux.HandleFunc("GET /api/sessions/{id}/subagents/{agent_id}/history", s.handleHistoryPage)
 	s.m.features.routes(mux)
-	s.chartRoutes(mux)
 	s.artifactRoutes(mux)
 	s.messageRoutes(mux)
 	s.routineRoutes(mux)

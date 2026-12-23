@@ -142,7 +142,7 @@ type Project struct {
 	// (projectUnavailable), so the browser leaves them out. Read with Branch
 	// and never stored.
 	Unavailable []string `json:"unavailable,omitempty"`
-	// Charts counts the charts pinned to the Project (chart_pins.go).
+	// Charts counts the charts pinned to the Project (charts).
 	Charts int `json:"charts,omitempty"`
 	// BranchLink is an https address with {branch} where a branch name goes
 	// (branch_link.go). Nil until detected from origin or set; empty once

@@ -18,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
 type taskForkProvider struct {
@@ -589,7 +590,7 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 	if res := callSurface(t, p.Last(), "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
 		t.Fatal(res.Text)
 	}
-	noErr(t, writePrivateJSON(m.uploadRoot(), m.chartFile(source.ID, "chart-1"), Chart{}))
+	storeChart(t, m, source.ID, "chart-1", charts.Chart{})
 	s, _ := m.lookup(source.ID)
 	noErr(t, m.keepAside(s, &Aside{Question: "why", Answer: "because"}))
 	m.appendTurnTodos(keptTodos{s: s, live: TodoView{Known: true}})
@@ -598,7 +599,7 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 	if _, err := m.features.cards.Surface(branch.ID, "c1"); err != nil {
 		t.Errorf("branch surface: %v", err)
 	}
-	if _, err := m.TaskChart(branch.ID, "chart-1"); err != nil {
+	if _, err := m.features.charts.Chart(branch.ID, "chart-1"); err != nil {
 		t.Errorf("branch chart: %v", err)
 	}
 	if h, err := m.TodoHistory(branch.ID); err != nil || h.Live == nil {

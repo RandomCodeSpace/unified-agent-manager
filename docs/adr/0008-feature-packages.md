@@ -6,6 +6,7 @@ status: current
 topics: [adr, architecture, web, features, settings]
 covers:
   - internal/web/features.go
+  - internal/web/charts/
   - internal/web/feature/
   - internal/web/search/
   - internal/web/cards/
@@ -219,7 +220,7 @@ released. "Lines" is code plus tests.
 | 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
 | 8 | Other interface merges | `agentapi`, adapter, 12 callers | 400 | context, MCP, account and history tests | 7 |
 | 9 | Check of TypeScript fields | one Go test | 150 | the test | - |
-| 10 | Charts | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
+| 10 | Charts (done) | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
 | 11 | Spec set-up | `specsetup/` | 2,092 + 1,603 | spec set-up, extension, issue and suggestion tests | 1 |
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 

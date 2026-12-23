@@ -30,6 +30,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 
 	_ "modernc.org/sqlite" // The "sqlite" driver, pure Go.
 )
@@ -75,7 +76,7 @@ const (
 )
 
 // The UAM data a restore replaces, as backup.Plan names them.
-var restoredData = []string{"sessions.json", usageJSONName, agentapi.UploadsDir, "scratch", chartsDir, sddOrgDir, specsReposDir}
+var restoredData = []string{"sessions.json", usageJSONName, agentapi.UploadsDir, "scratch", charts.Dir, sddOrgDir, specsReposDir}
 
 // BackupRunning is the backup or restore under way, or one that failed
 // (Phase backupFailed, Note saying why) until it is dismissed.
@@ -490,7 +491,7 @@ func (m *Manager) backupEstimate() BackupEstimate {
 	}
 	config := m.configDir()
 	est.Bytes = fileSize(m.store.Path()) + fileSize(filepath.Join(config, usageJSONName))
-	for _, dir := range []string{agentapi.UploadsDir, "scratch", chartsDir} {
+	for _, dir := range []string{agentapi.UploadsDir, "scratch", charts.Dir} {
 		est.Bytes += treeSize(filepath.Join(config, dir))
 	}
 	if home, err := m.copilotHomeDir(); err == nil {
@@ -681,7 +682,7 @@ func (m *Manager) collectBackup(ctx context.Context, b *backup.Builder, opts bac
 	if err != nil {
 		return backup.Manifest{}, nil, err
 	}
-	trees := []string{agentapi.UploadsDir, "scratch", chartsDir}
+	trees := []string{agentapi.UploadsDir, "scratch", charts.Dir}
 	steps := []func() error{
 		func() error {
 			return b.Add(ctx, backup.UAMTree+"sessions.json", int64(len(sessions)), strings.NewReader(string(sessions)))

@@ -21,6 +21,8 @@ type Thread struct {
 	ConversationID string
 	// Workdir is the folder its agent works in.
 	Workdir string
+	// ProjectID is its Project.
+	ProjectID string
 }
 
 // Frame is an event for the browser. The service numbers its events: it

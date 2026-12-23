@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
 // addUnreadable puts into the state file at path what a newer version could
@@ -104,7 +105,7 @@ func TestSweepPinsKeepsTheRowsOfAnUnreadableProject(t *testing.T) {
 	t.Parallel()
 	e := newBackupEnv(t, true, nil)
 	addUnreadable(t, e.m.store.Path())
-	rows := filepath.Join(e.m.pinRoot(), "c.json")
+	rows := filepath.Join(core{e.m}.DataDir(), charts.Dir, "c.json")
 	writeBackupFile(t, rows, "[]")
 	cfg, err := e.m.store.Load()
 	noErr(t, err)

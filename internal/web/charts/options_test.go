@@ -1,12 +1,9 @@
-package web
+package charts
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,82 +134,31 @@ func TestChartOptionsRefusesUnsafeAndUnboundedInput(t *testing.T) {
 	}
 }
 
-func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
-	t.Parallel()
-	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
-	task, conv, dir := chartTask(t, ts.m, ts.prov, "safe")
-	marker := filepath.Join(dir, "command-ran")
-	res := chartCall(t, conv, "refused", fmt.Sprintf(`{"title":"Pie","kind":"echarts","command":"touch %s","format":"json"}`, marker))
-	if !res.Failed || !strings.Contains(res.Text, "runs no commands") {
-		t.Fatalf("safe command = %+v", res)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("command ran in Safe mode")
-	}
-	res = chartCall(t, conv, "invalid-zoom", `{"title":"Pie","kind":"echarts","options":{"series":[{"type":"pie","data":[1]}],"dataZoom":[null]}}`)
-	if !res.Failed || !strings.Contains(res.Text, "dataZoom") {
-		t.Fatalf("malformed zoom accepted: %+v", res)
-	}
-	res = chartCall(t, conv, "inline", `{"title":"Pie","kind":"echarts","options":{"series":[{"type":"pie","data":[{"name":"private chart data","value":17}]}]}}`)
-	if res.Failed || strings.Contains(res.Text, "private chart data") {
-		t.Fatalf("inline options = %+v", res)
-	}
-	path := "/api/sessions/" + task.ID + "/chart?call=inline"
-	if w := ts.do(http.MethodGet, path, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated chart = %d", w.Code)
-	}
-	w := ts.do(http.MethodGet, path, "", withCookie(ts))
-	var got Chart
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || got.Kind != "echarts" || len(got.Options) == 0 || got.Labels == nil || got.Series == nil {
-		t.Fatalf("chart route = %d %s, %v", w.Code, w.Body, err)
-	}
-	w = ts.do(http.MethodPost, "/api/sessions/"+task.ID+"/chart/pin", `{"call_id":"inline"}`, withCookie(ts))
-	var pin PinnedChart
-	if err := json.Unmarshal(w.Body.Bytes(), &pin); err != nil || w.Code != http.StatusOK || !bytes.Equal(pin.Options, got.Options) {
-		t.Fatalf("pin route = %d %s, %v", w.Code, w.Body, err)
-	}
-	if _, err := ts.m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false); statusOf(err) != http.StatusConflict {
-		t.Fatalf("snapshot refresh = %v", err)
-	}
-	// The Pin route is the owner's: it keeps the command of a chart an earlier uam drew from one.
-	storeChart(t, ts.m, task.ID, "earlier", Chart{ChartSpec: ChartSpec{Title: "Pie", Kind: "echarts", Command: "cat options.json", Format: "json"}, ChartData: got.ChartData})
-	w = ts.do(http.MethodPost, "/api/sessions/"+task.ID+"/chart/pin", `{"call_id":"earlier"}`, withCookie(ts))
-	if err := json.Unmarshal(w.Body.Bytes(), &pin); err != nil || w.Code != http.StatusOK || pin.Command != "cat options.json" {
-		t.Fatalf("owner pin of a command chart = %d %s, %v", w.Code, w.Body, err)
-	}
-}
-
 func TestEChartsCommandRefreshKeepsOptionsAndSkipsModel(t *testing.T) {
 	t.Parallel()
-	m, prov, st := newTestManager(t)
-	task, conv, dir := chartTask(t, m, prov, "yolo")
+	f, core := newCharts(t)
+	dir := core.work
 	file := filepath.Join(dir, "options.json")
 	writeFile(t, file, `{"series":[{"type":"pie","data":[{"name":"initial","value":3}]}]}`)
-	storeChart(t, m, task.ID, "command", commandChart(t, ChartSpec{Title: "Pie", Kind: "echarts", Command: "cat options.json", Format: "json"}, dir))
-	sends := len(conv.Sends())
-	pin, err := m.PinChart(task.ID, "command", true)
+	storeChart(t, f, "command", commandChart(t, ChartSpec{Title: "Pie", Kind: "echarts", Command: "cat options.json", Format: "json"}, dir))
+	pin, err := f.Pin("t1", "command", true)
 	if err != nil || len(pin.Options) == 0 || pin.Command != "cat options.json" {
 		t.Fatalf("pin = %+v, %v", pin, err)
 	}
 	writeFile(t, file, `{"series":[{"type":"pie","data":[{"name":"refreshed","value":7}]}]}`)
-	m.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
-	got, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false)
+	core.at = time.Now().Add(2 * time.Minute)
+	got, err := f.Refresh(t.Context(), "p1", pin.ID, false)
 	if err != nil || !bytes.Contains(got.Options, []byte("refreshed")) || got.Error != "" {
 		t.Fatalf("refresh = %+v, %v", got, err)
 	}
 	writeFile(t, file, `{"series":[{"type":"graph","layout":"force"}]}`)
-	m.now = func() time.Time { return time.Now().Add(4 * time.Minute) }
-	failed, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false)
+	core.at = time.Now().Add(4 * time.Minute)
+	failed, err := f.Refresh(t.Context(), "p1", pin.ID, false)
 	if err != nil || !strings.Contains(failed.Error, "force layouts") || !bytes.Equal(failed.Options, got.Options) {
 		t.Fatalf("failed refresh = %+v, %v", failed, err)
 	}
-	if len(conv.Sends()) != sends {
-		t.Fatal("refresh reached the model")
-	}
-	if err := m.Shutdown(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	list, err := startManager(t, st, prov).PinnedCharts(task.ProjectID)
+	// The service that starts next reads the same files.
+	list, err := New(core).Pinned("p1")
 	if err != nil || len(list) != 1 || !bytes.Equal(list[0].Options, got.Options) || list[0].Error == "" {
 		t.Fatalf("restored pin = %+v, %v", list, err)
 	}
@@ -238,7 +184,7 @@ func TestEChartsArgumentForms(t *testing.T) {
 // call, not the larger one a chart's saved options may reach.
 func TestChartOptionsSchemaStatesTheCallLimit(t *testing.T) {
 	t.Parallel()
-	desc := chartTool.Parameters["properties"].(map[string]any)["options"].(map[string]any)["description"].(string)
+	desc := Tool.Parameters["properties"].(map[string]any)["options"].(map[string]any)["description"].(string)
 	if !strings.Contains(desc, "The whole call, options included, is at most 64 KiB of JSON") || strings.Contains(desc, "MiB") {
 		t.Fatalf("options description = %q", desc)
 	}

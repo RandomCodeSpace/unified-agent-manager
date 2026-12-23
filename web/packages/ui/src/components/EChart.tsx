@@ -39,7 +39,7 @@ const legendModel = (drawing: EChartsType) =>
   (drawing as unknown as { getModel(): { getComponent(type: string): LegendModel | undefined } })
     .getModel()
     .getComponent('legend');
-// The series types the service accepts (chartOptionSeries in internal/web/chart_options.go). A
+// The series types the service accepts (chartOptionSeries in internal/web/charts/options.go). A
 // drawing loads the ones it uses beside the library; importing one registers it. The library
 // refuses any other type.
 const CHART_TYPES: Record<string, () => Promise<unknown>> = {

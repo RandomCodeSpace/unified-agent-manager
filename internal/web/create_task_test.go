@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
 // A host tool call made for another Thread is refused before anything runs.
@@ -27,8 +28,8 @@ func TestHostToolCallsOfAnotherThreadAreRefused(t *testing.T) {
 	if _, err := m.startSpawn(t.Context(), "mine", call); err == nil || err.Error() != "the call does not belong to this thread" {
 		t.Fatalf("uam_create_task: %v", err)
 	}
-	if _, err := m.drawChart(t.Context(), "mine", call); err == nil || err.Error() != "the call does not belong to this thread" {
-		t.Fatalf("uam_chart: %v", err)
+	if res := charts.New(core{m}).Call(t.Context(), "mine", call); !res.Failed || res.Text != "the call does not belong to this thread" {
+		t.Fatalf("uam_chart: %+v", res)
 	}
 }
 
@@ -117,7 +118,7 @@ func toolNames(tools []agentapi.HostTool) []string {
 }
 
 // plainTaskTools are the tools of a Task that may create Tasks.
-var plainTaskTools = []string{createTaskToolName, addProjectToolName, approvalTool.Name, chartToolName, publishToolName, cards.ToolName, uamToolName}
+var plainTaskTools = []string{createTaskToolName, addProjectToolName, approvalTool.Name, charts.ToolName, publishToolName, cards.ToolName, uamToolName}
 
 // startedTask is the Task ID a uam_create_task result names.
 var startedTask = regexp.MustCompile(`^Started thread ([0-9a-f-]{36})\b`)
@@ -235,7 +236,7 @@ func TestCreateTaskStartsATaskInAnExistingProject(t *testing.T) {
 	if sends := child.Sends(); !slices.Equal(sends, []string{"fix the build\n\tthen test"}) {
 		t.Fatalf("first messages = %q", sends)
 	}
-	if req := child.Request(); !slices.Equal(toolNames(req.Tools), []string{chartToolName, publishToolName, cards.ToolName, uamToolName}) || req.CallTool == nil {
+	if req := child.Request(); !slices.Equal(toolNames(req.Tools), []string{charts.ToolName, publishToolName, cards.ToolName, uamToolName}) || req.CallTool == nil {
 		t.Fatalf("a created task has tools: %q", toolNames(req.Tools))
 	}
 	child.EmitTurn(agentapi.TurnCompleted, "")
@@ -737,7 +738,7 @@ func TestCreateTaskSpawnedBySurvivesARestart(t *testing.T) {
 		t.Fatalf("after a restart: %+v, %v", sum, err)
 	}
 	mustSubmit(t, m, child.ID, "again", mustUUID(t), ModeSend, SubmissionAccepted)
-	if req := prov.Last().Request(); req.SessionID != child.ID || !slices.Equal(toolNames(req.Tools), []string{chartToolName, publishToolName, cards.ToolName, uamToolName}) {
+	if req := prov.Last().Request(); req.SessionID != child.ID || !slices.Equal(toolNames(req.Tools), []string{charts.ToolName, publishToolName, cards.ToolName, uamToolName}) {
 		t.Fatalf("reopened created task = %+v", req)
 	}
 }

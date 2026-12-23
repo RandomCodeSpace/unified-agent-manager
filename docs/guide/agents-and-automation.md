@@ -8,8 +8,7 @@ covers:
   - internal/web/create_task.go
   - internal/web/handoff.go
   - internal/web/messages.go
-  - internal/web/charts.go
-  - internal/web/chart_pins.go
+  - internal/web/charts/
   - internal/web/artifacts.go
   - internal/web/artifact_bundle.go
   - internal/web/routines.go
