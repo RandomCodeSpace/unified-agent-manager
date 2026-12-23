@@ -231,6 +231,47 @@ test("a mention that is still arriving has its link's box and is not asked for",
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/files/resolve'))).toBe(false);
 });
 
+test("the panel and the tooltip name the place of a file of the project's folder, and why it comes from there", async () => {
+  const why: Record<string, string> = { 'src/old.go': 'removed', 'src/lost.go': 'missing', 'shots/old.png': 'removed' };
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/files/resolve'))
+      return Response.json({
+        files: [
+          ...Object.entries(why).map(([path, from_project]) => ({ path, exists: true, kind: 'file', from_project })),
+          { path: 'legacy', exists: false, kind: 'directory', from_project: 'removed' },
+        ],
+      });
+    if (url.pathname.endsWith('/files/tree'))
+      return Response.json({ files: [{ path: 'legacy/a.go', type: 'file' }], reason: '', from_project: 'removed' });
+    const file = Object.keys(why).find((path) => url.pathname.endsWith(path))!;
+    return new Response(init?.method === 'HEAD' ? null : 'package old\n', {
+      headers: {
+        'Content-Type': file.endsWith('.png') ? 'image/png' : 'text/plain',
+        'Content-Length': '12',
+        'Uam-From-Project': why[file],
+      },
+    });
+  });
+  const text = 'See `src/old.go`, `src/lost.go`, `shots/old.png` and `legacy/`.';
+  render(<Conversation entries={[{ ...items[1], text }]} />);
+  const link = await screen.findByRole('link', { name: 'Open src/old.go' });
+  expect(link.title).toBe("src/old.go\nIn the project's folder");
+  fireEvent.click(link);
+  const removed = "From the project's folder. The thread's worktree was removed.";
+  expect(await screen.findByText(removed)).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: 'Open src/lost.go' }));
+  expect(
+    await screen.findByText("From the project's folder. The thread's worktree does not have this file."),
+  ).toBeTruthy();
+  const folder = screen.getByRole('button', { name: 'Open folder legacy' });
+  expect(folder.title).toBe("legacy\nIn the project's folder");
+  fireEvent.click(folder);
+  expect(await screen.findByText(removed)).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: 'Open shots/old.png' }));
+  expect(within(await screen.findByRole('dialog')).getByText(removed)).toBeTruthy();
+});
+
 for (const gone of [path, 'shots/view.png'])
   test(`the panel says in one sentence that ${gone} is gone, and the link stays`, async () => {
     vi.mocked(fetch).mockImplementation(async (input) => {

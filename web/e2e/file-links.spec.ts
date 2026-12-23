@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState } from './harness';
 import { yolo } from './transcript-helpers';
+import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 
 test('an exact path links while the search of a name still runs; the name links in its place, also after a scroll', async ({
   page,
@@ -111,4 +112,53 @@ test('a link stays a link after its file is gone, and the panel says so', async 
   const panel = page.getByRole('complementary', { name: 'Preview notes.txt' });
   await expect(panel.getByText('This file is no longer available.')).toBeVisible();
   await expect(panel.getByRole('link')).toHaveCount(0);
+});
+
+test("the links of a removed worktree open the same files in the project's folder, and the panel says so", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.mkdirSync(path.join(workdir, 'site'));
+  fs.writeFileSync(
+    path.join(workdir, 'site', 'index.html'),
+    '<!doctype html><link rel="stylesheet" href="style.css"><h1>Site title</h1>\n',
+  );
+  fs.writeFileSync(path.join(workdir, 'site', 'style.css'), 'h1 { color: rgb(200, 0, 0) }\n');
+  git(workdir, 'add', '-A');
+  git(workdir, 'commit', '-qm', 'site');
+  const tree = path.join(workdir, '.worktrees', 'uam-name-files');
+  model.reply('name files', `See \`site/style.css\`, \`${tree}/README.md:1\`, \`index.html\` and \`docs/none.md\`.`);
+  expect((await startWorktreeThread(page, project, 'name files')).path).toBe(tree);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const conv = conversation(page);
+  const file = (name: string) => conv.getByRole('link', { name: `Open ${name}`, exact: true });
+  await file('site/style.css').click();
+  const panel = page.getByRole('complementary', { name: /^Preview / });
+  await expect(panel).toContainText('color: rgb');
+  await expect(panel).not.toContainText("From the project's folder");
+
+  await page.getByRole('button', { name: 'Thread actions' }).click();
+  await page.getByRole('menuitem', { name: /^Settle/ }).click();
+  await expect.poll(() => worktrees(workdir)).toEqual([]);
+  await page.reload();
+  const from = "From the project's folder. The thread's worktree was removed.";
+  await file('site/style.css').click();
+  await expect(panel).toContainText('color: rgb');
+  await expect(panel.getByText(from)).toBeVisible();
+  // A path into the worktree itself, and a name without its folder.
+  await file('README.md at line 1').click();
+  await expect(panel).toContainText('Fixture');
+  await expect(panel.getByText(from)).toBeVisible();
+  await file('site/index.html').click();
+  await expect(panel.getByText(from)).toBeVisible();
+  // The page's own files come from the same folder, and so does its download.
+  await expect(panel.locator('iframe').contentFrame().getByRole('heading', { name: 'Site title' })).toHaveCSS(
+    'color',
+    'rgb(200, 0, 0)',
+  );
+  const download = await panel.getByRole('link', { name: 'Download' }).getAttribute('href');
+  expect(await page.evaluate((url) => fetch(url!).then((r) => r.text()), download)).toContain('Site title');
+  await expect(conv.locator('code', { hasText: 'docs/none.md' })).toBeVisible();
 });

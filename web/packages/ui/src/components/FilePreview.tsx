@@ -16,7 +16,7 @@ import { describeError, type Changes, type FileList } from '../api';
 import { popupOpen, threadCovered } from '../App';
 import { formatSize } from '../lib/attachments';
 import { cn } from '../lib/cn';
-import { downloadUrl } from '../lib/preview';
+import { downloadUrl, projectPlace } from '../lib/preview';
 import { usePreview, type PreviewTarget } from '../lib/previewContext';
 import { useFilePreview, type PreviewSelection as Selection } from '../lib/useFilePreview';
 export { useFilePreview };
@@ -110,9 +110,10 @@ function FolderList({
       </output>
     );
   if (list.error || !list.files) return <Note tone="error">{list.error}</Note>;
-  const { files, reason } = list.files;
+  const { files, reason, from_project: from } = list.files;
   return (
     <>
+      {from && <Note>{projectPlace(from, 'folder')}</Note>}
       {reason && <Note>{reason.charAt(0).toUpperCase() + reason.slice(1)}.</Note>}
       {files.length > 0 && (
         <ul aria-label={`Files in ${dir || 'this folder'}`} className="flex flex-col">
@@ -355,6 +356,7 @@ export function FilePreview({
         footer={
           <div className="flex max-w-prose flex-col gap-2">
             {temporary && <p className="text-caption text-muted">{limitation}</p>}
+            {file?.fromProject && <p className="text-caption text-muted">{projectPlace(file.fromProject)}</p>}
             {actions && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
           </div>
         }
@@ -547,6 +549,7 @@ export function FilePreview({
           {file?.size !== undefined ? ` · ${formatSize(file.size)}` : ''}
         </p>
         {temporary && <Note>{limitation}</Note>}
+        {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
         {body}
       </div>
       {lens && lens.changes.length > 0 && (

@@ -50,6 +50,9 @@ type FileEntry struct {
 type FileList struct {
 	Files  []FileEntry `json:"files"`
 	Reason string      `json:"reason"`
+	// FromProject is set by Tree when the Project's folder answered for the
+	// Thread's worktree: worktreeRemoved or worktreeLacks.
+	FromProject string `json:"from_project,omitempty"`
 }
 
 // Files lists up to limit paths in the Task's directory whose path matches
@@ -285,20 +288,20 @@ const maxTreeEntries = 2000
 // each by path. Git lists them, so .gitignore applies; symbolic links and
 // special files are left out, and a dir that passes through a link is a 404.
 func (m *Manager) Tree(ctx context.Context, id, dir string) (FileList, error) {
-	s, err := m.lookup(id)
+	roots, err := m.fileRoots(id)
 	if err != nil {
 		return FileList{}, err
 	}
-	m.mu.Lock()
-	workdir := s.workdir
-	m.mu.Unlock()
-	return listDir(ctx, workdir, dir)
-}
-
-func listDir(ctx context.Context, workdir, dir string) (FileList, error) {
 	if dir == "." {
 		dir = ""
 	}
+	root, why := roots.folder(dir)
+	list, err := listDir(ctx, root, dir)
+	list.FromProject = why
+	return list, err
+}
+
+func listDir(ctx context.Context, workdir, dir string) (FileList, error) {
 	out := FileList{Files: []FileEntry{}}
 	if dir != "" && !validFolderPath(dir) {
 		return out, newError(http.StatusBadRequest, "dir must be a relative folder path")
@@ -686,23 +689,23 @@ var viewTypes = map[string]string{
 	".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
 }
 
+var errFileNotFound = newError(http.StatusNotFound, msgFileNotFound)
+
 // errViewFolder answers a folder named without its trailing slash: the view
 // route sends the browser to the slashed path, so the folder's index.html
 // resolves its relative links against the folder itself.
 var errViewFolder = newError(http.StatusNotFound, "open the folder with a trailing slash")
 
-// ViewFile opens the file at rel, relative to the Task's directory, for the
-// view route, with the confinement of RawImage. Its type comes from the
-// extension (viewTypes), else text/plain or application/octet-stream.
-func (m *Manager) ViewFile(id, rel string) (*ServedFile, error) {
-	s, err := m.lookup(id)
+// ViewFile opens the file at rel, relative to the Task's directory or with
+// project to its Project's (fileRoots), for the view route, with the
+// confinement of RawImage. Its type comes from the extension (viewTypes),
+// else text/plain or application/octet-stream.
+func (m *Manager) ViewFile(id, rel string, project bool) (*ServedFile, error) {
+	roots, err := m.fileRoots(id)
 	if err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
-	workdir := s.workdir
-	m.mu.Unlock()
-	return openView(workdir, rel)
+	return roots.view(rel, project)
 }
 
 // ViewSpecsFile is ViewFile for a file of the Thread's Project folder in

@@ -1039,18 +1039,26 @@ func (s *Server) handleRawImage(w http.ResponseWriter, r *http.Request) {
 // varies, and a type the route does not display is a download. Files change,
 // so each load revalidates. The cookie-checked view
 // route redirects to the same path under a file key, which the sandboxed
-// page's own requests then carry.
+// page's own requests then carry. The key is for one root: a file that the
+// Thread's worktree does not have comes from the Project's folder, and only
+// the key of such a file opens that folder.
 func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	specs, project := r.URL.Query().Get("specs") == "1", false
 	if key := r.PathValue("key"); key != "" {
-		if !s.validFileKey(key, r.Host, id) || (s.secureRequest(r) && !s.validFileCookie(r, id)) {
+		project = s.validFileKey(key, r.Host, projectFileScope(id))
+		if !project && !s.validFileKey(key, r.Host, id) || (s.secureRequest(r) && !s.validFileCookie(r, id)) {
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
 	} else {
 		exp := time.Now().Add(fileKeyTTL).Unix()
 		session := s.requestFileSession(r)
-		key := fileKey(s.keyFor(session), r.Host, session, id, exp)
+		scope := id
+		if roots, err := s.m.fileRoots(id); err == nil && !specs && roots.viewFromProject(r.PathValue("path")) {
+			scope = projectFileScope(id)
+		}
+		key := fileKey(s.keyFor(session), r.Host, session, scope, exp)
 		prefix := "/api/sessions/" + url.PathEscape(id) + "/files/key/"
 		target := prefix + key + "/" + viewPath(r.PathValue("path"))
 		if s.secureRequest(r) {
@@ -1070,13 +1078,20 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 	}
 	var f *ServedFile
 	var err error
-	if r.URL.Query().Get("specs") == "1" {
+	if specs && !project {
 		f, err = s.m.ViewSpecsFile(id, r.PathValue("path"))
 	} else {
-		f, err = s.m.ViewFile(id, r.PathValue("path"))
+		f, err = s.m.ViewFile(id, r.PathValue("path"), project)
+	}
+	if roots, rootErr := s.m.fileRoots(id); project && rootErr == nil {
+		w.Header().Set(headerFromProject, roots.whyProject())
 	}
 	s.serveView(w, r, f, err, s.viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
 }
+
+// projectFileScope is what a file key for the Project's folder is made for,
+// in place of the Task id.
+func projectFileScope(id string) string { return "project-files|" + id }
 
 // serveView answers a view or artifact route with f, opened with err, under
 // policy's Content-Security-Policy for its type: a folder named without its

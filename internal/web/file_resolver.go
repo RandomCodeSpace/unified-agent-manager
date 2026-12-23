@@ -30,13 +30,16 @@ const (
 // Kind "file" and Exists false, so a client that predates Target links nothing.
 // A folder the tree route lists is Kind "directory", also with Exists false.
 // Search says the Thread's folder must be searched for the name, which a
-// request with "search" does.
+// request with "search" does. FromProject says that the file or folder is in
+// the Project's folder, and why (worktreeRemoved, worktreeLacks).
 type resolvedFile struct {
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
 	Kind   string `json:"kind"`
 	Target string `json:"target,omitempty"`
 	Search bool   `json:"search,omitempty"`
+
+	FromProject string `json:"from_project,omitempty"`
 }
 
 func validResolvePath(path string) bool { return toolargs.ValidPath(path) }
@@ -101,8 +104,15 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 		return nil, newError(http.StatusNotFound, msgSessionNotFound)
 	}
 	in := s.nameSearchLocked()
-	workdir := s.workdir
+	roots := m.fileRootsLocked(s)
 	m.mu.Unlock()
+	why := ""
+	if roots.project != "" {
+		why = roots.whyProject()
+	}
+	if why == worktreeRemoved {
+		in.workdir, in.from = roots.project, why
+	}
 
 	files := make([]resolvedFile, 0, len(paths))
 	for _, path := range paths {
@@ -113,10 +123,18 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 		// A name with a backslash or line break is never offered as a link.
 		switch {
 		case strings.ContainsAny(path, "\\\r\n"):
-		case readableTaskFile(workdir, path):
+		case readableTaskFile(roots.own, path):
 			file.Exists, file.Kind = true, "file"
-		case taskFolder(workdir, path):
+		case taskFolder(roots.own, path):
 			file.Kind = "directory"
+		default:
+			switch same := roots.inProject(path); {
+			case same == "":
+			case readableTaskFile(roots.project, same):
+				file.Exists, file.Kind, file.FromProject = true, "file", why
+			case taskFolder(roots.project, same):
+				file.Kind, file.FromProject = "directory", why
+			}
 		}
 		files = append(files, file)
 	}
@@ -133,6 +151,8 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 // record, then its folder.
 type nameSearch struct {
 	workdir string
+	// from is resolvedFile.FromProject for what is found in workdir.
+	from string
 	// roots are the spellings of workdir an absolute record path may use.
 	roots []string
 	// recorded are the files the Thread's edit tools touched and its native
@@ -174,7 +194,7 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 			f.Search = !search
 			asked[name] = append(asked[name], i)
 		case 1:
-			f.Kind, f.Target = "file", matches[0]
+			f.Kind, f.Target, f.FromProject = "file", matches[0], in.from
 		}
 	}
 	if !search || len(asked) == 0 {
@@ -194,7 +214,7 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 	for name, found := range list.named(slices.Collect(maps.Keys(asked))) {
 		if matches := regularFiles(in.workdir, found, 2); len(matches) == 1 {
 			for _, i := range asked[name] {
-				files[i].Kind, files[i].Target = "file", matches[0]
+				files[i].Kind, files[i].Target, files[i].FromProject = "file", matches[0], in.from
 			}
 		}
 	}

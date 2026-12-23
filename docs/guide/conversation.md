@@ -145,6 +145,9 @@ Select a file in a reply to open it. For the file of a tool, open the row's
 **…** menu and choose **Open** with the file name. `src/app.go:42` opens at
 that line. A folder opens as a list.
 
+When a Thread's worktree is gone, or does not have the file, the same file of the
+Project's folder opens. The preview then says so.
+
 A preview shows the file as it is now, also from an old reply. It has the first
 64 KiB. **Open in new tab** and **Download** give the whole file. Markdown and
 HTML have a **Preview** and a **Source**.

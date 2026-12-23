@@ -1,3 +1,4 @@
+import type { FromProject } from '../api';
 import { localPath, taskFile } from './filePaths.ts';
 
 /** Both the response prefix and its decoded UTF-8 text stay within this budget. */
@@ -8,6 +9,8 @@ export interface PreviewMetadata {
   mime: string;
   size?: number;
   kind: PreviewKind;
+  /** The file came from the Project's folder. */
+  fromProject?: FromProject;
 }
 export interface TextPreview {
   text: string;
@@ -170,7 +173,18 @@ export function previewMetadata(headers: Headers): PreviewMetadata {
   const length = headers.get('Content-Length');
   const size =
     length !== null && /^\d+$/.test(length) && Number.isSafeInteger(Number(length)) ? Number(length) : undefined;
-  return { mime, size, kind: previewKind(mime) };
+  const from = headers.get('Uam-From-Project');
+  return {
+    mime,
+    size,
+    kind: previewKind(mime),
+    ...(from === 'removed' || from === 'missing' ? { fromProject: from } : {}),
+  };
+}
+
+/** Names the place of a file or folder that the Thread's worktree does not have. */
+export function projectPlace(why: FromProject, what: 'file' | 'folder' = 'file'): string {
+  return `From the project's folder. The thread's worktree ${why === 'removed' ? 'was removed' : `does not have this ${what}`}.`;
 }
 
 /** Keep the fragment last and preserve existing query parameters and literal escaping. */

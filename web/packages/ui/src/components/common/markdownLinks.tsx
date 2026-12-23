@@ -74,6 +74,9 @@ const FILE_CHIP = cn(
 /** The chip of a mention whose answer is to come: the link's box with the place of its icon, so nothing moves when it links. */
 const WAITING_CHIP = cn(chipVariants(), 'max-w-full min-w-0 bg-sunken px-1 align-middle text-ink');
 
+/** The tooltip's second line for a file that the Thread's worktree does not have; the panel says why. */
+const FROM_PROJECT = "\nIn the project's folder";
+
 /** A path in a table cell: its folder muted, and a line breaks only after a `/`, never inside a name ("review-" / "1201"). */
 function TablePath({ path, name, line }: Readonly<{ path: string; name: string; line?: ReactNode }>) {
   const folders = path
@@ -103,7 +106,15 @@ function FileLink({
   hash = '',
   label: words,
   folder = false,
-}: Readonly<{ path: string; url?: string; hash?: string; label?: string; folder?: boolean }>) {
+  fromProject = false,
+}: Readonly<{
+  path: string;
+  url?: string;
+  hash?: string;
+  label?: string;
+  folder?: boolean;
+  fromProject?: boolean;
+}>) {
   const preview = usePreview();
   // In a table the whole path shows in code, its folder muted, with no chip or icon: two README.md read apart, and a column of paths alike.
   const inTable = useContext(InTableContext);
@@ -116,7 +127,7 @@ function FileLink({
   const lines = end ? `${line}-${end}` : line;
   const image = IMAGE_FILE.test(path);
   const lineText = line && <span className="text-muted">:{lines}</span>;
-  const title = line ? `${label.path}:${lines}` : label.path;
+  const title = (line ? `${label.path}:${lines}` : label.path) + (fromProject ? FROM_PROJECT : '');
   const name = (
     <span className="min-w-0 truncate">
       {words ?? (
@@ -174,13 +185,17 @@ function FileLink({
 }
 
 /** A folder of the Task's folder: a chip like a file's, with the folder glyph, that lists the folder in the preview panel. */
-function FolderLink({ path, label: words }: Readonly<{ path: string; label?: string }>) {
+function FolderLink({
+  path,
+  label: words,
+  fromProject = false,
+}: Readonly<{ path: string; label?: string; fromProject?: boolean }>) {
   const preview = usePreview();
   const name = path.split('/').pop() || path;
   return (
     <button
       type="button"
-      title={path}
+      title={path + (fromProject ? FROM_PROJECT : '')}
       aria-label={`Open folder ${path}`}
       className={FILE_CHIP}
       onClick={(event) => preview?.({ folder: path, name, description: path }, event.currentTarget)}
@@ -272,12 +287,19 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   const { streaming } = useContext(MdContext);
   const gitlab = useContext(GitLabItemsContext);
   const named = taskFile(href, workdir, base);
-  const { eligible, waiting, exists, file: resolved, folder } = useFileReference(named?.path, undefined, !streaming);
+  const {
+    eligible,
+    waiting,
+    exists,
+    file: resolved,
+    folder,
+    fromProject,
+  } = useFileReference(named?.path, undefined, !streaming);
   // A bare name opens the one file it means.
   const file = named && resolved ? { ...named, path: resolved } : named;
   const folderLink =
     folder && preview && file && !containsImage(node) ? (
-      <FolderLink path={file.path} label={linkWords(node, href, file.path)} />
+      <FolderLink path={file.path} label={linkWords(node, href, file.path)} fromProject={fromProject} />
     ) : null;
   const temporary = !streaming && sessionId && preview ? tempFile(href, workdir, tempRoots) : null;
   if (temporary)
@@ -300,7 +322,15 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   let link: ReactNode;
   if (folderLink) link = folderLink;
   else if (target && file && localPath(href) && !containsImage(node))
-    link = <FileLink path={file.path} url={target} hash={file.hash} label={linkWords(node, href, file.path)} />;
+    link = (
+      <FileLink
+        path={file.path}
+        url={target}
+        hash={file.hash}
+        label={linkWords(node, href, file.path)}
+        fromProject={fromProject}
+      />
+    );
   else if (
     waiting &&
     preview &&
@@ -369,7 +399,14 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   const hintedPath = sessionId && !plain && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
   let file: ReturnType<typeof codeFile> = null;
   if (sessionId && !plain) file = codeFile(text, workdir) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
-  const { eligible, waiting, exists, file: resolved, folder } = useFileReference(file?.path, text, !streaming);
+  const {
+    eligible,
+    waiting,
+    exists,
+    file: resolved,
+    folder,
+    fromProject,
+  } = useFileReference(file?.path, text, !streaming);
   // A bare name opens the one file it means.
   const target = resolved ?? file?.path;
   const url = sessionId && target ? api.viewFileUrl(sessionId, target) : undefined;
@@ -390,9 +427,9 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   return (
     <span key={file?.path} data-file-reference={eligible ? file?.path : undefined}>
       {folder && preview && file ? (
-        <FolderLink path={file.path} />
+        <FolderLink path={file.path} fromProject={fromProject} />
       ) : exists && !folder && url && file && target ? (
-        <FileLink path={target} url={url} hash={file.hash} />
+        <FileLink path={target} url={url} hash={file.hash} fromProject={fromProject} />
       ) : waiting && !inTable && preview && certainFile(text, file.path) ? (
         <FileLink path={file.path} hash={file.hash} folder={text.endsWith('/')} />
       ) : (

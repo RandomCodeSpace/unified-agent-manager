@@ -128,6 +128,7 @@ export function useFileReference(path: string | undefined, inlineText?: string, 
     exists,
     file: exists ? state : undefined,
     folder: exists && !!lookup?.cache.folder(path!),
+    fromProject: exists && !!lookup?.cache.fromProject(path!),
   };
 }
 

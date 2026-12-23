@@ -143,6 +143,7 @@ var goWords = map[string]string{
 	"EvidenceCheck.outcome":           "web.outcomePass",
 	"FormField.format":                "agentapi.FormatEmail",
 	"FormField.type":                  "agentapi.FieldString",
+	"FromProject":                     "web.worktreeRemoved",
 	"GitLabStatus.auth_source":        "web.gitLabAuthPAT",
 	"HealthCheck.state":               "web.healthOK",
 	"Item.steer_status":               "agentapi.SteerAccepted",

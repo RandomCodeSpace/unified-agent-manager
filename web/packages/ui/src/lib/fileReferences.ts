@@ -39,7 +39,15 @@ export function localHints(item: Item, workdir: string): string[] {
 export class FileCache {
   private readonly entries = new Map<
     string,
-    { exists: boolean; until: number; bytes: number; stale?: boolean; target?: string; folder?: boolean }
+    {
+      exists: boolean;
+      until: number;
+      bytes: number;
+      stale?: boolean;
+      target?: string;
+      folder?: boolean;
+      fromProject?: boolean;
+    }
   >();
   expired?: (path: string) => void;
   constructor(expired?: (path: string) => void) {
@@ -75,12 +83,16 @@ export class FileCache {
   folder(path: string): boolean {
     return !!this.entries.get(path)?.folder;
   }
+  /** Whether `path` was last answered from the Project's folder. */
+  fromProject(path: string): boolean {
+    return !!this.entries.get(path)?.fromProject;
+  }
   /** Whether the answer for `path` needs no recheck yet. */
   fresh(path: string, now = Date.now()): boolean {
     const entry = this.entries.get(path);
     return !!entry && entry.until > now;
   }
-  set(path: string, exists: boolean, now = Date.now(), target?: string, folder = false) {
+  set(path: string, exists: boolean, now = Date.now(), target?: string, folder = false, fromProject = false) {
     const known = this.entries.get(path);
     if (!exists && known?.exists) {
       known.until = now + EXISTS_MS;
@@ -97,6 +109,7 @@ export class FileCache {
       bytes,
       ...(target ? { target } : {}),
       ...(folder ? { folder } : {}),
+      ...(fromProject ? { fromProject } : {}),
     });
     this.bytes += bytes;
     while (this.size > FILE_CACHE_ENTRIES || this.bytes > FILE_CACHE_BYTES)
@@ -479,11 +492,13 @@ export class FileReferences {
     }
   }
   private keep(file: ResolvedFile) {
-    if (file.exists === true && file.kind === 'file') this.cache.set(file.path, true);
+    const from = !!file.from_project;
+    if (file.exists === true && file.kind === 'file')
+      this.cache.set(file.path, true, undefined, undefined, false, from);
     else if (file.exists === false && file.kind === 'file' && file.target)
-      this.cache.set(file.path, true, undefined, file.target);
+      this.cache.set(file.path, true, undefined, file.target, false, from);
     else if (file.exists === false && file.kind === 'directory')
-      this.cache.set(file.path, true, undefined, undefined, true);
+      this.cache.set(file.path, true, undefined, undefined, true, from);
     else if (file.exists === false && file.kind === 'unavailable') this.cache.set(file.path, false);
   }
   /**

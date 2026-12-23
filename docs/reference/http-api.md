@@ -44,6 +44,17 @@ service. [[guide/scripts|`uam thread`]] uses this API from the command line.
 Treat file preview URLs as credentials. See [[guide/running-the-service#File links]]
 for the difference between HTTP and HTTPS file access.
 
+### Files a reply names
+
+`POST /api/sessions/{id}/files/resolve` takes `{"paths"}`, at most 64, and
+answers which of them are files or folders of the Thread. It reads no folder's
+list: a name that needs a search is marked `search`. The same request with
+`"search": true` searches, and `target` is the one file that the name means.
+
+For a Thread in a worktree, the Project's folder answers for a file that the
+worktree does not have. `from_project`, and `Uam-From-Project` on the file
+itself, then say `removed` or `missing`. A file key opens one of the two folders.
+
 ### Sign-out and the access token
 
 `POST /api/logout` ends the caller's sign-in. `POST /api/logout/others` ends

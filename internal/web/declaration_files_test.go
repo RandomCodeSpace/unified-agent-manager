@@ -110,7 +110,7 @@ func TestDeclarationReadableForeignOwnedWorkdirFileMatchesView(t *testing.T) {
 	if !ok || stat.Uid == uint32(os.Geteuid()) || info.Mode().Perm()&0400 != 0 || info.Mode().Perm()&0004 == 0 {
 		t.Fatalf("fixture does not require other-read permission: mode=%v stat=%v", info.Mode(), info.Sys())
 	}
-	served, err := m.ViewFile(sum.ID, "other-readable.txt")
+	served, err := m.ViewFile(sum.ID, "other-readable.txt", false)
 	if err != nil {
 		t.Fatalf("existing workdir opener rejected readable file: %v", err)
 	}
