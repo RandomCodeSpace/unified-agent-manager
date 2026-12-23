@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type SessionSummary } from '../../src/api';
 import { Home } from '../../src/components/Home';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar } from './render';
+import { renderApp, seedUnread, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -63,7 +63,7 @@ describe('Home', () => {
       <Home
         projects={projects}
         sessions={sessions}
-        hasNews={() => false}
+        onMarkRead={() => {}}
         onNewTask={() => {}}
         onAddProject={() => {}}
         onSelect={onSelect}
@@ -262,7 +262,7 @@ describe('Home', () => {
       <Home
         projects={projects}
         sessions={sessions}
-        hasNews={() => false}
+        onMarkRead={() => {}}
         filter={projects[1].id}
         onShowAll={showAll}
         onNewTask={() => {}}
@@ -283,7 +283,7 @@ describe('Home', () => {
       <Home
         projects={projects}
         sessions={sessions}
-        hasNews={() => false}
+        onMarkRead={() => {}}
         filter={null}
         onShowAll={showAll}
         onNewTask={() => {}}
@@ -293,5 +293,147 @@ describe('Home', () => {
     );
     expect(screen.getByRole('heading', { level: 1, name: 'Needs you 2' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Needs you in other projects' })).toBeNull();
+  });
+});
+
+describe('Ready for you', () => {
+  const { projects, tasks } = data.seed();
+  const at = (min: number) => new Date(Date.UTC(2026, 9, 8, 12) - min * 60_000).toISOString();
+  const row = (id: string, min: number, over: Partial<SessionSummary> = {}): SessionSummary => ({
+    ...tasks[0],
+    id,
+    name: id,
+    title: '',
+    state: 'completed',
+    unread: true,
+    subagents_running: 0,
+    pending: 0,
+    ask: undefined,
+    diff: undefined,
+    outcome: undefined,
+    updated_at: at(min),
+    ...over,
+  });
+  const home = (sessions: SessionSummary[], over: Partial<Parameters<typeof Home>[0]> = {}) => (
+    <Home
+      projects={projects}
+      sessions={sessions}
+      onMarkRead={() => {}}
+      onNewTask={() => {}}
+      onAddProject={() => {}}
+      onSelect={() => {}}
+      {...over}
+    />
+  );
+  const list = () => screen.getByRole('region', { name: 'Ready for you' });
+  const rows = () => within(within(list()).getByRole('list')).getAllByRole('button');
+
+  test('lists what ended unseen, newest first, with the outcome, failed tests, files, merge request and time each said once', async () => {
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    render(
+      home(
+        [
+          row('Older', 90, {
+            project_id: projects[1].id,
+            outcome: '2 files changed; tests pass',
+            merge_request: { iid: 9, state: 'opened', draft: true },
+          }),
+          row('Newer', 5, {
+            outcome: 'Fixed the replay; 3 files changed; tests fail; 1 command failed',
+            diff: { files: 4, additions: 42, deletions: 11 },
+            merge_request: { iid: 12, state: 'merged' },
+          }),
+          row('Bare', 100),
+          row('Limited', 110, { state: 'cancelled', stop_reason: 'time_limit' }),
+          row('Seen', 1, { unread: undefined }),
+          row('Working', 1, { state: 'working' }),
+          row('Failed', 2, { state: 'failed' }),
+          row('Settled', 1, { stage: 'settled' }),
+        ],
+        { onSelect },
+      ),
+    );
+    expect(within(list()).getByRole('heading', { level: 2, name: 'Ready for you 4' })).toBeTruthy();
+    const texts = rows().map((el) => el.textContent ?? '');
+    expect(texts.map((text) => /^(Older|Newer|Bare|Limited)/.exec(text)?.[1])).toEqual([
+      'Newer',
+      'Older',
+      'Bare',
+      'Limited',
+    ]);
+    expect(texts[0]).toContain('Fixed the replay; 1 command failed, tests fail, 4 files +42 −11, MR !12 merged');
+    expect(texts[0]).not.toContain('3 files changed');
+    // Without a known diff the outcome's own count stays.
+    expect(texts[1]).toContain('2 files changed; tests pass, MR !9 draft');
+    expect(texts[1]).toContain(projects[1].name);
+    expect(texts[2]).toContain('Finished');
+    expect(texts[3]).toContain('Stopped');
+    expect(rows()[0].querySelector('time')?.dateTime).toBe(at(5));
+    // The failed one needs the owner: it is above, once.
+    expect(within(screen.getByRole('region', { name: 'Needs you' })).getByText('Failed')).toBeTruthy();
+    await user.click(rows()[0]);
+    expect(onSelect).toHaveBeenCalledWith('Newer');
+  });
+
+  test('a Thread that another one reports for has no row; Mark all as read covers it, not what needs you or another Project', async () => {
+    const onMarkRead = vi.fn();
+    const user = userEvent.setup();
+    const sessions = [
+      row('Parent', 1),
+      row('Reported', 5, { spawned_by: 'Parent' }),
+      row('Resting', 60, { unread: undefined }),
+      row('On its own', 10, { spawned_by: 'Resting' }),
+      row('Failed', 2, { state: 'failed' }),
+      row('Elsewhere', 3, { project_id: projects[1].id }),
+    ];
+    const view = render(home(sessions, { onMarkRead, filter: projects[0].id }));
+    expect(within(list()).getByRole('heading', { level: 2, name: 'Ready for you 2' })).toBeTruthy();
+    expect(within(list()).getByText(projects[0].name, { selector: 'p' })).toBeTruthy();
+    expect(within(list()).queryByText('Reported')).toBeNull();
+    expect(within(list()).getByText('On its own')).toBeTruthy();
+    await user.click(within(list()).getByRole('button', { name: 'Mark all as read' }));
+    expect(onMarkRead).toHaveBeenCalledWith(['Parent', 'Reported', 'On its own']);
+    view.rerender(home(sessions.map((s) => ({ ...s, unread: undefined }))));
+    expect(screen.queryByRole('region', { name: 'Ready for you' })).toBeNull();
+  });
+
+  test('a long list shows what fits, then Show all', async () => {
+    const user = userEvent.setup();
+    const many = (n: number) => Array.from({ length: n }, (_, i) => row(`Row ${i}`, i));
+    const view = render(home(many(9)));
+    expect(rows()).toHaveLength(6);
+    await user.click(within(list()).getByRole('button', { name: 'Show all (9)' }));
+    expect(rows()).toHaveLength(9);
+    await user.click(within(list()).getByRole('button', { name: 'Show fewer' }));
+    expect(rows()).toHaveLength(6);
+    // Hiding one row would save no room.
+    view.rerender(home(many(7)));
+    expect(rows()).toHaveLength(7);
+    expect(within(list()).queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  test('opening a Thread, or Mark all as read, clears the list and the unread marks in the sidebar', async () => {
+    seedUnread();
+    const { user } = renderApp();
+    await sidebar();
+    const eyes = () => document.querySelectorAll('[data-task-row] .lucide-eye').length;
+    const before = eyes();
+    expect(before).toBeGreaterThan(2);
+    const title = 'Replay focus events on re-attach';
+    await user.click(within(list()).getByRole('button', { name: new RegExp(title) }));
+    await waitFor(() => expect(eyes()).toBe(before - 1));
+    await user.click((await sidebar()).getByRole('button', { name: /^Needs you,/ }));
+    expect(within(list()).queryByText(title)).toBeNull();
+
+    const refused = vi.spyOn(api, 'markRead').mockRejectedValueOnce(new Error('offline'));
+    await user.click(within(list()).getByRole('button', { name: 'Mark all as read' }));
+    expect(await screen.findByText(/Could not mark as read: offline/)).toBeTruthy();
+    refused.mockRestore();
+    await user.click(within(list()).getByRole('button', { name: 'Mark all as read' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Ready for you' })).toBeNull());
+    expect(eyes()).toBe(0);
+    // Failed and interrupted Threads still need the owner.
+    expect(screen.getByRole('region', { name: 'Needs you' }).textContent).toContain('Bump GitHub Actions pins');
   });
 });

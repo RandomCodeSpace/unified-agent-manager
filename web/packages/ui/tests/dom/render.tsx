@@ -3,9 +3,10 @@
 import { StrictMode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
+import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 
 /** Like ByText, including the original spelling inside an inline UAM mark. */
@@ -34,6 +35,13 @@ export function renderApp(hash = '', strict = false) {
     ),
   );
   return { user, mock, ...view };
+}
+
+/** The mock with every ended Thread unread, as after a night with no page open. Call before renderApp; restoreAllMocks undoes it. */
+export function seedUnread() {
+  const state = data.seed();
+  for (const t of state.tasks) if (['completed', 'failed', 'interrupted'].includes(t.state)) t.unread = true;
+  vi.spyOn(data, 'seed').mockReturnValue(state);
 }
 
 export type User = ReturnType<typeof renderApp>['user'];

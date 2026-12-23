@@ -118,14 +118,12 @@ function setup(
       sweptMembership,
       confirmedDetail,
       checkVersion: noop,
-      markViewed: noop,
+      markLooked: noop,
       setAuth: noop,
       setNotice,
       setFilter: noop,
-      setViewed: noop,
       FILTER_KEY: 'filter',
       LOOKED_KEY: 'looked',
-      VIEWED_KEY: 'viewed',
     });
     return null;
   }

@@ -75,7 +75,7 @@ func TestAutoSettleSparesTasksThatWaitOrRun(t *testing.T) {
 			conv.EmitSubagent(agentapi.Subagent{ID: "a1", Name: "survey", Status: agentapi.SubagentRunning})
 		},
 		"unseen failure": func(_ *testing.T, m *Manager, sum SessionSummary, _ *agenttest.Conversation) {
-			setSession(m, sum.ID, func(s *webSession) { s.unseenEnd = true })
+			setSession(m, sum.ID, func(s *webSession) { s.base, s.unseenEnd = StateFailed, true })
 		},
 		"rewind held": func(_ *testing.T, m *Manager, sum SessionSummary, _ *agenttest.Conversation) {
 			setSession(m, sum.ID, func(s *webSession) { s.rewind = &store.WebRewind{RequestID: "r", State: rewindUncertain} })

@@ -1,13 +1,15 @@
 ---
 id: guide/threads
 kind: guide
-summary: Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history.
+summary: Projects, Threads, titles, sidebar ordering, Home, read state, states, settle/archive/delete, unsaved work, and history.
 status: current
-topics: [projects, threads, sidebar, settle, archive, history, since-you-left]
+topics: [projects, threads, sidebar, home, unread, settle, archive, history, since-you-left]
 covers:
   - internal/web/git_pending.go
+  - internal/web/notify.go
   - internal/web/project_image.go
   - internal/web/settle_suggestion.go
+  - web/e2e/nav-home.spec.ts
   - web/e2e/nav-sidebar.spec.ts
   - web/e2e/nav-projects.spec.ts
   - web/e2e/shell-stage.spec.ts
@@ -181,6 +183,26 @@ open one with Enter.
 The file count belongs to this Thread. Check
 [[guide/git-and-gitlab#Changes]] for other edits in the same folder.
 
+## Home
+
+Home answers two questions: what needs you, and what is ready.
+
+**Needs you** lists the Threads that ask a question or a permission, hold
+a message, or stopped with an error you have not seen.
+
+**Ready for you** lists the Threads whose last turn ended while you did
+not look, newest first. Read it in the morning to see what the night's
+work did. Each row shows the title, the Project, how the turn ended, the
+files the Thread changed, and the time. It also shows failed tests, and
+the state of the GitLab merge request when UAM has read it. Open a row to
+read the Thread, or choose **Mark all as read** to clear the list. A long
+list shows the first rows and **Show all**.
+
+A turn that you stopped, or ended with **Deny**, is not listed. A turn
+that a time or credit limit stopped is. A child Thread has no row while
+its parent works, or when its parent ended a turn after it: the parent
+reports for it. **Mark all as read** marks those children too.
+
 ## States shown for each session
 
 | State | What to do |
@@ -195,9 +217,15 @@ The file count belongs to this Thread. Check
 
 ## Since you left
 
-Read status is local to each browser. Changes in a hidden tab stay unread
-until you return. **Since you left** summarizes activity while you were
-away, including commands, tests, edits, requests and how the turn ended.
+The service keeps what you have read, so every browser and phone shows
+the same unread marks. A Thread is unread when its turn ends while no
+visible page shows it. Opening it in a visible page marks it as read
+everywhere. A hidden tab, or one that shows Settings, marks nothing.
+Threads that finished before the update to this version count as read.
+
+**Since you left** is local to each browser. It summarizes activity while
+you were away, including commands, tests, edits, requests and how the
+turn ended.
 **Jump to where you stopped** opens the first unseen item. Dismissing the
 summary clears it until there's new activity while you're away.
 

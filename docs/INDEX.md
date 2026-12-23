@@ -26,7 +26,7 @@ Run `./scripts/docs help` for search and editing commands.
 | [[guide/running-the-service]] | [docs/guide/running-the-service.md](guide/running-the-service.md) | current | Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup. | service, notifications, reconnect, reverse-proxy, loopback, daemon |
 | [[guide/settings]] | [docs/guide/settings.md](guide/settings.md) | current | Find a setting, turn features on or off, and configure Threads, models, accounts and the server. | settings, preferences, output-styles, task-defaults, configuration |
 | [[guide/spec-tools]] | [docs/guide/spec-tools.md](guide/spec-tools.md) | current | How a Thread follows Spec Kit or OpenSpec steps that a Project already uses. | spec-kit, openspec, threads, composer |
-| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, sidebar ordering, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, settle, archive, history, since-you-left |
+| [[guide/threads]] | [docs/guide/threads.md](guide/threads.md) | current | Projects, Threads, titles, sidebar ordering, Home, read state, states, settle/archive/delete, unsaved work, and history. | projects, threads, sidebar, home, unread, settle, archive, history, since-you-left |
 | [[guide/usage-and-budgets]] | [docs/guide/usage-and-budgets.md](guide/usage-and-budgets.md) | current | Context usage, compacting, Copilot credits, thread budgets, stats, Background AI, and token cost tracking. | usage, budgets, credits, context, background-ai, tokens, cost |
 
 ## Reference (`docs/reference/`, `CONTEXT.md`)

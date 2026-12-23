@@ -2712,6 +2712,9 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       name: 'Replay focus events on re-attach',
       title: '',
       state: 'completed',
+      unread: true,
+      outcome: 'Replayed focus events after a re-attach; 3 files changed; tests pass',
+      merge_request: { iid: 128, state: 'opened' },
       created_at: ago(70),
       updated_at: ago(42),
       // The turn's native change capture, as the service keeps it when the turn ends.

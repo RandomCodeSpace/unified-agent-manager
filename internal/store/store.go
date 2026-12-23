@@ -655,8 +655,10 @@ type WebState struct {
 	// SubagentLabels are the Utility model's short names of the Thread's
 	// subagents, by agent ID.
 	SubagentLabels map[string]string `json:"subagent_labels,omitempty"`
-	// UnseenEnd marks a Task that failed or was interrupted while no page
-	// showed it, and that no page has opened since.
+	// UnseenEnd marks a Task whose turn ended while no visible page showed
+	// it, and that none has shown since: its unread mark in every browser.
+	// Older versions set it for a failed or interrupted turn alone, so a
+	// Task that finished under one counts as read.
 	UnseenEnd bool `json:"unseen_end,omitempty"`
 	// InterruptedAt is when uam's own stop interrupted the Thread's turn,
 	// while it stays interrupted; zero otherwise, also after a crash.

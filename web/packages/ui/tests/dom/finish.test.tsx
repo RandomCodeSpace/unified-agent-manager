@@ -103,7 +103,6 @@ describe('since you left', () => {
 
   test('it counts from the owner’s last look, not from the Task’s last update', async () => {
     // The Task last changed 42 minutes ago; the owner watched it until 30 minutes ago.
-    localStorage.setItem('uam.viewed', JSON.stringify({ t20: before(69.5) }));
     seen(30);
     wide();
     await openTask('t20');
@@ -341,7 +340,7 @@ describe('evidence inside Changes', () => {
     await openTask('t20');
     const row = await checks();
     const evidence = () => screen.findByRole('region', { name: 'Finished — check the evidence' });
-    await user.click(screen.getByRole('button', { name: /^Open changes/ }));
+    await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const folded = (await evidence()).querySelector('details')!;
     expect(folded.open).toBe(false);
     expect(folded.querySelector('summary')!.textContent).toBe('EvidenceChecks unclear');

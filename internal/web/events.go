@@ -366,13 +366,6 @@ func (m *Manager) captureSubscription(sessionID, stream string, toolDeltas, rece
 // *compactSessionDetail when compact, a *SessionDetail otherwise.
 func (m *Manager) streamDetailLocked(s *webSession, recentHistory, compact bool) any {
 	m.viewHistoryLocked(s)
-	if s.unseenEnd && s.stage == StageActive {
-		// Read now, across a restart too; opening is not Task activity,
-		// so updated_at stays. Only an active Task counts, so viewing a
-		// settled or archived one writes nothing.
-		m.dirty[s.id] = struct{}{}
-	}
-	s.unseenEnd = false
 	if compact {
 		d := snapshotCompactDetail(m.compactDetailLocked(s, m.detailControlsLocked(s)))
 		return &d

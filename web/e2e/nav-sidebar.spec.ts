@@ -239,7 +239,7 @@ test('opened at its bare address, as the installed app opens it, UAM comes back 
   expect(second).not.toBe(first);
 });
 
-test('a Thread that finishes while another is open is unread until opened, in each browser on its own', async ({
+test('a Thread that finishes while another is open is unread until opened, in every browser alike', async ({
   browser,
   page,
   uam,
@@ -277,8 +277,8 @@ test('a Thread that finishes while another is open is unread until opened, in ea
     expect(await tipOf(page, 'Late worker')).not.toContain('unread');
     await page.reload();
     expect(await tipOf(page, 'Late worker')).not.toContain('unread');
-    // Opening it in one browser leaves it unread in the other.
-    expect(await tipOf(elsewhere, 'Late worker')).toContain('Finished, unread');
+    // Opened in one browser, it is read in the other.
+    expect(await tipOf(elsewhere, 'Late worker')).not.toContain('unread');
   } finally {
     await second.close();
   }

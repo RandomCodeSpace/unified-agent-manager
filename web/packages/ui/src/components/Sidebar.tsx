@@ -62,7 +62,6 @@ import {
   type ThreadBranch,
   taskStatus,
   type ThreadActivity,
-  type Unread,
 } from '../lib/tasks';
 import type { Connection } from '../state';
 import {
@@ -816,7 +815,7 @@ function NeedsYouButton({
   );
 }
 
-type RailSelection = Readonly<{ selectedId: string | null; hasNews: Unread; activity: ThreadActivity }>;
+type RailSelection = Readonly<{ selectedId: string | null; activity: ThreadActivity }>;
 
 type ThreadSections = ReturnType<typeof threadTree>;
 
@@ -826,7 +825,6 @@ function ThreadLists({
   mounted,
   render,
   fold,
-  hasNews,
   selectedId,
 }: Readonly<{
   sections: ThreadSections;
@@ -834,7 +832,6 @@ function ThreadLists({
   mounted?: ReadonlySet<string>;
   render: (thread: SessionSummary, count: number) => ReactNode;
   fold?: { closed: (id: string) => boolean; toggle: (id: string) => void; roving: boolean };
-  hasNews: Unread;
   selectedId: string | null;
 }>) {
   const branch = ({ thread, children }: ThreadBranch) => {
@@ -842,7 +839,7 @@ function ThreadLists({
     if (!children.length) return <li key={thread.id}>{render(thread, 0)}</li>;
     const closed = fold?.closed(thread.id);
     const selected = closed && children.some((child) => child.id === selectedId);
-    const waiting = closed ? children.filter((child) => needsYouNow(child, hasNews)).length : 0;
+    const waiting = closed ? children.filter((child) => needsYouNow(child)).length : 0;
     const running = closed ? children.filter(isWorkingThread).length : 0;
     const shown = closed ? [] : mounted ? children.filter((child) => mounted.has(child.id)) : children;
     const title = taskName(thread) || 'Untitled thread';
@@ -914,7 +911,7 @@ function ThreadLists({
 }
 
 /** Use the same rows as the sidebar. Only build the list while the popover is open. */
-function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
+function RailThreads({ selectedId, activity }: RailSelection) {
   const { projects, sessions, openTask } = useContext(TaskList);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -967,7 +964,6 @@ function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
             sections={sections}
             label="All threads"
             selectedId={selectedId}
-            hasNews={hasNews}
             fold={
               query
                 ? undefined
@@ -995,7 +991,7 @@ function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
                   session={s}
                   project={activity.projectOf.get(s.project_id)}
                   selected={s.id === selectedId}
-                  unread={hasNews(s)}
+                  unread={!!s.unread}
                   childCount={count}
                 />
               </button>
@@ -1014,7 +1010,6 @@ function RailThreads({ selectedId, hasNews, activity }: RailSelection) {
 export function SidebarRail({
   activity,
   selectedId,
-  hasNews,
   actions,
   connection,
   count,
@@ -1041,7 +1036,7 @@ export function SidebarRail({
         </div>
         <SearchButton actions={actions} project={filteredProject(projects, actions.filter)} rail />
         {anyProject && <NeedsYouButton count={count} actions={actions} rail />}
-        {anyProject && <RailThreads selectedId={selectedId} hasNews={hasNews} activity={activity} />}
+        {anyProject && <RailThreads selectedId={selectedId} activity={activity} />}
       </div>
       <div className="mt-auto flex shrink-0 flex-col items-center gap-[inherit]">
         <ConnectionMark connection={connection} side="right" />
@@ -1997,7 +1992,6 @@ export const Sidebar = memo(function Sidebar({
   projects,
   sessions,
   selectedId,
-  hasNews,
   actions,
   connection,
   version,
@@ -2012,7 +2006,6 @@ export const Sidebar = memo(function Sidebar({
   projects: Project[];
   sessions: SessionSummary[];
   selectedId: string | null;
-  hasNews: Unread;
   actions: WorkspaceActions;
   connection: Connection;
   version?: string;
@@ -2110,8 +2103,8 @@ export const Sidebar = memo(function Sidebar({
       key={r.key}
       session={r.task}
       selected={r.key === selectedKey}
-      unread={hasNews(r.task)}
-      attention={needsYouNow(r.task, hasNews)}
+      unread={!!r.task.unread}
+      attention={needsYouNow(r.task)}
       minute={minute}
       compact={compact}
       childCount={count}
@@ -2186,7 +2179,6 @@ export const Sidebar = memo(function Sidebar({
           label="Unsettled threads"
           mounted={moreRows ? new Set(listed.slice(0, mountedRows)) : undefined}
           selectedId={selectedId}
-          hasNews={hasNews}
           fold={{ closed, toggle: (id) => toggleShelf(closedKey(id)), roving: true }}
           render={renderThread}
         />
@@ -2223,7 +2215,6 @@ export const Sidebar = memo(function Sidebar({
         sections={threadTree(named, context)}
         render={renderThread}
         selectedId={selectedId}
-        hasNews={hasNews}
       />
       <ConversationHits
         query={query}

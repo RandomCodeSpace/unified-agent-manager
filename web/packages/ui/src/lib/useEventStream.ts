@@ -46,14 +46,12 @@ export function useEventStream({
   sweptMembership,
   confirmedDetail,
   checkVersion,
-  markViewed,
+  markLooked,
   setAuth,
   setNotice,
   setFilter,
-  setViewed,
   FILTER_KEY,
   LOOKED_KEY,
-  VIEWED_KEY,
 }: {
   api: ApiClient;
   auth: Auth;
@@ -63,14 +61,12 @@ export function useEventStream({
   sweptMembership: RefObject<SweptMembership>;
   confirmedDetail: RefObject<SessionDetail | null>;
   checkVersion: (force: boolean) => void;
-  markViewed: (id: string, at: string) => void;
+  markLooked: (id: string) => void;
   setAuth: Dispatch<SetStateAction<Auth>>;
   setNotice: Dispatch<SetStateAction<string | null>>;
   setFilter: Dispatch<SetStateAction<string | null>>;
-  setViewed: Dispatch<SetStateAction<Record<string, string>>>;
   FILTER_KEY: string;
   LOOKED_KEY: string;
-  VIEWED_KEY: string;
 }) {
   const [streamKey, setStreamKey] = useState(0);
   // Whether the stream has been down since it last opened.
@@ -227,7 +223,7 @@ export function useEventStream({
         localStorage.removeItem(FILTER_KEY);
         return null;
       });
-      if (data.session && data.session.id === selected.current) markViewed(data.session.id, data.session.updated_at);
+      if (data.session && data.session.id === selected.current) markLooked(data.session.id);
       // A reconnect opens on the Thread the stream first opened on; a switch since then moves it on.
       snapshotted = true;
       name = data.stream;
@@ -261,7 +257,7 @@ export function useEventStream({
         if (!retainArchive(taskIds)) swept = false;
         if (swept) sweptMembership.current = { tasks: new Set(taskIds), projects: new Set(projectIds) };
       }
-      // So are their read and last-looked marks.
+      // So do their last-looked marks.
       const live = new Set(taskIds);
       try {
         const looked = readJSON<Record<string, string>>(LOOKED_KEY, {});
@@ -273,16 +269,6 @@ export function useEventStream({
       } catch {
         // Storage unavailable: nothing to prune.
       }
-      setViewed((v) => {
-        if (Object.keys(v).every((id) => live.has(id))) return v;
-        const next = Object.fromEntries(Object.entries(v).filter(([id]) => live.has(id)));
-        try {
-          localStorage.setItem(VIEWED_KEY, JSON.stringify(next));
-        } catch {
-          // Storage unavailable: the marks shrink for this page only.
-        }
-        return next;
-      });
     });
     // The Thread a watch moved the stream to: its detail, after every frame of the Thread it followed before.
     es.addEventListener('thread', (e) => {
@@ -292,7 +278,7 @@ export function useEventStream({
       confirmedDetail.current = null;
       if (data.session) recentTasks.remember(data.session);
       dispatch({ type: 'thread', data });
-      if (data.session && data.session.id === selected.current) markViewed(data.session.id, data.session.updated_at);
+      if (data.session && data.session.id === selected.current) markLooked(data.session.id);
     });
     // An aside kept with the selected Task, from this page or another (AskAside).
     es.addEventListener('aside', (e) => {
@@ -373,8 +359,7 @@ export function useEventStream({
             return null;
           });
         }
-        if (data.name === 'session' && data.session.id === selected.current)
-          markViewed(data.session.id, data.session.updated_at);
+        if (data.name === 'session' && data.session.id === selected.current) markLooked(data.session.id);
       });
     }
     return () => {
@@ -390,18 +375,16 @@ export function useEventStream({
   }, [
     auth,
     streamKey,
-    markViewed,
+    markLooked,
     checkVersion,
     recentTasks,
     api,
     FILTER_KEY,
     LOOKED_KEY,
-    VIEWED_KEY,
     dispatch,
     setAuth,
     setNotice,
     setFilter,
-    setViewed,
     sweptMembership,
     confirmedDetail,
   ]);

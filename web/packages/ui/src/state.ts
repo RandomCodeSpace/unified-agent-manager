@@ -1060,6 +1060,8 @@ export const SUMMARY_KEYS = Object.keys({
   not_started: 1,
   rewind: 1,
   outcome: 1,
+  unread: 1,
+  merge_request: 1,
   settle_suggestion: 1,
   settle_check: 1,
   compacting: 1,

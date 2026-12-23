@@ -109,14 +109,50 @@ func noticeKind(s SessionSummary) string {
 // own at once to report the task, and that turn's end is the one Finished.
 var finishedHoldWait = 3 * time.Second
 
+// noteEndLocked marks s unread when its turn ended while no visible page
+// showed it. It runs from changedLocked before the summary is published. The
+// owner knows an end they caused: their Stop, or a Deny no reply followed.
+func (m *Manager) noteEndLocked(s *webSession, before, after SessionSummary) {
+	ended := s.turnEnded(before, after) && after.StopReason != stopOwner && after.Denied == ""
+	if failedOrInterrupted(after.State) {
+		// Also without a turn, when the conversation does not open.
+		ended = !failedOrInterrupted(before.State)
+	}
+	if !ended {
+		return
+	}
+	s.unseenEnd = !m.onScreenLocked(s.id)
+	m.persistLocked(s)
+}
+
+// markReadLocked clears s's unread mark, for every page: the owner saw how
+// its last turn ended. Reading is not Task activity, so updated_at stays.
+// Only an active Task counts, so viewing a settled or archived one writes
+// nothing. s may be nil.
+func (m *Manager) markReadLocked(s *webSession) {
+	if s == nil || !s.unseenEnd {
+		return
+	}
+	before := m.summaryLocked(s)
+	s.unseenEnd = false
+	if s.stage == StageActive {
+		m.persistLocked(s)
+		m.changedLocked(s, before)
+	}
+}
+
+// MarkRead marks the named Threads as read; an unknown one is skipped.
+func (m *Manager) MarkRead(ids []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range ids {
+		m.markReadLocked(m.sessions[id])
+	}
+}
+
 // noticeLocked announces s when its summary moved into a notice kind it was
 // not in before. It runs from changedLocked with the published summary.
 func (m *Manager) noticeLocked(s *webSession, before, after SessionSummary) {
-	if failedOrInterrupted(after.State) && !failedOrInterrupted(before.State) {
-		// Unread, as the Task list's Needs you group counts it, unless a
-		// page shows the Task as it ends.
-		s.unseenEnd = !m.watchedLocked(s.id)
-	}
 	kind := noticeKind(after)
 	if kind == noticeFinished && s.queueSending != nil {
 		// The queue's head left it to be sent: its turn is starting.
@@ -208,8 +244,8 @@ func (m *Manager) notePage(sub *Subscriber, page string) {
 }
 
 // SetViewing records the Task page shows while it is visible, "" when it
-// shows none or is hidden. It holds for the page's open streams; a stream
-// that ends takes it along.
+// shows none or is hidden, and marks that Task read. It holds for the page's
+// open streams; a stream that ends takes it along.
 func (m *Manager) SetViewing(page, task string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -217,6 +253,9 @@ func (m *Manager) SetViewing(page, task string) {
 		if sub.page == page {
 			sub.viewing = task
 		}
+	}
+	if m.onScreenLocked(task) {
+		m.markReadLocked(m.sessions[task])
 	}
 }
 
@@ -231,7 +270,8 @@ func (m *Manager) onScreenLocked(id string) bool {
 }
 
 // handleViewing is POST /api/viewing with {"page","task"}: the Task a
-// visible page shows ("" for none), so its notices are not pushed.
+// visible page shows ("" for none), so it is read and its notices are not
+// pushed.
 func (s *Server) handleViewing(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Page string `json:"page"`
@@ -245,6 +285,19 @@ func (s *Server) handleViewing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.SetViewing(body.Page, body.Task)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleRead is POST /api/read with {"tasks"}: Home's Mark all as read, for
+// the Threads it listed.
+func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Tasks []string `json:"tasks"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	s.m.MarkRead(body.Tasks)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -262,8 +315,7 @@ func (m *Manager) watchedLocked(id string) bool {
 
 // needsYouLocked is the Task list's Needs you count, which the app badge
 // carries: active Tasks waiting on a request, and failed or interrupted ones
-// no page has opened since they ended (the service's stand-in for each
-// browser's unread mark).
+// no visible page has shown since they ended.
 func (m *Manager) needsYouLocked() int {
 	n := 0
 	for _, s := range m.sessions {
