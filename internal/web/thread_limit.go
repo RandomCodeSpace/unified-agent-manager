@@ -505,3 +505,11 @@ func (s *webSession) takeResumeLocked() bool {
 	s.queuePaused = s.queuePaused && len(s.queue) > 0
 	return true
 }
+
+// threadWorking reports whether a subagent, a background task or an open
+// conversation's active objective of s runs.
+func threadWorking(s *webSession) bool {
+	e := s.execution
+	return s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 ||
+		s.conv != nil && e != nil && e.Known && e.Objective != nil && e.Objective.Status == "active"
+}

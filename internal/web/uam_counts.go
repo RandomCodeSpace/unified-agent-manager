@@ -252,9 +252,6 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.failure_retry", onOff(st.retriesFailures())},
 		{"config.resume_turns", cmp.Or(st.ResumeTurns, resumeAllowAll)},
 		{"config.retitle_threads", onOff(st.RetitleThreads)},
-		{"config.sdd_suggest_extensions", onOff(st.SDDSuggestExtensions)},
-		{"config.sdd_step_agents", onOff(st.SDDStepAgents)},
-		{"config.sdd_gitlab_issues", onOff(st.SDDGitLabIssues)},
 		{"config.auto_mode_recovery", onOff(st.AutoModeRecovery)},
 		// Not "secret": the tests search this file for that word to prove no private text is in it.
 		{"config.hidden_input", onOff(st.SecretInput)},

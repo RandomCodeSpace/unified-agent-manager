@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -81,22 +80,15 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 	defer m.projectMu.Unlock()
 	m.mu.Lock()
 	closed := m.closed
-	var existing, specsOf string
+	var existing string
 	for _, p := range m.projects {
 		if p.Dir == canonical {
 			existing = p.ID
-		}
-		// A specs repo is in no Project (validSpecsRepoLocked).
-		if p.SpecsRepo != nil && overlapsAt(canonical, p.SpecsRepo.Dir) {
-			specsOf = p.Name
 		}
 	}
 	m.mu.Unlock()
 	if closed {
 		return Project{}, errShuttingDown
-	}
-	if specsOf != "" && existing == "" {
-		return Project{}, newError(http.StatusBadRequest, "this folder is, is in or holds the specs repo of Project %q", specsOf)
 	}
 	if existing != "" {
 		return Project{}, projectExists(existing)
@@ -154,10 +146,7 @@ type projectPatch struct {
 	CheckCommand *string     `json:"check_command"`
 	SetupCommand *string     `json:"setup_command"`
 	Badge        *badgePatch `json:"badge"`
-	// StepAgents replaces the Project's own step agents; a row that picks
-	// what Settings picks follows Settings again (projectStepAgents).
-	StepAgents *map[string]string `json:"step_agents"`
-	skills     *skillsPatch
+	skills       *skillsPatch
 	// Only apply an automatic choice while the original name and badge still match.
 	initial *Project
 }
@@ -231,22 +220,12 @@ func (m *Manager) patchProject(id string, patch projectPatch) (Project, error) {
 			return Project{}, err
 		}
 	}
-	if patch.StepAgents != nil {
-		agents, err := cleanStepAgents("step_agents", *patch.StepAgents, true)
-		if err != nil {
-			return Project{}, err
-		}
-		m.mu.Lock()
-		next.StepAgents = projectStepAgents(agents, m.settings.SDDStepAgentMap)
-		m.mu.Unlock()
-	}
 	if err := m.store.Update(func(cfg *store.Config) error {
 		stored, ok := cfg.WebProjects[id]
 		if !ok {
 			return errProjectNotFound
 		}
 		stored.Badge = store.WebBadge(next.Badge)
-		stored.StepAgents = maps.Clone(next.StepAgents)
 		stored.Name, stored.BranchLink, stored.OutputStyle, stored.Skills, stored.BranchPrefix, stored.CheckCommand = next.Name, next.BranchLink, next.OutputStyle, next.Skills, next.BranchPrefix, next.CheckCommand
 		stored.SetupCommand = next.SetupCommand
 		cfg.WebProjects[id] = stored
@@ -414,7 +393,6 @@ func (m *Manager) removeProject(id string) error {
 	}
 	delete(m.projects, id)
 	delete(m.branchAt, id)
-	m.specSetups.Delete(id)
 	m.broadcastLocked("project_removed", "", func(seq uint64) any { return projectRemovedEvent{Seq: seq, ProjectID: id} })
 	m.mu.Unlock()
 	for _, conv := range convs {

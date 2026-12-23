@@ -337,8 +337,8 @@ const SurfaceWeb = "web"
 type TurnTiming struct {
 	ID string `json:"id"`
 	// Origin is where the turn came from, for a continuation after a
-	// restart: "owner" (the owner's message), "spec" (a spec step uam
-	// sent), "ship" (a message of the Thread's Ship), or "" for anything else.
+	// restart: "owner" (the owner's message), "ship" (a message of
+	// the Thread's Ship), or "" for anything else.
 	Origin     string    `json:"origin,omitempty"`
 	UserItemID string    `json:"user_item_id,omitempty"`
 	StartedAt  time.Time `json:"started_at"`
@@ -375,24 +375,9 @@ type TurnTiming struct {
 	// restart (resume_answer, resume_permission or resume), at the budget
 	// (wrap) or for the owner's Ship (ship). The page shows that prompt as uam's caption, not the owner's.
 	UAMPrompt string `json:"uam_prompt,omitempty"`
-	// SpecAuto is set when uam sent a guided spec step by itself.
-	SpecAuto *TurnSpecAuto `json:"spec_auto,omitempty"`
 	// BudgetWrapAt is the share of the Thread's budget used, in percent,
 	// when uam told the agent in this turn to wrap up; zero when it did not.
 	BudgetWrapAt int `json:"budget_wrap_at,omitempty"`
-}
-
-// TurnSpecAuto is a spec step uam started by itself when the step After
-// ended: in Mode "yolo" (Allow all) at once, in "assisted" because the
-// Decision model found nothing left for the owner, which Reason says, or to
-// have the agent ask about open tasks (Ask).
-type TurnSpecAuto struct {
-	After  string `json:"after"`
-	Mode   string `json:"mode"`
-	Reason string `json:"reason,omitempty"`
-	// Ask marks uam's turn that has the agent ask the owner about the
-	// tasks an Implement (Apply) run left open.
-	Ask bool `json:"ask,omitempty"`
 }
 
 // TurnCI names the failed pipeline a uam turn sent back to its Thread. A
@@ -748,7 +733,7 @@ type WebState struct {
 	RerunOf string `json:"rerun_of,omitempty"`
 	// Issue is the open issue the owner started this Task from
 	// (open_issues.go); zero otherwise.
-	Issue WebSpecIssue `json:"issue,omitzero"`
+	Issue WebIssue `json:"issue,omitzero"`
 	// Fork records a native prefix branch separately from a last-message rerun.
 	Fork *ForkLineage `json:"fork,omitempty"`
 	// Rewind is the latest native history rewind receipt.
@@ -832,9 +817,6 @@ type WebState struct {
 	// StartAfter is the Thread this one's first turn waits for; nil once it
 	// started or when it waits for none.
 	StartAfter *WebStartAfter `json:"start_after,omitempty"`
-	// Spec is the Thread's Spec Kit or OpenSpec workflow; nil before the
-	// owner was offered one.
-	Spec *WebSpec `json:"spec,omitempty"`
 
 	unknown map[string]json.RawMessage
 }
@@ -868,115 +850,11 @@ type WebWorkItem struct {
 	Own  string `json:"own,omitempty"`
 }
 
-// WebSpec is a Thread's spec workflow. Mode is "offered", "accepted" or
-// "declined"; Tool is "speckit" or "openspec"; Change is the OpenSpec change
-// the Thread works on, "" for the newest. Ran lists the steps whose skills
-// the Thread loaded, and Skipped the optional steps the owner skipped, in
-// order, without duplicates. Hold keeps uam from starting the next step by
-// itself until the owner resumes; AutoSent lists the steps uam started by
-// itself, each at most once. Critical counts the critical issues the last
-// Analyze reported, until a later step starts. Wait says why uam did not
-// start the next step by itself after the last one. Issue is the GitLab
-// issue its first step started from; nil when none.
-type WebSpec struct {
-	Mode     string       `json:"mode"`
-	Tool     string       `json:"tool,omitempty"`
-	Change   string       `json:"change,omitempty"`
-	Ran      []string     `json:"ran,omitempty"`
-	Skipped  []string     `json:"skipped,omitempty"`
-	Hold     bool         `json:"hold,omitempty"`
-	AutoSent []string     `json:"auto_sent,omitempty"`
-	Critical int          `json:"critical,omitempty"`
-	Wait     *WebSpecWait `json:"wait,omitempty"`
-	// TasksDone counts the tasks done when uam last looked at the next
-	// step; nil before. Reruns counts the times uam ran Implement (Apply)
-	// again for its open tasks, and Asked is set once it had the agent ask
-	// the owner about tasks a run did not tick.
-	TasksDone *int `json:"tasks_done,omitempty"`
-	Reruns    int  `json:"reruns,omitempty"`
-	Asked     bool `json:"asked,omitempty"`
-	// RerunLimit bounds Reruns: the tasks open as Implement (Apply) started
-	// the current chain of runs; zero before one.
-	RerunLimit int `json:"rerun_limit,omitempty"`
-	// ConvTotal counts the convergence tasks when uam last looked at the
-	// next step; ConvergeRounds the Converge runs that appended tasks.
-	// Converged is set once a Converge run appended none after every
-	// convergence task was ticked: Spec Kit's feature is complete.
-	ConvTotal      *int `json:"conv_total,omitempty"`
-	ConvergeRounds int  `json:"converge_rounds,omitempty"`
-	Converged      bool `json:"converged,omitempty"`
-	// Last is the last of the tool's steps a turn ran: the step Resume
-	// looks past.
-	Last string `json:"last,omitempty"`
-	// Pending is the step whose turn ended and whose next step is due once
-	// the Thread is idle; nil when none is.
-	Pending *WebSpecPending `json:"pending,omitempty"`
-	// Hooks are the Spec Kit extension hook skills the Thread loaded, each
-	// as "<step>:<when>:<skill>" (spectools.HookKey). Commands are the
-	// extension skills it loaded outside a step's turn and not as a hook.
-	Hooks    []string `json:"hooks,omitempty"`
-	Commands []string `json:"commands,omitempty"`
-	// Agents are the agents the last step UAM sent named; nil when it
-	// named none.
-	Agents *WebSpecAgents `json:"agents,omitempty"`
-	Issue  *WebSpecIssue  `json:"issue,omitempty"`
-}
-
-// WebSpecAgents are the agents a step's turn named, sent at At.
-type WebSpecAgents struct {
-	Step   string         `json:"step"`
-	Agents []WebSpecAgent `json:"agents"`
-	At     time.Time      `json:"at"`
-}
-
-// WebSpecAgent is one agent a step's turn named: Kind is "step", "test" or
-// "parallel". None marks a task kind tasks.md has no tasks of, whose line
-// was left out.
-type WebSpecAgent struct {
-	Kind string `json:"kind"`
-	Name string `json:"name"`
-	None bool   `json:"none,omitempty"`
-}
-
-// WebSpecIssue is an issue of the Thread's Project on GitHub or GitLab: its
+// WebIssue is an issue of the Thread's Project on GitHub or GitLab: its
 // number in the project and its web address.
-type WebSpecIssue struct {
+type WebIssue struct {
 	IID int64  `json:"iid"`
 	URL string `json:"url"`
-}
-
-// WebSpecPending is a step whose end uam looks past once the Thread is
-// idle: After ended, in a turn that ran it when Ran is set, with the counts
-// TasksDone and ConvTotal recorded before it. State is "" while the next
-// step is due and "sending" from just before uam sends Next, saved before
-// the send. Held, when set, keeps it for the owner's Resume: "restart"
-// (it was due as UAM restarted), "sent" (UAM may have sent it before it
-// restarted) or "guard" (Reason says what refused it). ID tells one from
-// the next in memory; it is not saved.
-type WebSpecPending struct {
-	After     string `json:"after"`
-	Ran       bool   `json:"ran,omitempty"`
-	TasksDone *int   `json:"tasks_done,omitempty"`
-	ConvTotal *int   `json:"conv_total,omitempty"`
-	State     string `json:"state,omitempty"`
-	Next      string `json:"next,omitempty"`
-	Held      string `json:"held,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-	ID        uint64 `json:"-"`
-	// Resumed is set, in memory, once the owner Resumed a step UAM may
-	// have sent: it goes even from an interrupted turn.
-	Resumed bool `json:"-"`
-}
-
-// WebSpecWait is why uam left the step Next, after the step After ended,
-// for the owner: Kind "held" (a blocker, or Next already started by itself
-// once), "question" (the Decision model found a question or an open point)
-// or "error" (the Decision model could not answer). Reason is one line.
-type WebSpecWait struct {
-	Kind   string `json:"kind"`
-	Next   string `json:"next"`
-	After  string `json:"after,omitempty"`
-	Reason string `json:"reason,omitempty"`
 }
 
 // WebNativePaths is a native session diff read: the files it listed, with a
@@ -1091,9 +969,10 @@ type webStateAlias WebState
 var knownWebStateFields = knownKeys[WebState](
 	// The generated subagent summaries of older versions, the removed
 	// planner's mark on a lane Task (ADR 0007), the removed done-check
-	// settle's reviewed item, the removed done check's verdict and the
-	// undelivered messages of the removed message pairs.
-	"subagent_summaries", "retired", "reviewed_item", "done", "message_outcomes",
+	// settle's reviewed item, the removed done check's verdict, the
+	// undelivered messages of the removed message pairs, and the workflow of
+	// the removed first Spec Kit and OpenSpec integration.
+	"subagent_summaries", "retired", "reviewed_item", "done", "message_outcomes", "spec",
 )
 
 func (w WebState) MarshalJSON() ([]byte, error) {
@@ -1153,58 +1032,8 @@ type WebProject struct {
 	// Scratch marks No Project: each of its Threads runs in a folder of its
 	// own under UAM's config folder, and is deleted with that folder.
 	Scratch bool `json:"scratch,omitempty"`
-	// SpecSetupDismissed turns the offer to set up Spec Kit or OpenSpec off
-	// for the Project ("Not in this Project").
-	SpecSetupDismissed bool `json:"spec_setup_dismissed,omitempty"`
-	// SpecSuggest is the Project's Spec Kit extension suggestions for one
-	// catalog content; nil before the first check.
-	SpecSuggest *WebSpecSuggest `json:"spec_suggest,omitempty"`
-	// StepAgents are the Project's own step agents, by step key as in
-	// WebSettings.SDDStepAgentMap; "" is Copilot decides. A step not listed
-	// follows Settings.
-	StepAgents map[string]string `json:"step_agents,omitempty"`
-	// SpecsRepo is the separate git checkout the Project's new Spec Kit
-	// features and OpenSpec changes go to, in its own folder there; nil
-	// keeps them in the Project's folder. Used only with
-	// WebSettings.SDDSpecsRepo on.
-	SpecsRepo *WebSpecsRepo `json:"specs_repo,omitempty"`
-	// SpecsRepoNote says why UAM removed SpecsRepo, "Specs repo setting
-	// was invalid and was removed", until the owner chooses again.
-	SpecsRepoNote string `json:"specs_repo_note,omitempty"`
 
 	unknown map[string]json.RawMessage
-}
-
-// WebSpecsRepo is a Project's place in a specs repo: Dir, the repo's
-// absolute folder, and Folder, the one folder name in it that holds the
-// Project's specs.
-type WebSpecsRepo struct {
-	Dir    string `json:"dir"`
-	Folder string `json:"folder"`
-}
-
-// WebSpecSuggest is a Project's Spec Kit extension suggestions for the
-// catalog content whose hash is Catalog, made of the hashes of each source
-// in Sources. Ranked are the suggestions of the check at CheckedAt in their
-// order, with the Utility model's reason ("" when the rules' reason
-// stands); Failed says why the model gave none. Dismissed are the
-// extensions the owner marked "Not useful". A record for other catalog
-// content counts as none.
-type WebSpecSuggest struct {
-	Catalog   string              `json:"catalog"`
-	Sources   map[string]string   `json:"sources,omitempty"`
-	CheckedAt time.Time           `json:"checked_at,omitzero"`
-	Ranked    []WebSpecSuggestion `json:"ranked,omitempty"`
-	Failed    string              `json:"failed,omitempty"`
-	Dismissed []WebSpecSuggestion `json:"dismissed,omitempty"`
-}
-
-// WebSpecSuggestion is one suggestion: extension ID from Source, with the
-// Utility model's Reason when ranked.
-type WebSpecSuggestion struct {
-	ID     string `json:"id"`
-	Source string `json:"source"`
-	Reason string `json:"reason,omitempty"`
 }
 
 // WebChart is a chart pinned to a Project. Command, when set on a pin the
@@ -1254,7 +1083,10 @@ type WebTaskDefaults struct {
 
 type webProjectAlias WebProject
 
-var knownWebProjectFields = knownKeys[WebProject]()
+var knownWebProjectFields = knownKeys[WebProject](
+	// What the removed first Spec Kit and OpenSpec integration kept.
+	"spec_setup_dismissed", "spec_suggest", "step_agents", "specs_repo", "specs_repo_note",
+)
 
 func (p WebProject) MarshalJSON() ([]byte, error) {
 	return marshalUnknownJSON(webProjectAlias(p), p.unknown, knownWebProjectFields)
@@ -1333,6 +1165,11 @@ type WebSettings struct {
 	// uam asks the agents to continue: ResumeNever, ResumeAlways or, when
 	// absent, those of Threads in Allow all.
 	ResumeTurns string `json:"resume_turns,omitempty"`
+	// SpecKitConstitution is the company's constitution, an absolute path or
+	// an https address, and SpecKitExtensions are what a new Spec Kit gets;
+	// both optional.
+	SpecKitConstitution string   `json:"spec_kit_constitution,omitempty"`
+	SpecKitExtensions   []string `json:"spec_kit_extensions,omitempty"`
 	// LegacyResumeInterrupted is the switch ResumeTurns replaced, read once
 	// into it: on is ResumeAlways.
 	LegacyResumeInterrupted bool `json:"resume_interrupted,omitempty"`
@@ -1369,36 +1206,6 @@ type WebSettings struct {
 	// TrustedDomains are host names, wildcard subdomains or IPv4 addresses
 	// (with optional port) added to the CSP of agent-made pages.
 	TrustedDomains []string `json:"trusted_domains,omitempty"`
-	// SpecToolsOff turns off reading Spec Kit and OpenSpec set-ups and
-	// progress. On when absent.
-	SpecToolsOff bool `json:"spec_tools_off,omitempty"`
-	// SpecKitOff and OpenSpecOff leave one workflow out while SpecToolsOff
-	// is unset, and keep that choice while it is set. Both chosen when
-	// absent, as in a store from before them.
-	SpecKitOff  bool `json:"speckit_off,omitempty"`
-	OpenSpecOff bool `json:"openspec_off,omitempty"`
-	// SDDStepAgentMap names the agent of a guided step by step key
-	// ("speckit.analyze", "speckit.implement.test", "openspec.apply"), while
-	// SDDStepAgents is on; a step not listed is Copilot decides.
-	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
-	// SpecAutoRun has uam start the next guided spec step by itself. Off
-	// when absent.
-	SpecAutoRun bool `json:"spec_auto_run,omitempty"`
-	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
-	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
-	// absolute path, a path starting with ~/ or an https address. None when
-	// absent.
-	SDDSpecKitConstitution string `json:"sdd_speckit_constitution,omitempty"`
-	SDDSpecKitCatalogs     string `json:"sdd_speckit_catalogs,omitempty"`
-	SDDOpenSpecConfig      string `json:"sdd_openspec_config,omitempty"`
-	// SDDSpecKitFirstExisting, SDDSpecKitFirstNew, SDDOpenSpecFirstExisting
-	// and SDDOpenSpecFirstNew are the text the first step after a setup
-	// carries, by tool and by the folder's kind. nil is UAM's default; ""
-	// sends the step alone.
-	SDDSpecKitFirstExisting  *string `json:"sdd_speckit_first_existing,omitempty"`
-	SDDSpecKitFirstNew       *string `json:"sdd_speckit_first_new,omitempty"`
-	SDDOpenSpecFirstExisting *string `json:"sdd_openspec_first_existing,omitempty"`
-	SDDOpenSpecFirstNew      *string `json:"sdd_openspec_first_new,omitempty"`
 
 	unknown map[string]json.RawMessage
 }
@@ -1703,8 +1510,13 @@ type webSettingsAlias WebSettings
 var knownWebSettingsFields = knownKeys[WebSettings](
 	// The per-purpose Utility limits, the removed planner's switch (ADR 0007),
 	// the removed draw.io editor's setting, the removed subagent model
-	// allowlist and the tool settings that now have one fixed value.
+	// allowlist, the settings of the removed first Spec Kit and OpenSpec
+	// integration and the tool settings that now have one fixed value.
 	"utility_purpose_limits", "planner", "drawio", "subagent_models",
+	"spec_tools_off", "speckit_off", "openspec_off", "spec_auto_run", "sdd_step_agent_map",
+	"sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config",
+	"sdd_speckit_first_existing", "sdd_speckit_first_new", "sdd_openspec_first_existing", "sdd_openspec_first_new",
+	"sdd_suggest_extensions", "sdd_step_agents", "sdd_gitlab_issues", "sdd_extension_steps", "sdd_specs_repo",
 	"tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp",
 )
 

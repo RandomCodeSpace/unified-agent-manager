@@ -26,10 +26,6 @@ Read the relevant files relative to this skill with the file viewer.
 - `references/notes.md` covers concurrent edits, compaction, denials and budgets.
 - `references/commands.md` covers commands and autopilot.
 
-During Spec Kit Implement or OpenSpec apply, keep working through open tasks.
-If UAM reports a stalled step, explain the blocker and ask once for the decision
-needed to continue.
-
 A steer changes the current turn. Queued messages wait for the next one.
 When a paste or attachment arrives as a path, read the relevant parts.
 Use the skills the owner selected.

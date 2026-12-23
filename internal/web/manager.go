@@ -15,7 +15,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
@@ -93,16 +92,6 @@ type Manager struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-
-	// specSetups holds a *sync.Mutex per Project ID that orders its spec
-	// tool setups (spec_setup.go).
-	specSetups sync.Map
-	// specSuggests holds a *sync.Mutex per Project ID that orders its
-	// extension suggestion reads (spec_suggest.go).
-	specSuggests sync.Map
-	// specExtensions keeps the Spec Kit extensions Settings lists
-	// (spec_extensions.go).
-	specExtensions spectools.ExtensionCache
 
 	// persistMu orders sessions.json writes: each write snapshots state after
 	// taking it, so a later write never carries older state. A write appends
@@ -184,8 +173,9 @@ type Manager struct {
 	gh     ghCLI
 	ci     ciState
 	review reviewState
-	// specIssues caches glab's sign-in per host for From issue (spec_issue.go).
-	specIssues specIssueProbes
+	// specKitDirs holds a chan struct{} for each folder Spec Kit was prepared in
+	// (spec_kit.go).
+	specKitDirs sync.Map
 	// openIssues keeps the lists the new thread page shows (open_issues.go).
 	openIssues openIssuesCache
 
@@ -508,21 +498,6 @@ func (m *Manager) Start(ctx context.Context) error {
 			assignBadges(&cfg, nil)
 		}
 	}
-	// A specs repo choice that no longer passes validSpecsRepoLocked is
-	// removed, with a note on its Project; one that is gone stays.
-	if dropped := dropInvalidSpecsRepos(&cfg, m.specsBoundsFor(&cfg)); len(dropped) > 0 {
-		if err := m.store.Update(func(c *store.Config) error {
-			for _, id := range dropped {
-				if p, ok := c.WebProjects[id]; ok {
-					p.SpecsRepo, p.SpecsRepoNote = nil, specsRepoRemoved
-					c.WebProjects[id] = p
-				}
-			}
-			return nil
-		}); err != nil {
-			log.Warn("save the removed specs repos failed", "error", err)
-		}
-	}
 	// Tasks open without the built-in skills when they cannot be installed.
 	var skillDirs []string
 	skills, err := filepath.Abs(filepath.Join(filepath.Dir(m.store.Path()), "skills"))
@@ -552,7 +527,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.askAgainLocked(name)
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: charts.Shown(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: charts.Shown(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch}
 		m.projects[id].image = images[id]
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
@@ -619,9 +594,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		// A question is asked again once: a startup after the re-ask leaves
 		// it waiting for the owner.
-		// A Thread whose spec step UAM may have sent as it stopped is never
-		// continued by itself: it shows that hold (loadSpec).
-		if m.resumesLocked(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
+		if m.resumesLocked(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) {
 			r := interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)}
 			resume = append(resume, r)
 			s.resuming = &r

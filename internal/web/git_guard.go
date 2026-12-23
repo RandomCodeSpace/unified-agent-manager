@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -454,10 +455,10 @@ func shellScriptAt(words []string) int {
 // a folder of a Project or of a Thread's worktree: a git command that a cd
 // takes there is outside worktree, and one in a throwaway folder is not.
 type gitGuard struct {
-	worktree, specs, folder string
-	across, readAcross      bool
-	shared, known           func(dir string) bool
-	otherCheckout           func(dir string) bool
+	worktree, folder   string
+	across, readAcross bool
+	shared, known      func(dir string) bool
+	otherCheckout      func(dir string) bool
 }
 
 // gitGuardToolUse checks direct Git calls. It cannot interpret every shell command.
@@ -865,8 +866,49 @@ func gitGlobalTakesValue(word string) bool {
 	return false
 }
 
-// Share the specs repository's read-only argument rules. A command name
-// alone is insufficient: even git diff can write a file with --output.
+func isGitWord(w string) bool { return path.Base(w) == "git" }
+
+// gitReadRule is what a git command that only reads may take: options that
+// must match exactly, and options that take a value (the next word, or
+// --name=value for a long one).
+type gitReadRule struct{ flags, values []string }
+
+var gitReadRules = map[string]gitReadRule{
+	"status":   {flags: []string{"-s", "--short", "-b", "--branch", "-sb", "--porcelain", "--porcelain=v1", "--porcelain=v2", "-uno", "--untracked-files=no"}},
+	"diff":     {flags: []string{"--stat", "--cached", "--staged", "--name-only", "--name-status", "--no-color", "--check", "-w"}},
+	"log":      {flags: []string{"--oneline", "--stat", "-p", "--name-only", "--name-status", "--no-color", "--graph", "--decorate"}, values: []string{"-n", "--max-count"}},
+	"show":     {flags: []string{"--stat", "--name-only", "--name-status", "--oneline", "--no-color", "--no-patch", "-s"}},
+	"ls-files": {flags: []string{"-m", "--modified", "-o", "--others", "-d", "--deleted", "-c", "--cached", "--exclude-standard"}},
+	"blame":    {flags: []string{"-w", "-s"}, values: []string{"-L"}},
+}
+
+// logCount is git log's -<number>.
+var logCount = regexp.MustCompile(`^-[0-9]{1,6}$`)
+
+// gitReads reports whether git sub with args only reads: a command of
+// gitReadRules with no option it does not list, a shortened one included. A
+// command name alone is insufficient: even git diff can write a file with
+// --output.
+func gitReads(sub string, args []string) bool {
+	rule, ok := gitReadRules[sub]
+	for i := 0; ok && i < len(args) && args[i] != "--"; i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") || a == "-" || slices.Contains(rule.flags, a) || sub == "log" && logCount.MatchString(a) {
+			continue
+		}
+		name, _, inline := strings.Cut(a, "=")
+		switch {
+		case inline && strings.HasPrefix(name, "--") && slices.Contains(rule.values, name):
+		case !inline && slices.Contains(rule.values, a) && i+1 < len(args):
+			i++
+		default:
+			return false
+		}
+	}
+	return ok
+}
+
+// gitInspection reports whether call is a git command that only reads.
 func gitInspection(call shellCall) bool {
 	words := call.words
 	if len(words) == 0 || !isGitWord(words[0]) || slices.Contains(words, "") {
@@ -882,11 +924,9 @@ func gitInspection(call shellCall) bool {
 		case "-C", "--git-dir", "--work-tree":
 			i++
 		case "--no-pager", "--no-optional-locks":
-		case "status", "diff", "log", "show", "ls-files", "blame":
-			return specsGitArgs(words[i], words[i+1:], "") == ""
 		default:
 			if !strings.HasPrefix(words[i], "--git-dir=") && !strings.HasPrefix(words[i], "--work-tree=") {
-				return false
+				return gitReads(words[i], words[i+1:])
 			}
 		}
 	}
@@ -928,12 +968,11 @@ func gitSettings(global, env []string) (settings []string) {
 // worktree, or that a cd takes to one of UAM's other folders; relative
 // values are read from the call's folder, after any earlier -C. A value
 // starting with ~ is taken as outside: the shell expands it to the home
-// folder. A folder in specs, the Thread's Project folder in its specs repo
-// ("" for none), is allowed.
+// folder.
 func gitScopeCall(call shellCall, g gitGuard) string {
 	scope := resolvedPath(g.worktree)
 	return gitTargets(call, func(flag, value, target string) string {
-		if target != "" && (withinOwnDir(scope, target) || g.specs != "" && withinDir(g.specs, target)) ||
+		if target != "" && withinOwnDir(scope, target) ||
 			flag == gitMoved && (g.known == nil || !g.known(target)) {
 			return ""
 		}

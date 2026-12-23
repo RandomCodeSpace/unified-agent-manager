@@ -454,9 +454,6 @@ type webSession struct {
 	// that turn starts; ciLoop is what the loop remembers (ci_loop.go).
 	ciArm  *store.TurnCI
 	ciLoop *store.WebCILoop
-	// specArm is the spec step uam sends by itself (spec_auto.go), until
-	// its turn starts.
-	specArm *store.TurnSpecAuto
 	// promptArm names the prompt uam sends on its own (turnInput.uamPrompt)
 	// a send is starting a turn with, until that turn starts.
 	promptArm string
@@ -557,37 +554,15 @@ type webSession struct {
 	// as the tool gave them: the only files a revert may remove.
 	created   map[string]bool
 	turnStart time.Time
-	// spec is the Thread's Spec Kit or OpenSpec workflow (spec.go); nil
-	// before any. specSkill is the last of those tools' step skills it
-	// loaded, at specSkillAt; an extension's skill is not one.
-	spec        *store.WebSpec
-	specSkill   string
-	specSkillAt time.Time
-	// specHook is the last Spec Kit extension hook skill it loaded, at
-	// specHookAt, with the extension steps setting on.
-	specHook   string
-	specHookAt time.Time
-	// specPending is the hook UAM sends from More steps (spec.go).
-	specPending *pendingHook
-	// specRev counts uam's own changes to spec (SessionSummary.SpecRev).
-	// For spec auto-run (spec_auto.go): specPendingSeq numbers the steps
-	// made due, specRec the looks at a step's counts and specRecApplied
-	// the newest look recorded; specEvaluating is set while a look may
-	// send the next step, and specEvalAgain asks for another after it.
-	specRev, specPendingSeq, specRec, specRecApplied uint64
-	specEvaluating, specEvalAgain                    bool
 	// originArm is the origin of the turn a send is starting, until it
-	// opens, and turnOrigin that of the last opened turn (turnOwner,
-	// turnSpec, turnShip or turnOther).
+	// opens, and turnOrigin that of the last opened turn (turnOwner, turnShip
+	// or turnOther).
 	originArm, turnOrigin int
 	// stopOpen ends the open under way, with the reason.
 	stopOpen context.CancelCauseFunc
 	// resuming is this Thread's interrupted turn, from the start until its
 	// continuation is sent or dropped.
 	resuming *interruptedTurn
-	// gateFailed is set while the check gate's last run failed, until a
-	// run passes or the owner sends.
-	gateFailed bool
 	// activity is what the turn evidence keeps of the main agent's items,
 	// by ID (turn_evidence.go). Closed and staged Tasks retain these bounded
 	// facts without item bodies; other evicted transcripts rebuild them.
@@ -615,7 +590,7 @@ type webSession struct {
 	// rerunOf is the Task whose last message this one ran again (assist.go).
 	rerunOf string
 	// issue is the open issue the owner started this Task from (open_issues.go).
-	issue store.WebSpecIssue
+	issue store.WebIssue
 	// outcome is the last completed turn's outcome line.
 	outcome string
 	// outcomeVerb is the phrase outcome starts with, nil unless this run

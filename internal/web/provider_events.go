@@ -10,6 +10,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
 // sink routes one conversation's events to its session. gen pins it to that
@@ -134,7 +135,6 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 	case agentapi.EventSkill:
 		if ev.Skill != nil {
 			m.noteSkillsLocked(s, []agentapi.SkillLoad{*ev.Skill})
-			m.noteSpecSkillLocked(s, *ev.Skill)
 		}
 	case agentapi.EventContext:
 		if ev.Context != nil && ev.Context.Used >= 0 && ev.Context.Limit > 0 {
@@ -210,7 +210,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			m.recordModelCall(*ev.ModelCall)
 		}
 	case agentapi.EventTitle:
-		if title := cleanTitle(ev.Title); title != "" {
+		if title := cleanTitle(speckit.Title(ev.Title)); title != "" {
 			s.title, s.titleFallback = title, false
 		}
 	case agentapi.EventExit:
@@ -346,7 +346,6 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		m.kickTurnChangesLocked(s, *finalizedTiming)
 		if turn.State == agentapi.TurnCompleted {
 			m.startCheckGateLocked(s, finalizedTiming.EndedAt)
-			m.specAutoAfterTurnLocked(s)
 		}
 	}
 	if turn.State != agentapi.TurnWorking {

@@ -291,7 +291,7 @@ var errMessageWaits = newError(http.StatusConflict, "a message from before uam s
 var errBudgetHold = newError(http.StatusConflict, "Thread budget reached")
 
 // uamSendGuardLocked is why uam must not send s a turn by itself now (a
-// continuation after a restart, a spec step): the Thread is read-only, a
+// continuation after a restart): the Thread is read-only, a
 // rewind is not reconciled, or the last message's outcome is unknown. Its
 // sends also pass refuseSignedOut, as the owner's do. The caller holds mu.
 func (m *Manager) uamSendGuardLocked(s *webSession) error {
@@ -301,7 +301,7 @@ func (m *Manager) uamSendGuardLocked(s *webSession) error {
 	if err := s.rewindHoldLocked(); err != nil {
 		return err
 	}
-	if s.last != nil && s.last.Status == SubmissionUncertain || s.unconfirmed != nil || s.uncheckedLocked() || specMaybeSent(s.spec) {
+	if s.last != nil && s.last.Status == SubmissionUncertain || s.unconfirmed != nil || s.uncheckedLocked() {
 		return errUncertainSend
 	}
 	if s.budget.Reached {

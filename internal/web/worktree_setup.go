@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -66,6 +65,9 @@ type worktreeSetup struct {
 	// since: a new file there may be the owner's or an agent's.
 	turns  uint64
 	shared bool
+	// specKit marks Spec Kit's preparation (spec_kit.go), which is no setup
+	// command and can run in the Project's folder too.
+	specKit bool
 }
 
 // prepareWorktree readies the worktree just made at place.Worktree for a
@@ -430,7 +432,7 @@ func (m *Manager) joinSetupLocked(s *webSession) bool {
 		return s.setup != nil
 	}
 	for _, other := range m.worktreeThreadsLocked()[s.place.Worktree] {
-		if other.setup != nil {
+		if other.setup != nil && !other.setup.specKit { // its own only
 			before := m.summaryLocked(s)
 			s.setup = other.setup
 			m.changedLocked(s, before)
@@ -474,14 +476,20 @@ func (m *Manager) setupEndedLocked(run *worktreeSetup, res checkResult, made []s
 // releaseSetupLocked lets the Threads that waited for run go on, their agents
 // told note unless it is empty.
 func (m *Manager) releaseSetupLocked(run *worktreeSetup, note string) {
-	for _, s := range m.worktreeThreadsLocked()[run.by.place.Worktree] {
+	threads := []*webSession{run.by}
+	if p := run.by.place; p != nil && p.Worktree != "" {
+		threads = m.worktreeThreadsLocked()[p.Worktree]
+	}
+	for _, s := range threads {
 		if s.setup != run {
 			continue
 		}
 		before := m.summaryLocked(s)
 		s.setup = nil
 		s.placed = len(s.queue) > 0 || s.queueSending != nil || s.starting
-		s.place.SetupNote = cmp.Or(note, s.place.SetupNote)
+		if note != "" {
+			s.place.SetupNote = note
+		}
 		m.changedLocked(s, before)
 		m.kickDrainLocked(s)
 	}
@@ -500,6 +508,10 @@ func (m *Manager) stopSetupLocked(s *webSession) {
 		return
 	}
 	run.cancel()
+	if run.specKit {
+		m.releaseSetupLocked(run, "")
+		return
+	}
 	s.place.SetupDue = false
 	m.shareWorktreeLocked(s.place)
 	m.releaseSetupLocked(run, "uam place: this worktree's setup command `"+run.command+"` was stopped before it finished.")
@@ -562,7 +574,7 @@ func (m *Manager) setupBeforeCommand(s *webSession, offered *agentapi.Command) e
 // starts in.
 func (m *Manager) sharedSetupLocked(dir string) {
 	for _, s := range m.sessions {
-		if s.setup != nil && withinDir(resolvedPath(s.place.Worktree), resolvedPath(dir)) {
+		if s.setup != nil && s.place != nil && withinDir(resolvedPath(s.place.Worktree), resolvedPath(dir)) {
 			s.setup.shared = true
 		}
 	}

@@ -55,7 +55,6 @@ func cloneWebState(w *WebState) {
 		t.Peer = clonePtr(t.Peer)
 		t.Woke = slices.Clone(t.Woke)
 		t.CI = cloneDeep(t.CI, func(c *TurnCI) { c.Jobs = slices.Clone(c.Jobs) })
-		t.SpecAuto = clonePtr(t.SpecAuto)
 	})
 	w.CommandResult = slices.Clone(w.CommandResult)
 	w.CommandSubmissions = slices.Clone(w.CommandSubmissions)
@@ -89,13 +88,6 @@ func cloneWebState(w *WebState) {
 	w.Place = cloneDeep(w.Place, cloneWebPlace)
 	w.Context = clonePtr(w.Context)
 	w.NativePaths = cloneDeep(w.NativePaths, func(p *WebNativePaths) { p.Paths = slices.Clone(p.Paths) })
-	w.Spec = cloneDeep(w.Spec, func(s *WebSpec) {
-		s.Ran, s.Skipped, s.Hooks, s.Commands, s.Issue = slices.Clone(s.Ran), slices.Clone(s.Skipped), slices.Clone(s.Hooks), slices.Clone(s.Commands), clonePtr(s.Issue)
-		s.AutoSent, s.Wait, s.TasksDone = slices.Clone(s.AutoSent), clonePtr(s.Wait), clonePtr(s.TasksDone)
-		s.Agents = cloneDeep(s.Agents, func(a *WebSpecAgents) { a.Agents = slices.Clone(a.Agents) })
-		s.ConvTotal = clonePtr(s.ConvTotal)
-		s.Pending = cloneDeep(s.Pending, func(p *WebSpecPending) { p.TasksDone, p.ConvTotal = clonePtr(p.TasksDone), clonePtr(p.ConvTotal) })
-	})
 	w.SentMessages = slices.Clone(w.SentMessages)
 	w.Queue = slices.Clone(w.Queue)
 }
@@ -111,13 +103,6 @@ func cloneWebProject(p *WebProject) {
 	p.Charts = cloneSlice(p.Charts, func(c *WebChart) { c.Y = slices.Clone(c.Y) })
 	p.BranchLink = clonePtr(p.BranchLink)
 	p.Skills = cloneDeep(p.Skills, cloneStrings)
-	p.StepAgents = maps.Clone(p.StepAgents)
-	p.SpecsRepo = clonePtr(p.SpecsRepo)
-	p.SpecSuggest = cloneDeep(p.SpecSuggest, func(s *WebSpecSuggest) {
-		s.Sources = maps.Clone(s.Sources)
-		s.Ranked = slices.Clone(s.Ranked)
-		s.Dismissed = slices.Clone(s.Dismissed)
-	})
 }
 
 func cloneWebSettings(s *WebSettings) {
@@ -144,10 +129,8 @@ func cloneWebSettings(s *WebSettings) {
 	s.OutputStyles = slices.Clone(s.OutputStyles)
 	s.WorktreeRoots = slices.Clone(s.WorktreeRoots)
 	s.BranchPrefix = clonePtr(s.BranchPrefix)
-	s.SDDSpecKitFirstExisting, s.SDDSpecKitFirstNew = clonePtr(s.SDDSpecKitFirstExisting), clonePtr(s.SDDSpecKitFirstNew)
-	s.SDDOpenSpecFirstExisting, s.SDDOpenSpecFirstNew = clonePtr(s.SDDOpenSpecFirstExisting), clonePtr(s.SDDOpenSpecFirstNew)
 	s.TrustedDomains = slices.Clone(s.TrustedDomains)
-	s.SDDStepAgentMap = maps.Clone(s.SDDStepAgentMap)
+	s.SpecKitExtensions = slices.Clone(s.SpecKitExtensions)
 }
 
 func cloneWebRoutine(r *WebRoutine) {

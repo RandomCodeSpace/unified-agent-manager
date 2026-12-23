@@ -25,18 +25,6 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	durable := key != s.persisted
 	queue := s.queueChanged
 	s.queueChanged = false
-	// A due spec step goes once the Thread is idle: its turn, the work
-	// after it here or in a child, its queue and its check all ended
-	// (spec_auto.go). Looked at when any of those may have changed, not on
-	// a token count.
-	if queue || specIdleChanged(before, after) {
-		defer func() {
-			m.specAutoEvaluateLocked(s)
-			if p := m.sessions[s.spawnedBy]; s.spawnedBy != "" && p != nil {
-				m.specAutoEvaluateLocked(p)
-			}
-		}()
-	}
 	if s.shipping() && busy(before.State) && !busy(after.State) {
 		m.wakeShips()
 	}
@@ -228,7 +216,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), Retry: key.retry, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
 				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), GateRounds: s.gateRounds, Retries: s.retries, Review: cloneReviewLoop(s.review), Ship: cloneShip(s.ship), ShipReview: cloneShipReview(s.shipReview), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
 				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), SentMessages: slices.Clone(s.outbox), EndOwed: s.endOwed,
-				Spec: cloneSpec(s.spec), Issue: s.issue, StartAfter: s.startAfter,
+				Issue: s.issue, StartAfter: s.startAfter,
 			},
 		})
 		if s.shipClick != nil {

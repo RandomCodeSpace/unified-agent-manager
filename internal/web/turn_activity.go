@@ -148,6 +148,14 @@ func (m *Manager) forgetTodosLocked(s *webSession) {
 	m.setTurnActivityLocked(s, next)
 }
 
+// orEmpty is list, or an empty one for nil, which JSON has as null.
+func orEmpty[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}
+
 type todoViewAlias TodoView
 
 // MarshalJSON gives a view that had no list yet an empty one.

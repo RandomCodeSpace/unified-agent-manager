@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
 func (s *webSession) queueSnapshot() []QueuedPrompt {
@@ -42,11 +43,9 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	}
 	kept := s.keptMessage()
 	for _, q := range append(queue, s.queue...) {
-		// A spec step uam queued by itself is not kept: it was planned
-		// against a turn a restart ends. A continuation has its own mark
-		// (queueResumeLocked), as the message has that goes with one, and a
-		// reply ends with its message.
-		if (q.From == nil || q.Waits && !q.From.Reply) && q.spec == nil && q.resume == nil && (kept == nil || q.RequestID != kept.RequestID) {
+		// A continuation has its own mark (queueResumeLocked), as the message
+		// has that goes with one, and a reply ends with its message.
+		if (q.From == nil || q.Waits && !q.From.Reply) && q.resume == nil && (kept == nil || q.RequestID != kept.RequestID) {
 			out = append(out, q)
 		}
 	}
@@ -131,7 +130,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 	before := m.summaryLocked(s)
 	// The owner's new message replaces a pending continuation.
 	m.cancelRetryLocked(s, in.fromOwner(reqID))
-	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark, step: in.step, Waits: waits, Launch: in.launch, Routine: in.routine}
+	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, SpecKit: in.specKit, stopMark: in.stopMark, Waits: waits, Launch: in.launch, Routine: in.routine}
 	at := len(s.queue)
 	if waits {
 		m.lineUsed = true
@@ -144,6 +143,9 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 		if at == 0 {
 			s.sendFallbackLocked(in, uploads) // its title until a model gives one
 		}
+	}
+	if in.specKit != "" && len(s.queue) == 0 {
+		s.sendFallbackLocked(in, uploads)
 	}
 	s.queue = slices.Insert(s.queue, at, q)
 	s.queueChanged = true
@@ -273,18 +275,6 @@ func (m *Manager) drain(s *webSession) {
 		m.mu.Unlock()
 		return
 	}
-	if q := s.queue[0].spec; q != nil && (len(s.queue) > 1 || !m.specSendableLocked(s, q)) {
-		// A spec step uam queued by itself: a turn ran, the owner stopped
-		// or held the Thread, queued a message, or the mode or the switch
-		// changed since, so it is not sent and leaves no record. What the
-		// owner queued goes first.
-		s.queue = slices.Delete(s.queue, 0, 1)
-		s.queueChanged = true
-		m.changedLocked(s, before)
-		m.kickDrainLocked(s)
-		m.mu.Unlock()
-		return
-	}
 	if m.dropStaleResumeLocked(s) {
 		m.kickDrainLocked(s)
 		m.mu.Unlock()
@@ -296,7 +286,12 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	head := s.queue[0]
-	autopilotOff := s.conv == nil || s.autopilotGen != s.gen
+	if head.SpecKit != "" {
+		m.startSpecKitLocked(s)
+		m.mu.Unlock()
+		return
+	}
+	turnAutopilotOn := (head.Routine || head.autopilot && m.settings.Autopilot) && (s.conv == nil || s.autopilotGen != s.gen)
 	s.refused = false
 	if head.CompactFirst {
 		s.starting = true
@@ -332,7 +327,7 @@ func (m *Manager) drain(s *webSession) {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.CI, step: head.step, spec: head.spec, launch: head.Launch, routine: head.Routine}
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.CI, launch: head.Launch, routine: head.Routine}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}
@@ -356,12 +351,8 @@ func (m *Manager) drain(s *webSession) {
 	}
 	var sub Submission
 	var err error
-	if head.spec != nil {
-		// What refuses the owner's send refuses uam's step too.
-		err = m.refuseSignedOut(s, &head.Settings)
-	}
 	refused := false
-	if head.Routine && autopilotOff {
+	if turnAutopilotOn {
 		// The autopilot its launch turned on ended with its conversation, also
 		// when a page has opened that again since.
 		failed := m.openLocked(s, true)
@@ -372,8 +363,10 @@ func (m *Manager) drain(s *webSession) {
 			m.mu.Lock()
 			stopped := s.ownerStop > head.stopMark || errors.Is(failed, errStoppedFirst)
 			m.mu.Unlock()
-			if refused = !stopped; stopped {
+			if refused = !stopped && head.Routine; stopped {
 				err = errStoppedFirst
+			} else if !refused { // the owner's message stays in the queue
+				err = failed
 			} else {
 				sub, err = m.unsent(s, head.RequestID, "autopilot could not be turned on, so the run did not start: "+shortError(failed))
 			}
@@ -390,27 +383,6 @@ func (m *Manager) drain(s *webSession) {
 	defer m.startWaitingLocked()
 	// Published last: a head that comes back is in the queue again by then.
 	defer func() { m.changedLocked(s, onWay) }()
-	// The Thread may be idle now, with a step due (spec_auto.go).
-	defer m.specAutoEvaluateLocked(s)
-	if head.spec != nil {
-		// A spec step uam queued is sent once or dropped, never queued
-		// again: a failure holds the next step and says why.
-		switch {
-		case err == nil && sub.Status == SubmissionAccepted:
-			m.specSentLocked(s, head.spec)
-		case errors.Is(err, agentapi.ErrSubmissionUncertain) || err == nil && sub.Status == SubmissionUncertain:
-			// It may or may not have gone: held for the owner, unrecorded.
-			m.specUncertainLocked(s, head.spec)
-		case errors.Is(err, errSpecOvertaken):
-			m.specOvertakenLocked(s, head.spec)
-		case err != nil:
-			m.specNotSentLocked(s, head.spec, shortError(err))
-		default:
-			m.specNotSentLocked(s, head.spec, sub.Error)
-		}
-		m.kickDrainLocked(s)
-		return
-	}
 	if head.From != nil && err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionUncertain {
 		m.peerEndLocked(head.From, peerFailure(head.From), sub.Error)
 	}
@@ -592,7 +564,7 @@ func (m *Manager) sendNextLocked(s *webSession, i int) error {
 	case busy(s.state()):
 		return newError(http.StatusConflict, "the agent is still starting; send this message once it works")
 	}
-	if i > 0 && s.queue[0].resume == nil && s.queue[0].spec == nil {
+	if i > 0 && s.queue[0].resume == nil {
 		before := m.summaryLocked(s)
 		q := s.queue[i]
 		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
@@ -610,10 +582,11 @@ func (m *Manager) sendNowRefusedLocked(s *webSession, q *QueuedPrompt, joins boo
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	wants := q.Settings
 	wants.ContextSize = cmp.Or(wants.ContextSize, "default")
+	_, choice := speckit.Split(q.Text)
 	switch {
 	case !q.wellFormed():
 		return newError(http.StatusBadRequest, "only your own message, or one from another thread, can be sent now")
-	case joins && (q.CompactFirst || q.step != nil || q.spec != nil || q.resume != nil):
+	case joins && (q.CompactFirst || q.resume != nil || q.SpecKit != "" || q.Text == speckit.Constitution || choice != ""):
 		return newError(http.StatusConflict, "this message starts a turn of its own")
 	case joins && wants != current:
 		return newError(http.StatusConflict, "this message has another model, effort or context size than the running turn; it is sent after it")
@@ -712,8 +685,6 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	s.queueSending = nil
 	defer m.startWaitingLocked()
 	defer m.changedLocked(s, before)
-	// The Thread may be idle now, with a step due (spec_auto.go).
-	defer m.specAutoEvaluateLocked(s)
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.setPeerLed(m, wasPeerLed)
 		if !s.removed && m.peerOpenLocked(q.From) {
@@ -787,7 +758,6 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 		restore()
 	}
 	m.childEndOwedLocked(s) // the wake it waited for may be gone
-	m.specAutoEvaluateLocked(s)
 	m.startWaitingLocked()
 	if s.shipping() {
 		m.wakeShips()
@@ -900,7 +870,8 @@ func (m *Manager) cancelQueuedLocked(id, reqID string) error {
 // EditQueued replaces the text of one of the owner's queued prompts where it
 // waits: its place, files, attachments and settings stay. It never contacts
 // the provider. A prompt already sent, or one another Thread or uam queued,
-// is refused with 409. As a queued prompt is, the edit is saved before it is
+// is refused with 409. Of a message with Spec Kit's steps text is the owner's
+// part. As a queued prompt is, the edit is saved before it is
 // reported, so a service that stops right after never sends the old words;
 // when the save fails the prompt keeps its words and the answer is 503.
 func (m *Manager) EditQueued(id, reqID, text string) error {
@@ -908,7 +879,7 @@ func (m *Manager) EditQueued(id, reqID, text string) error {
 		// As in Submit: a message of only files or uploads goes with no text.
 		text = ""
 	}
-	s, old, err := m.setQueuedText(id, reqID, text)
+	s, old, text, err := m.setQueuedText(id, reqID, text)
 	if err != nil {
 		return err
 	}
@@ -931,43 +902,47 @@ func (m *Manager) EditQueued(id, reqID, text string) error {
 	return newError(http.StatusServiceUnavailable, "the message was not changed: uam could not save it: %s", shortError(err))
 }
 
-// setQueuedText is EditQueued's change in memory. It returns the Thread and
-// the text it replaced.
-func (m *Manager) setQueuedText(id, reqID, text string) (*webSession, string, error) {
-	if len(text) > maxPromptBytes {
-		return nil, "", newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
-	}
+// setQueuedText is EditQueued's change in memory. It returns the Thread, the
+// text it replaced and the one it has now.
+func (m *Manager) setQueuedText(id, reqID, text string) (s *webSession, old, now string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := m.sessions[id]
+	s = m.sessions[id]
 	switch {
 	case s == nil:
-		return nil, "", newError(http.StatusNotFound, msgSessionNotFound)
+		return nil, "", "", newError(http.StatusNotFound, msgSessionNotFound)
 	case m.closed:
-		return nil, "", errShuttingDown
+		return nil, "", "", errShuttingDown
 	case s.stage != StageActive:
-		return nil, "", s.readOnlyLocked()
+		return nil, "", "", s.readOnlyLocked()
 	}
 	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if i < 0 {
 		if _, ok := s.findRequest(reqID); ok || (s.queueSending != nil && s.queueSending.RequestID == reqID) {
-			return nil, "", newError(http.StatusConflict, "the prompt is no longer waiting")
+			return nil, "", "", newError(http.StatusConflict, "the prompt is no longer waiting")
 		}
-		return nil, "", newError(http.StatusNotFound, "queued prompt not found")
+		return nil, "", "", newError(http.StatusNotFound, "queued prompt not found")
 	}
 	q := &s.queue[i]
-	if q.From != nil || isPeerRequest(reqID) || q.resume != nil {
-		return nil, "", newError(http.StatusConflict, "only your own waiting messages can be edited")
+	if q.From != nil || isPeerRequest(reqID) || q.resume != nil || q.Text == speckit.Constitution {
+		return nil, "", "", newError(http.StatusConflict, "only your own waiting messages can be edited")
 	}
 	if text == "" && len(q.Files) == 0 && len(q.Attachments) == 0 {
-		return nil, "", newError(http.StatusBadRequest, "prompt text, a file or an attachment is required")
+		return nil, "", "", newError(http.StatusBadRequest, "prompt text, a file or an attachment is required")
+	}
+	_, choice := speckit.Split(q.Text)
+	if choice != "" {
+		text = speckit.Message(text, choice)
+	}
+	if specKitTooLong(text, q.SpecKit) {
+		return nil, "", "", newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
 	}
 	before := m.summaryLocked(s)
-	old := q.Text
+	old = q.Text
 	q.Text = text
 	s.queueChanged = true
 	m.changedLocked(s, before)
-	return s, old, nil
+	return s, old, text, nil
 }
 
 // ClearQueue removes every queued prompt, as CancelQueued does one.

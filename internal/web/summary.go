@@ -39,11 +39,11 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		LastModel: s.lastModel, SubagentsRunning: s.runningSubagents(), BackgroundTasksRunning: s.runningBackgroundTasks(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
 		Execution: s.shownExecution(), Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
 		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, Capabilities: capabilities, Queued: len(s.queue), QueuePaused: s.queuePaused, Sending: s.queueSending != nil || s.starting || s.resuming != nil && s.waitingResume() == nil,
-		Mode: string(s.mode), ModeUnknown: s.modeUnknown, Stage: s.stage, SettledAt: s.settledAt, SettledBy: s.settledBy, ArchivedAt: s.archivedAt, SpawnedBy: s.spawnedBy, RoutineID: s.routineID, Pinned: s.pinned, SpecRev: s.specRev, NoSettleSuggestion: s.noSettle,
+		Mode: string(s.mode), ModeUnknown: s.modeUnknown, Stage: s.stage, SettledAt: s.settledAt, SettledBy: s.settledBy, ArchivedAt: s.archivedAt, SpawnedBy: s.spawnedBy, RoutineID: s.routineID, Pinned: s.pinned, NoSettleSuggestion: s.noSettle,
 		Ask: s.pendingAsk(), Denied: s.deniedLast(), GrantsClearedAt: s.grantsClearedAt, EventAt: s.eventAt, Compacting: s.compacting && s.conv != nil, CompactingBackground: s.compactingBackground && s.conv != nil, CompactThreshold: s.openCompactAt(), CompactFirstAt: s.compactFirstFrom(),
 		Diff:       s.diff,
 		GitPending: m.gitPending[m.pendingTop[s.workdir]],
-		RerunOf:    s.rerunOf, Issue: m.issueLocked(s), Outcome: s.outcome, SettleSuggestion: m.settleSuggestionLocked(s), SettleCheck: s.settleCheckResult(), StopReason: s.shownStopReason(), FailureKind: string(s.failKind), Retry: s.retry,
+		RerunOf:    s.rerunOf, Issue: s.issue, Outcome: s.outcome, SettleSuggestion: m.settleSuggestionLocked(s), SettleCheck: s.settleCheckResult(), StopReason: s.shownStopReason(), FailureKind: string(s.failKind), Retry: s.retry,
 		ForkOf: forkOf, ForkUserItemID: forkUser, NotStarted: s.fork != nil && s.base == StateClosed && len(s.turnTimings) == 0, Rewind: s.rewindSummary(),
 		Branch:            s.branch,
 		TitlePending:      s.titling || s.titleWait != nil,
@@ -58,7 +58,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 	out.Ship, out.ShipBase = s.shipViewLocked(), m.shipBaseLocked(s)
 	out.BranchLinkURL, out.BranchLinkBranch = m.branchLinkLocked(s)
 	if s.setup != nil {
-		out.SetupStartedAt = s.setup.started
+		out.SetupStartedAt, out.SetupSpecKit = s.setup.started, s.setup.specKit
 	}
 	if s.place != nil && s.place.Worktree != "" {
 		out.Worktree = WorktreeInfo{Path: s.place.Worktree, Branch: s.place.Branch, Existing: s.place.Existing, Base: s.place.Base, SizeBytes: m.worktrees.sizes[s.place.Worktree].bytes}

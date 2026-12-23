@@ -74,12 +74,10 @@ var sendTool = agentapi.HostTool{
 // isPeerRequest reports a prompt uam sent for another agent, not the owner:
 // a peer message, its reply, a creator's wake turn, the check gate's
 // prompt (check_gate.go), the continuation of a failed turn
-// (failure_retry.go), a failed pipeline sent back (ci_loop.go) or a spec
-// step uam started by itself (spec_auto.go).
+// (failure_retry.go) or a failed pipeline sent back (ci_loop.go).
 func isPeerRequest(reqID string) bool {
 	return strings.HasPrefix(reqID, peerRequestPrefix) || strings.HasPrefix(reqID, replyRequestPrefix) || strings.HasPrefix(reqID, wakeRequestPrefix) ||
-		strings.HasPrefix(reqID, gateRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) || strings.HasPrefix(reqID, ciRequestPrefix) ||
-		strings.HasPrefix(reqID, specRequestPrefix)
+		strings.HasPrefix(reqID, gateRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) || strings.HasPrefix(reqID, ciRequestPrefix)
 }
 
 // sendCall runs a uam_send call of the Task taskID.

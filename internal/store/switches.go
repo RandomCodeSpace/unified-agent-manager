@@ -52,6 +52,9 @@ type WebSwitches struct {
 	// OpenIssues lists the open issues of the Project's repository on the new
 	// thread page (open_issues.go).
 	OpenIssues bool `json:"open_issues,omitempty"`
+	// SpecKit offers new Threads to build their first message with Spec Kit
+	// (spec_kit.go).
+	SpecKit bool `json:"spec_kit,omitempty"`
 	// Backups turns on Settings → Backups and its routes: making and
 	// restoring backups of UAM's data (backups.go).
 	Backups bool `json:"backups,omitempty"`
@@ -71,22 +74,6 @@ type WebSwitches struct {
 	// GitLabAutoInvestigate starts an investigation when a Task's own GitLab
 	// pipeline fails (gitlab_monitor.go).
 	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`
-	// SDDSuggestExtensions suggests Spec Kit extensions for each Project with
-	// Spec Kit set up (spec_suggest.go).
-	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`
-	// SDDStepAgents sends guided steps to the agents SDDStepAgentMap names
-	// (spec_agents.go).
-	SDDStepAgents bool `json:"sdd_step_agents,omitempty"`
-	// SDDGitLabIssues lets a Thread's first Spec Kit or OpenSpec step start
-	// from an issue of the Project's GitLab project, read with glab
-	// (spec_issue.go).
-	SDDGitLabIssues bool `json:"sdd_gitlab_issues,omitempty"`
-	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
-	// Threads (spec.go).
-	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
-	// SDDSpecsRepo lets a Project keep its specs in a separate git checkout,
-	// WebProject.SpecsRepo (specs_repo.go).
-	SDDSpecsRepo bool `json:"sdd_specs_repo,omitempty"`
 }
 
 // webSwitchFields is each switch's field by its JSON key.

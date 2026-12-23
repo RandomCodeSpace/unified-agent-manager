@@ -173,23 +173,8 @@ type Project struct {
 	SetupCommand string `json:"setup_command,omitempty"`
 	// Scratch marks No Project (scratch.go): each Thread gets a folder of
 	// its own under Dir and is deleted when that folder is.
-	Scratch bool `json:"scratch,omitempty"`
-	// StepAgents are the step agents the Project sets apart from Settings
-	// (spec_agents.go); "" is Copilot decides.
-	StepAgents map[string]string `json:"step_agents,omitempty"`
-	// SpecsRepo is the specs repo the Project's new specs go to
-	// (specs_repo.go); nil keeps them in Dir. Sent whatever the setting.
-	SpecsRepo *store.WebSpecsRepo `json:"specs_repo,omitempty"`
-	// SpecsRepoNote says UAM removed the Project's specs repo choice as
-	// invalid, "" otherwise.
-	SpecsRepoNote string   `json:"specs_repo_note,omitempty"`
-	directories   []string // Immutable owner grants, served by the directories endpoint.
-	// specSetupDismissed is the owner's "Not in this Project" for setting up
-	// Spec Kit or OpenSpec (spec.go).
-	specSetupDismissed bool
-	// specSuggest is the stored record of the Project's Spec Kit extension
-	// suggestions (spec_suggest.go); nil before the first check.
-	specSuggest *store.WebSpecSuggest
+	Scratch     bool     `json:"scratch,omitempty"`
+	directories []string // Immutable owner grants, served by the directories endpoint.
 	// linkTried is set once this run tried to detect a nil BranchLink.
 	linkTried bool
 	// originWeb is the web address Dir's origin remote gives (originWebURL),
@@ -281,6 +266,10 @@ type Settings struct {
 	// context is not continued by itself (failure_retry.go); omitted while
 	// it is, the default.
 	FailureRetry *bool `json:"failure_retry,omitempty"`
+	// SpecKitConstitution and SpecKitExtensions are the company's settings of
+	// Spec Kit; omitted when empty.
+	SpecKitConstitution string   `json:"spec_kit_constitution,omitempty"`
+	SpecKitExtensions   []string `json:"spec_kit_extensions,omitempty"`
 	// ResumeTurns says whose turns, interrupted by the last service stop,
 	// uam asks the agents to continue (resume.go): store.ResumeNever or
 	// store.ResumeAlways; omitted for those of Threads in Allow all.
@@ -312,47 +301,6 @@ type Settings struct {
 	// (with optional port) added to the CSP of agent-made pages; omitted when
 	// empty.
 	TrustedDomains []string `json:"trusted_domains,omitempty"`
-	// SpecTools reads Spec Kit and OpenSpec set-ups and progress for
-	// Threads (spec.go); on by default. Off, nothing of either workflow is
-	// read or run, and SpecKitEnabled and OpenSpecEnabled keep their values.
-	SpecTools bool `json:"spec_tools"`
-	// SpecKitEnabled and OpenSpecEnabled choose the workflows SpecTools
-	// reads, each on by default and whether or not its CLI is installed.
-	// SpecTools is never on with both off.
-	SpecKitEnabled  bool `json:"speckit_enabled"`
-	OpenSpecEnabled bool `json:"openspec_enabled"`
-	// SDDStepAgentMap names the agent of a guided step by step key
-	// (spec_agents.go), while SDDStepAgents is on.
-	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
-	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
-	// the org files a setup adds to a Project (spectools.CleanOrgSource);
-	// omitted when unset.
-	SDDSpecKitConstitution string `json:"sdd_speckit_constitution,omitempty"`
-	SDDSpecKitCatalogs     string `json:"sdd_speckit_catalogs,omitempty"`
-	SDDOpenSpecConfig      string `json:"sdd_openspec_config,omitempty"`
-	// SDDSpecKitFirstExisting, SDDSpecKitFirstNew, SDDOpenSpecFirstExisting
-	// and SDDOpenSpecFirstNew are the text the UI sends after the first
-	// step's command once a setup ends, by tool and by the folder's kind:
-	// the owner's, or the default (sdd_first.go). "" sends the step alone.
-	SDDSpecKitFirstExisting  string `json:"sdd_speckit_first_existing"`
-	SDDSpecKitFirstNew       string `json:"sdd_speckit_first_new"`
-	SDDOpenSpecFirstExisting string `json:"sdd_openspec_first_existing"`
-	SDDOpenSpecFirstNew      string `json:"sdd_openspec_first_new"`
-	// SpecAutoRun has uam start a Thread's next guided spec step by itself
-	// when one ends (spec_auto.go); off by default.
-	SpecAutoRun bool `json:"spec_auto_run"`
-	// sddFirstSet marks the first-step texts the owner set, in
-	// sddFirstSteps order; the others are defaults.
-	sddFirstSet [4]bool
-	// SDDFound says which spec-tool CLIs are on UAM's PATH, as last looked
-	// up: at start and on each GET /api/settings; omitted when neither is.
-	SDDFound SDDFound `json:"sdd_found,omitzero"`
-}
-
-// SDDFound says whether the Spec Kit and OpenSpec CLIs are on UAM's PATH.
-type SDDFound struct {
-	SpecKit  bool `json:"speckit"`
-	OpenSpec bool `json:"openspec"`
 }
 
 // GitLabHostSetting is one GitLab host in Settings. No token value is ever
@@ -572,9 +520,6 @@ type SessionSummary struct {
 	RoutineID string `json:"routine_id,omitempty"`
 	// Pinned keeps an active Thread in the sidebar's Pinned section.
 	Pinned bool `json:"pinned,omitempty"`
-	// SpecRev changes each time uam changes the Thread's spec workflow on
-	// its own (spec_auto.go), so a viewer reads its spec state again.
-	SpecRev uint64 `json:"spec_rev,omitempty"`
 	// NoSettleSuggestion: the owner turned the settle suggestion off for
 	// this Thread; the settle check skips it.
 	NoSettleSuggestion bool `json:"no_settle_suggestion,omitempty"`
@@ -589,8 +534,8 @@ type SessionSummary struct {
 	// (Run again, Try with another model); omitted otherwise.
 	RerunOf string `json:"rerun_of,omitempty"`
 	// Issue is the issue the Task started from, on GitHub or GitLab: the
-	// owner's choice on the new thread page, or its first spec step's.
-	Issue store.WebSpecIssue `json:"issue,omitzero"`
+	// owner's choice on the new thread page.
+	Issue store.WebIssue `json:"issue,omitzero"`
 	// ForkOf is the source Task whose selected recorded prefix this Task copied.
 	ForkOf         string `json:"fork_of,omitempty"`
 	ForkUserItemID string `json:"fork_user_item_id,omitempty"`
@@ -658,6 +603,8 @@ type SessionSummary struct {
 	// Thread's new worktree, while it runs: the Thread is starting, and its
 	// first prompt waits in the queue (worktree_setup.go). Not persisted.
 	SetupStartedAt time.Time `json:"setup_started_at,omitzero"`
+	// SetupSpecKit is set while that setup is Spec Kit's (spec_kit.go).
+	SetupSpecKit bool `json:"setup_spec_kit,omitempty"`
 	// StopReason says why the last turn was cancelled, while the Task is:
 	// owner (Stop), time_limit (a routine's), credit_limit (autopilot's),
 	// budget (the Thread's), remote (a remote command) or mcp (an MCP server). Omitted otherwise,
@@ -917,6 +864,8 @@ type QueuedPrompt struct {
 	// body is a peer message's own text, to wrap it again when it is steered.
 	// It is not saved, so a message queued before a restart is not steered.
 	body string
+	// SpecKit is set while the prompt waits for Spec Kit's preparation.
+	SpecKit string `json:"spec_kit,omitempty"`
 	// CompactFirst is set while the prompt waits for the compaction its
 	// owner asked for (compact_first.go); it is sent once that ended.
 	CompactFirst bool `json:"compact_first,omitempty"`
@@ -930,6 +879,9 @@ type QueuedPrompt struct {
 	// the autopilot its launch turned on (turnInput.launch and routine).
 	Launch  bool `json:"launch,omitempty"`
 	Routine bool `json:"routine,omitempty"`
+	// autopilot has autopilot turned on before the prompt is sent, as it was
+	// before the conversation opened again for Spec Kit's skills.
+	autopilot bool
 	// now is set once the owner chose Start now: no limit holds the prompt.
 	now bool
 	// resume is the interrupted turn the prompt continues (resume.go).
@@ -939,10 +891,6 @@ type QueuedPrompt struct {
 	stopMark uint64
 	// CI is what a ci round sends back (ci_loop.go).
 	CI *store.TurnCI `json:"ci,omitempty"`
-	// step is a queued guided step's agents (turnInput.step); not saved.
-	step *specStep
-	// spec is the spec step uam sends by itself (spec_auto.go).
-	spec *specQueued
 }
 
 // PromptRequest is the POST /api/sessions/{id}/prompt body.
@@ -958,13 +906,13 @@ type PromptRequest struct {
 	// Omitted settings snapshot the Task's current selection. A running steer
 	// may only use that same selection; new settings require a queued turn.
 	Settings *PromptSettings `json:"settings,omitempty"`
+	// SpecKit, "all" or "plan", has Spec Kit prepared first and names its
+	// steps in the message (spec_kit.go).
+	SpecKit string `json:"spec_kit,omitempty"`
 	// CompactFirst compacts the conversation before the prompt is sent, on
 	// a Thread with no turn running and nothing queued; otherwise it is
 	// ignored (docs/guide/usage-and-budgets.md "Compact first").
 	CompactFirst bool `json:"compact_first,omitempty"`
-	// SpecStep marks a guided step's Run: Text starts with the step's
-	// command, and the step's agent lines are added (SpecStepTurn).
-	SpecStep bool `json:"spec_step,omitempty"`
 	// Reopen makes a settled Thread active again with this prompt, in one
 	// step. A prompt that fails before the agent has it, or the queue has it
 	// saved, leaves the Thread settled as it was and records no outcome: the

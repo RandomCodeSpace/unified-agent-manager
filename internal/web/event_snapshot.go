@@ -34,7 +34,6 @@ func snapshotSettings(settings Settings) Settings {
 		settings.HiddenModels[provider] = slices.Clone(models)
 	}
 	settings.TitleModel = maps.Clone(settings.TitleModel)
-	settings.SDDStepAgentMap = maps.Clone(settings.SDDStepAgentMap)
 	settings.CustomModels = slices.Clone(settings.CustomModels)
 	for i := range settings.CustomModels {
 		settings.CustomModels[i].Efforts = slices.Clone(settings.CustomModels[i].Efforts)

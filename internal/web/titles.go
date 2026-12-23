@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/speckit"
 )
 
 // Title job bounds. A job waits for one of maxTitleJobs slots before its
@@ -173,6 +174,7 @@ const maxTitleImages = 3
 // with no text goes with its images to a model that accepts them; otherwise
 // the job waits for the first turn to end and titles from the agent's reply.
 func (m *Manager) titlePlanLocked(s *webSession, in turnInput, uploads []*upload) *titlePlan {
+	in.text = in.specKitTitle(s)
 	text := strings.TrimSpace(in.text)
 	// A launch's prompt is the Thread's first message, also after the launch
 	// turned autopilot on with a command, whose submission is no message.
@@ -224,7 +226,7 @@ func (s *webSession) sendFallbackLocked(in turnInput, uploads []*upload) bool {
 	if s.name != "" || s.title != "" && (!s.titleFallback || !s.untitledFirstLocked()) {
 		return false
 	}
-	text := in.text
+	text := in.specKitTitle(s)
 	if in.command != "" {
 		text = "/" + strings.TrimPrefix(in.command, "/") + " " + text
 	}
@@ -254,7 +256,8 @@ func (m *Manager) replyFallbackLocked(s *webSession) {
 	title := ""
 	for _, it := range s.items {
 		if ownerMessage(it) {
-			title = fallbackTitle(it.Text)
+			own, _ := speckit.Split(it.Text)
+			title = fallbackTitle(own)
 			break
 		}
 	}
@@ -448,7 +451,7 @@ func (m *Manager) titleableLocked(id string) (*webSession, string, error) {
 func titleTexts(items []agentapi.Item) (text, reply string) {
 	for _, it := range items {
 		if text == "" && ownerMessage(it) {
-			text = it.Text
+			text, _ = speckit.Split(it.Text)
 		}
 		if it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
 			reply = it.Text

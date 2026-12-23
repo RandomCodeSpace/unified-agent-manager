@@ -46,7 +46,7 @@ type CreateRequest struct {
 	Autopilot bool `json:"autopilot,omitempty"`
 	// Issue is the open issue of the Project's repository the Thread starts
 	// from (open_issues.go). Only one open Thread of a Project has it.
-	Issue *store.WebSpecIssue `json:"issue,omitempty"`
+	Issue *store.WebIssue `json:"issue,omitempty"`
 	// StartAfter is the ID of a Thread of the same Project: the first turn
 	// waits until that one is done (thread_limit.go). "" starts it now.
 	StartAfter string `json:"start_after,omitempty"`
@@ -213,7 +213,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	if m.isClosed() {
 		return SessionSummary{}, errShuttingDown
 	}
-	var issue store.WebSpecIssue
+	var issue store.WebIssue
 	if req.Issue != nil {
 		issue = *req.Issue
 		release, err := m.claimIssue(m.ctx, req.ProjectID, issue)
@@ -300,15 +300,10 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	s.gen = 1
 	m.mu.Lock()
 	open := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: id, Workdir: workdir, Title: name, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, Events: sink{m: m, s: s, gen: 1}, ValidateFile: m.declarationValidator(id, workdir), AssistedApprovalModel: approvalModel(mode)}, s)
-	// The Project's own grants and specs repo, which the open included.
+	// The Project's own grants, which the open included.
 	var projectDirs []string
-	var specsRepo store.WebSpecsRepo
-	specsOn := m.settings.specsRepoEnabled()
 	if p := m.projects[s.projectID]; p != nil && !p.Scratch {
 		projectDirs = p.directories
-		if p.SpecsRepo != nil {
-			specsRepo = *p.SpecsRepo
-		}
 	}
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
@@ -360,9 +355,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	// A Project grant may have been revoked while the provider was opening.
 	registerCheck := func(cfg *store.Config) error {
 		stored := cfg.WebProjects[s.projectID]
-		var saved Settings
-		saved.loadSpecTools(cfg.WebSettings)
-		if !slices.Equal(projectDirs, stored.Directories) || specsRepo != derefSpecsRepo(stored.SpecsRepo) || specsOn != saved.specsRepoEnabled() {
+		if !slices.Equal(projectDirs, stored.Directories) {
 			return newError(http.StatusConflict, "project directory access changed while starting the thread, try again")
 		}
 		if check != nil {

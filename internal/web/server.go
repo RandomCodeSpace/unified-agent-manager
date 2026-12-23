@@ -303,8 +303,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/worktrees/branch/remove", s.handleRemoveBranch)
 	mux.HandleFunc("GET /api/projects/{id}/previous", s.handlePrevious)
 	mux.HandleFunc("GET /api/projects/{id}/agents", s.handleTaskAgents)
-	mux.HandleFunc("GET /api/projects/{id}/step-agents", s.handleStepAgents)
-	mux.HandleFunc("GET /api/step-agents", s.handleStepAgents)
 	mux.HandleFunc("GET /api/projects/{id}/skills", s.handleSkillOptions)
 	mux.HandleFunc("POST /api/projects/{id}/previous/{conversation_id}/import", s.handleImport)
 	mux.HandleFunc("GET /api/sessions", s.handleList)
@@ -360,19 +358,9 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/plan-reviews/{rid}", s.handlePlanReview)
 	mux.HandleFunc("GET /api/sessions/{id}/plan", s.handlePlanDraft)
 	mux.HandleFunc("GET /api/sessions/{id}/changes", s.handleChanges)
-	mux.HandleFunc("GET /api/sessions/{id}/spec", s.handleSpec)
-	mux.HandleFunc("POST /api/sessions/{id}/spec", s.handleSpecAction)
-	mux.HandleFunc("GET /api/projects/{id}/spec", s.handleProjectSpec)
-	mux.HandleFunc("POST /api/projects/{id}/spec", s.handleProjectSpecAction)
-	mux.HandleFunc("POST /api/sessions/{id}/spec/check", s.handleSpecCheck)
-	mux.HandleFunc("POST /api/projects/{id}/spec/setup", s.handleProjectSpecSetup)
-	mux.HandleFunc("GET /api/spec/extensions", s.handleSpecExtensions)
-	mux.HandleFunc("POST /api/projects/{id}/spec/extensions", s.handleProjectSpecExtension)
-	mux.HandleFunc("GET /api/projects/{id}/spec/suggestions", s.handleSpecSuggestions)
-	mux.HandleFunc("POST /api/projects/{id}/spec/suggestions", s.handleSpecSuggestionAction)
-	mux.HandleFunc("GET /api/projects/{id}/spec/issue", s.handleSpecIssueStatus)
-	mux.HandleFunc("POST /api/projects/{id}/spec/issue", s.handleSpecIssueRead)
 	mux.HandleFunc("GET /api/projects/{id}/issues", s.handleOpenIssues)
+	mux.HandleFunc("GET /api/spec-kit", s.handleSpecKit)
+	mux.HandleFunc("GET /api/sessions/{id}/spec", s.handleSpecFeature)
 	mux.HandleFunc("POST /api/projects/{id}/issues/{number}", s.handleReadIssue)
 	mux.HandleFunc("GET /api/sessions/{id}/evidence", s.handleTurnEvidence)
 	mux.HandleFunc("GET /api/sessions/{id}/references", s.handleReferences)
@@ -401,7 +389,6 @@ func (s *Server) routes() {
 	s.routineRoutes(mux)
 	s.assistRoutes(mux)
 	s.directoryRoutes(mux)
-	s.specsRepoRoutes(mux)
 	s.sessionGrantRoutes(mux)
 	s.mcpRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -703,8 +690,8 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.SetupCommand == nil && body.Badge == nil && body.StepAgents == nil {
-		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command, setup_command, step_agents or badge is required")
+	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.SetupCommand == nil && body.Badge == nil {
+		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command, setup_command or badge is required")
 		return
 	}
 	if body.Skills != nil {
@@ -722,7 +709,7 @@ func (s *Server) handleRemoveProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.m.lookSettingsSDD())
+	writeJSON(w, http.StatusOK, s.m.Settings())
 }
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
@@ -1050,7 +1037,6 @@ func (s *Server) handleRawImage(w http.ResponseWriter, r *http.Request) {
 // page that an agent wrote there reads nothing beside it.
 func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 	id, path, asked := r.PathValue("id"), r.PathValue("path"), r.URL.Query()
-	specs := asked.Get("specs") == "1"
 	// other is the Project that has the file, when that is not the Thread's.
 	other := asked.Get("project")
 	alone := other != ""
@@ -1061,7 +1047,7 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		if roots, err := s.m.fileRoots(id); err == nil && !specs && !alone {
+		if roots, err := s.m.fileRoots(id); err == nil && !alone {
 			alone = roots.viewFromProject(path)
 		}
 		scope := id
@@ -1080,9 +1066,8 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target, http.StatusFound) // #nosec G710 -- a path under /api/sessions/ built from the route's escaped values; never another host.
 		return
 	}
-	var open fileOpener
-	switch {
-	case alone:
+	open := func(p string) (*ServedFile, error) { return s.m.ViewFile(id, p) }
+	if alone {
 		if roots, err := s.m.fileRoots(id); other == "" && err == nil {
 			w.Header().Set(headerFromProject, roots.whyProject())
 		}
@@ -1092,10 +1077,6 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 			}
 			return s.m.ViewProjectFile(id, other, p)
 		}
-	case specs:
-		open = func(p string) (*ServedFile, error) { return s.m.ViewSpecsFile(id, p) }
-	default:
-		open = func(p string) (*ServedFile, error) { return s.m.ViewFile(id, p) }
 	}
 	s.serveView(w, r, open, s.viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
 }

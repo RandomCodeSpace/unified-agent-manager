@@ -10,7 +10,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -62,6 +61,10 @@ type SettingsPatch struct {
 	SettleCheckMinutes  **int `json:"settle_check_minutes"`
 	ThreadLimit         *int  `json:"thread_limit"`
 	FailureRetry        *bool `json:"failure_retry"`
+	// SpecKitConstitution and SpecKitExtensions are the company's settings of
+	// Spec Kit (speckit.Company); empty for none.
+	SpecKitConstitution *string   `json:"spec_kit_constitution"`
+	SpecKitExtensions   *[]string `json:"spec_kit_extensions"`
 	// ResumeTurns is store.ResumeNever, resumeAllowAll or store.ResumeAlways.
 	ResumeTurns    *string `json:"resume_turns"`
 	AllowAllLaunch *bool   `json:"allow_all_launch"`
@@ -87,49 +90,6 @@ type SettingsPatch struct {
 	// TrustedDomains replaces the trusted domains list for agent-made pages
 	// (store.CleanTrustedDomains); an empty list clears it.
 	TrustedDomains *[]string `json:"trusted_domains"`
-	// SpecTools turns reading Spec Kit and OpenSpec on or off;
-	// SpecKitEnabled and OpenSpecEnabled choose the workflows it reads.
-	SpecTools       *bool `json:"spec_tools"`
-	SpecKitEnabled  *bool `json:"speckit_enabled"`
-	OpenSpecEnabled *bool `json:"openspec_enabled"`
-	// SDDStepAgentMap replaces the step agents (cleanStepAgents).
-	SDDStepAgentMap *map[string]string `json:"sdd_step_agent_map"`
-	// SpecAutoRun turns starting the next guided spec step by itself on or
-	// off.
-	SpecAutoRun *bool `json:"spec_auto_run"`
-	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig set
-	// an org file's default source (spectools.CleanOrgSource); "" clears it.
-	SDDSpecKitConstitution *string `json:"sdd_speckit_constitution"`
-	SDDSpecKitCatalogs     *string `json:"sdd_speckit_catalogs"`
-	SDDOpenSpecConfig      *string `json:"sdd_openspec_config"`
-	// SDDFirst sets the first-step texts, in sddFirstSteps order; "" sends
-	// the step alone. SDDFirstReset puts them back to their defaults.
-	SDDFirst      [4]*string `json:"-"`
-	SDDFirstReset [4]bool    `json:"-"`
-}
-
-// orgSources are the org file defaults by kind.
-func (s Settings) orgSources() map[string]string {
-	return map[string]string{spectools.OrgConstitution: s.SDDSpecKitConstitution, spectools.OrgExtensionCatalogs: s.SDDSpecKitCatalogs, spectools.OrgOpenSpecConfig: s.SDDOpenSpecConfig}
-}
-
-// lookSDD looks the spec-tool CLIs up on PATH; it runs neither.
-func lookSDD() SDDFound {
-	found := func(name string) bool {
-		p, err := specLookPath(name)
-		return err == nil && p != ""
-	}
-	return SDDFound{SpecKit: found(spectools.CLIName(spectools.SpecKit)), OpenSpec: found(spectools.CLIName(spectools.OpenSpec))}
-}
-
-// lookSettingsSDD looks the spec-tool CLIs up again, keeps the answer for
-// later snapshots and returns the settings with it.
-func (m *Manager) lookSettingsSDD() Settings {
-	found := lookSDD()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.settings.SDDFound = found
-	return m.settings
 }
 
 // UpdateSettings applies p. An invalid value is refused with 400 and changes
@@ -142,9 +102,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		if err := v.clean(m, &p); err != nil {
 			return Settings{}, err
 		}
-	}
-	if err := p.checkFirstSteps(); err != nil {
-		return Settings{}, err
 	}
 	hidden := make(map[string][]string, len(p.HiddenModels))
 	for provider, ids := range p.HiddenModels {
@@ -272,20 +229,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	for _, v := range valueSettings {
 		v.apply(&p, &next)
 	}
-	if p.SpecTools != nil {
-		next.SpecTools = *p.SpecTools
-	}
-	if p.SpecKitEnabled != nil {
-		next.SpecKitEnabled = *p.SpecKitEnabled
-	}
-	if p.OpenSpecEnabled != nil {
-		next.OpenSpecEnabled = *p.OpenSpecEnabled
-	}
-	// The switch on reads at least one workflow. Off, it keeps the choices.
-	if next.SpecTools && !next.SpecKitEnabled && !next.OpenSpecEnabled {
-		return Settings{}, newError(http.StatusBadRequest, "spec_tools needs speckit_enabled or openspec_enabled on")
-	}
-	p.applyFirstSteps(&next)
 	if p.OutputStyles != nil && !hasOutputStyle(next.OutputStyles, next.OutputStyle) {
 		next.OutputStyle = ""
 	}
@@ -316,7 +259,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
 	sameValues := !slices.ContainsFunc(valueSettings, func(v valueSetting) bool { return !v.same(&next, &current) })
-	if sameValues && p.TokenPrices == nil && next.WebSwitches == current.WebSwitches && decision == current.DecisionModel && next.AllowAllLaunch == current.AllowAllLaunch && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && sameFirstSteps(next, current) && next.OutputStyle == current.OutputStyle && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !gitLabHostsChanged {
+	if sameValues && p.TokenPrices == nil && next.WebSwitches == current.WebSwitches && decision == current.DecisionModel && next.AllowAllLaunch == current.AllowAllLaunch && next.OutputStyle == current.OutputStyle && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if investigate {
@@ -324,45 +267,12 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		return current, nil
 	}
-	if current.specsRepoEnabled() && !next.specsRepoEnabled() {
-		// The switch going off takes each Project's specs folder back from
-		// its live Threads now, as SetProjectSpecsRepo does; projectMu keeps
-		// a new choice out until the switch is off.
-		m.projectMu.Lock()
-		defer m.projectMu.Unlock()
-		m.mu.Lock()
-		dirs := map[string]string{}
-		for id, p := range m.projects {
-			if p.SpecsRepo != nil && !p.Scratch {
-				dirs[id] = specsOf(p.SpecsRepo).Dir
-			}
-		}
-		m.mu.Unlock()
-		locked, live, err := m.detachSpecsThreads(dirs)
-		defer func() {
-			for _, s := range locked {
-				s.op.Unlock()
-			}
-		}()
-		if err != nil {
-			return Settings{}, err
-		}
-		defer func() {
-			for _, conv := range live {
-				m.closeConversation(conv)
-			}
-		}()
-	}
 	var saved store.WebSettings
 	if err := m.store.Update(func(cfg *store.Config) error {
 		for _, v := range valueSettings {
 			v.save(&next, &cfg.WebSettings)
 		}
 		cfg.WebSettings.WebSwitches = next.WebSwitches
-		cfg.WebSettings.SpecToolsOff = !next.SpecTools
-		cfg.WebSettings.SpecKitOff = !next.SpecKitEnabled
-		cfg.WebSettings.OpenSpecOff = !next.OpenSpecEnabled
-		next.saveFirstSteps(&cfg.WebSettings)
 		cfg.WebSettings.AllowAllLaunch = suggestSetting(next.AllowAllLaunch)
 		cfg.WebSettings.OutputStyle = next.OutputStyle
 		cfg.WebSettings.TaskDefaults = store.WebTaskDefaults(next.TaskDefaults)
@@ -393,18 +303,15 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	defer func() { m.features.terminal.SettingsChanged(next.Terminal) }()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// The settle suggestion, the spec step's issue and the branch to ship into
-	// in each summary follow their switches: Threads that show or hide one are
-	// published again.
+	// The settle suggestion and the branch to ship into in each summary follow
+	// their switches: Threads that show or hide one are published again.
 	var before map[*webSession]SessionSummary
-	if old := m.settings; next.suggestSettle() != old.suggestSettle() || next.SpecTools != old.SpecTools || next.SpecKitEnabled != old.SpecKitEnabled || next.OpenSpecEnabled != old.OpenSpecEnabled || next.Ship != old.Ship {
+	if old := m.settings; next.suggestSettle() != old.suggestSettle() || next.Ship != old.Ship {
 		before = make(map[*webSession]SessionSummary, len(m.sessions))
 		for _, s := range m.sessions {
 			before[s] = m.summaryLocked(s)
 		}
 	}
-	// A CLI lookup may have landed since current was read (lookSettingsSDD).
-	next.SDDFound = m.settings.SDDFound
 	reviewed := m.settings.ShipReview
 	next.RemoteNotice = m.settings.RemoteNotice && !next.KeepRemoteBranches
 	m.settings = next
@@ -421,8 +328,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if !next.retriesFailures() {
 		m.endRetriesLocked()
 	}
-	// Spec auto-run turned on: the steps due go (spec_auto.go).
-	m.specEvaluateAllLocked()
 	// A higher limit, or none, has room for Threads that wait.
 	m.startWaitingLocked()
 	return next, nil
@@ -431,51 +336,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 // loadedSettings are the settings the state file holds.
 func loadedSettings(w store.WebSettings) Settings {
 	s := Settings{WebSwitches: w.WebSwitches, RemoteNotice: !w.RemoteNoticeAt.IsZero() && !w.RemoteNoticeClosed && !w.KeepRemoteBranches, HiddenModels: w.HiddenModels, TitleModel: w.TitleModel, DecisionModel: w.DecisionModel, CustomModels: customModelsView(w.CustomModels),
-		TaskDefaults: TaskDefaults(w.TaskDefaults), AllowAllLaunch: w.AllowAllLaunch == nil || *w.AllowAllLaunch, OutputStyle: w.OutputStyle, GitLabHosts: gitLabHostsView(w.GitLabHosts), SDDFound: lookSDD()}
+		TaskDefaults: TaskDefaults(w.TaskDefaults), AllowAllLaunch: w.AllowAllLaunch == nil || *w.AllowAllLaunch, OutputStyle: w.OutputStyle, GitLabHosts: gitLabHostsView(w.GitLabHosts)}
 	for _, v := range valueSettings {
 		v.load(&w, &s)
 	}
-	s.loadSpecTools(w)
-	s.loadFirstSteps(&w)
 	return s
-}
-
-// Old stores only set SpecToolsOff. Keep both workflows selected in that
-// case. With neither selected, the master stays off until a tool is chosen.
-func (s *Settings) loadSpecTools(cfg store.WebSettings) {
-	s.SpecKitEnabled, s.OpenSpecEnabled = !cfg.SpecKitOff, !cfg.OpenSpecOff
-	s.SpecTools = !cfg.SpecToolsOff && (s.SpecKitEnabled || s.OpenSpecEnabled)
-	s.SDDSpecsRepo = cfg.SDDSpecsRepo
-}
-
-func (s Settings) specsRepoEnabled() bool {
-	return s.SpecTools && s.SDDSpecsRepo
-}
-
-// specEnabled reports whether UAM reads tool's workflow: the switch is on
-// and the workflow is chosen.
-func (s Settings) specEnabled(tool string) bool {
-	switch tool {
-	case spectools.SpecKit:
-		return s.SpecTools && s.SpecKitEnabled
-	case spectools.OpenSpec:
-		return s.SpecTools && s.OpenSpecEnabled
-	default:
-		return false
-	}
-}
-
-// specLabel is tool's name for the owner.
-func specLabel(tool string) string {
-	if tool == spectools.SpecKit {
-		return "Spec Kit"
-	}
-	return "OpenSpec"
-}
-
-// threadSpecEnabled reports whether UAM reads a Thread's workflow, saved
-// as spec. A Thread on a workflow that is off keeps its record and reads
-// nothing: it does not move to the other tool in the same folder.
-func (s Settings) threadSpecEnabled(spec *store.WebSpec) bool {
-	return s.SpecTools && (spec == nil || spec.Tool == "" || s.specEnabled(spec.Tool))
 }
