@@ -178,15 +178,17 @@ function renderActions(parts: MenuParts, given: ActionItem[], defer: Deferred['d
 
 /**
  * A row (`row`, before its chevron) that opens a menu of its own beside it, on hover, a press or the right arrow. Where
- * neither side has the room (a phone) it opens under or over the row. One part for both kinds of menu below.
+ * neither side has the room (a phone) it opens under or over the row, and Back closes it before the menu. One part for
+ * both kinds of menu below.
  */
 export function Submenu({
   row,
   className,
   children,
 }: Readonly<{ row: ReactNode; className?: string; children: ReactNode }>) {
+  const root = usePopupRoot<BaseMenu.SubmenuRoot.ChangeEventDetails>({});
   return (
-    <BaseMenu.SubmenuRoot>
+    <BaseMenu.SubmenuRoot {...root}>
       <BaseMenu.SubmenuTrigger className={cn(itemClass, 'data-popup-open:bg-fill')}>
         {row}
         <ChevronRight />

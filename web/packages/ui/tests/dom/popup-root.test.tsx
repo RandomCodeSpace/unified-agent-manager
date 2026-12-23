@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { Menu } from '../../src/components/ui/menu';
+import { Menu, Submenu } from '../../src/components/ui/menu';
 import { Popover } from '../../src/components/ui/popover';
 import { Select } from '../../src/components/ui/select';
 import { onSheetsPopstate, useBackCloses, writeView } from '../../src/lib/sheetHistory';
@@ -183,6 +183,41 @@ test('a popover that opens under the pointer has no entry; a press on it opens o
   screen.getByText('Chart tools').focus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(ahead()).toEqual(['home', 'view', { sheets: 1 }]));
+});
+
+test('Back closes a submenu before its menu, and a choice in it takes both entries back', async () => {
+  touch();
+  const { ahead } = tab();
+  const user = userEvent.setup();
+  const items = [
+    { key: 'same', label: 'With the same model', onSelect: () => writeView(() => history.pushState('next', '')) },
+  ];
+  render(
+    <Menu.Root>
+      <Menu.Trigger>Thread actions</Menu.Trigger>
+      <Menu.Content>
+        <Submenu row="Run again">
+          <Menu.Actions items={items} />
+        </Submenu>
+      </Menu.Content>
+    </Menu.Root>,
+  );
+  const menus = () => screen.queryAllByRole('menu');
+  await user.click(screen.getByText('Thread actions'));
+  await waitFor(() => expect(ahead()).toEqual(['home', 'view', { sheets: 1 }]));
+  const openSub = async () => {
+    await user.pointer({ keys: '[TouchA]', target: await screen.findByRole('menuitem', { name: 'Run again' }) });
+    await waitFor(() => expect(menus()).toHaveLength(2));
+    await waitFor(() => expect(ahead()).toEqual(['home', 'view', { sheets: 1 }, { sheets: 2 }]));
+  };
+  await openSub();
+  act(() => history.go(-1));
+  await waitFor(() => expect(menus()).toHaveLength(1));
+  expect(ahead()).toEqual(['home', 'view', { sheets: 1 }]);
+  await openSub();
+  await user.pointer({ keys: '[TouchA]', target: screen.getByRole('menuitem', { name: 'With the same model' }) });
+  await waitFor(() => expect(menus()).toHaveLength(0));
+  await waitFor(() => expect(ahead()).toEqual(['home', 'view', 'next']));
 });
 
 test('a menu that its owner refuses to open has no entry', async () => {
