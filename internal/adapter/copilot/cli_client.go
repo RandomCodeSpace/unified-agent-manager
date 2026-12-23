@@ -67,16 +67,16 @@ func sdkClientAt(path string, export bool) sdkClient {
 			log.Warn("copilot local usage export unavailable; SDK usage remains enabled")
 		}
 	}
-	a := sdkClientAdapter{c: copilot.NewClient(&copilot.ClientOptions{
+	usage := ""
+	if telemetry != nil {
+		usage = telemetry.FilePath
+	}
+	return newSDKClientAdapter(copilot.NewClient(&copilot.ClientOptions{
 		Mode:          copilot.ModeCodingAgent,
 		Runtime:       copilot.SpawnedStdioConnection{Path: path, Env: env},
 		ClientInfo:    &copilot.ClientInfo{ApplicationName: "uam"},
 		Observability: copilot.ClientObservabilityOptions{Telemetry: telemetry},
-	})}
-	if telemetry != nil && telemetry.FilePath != "" {
-		a.export = telemetry.FilePath
-	}
-	return a
+	}), usage)
 }
 
 // journalRotation is the size in bytes at which the CLI moves the older part

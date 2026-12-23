@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -93,12 +94,21 @@ func (e rejectedError) Unwrap() error { return e.err }
 
 type sdkClientAdapter struct {
 	c *copilot.Client
+	// rpc is the RPC surface of the CLI Start started, nil before it and once
+	// the CLI is stopped: the SDK clears Client.RPC at a stop, under a lock of
+	// its own, so nothing here may read it while the client can stop.
+	rpc *atomic.Pointer[rpc.ServerRPC]
 	// export is the CLI's usage export file, "" for none. One the CLI never
 	// wrote to is removed once the CLI has stopped.
 	export string
 }
 
+func newSDKClientAdapter(c *copilot.Client, export string) sdkClientAdapter {
+	return sdkClientAdapter{c: c, rpc: new(atomic.Pointer[rpc.ServerRPC]), export: export}
+}
+
 // GetStatus starts the CLI and checks its release even when the protocol handshake succeeds.
+// No stop can run yet: the caller has not handed the client out.
 func (a sdkClientAdapter) Start(ctx context.Context) error {
 	status, err := a.c.GetStatus(ctx)
 	if err != nil {
@@ -107,17 +117,24 @@ func (a sdkClientAdapter) Start(ctx context.Context) error {
 	if belowMinimum(status.Version) {
 		return cliTooOld{status.Version}
 	}
+	a.rpc.Store(a.c.RPC)
 	return nil
 }
 
 func (a sdkClientAdapter) Stop() error {
+	a.rpc.Store(nil)
 	err := a.c.Stop()
 	if err == nil {
 		removeEmptyExport(a.export)
 	}
 	return err
 }
-func (a sdkClientAdapter) ForceStop() { a.c.ForceStop(); removeEmptyExport(a.export) }
+
+func (a sdkClientAdapter) ForceStop() {
+	a.rpc.Store(nil)
+	a.c.ForceStop()
+	removeEmptyExport(a.export)
+}
 
 // Ping sends a raw ping on the current connection. Client.Ping starts a new
 // CLI when the connection is gone, which would hide a CLI that died.
@@ -130,10 +147,10 @@ func (a sdkClientAdapter) Ping(ctx context.Context) error {
 	return err
 }
 
-// server is the connection's RPC surface, read once per call: the SDK clears
-// Client.RPC when the CLI stops, and a call made through it then would panic.
+// server is the connection's RPC surface, read once per call: a call made
+// after a stop fails instead of panicking.
 func (a sdkClientAdapter) server() (*rpc.ServerRPC, error) {
-	if server := a.c.RPC; server != nil {
+	if server := a.rpc.Load(); server != nil {
 		return server, nil
 	}
 	return nil, errors.New("client is not connected")

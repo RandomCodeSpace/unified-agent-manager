@@ -178,7 +178,7 @@ func writeFrame(w io.Writer, msg any) error {
 func newFakeSDK(rt *fakeRuntime) sdkClientAdapter {
 	host, port, _ := net.SplitHostPort(rt.addr)
 	portNum, _ := strconv.Atoi(port)
-	return sdkClientAdapter{c: copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: host, Port: portNum}})}
+	return newSDKClientAdapter(copilot.NewClient(&copilot.ClientOptions{Mode: copilot.ModeCodingAgent, Runtime: copilot.TCPConnection{Host: host, Port: portNum}}), "")
 }
 
 func startFakeSDK(t *testing.T, rt *fakeRuntime) sdkClientAdapter {
