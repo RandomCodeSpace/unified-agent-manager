@@ -246,9 +246,12 @@ test('a comment and a revert far down a long diff work, and a comment being writ
   await scrollTo(region, 'end');
   await expect(region.getByRole('row', { name: /Half a thought/ })).toBeInViewport();
 
+  // git removes the file and writes it again, so it is read once the revert is answered.
+  const reverted = page.waitForResponse('**/changes/revert');
   await region.getByRole('button', { name: 'Revert', exact: true }).last().click();
-  await expect.poll(() => fs.readFileSync(file, 'utf8').split('\n')[4990]).toBe(before(4990));
-  expect(fs.readFileSync(file, 'utf8').split('\n')[4970]).toBe(after(4970));
+  expect((await reverted).ok()).toBe(true);
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  expect([lines[4990], lines[4970]]).toEqual([before(4990), after(4970)]);
   await expect(region.getByRole('row', { name: /value4990 = computeAll\(/ })).toHaveCount(0);
 });
 

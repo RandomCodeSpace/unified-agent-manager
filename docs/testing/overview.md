@@ -88,7 +88,7 @@ from the Actions tab or with `gh workflow run nightly.yml`.
 | Job | What it proves |
 | --- | --- |
 | `browser pack, mixed order` | Each case passes in another order and beside the threads of other cases: Playwright shuffles the pack, and each service starts with six threads that wait, work, ended or are settled (`UAM_E2E_OTHERS`). A case that passes only when repeated fails the run. |
-| `upgrade and back` | The last stable release and the last beta make settings, a project, a routine, threads and a worktree. Today's build has all of it and goes on with it; the older release then has all that today's build wrote, and loses no setting that it does not know (`web/e2e/upgrade.spec.ts`). |
+| `upgrade and back` | The last stable release and the last beta make settings, a project, a routine, threads and a worktree. Today's build has all of it and goes on with it; the older release then has all that today's build wrote, and loses no setting that it does not know (`web/e2e/upgrade.spec.ts`). A release does the same before it is published. |
 | `fuzz-…` | Five minutes for each fuzz target. A night goes on with the inputs that earlier nights found. The input that failed is an artifact: put it in the package's `testdata/fuzz` and `go test` checks it on every run. |
 | `repeated browser cases` | How many browser cases CI had to repeat, by day and by case, in the job's summary. A repeated case leaves its own run green. |
 

@@ -15,10 +15,12 @@
 #               as all the others together
 #   web         the web build and tests; web_files lists the changed files that
 #               still exist, relative to web/, for vitest related (empty: all DOM tests)
-#   e2e         the browser pack: all of it when the UI or the web server changed, else
-#               the changed specs; e2e_specs lists the specs, empty means all of them,
-#               and ui_shards is the test-ui matrix
+#   e2e         the browser pack: all of it when the UI or a package that is part of uam
+#               changed (its tests aside), else the changed specs; e2e_specs lists the
+#               specs, empty means all of them, and ui_shards is the test-ui matrix
 #   aimock      internal/adapter/copilot or a package it imports changed, its tests' imports aside
+#   distros     internal/cli, whose tests run in plain images of each distro, cmd/uam or what
+#               starts the service (internal/daemonruntime, internal/execpath) changed
 #   release     the release tooling changed (GoReleaser snapshot)
 #   docs_only   only documentation changed
 #
@@ -46,8 +48,8 @@ if [[ ${1:-} == --race-parts ]]; then
   exit 0
 fi
 
-full=false go=false web=false dom_all=false e2e_all=false release=false docs_only=true
-files=() dirs=() web_files=() specs=()
+full=false go=false web=false dom_all=false e2e_all=false distros=false release=false docs_only=true
+files=() dirs=() code=() web_files=() specs=()
 
 if [[ ${1:-} == --files ]]; then
   mapfile -t files < <(cat "${2:?--files needs a path list}")
@@ -65,6 +67,16 @@ for f in "${files[@]}"; do
     full=true docs_only=false
     continue
   fi
+  # Tests of another part read these files.
+  case $f in
+    docs/guide/getting-started.md) web=true docs_only=false web_files+=(packages/ui/tests/dom/login.test.tsx) ;;
+    internal/web/artifact_theme.css) web=true web_files+=(packages/ui/tests/theme.test.ts) ;;
+    internal/web/charts/options.go) web=true web_files+=(packages/ui/tests/dom/echarts.test.tsx) ;;
+    internal/web/skills/* | web/packages/ui/src/mock/surfaces/* | web/packages/ui/tests/dom/fixtures/a2ui-conformance/*)
+      go=true dirs+=(internal/web/cards) ;;
+    web/packages/ui/src/api/* | web/packages/ui/src/lib/specKit.ts | web/packages/ui/src/components/settings/*)
+      go=true dirs+=(internal/web) ;;
+  esac
   case $f in
     docs/* | LICENSE | web/README.md | web/e2e/COVERAGE.md) continue ;;
     *.md) [[ $f == */* ]] || continue ;;
@@ -73,7 +85,7 @@ for f in "${files[@]}"; do
   case $f in
     .github/* | Makefile | go.mod | go.sum | .gitignore | \
       scripts/ci-changes | scripts/test-ci-changes | scripts/ci-proven | scripts/test-ci-proven | scripts/go-test-split | scripts/docs | \
-      web/package.json | web/pnpm-lock.yaml | web/vite.config.ts | web/.node-version)
+      web/package.json | web/packages/ui/package.json | web/pnpm-lock.yaml | web/pnpm-workspace.yaml | web/vite.config.ts | web/.node-version)
       full=true ;;
     .golangci.yml) ;; # lint runs on every change
     scripts/queue-pr | scripts/update-model-prices.py) ;; # not run by CI
@@ -82,21 +94,20 @@ for f in "${files[@]}"; do
       scripts/smoke-binary | scripts/check-release)
       release=true ;;
     .goreleaser.yml) release=true ;;
-    internal/version/*) go=true release=true dirs+=("$(dirname "$f")") ;;
-    # The browser pack drives this server and this UI: a pull request that changes either runs all of it.
-    internal/web/*_test.go) go=true dirs+=("$(dirname "$f")") ;;
-    internal/web/*) go=true e2e_all=true dirs+=("$(dirname "$f")") ;;
-    internal/* | cmd/* | *.go) go=true dirs+=("$(dirname "$f")") ;;
+    internal/version/*) go=true release=true dirs+=("$(dirname "$f")") code+=("$(dirname "$f")") ;;
+    internal/* | cmd/* | *.go)
+      go=true dirs+=("$(dirname "$f")")
+      [[ $f == *_test.go || $f == */testdata/* ]] || code+=("$(dirname "$f")")
+      case $f in internal/cli/* | cmd/uam/* | internal/daemonruntime/* | internal/execpath/*) distros=true ;; esac ;;
     web/packages/ui/src/mock/*) web=true ;;
-    # A test of internal/web compares these types with the Go structs.
-    web/packages/ui/src/api/*) web=true e2e_all=true go=true dirs+=(internal/web) ;;
     web/packages/ui/src/* | web/packages/ui/public/* | web/packages/ui/worker/* | web/src/* | web/index.html)
       web=true e2e_all=true ;;
     web/e2e/*-helpers.ts | web/e2e/harness.ts | web/e2e/playwright.config.ts) web=true e2e_all=true ;;
-    web/vitest.config.ts | web/packages/ui/tests/dom/setup.ts) web=true dom_all=true ;;
+    web/vitest.config.ts | web/packages/ui/tests/dom/setup.ts | web/packages/ui/tests/dom/times.json) web=true dom_all=true ;;
     web/e2e/*.spec.ts) web=true; [[ ! -f $f ]] || specs+=("${f#web/}") ;;
     web/e2e/*) full=true ;;
-    web/scripts/* | web/pnpm-workspace.yaml) web=true release=true ;;
+    web/scripts/ci-times.ts | web/scripts/perf.ts | web/scripts/screenshots.ts) web=true ;; # not run by CI
+    web/scripts/*) full=true ;; # they build the bundle, share out the tests and check the coverage
     .jscpd.json | web/*) web=true ;;
     *) full=true ;;
   esac
@@ -107,14 +118,14 @@ done
 go_packages=""
 aimock=false
 if [[ $full == true ]]; then
-  go=true web=true e2e_all=true release=true aimock=true docs_only=false
+  go=true web=true e2e_all=true distros=true release=true aimock=true docs_only=false
   go_packages=./...
 elif [[ $go == true ]]; then
   # Imports come from the sources, so no module needs downloading.
   imports='{{.ImportPath}} {{.Dir}}{{range .Imports}} {{.}}{{end}}'
-  # importers prints the changed packages and those that import them, by the
-  # imports go list gives in format $1.
-  importers() { GOPROXY=off go list -e -f "$1" ./... 2>/dev/null | awk -v root="$PWD" -v changed="${dirs[*]}" '
+  # importers prints the packages of the folders $2 and those that import them, by
+  # the imports go list gives in format $1.
+  importers() { GOPROXY=off go list -e -f "$1" ./... 2>/dev/null | awk -v root="$PWD" -v changed="$2" '
     { pkg[$2] = $1; line[NR] = $0 }
     END {
       n = split(changed, cs, " ")
@@ -137,15 +148,17 @@ elif [[ $go == true ]]; then
       } while (grew)
       for (p in hit) print p
     }' | sort; }
-  affected=$(importers "$imports{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}")
+  affected=$(importers "$imports{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}" "${dirs[*]}")
   if [[ -z $affected || $affected == *UNMAPPED* ]]; then
-    full=true go=true web=true e2e_all=true release=true aimock=true
+    full=true go=true web=true e2e_all=true distros=true release=true aimock=true
     go_packages=./...
   else
     go_packages=$(tr '\n' ' ' <<<"$affected")
     go_packages=${go_packages% }
-    copilot="$(go list -m)/internal/adapter/copilot"
-    ! grep -qxF "$copilot" <<<"$(importers "$imports")" || aimock=true
+    mod=$(go list -m)
+    ! grep -qxF "$mod/internal/adapter/copilot" <<<"$(importers "$imports" "${dirs[*]}")" || aimock=true
+    # The browser pack drives uam: any package that is part of it can break the pack.
+    ! grep -qxF "$mod/cmd/uam" <<<"$(importers "$imports" "${code[*]}")" || e2e_all=true
   fi
 fi
 
@@ -174,6 +187,7 @@ e2e=$e2e
 e2e_specs=${specs[*]}
 ui_shards=$ui_shards
 aimock=$aimock
+distros=$distros
 release=$release
 docs_only=$docs_only
 EOF

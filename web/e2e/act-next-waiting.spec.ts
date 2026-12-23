@@ -73,8 +73,17 @@ for (const [what, size, touch] of [
           height: el.scrollHeight,
           foot: el.getBoundingClientRect().bottom,
         }));
-      await expect.poll(async () => (await place()).height).toBeGreaterThan(size.height);
-      const before = await place();
+      // The answered card can leave a moment after the header says Finished, and it takes its height with it.
+      await expect(conv.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
+      // Steady: two equal reads in a row.
+      let before = { top: 0, height: 0, foot: 0 };
+      await expect
+        .poll(async () => {
+          const last = before;
+          before = await place();
+          return before.height > size.height && JSON.stringify(before) === JSON.stringify(last);
+        })
+        .toBe(true);
       // A phone has no room for both: the counts are back after it.
       const counts = page.getByRole('button', { name: /^Changes, .*Show them$/ });
       if (touch) await expect(page.locator('[data-counts]')).toBeAttached();

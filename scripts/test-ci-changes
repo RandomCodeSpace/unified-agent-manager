@@ -36,20 +36,24 @@ lacks() {
 }
 
 expect $'docs/guide/index.md\nREADME.md\nLICENSE\nweb/e2e/COVERAGE.md' \
-  full=false go=false web=false e2e=false aimock=false release=false docs_only=true 'ui_shards=[1]'
+  full=false go=false web=false e2e=false aimock=false distros=false release=false docs_only=true 'ui_shards=[1]'
 
-expect 'internal/cli/cli.go' full=false go=true web=false e2e=false aimock=false docs_only=false
+# The CLI tests also run in plain images of each distro.
+expect 'internal/cli/cli.go' full=false go=true web=false e2e=true aimock=false distros=true docs_only=false
+expect 'internal/cli/cli_test.go' full=false go=true e2e=false distros=true
+expect 'cmd/uam/main.go' full=false go=true e2e=true distros=true
+expect 'internal/daemonruntime/proc_start_linux.go' full=false go=true e2e=true distros=true
 has internal/cli/cli.go go_packages "$mod/internal/cli"
 has internal/cli/cli.go go_packages "$mod/cmd/uam"
 lacks internal/cli/cli.go go_packages "$mod/internal/adapter/copilot"
 
-expect 'internal/adapter/copilot/sdk.go' full=false go=true aimock=true
+expect 'internal/adapter/copilot/sdk.go' full=false go=true e2e=true aimock=true distros=false
 # A file a package embeds or reads (no Go file of its own) belongs to the package above it.
 expect 'internal/web/skills/uam/SKILL.md' full=false go=true e2e=true docs_only=false
 has internal/web/skills/uam/SKILL.md go_packages "$mod/internal/web"
 
-# The browser pack drives the UI and the web server, so either runs all of it; a test, the mock UI and
-# other packages do not.
+# The browser pack drives the UI and uam, so either runs all of it; a test, its data, the mock UI and a
+# command of its own do not.
 expect 'web/packages/ui/src/components/Composer.tsx' \
   full=false go=false web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' web_files=packages/ui/src/components/Composer.tsx
 expect 'internal/web/server.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
@@ -58,6 +62,8 @@ expect 'internal/web/server_test.go' full=false go=true web=false e2e=false
 expect 'internal/web/cards/cards.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
 has internal/web/cards/cards.go go_packages "$mod/internal/web"
 expect 'internal/web/cards/cards_test.go' full=false go=true web=false e2e=false
+expect $'internal/store/store_test.go\ninternal/web/testdata/turns.json' full=false go=true web=false e2e=false
+expect 'cmd/repodocs/main.go' full=false go=true web=false e2e=false aimock=false distros=false
 expect 'web/packages/ui/tests/dom/app.test.tsx' full=false go=false web=true e2e=false
 expect $'web/e2e/composer-layout.spec.ts\nweb/e2e/deleted-long-ago.spec.ts' \
   full=false go=false web=true e2e=true e2e_specs=e2e/composer-layout.spec.ts 'ui_shards=[1]'
@@ -67,18 +73,32 @@ expect $'docs/guide/index.md\ninternal/cli/cli.go\nweb/packages/ui/src/component
   full=false go=true web=true e2e=true docs_only=false
 
 # Reverse dependencies, not the escape hatch, cover these.
-expect 'internal/store/store.go' full=false go=true
+expect 'internal/store/store.go' full=false go=true web=false e2e=true e2e_specs= distros=false
 has internal/store/store.go go_packages "$mod/internal/web"
-# A test of internal/web compares the browser's API types with the Go structs.
-expect 'web/packages/ui/src/api/types-session.ts' full=false go=true web=true e2e=true
-has web/packages/ui/src/api/types-session.ts go_packages "$mod/internal/web"
+# Tests that read a file of another part run when it changes.
+for path in web/packages/ui/src/api/types-session.ts web/packages/ui/src/lib/specKit.ts web/packages/ui/src/components/settings/features.tsx; do
+  expect "$path" full=false go=true web=true e2e=true
+  has "$path" go_packages "$mod/internal/web"
+done
+expect 'web/packages/ui/src/mock/surfaces/release.json' full=false go=true web=true e2e=false
+has web/packages/ui/src/mock/surfaces/release.json go_packages "$mod/internal/web/cards"
+has web/packages/ui/tests/dom/fixtures/a2ui-conformance/data_model.json go_packages "$mod/internal/web/cards"
+has internal/web/skills/uam/references/surfaces.md go_packages "$mod/internal/web/cards"
+while read -r path test; do
+  expect "$path" full=false web=true docs_only=false "web_files=$test"
+  test -f "$(dirname "$0")/../$path" -a -f "$(dirname "$0")/../web/$test" || { echo "missing: $path or web/$test" >&2; failed=1; }
+done <<'EOT'
+docs/guide/getting-started.md packages/ui/tests/dom/login.test.tsx
+internal/web/artifact_theme.css packages/ui/tests/theme.test.ts
+internal/web/charts/options.go packages/ui/tests/dom/echarts.test.tsx
+EOT
 expect 'web/packages/ui/src/mock/install.ts' \
   full=false go=false web=true e2e=false web_files=packages/ui/src/mock/install.ts
 # The browser harness runs the whole pack; the DOM test setup runs every DOM test.
 for path in web/e2e/harness.ts web/e2e/playwright.config.ts; do
   expect "$path" full=false go=false web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]'
 done
-for path in web/vitest.config.ts web/packages/ui/tests/dom/setup.ts; do
+for path in web/vitest.config.ts web/packages/ui/tests/dom/setup.ts web/packages/ui/tests/dom/times.json; do
   expect $'web/packages/ui/src/components/Composer.tsx\n'"$path" full=false go=false web=true e2e=true web_files=
 done
 
@@ -94,15 +114,18 @@ for path in 'web/--testNamePattern=X' 'web/--exclude=**' 'web/packages/ui/src/a 
 done
 
 expect '.goreleaser.yml' full=false go=false web=false release=true
-expect 'internal/version/version.go' full=false go=true release=true
+expect 'internal/version/version.go' full=false go=true e2e=true release=true
+# Scripts that CI does not run; the others build the bundle, share out the tests and check the coverage.
+expect $'web/scripts/ci-times.ts\nweb/scripts/perf.ts\nweb/scripts/screenshots.ts' full=false go=false web=true e2e=false release=false
 expect '.golangci.yml' full=false go=false web=false release=false docs_only=false
 expect 'scripts/queue-pr' full=false go=false web=false e2e=false release=false docs_only=false
 expect 'scripts/update-model-prices.py' full=false go=false web=false release=false
 expect $'scripts/next-alpha\nscripts/test-version\nscripts/smoke-binary\nscripts/check-release' full=false go=false web=false e2e=false release=true
 
-everything=(full=true go=true go_packages=./... web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=true release=true docs_only=false)
+everything=(full=true go=true go_packages=./... web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=true distros=true release=true docs_only=false)
 for path in .github/workflows/ci.yml Makefile scripts/go-test-split scripts/ci-changes scripts/docs scripts/new-tool go.mod go.sum .gitignore \
-  web/package.json web/pnpm-lock.yaml web/vite.config.ts web/.node-version \
+  web/package.json web/packages/ui/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml web/vite.config.ts web/.node-version \
+  web/scripts/build.ts web/scripts/precompress.ts web/scripts/parts.ts web/scripts/e2e-part.ts web/scripts/coverage-gate.ts \
   web/e2e/new-kind-of-file.json tools/unknown.sh; do
   expect "$path" "${everything[@]}"
 done

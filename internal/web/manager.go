@@ -548,9 +548,13 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.mu.Lock()
 	m.infos = infos
 	m.skillDirs = skillDirs
+	var accounts []string // the runtimes whose account is checked below
 	for name, info := range infos {
 		if info.Available {
 			m.modelsAt[name] = m.now()
+			if info.Capabilities.Account {
+				accounts = append(accounts, name)
+			}
 		}
 		m.askAgainLocked(name)
 	}
@@ -687,10 +691,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	// A runtime signed in as another account than the linked one is caught
 	// before routines or anything else can run on it.
-	for name, info := range infos {
-		if info.Available && info.Capabilities.Account {
-			_ = m.verifyAccount(name, true)
-		}
+	for _, name := range accounts {
+		_ = m.verifyAccount(name, true)
 	}
 	m.mu.Lock()
 	// Clean shutdown already records the interruption. Only synthesize a note

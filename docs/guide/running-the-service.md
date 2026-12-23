@@ -275,6 +275,21 @@ Open pages connect again or reload by themselves. If you have unsaved work, they
 offer **Reload**. If the new version does not start, read the log, correct the
 installation and run `uam web`.
 
+## Go back to the version before
+
+Your data stays. Put an older [release](https://github.com/RandomCodeSpace/unified-agent-manager/releases)
+in the place of `uam`:
+
+```sh
+VERSION=0.24.39 ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+UAM=$(readlink -f "$(command -v uam)")
+cd "$(mktemp -d)"
+curl -fL "https://github.com/RandomCodeSpace/unified-agent-manager/releases/download/v$VERSION/uam_${VERSION}_linux_$ARCH.tar.gz" | tar -xz uam && install uam "$UAM"
+```
+
+Then restart UAM as above, or run `uam web` if it does not run. The older version keeps
+[[#When Threads cannot be saved|what it does not know]] for your next update.
+
 ## Access token and sign-ins
 
 Each browser signs in with the access token. `uam web` on the server prints it. The

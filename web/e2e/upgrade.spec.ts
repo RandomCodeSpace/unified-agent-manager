@@ -8,6 +8,18 @@ import { MOCK_MODEL, binary, copilotStarting, expect, startService, stopService,
 
 const MODEL = `${MOCK_MODEL.name}/${MOCK_MODEL.modelId}`;
 
+/** Settings of earlier releases that this version removed on purpose: only these may go. */
+const REMOVED = [
+  'openspec_enabled',
+  'sdd_openspec_first_existing',
+  'sdd_openspec_first_new',
+  'sdd_speckit_first_existing',
+  'sdd_speckit_first_new',
+  'spec_auto_run',
+  'spec_tools',
+  'speckit_enabled',
+];
+
 type Api = <T = unknown>(method: string, route: string, body?: unknown) => Promise<T>;
 type Thread = Record<string, unknown> & { id: string; name: string; state: string };
 type Detail = { state: string; history?: string; items: { kind: string; text?: string }[] };
@@ -170,8 +182,11 @@ for (const old of older.length ? older : ['an older release']) {
 
       let after!: Awaited<ReturnType<typeof kept>>;
       await service(binary(), root, async (api) => {
-        // This version may add settings; none of the older ones may change or go.
-        expect(await kept(api)).toMatchObject(before);
+        // This version may add settings; none of the older ones may change or go, but for those it removed.
+        const settings = Object.fromEntries(
+          Object.entries(before.settings).filter(([name]) => !REMOVED.includes(name)),
+        );
+        expect(await kept(api)).toMatchObject({ ...before, settings });
         await turn(api, 'prompt three', { id: first });
         await turn(api, 'prompt four', { project_id: project.id });
         await api('PATCH', '/api/settings', { thread_limit: 3, resume_turns: 'always', ship: true });

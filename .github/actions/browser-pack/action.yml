@@ -1,8 +1,8 @@
 name: Set up the browser pack
 description: >-
   What web/e2e needs outside ci.yml, whose shards share one web build: Node with
-  the web dependencies, bin/uam with the built UI, the Copilot CLI that ci.yml
-  pins, and Chromium.
+  the web dependencies, bin/uam with the built UI, the Copilot CLI that
+  .github/copilot-cli pins, and Chromium.
 
 runs:
   using: composite
@@ -27,11 +27,10 @@ runs:
     - name: Build uam and install the browser and the Copilot CLI
       shell: bash
       run: |
-        cli="$(sed -n 's/^  COPILOT_CLI_VERSION: //p' .github/workflows/ci.yml)"
-        test -n "$cli"
         pnpm --dir web install --frozen-lockfile
         pnpm --dir web --config.enable-pre-post-scripts=false run build
         CGO_ENABLED=0 go build -tags copilot_no_inprocess -trimpath -o bin/uam ./cmd/uam
-        npm install -g --no-audit --no-fund "@github/copilot@$cli"
+        npm ci --prefix .github/copilot-cli --ignore-scripts --no-audit --no-fund
+        echo "$PWD/.github/copilot-cli/node_modules/.bin" >> "$GITHUB_PATH"
         pnpm --dir web exec playwright install --only-shell chromium
         echo "UAM_E2E_BIN=$PWD/bin/uam" >> "$GITHUB_ENV"

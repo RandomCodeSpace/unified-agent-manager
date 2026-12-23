@@ -125,6 +125,15 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
           govulncheck ./...
 
+  # An owner can go to this release with the state of the last ones, and back.
+  upgrade:
+    name: Upgrade and back
+    permissions:
+      contents: read
+    uses: ./.github/workflows/upgrade.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+
   # Runs the whole CI only when the source commit has no passing CI run.
   quality:
     name: Quality verification
@@ -138,8 +147,8 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [verify, quality]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
+    needs: [verify, upgrade, quality]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.upgrade.result == 'success' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
