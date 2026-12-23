@@ -68,17 +68,15 @@ function follow(el: HTMLElement) {
 }
 
 /**
- * Whether item `id` comes after the loaded ones. The index holds only the newest items, so it can lack both: then the
- * outline of the whole conversation says when the item was.
+ * Whether item `id` comes after the loaded ones: the outline of the whole conversation says when it was. The index holds
+ * only the newest items, so it can lack both; it answers for an item that the outline does not list.
  */
 function liesAfter({ items, history_index: known = items, outline }: SessionDetail, id: string): boolean {
   const last = items.at(-1);
   if (!last) return false;
-  const target = known.findIndex((item) => item.id === id);
-  const end = known.findIndex((item) => item.id === last.id);
-  if (target >= 0 || end >= 0) return target > end;
-  const at = outline?.find((item) => item.id === id);
-  return !!at && Date.parse(at.time) > Date.parse(last.time);
+  const later = Date.parse(outline?.find((item) => item.id === id)?.time ?? '') - Date.parse(last.time);
+  if (later) return later > 0;
+  return known.findIndex((item) => item.id === id) > known.findIndex((item) => item.id === last.id);
 }
 
 export function useTaskHistory({

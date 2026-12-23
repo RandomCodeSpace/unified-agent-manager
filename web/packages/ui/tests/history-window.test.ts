@@ -182,6 +182,19 @@ test('metadata pages update known IDs in place and add only unknown boundary IDs
   );
 });
 
+test('a page read forward from before the full index does not go behind its newest item', () => {
+  const at = (n) => ({ id: `m${n}`, kind: 'tool', time: new Date(n * 1000).toISOString() });
+  const range = (from, to) => Array.from({ length: to - from }, (_, i) => at(from + i));
+  const ids = (items) => items.map((item) => item.id);
+  const full = indexPage([], range(1000, 3000));
+  assert.deepEqual(ids(indexPage(full, range(100, 200), 'newer')), ids(full));
+  // A page over the oldest end, and one over the newest.
+  assert.deepEqual(ids(indexPage(full, range(950, 1050), 'newer')), ids(full));
+  assert.deepEqual(ids(indexPage(full, range(2950, 3010), 'newer')), ids(range(1010, 3010)));
+  // One that lost its newest items (a rewind) takes the page in where it belongs.
+  assert.deepEqual(ids(indexPage(full.slice(0, 1999), range(998, 1000), 'newer')), ids(range(999, 2999)));
+});
+
 test('backward turn extension preserves the established disclosure identity', () => {
   const items = ['a', 'b', 'c', 'd'].map((id) => ({
     id,

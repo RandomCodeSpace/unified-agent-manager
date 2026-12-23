@@ -55,13 +55,14 @@ export function indexPage(held: Item[] | undefined, items: Item[], direction: 'o
       })
       .map((item) => item.id),
   );
-  const added = incoming.filter((item) => !known.has(item.id));
+  // The index holds only the newest items: what a page read forward has from before them does not go behind them.
+  const oldest = Date.parse(index[0]?.time ?? '');
+  const before = incoming.filter(
+    (item) => !known.has(item.id) && (direction === 'older' || Date.parse(item.time) < oldest),
+  );
   const updated = index.filter((item) => !moved.has(item.id)).map((item) => fresh.get(item.id) ?? item);
-  const echoes = incoming.filter((item) => moved.has(item.id));
-  const merged =
-    direction === 'older'
-      ? [...added, ...updated, ...echoes]
-      : [...updated, ...incoming.filter((item) => !known.has(item.id) || moved.has(item.id))];
+  const after = incoming.filter((item) => moved.has(item.id) || (!known.has(item.id) && !before.includes(item)));
+  const merged = [...before, ...updated, ...after];
   return placeIdleSteerEchoes(merged, incoming, moved).slice(-2000);
 }
 export function initialWindow(detail: SessionDetail): SessionDetail {

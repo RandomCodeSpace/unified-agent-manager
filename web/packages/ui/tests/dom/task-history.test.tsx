@@ -159,6 +159,35 @@ test('a jump reads toward a newer message also when the index holds neither it n
   expect(screen.queryByText(/not in the retained history/)).toBeNull();
 });
 
+test('a jump reads toward a newer message also after the reader scrolled back past what the index holds', async () => {
+  const at = (n: number): Item => ({
+    ...message(`m${n}`),
+    time: new Date(Date.UTC(2026, 11, 1) + n * 1000).toISOString(),
+  });
+  const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => at(from + i));
+  const target = { ...at(2500), id: 'target' };
+  const newest = range(1000, 3000).map((item) => (item.time === target.time ? target : item));
+  // The reader is 900 items before the oldest one of the full index, and reads one page forward by scrolling.
+  const read = vi
+    .spyOn(api, 'history')
+    .mockResolvedValueOnce({ seq: 2, items: range(100, 124), before: 'older', after: 'next' })
+    .mockImplementation(async (_task, _before, _signal, direction) => ({
+      seq: 2,
+      items: direction === 'newer' ? [target] : [],
+      before: '',
+      after: '',
+    }));
+  onTestFinished(() => read.mockRestore());
+  const more = { history_index: newest, outline: [...range(0, 1000), ...newest] };
+  render(<Reader items={range(50, 100)} after="newer" more={more} />);
+  fireEvent.wheel(screen.getByTestId('reader'), { deltaY: 100 });
+  await screen.findByText('m123');
+  fireEvent.click(screen.getByText('Go to message'));
+  const row = await screen.findByText('target');
+  await waitFor(() => expect(row.classList.contains('animate-flash')).toBe(true));
+  expect(read.mock.calls.map((call) => call[3])).toEqual(['newer', 'newer']);
+});
+
 test('a second jump ends the first at the page it reads, and only the second lands', async () => {
   const first = Promise.withResolvers<HistoryPage>();
   const read = vi
