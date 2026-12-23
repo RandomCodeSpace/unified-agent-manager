@@ -10,6 +10,7 @@ import { SubagentTag, useScope } from '../Subagents';
 import { Collapse } from '../ui/collapse';
 import type { ActionItem } from '../ui/menu';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
+import { sameData } from '../../lib/sameProps';
 
 /**
  * A question the agent asked, from its interaction (any provider) or Copilot's `ask_user`
@@ -75,11 +76,7 @@ export const QuestionBlock = memo(
       </section>
     );
   },
-  (a, b) =>
-    a.id === b.id &&
-    a.agentId === b.agentId &&
-    a.className === b.className &&
-    JSON.stringify(a.asked) === JSON.stringify(b.asked),
+  (a, b) => a.id === b.id && a.agentId === b.agentId && a.className === b.className && sameData(a.asked, b.asked),
 );
 
 /** Short agent text (a choice, a question on one line) with its `inline code` drawn as the question's Markdown draws it, the rest as written. */

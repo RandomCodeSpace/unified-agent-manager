@@ -1,10 +1,8 @@
-import { useContext, useState } from 'react';
-import { LIVE, type SessionSummary } from '../../api';
+import { useState } from 'react';
 import { enterActions } from '../../lib/composer';
 import { awaitsUser } from '../../lib/transcript';
 import { ASIDE_COMMAND } from '../AskAside';
-import { useApp } from '../common';
-import { TaskList } from '../taskActions';
+import { useSettings } from '../common';
 import { usePassed } from './CompactFirst';
 import { AFTER_SETUP, CARD_FIRST, type ComposerTask } from './shared';
 import type { ComposerAttachments } from './useComposerAttachments';
@@ -12,18 +10,7 @@ import type { ComposerPickers } from './useComposerPickers';
 import type { ComposerEdit } from './useEdit';
 import type { MessageBoxState } from './useMessageBox';
 import type { TypedCommand } from './typedCommand';
-
-/** Whether a Thread works now: its turn, a subagent or background task, or its open conversation's active objective. */
-function working(
-  s: Pick<SessionSummary, 'state' | 'open' | 'subagents_running' | 'background_tasks_running' | 'execution'>,
-): boolean {
-  return (
-    LIVE.includes(s.state) ||
-    s.subagents_running > 0 ||
-    (s.background_tasks_running ?? 0) > 0 ||
-    (s.open && !!s.execution?.known && s.execution.objective?.status === 'active')
-  );
-}
+import { useChildWork, working } from './childWork';
 
 /** What Send does now, and why it cannot: nothing is sent here (useSend), only decided. */
 export function useSendRules({
@@ -52,8 +39,8 @@ export function useSendRules({
   atBudget: boolean;
   asidePending: boolean;
 }) {
-  const { settings: appSettings } = useApp();
-  const { sessions } = useContext(TaskList);
+  const appSettings = useSettings();
+  const childWork = useChildWork();
   const [steerUnavailable, setSteerUnavailable] = useState('');
   const cacheExpired = usePassed(session.compact_first_at);
   const editing = !!edit.editing;
@@ -110,7 +97,7 @@ export function useSendRules({
     working(session) ||
     !!session.compacting ||
     (!!session.queue?.length && !session.queue_paused) ||
-    sessions.some((s) => s.spawned_by === session.id && working(s)) ||
+    childWork.working ||
     session.state === 'starting' ||
     attachments.uploading ||
     !!attachments.refused ||

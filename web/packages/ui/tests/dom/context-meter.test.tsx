@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { AppContextValue } from '../../src/components/common';
-import { AppContext } from '../../src/components/common';
+import { AppProvider } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
 import type { SessionDetail } from '../../src/api';
 import * as mockData from '../../src/mock/data';
@@ -18,14 +18,13 @@ const session = {
 function draw(compact_threshold?: number, open?: number) {
   const app = {
     settings: { send_default: 'steer', terminal: false, compact_threshold },
-    usage: null,
   } as unknown as AppContextValue;
   return render(
-    <AppContext.Provider value={app}>
+    <AppProvider value={app}>
       <ComposerTools session={{ ...session, compact_threshold: open }} onAgent={() => {}}>
         {toolsButton}
       </ComposerTools>
-    </AppContext.Provider>,
+    </AppProvider>,
   );
 }
 

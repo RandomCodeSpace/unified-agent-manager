@@ -4,12 +4,13 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, type ModelCalls, type Quota, type SessionSummary } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { ModelCallsContext } from '../../src/components/ModelPhase';
 import { TaskList } from '../../src/components/taskActions';
 import { UsageButton } from '../../src/components/UsageButton';
 import { tokenPriceFixture, tokenUsageFixture } from '../../src/mock/token-usage';
 import { renderApp, sidebar } from './render';
+import type { AccountUsage } from '../../src/api';
 
 beforeEach(() => {
   // The usage pace depends on the day of the month: mid-month, 4% used is under pace and shows no pace chip.
@@ -66,13 +67,13 @@ function setup({
   openTask = vi.fn(),
 } = {}) {
   const tree = (c: ModelCalls | null, q: Quota[]) => (
-    <AppContext.Provider value={{ usage: { quotas: q, stale: false }, meta: null } as unknown as AppContextValue}>
+    <AppProvider value={{ meta: null } as AppContextValue} usage={{ quotas: q, stale: false } as AccountUsage}>
       <TaskList.Provider value={{ sessions: SESSIONS, projects: [], openTask }}>
         <ModelCallsContext.Provider value={c}>
           <UsageButton variant={variant} />
         </ModelCallsContext.Provider>
       </TaskList.Provider>
-    </AppContext.Provider>
+    </AppProvider>
   );
   const view = render(tree(calls, quotas));
   const button = () => screen.getByRole('button', { name: /^Usage/ });

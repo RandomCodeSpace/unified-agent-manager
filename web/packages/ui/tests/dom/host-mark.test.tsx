@@ -1,12 +1,12 @@
 // The mark on a web link: GitLab's for a host Settings → GitLab names, whatever the host is called.
 import { render } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import { AppContext, GitLabMark, HostMark } from '../../src/components/common';
+import { AppProvider, GitLabMark, HostMark } from '../../src/components/common';
 import { DEFAULT_SETTINGS } from '../../src/state';
 
 const mark = (href: string, hosts: string[]) =>
   render(
-    <AppContext.Provider
+    <AppProvider
       value={{
         meta: null,
         metaError: null,
@@ -14,12 +14,11 @@ const mark = (href: string, hosts: string[]) =>
         dispatch: () => {},
         narrow: false,
         settings: { ...DEFAULT_SETTINGS, gitlab_hosts: hosts.map((host) => ({ host, token_present: true })) },
-        usage: null,
         refreshMeta: () => {},
       }}
     >
       <HostMark href={href} />
-    </AppContext.Provider>,
+    </AppProvider>,
   ).container.innerHTML;
 
 test('a host named in Settings → GitLab gets the GitLab mark; the same host unnamed gets the plain link mark', () => {

@@ -4,7 +4,7 @@ import { render } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionDetail } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
 
 /** The opener a test presses: one button while the Task has a tab, as the settings menu has rows. */
@@ -15,7 +15,7 @@ export const toolsButton: ComponentProps<typeof ComposerTools>['children'] = ({ 
     </button>
   );
 
-export const toolsApp = { settings: {}, usage: null } as unknown as AppContextValue;
+export const toolsApp = { settings: {} } as unknown as AppContextValue;
 
 /** The panel for `session` under `client` and `app`; `onAgent` does nothing unless given. */
 export function toolsTree({
@@ -29,11 +29,11 @@ export function toolsTree({
 }) {
   return (
     <ApiContext.Provider value={client}>
-      <AppContext.Provider value={app}>
+      <AppProvider value={app}>
         <ComposerTools onAgent={() => {}} {...props}>
           {toolsButton}
         </ComposerTools>
-      </AppContext.Provider>
+      </AppProvider>
     </ApiContext.Provider>
   );
 }

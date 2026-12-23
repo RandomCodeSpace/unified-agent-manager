@@ -249,10 +249,10 @@ export function useTerminalDock({ state }: { state: State }) {
   const [terminalOpens, setTerminalOpens] = useState(0);
   // The header's Terminal opens a closed terminal; an open one closes, or moves to the pressed Task's Project, through the panel, which confirms while a command runs.
   const terminalPanel = useRef<TerminalHandle>(null);
+  const pressed = state.sessions.find((s) => s.id === state.selectedId);
   const toggleTerminal = useCallback(
     (projectId: string) => {
       // A Thread in a worktree opens the terminal in its worktree.
-      const pressed = state.sessions.find((s) => s.id === state.selectedId);
       const task = pressed?.project_id === projectId && pressed.worktree ? pressed.id : null;
       const to =
         terminalId === projectId && terminalTask === task ? null : state.projects.find((p) => p.id === projectId);
@@ -265,7 +265,7 @@ export function useTerminalDock({ state }: { state: State }) {
         setTerminalTask(to === null ? null : task);
       }
     },
-    [terminalId, terminalTask, state.projects, state.sessions, state.selectedId],
+    [terminalId, terminalTask, state.projects, pressed],
   );
   const closeTerminal = useCallback((to: Project | null) => {
     setTerminalId(to?.id ?? null);

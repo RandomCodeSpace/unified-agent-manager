@@ -87,7 +87,7 @@ export function useTaskHistory({
   historyRequest: HistoryRequest | null;
   itemSeq: number;
   dispatch: (a: Action) => void;
-  onHistoryReset: () => void;
+  onHistoryReset: (id: string) => void;
   scrollerRef: RefObject<HTMLElement | null>;
   onClearSince: () => void;
 }) {
@@ -294,7 +294,7 @@ export function useTaskHistory({
         ));
       if (controller.signal.aborted) return null;
       if (session.epoch && page.epoch && session.epoch !== page.epoch) {
-        onHistoryReset();
+        onHistoryReset(session.id);
         return null;
       }
       if (TOUCH_WEBKIT && !synchronous) {
@@ -319,7 +319,7 @@ export function useTaskHistory({
         before,
         error: `${describeError(error)}. ${retry}`,
       });
-      if (isStatus(error, 409)) onHistoryReset();
+      if (isStatus(error, 409)) onHistoryReset(session.id);
       return null;
     } finally {
       window.clearTimeout(timeout);

@@ -1,6 +1,6 @@
 import { DEFAULT_COMPACT_THRESHOLD, type Model, type SessionDetail } from '../api';
 import { contextText, estimateTurnCost, formatCredits } from '../lib/cost';
-import { Num, useApp } from './common';
+import { Num, useSettings } from './common';
 
 /** Whether the Task has a context report to show: a reported limit, or a provider that reads its breakdown on demand. */
 export function contextShown(session: SessionDetail): boolean {
@@ -17,7 +17,7 @@ export function contextLabel(session: SessionDetail): string {
  * Settings reaches it when it reopens), else the setting it will open with.
  */
 function useThreshold(session: SessionDetail): number {
-  const { settings } = useApp();
+  const settings = useSettings();
   return (session.compact_threshold ?? settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD) / 100;
 }
 

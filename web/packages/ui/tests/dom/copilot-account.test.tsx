@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Meta, type ProviderAccount, type ProviderInfo } from '../../src/api';
 import { CopilotAccount } from '../../src/components/CopilotAccount';
-import { AppContext } from '../../src/components/common';
+import { AppProvider } from '../../src/components/common';
 import { DEFAULT_SETTINGS } from '../../src/state';
 import { install } from '../../src/mock/install';
 import { fill, renderApp, sidebar, withUam } from './render';
@@ -359,7 +359,7 @@ async function renderShell() {
   const provider = meta.providers.find((p) => p.name === 'copilot')!;
   const read = vi.spyOn(api, 'account');
   const shell = (m: Meta, p: ProviderInfo) => (
-    <AppContext.Provider
+    <AppProvider
       value={{
         meta: m,
         metaError: null,
@@ -367,14 +367,13 @@ async function renderShell() {
         dispatch: () => {},
         narrow: false,
         settings: DEFAULT_SETTINGS,
-        usage: null,
         refreshMeta: () => {},
       }}
     >
       <section aria-label="GitHub Copilot">
         <CopilotAccount provider={p} />
       </section>
-    </AppContext.Provider>
+    </AppProvider>
   );
   return { meta, provider, read, shell };
 }

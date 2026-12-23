@@ -14,7 +14,7 @@ import {
   type SessionSummary,
   type SpecTool,
 } from '../api';
-import { Loading, Note, ProjectBadge, useApp } from './common';
+import { Loading, Note, ProjectBadge, useApp, useSettings } from './common';
 import { cn } from '../lib/cn';
 import { specToolEnabled } from '../lib/spec';
 import { cleanPath } from '../lib/folders';
@@ -309,7 +309,7 @@ function ProjectStepAgents({
   onChange,
 }: Readonly<{ project: Project; value: Record<string, string>; onChange: (next: Record<string, string>) => void }>) {
   const api = useApi();
-  const { settings } = useApp();
+  const settings = useSettings();
   const base = settings.sdd_step_agent_map ?? {};
   const { agents, error } = useStepAgentChoices(true, project.id, stepAgentProvider(settings));
   const [tools, setTools] = useState<SpecTool[] | null>(null);

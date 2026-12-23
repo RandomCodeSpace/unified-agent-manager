@@ -42,6 +42,7 @@ import { PanelHead } from './ui/panel';
 import { plural } from '../lib/plural';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
+import { sameData } from '../lib/sameProps';
 
 export type Line =
   | {
@@ -423,7 +424,7 @@ export const CountLine = memo(
         a[key] === b[key] ||
         // The line, the counts and the Task are new objects on every streamed frame; the line reads none of their transcript rows.
         (key === 'session' && sameOutsideTranscript(a.session, b.session)) ||
-        ((key === 'line' || key === 'counts') && JSON.stringify(a[key]) === JSON.stringify(b[key])),
+        ((key === 'line' || key === 'counts') && sameData(a[key], b[key])),
     ),
 );
 

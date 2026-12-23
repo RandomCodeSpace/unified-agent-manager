@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionDetail, type TaskUsageMetrics, type TimeSplit } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
 import { toolsButton } from './tools';
 
@@ -21,7 +21,7 @@ const session = {
   context: { used: 50, limit: 200 },
   capabilities: { usage: true, usage_metrics: true },
 } as unknown as SessionDetail;
-const app = { settings: {}, usage: null } as unknown as AppContextValue;
+const app = { settings: {} } as unknown as AppContextValue;
 const metrics: TaskUsageMetrics = {
   started_at: '2026-10-09T00:00:00Z',
   user_requests: 1,
@@ -59,11 +59,11 @@ test('the Usage tab shows the split as the model and local tiles, the waiting in
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   render(
     <ApiContext.Provider value={api}>
-      <AppContext.Provider value={app}>
+      <AppProvider value={app}>
         <ComposerTools session={session} onAgent={() => {}}>
           {toolsButton}
         </ComposerTools>
-      </AppContext.Provider>
+      </AppProvider>
     </ApiContext.Provider>,
   );
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
@@ -96,11 +96,11 @@ test('a journal without model call records still shows local time and says model
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   render(
     <ApiContext.Provider value={api}>
-      <AppContext.Provider value={app}>
+      <AppProvider value={app}>
         <ComposerTools session={session} onAgent={() => {}}>
           {toolsButton}
         </ComposerTools>
-      </AppContext.Provider>
+      </AppProvider>
     </ApiContext.Provider>,
   );
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));

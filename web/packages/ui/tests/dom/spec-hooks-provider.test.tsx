@@ -4,7 +4,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import { useContext, type ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, type SpecHook, type SpecState } from '../../src/api';
-import { AppContext, type AppContextValue } from '../../src/components/common';
+import { AppProvider, type AppContextValue } from '../../src/components/common';
 import { SpecHookCommandsContext, SpecProvider, useSpec, type SpecControl } from '../../src/components/spec/useSpec';
 
 afterEach(() => vi.restoreAllMocks());
@@ -63,9 +63,7 @@ test('a hook from More steps waits while a step’s send is held', async () => {
     settings: { spec_tools: true, sdd_extension_steps: true },
     specChanges: 0,
   } as unknown as AppContextValue;
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <AppContext.Provider value={app}>{children}</AppContext.Provider>
-  );
+  const wrapper = ({ children }: { children: ReactNode }) => <AppProvider value={app}>{children}</AppProvider>;
   const { result } = renderHook(() => useSpec({ sessionId: 't3', projectId: 'p1', projectName: 'p' }), { wrapper });
   await waitFor(() => expect(result.current.state).not.toBeNull());
   const sent: string[] = [];

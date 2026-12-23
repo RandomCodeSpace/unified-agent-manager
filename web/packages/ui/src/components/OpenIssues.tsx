@@ -19,7 +19,7 @@ import {
   type IssueFailure,
 } from '../lib/issues';
 import { COMPOSER_FORM, type FirstMessage } from './composer/shared';
-import { dateTime, Note, Skeleton, timeAgo, useApp } from './common';
+import { dateTime, Note, Skeleton, timeAgo, useSettings } from './common';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
@@ -50,7 +50,7 @@ export function useOpenIssues({
   onNotice: (text: string) => void;
 }) {
   const api = useApi();
-  const { settings } = useApp();
+  const settings = useSettings();
   const { sessions } = useContext(TaskList);
   const on = !!settings.open_issues && !project.scratch && !project.no_git && offers(project, 'detect_link');
   const [round, setRound] = useState(0);

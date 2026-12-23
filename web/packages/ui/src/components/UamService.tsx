@@ -6,7 +6,7 @@ import { useApi } from '../ApiContext';
 import { describeError, type BusyThread, type ServiceStatus } from '../api';
 import { cn } from '../lib/cn';
 import { useBackCloses } from '../lib/sheetHistory';
-import { Loading, Note, useApp } from './common/primitives';
+import { Loading, Note, useApp, useSettings } from './common/primitives';
 import { ProjectBadge, StateLabel, type StatusWord } from './common/status';
 import { TaskList } from './taskActions';
 import { Button, corner } from './ui/button';
@@ -130,7 +130,7 @@ export function RestartConfirm({
   onIdle,
 }: Readonly<RestartConfirmProps>) {
   const { projects, sessions } = useContext(TaskList);
-  const { settings } = useApp();
+  const settings = useSettings();
   const forceRef = useRef<HTMLButtonElement>(null);
   const [resolvedAnchor, setResolvedAnchor] = useState<Element | null | undefined>(undefined);
   const [wasOpen, setWasOpen] = useState(false);

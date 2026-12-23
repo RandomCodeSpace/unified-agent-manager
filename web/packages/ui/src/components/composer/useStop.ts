@@ -1,10 +1,10 @@
-import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../../ApiContext';
-import { LIVE, describeError } from '../../api';
-import { TaskList } from '../taskActions';
+import { describeError } from '../../api';
 import { COARSE, type ComposerTask } from './shared';
 import type { ComposerRequest } from './useRequest';
 import { useStableHandlers } from './stable';
+import { useChildWork } from './childWork';
 
 /** Stop: whether something runs that it can stop (the turn, background work, Threads this one started), and the press. */
 export function useStop({
@@ -17,15 +17,7 @@ export function useStop({
   textarea: RefObject<HTMLTextAreaElement | null>;
 }) {
   const api = useApi();
-  const { sessions } = useContext(TaskList);
-  const childrenRunning = sessions.some(
-    (s) =>
-      s.spawned_by === session.id &&
-      (LIVE.includes(s.state) ||
-        s.subagents_running > 0 ||
-        (s.background_tasks_running ?? 0) > 0 ||
-        s.execution?.mode === 'autopilot'),
-  );
+  const childrenRunning = useChildWork().running;
   const backgroundRunning =
     session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
   // A message waiting for its compaction (Compact first) can be stopped: it stays in the queue, paused.

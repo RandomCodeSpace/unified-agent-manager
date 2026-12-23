@@ -26,7 +26,7 @@ import {
   type SessionSummary,
 } from './api';
 import { initialState, loggedIn, reducer, type Auth } from './state';
-import { AppContext, useMedia } from './components/common/primitives';
+import { useMedia, AppProvider } from './components/common/primitives';
 import { Dot } from './components/common/status';
 import { ModelCallsContext } from './components/ModelPhase';
 import { UamMark } from './components/ui/uam';
@@ -351,6 +351,14 @@ export default function App() {
       onAuthLost();
     });
   }, [onAuthLost]);
+  const resetHistory = useCallback(
+    (id: string) => {
+      recentTasks.remove(id);
+      confirmedDetail.current = null;
+      setStreamKey((k) => k + 1);
+    },
+    [recentTasks, setStreamKey],
+  );
   const onSessionUpdate = useCallback((s: SessionSummary) => dispatch({ type: 'upsert_session', session: s }), []);
   const onInteractionUpdate = useCallback(
     (sessionId: string, interaction: Interaction) => dispatch({ type: 'upsert_interaction', sessionId, interaction }),
@@ -527,7 +535,7 @@ export default function App() {
       setRoutinesFor(null);
     });
   };
-  const ctx = useMemo(
+  const app = useMemo(
     () => ({
       meta,
       metaError,
@@ -535,7 +543,6 @@ export default function App() {
       dispatch,
       narrow,
       settings: state.settings,
-      usage: state.usage,
       refreshMeta,
       openUsage,
       openAccount,
@@ -550,7 +557,6 @@ export default function App() {
       state.loaded,
       narrow,
       state.settings,
-      state.usage,
       refreshMeta,
       openUsage,
       openAccount,
@@ -1105,11 +1111,7 @@ export default function App() {
           historyRequest={state.historyRequest}
           historyItemSeq={state.historyItemSeq}
           itemSeq={state.itemSeq}
-          onHistoryReset={() => {
-            recentTasks.remove(shown.id);
-            confirmedDetail.current = null;
-            setStreamKey((k) => k + 1);
-          }}
+          onHistoryReset={resetHistory}
           sheetOpen={sheetOpen}
           expanded={expanded}
           onExpand={narrow ? undefined : expand}
@@ -1121,13 +1123,8 @@ export default function App() {
           onSessionUpdate={onSessionUpdate}
           onInteractionUpdate={onInteractionUpdate}
           leading={leading}
-          spawnedBy={
-            spawner && {
-              id: spawner.id,
-              name: taskName(spawner),
-              badge: state.projects.find((p) => p.id === spawner.project_id)?.badge,
-            }
-          }
+          spawnerName={spawner && taskName(spawner)}
+          spawnerBadge={spawner && state.projects.find((p) => p.id === spawner.project_id)?.badge}
           since={opened.id === shown.id ? opened.mark : undefined}
           rerunOf={taskName(state.sessions.find((s) => s.id === shown.rerun_of) ?? { name: '', title: '' })}
           forkSourceLive={state.sessions.some((s) => s.id === shown.fork_of)}
@@ -1190,7 +1187,7 @@ export default function App() {
   }
 
   return (
-    <AppContext.Provider value={ctx}>
+    <AppProvider value={app} usage={state.usage}>
       <ModelCallsContext.Provider value={state.modelCalls}>
         <MessagePairsContext.Provider value={state.messagePairs}>
           <MessageOutcomesContext.Provider value={state.messageOutcomes}>
@@ -1556,6 +1553,6 @@ export default function App() {
           </MessageOutcomesContext.Provider>
         </MessagePairsContext.Provider>
       </ModelCallsContext.Provider>
-    </AppContext.Provider>
+    </AppProvider>
   );
 }

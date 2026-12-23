@@ -5,7 +5,7 @@ import type { SpecCommandSet, SpecFeature, SpecHook } from '../../api';
 import { cn } from '../../lib/cn';
 import { commandWord, extensionStepsOn, setName } from '../../lib/spec';
 import { hookLabel } from '../../lib/specHooks';
-import { useApp } from '../common';
+import { useSettings } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Menu, type ActionItem } from '../ui/menu';
@@ -57,7 +57,7 @@ export function MoreSteps({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }>) {
-  const { settings } = useApp();
+  const settings = useSettings();
   const { continueFrom } = useTaskActions();
   const offered = feature.offered ?? [];
   const sets = control.state?.command_sets ?? [];

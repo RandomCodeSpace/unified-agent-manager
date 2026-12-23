@@ -43,6 +43,7 @@ import { useSend } from './composer/useSend';
 import { useSendRules } from './composer/useSendRules';
 import { useSpecRun, useSpecTurn } from './composer/useSpecTurn';
 import { useStop } from './composer/useStop';
+import { ChildWorkScope } from './composer/childWork';
 
 export {
   MODE_TEXT,
@@ -56,7 +57,13 @@ export {
 
 const NO_QUEUE: QueuedPrompt[] = [];
 
-export const Composer = memo(ComposerView, sameComposerProps);
+export const Composer = memo(function Composer(props: ComposerProps) {
+  return (
+    <ChildWorkScope id={props.session.id}>
+      <ComposerView {...props} />
+    </ChildWorkScope>
+  );
+}, sameComposerProps);
 
 function ComposerView({
   session,
