@@ -124,10 +124,7 @@ export async function openFromMenu(user: User, item: string | RegExp) {
 }
 
 /** Opens the work column's sheet from the count line at `section` (the default 1024px window cannot show it beside the conversation). */
-export async function openWork(
-  user: User,
-  section: RegExp = /^(Todos|Agents|Changes|Linked threads|Checks and links)\b.*Show them$/,
-) {
+export async function openWork(user: User, section: RegExp = /^(Todos|Agents|Changes|Checks and links)\b.*Show them$/) {
   await user.click((await screen.findAllByRole('button', { name: section }))[0]);
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
 }

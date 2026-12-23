@@ -1,6 +1,6 @@
 // The count line (DESIGN.md Count line): one quiet line over the composer. While the work column is closed or
 // cannot sit beside the conversation, and on a phone, it counts what the column holds ("Todos 3 of 6",
-// "Agents 3", "Changes +96 −12", linked threads), each a plain text button that opens the column (or its
+// "Agents 3", "Changes +96 −12"), each a plain text button that opens the column (or its
 // sheet) at that section. It also keeps what the owner must see whatever the column does: why a turn
 // stopped, a paused Autopilot, a retried model call, background work that ended, and "Jump to bottom" while
 // the reader is away from the bottom. The live step and the turn's clock are in the transcript.
@@ -243,14 +243,13 @@ const Sep = ({ className }: Readonly<{ className?: string }>) => (
 /** The work column's sections, in their order; the count line and the header's menu open the column at one. */
 export type WorkSection = 'todos' | 'agents' | 'changes' | 'links';
 
-/** What the count line counts, each only when the column holds it: the current todo list, the agents, the changes and the linked threads. */
+/** What the count line counts, each only when the column holds it: the current todo list, the agents, the changes, and that it has checks and links. */
 export interface WorkCounts {
   todos?: { done: number; total: number };
   /** Running agents and commands, else all of them. */
   agents?: { running: number; total: number };
   changes?: { files: number; additions: number; deletions: number; known: boolean };
-  /** The linked threads (`count` 0: none, but the checks and links section has rows). */
-  links?: { count: number; waiting: number };
+  links?: boolean;
 }
 
 /** A count line button: plain text in the quiet tone, its number in ink; the ghost Button's tonal ramp. */
@@ -386,27 +385,16 @@ export const CountLine = memo(
                       </span>
                     </button>
                   )}
-                  {links &&
-                    (links.count ? (
-                      <button
-                        type="button"
-                        className={cn(COUNT, links.waiting > 0 && 'text-attention')}
-                        aria-label={`Linked threads, ${links.count}${links.waiting ? `, ${links.waiting} waiting` : ''}. Show them`}
-                        onClick={(e) => onOpen('links', e.currentTarget)}
-                      >
-                        Linked <span className={cn(NUM, links.waiting > 0 && 'text-attention')}>{links.count}</span>
-                        {links.waiting > 0 && <span className="max-sm:hidden">{`· ${links.waiting} waiting`}</span>}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className={COUNT}
-                        aria-label="Checks and links. Show them"
-                        onClick={(e) => onOpen('links', e.currentTarget)}
-                      >
-                        Links
-                      </button>
-                    ))}
+                  {links && (
+                    <button
+                      type="button"
+                      className={COUNT}
+                      aria-label="Checks and links. Show them"
+                      onClick={(e) => onOpen('links', e.currentTarget)}
+                    >
+                      Links
+                    </button>
+                  )}
                 </div>
               )}
               <span className="flex-1" />

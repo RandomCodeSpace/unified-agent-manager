@@ -544,7 +544,7 @@ describe('changes', () => {
     });
     onTestFinished(() => changes.mockRestore());
     const { user } = await openTask('t20');
-    const work = await openWork(user, /^Linked threads, /);
+    const work = await openWork(user, /^Checks and links/);
     await user.click(await work.findByRole('button', { name: /^Checks: result unknown\. Show the evidence$/ }));
     expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
   });

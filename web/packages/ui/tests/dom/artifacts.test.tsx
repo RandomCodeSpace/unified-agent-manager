@@ -435,7 +435,7 @@ test('the work column names the newest five pages with their versions, and a pre
   render(
     <PreviewContext.Provider value={(target) => opened.push(target)}>
       <LinksSection
-        session={{ id: 'task' } as Parameters<typeof LinksSection>[0]['session']}
+        sessionId="task"
         links={{ pages: 7, charts: 0 }}
         actions={{
           openChanges: noop,

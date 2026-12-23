@@ -1,5 +1,5 @@
 import { PAGE_ID, dirsQuery, enc, type Transport } from './transport.ts';
-import type { MessagePair, PreviousSession } from './types-interactions.ts';
+import type { PreviousSession } from './types-interactions.ts';
 import type {
   AccountUsage,
   BackupPreview,
@@ -245,23 +245,6 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     /** The skills a Thread of the Project can be offered, without uam's own, and the Project's own list, absent for every skill (`thread-skills-v1`). */
     projectSkills: (projectId: string) =>
       call<{ skills: SkillOption[]; project_skills?: string[] }>('GET', `/api/projects/${enc(projectId)}/skills`),
-    /** `limit`: how many deliveries the allow covers (the service's default when absent). */
-    messagePair: (
-      id: string,
-      action: 'allow' | 'deny' | 'reset' | 'unlink',
-      link = false,
-      limit?: number,
-      messageId?: string,
-    ) =>
-      call<MessagePair | undefined>(
-        'POST',
-        `/api/message-pairs/${enc(id)}/${action}`,
-        action === 'allow' ? { link, limit, message_id: messageId } : undefined,
-      ),
-    /** Changes how many deliveries an allowed pair's allowance covers. */
-    messagePairLimit: (id: string, limit: number) =>
-      call<MessagePair | undefined>('POST', `/api/message-pairs/${enc(id)}/limit`, { limit }),
-
     /** The same listing for a Project's directory: a new Task's `@` picker, before the Task exists. */
     projectFiles: (id: string, q: string, limit = 50, base?: string) =>
       call<FileList>(

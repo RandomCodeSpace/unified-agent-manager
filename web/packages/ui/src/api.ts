@@ -60,7 +60,7 @@ export function pendingCount(s: SessionSummary): number {
 }
 
 export function needsYou(s: SessionSummary): boolean {
-  return ATTENTION.includes(s.state) || pendingCount(s) > 0 || (s.messages_held ?? 0) > 0;
+  return ATTENTION.includes(s.state) || pendingCount(s) > 0;
 }
 
 export function provider(meta: Meta | null, name: string): ProviderInfo | undefined {

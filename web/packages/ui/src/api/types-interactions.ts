@@ -143,7 +143,6 @@ export type SubmissionStatus = 'accepted' | 'rejected' | 'uncertain' | 'queued' 
 
 /** The Thread whose message, or reply, a prompt carries: its name and Project as they were when sent. */
 export interface TurnPeer {
-  pair: string;
   message: string;
   from: string;
   from_name?: string;
@@ -166,51 +165,6 @@ export interface QueuedPrompt {
   unchecked?: boolean;
   /** Set while the message is in the line of turns that wait to start (`SessionSummary.waiting`); a paused queue does not hold it. */
   waits?: boolean;
-}
-
-export type PeerStatus =
-  | 'held'
-  | 'queued'
-  | 'working'
-  | 'replying'
-  | 'replied'
-  | 'stopped'
-  | 'failed'
-  | 'interrupted'
-  | 'cancelled'
-  | 'declined'
-  | 'undelivered';
-
-/** One message between the Threads of a pair (`uam_send`). */
-export interface PeerMessage {
-  id: string;
-  from: string;
-  to: string;
-  status: PeerStatus;
-  detail?: string;
-  at: string;
-  updated_at: string;
-}
-
-/**
- * The owner's decision about messages between two Threads `a` and `b`: `pending` until the first is allowed or denied,
- * `denied` until reset. `held` waits for the owner: the pair's first message (`first`), one past the allowance
- * (`limit`), or one the owner must link the pair for (`link`). `used` of `limit` deliveries, a message and its reply each one.
- */
-export interface MessagePair {
-  id: string;
-  a: string;
-  b: string;
-  state: 'pending' | 'allowed' | 'denied' | 'unlinked';
-  ended_through?: string;
-  linked?: boolean;
-  /** Numbers the owner's allows; each message counts against the one it was sent under. */
-  allowance?: number;
-  used: number;
-  limit: number;
-  held?: { id: string; from: string; to: string; text: string; reason: 'first' | 'limit' | 'link'; at: string };
-  messages: PeerMessage[];
-  updated_at: string;
 }
 
 /** Structured parts of a prompt beside its text. */
