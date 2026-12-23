@@ -4,7 +4,6 @@ import { retryText } from '../../lib/failure';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt, type Stamp } from '../../lib/receipts';
-import { sameProps } from '../../lib/sameProps';
 import type { IdentityTone } from '../../lib/subagents';
 import {
   completedDuration,
@@ -16,6 +15,7 @@ import {
   type TurnSummary,
 } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
+import { sameProps } from '../../lib/sameProps';
 import { dateTime, useSecond } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecord, Receipts, useReceipts } from '../Receipts';
