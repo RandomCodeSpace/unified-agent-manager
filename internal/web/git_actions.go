@@ -330,7 +330,7 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 	err = ended(cmd.Run())
 	out := strings.TrimSpace(displaytext.SanitizeText(tail.String()))
 	if ctx.Err() != nil {
-		return out, newError(http.StatusGatewayTimeout, "git did not finish within %s", gitWriteTimeout)
+		return out, newError(http.StatusGatewayTimeout, "git did not finish in time")
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {

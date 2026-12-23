@@ -1192,7 +1192,7 @@ func (m *Manager) worktreeBaseRef(ctx context.Context, dir string) string {
 type worktreeSource struct{ start, base, note string }
 
 // worktreeFetchTimeout is how long a new Thread waits for origin.
-const worktreeFetchTimeout = 30 * time.Second
+const worktreeFetchTimeout = 8 * time.Second
 
 // worktreeSource finds where the new worktree of req starts. A base that is
 // given is that ref, or with Remote origin's copy of it; "HEAD" is what the
@@ -1436,7 +1436,8 @@ func (m *Manager) loadedPlace(p *store.WebPlace) *store.WebPlace {
 		return nil
 	}
 	// A branch uam made, in either mode, or one the owner chose for a worktree.
-	made := strings.HasPrefix(p.Branch, legacyBranchPrefix) || m.recordedAnywhere(p.Branch)
+	// The record goes with a branch that uam deleted as merged.
+	made := strings.HasPrefix(p.Branch, legacyBranchPrefix) || m.recordedAnywhere(p.Branch) || p.BranchRemoved && store.ValidMadeBranch(p.Branch)
 	if p.Mode == placeBranch && made || p.Mode == placeWorktree && (made || p.Existing) {
 		clone := *p
 		return &clone

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -241,6 +242,10 @@ func TestLoadedPlaceUsesTheRecord(t *testing.T) {
 		t.Fatal("dropped a recorded branch's place")
 	}
 	m.forgetBranch("/repo/.git", "feat/x")
+	merged := place(placeWorktree, "feat/x", false)
+	if merged.BranchRemoved = true; m.loadedPlace(merged) == nil {
+		t.Fatal("dropped the place of a branch that uam deleted as merged")
+	}
 	if m.recordedAnywhere("feat/x") || m.madeBranch("", "uam/x") {
 		t.Fatal("record kept")
 	}
@@ -271,5 +276,33 @@ func TestBranchPrefixRoutes(t *testing.T) {
 	}
 	if w := ts.do(http.MethodPatch, "/api/projects/"+id, `{"branch_prefix":""}`, auth); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "branch_prefix") {
 		t.Fatalf("clear project prefix = %d %s", w.Code, w.Body)
+	}
+}
+
+// A Thread whose branch went as merged opens again after a restart, whatever
+// the branch prefix is.
+func TestMergedThreadWithItsOwnPrefixOpensAfterARestart(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	const own = "team/own-name"
+	gitIn(t, h.wt, "branch", "-m", own)
+	common := repoOf(t.Context(), h.repo)
+	h.m.forgetBranch(common, h.branch)
+	h.m.recordBranch(common, own)
+	setSession(h.m, h.id, func(s *webSession) { s.place.Branch, s.branch = own, own })
+	h.branch = own
+	mergedOnHost(t, h)
+	h.m.settleMerged()
+	waitUntil(t, "the branch to go", func() bool { return worktreeGone(h.wt) && !branchExists(t, h.repo, own) })
+	waitUntil(t, "the mark", func() bool { return placeOf(h.m, h.id).BranchRemoved })
+	st := h.m.store
+	noErr(t, h.m.Shutdown(t.Context()))
+	h.start(st, agenttest.NewProvider("fake", allCaps))
+	if _, err := h.m.Reopen(h.id); err != nil {
+		t.Fatal(err)
+	}
+	mustSubmit(t, h.m, h.id, "again", mustUUID(t), ModeSend, SubmissionAccepted)
+	if worktreeGone(h.wt) || !branchExists(t, h.repo, own) {
+		t.Fatalf("worktree gone %v, branch %v", worktreeGone(h.wt), branchExists(t, h.repo, own))
 	}
 }
