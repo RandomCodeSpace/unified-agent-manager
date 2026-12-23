@@ -263,15 +263,22 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	if saved && git.out("rev-list", "--count", "refs/remotes/origin/"+base+"..HEAD") == "0" {
 		return SessionSummary{}, newError(http.StatusConflict, "this thread has no work to ship yet")
 	}
+	// A Thread put away during the reads can have taken its folder along: then
+	// that is the reason, not what git says of it.
+	failed := func(err error) (SessionSummary, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return SessionSummary{}, cmp.Or(m.shipStartLocked(s, ship), err)
+	}
 	req, err := m.findRequest(ctx, dir, branch, base, false)
 	if err != nil {
-		return SessionSummary{}, newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", host, shortError(err))
+		return failed(newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", host, shortError(err)))
 	}
 	if saved && req != nil && req.base == base && git.has(req.head) && git.ask("merge-base", "--is-ancestor", "HEAD", req.head) {
 		ship.State = shipChecks
 	}
 	if git.err != nil {
-		return SessionSummary{}, newError(http.StatusBadGateway, "nothing was started: %s", shortError(git.err))
+		return failed(newError(http.StatusBadGateway, "nothing was started: %s", shortError(git.err)))
 	}
 	if ship.State == shipOpening {
 		if ship.Prompt, err = newUUID(); err != nil {
