@@ -202,6 +202,23 @@ func (c *conversation) subagentRunsLocked(agentID string) bool {
 	return agentID != "" && sa != nil && sa.Status == agentapi.SubagentRunning && !c.stoppedSubagents[agentID]
 }
 
+// outlivesTurnLocked reports whether agentID is a subagent that goes on when
+// the main turn is aborted: one running in the background, or one that such a
+// subagent waits for.
+func (c *conversation) outlivesTurnLocked(agentID string) bool {
+	for range c.subs.byID { // at most once each: a record can name a parent in a circle
+		if !c.subagentRunsLocked(agentID) {
+			return false
+		}
+		sa := c.subs.byID[agentID]
+		if sa.Background {
+			return true
+		}
+		agentID = sa.ParentAgentID
+	}
+	return false
+}
+
 // agentLabelLocked describes a subagent on its calls: its description, else
 // its name; "" for the main agent.
 func (c *conversation) agentLabelLocked(agentID string) string {

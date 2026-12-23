@@ -165,7 +165,7 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 		if turn.Error == "" {
 			turn.Error = c.stall.note
 		}
-		c.expireLocked()
+		c.expireAbortedLocked()
 		for _, it := range c.tr.stopOpen(at) {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
 		}
