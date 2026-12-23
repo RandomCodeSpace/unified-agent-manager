@@ -282,7 +282,9 @@ in the place of `uam`:
 
 ```sh
 VERSION=0.24.39 ARCH=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-curl -fL "https://github.com/RandomCodeSpace/unified-agent-manager/releases/download/v$VERSION/uam_${VERSION}_linux_$ARCH.tar.gz" | tar -xzC "$(dirname "$(command -v uam)")" uam
+UAM=$(readlink -f "$(command -v uam)")
+cd "$(mktemp -d)"
+curl -fL "https://github.com/RandomCodeSpace/unified-agent-manager/releases/download/v$VERSION/uam_${VERSION}_linux_$ARCH.tar.gz" | tar -xz uam && install uam "$UAM"
 ```
 
 Then restart UAM as above, or run `uam web` if it does not run. The older version keeps

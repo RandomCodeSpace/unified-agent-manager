@@ -37,16 +37,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           stable="$(gh release view --json tagName --jq .tagName)"
-          beta="$(gh release list --exclude-drafts --limit 100 --json tagName --jq '[.[].tagName | select(contains("-beta."))][0]')"
+          beta="$(gh release list --exclude-drafts --limit 100 --json tagName --jq '[.[].tagName | select(contains("-beta."))][0] // empty')"
           mkdir "$RUNNER_TEMP/older"
           cd "$RUNNER_TEMP/older"
-          for tag in "$stable" "$beta"; do
+          for tag in "$stable" $beta; do
             gh release download "$tag" -p "uam_${tag#v}_linux_amd64.tar.gz" -p SHA256SUMS --clobber
             sha256sum -c SHA256SUMS --ignore-missing
             tar -xzf "uam_${tag#v}_linux_amd64.tar.gz" uam
             mv uam "uam-$tag"
           done
-          echo "UAM_E2E_OLDER=$PWD/uam-$stable:$PWD/uam-$beta" >> "$GITHUB_ENV"
+          echo "UAM_E2E_OLDER=$PWD/uam-$stable${beta:+:$PWD/uam-$beta}" >> "$GITHUB_ENV"
 
       - name: Move the state of each release to this build and back
         run: pnpm --dir web run test:e2e e2e/upgrade.spec.ts

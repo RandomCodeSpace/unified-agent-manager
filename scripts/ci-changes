@@ -19,7 +19,8 @@
 #               changed (its tests aside), else the changed specs; e2e_specs lists the
 #               specs, empty means all of them, and ui_shards is the test-ui matrix
 #   aimock      internal/adapter/copilot or a package it imports changed, its tests' imports aside
-#   distros     internal/cli, whose tests run in plain images of each distro, or cmd/uam changed
+#   distros     internal/cli, whose tests run in plain images of each distro, cmd/uam or what
+#               starts the service (internal/daemonruntime, internal/execpath) changed
 #   release     the release tooling changed (GoReleaser snapshot)
 #   docs_only   only documentation changed
 #
@@ -71,8 +72,10 @@ for f in "${files[@]}"; do
     docs/guide/getting-started.md) web=true docs_only=false web_files+=(packages/ui/tests/dom/login.test.tsx) ;;
     internal/web/artifact_theme.css) web=true web_files+=(packages/ui/tests/theme.test.ts) ;;
     internal/web/charts/options.go) web=true web_files+=(packages/ui/tests/dom/echarts.test.tsx) ;;
-    internal/web/skills/* | web/packages/ui/src/mock/surfaces/*) go=true dirs+=(internal/web/cards) ;;
-    web/packages/ui/src/api/* | web/packages/ui/src/lib/specKit.ts) go=true dirs+=(internal/web) ;;
+    internal/web/skills/* | web/packages/ui/src/mock/surfaces/* | web/packages/ui/tests/dom/fixtures/a2ui-conformance/*)
+      go=true dirs+=(internal/web/cards) ;;
+    web/packages/ui/src/api/* | web/packages/ui/src/lib/specKit.ts | web/packages/ui/src/components/settings/*)
+      go=true dirs+=(internal/web) ;;
   esac
   case $f in
     docs/* | LICENSE | web/README.md | web/e2e/COVERAGE.md) continue ;;
@@ -82,7 +85,7 @@ for f in "${files[@]}"; do
   case $f in
     .github/* | Makefile | go.mod | go.sum | .gitignore | \
       scripts/ci-changes | scripts/test-ci-changes | scripts/ci-proven | scripts/test-ci-proven | scripts/go-test-split | scripts/docs | \
-      web/package.json | web/pnpm-lock.yaml | web/pnpm-workspace.yaml | web/vite.config.ts | web/.node-version)
+      web/package.json | web/packages/ui/package.json | web/pnpm-lock.yaml | web/pnpm-workspace.yaml | web/vite.config.ts | web/.node-version)
       full=true ;;
     .golangci.yml) ;; # lint runs on every change
     scripts/queue-pr | scripts/update-model-prices.py) ;; # not run by CI
@@ -95,12 +98,12 @@ for f in "${files[@]}"; do
     internal/* | cmd/* | *.go)
       go=true dirs+=("$(dirname "$f")")
       [[ $f == *_test.go || $f == */testdata/* ]] || code+=("$(dirname "$f")")
-      [[ $f != internal/cli/* && $f != cmd/uam/* ]] || distros=true ;;
+      case $f in internal/cli/* | cmd/uam/* | internal/daemonruntime/* | internal/execpath/*) distros=true ;; esac ;;
     web/packages/ui/src/mock/*) web=true ;;
     web/packages/ui/src/* | web/packages/ui/public/* | web/packages/ui/worker/* | web/src/* | web/index.html)
       web=true e2e_all=true ;;
     web/e2e/*-helpers.ts | web/e2e/harness.ts | web/e2e/playwright.config.ts) web=true e2e_all=true ;;
-    web/vitest.config.ts | web/packages/ui/tests/dom/setup.ts) web=true dom_all=true ;;
+    web/vitest.config.ts | web/packages/ui/tests/dom/setup.ts | web/packages/ui/tests/dom/times.json) web=true dom_all=true ;;
     web/e2e/*.spec.ts) web=true; [[ ! -f $f ]] || specs+=("${f#web/}") ;;
     web/e2e/*) full=true ;;
     web/scripts/ci-times.ts | web/scripts/perf.ts | web/scripts/screenshots.ts) web=true ;; # not run by CI
