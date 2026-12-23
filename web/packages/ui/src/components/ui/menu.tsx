@@ -158,8 +158,13 @@ function renderActions(parts: MenuParts, given: ActionItem[], defer: Deferred['d
               </>
             )}
           </span>
-          {it.hint && <span className="shrink-0 text-caption text-muted">{it.hint}</span>}
-          {it.end}
+          {it.hint && (
+            <>
+              {' '}
+              <span className="shrink-0 text-caption text-muted">{it.hint}</span>
+            </>
+          )}
+          {it.end && <> {it.end}</>}
         </parts.Item>
       )}
       {it.title && (

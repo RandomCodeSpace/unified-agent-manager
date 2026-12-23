@@ -85,7 +85,7 @@ test('the menu names Compact first and Send without compacting; the second skips
   const menu = await openMenu(user, 'More send options');
   const items = menu.getAllByRole('menuitem');
   expect(items.map((it) => it.textContent)).toEqual([
-    'Compact first↵',
+    'Compact first ↵',
     'Send without compacting Sends the whole conversation again',
   ]);
   await user.click(items[1]);

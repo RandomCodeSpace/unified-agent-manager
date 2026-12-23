@@ -10,6 +10,7 @@ import { PHONE } from '../../src/components/ui/dialog';
 import { Menu, type ActionItem } from '../../src/components/ui/menu';
 import type { SessionSummary } from '../../src/api';
 import * as data from '../../src/mock/data';
+import { joinedWords } from './look';
 import { openMenu, openSubmenu, openTask, sidebar, wide, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -44,7 +45,7 @@ test.each<[string, Partial<SessionSummary>, string[]]>([
   [
     'with a subagent at work',
     { subagents_running: 1 },
-    ['Pin', 'Rename', ...MIDDLE, 'Settlesubagents work', 'Archive'],
+    ['Pin', 'Rename', ...MIDDLE, 'Settle subagents work', 'Archive'],
   ],
   ['settled', { stage: 'settled' }, ['Rename', ...MIDDLE, 'Reopen', 'Archive']],
   ['archived', { stage: 'archived' }, ['Rename', ...MIDDLE, 'Unarchive', 'Delete']],
@@ -109,8 +110,9 @@ test('on a phone the menu always has what the work column holds: the row above t
   // That row opens the same things here.
   await screen.findByRole('button', { name: /^Links\b.*Show the checks and links$/ });
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: /^Pinned charts/ })).toBeTruthy();
-  expect(menu.getByRole('menuitem', { name: /^Published pages/ })).toBeTruthy();
+  expect(menu.getByRole('menuitem', { name: /^Pinned charts \d+$/ })).toBeTruthy();
+  expect(menu.getByRole('menuitem', { name: 'Published pages 2' })).toBeTruthy();
+  expect(menu.getAllByRole('menuitem').flatMap(joinedWords)).toEqual([]);
 });
 
 test('on a phone a thread whose project is gone has no project settings', async () => {

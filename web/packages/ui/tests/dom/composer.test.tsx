@@ -86,7 +86,10 @@ describe('sending', () => {
     expect(send.className).toContain('bg-accent-fill');
     expect(box().getByRole('button', { name: 'Stop turn' }).className).toContain('text-error');
     const menu = await openMenu(user, 'More send options');
-    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Send now↵', 'After this turnCtrl+Enter']);
+    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Send now ↵',
+      'After this turn Ctrl+Enter',
+    ]);
     await user.click(menu.getByRole('menuitem', { name: /^After this turn/ }));
     expect(await screen.findByText('2 waiting')).toBeTruthy();
     await fill(user, composer(), 'Steer by button');
@@ -108,7 +111,10 @@ describe('sending', () => {
     expect(await log().findByText('Steer by Ctrl+Enter')).toBeTruthy();
     await fill(user, composer(), 'Steer from the menu');
     const menu = await openMenu(user, 'More send options');
-    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['After this turn↵', 'Send nowCtrl+Enter']);
+    expect(menu.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'After this turn ↵',
+      'Send now Ctrl+Enter',
+    ]);
     await user.click(menu.getByRole('menuitem', { name: /^Send now/ }));
     expect(await log().findByText('Steer from the menu')).toBeTruthy();
     expect(mock.received.filter((r) => r.route === 'prompt').map((r) => r.body.mode)).toEqual([
