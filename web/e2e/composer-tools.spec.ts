@@ -93,7 +93,7 @@ test('the settings menu opens one Tools panel of tabs that the arrow keys switch
   expect(Math.abs((totalBefore / 128) * 100 - before.percent)).toBeLessThan(2);
   await expect(context).toContainText('Counted for Mock');
   await expect(context).toContainText('Compacts at 102.4K tokens');
-  await expect(context).toContainText(/Latest prompt: [\d,]+ tokens/);
+  await expect(context).toContainText(/Latest prompt: [\d.,]+K? tokens/);
   /** The token count beside `term` in the Context tab's list. */
   const count = async (term: string) =>
     Number(
