@@ -93,7 +93,7 @@ Choose **Upload backup** for a file from another machine, then
 - each Project's folder. Choose the folder for the Project on this
   machine, or **Skip** it. A skipped Project comes back with its Threads
   archived. UAM suggests a folder in your home with the same name and,
-  when it can tell, the same git remote.
+  when it can tell, the same git remote. A folder of No Project is refused.
 - the keys and tokens. Enter the passphrase to unlock them. After five
   wrong passphrases, only **Import without keys and tokens** remains,
   for every copy of the same backup, also after UAM restarts.

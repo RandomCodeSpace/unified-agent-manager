@@ -54,7 +54,7 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	if root, err := m.scratchRoot(); err != nil || withinDir(resolvedPath(root), canonical) {
+	if m.inScratch(canonical) {
 		return Project{}, newError(http.StatusBadRequest, "this folder belongs to No Project; start a thread in No Project instead")
 	}
 	clean, err := cleanName(name, filepath.Base(canonical))

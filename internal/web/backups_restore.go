@@ -261,6 +261,11 @@ func (m *Manager) StartRestore(ctx context.Context, id string, req RestoreReques
 		if dirs, err = checkRemap(man, req.Remap); err != nil {
 			return err
 		}
+		for _, p := range man.Projects {
+			if dir := dirs[p.ID]; dir != remapSkip && m.inScratch(dir) {
+				return newError(http.StatusBadRequest, "the folder for Project %s belongs to No Project; choose another one", p.Name)
+			}
+		}
 		if secrets, err = m.restoreSecrets(a, req); err != nil {
 			return err
 		}

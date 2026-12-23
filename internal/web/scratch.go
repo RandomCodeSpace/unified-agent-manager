@@ -130,6 +130,14 @@ func scratchMade(root string) (time.Time, bool) {
 	return made, err == nil
 }
 
+// inScratch reports whether dir is the root or a folder in it, links
+// resolved: no other Project has its folder there. A root that cannot be
+// named counts, so nothing gets past it.
+func (m *Manager) inScratch(dir string) bool {
+	root, err := m.scratchRoot()
+	return err != nil || withinDir(resolvedPath(root), resolvedPath(dir))
+}
+
 // isScratchFolder reports whether dir is a real folder made directly in the
 // root, as a No Project Thread's folder is: never a link, never the root
 // itself, links above it resolved.

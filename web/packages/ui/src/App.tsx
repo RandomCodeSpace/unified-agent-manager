@@ -444,7 +444,10 @@ export default function App() {
   }, [noteOpener, setDrawerOpen]);
   // Providers that cannot work (signed out, or a CLI that is missing or too old): a banner over the pane says why until they can.
   const unavailable = useMemo(
-    () => (meta?.providers ?? []).filter((p) => p.signed_out || (!p.available && !p.starting && !p.account_mismatch && p.reason)),
+    () =>
+      (meta?.providers ?? []).filter(
+        (p) => p.signed_out || (!p.available && !p.starting && !p.account_mismatch && p.reason),
+      ),
     [meta],
   );
   // One whose CLI has not answered yet: the service asks it again by itself.
