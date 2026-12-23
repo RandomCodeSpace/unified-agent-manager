@@ -210,19 +210,35 @@ choice.
 
 UAM refuses Git commands that often lose work: `git add .`, hard resets, wide
 restores, a stash without paths, `git push --force`, `-f` or `+branch`, deleting a
-remote branch, `--no-verify` and an empty `core.hooksPath`. The refusal names a
+branch on a remote, `--no-verify` and an empty `core.hooksPath`. The refusal names a
 safer command. This applies in every mode. `--force-with-lease` is allowed.
+
+**A merged branch on a remote** may go. In an Allow all Thread that you started,
+the main agent can run `git push <remote> --delete <branch>`, for one or more
+branches. UAM deletes them only if all of this is true for each branch:
+
+- The default branch on the remote has its last commit, or your Git host says that
+  a request with exactly that commit was merged. UAM asks the host for `origin` only.
+- It is not the default branch.
+- No open request is from it or merges into it, as far as the host answers.
+- No other Thread works on it.
+
+If one branch does not pass, none is deleted, and the refusal gives the reason. If
+a branch gets a new commit before Git deletes it, it stays. `--mirror` and `--prune`
+stay refused.
 
 **One time approval.** In an Allow all Thread that you started, the main agent
 can ask you to allow one of these:
 
 - throw away all changes of the current checkout;
 - delete a local branch with commits that are nowhere else;
+- delete a branch on a remote that is not merged, but never the default branch or
+  one that another Thread works on;
 - remove a linked worktree with changes.
 
 The card shows what gets lost. **View command and affected work** lists the files
 or commits. **Allow once** counts for this command in this turn only. If the
-files change before it runs, the approval ends.
+files or the branch change before it runs, the approval ends.
 
 **Threads in one folder** share the branch and the staged files. Tell them to
 commit only their own files. A Thread in its own worktree stays on its branch. A
