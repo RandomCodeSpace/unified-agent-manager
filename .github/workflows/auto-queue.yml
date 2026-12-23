@@ -5,7 +5,8 @@ name: Auto-queue PRs
 # App): anything done with the built-in GITHUB_TOKEN cannot start other
 # workflows, so auto-merge enabled with it never queued a pull request. It runs
 # when CI finishes and every 10 minutes, always with main's copy of the script,
-# never a pull request's code. Drafts, forks and other authors are left alone.
+# never a pull request's code. Drafts, forks and authors other than the owner and
+# Dependabot (whose updates wait out the cooldown in dependabot.yml) are left alone.
 
 on:
   workflow_run:
@@ -45,9 +46,9 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
         run: |
-          numbers=$(gh pr list --state open --author aksOps --limit 100 \
-            --json number,isDraft,isCrossRepository \
-            --jq '[.[] | select((.isDraft or .isCrossRepository) | not) | .number] | sort | .[]')
+          numbers=$(gh pr list --state open --limit 100 \
+            --json number,isDraft,isCrossRepository,author \
+            --jq '[.[] | select((.isDraft or .isCrossRepository) | not) | select(.author.login | IN("aksOps", "app/dependabot")) | .number] | sort | .[]')
           # Oldest first, so queue order follows the order pull requests were opened.
           for n in $numbers; do
             status=0
