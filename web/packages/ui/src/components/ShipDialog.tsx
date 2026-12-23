@@ -43,6 +43,9 @@ export function ShipDialog({
   const accept = theirs
     ? `The request has ${theirs} ${theirs === 1 ? 'commit that is' : 'commits that are'} not from this thread. Ship accepts them. `
     : '';
+  const unsolved = session.ship?.unsolved
+    ? 'The agent did not solve all that the review by a second model found. Ship accepts what is unsolved. '
+    : '';
   const go = (merge: boolean) => {
     onOpenChange(false);
     onShip(session.id, merge);
@@ -54,7 +57,7 @@ export function ShipDialog({
       onClosed={onClosed}
       anchor={anchor}
       title="Ship this thread?"
-      description={`${accept}The agent commits this thread's work, pushes ${session.branch} and opens a request into ${session.ship_base}. UAM merges it when its checks pass. You allow the push and the merge now, in every permission mode.`}
+      description={`${accept}${unsolved}The agent commits this thread's work, pushes ${session.branch} and opens a request into ${session.ship_base}. UAM merges it when its checks pass. You allow the push and the merge now, in every permission mode.`}
       confirmLabel="Ship"
       danger={false}
       onConfirm={() => go(true)}

@@ -471,6 +471,9 @@ type WebShip struct {
 	TheirHead string `json:"their_head,omitempty"`
 	Theirs    int    `json:"theirs,omitempty"`
 	Accepted  string `json:"accepted,omitempty"`
+	// ReviewAccepted is set when the click took what the agent had left
+	// unsolved of the review, which the owner was told (WebShipReview.Shown).
+	ReviewAccepted bool `json:"review_accepted,omitempty"`
 	// Files are the changed files the agent was asked about once.
 	Files []string `json:"files,omitempty"`
 }
@@ -484,8 +487,18 @@ type WebShipReview struct {
 	ShipAt time.Time `json:"ship_at"`
 	Head   string    `json:"head"`
 	// State is running, found, sent, unsolved or done, or says why it was not
-	// done: limit, time or failed.
+	// done: unseen, off, limit, paused, time or failed.
 	State string `json:"state"`
+	// Round is the request ID of the message that takes the findings to the
+	// agent while State is sent, and Turn the turn it started, once it did: a
+	// round without one never reached the agent.
+	Round string `json:"round,omitempty"`
+	Turn  string `json:"turn,omitempty"`
+	// Why says how that turn left them unsolved: failed, cancelled,
+	// interrupted, silent or unsure; empty when the agent said so. Shown is set
+	// once the Ship needed the owner for it.
+	Why   string `json:"why,omitempty"`
+	Shown bool   `json:"shown,omitempty"`
 	// Faults are what it found, one line each, and Left names the changed
 	// files it did not see, as a message does.
 	Faults []string `json:"faults,omitempty"`

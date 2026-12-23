@@ -495,7 +495,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	owner := in.fromOwner(reqID)
 	m.endCheckGateLocked(s, owner)
 	m.cancelRetryLocked(s, owner)
-	s.ciArm, s.specArm = in.ci, nil
+	s.ciArm, s.specArm, s.reviewArm = in.ci, nil, s.reviewRoundOf(in, reqID)
 	switch {
 	case in.resume != nil:
 		// A continuation after a restart keeps the interrupted turn's origin.
@@ -636,7 +636,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.specArm = nil
 	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		s.originArm = turnOther
+		s.originArm, s.reviewArm = turnOther, ""
 		s.setPeerLed(m, wasPeerLed)
 	}
 	if s.promptArm != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) {

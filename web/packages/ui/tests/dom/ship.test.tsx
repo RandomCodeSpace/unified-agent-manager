@@ -32,6 +32,7 @@ test('the menu ships a Thread after one question, and stops it', async () => {
   const ask = await confirmation();
   expect(ask.textContent).toContain('pushes uam/chart and opens a request into main');
   expect(ask.textContent).toContain('You allow the push and the merge now, in every permission mode.');
+  expect(ask.textContent).not.toContain('Ship accepts');
   await user.click(within(ask).getByRole('button', { name: 'Ship' }));
   await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -87,6 +88,19 @@ test('a new click on a stuck Ship accepts the commits of others it names; it can
   await user.click(menu.getByRole('menuitem', { name: 'Ship…' }));
   const ask = await confirmation();
   expect(ask.textContent).toContain('The request has 2 commits that are not from this thread. Ship accepts them.');
+  await user.click(within(ask).getByRole('button', { name: 'Ship' }));
+  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true));
+});
+
+test('a new click on a Ship that needs you for the review says that it accepts what is unsolved', async () => {
+  const reason = 'the agent did not solve what the review found; its last reply says why';
+  seed({ ship_base: 'main', ship: { state: 'needs_you', reason, unsolved: true, base: 'main' } });
+  const ship = vi.spyOn(api, 'ship');
+  const { user } = await openTask(TASK);
+  await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' }));
+  const ask = await confirmation();
+  expect(ask.textContent).toContain('Ship accepts what is unsolved. The agent commits');
+  expect(ask.textContent).toContain('UAM merges it when its checks pass.');
   await user.click(within(ask).getByRole('button', { name: 'Ship' }));
   await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true));
 });

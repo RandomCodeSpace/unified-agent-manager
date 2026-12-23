@@ -405,9 +405,13 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	// A CLI lookup may have landed since current was read (lookSettingsSDD).
 	next.SDDFound = m.settings.SDDFound
+	reviewed := m.settings.ShipReview
 	m.settings = next
 	if !next.Ship {
 		m.endShipsLocked()
+	}
+	if reviewed && !next.ShipReview {
+		m.endShipReviewsLocked()
 	}
 	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: next} })
 	for s, sum := range before {

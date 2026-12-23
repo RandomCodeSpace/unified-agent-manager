@@ -53,6 +53,11 @@ const (
 	skippedInvalid = "invalid_streak"
 )
 
+// skipReason is why a call was skipped, as the Cause of its error.
+type skipReason string
+
+func (r skipReason) Error() string { return string(r) }
+
 const codeUtilityPaused = "utility_paused"
 
 // The Utility job codes: no provider can run a Utility job, or the model's
@@ -278,7 +283,7 @@ func pausedError(reason string, limit int) *Error {
 	if reason == skippedInvalid {
 		msg = "Background AI purpose is paused until tomorrow after repeated invalid answers"
 	}
-	return &Error{Status: http.StatusConflict, Code: codeUtilityPaused, Message: msg}
+	return &Error{Status: http.StatusConflict, Code: codeUtilityPaused, Message: msg, Cause: skipReason(reason)}
 }
 
 // runUtilityChecked makes one Utility call through run, which passes the usage

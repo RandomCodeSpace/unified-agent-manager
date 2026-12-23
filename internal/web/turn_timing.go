@@ -38,6 +38,7 @@ func (m *Manager) observeTurnTimingLocked(s *webSession, state agentapi.TurnStat
 		}
 		s.turnTimings = append(s.turnTimings, timing)
 		s.activeTiming = len(s.turnTimings) - 1
+		s.openReviewRoundLocked(timing.ID)
 		m.publishTurnTimingLocked(s, timing)
 		return nil
 	}
