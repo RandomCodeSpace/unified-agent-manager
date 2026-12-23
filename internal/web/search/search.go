@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -181,23 +182,33 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 	return out, nil
 }
 
-// turnsOf names the turn of each hit, whose source_id is in sources. It reads
-// one row for each by its unique key; what cannot be read leaves the hit
+// turnsOf names the turn of each hit, whose source_id is in sources: one query
+// that finds each row by its unique key. What cannot be read leaves the hit
 // without a turn.
 func turnsOf(ctx context.Context, db *sql.DB, hits []Hit, sources []string) {
-	stmt, err := db.PrepareContext(ctx, `SELECT substr(user_message, 1, ?), timestamp FROM turns WHERE session_id = ? AND turn_index = ?`)
+	var values []string
+	args := []any{2 * maxTurnMessage}
+	for i, source := range sources {
+		if at := strings.LastIndex(source, turnMark); at >= 0 {
+			if n, err := strconv.Atoi(source[at+len(turnMark):]); err == nil {
+				values, args = append(values, "(?, ?, ?)"), append(args, i, source[:at], n)
+			}
+		}
+	}
+	if len(values) == 0 {
+		return
+	}
+	rows, err := db.QueryContext(ctx, `SELECT h.column1, substr(t.user_message, 1, ?), t.timestamp
+		FROM (VALUES `+strings.Join(values, ", ")+`) AS h CROSS JOIN turns AS t ON t.session_id = h.column2 AND t.turn_index = h.column3`, args...)
 	if err != nil {
 		return
 	}
-	defer func() { _ = stmt.Close() }()
-	for i, source := range sources {
-		at := strings.LastIndex(source, turnMark)
-		if at < 0 {
-			continue
-		}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var i int
 		var message, ended sql.NullString
-		if stmt.QueryRowContext(ctx, 2*maxTurnMessage, source[:at], source[at+len(turnMark):]).Scan(&message, &ended) != nil {
-			continue
+		if rows.Scan(&i, &message, &ended) != nil {
+			return
 		}
 		end, err := time.Parse(time.RFC3339, ended.String)
 		if err != nil {
