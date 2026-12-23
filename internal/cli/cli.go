@@ -79,6 +79,8 @@ usage:
   uam web service remove            remove the boot service uam web installs
   uam web token set                 set the access token from stdin
   uam thread --help                start and follow Threads from a script
+  uam stats read                   print the session stats from the text of
+                                   their QR codes on stdin
   uam source [--module <path>] <dir>
                                    write the source this build came from into
                                    dir, moved to the given Go module path
@@ -98,6 +100,8 @@ func Run(ctx context.Context, args []string) error {
 		return runThread(ctx, args[1:])
 	case "__web":
 		return runWebDaemon(args[1:])
+	case "stats":
+		return runStats(args[1:], os.Stdin, os.Stdout)
 	case "source":
 		return runSource(args[1:])
 	case "new", "dispatch", "attach", "last", "ls", "list", "stop", "restart", "rm", "kill-all", "profile", "doctor", "notify-closed", "__host", "__attach", "__opencode":
