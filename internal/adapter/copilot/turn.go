@@ -59,6 +59,7 @@ func (c *conversation) startTurnLocked() {
 	if c.unsettled == nil {
 		c.unsettled = make(chan struct{})
 	}
+	c.stopModeRetryLocked()
 	c.idleUnresolved, c.taskCompleted, c.autopilotStopped = false, false, false
 	c.completion = nil
 	c.completionReady = false
@@ -156,6 +157,7 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	c.foregroundIdle, c.turnRunning = true, false
 	c.planStopped = true
 	c.expirePlansLocked()
+	c.stopModeRetryLocked()
 	c.idleUnresolved = false
 	c.idles++
 	turn := agentapi.Turn{State: agentapi.TurnCompleted, Model: c.turnModel, Completion: c.completion}

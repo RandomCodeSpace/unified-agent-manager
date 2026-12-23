@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 // Runtime state is provider-owned. Optional here so older/test transports can
 // retain the existing conversation interface without pretending to support it.
 type executionSession interface {
+	// Execution can return a state beside an error: then only its Mode was read.
 	Execution(context.Context) (*agentapi.ExecutionState, error)
 	SetExecutionMode(context.Context, rpc.SessionMode) error
 }
@@ -26,14 +28,18 @@ func (a sdkSessionAdapter) Execution(ctx context.Context) (*agentapi.ExecutionSt
 	if err != nil {
 		return nil, err
 	}
+	if mode == nil {
+		return nil, errors.New("missing execution mode")
+	}
+	out := &agentapi.ExecutionState{Mode: string(*mode)}
 	objective, err := a.s.RPC.AutopilotObjective.GetState(ctx)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	if mode == nil || objective == nil {
-		return nil, errors.New("missing execution state")
+	if objective == nil {
+		return out, errors.New("missing execution state")
 	}
-	out := &agentapi.ExecutionState{Known: true, Mode: string(*mode)}
+	out.Known = true
 	if st := objective.State; st != nil {
 		out.Objective = &agentapi.AutopilotObjective{ID: st.ID, Objective: displaytext.Sanitize(st.Objective), Status: string(st.Status), TurnCount: st.TurnCount, PauseReason: cleanPointer(st.PauseReason), CompletionSummary: cleanPointer(st.CompletionSummary)}
 		if st.CreditLimit != nil {
@@ -86,34 +92,67 @@ func (c *conversation) refreshExecution(ctx context.Context) {
 	if c.closed || revision != c.executionRevision {
 		return
 	}
+	modeRead := state != nil && (state.Known || err != nil && state.Mode != "")
+	changed := true
 	if err != nil {
-		state = &agentapi.ExecutionState{}
+		last := agentapi.ExecutionState{}
 		if c.execution != nil {
-			*state = *c.execution
-			state.Known = false
+			last = *c.execution
+			last.Known = false
 		}
+		if modeRead {
+			last.Mode = state.Mode
+		}
+		state = &last
+		changed = c.execution == nil || !reflect.DeepEqual(state, c.execution)
 	}
 	c.execution = state
-	if state != nil && state.Known && state.Mode != "autopilot" {
+	if modeRead {
+		c.stopModeRetryLocked()
+	}
+	if modeRead && state.Mode != "autopilot" {
 		c.autopilotTurn = false
 		if c.idleUnresolved {
 			c.assistantIdleSeen = true
 			c.finishTurnLocked(nil, time.Now())
 		}
 	}
-	if err != nil && state.Mode == "" && c.idleUnresolved && c.retryMode == nil {
-		// Only the mode says whether the turn is over, and no CLI event has to
-		// come while a subagent runs.
-		c.retryMode = time.AfterFunc(webTasksRetry, func() {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.retryMode = nil
-			if c.idleUnresolved && !c.closed {
-				c.checkExecutionLocked()
-			}
-		})
+	if err != nil && state.Mode == "" && c.idleUnresolved {
+		c.retryModeLocked()
 	}
-	c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: state})
+	if changed {
+		c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: state})
+	}
+}
+
+// retryModeLocked reads the mode again after a while: only the mode says
+// whether the turn is over, and no CLI event has to come while a subagent runs.
+// Each failed read makes the wait twice as long, up to modeRetryMax times the
+// first one.
+func (c *conversation) retryModeLocked() {
+	if c.retryMode != nil {
+		return
+	}
+	c.modeWait = min(max(2*c.modeWait, webTasksRetry), modeRetryMax*webTasksRetry)
+	var timer *time.Timer
+	timer = time.AfterFunc(c.modeWait, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.retryMode == timer { // else the turn ended as it fired
+			c.retryMode = nil
+			c.checkExecutionLocked()
+		}
+	})
+	c.retryMode = timer
+}
+
+// stopModeRetryLocked ends the reads of retryModeLocked: the mode was read, or
+// the turn ended.
+func (c *conversation) stopModeRetryLocked() {
+	if c.retryMode != nil {
+		c.retryMode.Stop()
+	}
+	c.retryMode, c.modeWait = nil, 0
 }
 
 func (c *conversation) checkExecutionLocked() {

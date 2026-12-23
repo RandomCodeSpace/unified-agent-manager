@@ -205,9 +205,10 @@ type conversation struct {
 	listing, relist bool
 	// retryTasks reads the list again webTasksRetry after a failed read.
 	retryTasks *time.Timer
-	// retryMode reads the mode again webTasksRetry after a failed read, while
-	// the end of the turn waits for it (idleUnresolved).
+	// retryMode reads the mode again modeWait after a failed read, while the
+	// end of the turn waits for it (retryModeLocked).
 	retryMode *time.Timer
+	modeWait  time.Duration
 	// wake ends the turn uam started for a background subagent's result if
 	// Copilot does not start it (expectWakeLocked).
 	wake *time.Timer
