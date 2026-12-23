@@ -90,7 +90,10 @@ func TestEverySettingHasOnePlace(t *testing.T) {
 		}
 	}
 
-	places := map[string]int{"hidden_models": 1, "title_model": 1, "sdd_found": 1} // decode, and output only
+	places := map[string]int{
+		"hidden_models": 1, "title_model": 1, // decode
+		"sdd_found": 1, "remote_notice": 1, // output only
+	}
 	for key, n := range rows {
 		places[key] = n
 		if !inPatch[key] {
