@@ -1,0 +1,54 @@
+import { useCallback, useEffect, useState } from 'react';
+
+export type ThreadViews = Pick<typeof import('../components/Task'), 'Task' | 'NewTaskPane'>;
+let here: ThreadViews | null = null;
+const loadThreadViews = (): Promise<ThreadViews> => import('../components/Task').then((m) => (here = m));
+
+/**
+ * The code of a Thread, open or new: the largest part of the app, and off the first load, as Home shows none of it. It
+ * comes in at once for a view that waits for it (`wanted` names it), else as soon as the page is up (`loaded`) and
+ * idle, so the first Thread opens as fast as the next. Once here it is rendered directly: a lazy wrapper would hold the
+ * first Thread for React's fallback throttle (about 300 ms).
+ *
+ * A load that fails is tried again when another view waits, when the connection changes, and on `retry`. When a retry
+ * fails while the service is there, the service has a new version, whose files have other names: the page loads anew.
+ * `failed`: a view waits, its last try failed and none runs.
+ */
+export function useThreadViews(
+  { wanted, loaded, connected }: { wanted: string | null; loaded: boolean; connected: boolean },
+  load = loadThreadViews,
+) {
+  const [views, setViews] = useState(here);
+  // What a try is for. A press counts for the view and the connection it was made on.
+  const cause = (wanted || loaded) && `${wanted ?? ''} ${connected}`;
+  const [press, setPress] = useState({ cause: '', n: 0 });
+  const presses = press.cause === cause ? press.n : 0;
+  const attempt = cause && `${cause} ${presses}`;
+  const [failedAttempt, setFailedAttempt] = useState('');
+  useEffect(() => {
+    if (views || !attempt) return;
+    let over = false;
+    const run = () =>
+      void load().then(setViews, () => {
+        // A newer try speaks for itself.
+        if (over) return;
+        if (presses && connected) window.location.reload();
+        else setFailedAttempt(attempt);
+      });
+    if (wanted) {
+      run();
+      return () => {
+        over = true;
+      };
+    }
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1000));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const handle = idle(run);
+    return () => {
+      over = true;
+      cancel(handle);
+    };
+  }, [views, attempt, wanted, presses, connected, load]);
+  const retry = useCallback(() => setPress((p) => ({ cause: cause || '', n: p.n + 1 })), [cause]);
+  return { views, failed: !!wanted && failedAttempt === attempt, retry };
+}

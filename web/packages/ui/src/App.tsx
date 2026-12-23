@@ -80,6 +80,7 @@ import {
 } from './lib/useHashRoute';
 import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
+import { useThreadViews } from './lib/useThreadViews';
 import { COMPOSER_ID, useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
 import { UnreadableNotice } from './components/UnreadableNotice';
@@ -103,14 +104,6 @@ export { keysTaken, popupOpen, sessionsUpdate, threadCovered } from './lib/overl
 /** Settings and Routines are off the first paint: each loads with its first open and stays. */
 const SettingsView = lazy(() => import('./components/Settings').then((m) => ({ default: m.SettingsView })));
 const RoutinesView = lazy(() => import('./components/Routines').then((m) => ({ default: m.RoutinesView })));
-
-type ThreadViews = Pick<typeof import('./components/Task'), 'Task' | 'NewTaskPane'>;
-/**
- * A Thread, open or new: the largest part of the app, and off the first load, as Home shows none of it. Once here it is
- * rendered directly: a lazy wrapper would hold the first Thread for React's fallback throttle (about 300 ms).
- */
-let threadViews: ThreadViews | null = null;
-const loadThreadViews = () => import('./components/Task').then((m) => (threadViews = m));
 
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
 type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
@@ -310,21 +303,15 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
-  // A Thread's code comes in at once for a view that shows one, else as soon as the page is up and idle, so the first
-  // Thread opens as fast as the next.
-  const [views, setViews] = useState(threadViews);
-  const [viewsFailed, setViewsFailed] = useState(false);
-  const needsViews = state.selectedId || newTask || hashNewTask() ? 'now' : state.loaded && 'idle';
-  useEffect(() => {
-    if (views || !needsViews) return;
-    // Only a view that waits for it says that it failed; ahead of that, the view asks again.
-    const load = (waits: boolean) => void loadThreadViews().then(setViews, () => setViewsFailed(waits));
-    if (needsViews === 'now') return load(true);
-    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1000));
-    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
-    const handle = idle(() => load(false));
-    return () => cancel(handle);
-  }, [views, needsViews]);
+  const {
+    views,
+    failed: viewsFailed,
+    retry: retryViews,
+  } = useThreadViews({
+    wanted: state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask()),
+    loaded: state.loaded,
+    connected: state.connection === 'connected',
+  });
 
   // Focus the composer of a Task that was just created or chosen, once it is on screen; a read-only Task has nothing to type into,
   // and a rename the choosing double-click started keeps its input.
@@ -1036,19 +1023,6 @@ export default function App() {
         </Button>
       </EmptyPane>
     );
-  } else if (!views && ((newTask && newTaskProject) || shown)) {
-    // Its code is on its way, as its detail can be: one skeleton holds for both.
-    skeletonPane = true;
-    pane = viewsFailed ? (
-      <EmptyPane leading={leading}>
-        <h1 className="text-display-md">The page could not load this thread.</h1>
-        <Button variant="secondary" onClick={() => window.location.reload()}>
-          Reload
-        </Button>
-      </EmptyPane>
-    ) : (
-      <LoadingPane leading={leading} thread={!newTask} />
-    );
   } else if (newTask && newTaskProject && NewTaskPane) {
     pane = (
       <NewTaskPane
@@ -1127,8 +1101,21 @@ export default function App() {
         </Button>
       </EmptyPane>
     );
-  } else if (state.selectedId || !state.loaded) {
-    // The Task's detail, or the first snapshot, is on its way: a skeleton, never the placeholder that says there is nothing.
+  } else if (viewsFailed && (state.selectedId || newTaskProject)) {
+    skeletonPane = true;
+    pane = (
+      <EmptyPane leading={leading}>
+        <h1 className="text-display-md">The page could not load this thread.</h1>
+        {state.connection !== 'connected' && (
+          <p className="text-ui text-muted">It is tried again when the connection is back.</p>
+        )}
+        <Button variant="secondary" onClick={retryViews}>
+          Try again
+        </Button>
+      </EmptyPane>
+    );
+  } else if (state.selectedId || newTaskProject || !state.loaded) {
+    // The Task's detail, its code or the first snapshot is on its way: a skeleton, never the placeholder that says there is nothing.
     skeletonPane = true;
     pane = <LoadingPane leading={leading} thread={!!state.selectedId} />;
   } else {

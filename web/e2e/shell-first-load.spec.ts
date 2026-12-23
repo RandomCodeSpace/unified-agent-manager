@@ -1,5 +1,17 @@
 // What the page asks for before it shows, and a Thread opened before its code is there (web/packages/ui/src/App.tsx).
-import { conversation, expect, newThread, openHome, startThread, test, threadState } from './harness';
+import type { Page } from '@playwright/test';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  type Model,
+  type Project,
+} from './harness';
 
 /** The code of a Thread, open or new: Home shows none of it. */
 const THREAD_CODE = /\/assets\/Task-[\w-]+\.js$/;
@@ -51,14 +63,79 @@ test('a Thread opened before its code is there shows a skeleton, then its reply 
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 });
 
-test('a Thread whose code does not load says so, and Reload opens it', async ({ page, project, model }) => {
-  model.reply('say it', 'It is said.');
-  await startThread(page, project, 'say it');
-  await expect(conversation(page).getByText('It is said.')).toBeVisible();
+const unloaded = (page: Page) => page.getByRole('heading', { name: 'The page could not load this thread.' });
+
+/** Two finished Threads, the second on screen, on a page that then loses the way to a Thread's code. */
+async function withoutCode(page: Page, project: Project, model: Model) {
+  model.reply('say one', 'One is said.');
+  model.reply('say two', 'Two is said.');
+  await startThread(page, project, 'say one');
+  await expect(conversation(page).getByText('One is said.')).toBeVisible();
+  const one = page.url().split('#task=')[1];
+  await newThread(page, project);
+  await send(page, 'say two');
+  await expect(conversation(page).getByText('Two is said.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
   await page.route(THREAD_CODE, (route) => route.abort());
+  /** The same page from here on, until it is loaded anew. */
+  const mark = () => page.evaluate(() => void ((window as unknown as { same: boolean }).same = true));
+  const same = () => page.evaluate(() => !!(window as unknown as { same?: boolean }).same);
+  return { one, mark, same };
+}
+
+test('Try again asks for the code of a Thread again, and loads the page anew only when that fails too', async ({
+  page,
+  project,
+  model,
+}) => {
+  const { mark, same } = await withoutCode(page, project, model);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'The page could not load this thread.' })).toBeVisible();
+  await expect(unloaded(page)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
+  await mark();
+  // The service is there and still has no such file, as after an update: the page is loaded anew.
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(same).toBe(false);
+  await expect(unloaded(page)).toBeVisible();
+  await mark();
   await page.unroute(THREAD_CODE);
-  await page.getByRole('button', { name: 'Reload' }).click();
-  await expect(conversation(page).getByText('It is said.')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(conversation(page).getByText('Two is said.')).toBeVisible();
+  expect(await same()).toBe(true);
+});
+
+test('another Thread is asked for by itself after one whose code did not load', async ({ page, project, model }) => {
+  const { one, mark, same } = await withoutCode(page, project, model);
+  await page.reload();
+  await expect(unloaded(page)).toBeVisible();
+  await mark();
+  await page.unroute(THREAD_CODE);
+  await page.locator(`button[data-nav="${one}"]`).click();
+  await expect(conversation(page).getByText('One is said.')).toBeVisible();
+  expect(await same()).toBe(true);
+});
+
+test('with neither code nor detail a Thread says so, and opens by itself when the connection comes back', async ({
+  page,
+  project,
+  model,
+}) => {
+  const { mark, same } = await withoutCode(page, project, model);
+  // The page's event streams reach nobody until the case lets them.
+  let up = false;
+  const waiting: (() => void)[] = [];
+  await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
+    const connect = () => void ws.connectToServer();
+    if (up) connect();
+    else waiting.push(connect);
+  });
+  await page.reload();
+  await expect(unloaded(page)).toBeVisible();
+  await expect(page.getByText('It is tried again when the connection is back.')).toBeVisible();
+  await mark();
+  await page.unroute(THREAD_CODE);
+  up = true;
+  for (const connect of waiting) connect();
+  await expect(conversation(page).getByText('Two is said.')).toBeVisible();
+  expect(await same()).toBe(true);
 });
