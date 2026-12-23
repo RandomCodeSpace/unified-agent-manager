@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -94,10 +95,10 @@ func Find() string {
 
 // Skills are the names of the Spec Kit skills in dir that Copilot can load.
 func Skills(dir string) []string {
-	files, _ := filepath.Glob(filepath.Join(dir, skillsDir, "speckit-*", "SKILL.md"))
+	files, _ := fs.Glob(os.DirFS(dir), skillsDir+"/speckit-*/SKILL.md")
 	names := make([]string, len(files))
 	for i, f := range files {
-		names[i] = filepath.Base(filepath.Dir(f))
+		names[i] = path.Base(path.Dir(f))
 	}
 	return names
 }
@@ -112,7 +113,7 @@ func Ready(dir string) bool {
 			return false
 		}
 	}
-	info, err := os.Stat(filepath.Join(dir, ".specify", "templates", "tasks-template.md"))
+	info, err := fs.Stat(os.DirFS(dir), ".specify/templates/tasks-template.md")
 	return err == nil && info.Mode().IsRegular()
 }
 

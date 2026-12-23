@@ -70,7 +70,8 @@ func install(t *testing.T) (log func() string) {
 
 func TestPrepareInstallsOnlyWhatIsMissing(t *testing.T) {
 	log := install(t)
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "app [old]") // no pattern
+	must(t, os.Mkdir(dir, 0o700))
 	unwritten, err := Prepare(t.Context(), dir, Company{Extensions: []string{"git", "bug"}})
 	if err != nil || !unwritten || !Ready(dir) {
 		t.Fatalf("first = %v %v", unwritten, err)
