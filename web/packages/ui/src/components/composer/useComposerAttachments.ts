@@ -5,59 +5,42 @@ import {
   type ClipboardEvent,
   type Dispatch,
   type DragEvent,
-  type RefObject,
   type SetStateAction,
 } from 'react';
 import { useApi } from '../../ApiContext';
-import {
-  describeError,
-  isStatus,
-  newRequestId,
-  type Model,
-  type PromptSettings,
-  type Question,
-  type SessionDetail,
-} from '../../api';
+import { describeError, isStatus, newRequestId, type Model, type PromptSettings, type SessionDetail } from '../../api';
 import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, mediaRefusal, type Kind } from '../../lib/attachments';
-import { type Draft } from '../../lib/drafts';
 import { type Pending } from '../Attachments';
-import { IMAGES_ONLY, hasFiles, sentence, storedUpload, type Answering, type NewTask } from './shared';
+import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type Answering, type NewTask } from './shared';
+import { type MessageBoxState } from './useMessageBox';
 
 export function useComposerAttachments({
   session,
   newTask,
-  draft,
+  box,
   selectedModel,
   modelLabel,
   selection,
   locked,
   answering,
-  answerFirst,
-  answerImages,
-  files,
-  text,
-  caret,
-  pendingCaretRef,
-  textarea,
   setNotice,
 }: {
   session: SessionDetail;
   newTask?: NewTask;
-  draft: Draft | null;
+  box: MessageBoxState;
   selectedModel?: Model;
   modelLabel: string;
   selection: PromptSettings;
   locked: boolean;
   answering: Answering | null;
-  answerFirst: string;
-  answerImages: Question['images'] | undefined;
-  files: string[];
-  text: string;
-  caret: number;
-  pendingCaretRef: RefObject<number | null>;
-  textarea: RefObject<HTMLTextAreaElement | null>;
   setNotice: Dispatch<SetStateAction<string | null>>;
 }) {
+  const { draft, files } = box;
+  const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
+  // A question whose provider takes images lets its answer carry them; any other answer carries no files. A form
+  // of several questions takes none: an image would answer no one question.
+  const answerImages =
+    answering?.kind === 'question' && answering.questions.length === 1 ? answering.questions[0].images : undefined;
   const api = useApi();
   const fileInput = useRef<HTMLInputElement>(null);
   // Finished uploads come back from the draft as done chips; an image shows its stored copy.
@@ -177,9 +160,10 @@ export function useComposerAttachments({
   function keepAsText(u: Pending, updateText: (next: string, nextCaret: number) => void) {
     const pasted = u.text ?? '';
     removeUpload(u.key);
-    pendingCaretRef.current = caret + pasted.length;
+    const { text, caret } = box;
+    box.placeCaret(caret + pasted.length);
     updateText(text.slice(0, caret) + pasted + text.slice(caret), caret + pasted.length);
-    textarea.current?.focus();
+    box.textarea.current?.focus();
   }
 
   const dragProps = {
@@ -242,6 +226,7 @@ export function useComposerAttachments({
   };
 
   return {
+    answerImages,
     fileInput,
     uploads,
     setUploads,
@@ -263,3 +248,5 @@ export function useComposerAttachments({
     extras,
   };
 }
+
+export type ComposerAttachments = ReturnType<typeof useComposerAttachments>;

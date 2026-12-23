@@ -1,14 +1,4 @@
-import {
-  memo,
-  useContext,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../ApiContext';
 import {
   ACCOUNT_NOT_LINKED,
@@ -39,11 +29,12 @@ import {
   entersRiskiest,
   parseCommand,
   pruneFiles,
+  removeToken,
   triggerAt,
 } from '../lib/composer';
-import { NO_DRAFT, changeSettings, draftKey, draftSent, newTaskKey, readDraft } from '../lib/drafts';
+import { NO_DRAFT, changeSettings, draftSent } from '../lib/drafts';
 import { failureWords } from '../lib/failure';
-import { historyEntries, historyKey, lastPrompt, type Browsing } from '../lib/history';
+import { historyEntries, historyKey, lastPrompt } from '../lib/history';
 import { visibleModels } from '../lib/models';
 import {
   issueStart,
@@ -77,7 +68,6 @@ import { ComposerToolbar } from './composer/ComposerToolbar';
 import { UamMentions } from './composer/UamMentions';
 import {
   AFTER_SETUP,
-  ANSWER_FIRST,
   CARD_FIRST,
   COMPOSER_FORM,
   BUDGET_REACHED,
@@ -93,6 +83,9 @@ import {
 import { useComposerAttachments } from './composer/useComposerAttachments';
 import { useComposerModes } from './composer/useComposerModes';
 import { useComposerPickers } from './composer/useComposerPickers';
+import { useFill, useMessageBox } from './composer/useMessageBox';
+import { useRequest } from './composer/useRequest';
+import { useStableHandlers } from './composer/stable';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
@@ -108,25 +101,6 @@ export {
 } from './composer/shared';
 
 export const Composer = memo(ComposerView, sameComposerProps);
-
-type Handler = (...args: never[]) => unknown;
-
-/**
- * Functions that keep their identity across renders and call the latest of `handlers`, so a memoized child can skip
- * a keystroke's render without calling a stale closure. The set of names is fixed at the first render.
- */
-function useStableHandlers<T extends Record<string, Handler>>(handlers: T): T {
-  const latest = useRef(handlers);
-  useLayoutEffect(() => {
-    latest.current = handlers;
-  });
-  const [stable] = useState(() => {
-    const out: Record<string, Handler> = {};
-    for (const name of Object.keys(handlers)) out[name] = (...args: never[]) => latest.current[name](...args);
-    return out as T;
-  });
-  return stable;
-}
 
 /** Whether a Thread works now: its turn, a subagent or background task, or its open conversation's active objective. */
 function working(
@@ -156,11 +130,6 @@ function ComposerView({
   waiting = false,
 }: Readonly<ComposerProps>) {
   const api = useApi();
-  const answerFirst = answering?.kind === 'plan' ? 'Review the plan first.' : ANSWER_FIRST;
-  // A question whose provider takes images lets its answer carry them; any other answer carries no files. A form
-  // of several questions takes none: an image would answer no one question.
-  const answerImages =
-    answering?.kind === 'question' && answering.questions.length === 1 ? answering.questions[0].images : undefined;
   const { meta, metaError, settings: appSettings, dispatch, refreshMeta, openUsage, openAccount } = useApp();
   const budgetWarning = useBudgetWarning(session);
   // A send the service refused at the budget before this client saw it reached; it holds until the budget changes.
@@ -169,19 +138,11 @@ function ComposerView({
   const atBudget = !newTask && !subagent && (!!session.budget?.reached || budgetRefused === budgetKey);
   // The catalogs are still on their way: the pickers' slot holds a skeleton, since their values would be a guess.
   const catalogPending = !meta && !metaError;
-  // The draft this Task left behind (text, `@` files, finished uploads); read once, on mount.
-  const storageKey = newTask ? newTaskKey(newTask.projectId) : draftKey(session.id);
-  const [draft] = useState(() => readDraft(storageKey));
-  const [promptSettings, setPromptSettings] = useState<PromptSettings | null>(() => draft?.settings ?? null);
-  const [text, setText] = useState(draft?.text ?? '');
-  const [caret, setCaret] = useState(draft?.text.length ?? 0);
-  const [files, setFiles] = useState<string[]>(draft?.files ?? []);
-  /** Prompt history browsing (Up/Down/Escape); null until Up recalls an entry. */
-  const [browsing, setBrowsing] = useState<Browsing | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  /** A warning, not a failure: the question was answered elsewhere or withdrawn after the note went. */
-  const [notice, setNotice] = useState<string | null>(null);
+  const box = useMessageBox(session, newTask);
+  const { storageKey, text, setText, caret, setCaret, files, setFiles, browsing, setBrowsing, textarea } = box;
+  const request = useRequest(textarea);
+  const { busy, setBusy, error, setError, notice, setNotice, action } = request;
+  const [promptSettings, setPromptSettings] = useState<PromptSettings | null>(() => box.draft?.settings ?? null);
   const [steerUnavailable, setSteerUnavailable] = useState('');
   const [outcome, setOutcome] = useState<Submission | null>(null);
   const resultStorageKey = `uam:command-result-dismissed:${session.id}`;
@@ -205,7 +166,6 @@ function ComposerView({
       gone.current = true;
     };
   }, []);
-  const refocus = useRef(false);
   const live = LIVE.includes(session.state);
   // A stop the service took holds "Stopping…" until the turn ends: the provider may take seconds to wind down.
   const [stopping, setStopping] = useState(false);
@@ -266,12 +226,6 @@ function ComposerView({
   const mode = session.mode ?? 'safe';
   const modeUnknown = !newTask && !!session.mode_unknown;
 
-  const textarea = useRef<HTMLTextAreaElement>(null);
-  // A kept draft opens with the caret after it, as `caret` says: what is typed next goes on from there.
-  const pendingCaretRef = useRef<number | null>(draft?.text.length || null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
-  const [highlight, setHighlight] = useState(0);
-  const [executionOpen, setExecutionOpen] = useState(false);
   const pendingExecution = useRef<{ mode: 'interactive' | 'autopilot'; id: string } | null>(null);
   const asides = useAsides(session, live);
   const [asideCard, setAsideCard] = useState<{ open: boolean; phone: boolean; task: string } | null>(null);
@@ -282,31 +236,35 @@ function ComposerView({
   const attachments = useComposerAttachments({
     session,
     newTask,
-    draft,
+    box,
     selectedModel,
     modelLabel,
     selection,
     locked,
     answering,
-    answerFirst,
-    answerImages,
-    files,
-    text,
-    caret,
-    pendingCaretRef,
-    textarea,
     setNotice,
   });
 
-  const { attachmentIds, extras } = attachments;
+  const { answerImages, attachmentIds, extras } = attachments;
+
+  const pickers = useComposerPickers({
+    session,
+    newTask,
+    answering,
+    locked,
+    busy,
+    live,
+    autopilotOffered,
+    box,
+    setError,
+  });
 
   /** What an accepted send leaves behind: nothing (a command's prefill aside). */
   function clearBuffer(prefill = '') {
-    setText(prefill);
-    setCaret(prefill.length);
+    box.put(prefill);
     setFiles([]);
     attachments.setUploads([]);
-    setDismissed(null);
+    pickers.setDismissed(null);
   }
 
   const modes = useComposerModes({
@@ -327,9 +285,9 @@ function ComposerView({
     setUploads: attachments.setUploads,
     restoreUploads: attachments.restoreUploads,
     setBrowsing,
-    setDismissed,
+    setDismissed: pickers.setDismissed,
     textarea,
-    refocusRef: refocus,
+    giveFocusBack: request.giveFocusBack,
     busy,
     setBusy,
     setError,
@@ -358,30 +316,13 @@ function ComposerView({
   /** The question the composer shows: a form's open tab. */
   const asked = answering?.kind === 'question' ? answering.questions[modes.tab] : undefined;
 
-  // "Tell the agent why": the start of a reply goes first in the text box, once per press, with the caret at its end;
-  // a draft already there stays after it.
-  const [filled, setFilled] = useState(fill?.n);
-  if (fill && fill.n !== filled) {
-    setFilled(fill.n);
-    const next = text.startsWith(fill.text) ? text : text.trim() ? `${fill.text}\n\n${text}` : fill.text;
-    setText(next);
-    setCaret(next === text ? text.length : fill.text.length);
-  }
-  // Focus alone leaves the caret after a kept draft: it goes where the fill put it, after the start of the reply.
-  const placeFillCaret = useEffectEvent(() => {
-    textarea.current?.focus();
-    textarea.current?.setSelectionRange(caret, caret);
-  });
-  useEffect(() => {
-    if (fill?.n) placeFillCaret();
-  }, [fill?.n]);
+  useFill(box, fill);
 
   function updateText(next: string, nextCaret: number) {
-    setText(next);
-    setCaret(nextCaret);
-    setHighlight(0);
+    box.put(next, nextCaret);
+    pickers.setHighlight(0);
     setFiles((f) => pruneFiles(next, f));
-    if (!triggerAt(next, nextCaret)) setDismissed(null);
+    if (!triggerAt(next, nextCaret)) pickers.setDismissed(null);
     // Typing an answer replaces the open question's staged option(s): the answer is one or the other.
     if (answering && (answering.kind === 'plan' || asked?.custom) && modes.staged.length && next.trim())
       modes.choose(NO_CHOICES);
@@ -389,30 +330,12 @@ function ComposerView({
     if (next.trim() && next !== text) modes.stay();
   }
 
-  const pickers = useComposerPickers({
-    session,
-    newTask,
-    answering,
-    locked,
-    busy,
-    live,
-    autopilotOffered,
-    executionOpen,
-    text,
-    caret,
-    files,
-    setFiles,
-    setText,
-    setCaret,
-    updateText,
-    setError,
-    pendingCaretRef,
-    textarea,
-    dismissed,
-    setDismissed,
-    highlight,
-    setHighlight,
-  });
+  /** Takes an `@` file out of the message, its token in the text too. */
+  function removeFile(path: string) {
+    const next = removeToken(text, path);
+    setFiles((f) => f.filter((x) => x !== path));
+    updateText(next, Math.min(caret, next.length));
+  }
 
   // Open the same controls used by the toolbar after submission unlocks them.
   useEffect(() => {
@@ -442,23 +365,7 @@ function ComposerView({
       target.click();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [busy, commandAction, onRename, openUsage]);
-
-  // The textarea is disabled while a prompt is in flight, which drops focus; a send gives it back.
-  useEffect(() => {
-    if (busy || !refocus.current) return;
-    refocus.current = false;
-    // A secret has its own field in the text's place.
-    (textarea.current ?? document.getElementById('composer-secret'))?.focus();
-  }, [busy]);
-
-  // Applies a caret position chosen by a pick once the new text is in the DOM.
-  useLayoutEffect(() => {
-    const c = pendingCaretRef.current;
-    if (c === null) return;
-    pendingCaretRef.current = null;
-    textarea.current?.setSelectionRange(c, c);
-  }, [text]);
+  }, [busy, commandAction, onRename, openUsage, setError]);
 
   // When Stop leaves with the turn it ended, focus nothing else took since goes back to the text box.
   // Never on a touch screen, where the keyboard would rise over the conversation.
@@ -491,7 +398,7 @@ function ComposerView({
     )
       return;
     textarea.current?.focus();
-  }, [live, busy]);
+  }, [live, busy, textarea]);
 
   // After a turn that failed, was stopped or was interrupted, the last prompt can come back into an empty
   // composer: its text and its stored uploads (file references are not recorded on the item). Never sent by itself. Not
@@ -513,7 +420,7 @@ function ComposerView({
   function resend() {
     if (!resendable) return;
     const t = resendable.text ?? '';
-    pendingCaretRef.current = t.length;
+    box.placeCaret(t.length);
     updateText(t, t.length);
     attachments.setUploads(
       (resendable.attachments ?? []).flatMap((a) =>
@@ -646,7 +553,7 @@ function ComposerView({
       const file = attachments.held.current.get(u.key);
       return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];
     });
-    refocus.current = true;
+    request.giveFocusBack();
     setBusy('send');
     setError(null);
     const ended = draftSent(storageKey, modes.draftNow);
@@ -751,7 +658,7 @@ function ComposerView({
     ]);
     if (pending.current?.key !== key) pending.current = { key, id: newRequestId() };
     const id = pending.current.id;
-    refocus.current = true;
+    request.giveFocusBack();
     setBusy(promptMode);
     setError(null);
     const ended = draftSent(storageKey, modes.draftNow);
@@ -845,18 +752,6 @@ function ComposerView({
     return () => blockRun(false);
   }, [blockRun, runBlocked]);
 
-  async function action(label: string, op: () => Promise<unknown>) {
-    if (busy) return;
-    setBusy(label);
-    setError(null);
-    try {
-      await op();
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(null);
-    }
-  }
   const settings = (body: Parameters<typeof api.settings>[1]) => {
     const changed = changeSettings(
       { provider: session.provider, ...selection, mode },
@@ -953,14 +848,14 @@ function ComposerView({
     if (locked || !reopening.current) return;
     reopening.current = false;
     textarea.current?.focus();
-  }, [locked]);
+  }, [locked, textarea]);
 
   // The reply the owner would likely send next, as ghost text in the empty composer (Assist.tsx).
   const suggestion = useSuggestion(session, !!newTask || !!answering || locked || !!busy || text !== '');
   /** Puts the suggestion in the composer, the caret at its end; nothing is sent. */
   function takeSuggestion() {
     updateText(suggestion, suggestion.length);
-    pendingCaretRef.current = suggestion.length;
+    box.placeCaret(suggestion.length);
     textarea.current?.focus();
   }
 
@@ -1016,7 +911,7 @@ function ComposerView({
       if (step) {
         e.preventDefault();
         setBrowsing(step.browsing);
-        pendingCaretRef.current = step.text.length;
+        box.placeCaret(step.text.length);
         setText(step.text);
         setCaret(step.text.length);
         return;
@@ -1279,7 +1174,7 @@ function ComposerView({
         onPickCommandOption={(command, choiceName) => {
           const next = `/${command} ${choiceName} `;
           updateText(next, next.length);
-          pendingCaretRef.current = next.length;
+          box.placeCaret(next.length);
           dismissResult();
           textarea.current?.focus();
         }}
@@ -1317,7 +1212,7 @@ function ComposerView({
             />
           ))}
           {files.map((f) => (
-            <FileRefChip key={f} path={f} onRemove={() => pickers.removeFile(f)} />
+            <FileRefChip key={f} path={f} onRemove={() => removeFile(f)} />
           ))}
         </div>
       )}
@@ -1419,7 +1314,7 @@ function ComposerView({
           executionReason={pickers.executionReason}
           commandsError={pickers.commandsError}
           onRetryCommands={toolbarHandlers.onRetryCommands}
-          onExecutionOpenChange={setExecutionOpen}
+          onExecutionOpenChange={pickers.setExecutionOpen}
           onChooseMode={toolbarHandlers.onChooseMode}
           onChooseExecution={toolbarHandlers.onChooseExecution}
           stopButton={stopButton}

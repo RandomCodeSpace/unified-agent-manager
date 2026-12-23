@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, describeError, type Command, type FileEntry, type SessionDetail } from '../../api';
 import {
@@ -7,13 +7,15 @@ import {
   commandPending,
   commandReason,
   filterCommands,
-  removeToken,
   triggerAt,
 } from '../../lib/composer';
 import { withAside } from '../AskAside';
 import { type PickerItem } from '../InlinePicker';
 import { CommandRow, FileRow, commandLabel } from './Picker';
 import { LIST_ID, MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type Answering, type NewTask } from './shared';
+import { type MessageBoxState } from './useMessageBox';
+
+/** The list a `/`, `$` or `@` in the text opens (commands, skills, files), and the Task's commands it reads. */
 
 export function useComposerPickers({
   session,
@@ -23,21 +25,8 @@ export function useComposerPickers({
   busy,
   live,
   autopilotOffered,
-  executionOpen,
-  text,
-  caret,
-  files,
-  setFiles,
-  setText,
-  setCaret,
-  updateText,
+  box,
   setError,
-  pendingCaretRef,
-  textarea,
-  dismissed,
-  setDismissed,
-  highlight,
-  setHighlight,
 }: {
   session: SessionDetail;
   newTask?: NewTask;
@@ -46,23 +35,16 @@ export function useComposerPickers({
   busy: string | null;
   live: boolean;
   autopilotOffered: boolean;
-  executionOpen: boolean;
-  text: string;
-  caret: number;
-  files: string[];
-  setFiles: Dispatch<SetStateAction<string[]>>;
-  setText: Dispatch<SetStateAction<string>>;
-  setCaret: Dispatch<SetStateAction<number>>;
-  updateText: (next: string, nextCaret: number) => void;
+  box: MessageBoxState;
   setError: Dispatch<SetStateAction<string | null>>;
-  pendingCaretRef: RefObject<number | null>;
-  textarea: RefObject<HTMLTextAreaElement | null>;
-  dismissed: string | null;
-  setDismissed: Dispatch<SetStateAction<string | null>>;
-  highlight: number;
-  setHighlight: Dispatch<SetStateAction<number>>;
 }) {
   const api = useApi();
+  const { text, caret, files } = box;
+  /** The trigger whose list the owner closed: it stays closed until the text has another. */
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState(0);
+  /** The settings menu shows the execution modes, which are a command of the Task. */
+  const [executionOpen, setExecutionOpen] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const [commandVersion, setCommandVersion] = useState(0);
   const commandKey = `${session.id}:${session.open}:${live}:${session.mode}:${session.execution?.mode}:${commandVersion}`;
@@ -214,19 +196,11 @@ export function useComposerPickers({
       return;
     }
     const next = applyPick(text, trigger, argument ? item.key : `${trigger.kind}${item.key}`);
-    if (trigger.kind === '@') setFiles((f) => (f.includes(item.key) ? f : [...f, item.key]));
-    pendingCaretRef.current = next.caret;
-    setText(next.text);
-    setCaret(next.caret);
+    if (trigger.kind === '@') box.setFiles((f) => (f.includes(item.key) ? f : [...f, item.key]));
+    box.placeCaret(next.caret);
+    box.put(next.text, next.caret);
     setHighlight(0);
-    textarea.current?.focus();
-  }
-
-  // Go to file's Mention: `@path` at the end of the message, as an `@` pick would put it.
-  function removeFile(path: string) {
-    const next = removeToken(text, path);
-    setFiles((f) => f.filter((x) => x !== path));
-    updateText(next, Math.min(caret, next.length));
+    box.textarea.current?.focus();
   }
 
   /** The line under the picker's rows: a reason, an error; none when there is nothing to say. */
@@ -283,9 +257,9 @@ export function useComposerPickers({
 
   return {
     popup,
-    dismissed,
     setDismissed,
     setHighlight,
+    setExecutionOpen,
     setCommandVersion,
     commands,
     asideOK,
@@ -303,10 +277,11 @@ export function useComposerPickers({
     filesLoading,
     commandsLoading,
     pick,
-    removeFile,
     pickerNote: describePickerNote(),
     pickerEmpty: describePickerEmpty(),
     pickerTitle: describePickerTitle(),
     combo,
   };
 }
+
+export type ComposerPickers = ReturnType<typeof useComposerPickers>;

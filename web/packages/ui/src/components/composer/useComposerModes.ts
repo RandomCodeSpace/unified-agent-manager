@@ -106,7 +106,7 @@ export function useComposerModes({
   setBrowsing,
   setDismissed,
   textarea,
-  refocusRef,
+  giveFocusBack,
   busy,
   setBusy,
   setError,
@@ -141,7 +141,7 @@ export function useComposerModes({
   setBrowsing: Dispatch<SetStateAction<Browsing | null>>;
   setDismissed: Dispatch<SetStateAction<string | null>>;
   textarea: RefObject<HTMLTextAreaElement | null>;
-  refocusRef: RefObject<boolean>;
+  giveFocusBack: (yes?: boolean) => void;
   busy: string | null;
   setBusy: Dispatch<SetStateAction<string | null>>;
   setError: Dispatch<SetStateAction<string | null>>;
@@ -477,7 +477,7 @@ export function useComposerModes({
       askRiskConfirm(() => void sendAnswer(cannotSubmit, true));
       return;
     }
-    refocusRef.current = true;
+    giveFocusBack();
     answerInFlight.current = true;
     setBusy('answer');
     setError(null);
@@ -530,7 +530,7 @@ export function useComposerModes({
     stay();
     answerInFlight.current = true;
     // The pressed button goes with the question; a touch screen keeps its keyboard down.
-    refocusRef.current = !window.matchMedia(COARSE).matches;
+    giveFocusBack(!window.matchMedia(COARSE).matches);
     setBusy(how);
     setError(null);
     setNotice(null);
@@ -559,7 +559,7 @@ export function useComposerModes({
         ids?.rewound && ids.rewindKey === rewindKey
           ? { ...ids, key, prompt: newRequestId(), rewound: false }
           : { key, rewindKey, rewind: newRequestId(), prompt: newRequestId() };
-    refocusRef.current = true;
+    giveFocusBack();
     setBusy('send');
     setError(null);
     setEditNote(null);
