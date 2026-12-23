@@ -2,6 +2,8 @@
 // Usage:
 //   node --experimental-strip-types scripts/build.ts           # typecheck (app + e2e + scripts + worker) in parallel with vite build + precompress
 //   node --experimental-strip-types scripts/build.ts prebuild  # format check + lint + unit tests in parallel
+//   node --experimental-strip-types scripts/build.ts bundle    # vite build + precompress alone, for CI
+//   node --experimental-strip-types scripts/build.ts check     # format check + lint + typecheck in parallel, for CI
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -40,23 +42,31 @@ async function runAll(tasks: (() => Promise<void>)[]) {
   }
 }
 
+const format = () => node('oxfmt', 'oxfmt', ['--check', '.']);
+const lint = () => node('oxlint', 'oxlint', ['.']);
+const typecheck = [
+  () => node('typescript', 'tsc', ['--noEmit']),
+  () => node('typescript', 'tsc', ['--noEmit', '-p', 'e2e']),
+  () => node('typescript', 'tsc', ['--noEmit', '-p', 'tsconfig.scripts.json']),
+  () => node('typescript', 'tsc', ['--noEmit', '-p', 'packages/ui/worker']),
+];
+const bundle = async () => {
+  await node('vite', 'vite', ['build']);
+  await run(process.execPath, ['--experimental-strip-types', 'scripts/precompress.ts', '../internal/web/dist']);
+};
+
 if (mode === 'prebuild') {
   await runAll([
-    () => node('oxfmt', 'oxfmt', ['--check', '.']),
-    () => node('oxlint', 'oxlint', ['.']),
+    format,
+    lint,
     () => run(process.execPath, ['--experimental-strip-types', '--test', 'packages/ui/tests/*.test.ts']),
   ]);
 } else if (mode === 'build') {
-  await runAll([
-    () => node('typescript', 'tsc', ['--noEmit']),
-    () => node('typescript', 'tsc', ['--noEmit', '-p', 'e2e']),
-    () => node('typescript', 'tsc', ['--noEmit', '-p', 'tsconfig.scripts.json']),
-    () => node('typescript', 'tsc', ['--noEmit', '-p', 'packages/ui/worker']),
-    async () => {
-      await node('vite', 'vite', ['build']);
-      await run(process.execPath, ['--experimental-strip-types', 'scripts/precompress.ts', '../internal/web/dist']);
-    },
-  ]);
+  await runAll([...typecheck, bundle]);
+} else if (mode === 'bundle') {
+  await bundle();
+} else if (mode === 'check') {
+  await runAll([format, lint, ...typecheck]);
 } else {
   throw new Error(`unknown mode: ${mode}`);
 }

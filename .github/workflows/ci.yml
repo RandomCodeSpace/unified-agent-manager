@@ -46,7 +46,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -187,44 +187,32 @@ jobs:
           path: ${{ runner.temp }}/tested-tree
           retention-days: 7
 
-  web:
-    name: web
-    needs: changes
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.release == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+      # The web bundle that the Go tests, the browser pack and the release embed. It
+      # is built here and not in a job of its own: all of those wait for both, and
+      # a second job takes as long to start as the build. checks type-checks it.
       - name: Set up pnpm
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
 
       - name: Set up Node
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: web/.node-version
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
 
-      - name: Install web dependencies
-        run: pnpm --dir web install --frozen-lockfile
-
-      - name: Check web formatting (oxfmt)
-        run: pnpm --dir web run fmt:check
-
-      - name: Check code duplication (jscpd)
-        run: pnpm --dir web exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..
-
-      # prebuild runs lint and unit tests; web-tests shard 1 runs both with coverage.
-      - name: Typecheck and build web assets
+      - name: Build web assets
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         run: |
-          pnpm --dir web --config.enable-pre-post-scripts=false run build
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec node --experimental-strip-types scripts/build.ts bundle
           make check-web
 
       - name: Upload web assets
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-web-assets
@@ -264,11 +252,7 @@ jobs:
       - name: Install web dependencies
         run: pnpm --dir web install --frozen-lockfile
 
-      # Shard 1, the lightest, also lints and runs the unit tests.
-      - name: Lint web
-        if: matrix.shard == 1
-        run: pnpm --dir web run lint
-
+      # Shard 1, the lightest, also runs the unit tests.
       - name: Web unit tests with coverage
         if: matrix.shard == 1
         run: |
@@ -372,6 +356,31 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/docs check
 
+      - name: Set up pnpm
+        if: ${{ !cancelled() && (needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - name: Set up Node
+        if: ${{ !cancelled() && (needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: web/.node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # jscpd reads the Go files too.
+      - name: Check code duplication (jscpd)
+        if: ${{ !cancelled() && (needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..
+
+      - name: Check web formatting (oxfmt), lint and types
+        if: ${{ !cancelled() && needs.changes.outputs.web == 'true' }}
+        run: pnpm --dir web exec node --experimental-strip-types scripts/build.ts check
+
       # Here and not in changes, which every other job waits for.
       - name: Test the scripts of this workflow
         if: ${{ !cancelled() && needs.changes.outputs.full == 'true' }}
@@ -392,7 +401,7 @@ jobs:
   test-race:
     name: test-race
     if: needs.changes.outputs.race == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -482,7 +491,7 @@ jobs:
   test-ui:
     name: test-ui (${{ matrix.shard }}/${{ strategy.job-total }})
     if: needs.changes.outputs.e2e == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Playwright shards split the cases, so the pack stays inside the timeout as it grows.
@@ -558,7 +567,7 @@ jobs:
   coverage:
     name: coverage
     if: needs.changes.outputs.go == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -690,7 +699,7 @@ jobs:
   build-artifacts:
     name: build static binaries
     if: needs.changes.outputs.full == 'true' || needs.changes.outputs.web == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -803,7 +812,7 @@ jobs:
   snapshot:
     name: GoReleaser snapshot
     if: github.ref_type != 'tag' && needs.changes.outputs.release == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -901,7 +910,7 @@ jobs:
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [changes, web, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot]
+    needs: [changes, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -917,7 +926,6 @@ jobs:
             | ($c.reused != "true") as $run
             | {
                 checks: $run,
-                web: ($go or $web or $release),
                 "web-tests": $web,
                 "test-race": ($c.race == "true"),
                 coverage: $go,

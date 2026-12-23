@@ -67,8 +67,8 @@ The release workflow repeats the source-parent/child checks, rebuilds the UI
 with the pinned Node version, and refuses a bundle that differs from the tag,
 including extra ignored files. `make check-web` checks existing build output
 without rebuilding it.
-GoReleaser builds the UI for local snapshots; CI snapshots embed the bundle the
-CI web job built. For releases it checks and embeds the tagged bundle already
+GoReleaser builds the UI for local snapshots; CI snapshots embed the bundle that
+CI built. For releases it checks and embeds the tagged bundle already
 rebuilt and verified by the release verify job; the publishing job does not need
 Node.js or another UI build.
 Only the tag is pushed for the generated child; source PRs carry no bundle.
@@ -115,11 +115,11 @@ request's base, or for the queue the `main` the group builds on, so a batch is
 tested as its union) and prints which jobs are needed (`scripts/test-ci-changes`
 checks its rules):
 
-| Change | Jobs, besides `checks` (lint, govulncheck, gosec, the docs check and, on a pull request, the dependency review) |
+| Change | Jobs, besides `checks` (lint, govulncheck, gosec, the docs check and, on a pull request, the dependency review; for a Go or web change also jscpd, for a web change oxfmt, oxlint and the types) |
 | --- | --- |
 | Docs only (`docs/`, root `*.md`) | none |
-| Go (`cmd/`, `internal/`, `*.go`) | `web`, `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
-| Web (`web/`) | `web`, six `web-tests` shards (lint and unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
+| Go (`cmd/`, `internal/`, `*.go`) | `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
+| Web (`web/`) | six `web-tests` shards (unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
 | Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`, `scripts/smoke-binary`, `scripts/check-release`) | adds `snapshot` |
 | `scripts/queue-pr`, `scripts/update-model-prices.py` (CI never runs them) | none |
 | CI, `Makefile`, `scripts/ci-changes`, `scripts/ci-proven`, their tests, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
@@ -152,8 +152,8 @@ complete run of the commit, and a release accepts it. When a lookup fails, or a
 Go cache of this week does not exist yet, `main` runs that part completely. For a
 complete run in one piece, start CI by hand.
 
-The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
-builds the bundle once; every Go job and the snapshot embed that artifact.
+For any change that needs it, `changes` also builds the web bundle once; every Go
+job, the browser pack and the snapshot embed that artifact. `checks` type-checks it.
 On a full run `build-artifacts` builds the static `uam` and CLI test binary
 that `distros` runs; each `test-ui` shard builds its own `uam` while it installs
 the browser. `test-race` runs the race detector and `coverage` the uninstrumented
