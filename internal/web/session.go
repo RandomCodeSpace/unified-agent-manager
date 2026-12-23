@@ -617,8 +617,10 @@ type interaction struct {
 	// switched the Thread to Allow all while it waited.
 	switched    bool
 	autoRetried bool
-	// shipped is set when the owner's Ship allowed it (ship.go).
+	// shipped is set when the owner's Ship allowed it, and ship is what its
+	// limits say of the command (ship.go).
 	shipped bool
+	ship    *shipVerdict
 	// ownerDenied is set while the owner's Deny of this permission request is
 	// given, and stays once it is.
 	ownerDenied bool
@@ -630,10 +632,16 @@ type interaction struct {
 	reply chan agentapi.Answer
 }
 
-// public is ix as a browser sees it: Auto says yolo mode is answering it.
+// claimed reports whether ix does not wait for the user although it is
+// pending: uam answers it (yolo), or still finds out whether a Ship allows it.
+func (ix *interaction) claimed() bool {
+	return ix.yolo || ix.judged()
+}
+
+// public is ix as a browser sees it: Auto says uam is answering it.
 func (ix *interaction) public() agentapi.Interaction {
 	out := ix.Interaction
-	out.Auto = ix.yolo && ix.State == agentapi.InteractionPending
+	out.Auto = ix.claimed() && ix.State == agentapi.InteractionPending
 	return out
 }
 
@@ -711,7 +719,7 @@ func (s *webSession) openCompactAt() int {
 
 func (s *webSession) pendingKinds() (permissions, questions int) {
 	for _, ix := range s.interactions {
-		if ix.State != agentapi.InteractionPending || ix.yolo {
+		if ix.State != agentapi.InteractionPending || ix.claimed() {
 			continue
 		}
 		if ix.Kind == agentapi.InteractionPermission {

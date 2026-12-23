@@ -905,7 +905,7 @@ func (m *Manager) upsertInteractionLocked(s *webSession, in agentapi.Interaction
 	}
 	// Claimed first, so the browser never sees a yolo request wait for the user.
 	m.autoAllowLocked(s, cur)
-	if asked && !cur.yolo {
+	if asked && !cur.claimed() {
 		m.childAskLocked(s, cur)
 	}
 	m.publishInteractionLocked(s, cur)

@@ -1610,10 +1610,68 @@ func fetchBranch(ctx context.Context, dir, branch string) error {
 // request ix, whatever s's mode: only in a turn one of the Ship's own messages
 // started, not in one of the owner's or of another Thread. To leave the
 // provider's sandbox is more than the click gave: the repository's hooks would
-// leave it too. The caller holds mu.
+// leave it too. While ix.judged it is not known yet (judgeShipLocked). The
+// caller holds mu.
 func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
-	return s.shipping() && s.activeTiming >= 0 && s.turnOrigin == turnShip && ix.Kind == agentapi.InteractionPermission && ix.Cwd != "" && !ix.LeavesSandbox &&
-		shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}.allow(ix.Command)
+	if !s.shipping() || s.activeTiming < 0 || s.turnOrigin != turnShip || ix.Kind != agentapi.InteractionPermission || ix.Cwd == "" || ix.LeavesSandbox {
+		return false
+	}
+	l := shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}
+	if v := ix.ship; v == nil || v.limits != l || v.command != ix.Command {
+		m.judgeShipLocked(s, ix, l)
+	}
+	return ix.ship.allowed
+}
+
+// shipVerdict is whether limits allow command, false until known.
+type shipVerdict struct {
+	limits         shipLimits
+	command        string
+	known, allowed bool
+}
+
+// judged reports whether ix waits for its shipVerdict.
+func (ix *interaction) judged() bool {
+	return ix.ship != nil && !ix.ship.known
+}
+
+// judgeShipLocked finds out whether l allows ix's command without holding mu:
+// that reads the disk, and a slow one would hold up every Thread. Then the whole
+// decision runs again, on what holds by then: ix is answered, or waits for the
+// owner. The caller holds mu.
+func (m *Manager) judgeShipLocked(s *webSession, ix *interaction, l shipLimits) {
+	v := &shipVerdict{limits: l, command: ix.Command}
+	ix.ship = v
+	hook := m.shipRuleHook
+	m.wg.Go(func() {
+		defer log.Recover("ship permission", &m.mu)
+		if hook != nil {
+			hook()
+		}
+		allowed := false
+		func() {
+			defer log.Recover("ship rules") // then the owner decides
+			allowed = v.limits.allow(v.command)
+		}()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if ix.ship != v {
+			return
+		}
+		before := m.summaryLocked(s)
+		v.known, v.allowed = true, allowed
+		if ix.State != agentapi.InteractionPending || s.removed || m.closed {
+			return
+		}
+		if !m.autoAllowLocked(s, ix) {
+			m.childAskOnceLocked(s, ix)
+		}
+		if ix.ship == v && allowed {
+			ix.ship = nil // held for another reason: a later look reads the disk again
+		}
+		m.publishInteractionLocked(s, ix)
+		m.changedLocked(s, before)
+	})
 }
 
 // shipLimits is what a Ship's click allows: its repository on the host, its

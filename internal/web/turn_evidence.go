@@ -1173,7 +1173,7 @@ func (s *webSession) sinceYouLeft(mark, until time.Time) *SinceSummary {
 			held[ix.ToolCallID] = true
 		}
 		// One allowed by yolo or an assisted review never asked the owner.
-		if !ix.yolo && after(ix.Time) {
+		if !ix.claimed() && after(ix.Time) {
 			permissions++
 		}
 	}

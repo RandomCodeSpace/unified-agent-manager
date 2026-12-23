@@ -1271,3 +1271,77 @@ func (h *shipHost) asked() int {
 	defer h.mu.Unlock()
 	return h.lists
 }
+
+// While the disk is slow a request of a Ship's turn holds up no Thread and
+// waits for nobody. Once the disk answered, what holds by then decides it.
+func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		meanwhile  func(*Manager, *webSession) // mu is held
+		state      agentapi.InteractionState
+		resolution string
+	}{
+		{"allowed", func(*Manager, *webSession) {}, agentapi.InteractionAnswered, shipResolution},
+		{"the Ship ended", func(m *Manager, s *webSession) { m.dropShipLocked(s) }, agentapi.InteractionPending, ""},
+		{"the Ship ended and it came again", func(m *Manager, s *webSession) {
+			m.dropShipLocked(s)
+			m.upsertInteractionLocked(s, s.ixIdx["push"].Interaction)
+		}, agentapi.InteractionPending, ""},
+		{"Allow all", func(m *Manager, s *webSession) {
+			s.mode = store.ModeYolo
+			m.autoAllowPendingLocked(s, true)
+		}, agentapi.InteractionAnswered, switchedResolution},
+		{"stopped", func(m *Manager, s *webSession) { m.expirePendingLocked(s, "stopped") }, agentapi.InteractionExpired, "stopped"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, true)
+			h.ship(true)
+			waitUntil(t, "the message", func() bool { return len(sentTexts(h.conv)) == 1 })
+			h.conv.EmitTurn(agentapi.TurnWorking, "")
+			reads, answer := make(chan struct{}), make(chan struct{})
+			h.m.mu.Lock()
+			h.m.shipRuleHook = func() {
+				reads <- struct{}{}
+				answer <- struct{}{}
+			}
+			h.m.mu.Unlock()
+			go h.conv.EmitInteraction(agentapi.Interaction{
+				ID: "push", Kind: agentapi.InteractionPermission, Command: "git push -u origin " + h.branch, Cwd: h.wt, State: agentapi.InteractionPending,
+				Options: []agentapi.Option{{ID: "once", AllowOnce: true}, {ID: "deny", Reject: true}},
+			})
+			<-reads
+			if !lockWithin(&h.m.mu, 5*time.Second) {
+				<-answer
+				t.Fatal("the lock is held while the disk is read")
+			}
+			s := h.m.sessions[h.id]
+			permissions, _ := s.pendingKinds()
+			ix := s.ixIdx["push"]
+			if permissions != 0 || !ix.public().Auto || interactionOpen(ix) == nil {
+				t.Errorf("the request waits for the owner while the disk is read: %+v", ix.public())
+			}
+			tc.meanwhile(h.m, s)
+			h.m.mu.Unlock()
+			<-answer
+			waitUntil(t, "the decision", func() bool {
+				h.m.mu.Lock()
+				defer h.m.mu.Unlock()
+				return !ix.judged() && ix.State == tc.state && ix.Resolution == tc.resolution
+			})
+			if tc.state == agentapi.InteractionPending {
+				// It is the owner's, and its creator would know.
+				h.m.mu.Lock()
+				told := ix.told && !ix.public().Auto
+				h.m.mu.Unlock()
+				if !told {
+					t.Error("the request still waits for nobody")
+				}
+				if _, err := h.m.Answer(h.id, "push", agentapi.Answer{Decision: "deny"}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}

@@ -131,13 +131,19 @@ func (m *Manager) syncAssisted(provider string) {
 // the provider's policy or the request (one to leave the sandbox) leaves it to
 // a person, and also holds requests that use UAM itself (usesUAMLocked) and
 // calls preToolUse made ask.
-// It reports whether it claimed ix.
+// It reports whether it claimed ix, which it also does until it is known
+// whether the Ship allows it: then it runs again.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	ix.Hold = ""
-	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
-	shipped := s.mode != store.ModeYolo && !assisted && m.shipAllowsLocked(s, ix)
-	if s.mode != store.ModeYolo && !assisted && !shipped || !m.autoAnswerableLocked(s, ix) {
+	if !m.autoAnswerableLocked(s, ix) {
 		return false
+	}
+	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
+	shipped := false
+	if s.mode != store.ModeYolo && !assisted {
+		if shipped = m.shipAllowsLocked(s, ix); !shipped {
+			return ix.judged()
+		}
 	}
 	decision := allowOnceDecision(ix)
 	if s.mode != store.ModeYolo {
@@ -194,7 +200,7 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 	}
 	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: decision, Auto: true, Assisted: assisted}
 	mode, stopSeq, retried := s.mode, s.stopSeq, ix.autoRetried
-	ix.answering, ix.yolo, ix.assisted = true, true, assisted
+	ix.answering, ix.yolo, ix.assisted, ix.ship = true, true, assisted, nil
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("automatic approval", &m.mu)
@@ -213,7 +219,7 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			if s.conv == conv && s.mode == mode && s.stopSeq == stopSeq && s.ixIdx[id] == ix && !ix.autoRetried && !s.budget.Reached && s.stage == StageActive {
-				ix.autoRetried = true
+				ix.autoRetried, ix.ship = true, nil
 				before := m.summaryLocked(s)
 				if m.autoAllowLocked(s, ix) {
 					m.publishInteractionLocked(s, ix)

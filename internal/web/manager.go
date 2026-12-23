@@ -144,6 +144,9 @@ type Manager struct {
 	// branchReadHook, when set (under mu), runs after refreshBranches read
 	// git and before it applies the reads; tests interleave a switch there.
 	branchReadHook func()
+	// shipRuleHook, when set (under mu), runs before a Ship's limits read the
+	// disk for a permission request; tests make the disk slow there.
+	shipRuleHook func()
 	// pendingMu orders unsaved git work reads the same way (git_pending.go).
 	pendingMu sync.Mutex
 	// settingsMu orders settings changes, so the stored and published

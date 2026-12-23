@@ -56,11 +56,11 @@ func phaseText(s string, n int) string {
 }
 
 // oldestWait is the oldest request waiting for the owner, nil when none
-// does; a yolo claim does not wait.
+// does; a claimed one does not wait.
 func (s *webSession) oldestWait() *interaction {
 	var oldest *interaction
 	for _, ix := range s.interactions {
-		if ix.State == agentapi.InteractionPending && !ix.yolo && (oldest == nil || ix.Time.Before(oldest.Time)) {
+		if ix.State == agentapi.InteractionPending && !ix.claimed() && (oldest == nil || ix.Time.Before(oldest.Time)) {
 			oldest = ix
 		}
 	}
