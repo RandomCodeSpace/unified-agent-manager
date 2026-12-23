@@ -318,11 +318,17 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			}
 			next := *c.execution
 			next.Mode, next.Known = string(d.NewMode), false
-			if d.NewMode != rpc.SessionModeAutopilot {
-				c.autopilotTurn = false
-			}
 			c.execution = &next
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: &next})
+			if d.NewMode != rpc.SessionModeAutopilot {
+				c.autopilotTurn = false
+				if c.idleUnresolved {
+					// Nothing continues the turn. The read below can fail, and
+					// the CLI withholds session.idle while a shell runs.
+					c.assistantIdleSeen = true
+					c.finishTurnLocked(nil, ev.Timestamp)
+				}
+			}
 			c.checkExecutionLocked()
 		}
 		return
@@ -400,7 +406,9 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.checkExecutionLocked()
 			return
 		}
-		if agentID == "" && (!c.assistantIdleSeen || c.autopilotTurn) && (c.taskCompleted || d.Mode == nil || *d.Mode != rpc.SessionModeAutopilot || d.Aborted != nil && *d.Aborted) {
+		// An assistant.idle that ended nothing (idleUnresolved) leaves the end
+		// of the turn to this one.
+		if agentID == "" && (!c.assistantIdleSeen || c.autopilotTurn || c.idleUnresolved) && (c.taskCompleted || d.Mode == nil || *d.Mode != rpc.SessionModeAutopilot || d.Aborted != nil && *d.Aborted) {
 			c.finishTurnLocked(d.Aborted, ev.Timestamp)
 			c.autopilotTurn = false
 		}
