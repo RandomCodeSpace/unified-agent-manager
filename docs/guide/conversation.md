@@ -22,8 +22,8 @@ A turn starts with your prompt and ends in one line, such as
 files, how many and their lines. Select the files to open the turn's
 changes. Select the rest of the line to open the turn's details: what the
 agent tried, which permissions you granted or denied, what failed, the
-time and token split, the test result, the claims, side questions,
-subagents and links. Open a tool call there for its input, output and
+time and token split, the test result, the todos, the claims, side
+questions, subagents and links. Open a tool call there for its input, output and
 result. The line also says when a claim is contradicted, and when the
 turn stopped, was interrupted or failed. A failure is said once, on that
 line, with what to do. Point at the line, focus it or touch it for
@@ -167,6 +167,11 @@ UAM keeps the todos that a turn added or changed. When the list held
 others too, or when UAM cannot tell because they were removed, the turn
 says **Changed in this turn**. The last turn is among the earlier turns
 when it changed only a part of the current list.
+
+A turn's details have the same count, such as **Todos 2 of 6**. Select it
+to open the work column with that turn unfolded. On a narrow screen or a
+phone, the column opens as a sheet. When the current list is the one that
+the turn left, you see that list.
 
 Open **History** at the end of **Earlier turns** to trace changes and
 removed items.

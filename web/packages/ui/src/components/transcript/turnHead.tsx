@@ -19,7 +19,7 @@ import { dateTime } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecord, Receipts, useReceipts } from '../Receipts';
 import { useReferenceLedger } from '../References';
-import { SubagentChip, useFusionRoute, useLocateItem } from '../Subagents';
+import { SubagentChip, useActions, useFusionRoute, useLocateItem } from '../Subagents';
 import { TurnWaybill } from '../TurnWaybill';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
@@ -124,7 +124,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * The time, without "Took"; the files only when the turn changed files, opening the turn's changes; then, only because
  * the owner must know, the claims the record contradicts and an early end ("Stopped", "Interrupted", "Failed"). The rest
  * of the line opens the details under it: the activity counts and timeline, the time and token split, the test result,
- * the claims, the side questions, the subagents and the links. Copy and the turn's menu end the row on hover, on
+ * the todos the turn left, the claims, the side questions, the subagents and the links. Copy and the turn's menu end the row on hover, on
  * focus and on touch.
  */
 export const TurnHead = memo(
@@ -186,6 +186,9 @@ export const TurnHead = memo(
     const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: lineRef });
     const { contradicted, unrecorded } = useReceipts(stamps);
     const locate = useLocateItem();
+    const showTodos = useActions()?.todos;
+    // The todo list the turn left, once it changed one: the work column shows its rows.
+    const todo = !working && !agentId && timing?.todo?.total ? timing.todo : undefined;
     const lastCheck =
       !working && end && !agentId ? checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : []))) : null;
     // A failed test run a contradicted claim already stamps is said once, by the stamp, which opens it too.
@@ -233,6 +236,7 @@ export const TurnHead = memo(
       !!ledger.summary ||
       contradicted.length + unrecorded.length > 0 ||
       !!outcome.chips ||
+      !!todo ||
       !!timing?.output_tokens ||
       !!timing?.budget_wrap_at ||
       !!ending?.detail ||
@@ -374,7 +378,7 @@ export const TurnHead = memo(
                   entries={entries}
                   agent={!!agentId}
                 />
-                {(check || ledger.summary || subagents.length > 0 || outcome.chips) && (
+                {(check || todo || ledger.summary || subagents.length > 0 || outcome.chips) && (
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     {check && (
                       <Button
@@ -389,6 +393,17 @@ export const TurnHead = memo(
                         aria-label={`${check.text}. Show the command`}
                       >
                         {check.text}
+                      </Button>
+                    )}
+                    {todo && showTodos && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className={LINE_BUTTON}
+                        onClick={() => showTodos(timing!.id)}
+                        aria-label={`Todos ${todo.done ?? 0} of ${todo.total} done in this turn. Show them`}
+                      >
+                        {`Todos ${todo.done ?? 0} of ${todo.total}`}
                       </Button>
                     )}
                     {subagents.length > 0 && (

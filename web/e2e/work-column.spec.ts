@@ -159,3 +159,45 @@ async function startThreadBeside(page: Page, project: Project) {
   await send(page, 'something else');
   await expect(conversation(page).getByText('Another thread.')).toBeVisible();
 }
+
+test("a turn's details link to its todos: the closed column opens with the turn unfolded, on a phone the sheet does", async ({
+  page,
+  project,
+  model,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await twoLists(page, project, model);
+  const column = page.getByRole('complementary', { name: 'Work' });
+  const link = page.getByRole('button', { name: 'Todos 1 of 4 done in this turn. Show them' });
+  await page.getByRole('button', { name: 'Work column' }).click();
+  await expect(column).toBeHidden();
+  const details = conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .first();
+  await details.click();
+  await expect(link).toHaveText('Todos 1 of 4');
+  await link.click();
+  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'true');
+  await expect(turnRow(page, 'plan the site')).toBeFocused();
+  await expect(column.getByText('No token on this machine')).toHaveCount(2);
+
+  // The last turn's link unfolds what that turn changed.
+  await conversation(page)
+    .getByRole('button', { name: /Show this turn's details$/ })
+    .last()
+    .click();
+  await page.getByRole('button', { name: 'Todos 1 of 1 done in this turn. Show them' }).click();
+  await expect(turnRow(page, 'finish the index')).toBeFocused();
+  await expect(turnRow(page, 'plan the site')).toHaveAttribute('aria-expanded', 'false');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(column).toHaveCount(0);
+  await link.click();
+  const sheet = page.getByRole('dialog', { name: 'Work' });
+  await expect(turnRow(page, 'plan the site')).toBeFocused();
+  await expect(turnRow(page, 'plan the site')).toBeInViewport({ ratio: 1 });
+  // The turn's title leads to the conversation: the sheet makes way.
+  await sheet.getByRole('button', { name: 'Go to the turn “plan the site”' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(conversation(page).getByText('Planned.')).toBeInViewport();
+});

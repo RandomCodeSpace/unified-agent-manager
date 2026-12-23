@@ -554,6 +554,14 @@ test('a turn the provider began on its own after a prompt folds into the time th
   assert.equal(whole.calls, 25);
   assert.equal(whole.generation_ms, 100_000);
   assert.equal(whole.id, 'a');
+  // Its todo list is the last one kept: a turn the provider began keeps the whole of its prompt's.
+  const [one, three] = [{ total: 1 }, { total: 3 }];
+  const todoOf = (...todo) => {
+    const parts = [own, followUp, { ...followUp, id: 'b2' }].map((t, i) => ({ ...t, todo: todo[i] }));
+    return turnWithFollowUps(parts, parts[0]).todo;
+  };
+  assert.equal(todoOf(one, three), three);
+  assert.equal(todoOf(one, undefined, {}), one);
   // The same object while nothing changed; a follow-up still working is not folded yet.
   assert.equal(turnWithFollowUps(timings, own), whole);
   assert.equal(turnWithFollowUps([own, { ...followUp, ended_at: undefined, state: 'working' }], own), own);

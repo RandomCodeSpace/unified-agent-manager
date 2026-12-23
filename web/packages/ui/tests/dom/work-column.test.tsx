@@ -773,3 +773,77 @@ describe('a failed subagent in the live region', () => {
     await waitFor(() => expect(screen.getByText(`Subagent ${name} failed.`)).not.toBe(first));
   });
 });
+
+describe("the todos link in a turn's details", () => {
+  const LINK = 'Todos 3 of 6 done in this turn. Show them';
+  const openDetails = async () => {
+    const { user } = await openTask('t3');
+    const line = await waitFor(() => {
+      const button = document.querySelector<HTMLElement>('[data-reply="i1"] [data-turn-steps]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    await user.click(line);
+    return { user, link: await screen.findByRole('button', { name: LINK }) };
+  };
+  /** The Thread's list has a row the turn did not touch, so the turn's own list is another. */
+  const seedLonger = () => {
+    const state = mockData.seed();
+    const kept = state.turnTodos['tt-t3'];
+    const before = { id: 'before', title: 'From before', status: 'done', created_at: '2020-01-01T00:00:00Z' } as Todo;
+    state.tasks.find((t) => t.id === 't3')!.turn_activity = {
+      todos: { ...listOf([before, ...kept.todos]), touched: false, now: undefined },
+    };
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+  };
+
+  test('opens the work column with the turn unfolded and in focus; its title goes back to the turn', async () => {
+    wide();
+    localStorage.setItem('uam.workColumn', 'false');
+    seedLonger();
+    const { user, link } = await openDetails();
+    expect(link.textContent).toBe('Todos 3 of 6');
+    expect(document.querySelector('aside[data-work-column]')).toBeNull();
+    await user.click(link);
+    const turn = await screen.findByRole('button', { name: /turn at .*: 3 of 6 done, /i });
+    expect(turn.getAttribute('aria-expanded')).toBe('true');
+    await waitFor(() => expect(document.activeElement).toBe(turn));
+    expect(screen.getByText('Changed in this turn')).toBeTruthy();
+    expect(keptRows()).toHaveLength(6);
+    await user.click(screen.getByRole('button', { name: /^Go to the turn “Add a line to `uam doctor`/ }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-reply="i1"] .animate-flash, [data-reply="i1"].animate-flash')).toBeTruthy(),
+    );
+    // Folded again, the same link unfolds it again.
+    await user.click(turn);
+    expect(turn.getAttribute('aria-expanded')).toBe('false');
+    await user.click(link);
+    await waitFor(() => expect(turn.getAttribute('aria-expanded')).toBe('true'));
+  });
+
+  test('shows the current list when that is what the turn left, in the sheet on a narrow window', async () => {
+    const { user, link } = await openDetails();
+    await user.click(link);
+    const sheet = await screen.findByRole('dialog', { name: 'Work' });
+    const todos = within(within(sheet).getByRole('region', { name: 'Todos' }));
+    expect(todos.getByRole('heading').textContent).toBe('Todos3 of 6');
+    await waitFor(() => expect(document.activeElement).toBe(todos.getAllByRole('button')[0]));
+    expect(todos.queryByRole('button', { name: /^Earlier turns/ })).toBeNull();
+  });
+
+  test('on a narrow window the turn unfolds in the sheet, which its title closes', async () => {
+    seedLonger();
+    const { user, link } = await openDetails();
+    await user.click(link);
+    const sheet = await screen.findByRole('dialog', { name: 'Work' });
+    const turn = await within(sheet).findByRole('button', { name: /turn at .*: 3 of 6 done, /i });
+    await waitFor(() => expect(document.activeElement).toBe(turn));
+    // A fold keeps the sheet.
+    await user.click(turn);
+    await user.click(turn);
+    expect(sheet.isConnected).toBe(true);
+    await user.click(within(sheet).getByRole('button', { name: /^Go to the turn/ }));
+    await waitFor(() => expect(sheet.isConnected).toBe(false));
+  });
+});
