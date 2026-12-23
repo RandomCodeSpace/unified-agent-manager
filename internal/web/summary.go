@@ -38,7 +38,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default"), Agent: s.agent, OutputStyle: s.style, Skills: s.skillChoice, Context: s.context, Usage: s.usage, ModelsUsed: s.modelsUsed, Budget: m.budgetViewLocked(s), Handoff: s.handoff,
 		LastModel: s.lastModel, SubagentsRunning: s.runningSubagents(), BackgroundTasksRunning: s.runningBackgroundTasks(), Workdir: s.workdir, RealWorkdir: s.realWorkdir, ConversationID: s.convID,
 		Execution: s.shownExecution(), Sandbox: s.sandbox, State: s.state(), StateDetail: s.detail, InterruptedAt: s.interruptedAt, Open: s.conv != nil, Pending: permissions + questions,
-		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, Capabilities: capabilities, Queued: len(s.queue), QueuePaused: s.queuePaused,
+		CreatedAt: s.createdAt, UpdatedAt: s.updatedAt, Capabilities: capabilities, Queued: len(s.queue), QueuePaused: s.queuePaused, Sending: s.queueSending != nil,
 		Mode: string(s.mode), ModeUnknown: s.modeUnknown, Stage: s.stage, SettledAt: s.settledAt, SettledBy: s.settledBy, ArchivedAt: s.archivedAt, SpawnedBy: s.spawnedBy, RoutineID: s.routineID, Pinned: s.pinned, SpecRev: s.specRev, NoSettleSuggestion: s.noSettle,
 		Ask: s.pendingAsk(), Denied: s.deniedLast(), GrantsClearedAt: s.grantsClearedAt, EventAt: s.eventAt, Compacting: s.compacting && s.conv != nil, CompactingBackground: s.compactingBackground && s.conv != nil, CompactThreshold: s.openCompactAt(), CompactFirstAt: s.compactFirstFrom(),
 		Diff:       s.diff,

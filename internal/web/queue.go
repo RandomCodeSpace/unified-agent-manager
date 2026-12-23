@@ -237,7 +237,10 @@ func (m *Manager) drain(s *webSession) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	onWay := m.summaryLocked(s)
 	s.queueSending = nil
+	// Published last: a head that comes back is in the queue again by then.
+	defer func() { m.changedLocked(s, onWay) }()
 	// The Thread may be idle now, with a step due (spec_auto.go).
 	defer m.specAutoEvaluateLocked(s)
 	if head.spec != nil {

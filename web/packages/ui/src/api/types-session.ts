@@ -180,6 +180,8 @@ export interface SessionSummary {
   queued?: number;
   /** The queue waits for the owner to resume or clear it; never set with an empty queue. */
   queue_paused?: boolean;
+  /** The queue's head is on its way to the agent: it has left `queued`, and its turn has not started. */
+  sending?: boolean;
   state: SessionState;
   state_detail?: string;
   /** When uam's own stop interrupted the turn, while the Thread stays interrupted; absent otherwise, also after a crash. */

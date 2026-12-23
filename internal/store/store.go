@@ -613,6 +613,9 @@ type WebState struct {
 	TerminalSession string `json:"terminal_session,omitempty"`
 	// Imported marks a conversation created outside this web service.
 	Imported bool `json:"imported,omitempty"`
+	// CreateRequest is the client-generated ID of the request that created
+	// the Task, so a repeat of it after a restart makes no second one.
+	CreateRequest string `json:"create_request,omitempty"`
 	// SpawnedBy is the ID of the Task whose uam_create_task call created
 	// this one; empty for a Task the owner created or imported.
 	SpawnedBy string `json:"spawned_by,omitempty"`

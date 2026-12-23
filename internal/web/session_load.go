@@ -129,6 +129,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.terminalID = web.TerminalSession
 		s.imported = web.Imported
 		s.nativeChanges = web.NativeChanges
+		s.createReq = web.CreateRequest
 		s.spawnedBy, s.wakeCreator = web.SpawnedBy, web.WakeCreator
 		s.autoInvestigation = web.AutoInvestigation
 		s.modeInherited = web.ModeInherited && s.spawnedBy != "" && s.mode == store.ModeYolo

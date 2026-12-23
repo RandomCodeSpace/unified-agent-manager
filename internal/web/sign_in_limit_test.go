@@ -318,3 +318,26 @@ func TestLoginLogsTheClientTheLimitCounts(t *testing.T) {
 		t.Fatalf("sign-in warnings = %v", seen)
 	}
 }
+
+// A script signs in for each command it runs. A correct token is no guess,
+// so many of them leave room for the sign-ins of others.
+func TestSignInLimiterDoesNotCountCorrectTokens(t *testing.T) {
+	t.Parallel()
+	l := newSignInLimiter()
+	l.succeeded(signInRequest("127.0.0.1:1"))
+	for i := range signInGlobal + 1 {
+		r := signInRequest("127.0.0.1:1")
+		if wait := l.admit(r); wait != 0 {
+			t.Fatalf("sign-in %d limited: %v", i+1, wait)
+		}
+		l.succeeded(r)
+	}
+	for i := range signInGlobal {
+		if wait := l.admit(signInRequest(fmt.Sprintf("10.0.%d.%d:1", i/256, i%256))); wait != 0 {
+			t.Fatalf("guess %d limited: %v", i+1, wait)
+		}
+	}
+	if l.admit(signInRequest("10.2.0.0:1")) == 0 {
+		t.Fatal("guesses are not limited any more")
+	}
+}

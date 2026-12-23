@@ -55,6 +55,9 @@ const (
 	HistoryUnavailable = "unavailable"
 )
 
+// MaxPromptBytes is the longest prompt the service takes.
+const MaxPromptBytes = 256 << 10
+
 // Prompt modes. While a turn runs, send is refused, queue holds the prompt
 // until the turn completes, and steer adds it to the running turn. While the
 // Task is idle, all three send it.
@@ -555,6 +558,9 @@ type SessionSummary struct {
 	// QueuePaused is set while the queue waits for the user to resume or
 	// clear it; it is never set with an empty queue.
 	QueuePaused bool `json:"queue_paused"`
+	// Sending is set while the queue's head is on its way to the agent: it
+	// has left Queued, and its turn has not started. The Task is not idle.
+	Sending bool `json:"sending,omitempty"`
 	// MessagesHeld counts the messages to or from this Thread that wait for
 	// the owner to allow them (messages.go).
 	MessagesHeld int `json:"messages_held,omitempty"`

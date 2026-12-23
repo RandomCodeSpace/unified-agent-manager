@@ -204,6 +204,14 @@ func TestListenAddressesAndLocalURL(t *testing.T) {
 			t.Fatalf("BeyondLoopback(%q) = %v", got, !loopback)
 		}
 	}
+	st := DaemonState{Listen: "0.0.0.0:8275"}
+	if u := st.ThreadURL("t1"); u != "http://127.0.0.1:8275/#task=t1" {
+		t.Fatalf("Thread address = %q", u)
+	}
+	st.PublicOrigins = []string{"https://uam.example.com", "https://other.example.com"}
+	if u := st.ThreadURL("t1"); u != "https://uam.example.com/#task=t1" {
+		t.Fatalf("Thread address with a public origin = %q", u)
+	}
 	for _, in := range []string{"example.com:8260", "uam.local:8260", ":8260", "127.0.0.1", "0.0.0.0:99999", "[fe80::1%eth0]:8260"} {
 		if got, err := ValidateListen(in); err == nil {
 			t.Fatalf("ValidateListen(%q) = %q, want an error", in, got)

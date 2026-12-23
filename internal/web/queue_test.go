@@ -519,3 +519,45 @@ func TestServiceStopSendsNothingAndKeepsTheQueuePaused(t *testing.T) {
 		t.Fatalf("after restart: state=%s queued=%d queue=%+v", d.State, d.Queued, d.Queue)
 	}
 }
+
+// A message that left the queue is on its way until its turn started: the
+// summary says so, and says when it is over, also for a turn that ended
+// before its send returned.
+func TestSummaryTellsAQueuedMessageOnItsWay(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	mustSubmit(t, m, sum.ID, "second", mustUUID(t), ModeQueue, SubmissionQueued)
+	arrived, release := make(chan struct{}), make(chan struct{})
+	conv.SetSendHook(func(context.Context, string) error {
+		close(arrived)
+		<-release
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		return nil
+	})
+	sub, _, err := m.Subscribe("")
+	noErr(t, err)
+	defer m.Unsubscribe(sub)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	<-arrived
+	if got := summaryOf(t, m, sum.ID); got.Queued != 0 || !got.Sending {
+		t.Fatalf("on its way = queued %d, sending %v", got.Queued, got.Sending)
+	}
+	close(release)
+	var last SessionSummary
+	waitUntil(t, "the end of the send as the last event", func() bool {
+		for {
+			select {
+			case frame := <-sub.Frames():
+				_, data, _ := strings.Cut(string(frame), "data: ")
+				var e sessionEvent
+				if strings.HasPrefix(string(frame), "event: session\n") && json.Unmarshal([]byte(data), &e) == nil {
+					last = e.Session
+				}
+			default:
+				return last.State == StateCompleted && last.Queued == 0 && !last.Sending
+			}
+		}
+	})
+}

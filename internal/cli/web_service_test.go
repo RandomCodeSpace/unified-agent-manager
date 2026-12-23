@@ -59,6 +59,9 @@ func testWebService(args []string) int {
 	}
 	cfg := web.DaemonConfig{Listen: opts.listen, PublicOrigins: opts.origins, LogHeaders: opts.logHeaders, Version: "test",
 		Providers: []agentapi.Provider{agenttest.NewProvider("fake", agentapi.Capabilities{})}}
+	if os.Getenv("UAM_TEST_WEB_SERVICE") == "script" {
+		cfg.Providers = []agentapi.Provider{scriptedProvider()}
+	}
 	if web.RunDaemon(cfg) != nil {
 		return 1
 	}
