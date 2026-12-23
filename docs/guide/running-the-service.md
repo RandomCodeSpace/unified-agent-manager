@@ -1,9 +1,9 @@
 ---
 id: guide/running-the-service
 kind: guide
-summary: Browser notifications, reconnecting, stopping/restarting uam web, network settings, listening beyond loopback, and reverse proxy setup.
+summary: Browser notifications, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
 status: current
-topics: [service, notifications, reconnect, reverse-proxy, loopback, daemon]
+topics: [service, notifications, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
 covers:
   - internal/daemonruntime/
   - internal/cli/web.go
@@ -20,7 +20,7 @@ Part of [[guide/index]].
 
 ## Notifications
 
-In Settings → This browser → Appearance & alerts, turn on **Notify me
+In **Settings → This browser → Appearance & alerts**, turn on **Notify me
 when a thread needs me or finishes** and allow notifications. On iPhone
 or iPad, [[guide/getting-started#Install as an app|add UAM to the Home Screen]],
 then sign in and enable notifications there.
@@ -93,7 +93,7 @@ retrying interrupted work.
 
 ## Resume interrupted turns
 
-Turn on **Settings → Conversation → Resume interrupted turns** to
+Turn on **Settings → Threads → Conversation → Resume interrupted turns** to
 continue unfinished work when the web service starts. The setting is
 off by default. If your shell runs `uam web` in `.bashrc`, the first
 shell that starts UAM after a reboot triggers recovery. Opening another
@@ -181,6 +181,59 @@ nothing. The error names the process that uses the folder. Stop that
 process, or set `UAM_CONFIG_DIR` to another folder for the second service.
 A crash or a power loss does not block the next start.
 
+## Access token and sign-ins
+
+Each browser signs in with the access token that `uam web` prints and then
+stays signed in for 30 days. Sign-in is required even on loopback. Too many
+wrong tokens from one address, or in total, block sign-in for up to ten
+minutes.
+
+If `uam web status` reports an unauthenticated legacy service, run
+`uam web stop`, then `uam web`. UAM refuses to reuse that service.
+
+When other local web services run on the computer you browse from, open UAM
+through its [[#Same-host HTTPS reverse proxy|HTTPS address]] or in a browser
+profile used only for UAM.
+
+### Log out
+
+**Settings → Server → UAM and access → Log out** ends this browser's
+sign-in, with all copies of its cookie and its file views. Other browsers
+stay signed in. The log-out survives restarts unless UAM cannot save
+`web-signed-out.json`. If the log reports that failure, fix the storage
+problem. Then [[#Replace the access token|replace the token]] to sign out
+every browser.
+
+### Replace the access token
+
+**If the token leaks, replace it at once.** This signs out every browser and
+interrupts active turns.
+
+1. Run `uam web stop`.
+2. Remove the token file `~/.config/uam/web-token` (or
+   `$UAM_CONFIG_DIR/web-token`).
+3. Run `uam web`. It prints a new token.
+
+To choose the token yourself, run `uam web token set` in place of step 2 and
+type it at the hidden prompt. The command also reads a private file.
+
+```sh
+uam web token set < my-token-file
+```
+
+Use 24 to 256 printable ASCII characters without spaces. UAM reads the first
+line and keeps the old token if the new one is not valid. Keep the token out
+of command arguments, shell history and the environment agents inherit.
+
+### File links
+
+**Treat file links as private.** Over HTTP, anyone with a signed link can use
+it without signing in, until it expires or access is revoked. A link of a
+Thread covers that Thread's files for 12 hours. A temporary link covers one
+file for five minutes. Over HTTPS, the browser also needs a valid cookie for
+that host and that file or Thread. For remote access, use an SSH tunnel or
+the [[#Same-host HTTPS reverse proxy|HTTPS address]].
+
 ## Listen beyond loopback
 
 Prefer the default loopback listener with SSH forwarding or HTTPS.
@@ -255,4 +308,4 @@ previews and published pages are sandboxed pages, and a
 proxy blocks the files they load from UAM.
 
 A public proxy exposes UAM's sign-in page to the internet. Protect the
-token and [[guide/getting-started#Sign in|rotate it if it leaks]].
+token and [[#Replace the access token|replace it if it leaks]].

@@ -29,7 +29,7 @@ request ID when retrying a prompt. Treat uncertain delivery as unresolved
 and inspect the Thread before issuing fresh work.
 See [[guide/conversation#Prompt delivery]].
 
-Treat file preview URLs as credentials. See [[guide/getting-started#Sign in]]
+Treat file preview URLs as credentials. See [[guide/running-the-service#File links]]
 for the difference between HTTP and HTTPS file access.
 
 ### Event stream
