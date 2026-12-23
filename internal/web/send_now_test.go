@@ -384,7 +384,7 @@ func TestSendNowAndTheProviderEnds(t *testing.T) {
 		prompts := conv.SteerPrompts()
 		prompts[len(prompts)-1].SteerAccepted("m-" + text)
 		conv.Exit("gone")
-		return nil
+		return m.flush() // a save before Send now has its answer
 	})
 	noErr(t, m.SteerQueued(sum.ID, ids[2]))
 	check := func(m *Manager) {

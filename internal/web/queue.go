@@ -69,10 +69,11 @@ func (m *Manager) awaitQueueLocked(s *webSession) {
 }
 
 // takenHead is the owner's prompt a drain or resend took from the queue until
-// its request is in the ledger; nil for none.
+// its request is in the ledger, or it is back in the queue; nil for none.
 func (s *webSession) takenHead() *QueuedPrompt {
 	h := s.queueSending
-	if h == nil || isPeerRequest(h.RequestID) || slices.ContainsFunc(s.commandSubmissions, func(sub Submission) bool { return sub.RequestID == h.RequestID }) {
+	if h == nil || isPeerRequest(h.RequestID) || slices.ContainsFunc(s.commandSubmissions, func(sub Submission) bool { return sub.RequestID == h.RequestID }) ||
+		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == h.RequestID }) {
 		return nil
 	}
 	return h
