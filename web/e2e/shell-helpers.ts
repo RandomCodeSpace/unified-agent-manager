@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { binary, expect, MOCK_MODEL, startService, stopService, type Project } from './harness';
+import { binary, copilotStarting, expect, MOCK_MODEL, startService, stopService, type Project } from './harness';
 
 /**
  * A service of the test's own, for cases that restart it: the worker's service
@@ -66,6 +66,8 @@ export async function ownService(
         },
       ],
     });
+    // As for the worker's own service: a busy machine can answer late.
+    await expect.poll(async () => copilotStarting(await api('GET', '/api/meta')), { timeout: 60_000 }).toBe(false);
     const project = (await api('POST', '/api/projects', { dir })) as Project;
     const page = await context.newPage();
     // Stops the service and starts it again on the same address with the same state.
