@@ -52,7 +52,6 @@ import {
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { RecentTasks } from './lib/recentTasks';
-import { NewTaskPane, Task } from './components/Task';
 import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from './components/taskActions';
 import { TryModelDialog } from './components/Assist';
 import { saveBlob } from './lib/assist';
@@ -104,6 +103,14 @@ export { keysTaken, popupOpen, sessionsUpdate, threadCovered } from './lib/overl
 /** Settings and Routines are off the first paint: each loads with its first open and stays. */
 const SettingsView = lazy(() => import('./components/Settings').then((m) => ({ default: m.SettingsView })));
 const RoutinesView = lazy(() => import('./components/Routines').then((m) => ({ default: m.RoutinesView })));
+
+type ThreadViews = Pick<typeof import('./components/Task'), 'Task' | 'NewTaskPane'>;
+/**
+ * A Thread, open or new: the largest part of the app, and off the first load, as Home shows none of it. Once here it is
+ * rendered directly: a lazy wrapper would hold the first Thread for React's fallback throttle (about 300 ms).
+ */
+let threadViews: ThreadViews | null = null;
+const loadThreadViews = () => import('./components/Task').then((m) => (threadViews = m));
 
 type ProjectDialog = { kind: 'add' } | { kind: 'edit'; project: Project } | null;
 type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
@@ -303,16 +310,32 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
+  // A Thread's code comes in at once for a view that shows one, else as soon as the page is up and idle, so the first
+  // Thread opens as fast as the next.
+  const [views, setViews] = useState(threadViews);
+  const [viewsFailed, setViewsFailed] = useState(false);
+  const needsViews = state.selectedId || newTask || hashNewTask() ? 'now' : state.loaded && 'idle';
+  useEffect(() => {
+    if (views || !needsViews) return;
+    // Only a view that waits for it says that it failed; ahead of that, the view asks again.
+    const load = (waits: boolean) => void loadThreadViews().then(setViews, () => setViewsFailed(waits));
+    if (needsViews === 'now') return load(true);
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1000));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const handle = idle(() => load(false));
+    return () => cancel(handle);
+  }, [views, needsViews]);
+
   // Focus the composer of a Task that was just created or chosen, once it is on screen; a read-only Task has nothing to type into,
   // and a rename the choosing double-click started keeps its input.
   const detailLocked = !!state.detail && readOnly(state.detail);
   useEffect(() => {
-    if (!mountedId || mountedId !== focusTask.current) return;
+    if (!views || !mountedId || mountedId !== focusTask.current) return;
     const box = document.getElementById(COMPOSER_ID);
     if (!detailLocked && !renaming) box?.focus();
     // A copy from before takes the focus too, and keeps it as the detail lands; one without a box leaves it to the detail.
     if (detailId || (box && document.activeElement === box)) focusTask.current = null;
-  }, [mountedId, detailId, detailLocked, selectTick, renaming]);
+  }, [views, mountedId, detailId, detailLocked, selectTick, renaming]);
 
   const { logout, onAuthLost } = useMemo(() => {
     const reset = () => {
@@ -548,6 +571,7 @@ export default function App() {
     setNotice,
     setFirstSendNotice,
     newTask,
+    paneReady: !!views,
     setNewTask,
     refreshMeta,
     dispatch,
@@ -997,6 +1021,7 @@ export default function App() {
     );
   }
   let pane: React.ReactNode;
+  const { Task, NewTaskPane } = views ?? {};
   // The terminal dock shows under a Task only; elsewhere (and under a view) it is hidden, its shell kept.
   let taskPane = false;
   let skeletonPane = false;
@@ -1011,7 +1036,20 @@ export default function App() {
         </Button>
       </EmptyPane>
     );
-  } else if (newTask && newTaskProject) {
+  } else if (!views && ((newTask && newTaskProject) || shown)) {
+    // Its code is on its way, as its detail can be: one skeleton holds for both.
+    skeletonPane = true;
+    pane = viewsFailed ? (
+      <EmptyPane leading={leading}>
+        <h1 className="text-display-md">The page could not load this thread.</h1>
+        <Button variant="secondary" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </EmptyPane>
+    ) : (
+      <LoadingPane leading={leading} thread={!newTask} />
+    );
+  } else if (newTask && newTaskProject && NewTaskPane) {
     pane = (
       <NewTaskPane
         key={newTask.projectId}
@@ -1022,7 +1060,7 @@ export default function App() {
         leading={leading}
       />
     );
-  } else if (shown) {
+  } else if (shown && Task) {
     taskPane = !view;
     pane = (
       <DetailsProvider

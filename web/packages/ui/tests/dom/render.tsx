@@ -8,6 +8,8 @@ import { UamApp } from '@uam/ui';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
+// The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
+import '../../src/components/Task';
 
 /** Like ByText, including the original spelling inside an inline UAM mark. */
 export const withUam = (expected: string | RegExp) => (_: string, el: Element | null) => {
