@@ -95,7 +95,8 @@ test('Try again asks for the code of a Thread again, and loads the page anew onl
   await mark();
   // The service is there and still has no such file, as after an update: the page is loaded anew.
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect.poll(same).toBe(false);
+  // Not a poll of same(): it fails when the load ends the page it asks.
+  await page.waitForFunction(() => !(window as unknown as { same?: boolean }).same);
   await expect(unloaded(page)).toBeVisible();
   await mark();
   await page.unroute(THREAD_CODE);
