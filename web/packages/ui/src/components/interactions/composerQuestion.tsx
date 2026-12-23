@@ -179,7 +179,7 @@ export function ComposerQuestion({
         {more && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-6 items-end justify-end bg-linear-to-t from-raised text-caption text-muted"
+            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-6 items-end justify-end bg-linear-to-t from-raised text-caption text-muted forced-colors:bg-[Canvas]"
           >
             <span className="flex items-center gap-0.5 bg-raised pl-1">
               More below

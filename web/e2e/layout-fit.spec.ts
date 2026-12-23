@@ -1,6 +1,6 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   askArgs,
   conversation,
@@ -15,6 +15,13 @@ import {
 } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
+
+/** In forced colours, which take a fill away, `cue` still has a ground: the text it lies over does not show through. */
+async function coversInForcedColours(page: Page, cue: Locator) {
+  await page.emulateMedia({ forcedColors: 'active' });
+  expect(await cue.evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+  await page.emulateMedia({ forcedColors: 'none' });
+}
 
 /** The pressable span of `target` through its centre, in px, on each axis: its box plus any hit area around it. */
 const hitSpan = (target: Locator) =>
@@ -63,6 +70,7 @@ test('Settings pages have one frame, selects no wider than 320px, a rail fade wh
   const fade = nav.locator(':scope > [aria-hidden="true"]').last();
   // The rail says so while pages are below its foot, and not at its end.
   await expect(fade.getByText('More below')).toBeVisible();
+  await coversInForcedColours(page, fade);
   /** While the rail scrolls, the fade sits on its visible foot; at its end it sits under the last page, over nothing. */
   const fadeFollows = async () => {
     const overflows = await nav.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
@@ -204,6 +212,35 @@ test('a phone keeps the Thread actions menu inside the screen when a label is lo
       }),
     )
     .toEqual({ left: true, right: true, page: 375 });
+});
+
+test('the Thread actions menu opens under its button with its right edge on it, also after the conversation scrolled', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('menu place', Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of the reply.`).join('\n\n'));
+  await startThread(page, project, 'menu place');
+  await expect(conversation(page).getByText('Line 80 of the reply.')).toBeVisible();
+  const button = page.getByRole('button', { name: 'Thread actions' });
+  const menu = page.getByRole('menu', { name: 'Thread actions' });
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const line of [80, 1]) {
+      await conversation(page).getByText(`Line ${line} of the reply.`, { exact: true }).scrollIntoViewIfNeeded();
+      await button.click();
+      await expect(menu).toBeVisible();
+      await expect
+        .poll(async () => {
+          const [b, m] = [(await button.boundingBox())!, (await menu.boundingBox())!];
+          const [right, below] = [m.x + m.width - b.x - b.width, m.y - b.y - b.height];
+          return Math.abs(right) < 2 && below >= 0 && below < 10;
+        })
+        .toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    }
+  }
 });
 
 test('a phone gives Home its title a row of its own, each line whole', async ({ page, uam, project, model }) => {
@@ -383,6 +420,7 @@ test('at 1024x600 a question shows every option, or says that more are below', a
   await send(page, 'pick platforms');
   const platforms = page.getByRole('group', { name: 'Which platforms should the release build?' });
   await expect(composer.getByText('More below')).toBeVisible();
+  await coversInForcedColours(page, composer.getByText('More below').locator('xpath=..'));
   await platforms.getByRole('radio', { name: 'platform 12' }).scrollIntoViewIfNeeded();
   await expect(composer.getByText('More below')).toHaveCount(0);
 });
