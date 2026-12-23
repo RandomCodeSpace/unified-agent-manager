@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	specLookPath = testSpecLookPath
+	startSaveRetry = 50 * time.Millisecond
 	os.Exit(m.Run())
 }
 

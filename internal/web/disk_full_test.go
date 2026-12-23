@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -317,4 +318,37 @@ func saveError(m *Manager) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.saveError
+}
+
+// A start on a full disk sends nothing by itself, as it cannot save that it
+// did. Once there is space the interrupted Threads go on, without a restart.
+func TestAStartOnAFullDiskContinuesOnceThereIsSpace(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []int{0, 1} {
+		t.Run(fmt.Sprintf("limit=%d", limit), func(t *testing.T) {
+			t.Parallel()
+			m, prov, st := newTestManager(t)
+			_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
+			noErr(t, err)
+			sum, _ := busySession(t, m, prov)
+			mustSubmit(t, m, sum.ID, "later", mustUUID(t), ModeQueue, SubmissionQueued)
+			st = restartEnds["crash"](t, m, st)
+			storeLimit(t, st, limit)
+			free := fillDisk(t, st)
+			p := agenttest.NewProvider("fake", allCaps)
+			p.AddConversation(sum.ConversationID, nil)
+			m = startManager(t, st, p)
+			pause()
+			if sent := sentIn(p, sum); len(sent) != 0 {
+				t.Fatalf("sent %q without a record", sent)
+			}
+			free()
+			if sent := recovered(t, m, p, sum.ID); len(sent) != 1 || !strings.HasPrefix(sent[0], "UAM restarted during your last turn") {
+				t.Fatalf("sent %q", sent)
+			}
+			if d := detail(t, m, sum.ID); queueTexts(d) != "later" || d.QueuePaused {
+				t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+			}
+		})
+	}
 }

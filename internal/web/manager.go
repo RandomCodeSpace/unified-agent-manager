@@ -717,12 +717,40 @@ func (m *Manager) Start(ctx context.Context) error {
 	go m.supervise("image loop", m.imageLoop)
 	if err := m.flush(); err != nil {
 		log.Warn("persist interrupted web sessions failed", "error", err)
-		m.mu.Lock()
-		for _, r := range resume {
-			r.s.resuming = nil // no continuation goes
+		m.wg.Add(1)
+		go m.openLineOnceSaved(resume)
+		return nil
+	}
+	m.openLine(resume)
+	return nil
+}
+
+// startSaveRetry is how long uam waits before it tries the save of a start
+// again. A variable so tests can shorten it.
+var startSaveRetry = 10 * time.Second
+
+// openLineOnceSaved is openLine once the start can be saved, such as when the
+// disk has space again: no turn may start that a restart would start again.
+func (m *Manager) openLineOnceSaved(resume []interruptedTurn) {
+	defer m.wg.Done()
+	defer log.Recover("save the start", &m.mu)
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-time.After(startSaveRetry):
 		}
-		m.mu.Unlock()
-	} else if len(resume) != 0 {
+		if m.flush() == nil {
+			m.openLine(resume)
+			return
+		}
+	}
+}
+
+// openLine lets uam start turns by itself: it continues resume, and what
+// waits to start may start.
+func (m *Manager) openLine(resume []interruptedTurn) {
+	if len(resume) != 0 {
 		m.wg.Add(1)
 		go m.resumeInterrupted(resume)
 	}
@@ -730,7 +758,6 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.lineOpen, m.lineUsed = true, true
 	m.startWaitingLocked()
 	m.mu.Unlock()
-	return nil
 }
 
 // supervise runs one of the Manager's loops until the Manager stops,
