@@ -159,9 +159,8 @@ In Safe and Assisted, UAM always leaves these requests to you:
   or a name put together from parts.
 
 UAM can also refuse without asking you. This happens when an agent types a
-protected command into a running shell, when too many commands already wait, and
-after two refusals of the same kind by a rule. Tell the agent to run the command
-on its own, or check the rule.
+protected command into a running shell, and when too many commands already wait.
+Tell the agent to run the command on its own.
 
 UAM reads the text of a command. It cannot predict all that a shell or a script
 does.
