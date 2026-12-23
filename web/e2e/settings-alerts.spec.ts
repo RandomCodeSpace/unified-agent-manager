@@ -1,4 +1,4 @@
-// Settings → Server → Alerts: a Thread's end reaches the owner's web address, and a problem there is a line on Health.
+// Settings → Server → Alerts to a web address: a Thread's end reaches the owner's web address, and a problem there is a line on Health.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
@@ -25,7 +25,7 @@ async function alertTarget() {
   return target;
 }
 
-const alerts = (page: Page) => page.getByRole('region', { name: 'Alerts', exact: true });
+const alerts = (page: Page) => page.getByRole('region', { name: 'Alerts to a web address', exact: true });
 
 test('alerts go to a saved address of which only the host is shown; a finished Thread arrives there, and a failure is a line on Health', async ({
   page,
@@ -36,7 +36,7 @@ test('alerts go to a saved address of which only the host is shown; a finished T
   model.on({ userMessage: 'Say hello' }, { content: 'Hello from the agent.' });
   const target = await alertTarget();
   try {
-    await openSettings(page, 'Alerts');
+    await openSettings(page, 'Alerts to a web address');
     const on = alerts(page).getByRole('switch', { name: 'Send alerts to a web address' });
     await expect(on).not.toBeChecked();
     await expect(on).toBeDisabled();
@@ -54,7 +54,7 @@ test('alerts go to a saved address of which only the host is shown; a finished T
     expect(JSON.parse(target.got[0])).toMatchObject({ kind: 'test', title: 'Test alert', url: `${uam.url}/` });
     // The saved address does not come back to a browser.
     await page.reload();
-    await openSettings(page, 'Alerts');
+    await openSettings(page, 'Alerts to a web address');
     await expect(alerts(page).getByText(target.host, { exact: true })).toBeVisible();
     await expect(on).toBeChecked();
     expect(await page.content()).not.toContain(SECRET);
@@ -68,7 +68,7 @@ test('alerts go to a saved address of which only the host is shown; a finished T
     expect(target.got[1]).not.toContain('Hello from the agent');
 
     target.status = 403;
-    await openSettings(page, 'Alerts');
+    await openSettings(page, 'Alerts to a web address');
     await alerts(page).getByRole('button', { name: 'Send a test' }).click();
     await expect(alerts(page).getByRole('status')).toHaveText('The address answered with error 403.');
     await openSettings(page, 'Health');
@@ -90,7 +90,7 @@ test.describe('on a phone', () => {
   test('the page fits the width, and each control takes a finger', async ({ page, uam }) => {
     await uam.api('PATCH', '/api/alerts', { url: 'https://hooks.example.invalid:8443/services/pack' });
     try {
-      await openSettings(page, 'Alerts');
+      await openSettings(page, 'Alerts to a web address');
       await expect(alerts(page).getByText('hooks.example.invalid:8443', { exact: true })).toBeVisible();
       const fits = async (count: number) => {
         const { wide, view } = await page.evaluate(() => ({

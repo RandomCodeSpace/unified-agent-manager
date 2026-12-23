@@ -26,7 +26,7 @@ const KINDS: { value: AlertKind; label: string }[] = [
 ];
 
 /**
- * Settings → Server → Alerts: the notices UAM also sends to one web address. The address can hold a secret, so the
+ * Settings → Server → Alerts to a web address: the notices UAM also sends to one web address. The address can hold a secret, so the
  * server gives back its host only; it is typed again to change it.
  */
 export function AlertsSettings() {
@@ -230,7 +230,7 @@ export function AlertsSettings() {
 
 export function AlertsPage() {
   return (
-    <Section id="alerts" title="Alerts">
+    <Section id="alerts" title="Alerts to a web address">
       <AlertsSettings />
     </Section>
   );

@@ -89,7 +89,7 @@ export function searchBrowser(add: AddSetting, { theme, motion }: SearchSources)
   add('browser', 'motion', 'Motion', 'animation reduced', motionLabels[motion], Object.values(motionLabels));
 }
 
-/** Appearance & alerts. The window keeps the theme and the motion, which its list and its search name too. */
+/** Appearance & notifications. The window keeps the theme and the motion, which its list and its search name too. */
 export function BrowserPage({
   theme,
   setTheme,
@@ -102,7 +102,7 @@ export function BrowserPage({
   setMotion: (motion: Motion) => void;
 }>) {
   return (
-    <Section id="browser" title="Appearance & alerts">
+    <Section id="browser" title="Appearance & notifications">
       <NotifyRow />
       <Row id="theme" label="Theme" help="Match system follows your OS's light or dark setting as it changes.">
         <Segmented

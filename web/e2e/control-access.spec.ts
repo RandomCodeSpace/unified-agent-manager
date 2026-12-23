@@ -153,7 +153,7 @@ test.describe('to a finger', () => {
     const nav = page.getByRole('navigation', { name: 'Settings sections' });
     await expect(nav).toBeVisible();
     await accessible(page, settings);
-    for (const label of ['Conversation', 'Projects & worktrees', 'Custom providers', 'Appearance & alerts']) {
+    for (const label of ['Conversation', 'Projects & worktrees', 'Custom providers', 'Appearance & notifications']) {
       await openSettings(page, label);
       const back = page.getByRole('button', { name: 'All settings' });
       await expect(back).toBeVisible();

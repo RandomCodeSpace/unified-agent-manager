@@ -83,7 +83,7 @@ paths, hosts, accounts, prompts, addresses, keys and values of variables.
 
 ## Notifications
 
-In **Settings → This browser → Appearance & alerts**, turn on **Notify me
+In **Settings → This browser → Appearance & notifications**, turn on **Notify me
 when a thread needs me or finishes** and allow notifications. On iPhone
 or iPad, [[guide/getting-started#Install as an app|add UAM to the Home Screen]],
 then sign in and enable notifications there.
@@ -113,7 +113,7 @@ notifications do not reach you on each computer. The address can be an ntfy
 topic, a Slack or Teams webhook, or a script of yours. This is off by default
 and applies to the server, not to one browser.
 
-1. Open **Settings → Server → Alerts**, enter the **Address** and choose
+1. Open **Settings → Server → Alerts to a web address**, enter the **Address** and choose
    **Save**. It must start with `https://`. `http://` works only for the
    computer that UAM runs on, such as `http://localhost:9000/`.
 2. Choose the **Format**. **Slack/Teams text** sends JSON with one field,
