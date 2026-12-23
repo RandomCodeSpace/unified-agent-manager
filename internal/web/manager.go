@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -333,9 +334,11 @@ type Manager struct {
 	tokens             tokenLedger   // guarded by mu; persisted by the existing flush loop
 	harness            *harnessUsage // optional local harness collector; snapshots guarded by mu
 	usageHome          string        // set by RunDaemon before Start; empty disables local discovery
-	ownPort            string        // guarded by mu; this service's port and public hosts (never_auto.go)
-	ownHosts           []string
-	address            DaemonState // guarded by mu; where a browser opens this service
+	// How an agent reaches this service (own_api.go), under mu: its port and
+	// public hosts, and what the reviewer of Assisted is told about them.
+	ownAddress    *regexp.Regexp
+	assistedRules string
+	address       DaemonState // guarded by mu; where a browser opens this service
 	// routines is the routine scheduler (routines.go).
 	routines routineState
 	// backups is the backup or restore under way and the passphrase tries

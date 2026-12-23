@@ -66,7 +66,8 @@ test('a request the reviewer did not approve says why it still asks', () => {
 });
 
 test('a request UAM holds after an approving review says why it still waits', () => {
-  const why = "It calls UAM's own API or uses its token, so no mode runs it without the owner.";
+  const why =
+    "It names UAM's own command, port or address. UAM works with the owner's rights, so only the owner can allow this.";
   const view = render(
     <InteractionCard
       session={session}
@@ -93,7 +94,7 @@ test('a request UAM holds after an approving review says why it still waits', ()
     />,
   );
   expect(screen.getByText('Assisted review (gpt-6-luna) asks for your decision.')).toBeTruthy();
-  expect(screen.queryByText(/no mode runs it/)).toBeNull();
+  expect(screen.queryByText(/only the owner can allow/)).toBeNull();
 });
 
 test('an unreviewed request shows no review, and an approved one reads as reviewed', () => {

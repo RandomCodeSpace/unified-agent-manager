@@ -604,7 +604,7 @@ func shipDiff(git *shipGit, base, head string) (diff string, files, left []strin
 		}
 		added, errA := strconv.Atoi(f[0])
 		deleted, errD := strconv.Atoi(f[1])
-		if errA != nil || errD != nil || credentialName(f[2], false, false) {
+		if errA != nil || errD != nil || credentialName(f[2]) {
 			left = append(left, f[2])
 			continue
 		}

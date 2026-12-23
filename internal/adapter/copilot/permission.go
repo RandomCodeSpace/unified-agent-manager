@@ -103,10 +103,6 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 		if r.ResolvedWorkingDirectory != nil {
 			in.Cwd = *r.ResolvedWorkingDirectory
 		}
-	case *rpc.PermissionRequestRead:
-		in.Files = []string{r.Path}
-	case *rpc.PermissionRequestWrite:
-		in.Files, in.FileWrite = []string{r.FileName}, true
 	case *rpc.PermissionRequestURL:
 		in.URLs = []string{r.URL}
 	case *rpc.PermissionRequestHook:
@@ -114,19 +110,10 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	}
 	switch r := d.PromptRequest.(type) {
 	case *rpc.PermissionPromptRequestPath:
-		in.PathAccess, in.Paths = string(r.AccessKind), r.Paths
+		in.PathAccess = string(r.AccessKind)
 		in.Command = cmp.Or(in.Command, deref(r.FullCommandText))
 	case *rpc.PermissionPromptRequestCommands:
 		in.Command = cmp.Or(in.Command, r.FullCommandText)
-	case *rpc.PermissionPromptRequestRead:
-		if !slices.Contains(in.Files, r.Path) {
-			in.Files = append(in.Files, r.Path)
-		}
-	case *rpc.PermissionPromptRequestWrite:
-		in.FileWrite = true
-		if !slices.Contains(in.Files, r.FileName) {
-			in.Files = append(in.Files, r.FileName)
-		}
 	case *rpc.PermissionPromptRequestURL:
 		if !slices.Contains(in.URLs, r.URL) {
 			in.URLs = append(in.URLs, r.URL)
@@ -296,7 +283,7 @@ func describePermission(d *rpc.PermissionRequestedData) (title, detail string) {
 }
 
 // hookShellCommand is the command of a shell call a preToolUse hook asked
-// about (uam asks for a never-automatic one); "" for any other call.
+// about (uam asks for one that uses UAM itself); "" for any other call.
 func hookShellCommand(tool string, args any) string {
 	m, _ := args.(map[string]any)
 	command, _ := m["command"].(string)

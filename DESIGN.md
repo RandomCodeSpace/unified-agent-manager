@@ -53,7 +53,7 @@ Red is for the button that confirms a loss, and for **Stop**. A button or menu
 entry that opens the confirmation looks as those beside it, or quieter: in
 Settings, what signs out, unlinks, removes or deletes has no fill.
 
-[[guide/approvals-and-safety#Approvals and questions]] · [[guide/approvals-and-safety#Never automatic]]
+[[guide/approvals-and-safety#Approvals and questions]] · [[guide/approvals-and-safety#Commands that use UAM]]
 
 ## Settings view
 

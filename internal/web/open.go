@@ -136,6 +136,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	}
 	req.Hooks.SubagentModel = m.subagentModel
 	req.SkillDirectories = m.skillDirs
+	req.AssistedInstructions = m.assistedRules
 	req.Instructions = m.placeInstructionsLocked(s)
 	if req.Instructions != "" {
 		s.toldBranch = s.branch // "" with noBranchNote

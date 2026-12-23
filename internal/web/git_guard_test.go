@@ -408,32 +408,74 @@ func TestGitGuardReadsACallWithoutItsFolder(t *testing.T) {
 	}
 }
 
-// Keys sent to a running shell are read as a command when they are one.
-func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
+// The guard reads what a script prints for a shell of its own, and the lines
+// that parse when the whole does not.
+func TestGitGuardReadsTheTextOfAScript(t *testing.T) {
 	t.Parallel()
-	keys := func(input string) agentapi.ToolUse {
-		return agentapi.ToolUse{Tool: "write_bash", Args: map[string]any{"shellId": "1", "input": input}}
-	}
-	for input, refused := range map[string]bool{
-		"git push -f origin HEAD:main\n":     true,
-		"git reset --hard{enter}":            true,
-		"timeout 9 git clean -fd\n":          true,
-		"cd repo && git clean -f\n":          true,
-		"git status\n":                       false,
-		"git push -u origin HEAD\n":          false,
-		"y\n":                                false,
-		"print('git push -f')\n":             false,
-		"":                                   false,
-		"{up}{enter}":                        false,
-		"git commit -m 'git push -f'{enter}": false,
+	for command, refused := range map[string]bool{
+		`bash -c "$(echo git reset --hard)"`:                                  true,
+		`bash -c "$(printf 'git push -f origin %s' main)"`:                    true,
+		`bash -c "$(printf 'git push -f origin b%d' "$N")"`:                   true,
+		"bash -c \"$(cat <<'EOF'\ngit clean -fd\nEOF\n)\"":                    true,
+		`bash -c "${CMD:-git reset --hard}"`:                                  true,
+		`bash -c "git push $F; git reset --hard"`:                             true,
+		"git reset --hard\nit's\n":                                            true,
+		"ls -la\nit's\n":                                                      false,
+		`bash -c "$(printf 'git log --format=%s -%d' x 5)"`:                   false,
+		`bash -c "$(echo git reset --hard | tee log)"`:                        false, // what another program prints
+		`git commit -m "$(printf 'fix: %s\n' 'no git reset --hard in here')"`: false,
 	} {
-		if got := gitGuardToolUse(keys(input), gitGuard{}); (got != "") != refused {
-			t.Errorf("%q: refused %q, want refused=%v", input, got, refused)
+		if got := gitGuardToolUse(shellUse(command), gitGuard{}); (got != "") != refused {
+			t.Errorf("%q: refused %q, want refused=%v", command, got, refused)
 		}
 	}
-	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"input": "git push -f"}}, gitGuard{}); got != "" {
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"command": "git push -f"}}, gitGuard{}); got != "" {
 		t.Errorf("read_bash refused: %s", got)
 	}
+}
+
+// A command near 64 KB takes a bounded amount of work to read.
+func TestGitGuardReadsLargeCommandsWithBoundedWork(t *testing.T) {
+	t.Parallel()
+	const size = 64 << 10
+	fill := func(unit string) string { return strings.Repeat(unit, size/len(unit)) }
+	nest := func(open, inner, shut string) string {
+		n := size / (len(open) + len(shut))
+		return strings.Repeat(open, n) + inner + strings.Repeat(shut, n)
+	}
+	for name, text := range map[string]string{
+		"lines before a parse error": fill("ls\n") + ")",
+		"nested substitutions":       nest(`echo "$(`, "ls", `)"`),
+		"nested loops":               nest("for a in b; do ", "ls", "; done"),
+		"many words":                 "ls" + fill(" word1"),
+		"many pipes":                 "ls" + fill(" | ls"),
+		"many scripts":               fill(`sh -c "$(printf '%s ' "${a:-b}${c:-d}${e:-f}" x)"; `),
+		"a script in scripts":        "sh -c " + nest(`"$(echo `, "ls", `)"`),
+		"many choices":               fill(`sh -c "${a:-b}${c:-d}${e:-f}${g:-h}"; `),
+	} {
+		left := maxReading
+		walkShellScript(text, 2, shellCall{left: &left}, func(shellCall) string { return "" })
+		if used := maxReading - left; used > maxReading*11/10 {
+			t.Errorf("%s took %d steps of %d", name, used, maxReading)
+		}
+	}
+}
+
+// The guard reads any text without a failure of its own.
+func FuzzGitGuard(f *testing.F) {
+	for _, command := range []string{
+		`cat "$a" "${a%x}" "${a:1:2}" "${a//x/$b}" "${a^^}" "${!a}" "${a@Q}" "${a:-$(echo b)}"`,
+		`f() { cat "$1$2"; }; f a b; set -- c; bash -c 'echo $0' d`,
+		"read a b <<< x; for i in {a..c} {1..3}; do echo $((i+1)); done | xargs y",
+		`cd x && (cd ../y; git -C z add .); env -S 'git add' .; export GIT_DIR=x`,
+		`sh -c "$(printf '%d %s' $n x)" "$(cat <<< y)"`,
+		"()0", "a=(0)&${a@A$ }", "cat <<EOF\n$(x)\nEOF",
+	} {
+		f.Add(command)
+	}
+	f.Fuzz(func(_ *testing.T, command string) {
+		gitGuardToolUse(shellUse(command), gitGuard{worktree: "/w", folder: "/w"})
+	})
 }
 
 // In a folder another unfinished Thread works in, commands that take in its

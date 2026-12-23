@@ -58,12 +58,11 @@ func TestAnEditInAnotherProjectIsHeldOrJudged(t *testing.T) {
 			mustSubmit(t, m, sum.ID, "work", mustUUID(t), ModeSend, SubmissionAccepted)
 			conv.EmitTurn(agentapi.TurnWorking, "")
 			ix := reviewed("edit", tc.review, assistedApprovalModel)
-			ix.ToolCallID, ix.PathAccess, ix.Paths = use.ToolCallID, "write", []string{file}
+			ix.ToolCallID, ix.PathAccess = use.ToolCallID, "write"
 			conv.EmitInteraction(ix)
 			waitUntil(t, "the request to be "+string(tc.state), func() bool { return interactionOf(t, m, sum.ID, "edit").State == tc.state })
 			// A second request that is allowed says that the first one was looked at.
 			ix = reviewed("read", "approve", assistedApprovalModel)
-			ix.Files = []string{"main.go"}
 			conv.EmitInteraction(ix)
 			waitUntil(t, "the next request", func() bool {
 				return (interactionOf(t, m, sum.ID, "read").State == agentapi.InteractionAnswered) == (tc.mode == "assisted")

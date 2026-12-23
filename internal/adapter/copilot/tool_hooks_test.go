@@ -42,7 +42,7 @@ func TestPreToolUseAskRaisesARequest(t *testing.T) {
 		verdict agentapi.ToolVerdict
 		want    string
 	}{
-		{agentapi.ToolVerdict{Ask: true, AskReason: "It names a credential file."}, "ask"},
+		{agentapi.ToolVerdict{Ask: true, AskReason: "It names UAM's own command."}, "ask"},
 		{agentapi.ToolVerdict{Ask: true, Deny: "git guard"}, "deny"},
 		{agentapi.ToolVerdict{}, ""},
 	} {

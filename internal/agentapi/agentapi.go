@@ -848,6 +848,9 @@ type OpenRequest struct {
 	// permission review with this model as the reviewer, on create and on
 	// every reopen. Open fails when the runtime does not apply it.
 	AssistedApprovalModel string
+	// AssistedInstructions are what that reviewer is told besides its own
+	// rules, now or when assisted review is turned on later.
+	AssistedInstructions string
 	// LeaveAutopilot starts the opened conversation in interactive mode when
 	// the provider kept it in autopilot; set after the owner reopens a
 	// Thread. Open fails when the runtime does not leave autopilot.
@@ -1856,19 +1859,15 @@ type Interaction struct {
 	// Secret is set on a question whose one answer goes to a command and
 	// never to the agent. No event, record, note or log may carry the answer.
 	Secret *SecretRequest `json:"secret,omitempty"`
-	// PathAccess and Paths are a request to use paths outside the
-	// workspace: the access ("read", "write" or "shell") and the paths.
-	PathAccess string   `json:"path_access,omitempty"`
-	Paths      []string `json:"-"`
+	// PathAccess is the access ("read", "write" or "shell") of a request to
+	// use paths outside the workspace.
+	PathAccess string `json:"path_access,omitempty"`
 	// Command is the command text of a shell request and Cwd the folder it
-	// runs in, when the provider says; Files the file a read or write
-	// request names, FileWrite saying which, and URLs the address a fetch
-	// request names: for the web service's own checks.
-	Command   string   `json:"-"`
-	Cwd       string   `json:"-"`
-	Files     []string `json:"-"`
-	FileWrite bool     `json:"-"`
-	URLs      []string `json:"-"`
+	// runs in, when the provider says; URLs are the addresses a fetch request
+	// names: for the web service's own checks.
+	Command string   `json:"-"`
+	Cwd     string   `json:"-"`
+	URLs    []string `json:"-"`
 	// LeavesSandbox is set on a request to run outside the provider's
 	// sandbox, so that one Assisted leaves to a person can say so.
 	LeavesSandbox bool `json:"-"`

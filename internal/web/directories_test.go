@@ -104,7 +104,7 @@ func TestDirectoryGrantLeavesPermissionPending(t *testing.T) {
 	setSession(m, s.ID, func(s *webSession) { s.conv = live })
 	dir := t.TempDir()
 	ix := onceRequest("external", "")
-	ix.Paths, ix.PathAccess = []string{dir}, "shell"
+	ix.PathAccess = "shell"
 	conv.EmitInteraction(ix)
 	got, err := m.changeDirectory(s.ID, false, "grant", dir)
 	noErr(t, err)

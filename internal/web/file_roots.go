@@ -91,7 +91,7 @@ func (r fileRoots) whyProject() string {
 // them under each spelling.
 func privatePath(rel string) bool {
 	rel = filepath.ToSlash(rel)
-	return credentialName(rel, false, false) || slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
+	return credentialName(rel) || slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
 		return strings.EqualFold(part, ".git") || strings.EqualFold(part, worktreesFolder)
 	})
 }
