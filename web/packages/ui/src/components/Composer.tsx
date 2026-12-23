@@ -299,7 +299,7 @@ function ComposerView({
       )}
 
       {/* A question, a plan or a secret: its text field and its buttons share one row (the answer row). */}
-      <div className={cn(answering && 'flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>
+      <div className={cn(answering && '@container/toolbar flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>
         {!settledRow && !answer.secret && (
           <MessageBox
             task={task}

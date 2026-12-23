@@ -19,6 +19,7 @@ import {
 import { flushSync } from 'react-dom';
 import { cn } from '../../lib/cn';
 import { corner } from './button';
+import { SwitchFace } from './switch';
 
 /**
  * What floats (DESIGN.md, Tactile): the `float` fill. Inside it `raised` is the same colour, so a part that paints
@@ -187,10 +188,13 @@ export const Menu = {
     side = 'bottom',
     align = 'end',
     sideOffset = 4,
+    grows = false,
     children,
     ...props
   }: ComponentProps<typeof BaseMenu.Popup> &
-    Pick<ComponentProps<typeof BaseMenu.Positioner>, 'side' | 'align' | 'sideOffset'>) {
+    Pick<ComponentProps<typeof BaseMenu.Positioner>, 'side' | 'align' | 'sideOffset'> & {
+      /** Its height changes while it is open, so it is placed again and never grows over its trigger. */ grows?: boolean;
+    }) {
     const { finalFocus } = useContext(DeferContext);
     // A menu of choices opens on the current one (as a select does), not on its first row, so Enter right
     // after opening keeps the setting. The first focus into each newly mounted popup moves to its checked radio.
@@ -211,7 +215,7 @@ export const Menu = {
           sideOffset={sideOffset}
           collisionPadding={8}
           // A menu is open for one choice: following its trigger would watch every scrolling ancestor while it is.
-          disableAnchorTracking
+          disableAnchorTracking={!grows}
           className="z-50 outline-hidden"
         >
           <BaseMenu.Popup
@@ -251,6 +255,26 @@ export const Menu = {
           {description && <span className="text-caption text-muted">{description}</span>}
         </span>
       </BaseMenu.RadioItem>
+    );
+  },
+  /** A radio item that draws its own choice: a stop on a track, a segment. */
+  RadioStop: BaseMenu.RadioItem,
+  /** An on/off row with a switch at its end; the menu stays open, so the switch is seen to move. */
+  SwitchItem({
+    className,
+    children,
+    description,
+    checked,
+    ...props
+  }: ComponentProps<typeof BaseMenu.CheckboxItem> & { checked: boolean; description?: ReactNode }) {
+    return (
+      <BaseMenu.CheckboxItem checked={checked} className={cn(itemClass, 'gap-3', className)} {...props}>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span>{children}</span>
+          {description && <span className="text-caption text-muted">{description}</span>}
+        </span>
+        <SwitchFace checked={checked} />
+      </BaseMenu.CheckboxItem>
     );
   },
   Label({ className, ...props }: ComponentProps<typeof BaseMenu.GroupLabel>) {

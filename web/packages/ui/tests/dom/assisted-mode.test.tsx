@@ -6,28 +6,28 @@ import { choose, openMenu, openTask, withUam } from './render';
 
 test('Assisted is an opt-in, clearly labelled mode where the provider supports it', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Settings: (.+ · )?Safe$/);
+  const menu = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
   const item = await menu.findByRole('menuitemradio', { name: /^Assisted/ });
-  expect(item.textContent).toContain('gpt-6-luna allows what it approves; the rest ask you.');
+  expect(item.textContent).toContain('A small model approves; the rest ask you');
   expect(item.getAttribute('aria-checked')).toBe('false');
   await user.keyboard('{Escape}');
   await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
-  await choose(user, /^Settings: (.+ · )?Safe$/, /^Assisted/);
-  expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Assisted$/ })).toBeTruthy();
-  const again = await openMenu(user, /^Settings: (.+ · )?Assisted$/);
+  await choose(user, /^Permissions: (.+ · )?Safe$/, /^Assisted/);
+  expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Assisted$/ })).toBeTruthy();
+  const again = await openMenu(user, /^Permissions: (.+ · )?Assisted$/);
   expect(again.getByRole('menuitemradio', { name: /^Assisted/ }).getAttribute('aria-checked')).toBe('true');
 });
 
 test('a Task whose provider lacks assisted permissions does not offer it', async () => {
   const { user } = await openTask('t3');
-  const menu = await openMenu(user, /^Settings: (.+ · )?Safe/);
+  const menu = await openMenu(user, /^Permissions: (.+ · )?Safe/);
   await menu.findByRole('menuitemradio', { name: /^Allow all/ });
   expect(menu.queryByRole('menuitemradio', { name: /^Assisted/ })).toBeNull();
 });
 
 test('a runtime that refused assisted shows it disabled with the reason', async () => {
   const { user } = await openTask('t4');
-  const menu = await openMenu(user, /^Settings: (.+ · )?Safe/);
+  const menu = await openMenu(user, /^Permissions: (.+ · )?Safe/);
   const item = await menu.findByRole('menuitemradio', { name: /^Assisted/ });
   expect(item.textContent).toContain('kept permission mode "manual"');
   expect(item.getAttribute('aria-disabled')).toBe('true');

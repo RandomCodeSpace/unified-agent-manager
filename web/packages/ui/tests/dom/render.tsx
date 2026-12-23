@@ -187,11 +187,12 @@ export async function fill(user: User, el: HTMLElement, text: string) {
   await user.paste(text);
 }
 
-/** Opens the composer's Tools panel from its row in the settings chip's menu; returns the panel. */
-export async function openTool(user: User, row: string | RegExp) {
-  const menu = await openMenu(user, /^Settings:/);
-  await user.click(await menu.findByRole('menuitem', { name: row }));
-  return within(await screen.findByRole('dialog', { name: 'Tools' }));
+/** Opens the composer's Tools panel from the ring on its row, on the tab named `tab`; returns the panel. */
+export async function openTool(user: User, tab: string) {
+  await user.click(await waitFor(() => document.getElementById('composer-tools')!));
+  const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
+  await user.click(await panel.findByRole('tab', { name: tab }));
+  return panel;
 }
 
 /** Opens the composer's Tools on Usage and saves a budget of `credits` AI credits from its form; returns the Budget region. */
