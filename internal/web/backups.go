@@ -356,6 +356,9 @@ func (m *Manager) backupProgress(id string) func(int64) {
 func (m *Manager) startBackupJob(id, kind string) (context.Context, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closed {
+		return nil, errShuttingDown
+	}
 	if r := m.backups.running; r != nil && r.Phase != backupFailed {
 		return nil, newError(http.StatusConflict, "a backup or restore is already running")
 	}
@@ -554,10 +557,16 @@ func (m *Manager) StartBackup(req BackupRequest, version string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	go m.runBackupJob("backup", id, func() error {
+	m.goBackupJob("backup", id, func() error {
 		return m.makeBackup(ctx, id, id, backupOptions{kind: backup.KindExport, usageDetail: req.UsageDetail, passphrase: req.Passphrase, version: version})
 	})
 	return id, nil
+}
+
+// goBackupJob runs the job id on its own. A stop of the service ends it
+// through its context and waits until its files are put away.
+func (m *Manager) goBackupJob(what, id string, job func() error) {
+	m.wg.Go(func() { m.runBackupJob(what, id, job) })
 }
 
 // runBackupJob runs the job id and ends it, also after a panic, so no turn

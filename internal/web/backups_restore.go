@@ -269,7 +269,7 @@ func (m *Manager) StartRestore(ctx context.Context, id string, req RestoreReques
 	if err != nil {
 		return err
 	}
-	go m.runBackupJob("restore", id, func() error {
+	m.goBackupJob("restore", id, func() error {
 		return m.restore(jobCtx, id, path, kind, a, dirs, secrets, version)
 	})
 	return nil

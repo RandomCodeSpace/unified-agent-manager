@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -140,5 +141,28 @@ func TestABackupSyncsItsFolder(t *testing.T) {
 	})
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("saveBackup = %v, want the folder's sync to fail", err)
+	}
+}
+
+// A stop of the service ends a running backup and waits until its files are
+// put away, so no half-made one stays behind.
+func TestAStopWaitsForARunningBackup(t *testing.T) {
+	t.Parallel()
+	e := newBackupEnv(t, true, nil)
+	ctx, err := e.m.startBackupJob("b", backup.KindExport)
+	noErr(t, err)
+	var away atomic.Bool
+	e.m.goBackupJob("backup", "b", func() error {
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond) // puts its files away
+		away.Store(true)
+		return ctx.Err()
+	})
+	noErr(t, e.m.Shutdown(t.Context()))
+	if !away.Load() {
+		t.Fatal("the service stopped while the backup still wrote")
+	}
+	if _, err := e.m.startBackupJob("c", backup.KindExport); !errors.Is(err, errShuttingDown) {
+		t.Fatalf("a backup after the stop: %v", err)
 	}
 }
