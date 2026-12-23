@@ -90,7 +90,10 @@ export const tag = () => Math.random().toString(36).slice(2, 8);
  * beside the custom models already there. A case that calls it puts
  * `custom_models` back with keepSettings.
  */
-export async function addMockModels(uam: Api, models: { model_id: string; display_name: string }[]) {
+export async function addMockModels(
+  uam: Api,
+  models: { model_id: string; display_name: string; efforts?: string[] }[],
+) {
   const saved = (await readSettings(uam)).custom_models!;
   const mock = saved.find((m) => m.model_id === 'mock-1')!;
   await uam.api('PATCH', '/api/settings', {

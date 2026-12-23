@@ -15,8 +15,8 @@ import { BottomSheet } from '../ui/reader';
 import { Tip } from '../ui/tooltip';
 import { PHONE_PICKER, type Choice } from './shared';
 
-/** The picker gives up width before the actions: its value truncates down to its glyph. */
-const SHRINK = 'min-w-0 shrink';
+/** The picker gives up width before anything after it: its value truncates down to its glyph. */
+const SHRINK = 'min-w-8 shrink-99';
 
 /**
  * One compact toolbar picker: the current value on a small ghost trigger, a radio menu to
@@ -31,13 +31,17 @@ export function Picker({
   heading,
   value,
   display,
+  detail,
+  spoken = display,
   choices,
   disabled,
   reason,
   hint,
   lock,
   columns,
+  notice,
   footer,
+  below,
   className,
   onChange,
 }: Readonly<{
@@ -48,6 +52,10 @@ export function Picker({
   heading?: string;
   value: string;
   display: string;
+  /** A quiet word after the value (the effort): in a short row it leaves before the value is cut. */
+  detail?: string;
+  /** The value and its detail in the tooltip and the accessible name. */
+  spoken?: string;
   choices: Choice[];
   disabled: boolean;
   reason?: string;
@@ -57,19 +65,31 @@ export function Picker({
   lock?: boolean;
   /** A head over the choices' columns (the model prices), aligned with the rows' text in the menu and the sheet. */
   columns?: ReactNode;
+  /** A first row over the choices: something about the value itself, and where to change that. */
+  notice?: { label: string; action: string; onSelect: () => void };
   /** A last row under the choices that opens somewhere else (the models hidden in Settings). */
   footer?: { label: string; onSelect: () => void };
+  /** What stands under the choices and stays in sight while they scroll. */
+  below?: (place: 'menu' | 'sheet') => ReactNode;
   className?: string;
   onChange: (value: string) => void;
 }>) {
   const face = (
     <>
       {icon}
-      <span className="min-w-0 max-w-36 truncate max-sm:max-w-24">{display}</span>
+      {/* One line: the detail wraps out of sight when both do not fit, and only then is the value cut; with room for a
+          letter or two alone it goes the same way, and the glyph stands for it. */}
+      <span className="flex h-lh min-w-0 flex-wrap gap-x-1 overflow-hidden">
+        <span className="flex h-lh min-w-0 flex-wrap overflow-hidden">
+          <span aria-hidden="true" className="h-lh w-0" />
+          <span className="max-w-[min(max-content,9rem)] min-w-0 grow basis-8 truncate">{display}</span>
+        </span>
+        {detail && <span className="shrink-0 text-muted">{detail}</span>}
+      </span>
       {lock ? (
         <Lock aria-hidden="true" className="!size-3 text-faint" />
       ) : (
-        <ChevronDown aria-hidden="true" className="!size-3 text-faint" />
+        <ChevronDown aria-hidden="true" className="!size-3 text-faint @max-md/toolbar:hidden" />
       )}
     </>
   );
@@ -83,7 +103,7 @@ export function Picker({
   // The value leads, since the trigger can be a bare glyph.
   const tip = (why?: string) => (
     <>
-      {`${label}: ${display}`}
+      {`${label}: ${spoken}`}
       {line(why)}
       {line(hint)}
     </>
@@ -100,7 +120,7 @@ export function Picker({
   const radios = useRef<HTMLDivElement>(null);
   // A choice locks the picker while it saves: the same trigger stays, so the menu or sheet runs its exit and focus returns to it.
   const why = disabled ? (reason ?? `${label} cannot change now`) : undefined;
-  const name = disabled ? `${label}: ${display}. ${reason ?? ''}${hint ? ` ${hint}.` : ''}` : `${label}: ${display}`;
+  const name = disabled ? `${label}: ${spoken}. ${reason ?? ''}${hint ? ` ${hint}.` : ''}` : `${label}: ${spoken}`;
   // A lock reads as a value, not a control turned off.
   const tone = lock
     ? 'text-body aria-disabled:cursor-default aria-disabled:opacity-100'
@@ -141,7 +161,7 @@ export function Picker({
             aria-label={name}
             aria-haspopup="dialog"
             aria-expanded={!!sheet}
-            className={cn(SHRINK, tone, className)}
+            className={cn(SHRINK, '@max-md/toolbar:px-1.5', tone, className)}
             onClick={() => !disabled && setSheet(true)}
           >
             {face}
@@ -156,7 +176,7 @@ export function Picker({
             initialFocus={() => radios.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? true}
             finalFocus={trigger}
           >
-            <PanelHead className="pt-2 pr-2 pl-4">
+            <PanelHead className="pt-2 pr-2.5 pl-4">
               <div className="flex min-h-7 min-w-0 items-center gap-2 [&_svg]:size-4 [&_svg]:shrink-0">
                 {icon}
                 <h2 className="min-w-0 flex-1 truncate text-title text-ink">{label}</h2>
@@ -165,6 +185,21 @@ export function Picker({
                 </Button>
               </div>
             </PanelHead>
+            {notice && (
+              <div className="px-2 pb-2">
+                <button
+                  type="button"
+                  className={cn(rowClass, 'min-h-11')}
+                  onClick={() => {
+                    setSheet(false);
+                    notice.onSelect();
+                  }}
+                >
+                  <span className="flex-1">{notice.label}</span>
+                  <span className="text-caption text-accent">{notice.action}</span>
+                </button>
+              </div>
+            )}
             <RadioGroup
               ref={radios}
               aria-label={label}
@@ -203,6 +238,7 @@ export function Picker({
                 </button>
               </div>
             )}
+            {below?.('sheet')}
           </BottomSheet>
         )}
       </>
@@ -225,7 +261,7 @@ export function Picker({
               variant="subtle"
               aria-disabled={disabled || undefined}
               aria-label={name}
-              className={cn(SHRINK, tone, className)}
+              className={cn(SHRINK, '@max-md/toolbar:px-1.5', tone, className)}
             />
           }
         >
@@ -236,30 +272,47 @@ export function Picker({
         side="top"
         align="start"
         sideOffset={6}
-        className={cn(columns ? 'min-w-80' : 'min-w-52', PHONE_PICKER)}
-      >
-        <Menu.RadioGroup value={value} onValueChange={(v) => onChange(v as string)}>
-          {lead && <Menu.Label>{heading ?? label}</Menu.Label>}
-          {/* Lined up with a radio row's text, past its indicator (`pl-7`). */}
-          {lead && columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
-          {ungrouped.map(item)}
-          {groups.map((group, i) => [
-            (lead || i > 0) && <Menu.Separator key={`separator-${group}`} />,
-            <Menu.Group key={group}>
-              <Menu.Label>{group}</Menu.Label>
-              {!lead && i === 0 && columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
-              {choices.filter((c) => c.group === group).map(item)}
-            </Menu.Group>,
-          ])}
-        </Menu.RadioGroup>
-        {footer && (
-          <>
-            <Menu.Separator />
-            <Menu.Item className="text-muted" onClick={footer.onSelect}>
-              {footer.label}
-            </Menu.Item>
-          </>
+        grows={!!below}
+        className={cn(
+          'flex flex-col overflow-hidden',
+          columns ? 'min-w-80' : below ? 'min-w-64' : 'min-w-52',
+          PHONE_PICKER,
         )}
+      >
+        <div className="-m-1 min-h-0 overflow-x-hidden overflow-y-auto p-1">
+          {notice && (
+            <>
+              <Menu.Item onClick={notice.onSelect}>
+                <span className="flex-1">{notice.label}</span>
+                <span className="text-caption text-accent">{notice.action}</span>
+              </Menu.Item>
+              <Menu.Separator />
+            </>
+          )}
+          <Menu.RadioGroup value={value} onValueChange={(v) => onChange(v as string)}>
+            {lead && <Menu.Label>{heading ?? label}</Menu.Label>}
+            {/* Lined up with a radio row's text, past its indicator (`pl-7`). */}
+            {lead && columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
+            {ungrouped.map(item)}
+            {groups.map((group, i) => [
+              (lead || i > 0) && <Menu.Separator key={`separator-${group}`} />,
+              <Menu.Group key={group}>
+                <Menu.Label>{group}</Menu.Label>
+                {!lead && i === 0 && columns && <div className="pr-2 pb-1 pl-7">{columns}</div>}
+                {choices.filter((c) => c.group === group).map(item)}
+              </Menu.Group>,
+            ])}
+          </Menu.RadioGroup>
+          {footer && (
+            <>
+              <Menu.Separator />
+              <Menu.Item className="text-muted" onClick={footer.onSelect}>
+                {footer.label}
+              </Menu.Item>
+            </>
+          )}
+        </div>
+        {below?.('menu')}
       </Menu.Content>
     </Menu.Root>
   );

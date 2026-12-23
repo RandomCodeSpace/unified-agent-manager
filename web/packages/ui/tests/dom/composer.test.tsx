@@ -227,7 +227,7 @@ describe('sending', () => {
 
     await send('second');
     // As a menu opens, its button has the focus until the menu takes it; the menu closes when the button loses it.
-    const settings = box().getByRole('button', { name: /^Settings:/ });
+    const settings = box().getByRole('button', { name: /^Permissions:/ });
     settings.focus();
     release();
     await waitFor(() => expect(composer().disabled).toBe(false));

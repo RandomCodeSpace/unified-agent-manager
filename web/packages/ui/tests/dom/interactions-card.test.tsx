@@ -374,11 +374,13 @@ test('typing /btw shows the aside cue beside Send as the text changes', async ()
   const { user } = await openTask('t3');
   await user.type(composer(), '/');
   await screen.findByRole('listbox', { name: 'Commands' });
-  expect(screen.queryByText('Aside · not sent to the agent')).toBeNull();
+  // Read as a whole: a narrow row shows "Aside" alone and keeps the rest for screen readers.
+  const row = () => composer().closest('form')!.textContent;
+  expect(row()).not.toContain('Aside · not sent to the agent');
   await user.type(composer(), 'btw');
-  expect(screen.getByText('Aside · not sent to the agent')).toBeTruthy();
+  expect(row()).toContain('Aside · not sent to the agent');
   await user.clear(composer());
-  expect(screen.queryByText('Aside · not sent to the agent')).toBeNull();
+  expect(row()).not.toContain('Aside · not sent to the agent');
 });
 
 test('while an answer is on its way the choice rows say they are disabled, so they stop looking pressable', () => {

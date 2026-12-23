@@ -1,28 +1,39 @@
 import { Cpu, Star } from 'lucide-react';
 import { modelName, providerLabel, type Model } from '../../api';
+import { effortLabel } from '../../lib/composer';
 import { estimateTurnCost, formatCredits } from '../../lib/cost';
 import { ModelIcon } from '../ModelIcon';
 import { useApp } from '../common';
 import { Tip } from '../ui/tooltip';
 import { Picker } from './Picker';
 import { PriceCells, PriceHead, costNotes } from './modelPrices';
-import { SPAWNED, type Choice, type ComposerTask } from './shared';
-import type { NextSettings } from './useNextSettings';
+import { ModelSettings } from './ModelSettings';
+import { SPAWNED, sizeWords, type Choice, type ComposerTask } from './shared';
+import type { NextSettings, SettingsChoices } from './useNextSettings';
 
 const NO_ICON = <Cpu aria-hidden="true" className="text-faint" />;
 
-/** The model of the next message, and the menu that changes it: each model with its price where the provider reports usage. */
+/** The model and its effort in words; Default goes without saying. */
+const spokenModel = (name: string, effort: string) => (effort ? `${name} · ${effortLabel(effort)} effort` : name);
+
+/**
+ * Who works on the next message, and how hard: the model, its effort and its context size. Each model stands with its
+ * price where the provider reports usage.
+ */
 export function ModelPicker({
   task: { session, subagent },
-  settings: { catalog, models, selection, modelLabel, routed },
+  settings,
   disabled,
-  onModel,
+  busy,
+  onSettings,
 }: Readonly<{
   task: ComposerTask;
   settings: NextSettings;
   disabled: boolean;
-  onModel: (model: string) => void;
+  busy: boolean;
+  onSettings: SettingsChoices['onSettings'];
 }>) {
+  const { catalog, models, selection, modelLabel, routed } = settings;
   const { meta, settings: appSettings, openModels } = useApp();
   // The model new Threads start on (Settings, New threads) is the favourite: it leads the list with a star. No new setting.
   const favorite = appSettings.task_defaults?.provider === session.provider ? appSettings.task_defaults.model : '';
@@ -73,6 +84,11 @@ export function ModelPicker({
     };
   }
 
+  const display = subagent
+    ? subagent.model
+      ? modelName(meta, session.provider, subagent.model)
+      : 'Not reported'
+    : modelLabel;
   return (
     <Picker
       id="composer-model"
@@ -80,11 +96,16 @@ export function ModelPicker({
       label="Model"
       heading={providerLabel(meta, session.provider)}
       value={shown}
-      display={
-        subagent ? (subagent.model ? modelName(meta, session.provider, subagent.model) : 'Not reported') : modelLabel
-      }
+      display={display}
+      detail={effort && effortLabel(effort)}
+      spoken={spokenModel(display, effort)}
       choices={listed.map(choice)}
       columns={priced ? <PriceHead /> : undefined}
+      notice={
+        settings.hiddenModel && openModels && !subagent
+          ? { label: 'You hid this model', action: 'Show it in Settings', onSelect: openModels }
+          : undefined
+      }
       footer={
         hiddenCount && openModels
           ? {
@@ -98,23 +119,46 @@ export function ModelPicker({
       reason={subagent ? SPAWNED : undefined}
       hint={routed && !subagent ? `Latest turn ran on ${routed}` : undefined}
       lock={!!subagent}
-      onChange={onModel}
+      below={
+        subagent
+          ? undefined
+          : (place) => (
+              <ModelSettings
+                place={place}
+                settings={settings}
+                contextSizes={!!session.capabilities.context_size}
+                busy={busy}
+                onEffort={(e) => onSettings({ effort: e })}
+                onContextSize={(size) => onSettings({ context_size: size })}
+              />
+            )
+      }
+      onChange={(model) => onSettings({ model })}
     />
   );
 }
 
-/** A value, not a control: a settled Thread's model cannot change. */
-export function ModelValue({ settings: { selection, modelLabel } }: Readonly<{ settings: NextSettings }>) {
-  const words = `Model: ${modelLabel}. This thread is read-only.`;
+/** A value, not a control: a settled Thread's model, effort and context size cannot change. */
+export function ModelValue({
+  settings: { selection, modelLabel },
+  contextSizes,
+}: Readonly<{ settings: NextSettings; contextSizes: boolean }>) {
+  const { model, effort, context_size: size } = selection;
+  const words = [
+    `Model: ${spokenModel(modelLabel, effort)}.`,
+    ...(contextSizes ? [`${sizeWords(size)}.`] : []),
+    'This thread is read-only.',
+  ];
   return (
-    <Tip openOnClick label={words}>
+    <Tip openOnClick label={words.join(' ')}>
       <button
         type="button"
-        aria-label={words}
-        className="relative flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-sm px-1 text-ui text-muted after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2 [&_svg]:size-4"
+        aria-label={words.join(' ')}
+        className="relative flex h-7 min-w-6 shrink-99 cursor-default items-center gap-1.5 rounded-sm px-1 pointer-coarse:min-w-11 pointer-coarse:justify-center text-ui text-muted [&_svg]:shrink-0 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] pointer-coarse:after:-inset-y-2 [&_svg]:size-4"
       >
-        <ModelIcon model={selection.model} fallback={NO_ICON} />
+        <ModelIcon model={model} fallback={NO_ICON} />
         <span className="truncate">{modelLabel}</span>
+        {effort && <span className="shrink-0">{effortLabel(effort)}</span>}
       </button>
     </Tip>
   );

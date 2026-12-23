@@ -89,7 +89,7 @@ export function useCommandResults({
         return;
       }
       const target = document.getElementById(
-        { model: 'composer-model', permissions: 'composer-settings' }[targetAction],
+        { model: 'composer-model', permissions: 'composer-permissions' }[targetAction],
       );
       if (!target || target.getAttribute('aria-disabled') === 'true' || target.hasAttribute('disabled')) {
         setError(`The ${targetAction} control is unavailable now.`);

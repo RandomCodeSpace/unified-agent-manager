@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
-import { script } from './activity-helpers';
+import { pickMode, script } from './activity-helpers';
 import {
   conversation,
   expect,
@@ -40,16 +40,15 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
     const url = await startThread(page, project, 'warm the switch');
     await expect(threadState(page, 'Finished')).toBeVisible();
     const id = url.split('#task=')[1];
-    const trigger = page.getByRole('button', { name: /^Settings: / });
-    const menu = page.getByRole('menu', { name: /^Settings:/ });
+    const trigger = page.getByRole('button', { name: /^Permissions: / });
+    const menu = page.getByRole('menu', { name: /^Permissions:/ });
     const box = page.getByRole('textbox', { name: 'Message' }).or(page.getByRole('combobox', { name: 'Message' }));
 
     // Not in the menu, not among the commands.
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
     await trigger.click();
     await expect(menu.getByRole('menuitemradio', { name: /^Allow all\b/ })).toBeVisible();
-    await expect(menu.getByText('Execution mode')).toHaveCount(0);
-    await expect(menu.getByRole('menuitemradio', { name: /^Autopilot\b/ })).toHaveCount(0);
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await box.fill('/');
@@ -59,13 +58,13 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
 
     // Typed in Allow all: the refusal comes at once, with no question about a pair that cannot be entered.
     await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'yolo' });
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
     await box.fill('/autopilot on');
     await page.getByRole('button', { name: 'Run /autopilot', exact: true }).click();
     await expect(page.getByText(OFF)).toBeVisible();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'safe' });
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
 
     // Typed, under its name or its alias, and asked of the service directly: refused, and nothing changes.
     for (const typed of ['/autopilot on', '/goal ship the release']) {
@@ -103,31 +102,30 @@ test('with the setting off a Thread offers no Autopilot and refuses it; Settings
     // On: the Thread offers Autopilot again.
     await page.goto(url);
     await trigger.click();
-    await menu.getByRole('menuitemradio', { name: /^Autopilot\b/ }).click();
+    await menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ }).click();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Autopilot$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
 
-    // Off while the Thread is in Autopilot: it keeps the choice, to leave it, and cannot be put back in.
+    // Off while the Thread is in Autopilot: it keeps the switch, to leave it, and cannot be put back in.
     await uam.api('PATCH', '/api/settings', { autopilot: false });
     await expect(
       uam.api('POST', `/api/sessions/${id}/command`, { request_id: randomUUID(), name: 'autopilot', arguments: 'on' }),
     ).rejects.toThrow(/403/);
     await trigger.click();
-    await expect(menu.getByRole('menuitemradio', { name: /^Autopilot\b/ })).toBeChecked();
-    await expect(menu.getByRole('menuitemradio', { name: /^Autopilot\b/ })).toBeDisabled();
-    await expect(menu.getByRole('menuitemradio', { name: /^Autopilot\b/ })).toContainText('Off in Settings');
-    await expect(menu.getByRole('menuitemradio', { name: /^Interactive\b/ })).toBeEnabled();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })).toBeEnabled();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })).toContainText('Off in Settings');
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     // Its next message leaves Autopilot first: one turn, no continuation.
     await send(page, 'after the switch went off');
     await expect(conversation(page).getByText('One turn only.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
     expect(model.served().filter((s) => s.fixture === 'continue')).toHaveLength(0);
     await trigger.click();
-    await expect(menu.getByRole('menuitemradio', { name: /^Autopilot\b/ })).toHaveCount(0);
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
   } finally {
     await restore();
@@ -149,36 +147,36 @@ test('a Thread reopened from Autopilot shows its last mode, and neither its Perm
     const url = await startThread(page, project, 'warm the reopen');
     await expect(threadState(page, 'Finished')).toBeVisible();
     const id = url.split('#task=')[1];
-    const trigger = page.getByRole('button', { name: /^Settings: / });
-    const menu = page.getByRole('menu', { name: /^Settings:/ });
+    const trigger = page.getByRole('button', { name: /^Permissions: / });
+    const menu = page.getByRole('menu', { name: /^Permissions:/ });
     await trigger.click();
-    await menu.getByRole('menuitemradio', { name: /^Autopilot\b/ }).click();
+    await menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ }).click();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Autopilot$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
 
     await uam.api('POST', `/api/sessions/${id}/settle`);
     await uam.api('POST', `/api/sessions/${id}/reopen`);
     await page.goto(url);
     // The last mode, as it was: the conversation is not open yet.
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · was Autopilot$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · was Autopilot$/);
     // Opening the menu reads the commands, which opens the conversation: it opens Interactive.
     await trigger.click();
-    await expect(menu.getByRole('menuitemradio', { name: /^Interactive\b/ })).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })).not.toBeChecked();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
     await send(page, 'after the reopen');
     await expect(conversation(page).getByText('One turn only.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
     expect(model.served().filter((s) => s.fixture === 'continue')).toHaveLength(0);
   } finally {
     await restore();
   }
 });
 
-test('a lost connection shows the execution mode as it was read, with no "was"', async ({
+test('a lost connection shows Autopilot as it was read, with no "was", and says nothing of Interactive', async ({
   page,
   project,
   model,
@@ -190,13 +188,23 @@ test('a lost connection shows the execution mode as it was read, with no "was"',
     model.reply('warm the offline label', 'Ready.');
     await startThread(page, project, 'warm the offline label');
     await expect(threadState(page, 'Finished')).toBeVisible();
-    const trigger = page.getByRole('button', { name: /^Settings: / });
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    const trigger = page.getByRole('button', { name: /^Permissions: / });
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
     const lost = page.getByRole('status').filter({ hasText: 'Connection lost, reconnecting.' });
     await page.context().setOffline(true);
     await expect(lost).toBeAttached({ timeout: 5000 });
-    // Unread while the page is offline: the chip names the mode as it was read, with no "was".
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Interactive$/);
+    // Unread while the page is offline: Interactive goes without saying, as before.
+    await expect(trigger).toHaveAccessibleName('Permissions: Safe');
+    await page.context().setOffline(false);
+    await expect(lost).toHaveCount(0);
+
+    await pickMode(page, 'Autopilot');
+    await expect(trigger).toHaveAccessibleName('Permissions: Safe · Autopilot');
+    await page.context().setOffline(true);
+    await expect(lost).toBeAttached({ timeout: 5000 });
+    // The mode as it was read, in the warning tone of a reading that is no longer current.
+    await expect(trigger).toHaveAccessibleName('Permissions: Safe · Autopilot');
+    await expect(trigger.getByText('Autopilot')).toHaveClass(/text-warning/);
     await page.context().setOffline(false);
     await expect(lost).toHaveCount(0);
   } finally {
@@ -223,14 +231,14 @@ test('a new thread draft chooses Autopilot and a budget where a running Thread d
     );
     await openHome(page);
     await newThread(page, project);
-    const trigger = page.getByRole('button', { name: /^Settings: / });
-    const menu = page.getByRole('menu', { name: /^Settings:/ });
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+    const trigger = page.getByRole('button', { name: /^Permissions: / });
+    const menu = page.getByRole('menu', { name: /^Permissions:/ });
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
     await trigger.click();
-    await expect(menu.getByText('Execution mode')).toBeVisible();
-    await menu.getByRole('menuitemradio', { name: /^Autopilot\b/ }).click();
+    await menu.getByRole('menuitemcheckbox', { name: /^Autopilot\b/ }).click();
+    await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Autopilot$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
 
     const tools = await openTool(page, 'Usage');
     const budget = tools.getByRole('region', { name: 'Budget' });
@@ -268,13 +276,13 @@ test('an automatic continuation that gives no reply ends the Autopilot run inste
     model.on({ predicate: continued }, { content: '' }, {}, 'continue');
     await openHome(page);
     await newThread(page, project);
-    const trigger = page.getByRole('button', { name: /^Settings: / });
+    const trigger = page.getByRole('button', { name: /^Permissions: / });
     await trigger.click();
     await page
-      .getByRole('menu', { name: /^Settings:/ })
-      .getByRole('menuitemradio', { name: /^Autopilot\b/ })
+      .getByRole('menu', { name: /^Permissions:/ })
+      .getByRole('menuitemcheckbox', { name: /^Autopilot\b/ })
       .click();
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Autopilot$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
     await send(page, 'reply ok then stop');
     await expect(threadState(page, 'Finished')).toBeVisible();
     const log = conversation(page);
@@ -338,7 +346,7 @@ test('a plan offers no autopilot action while the setting is off; on, approving 
     // On, in Allow all: the row is back, and approving it asks first. Cancel keeps the review.
     await uam.api('PATCH', '/api/settings', { autopilot: true });
     await uam.api('PATCH', `/api/sessions/${id}`, { mode: 'yolo' });
-    await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Allow all/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Allow all/ })).toBeVisible();
     await expect(autopilotRow).toBeVisible();
     await autopilotRow.click();
     await expect(autopilotRow).toBeChecked();
@@ -366,8 +374,8 @@ test('a plan offers no autopilot action while the setting is off; on, approving 
       name: 'autopilot',
       arguments: 'on',
     });
-    const trigger = page.getByRole('button', { name: /^Settings: / });
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Autopilot$/);
+    const trigger = page.getByRole('button', { name: /^Permissions: / });
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
     for (const typed of ['/permissions on', '/permissions allow-all']) {
       await page.getByRole('textbox', { name: 'Message' }).fill(typed);
       await page.getByRole('button', { name: 'Run /permissions', exact: true }).click();
@@ -375,12 +383,12 @@ test('a plan offers no autopilot action while the setting is off; on, approving 
       await confirm.getByRole('button', { name: 'Cancel' }).click();
       await expect(confirm).toHaveCount(0);
     }
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · Autopilot$/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · Autopilot$/);
     expect(await uam.api('GET', `/api/sessions/${id}`)).toMatchObject({ mode: 'safe' });
 
     // A reading that is no longer current says so in the label, beside the glyph that still rates it.
     await uam.api('POST', `/api/sessions/${id}/close`);
-    await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe · was Autopilot/);
+    await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe · was Autopilot/);
   } finally {
     await restore();
   }

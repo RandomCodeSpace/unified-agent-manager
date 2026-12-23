@@ -309,7 +309,7 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
 export const BUDGET_REACHED = 'budget_reached';
 
 /** Why a subagent's model and effort cannot change. */
-export const SPAWNED = 'Set when the Thread spawned it; a subagent cannot change it.';
+export const SPAWNED = 'Set when the thread spawned it; a subagent cannot change it.';
 
 /** Answered from another tab or withdrawn: the card's wording, as a note rather than an error. */
 export function reportRespondError(

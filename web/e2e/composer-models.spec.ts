@@ -152,9 +152,10 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
   await startThread(page, project, 'modes please');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  const trigger = page.getByRole('button', { name: /^Settings: / });
-  const menu = page.getByRole('menu', { name: /^Settings:/ });
-  const item = (name: string) => menu.getByRole('menuitemradio', { name: new RegExp(`^${name}\\b`) });
+  const trigger = page.getByRole('button', { name: /^Permissions: / });
+  const menu = page.getByRole('menu', { name: /^Permissions:/ });
+  const item = (name: string) =>
+    menu.getByRole(name === 'Autopilot' ? 'menuitemcheckbox' : 'menuitemradio', { name: new RegExp(`^${name}\\b`) });
   const open = async () => {
     await trigger.click();
     await expect(menu).toBeVisible();
@@ -170,12 +171,11 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
     await close();
   };
 
-  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
   await open();
   for (const [name, checked] of [
     ['Safe', true],
     ['Allow all', false],
-    ['Interactive', true],
     ['Autopilot', false],
   ] as const) {
     if (checked) await expect(item(name)).toBeChecked();
@@ -183,7 +183,7 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
   }
   await item('Allow all').click();
   await close();
-  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
+  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
 
   await send(page, 'write freely');
   await expect(conv.getByText('Wrote it without asking.')).toBeVisible();
@@ -201,19 +201,23 @@ test('Settings chip: Yolo runs a tool without asking, Safe asks again, and Yolo 
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await expect(confirm).toHaveCount(0);
   await close();
-  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
+  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
   await open();
   await item('Autopilot').click();
   await confirm.getByRole('button', { name: 'Switch' }).click();
   await expect(confirm).toHaveCount(0);
   await close();
-  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all · Autopilot/);
+  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all · Autopilot/);
 
   // Leaving the pair is not asked about.
-  await pick('Interactive');
-  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Allow all$/);
+  await open();
+  await item('Autopilot').click();
+  await expect(item('Autopilot')).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await close();
+  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Allow all$/);
   await pick('Safe');
-  await expect(trigger).toHaveAccessibleName(/^Settings: (.+ · )?Safe$/);
+  await expect(trigger).toHaveAccessibleName(/^Permissions: (.+ · )?Safe$/);
   await expect(confirm).toHaveCount(0);
   await send(page, 'write carefully');
   const allow = conv.getByRole('button', { name: 'Allow once' });

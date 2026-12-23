@@ -45,16 +45,17 @@ test('a file alone keeps both ways to send while a turn runs', async () => {
   expect(mock.received.find((r) => r.route === 'prompt')!.body).toMatchObject({ text: '', mode: 'queue' });
 });
 
-test('each permission says what it lets through', async () => {
+test('each permission says what it lets through, in one line', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Settings:/);
-  expect(menu.getByRole('menuitemradio', { name: /^Allow all/ }).textContent).toContain(
-    'work across projects, create folders and register projects',
-  );
-  expect(menu.getByRole('menuitemradio', { name: /^Assisted/ }).textContent).toContain('Each review is a model call.');
+  const menu = await openMenu(user, /^Permissions:/);
+  expect(menu.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
+    'SafeAsks before risky actions',
+    'AssistedA small model approves; the rest ask you',
+    'Allow allApproves by itself, within spending limits',
+  ]);
 });
 
-test('beside a question a Safe Thread has no settings chip, and its budget still opens', async () => {
+test('beside a question a Safe Thread has no permission button, and its budget still opens', async () => {
   const state = data.seed();
   const task = state.tasks.find((t) => t.id === 't17')!;
   task.capabilities = { ...task.capabilities, usage: true };
@@ -62,7 +63,7 @@ test('beside a question a Safe Thread has no settings chip, and its budget still
   vi.spyOn(data, 'seed').mockReturnValue(state);
   const { user } = await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.queryByRole('button', { name: /^Settings:/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Change budget' }));
   expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
 });
@@ -73,7 +74,7 @@ test('Assisted stays in sight beside a question', async () => {
   vi.spyOn(data, 'seed').mockReturnValue(state);
   await openTask('t17');
   await screen.findByRole('button', { name: /^Answer/ });
-  expect(screen.getByRole('button', { name: /^Settings: .*Assisted/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Permissions: .*Assisted/ })).toBeTruthy();
 });
 
 test('Decline gives the focus back to the message box', async () => {

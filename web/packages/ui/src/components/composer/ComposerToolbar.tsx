@@ -1,20 +1,22 @@
 import { Archive, ArchiveRestore } from 'lucide-react';
-import { memo, type RefObject } from 'react';
+import { memo, type ReactNode, type RefObject } from 'react';
 import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
 import { sameProps, sameFacts } from '../../lib/sameProps';
 import { ASIDE_COMMAND } from '../AskAside';
-import type { ToolsHandle } from '../ComposerTools';
+import { ComposerTools, type ToolsHandle, type ToolsTrigger } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
-import { Loading, useApp } from '../common';
+import { Loading } from '../common';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Tip } from '../ui/tooltip';
 import { AttachButton } from './AttachButton';
 import { ModelPicker, ModelValue } from './ModelPicker';
 import { AnswerButton, NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
-import { SettingsMenu } from './SettingsMenu';
+import { PermissionMenu } from './PermissionMenu';
+import { ReadOnlyValues } from './ReadOnlyValues';
 import { StopButton, StopMenu } from './StopButton';
+import { ToolsButton } from './ToolsButton';
 import { secretOf, type ComposerTask } from './shared';
 import type { AttachControl } from './useComposerAttachments';
 import type { ExecutionControl } from './useComposerPickers';
@@ -82,16 +84,24 @@ function AnswerRow({
   return (
     <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', secret && 'pt-2')}>
       {!locked && <AttachButton task={task} attach={attach} />}
-      {/* The risk stays in sight while the owner answers: the chip comes onto this row when it has a word to say. */}
-      <SettingsMenu
-        task={task}
-        settings={settings}
-        choices={choices}
-        execution={execution}
-        tools={tools}
-        busy={!!busy}
-        onlyRisk
-      />
+      {/* The risk stays in sight while the owner answers: the permission and the ring come onto this row when they have
+          one to say. The Tools panel opens without them too ("Change budget"). */}
+      <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
+        {(trigger) => (
+          <>
+            <PermissionMenu
+              task={task}
+              settings={settings}
+              choices={choices}
+              execution={execution}
+              busy={!!busy}
+              onlyRisk
+              anchor={trigger.anchor}
+            />
+            <ToolsButton task={task} trigger={trigger} onlyFull />
+          </>
+        )}
+      </Tools>
       {/* No Stop beside Decline and Answer, where a slip would stop the turn: it waits in this menu. */}
       <StopMenu session={session} stop={stop} autopilot={settings.autopilot} busy={busy} locked={locked} />
       {(busy === 'stop' || stop.stopping) && <output className="text-caption text-muted">Stopping…</output>}
@@ -130,8 +140,8 @@ function AnswerRow({
 }
 
 /**
- * One control row (DESIGN.md Composer): Attach, the model chip and the settings chip at left; the branch, Stop and Send
- * at right. A settled or archived Thread has this row alone, 44px: its state and Reopen first.
+ * One control row (DESIGN.md Composer), each button with one subject: Attach, the model and the permission at left; the
+ * ring, the branch, Stop and Send at right. A settled or archived Thread has this row alone, 44px: its state and Reopen first.
  */
 function ControlRow({
   task,
@@ -149,21 +159,28 @@ function ControlRow({
   project,
 }: Readonly<ToolbarProps>) {
   const { session, newTask, subagent, locked } = task;
-  const { openModels } = useApp();
   const settledRow = locked && !subagent;
   const settingsLocked = !!busy || locked;
+  const permission = (
+    <PermissionMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
+  );
+  const aside = message.cmdName === ASIDE_COMMAND && message.asideOK;
+  // A narrow phone shows the ring without its number beside Stop or a risk's word, and no ring at all while the actions
+  // need the most room: Stop, Send and Send's menu, or the word for an aside.
+  const tight = settledRow || stop.shown || settings.mode !== 'safe' || settings.modeUnknown || settings.autopilot;
+  const crowded = aside || (stop.shown && rules.twoChoices && !rules.cannotSubmit);
   return (
     // Its own width folds it, a phone's or a conversation's beside a panel: what is left keeps its words whole.
     <div
       className={cn(
         '@container/toolbar flex min-w-0 items-center gap-1',
-        settledRow ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2',
+        settledRow ? 'min-h-11 pr-3 pl-3.5' : 'px-2 pt-1 pb-2 max-[23rem]:gap-0.5 max-[23rem]:px-1',
       )}
     >
       {settledRow && (
         <>
           <span className="mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
-            <Archive aria-hidden="true" className="size-3.5 text-muted" />
+            <Archive aria-hidden="true" className="size-3.5 text-muted @max-md/toolbar:hidden" />
             {session.stage === 'settled' ? 'Settled' : 'Archived'}
           </span>
           <Button size="sm" variant="secondary" loading={reopen.busy} onClick={reopen.reopen}>
@@ -186,51 +203,72 @@ function ControlRow({
       ) : (
         <>
           {settledRow ? (
-            <ModelValue settings={settings} />
+            // A narrow row has its state and Reopen first, and the values behind one button.
+            <>
+              <span className="@min-md/toolbar:hidden">
+                <ReadOnlyValues task={task} settings={settings} project={project} />
+              </span>
+              <span className="contents @max-md/toolbar:hidden">
+                <ModelValue settings={settings} contextSizes={!!session.capabilities.context_size} />
+                {permission}
+              </span>
+            </>
           ) : (
-            <ModelPicker
-              task={task}
-              settings={settings}
-              disabled={settingsLocked}
-              onModel={(model) => choices.onSettings({ model })}
-            />
+            <>
+              <ModelPicker
+                task={task}
+                settings={settings}
+                disabled={settingsLocked}
+                busy={!!busy}
+                onSettings={choices.onSettings}
+              />
+              {permission}
+            </>
           )}
-          {settings.hiddenModel && (
-            <Tip label="This thread keeps it. Opens Settings, where you can show it in the menus again.">
-              <Button variant="link" className="min-w-0 shrink @max-xl/toolbar:hidden" onClick={openModels}>
-                <span className="truncate">You hid this model</span>
-              </Button>
-            </Tip>
-          )}
-          <SettingsMenu
-            task={task}
-            settings={settings}
-            choices={choices}
-            execution={execution}
-            tools={tools}
-            busy={!!busy}
-          />
         </>
       )}
-      {/* The branch takes the room the row leaves and gives way first. In a narrow row it keeps its glyph and its name
-          for screen readers: the row has room for the actions. */}
+      {/* The room the row leaves, for the ring and then the branch. The branch gives way first, to its glyph with its name
+          for screen readers and then whole; only then do the effort and the model's name on the left. */}
       <span
-        data-composer-foot=""
-        className="ml-auto flex min-w-0 shrink-999 items-center not-empty:min-w-11 @max-xl/toolbar:[&_.truncate]:sr-only"
+        className={cn(
+          '@container/room flex flex-1 items-center justify-end gap-1',
+          // The ring's own width, which the measured room does not take from it.
+          tight ? 'min-w-11 @min-[21rem]/toolbar:min-w-15.5' : 'min-w-15.5',
+          session.agent && (tight ? '@min-[21rem]/toolbar:min-w-20' : 'min-w-20'),
+          // The narrowest phone then has no room for the ring: it is back once the message went.
+          crowded && '@max-[20rem]/toolbar:hidden',
+        )}
       >
-        {project && !newTask && <PlaceFoot session={session} project={project} />}
+        <Tools task={task} settings={settings} choices={choices} tools={tools} busy={!!busy}>
+          {(trigger) => <ToolsButton task={task} trigger={trigger} tight={tight} />}
+        </Tools>
+        <span
+          data-composer-foot=""
+          className={cn(
+            'flex min-w-0 items-center not-empty:min-w-11 @max-[7rem]/room:hidden @max-[11rem]/room:[&_.truncate]:sr-only',
+            settledRow && '@max-md/toolbar:hidden',
+          )}
+        >
+          {project && !newTask && <PlaceFoot session={session} project={project} />}
+        </span>
       </span>
       {/* The actions keep the far right, so Stop rises in beside Send and nothing else moves. */}
       <span className="flex shrink-0 items-center gap-1">
         {/* Saving a setting is words: the Task's state glyph is the one ring. */}
-        {busy === 'settings' && <output className="shrink-0 text-caption text-muted">Saving…</output>}
+        {busy === 'settings' && (
+          <output className="shrink-0 text-caption text-muted @max-[20.5rem]/toolbar:sr-only">Saving…</output>
+        )}
         {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
-        {message.cmdName === ASIDE_COMMAND && message.asideOK && (
-          <Chip tone="accent" className="shrink-0">
-            Aside · not sent to the agent
+        {aside && (
+          <Chip tone="accent" className="shrink-0 @max-[20.5rem]/toolbar:px-1">
+            <span>
+              Aside<span className="@max-md/toolbar:sr-only"> · not sent to the agent</span>
+            </span>
           </Chip>
         )}
-        {(busy === 'stop' || stop.stopping) && <output className="shrink-0 text-caption text-muted">Stopping…</output>}
+        {(busy === 'stop' || stop.stopping) && (
+          <output className="shrink-0 text-caption text-muted @max-[20.5rem]/toolbar:sr-only">Stopping…</output>
+        )}
         <StopButton session={session} stop={stop} autopilot={settings.autopilot} busy={busy} locked={locked} />
         {subagent ? (
           <NoSendButton />
@@ -239,5 +277,37 @@ function ControlRow({
         )}
       </span>
     </div>
+  );
+}
+
+/** The Tools panel with what opens it on the row; it also answers the composer's `/context` through `tools`. */
+function Tools({
+  task: { session, newTask, subagent, live, locked },
+  settings,
+  choices,
+  tools,
+  busy,
+  children,
+}: Readonly<
+  Pick<ToolbarProps, 'task' | 'settings' | 'choices' | 'tools'> & {
+    busy: boolean;
+    children: (trigger: ToolsTrigger) => ReactNode;
+  }
+>) {
+  return (
+    <ComposerTools
+      ref={tools}
+      session={session}
+      model={settings.catalog.find((m) => m.id === session.model)}
+      agentReason={locked ? 'This thread is read-only.' : live || busy ? 'The agent changes between turns.' : undefined}
+      subagent={subagent}
+      onAgent={choices.onChooseAgent}
+      onStyle={subagent ? undefined : choices.onChooseStyle}
+      onSkills={subagent ? undefined : choices.onChooseSkills}
+      onBudget={newTask && !subagent ? choices.onChooseBudget : undefined}
+      styleReason={newTask ? undefined : 'Fixed when the thread started.'}
+    >
+      {children}
+    </ComposerTools>
   );
 }

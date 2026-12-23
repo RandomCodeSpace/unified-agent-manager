@@ -138,12 +138,15 @@ export function aside(uam: Service, question: string, answer: string) {
   uam.apply();
 }
 
-/** Opens the composer's Tools panel from its row in the settings chip's menu ("Usage", "Agent", /^Context/). */
-export async function openTool(page: Page, row: string | RegExp) {
-  await page.getByRole('button', { name: /^Settings:/ }).click();
-  await page.getByRole('menuitem', { name: row }).click();
+/** What opens the composer's Tools panel: the context ring, or "…" while no context is reported. */
+export const toolsButton = (page: Page) => page.locator('#composer-tools');
+
+/** Opens the composer's Tools panel on the tab named `tab` ("Usage", "Agent"). */
+export async function openTool(page: Page, tab: string) {
+  await toolsButton(page).click();
   const tools = page.getByRole('dialog', { name: 'Tools' });
-  await expect(tools).toBeVisible();
+  await tools.getByRole('tab', { name: tab, exact: true }).click();
+  await expect(tools.getByRole('tabpanel', { name: tab })).toBeVisible();
   return tools;
 }
 

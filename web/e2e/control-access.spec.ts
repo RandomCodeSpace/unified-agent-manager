@@ -3,7 +3,7 @@
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { axeFaults, forcedEdges, reactions } from './access-helpers';
-import { attach, sendBy, uploadsDone } from './composer-helpers';
+import { attach, sendBy, toolsButton, uploadsDone } from './composer-helpers';
 import { askArgs, conversation, expect, openHome, send, startThread, test, threadState, type Model } from './harness';
 import { autopilotOn, openSettings } from './settings-helpers';
 
@@ -260,8 +260,7 @@ test('in forced colours a control shows whether it is on, chosen, highlighted, d
     expect(await css(sendButton, 'outline-color', 'opacity')).toBe(`${await system('GrayText')} 1`);
 
     // A panel's tabs: the open one's line shows, the others' does not.
-    await page.getByRole('button', { name: /^Settings:/ }).click();
-    await page.getByRole('menuitem', { name: 'Usage' }).click();
+    await toolsButton(page).click();
     const tabs = page.getByRole('dialog', { name: 'Tools' }).getByRole('tab');
     await expect(tabs.first()).toBeVisible();
     const lines = await tabs.evaluateAll((els) =>

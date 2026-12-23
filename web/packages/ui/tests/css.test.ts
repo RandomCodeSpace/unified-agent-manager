@@ -276,19 +276,14 @@ const LOOKS = [
     "the catalog's Loading line sits over a bar in the pickers' 28px height, so the row does not move when they land",
   ],
   [
-    'components/composer/SettingsMenu.tsx',
-    /<span key=\{p\.text\} className=\{p\.tone \?\? 'max-sm:hidden'\}>/,
-    'on a phone the settings chip keeps only its risky words (Allow all, Autopilot, a nearly full context)',
-  ],
-  [
-    'components/composer/SettingsMenu.tsx',
-    /\{!risky && <Ellipsis aria-hidden="true" className="sm:hidden" \/>\}/,
-    'on a phone a settings chip with nothing risky to say reads …',
+    'components/composer/PermissionMenu.tsx',
+    /className=\{cn\(\s*'whitespace-pre',\s*p\.tone \?\? '@max-md\/toolbar:hidden',/,
+    'in a narrow row the permission button keeps only its risky words (Allow all, Autopilot): Safe is the shield alone',
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /data-composer-foot=""\s+className="[^"]*@max-xl\/toolbar:\[&_\.truncate\]:sr-only\b/,
-    'in a narrow composer the branch keeps its glyph; its name stays for screen readers',
+    /data-composer-foot=""\s+className=\{cn\(\s*'[^']*@max-\[7rem\]\/room:hidden @max-\[11rem\]\/room:\[&_\.truncate\]:sr-only'/,
+    'in a narrow composer the branch gives way first: to its glyph, with its name for screen readers, then whole',
   ],
   [
     'index.css',

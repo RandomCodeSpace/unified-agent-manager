@@ -19,7 +19,7 @@ const redButtons = () =>
     .filter(isRed)
     .map((b) => b.getAttribute('aria-label') ?? b.textContent);
 
-test('Settings: a button that removes, unlinks or signs out is not red until its confirm step', async () => {
+test('Permissions: a button that removes, unlinks or signs out is not red until its confirm step', async () => {
   const { user } = renderApp('?mismatch=1#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await api.updateWebSettings({
@@ -47,7 +47,7 @@ test('Settings: a button that removes, unlinks or signs out is not red until its
   expect(confirm.getAllByRole('button').filter(isRed)).toHaveLength(1);
 });
 
-test('Settings: Log out, Sign out all other browsers and Make a new access token are quiet until their confirm step', async () => {
+test('Permissions: Log out, Sign out all other browsers and Make a new access token are quiet until their confirm step', async () => {
   vi.spyOn(api, 'auth').mockResolvedValue({ authenticated: true, required: true });
   onTestFinished(() => void vi.restoreAllMocks());
   const { user } = renderApp('#settings');

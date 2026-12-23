@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
@@ -6,7 +6,7 @@ import { api, newRequestId } from '../../src/api';
 import { Picker } from '../../src/components/composer/Picker';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
-import { choose, composer, fill, log, openMenu, openTask, renderApp, withUam, wide } from './render';
+import { choose, composer, fill, log, openMenu, openTask, openTool, renderApp, withUam, wide } from './render';
 
 const box = () => within(composer().form!);
 const sendButton = (name: string | RegExp) => box().getByRole('button', { name });
@@ -38,13 +38,14 @@ describe('settings in the toolbar', () => {
     ).toBe('page');
   });
 
-  test('a Thread on a model you hid says so beside it, and the words open Settings on Models', async () => {
+  test('a Thread on a model you hid says so at the top of the model menu, and the line opens Settings on Models', async () => {
     const state = mockData.seed();
     state.settings.hidden_models = { copilot: ['auto'] };
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t3');
-    await user.click(await screen.findByRole('button', { name: 'You hid this model' }));
+    const menu = await openMenu(user, 'Model: Fusion');
+    await user.click(menu.getByRole('menuitem', { name: /^You hid this model/ }));
     expect(
       within(await screen.findByRole('navigation', { name: 'Settings sections' }))
         .getByRole('button', { name: 'Models', exact: true })
@@ -56,16 +57,23 @@ describe('settings in the toolbar', () => {
     const { user } = await openTask('t3');
     await choose(user, 'Model: Fusion', /GPT-5 mini/);
     expect(await screen.findByRole('button', { name: 'Model: GPT-5 mini' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Settings: (.+ · )?Safe$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Permissions: (.+ · )?Safe$/ })).toBeTruthy();
   });
 
-  test("a Fusion level the plan lacks shows in the effort menu, off, with GitHub's reason", async () => {
+  test("a Fusion level the plan lacks shows on the effort track, off, with GitHub's reason", async () => {
     const { user } = await openTask('t3');
-    const menu = await openMenu(user, /^Settings: Default/);
-    const max = await menu.findByRole('menuitemradio', { name: /^Max/ });
+    const menu = await openMenu(user, /^Model: Fusion/);
+    const track = within(menu.getByRole('group', { name: 'Effort' }));
+    const max = track.getByRole('menuitemradio', { name: 'Max' });
     expect(max.getAttribute('aria-disabled')).toBe('true');
     expect(menu.getByText('Max: Upgrade your Copilot plan to use this preference.')).toBeTruthy();
-    expect(menu.getByRole('menuitemradio', { name: /^High/ }).getAttribute('aria-disabled')).not.toBe('true');
+    // In its place on the track, after the levels the plan has.
+    expect(track.getAllByRole('menuitemradio').map((s) => s.getAttribute('aria-label'))).toEqual([
+      'Standard',
+      'High',
+      'Max',
+    ]);
+    expect(track.getByRole('menuitemradio', { name: 'High' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 
   test('on a running task a new model is a draft setting for the next turn', async () => {
@@ -127,14 +135,45 @@ describe('settings in the toolbar', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t2');
-    await choose(user, /^Settings: Default/, 'High');
-    expect(await screen.findByRole('button', { name: /^Settings: High · / })).toBeTruthy();
-    const menu = await openMenu(user, /^Settings: High/);
-    expect(menu.getByRole('menuitemradio', { name: 'Default · 200K' }).getAttribute('aria-checked')).toBe('true');
-    await user.click(menu.getByRole('menuitemradio', { name: 'Long context · 1M' }));
-    await waitFor(() =>
-      expect(menu.getByRole('menuitemradio', { name: 'Long context · 1M' }).getAttribute('aria-checked')).toBe('true'),
-    );
+    const menu = await openMenu(user, 'Model: Claude Haiku 4.5');
+    expect(menu.queryByRole('menuitem', { name: 'Default effort' })).toBeNull();
+    await user.click(menu.getByRole('menuitemradio', { name: 'High' }));
+    // The button names it after the model, and the menu stays open for the next choice.
+    const button = document.getElementById('composer-model')!;
+    await waitFor(() => expect(button.getAttribute('aria-label')).toBe('Model: Claude Haiku 4.5 · High effort'));
+    expect(within(button).getByText('High').className).toContain('text-muted');
+    expect(menu.getByRole('menuitemradio', { name: 'High' }).getAttribute('aria-checked')).toBe('true');
+    const sizes = within(menu.getByRole('group', { name: 'Context size' }));
+    const long = sizes.getByRole('menuitemradio', { name: '1M tokens, long context' });
+    expect(
+      sizes.getByRole('menuitemradio', { name: '200K tokens, default context' }).getAttribute('aria-checked'),
+    ).toBe('true');
+    expect(menu.queryByText('Long context may cost more.')).toBeNull();
+    await user.click(long);
+    await waitFor(() => expect(long.getAttribute('aria-checked')).toBe('true'));
+    expect(menu.getByText('Long context may cost more.')).toBeTruthy();
+    // Default takes the effort back; the action leaves, and the keyboard goes on from the track.
+    act(() => menu.getByRole('menuitem', { name: 'Default effort' }).focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(button.getAttribute('aria-label')).toBe('Model: Claude Haiku 4.5'));
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Low'));
+  });
+
+  test('the arrow keys go along the effort track and Enter chooses a stop', async () => {
+    const { user } = await openTask('t3');
+    await choose(user, 'Model: Fusion', /GPT-5 mini/);
+    const menu = await openMenu(user, 'Model: GPT-5 mini');
+    const stop = (name: string) => menu.getByRole('menuitemradio', { name });
+    act(() => stop('Low').focus());
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    expect(document.activeElement).toBe(stop('High'));
+    // Past the last stop there is nowhere to go; pointing at one chooses nothing.
+    await user.keyboard('{ArrowRight}{ArrowLeft}');
+    expect(document.activeElement).toBe(stop('Medium'));
+    expect(stop('Medium').getAttribute('aria-checked')).toBe('false');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(stop('Medium').getAttribute('aria-checked')).toBe('true'));
+    expect(screen.getByRole('menu')).toBeTruthy();
   });
 
   test('a thread can reset an effort its custom model no longer offers', async () => {
@@ -145,33 +184,34 @@ describe('settings in the toolbar', () => {
     vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => vi.restoreAllMocks());
     const { user } = await openTask('t3');
-    await choose(user, /^Settings: High/, 'Default');
-    // The model has no efforts: once reset, the chip names the permissions alone.
-    expect(await screen.findByRole('button', { name: /^Settings: Safe$/ })).toBeTruthy();
+    const menu = await openMenu(user, 'Model: Qwen3 Coder · High effort');
+    expect(menu.queryByRole('group', { name: 'Effort' })).toBeNull();
+    await user.click(menu.getByRole('menuitem', { name: 'Default effort' }));
+    // The model has no efforts: once reset, the menu has no Effort part.
+    await waitFor(() => expect(menu.queryByText('Effort')).toBeNull());
+    expect(document.getElementById('composer-model')!.getAttribute('aria-label')).toBe('Model: Qwen3 Coder');
   });
 
   test('Yolo with Autopilot is confirmed before it applies', async () => {
     const { user } = await openTask('t1');
-    const safe = await openMenu(user, /^Settings: (.+ · )?Safe$/);
+    const safe = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
     const allowAll = await safe.findByRole('menuitemradio', { name: /^Allow all/ });
-    expect(allowAll.textContent).toBe(
-      'Allow allApproves eligible requests by itself. In threads you start, the main agent can also work across projects, create folders and register projects. It starts a new thread only at your request. Spending limits still apply.',
-    );
+    expect(allowAll.textContent).toBe('Allow allApproves by itself, within spending limits');
     await user.click(allowAll);
-    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all$/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Allow all$/ })).toBeTruthy();
     // A choice closes the menu, as the Model menu does: it no longer covers the conversation.
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    const menu = await openMenu(user, /^Settings: (.+ · )?Allow all$/);
-    const autopilot = await menu.findByRole('menuitemradio', { name: /^Autopilot/ });
+    const menu = await openMenu(user, /^Permissions: (.+ · )?Allow all$/);
+    const autopilot = await menu.findByRole('menuitemcheckbox', { name: /^Autopilot/ });
     // The execution controls wait for the command list that carries /autopilot.
     await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
     await user.click(autopilot);
     const confirm = await screen.findByRole('alertdialog', { name: 'Switch to Allow all with Autopilot?' });
     await user.click(within(confirm).getByRole('button', { name: 'Switch' }));
-    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all · Autopilot$/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Allow all · Autopilot$/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop autopilot' })).toBeTruthy();
-    // The risk stays on the chip, in the attention colour.
-    const chip = document.getElementById('composer-settings')!;
+    // The risk stays on the button, in the attention colour.
+    const chip = document.getElementById('composer-permissions')!;
     expect(within(chip).getByText('Allow all').className).toContain('text-attention');
     expect(within(chip).getByText('Autopilot').className).toContain('text-attention');
     expect(screen.queryByRole('menu')).toBeNull();
@@ -181,17 +221,33 @@ describe('settings in the toolbar', () => {
     const { user } = renderApp('#task=t12');
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     // The values replace the skeleton once /api/meta answers, which can be after the snapshot.
-    const model = await screen.findByRole('button', { name: 'Model: Fusion. This thread is read-only.' });
-    const row = model.parentElement!;
+    const model = await screen.findByRole('button', {
+      name: 'Model: Fusion. Default context. This thread is read-only.',
+    });
+    const row = screen.getByRole('button', { name: 'Unarchive' }).parentElement!;
+    expect(row.contains(model)).toBe(true);
     expect(row.textContent).toMatch(/^ArchivedUnarchiveThis thread is read-only\.Fusion/);
     expect(within(row).queryByRole('button', { name: 'Reopen' })).toBeNull();
     for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
-    // The settings chip opens their values, with the reason, and the Tools rows.
-    const menu = await openMenu(user, 'Settings: Default · Safe');
+    // The permission button opens its value, with the reason.
+    const menu = await openMenu(user, 'Permissions: Safe');
     expect(menu.queryByRole('menuitemradio')).toBeNull();
     expect(menu.getByText('Permissions').nextElementSibling!.textContent).toBe('Safe');
     expect(menu.getByText('This thread is read-only.')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    // A narrow row has them all behind one button instead (css and the phone's spec), with the way to change them.
+    await user.click(within(row).getByRole('button', { name: 'Model, permission and branch' }));
+    const values = within(await screen.findByRole('dialog'));
+    const value = (label: string) => values.getByText(label).nextElementSibling!.textContent;
+    expect(['Model', 'Effort', 'Context size', 'Permissions'].map(value)).toEqual([
+      'Fusion',
+      'Default',
+      'Default',
+      'Safe',
+    ]);
+    expect(value('Branch')).toBeTruthy();
+    expect(values.getByText('This thread is read-only. Unarchive it to change them.')).toBeTruthy();
   });
 
   test("an archived thread's bar unarchives it in one press, as a settled one's Reopen", async () => {
@@ -222,7 +278,7 @@ describe('settings in the toolbar', () => {
     expect(screen.queryByText('Loading the model catalog…')).toBeNull();
   });
 
-  test('the row holds Attach, the model, the settings, the branch, Stop and Send, in that order and nothing else', async () => {
+  test('the row holds Attach, the model, the permission, the branch, Stop and Send, in that order and nothing else', async () => {
     await openTask('t1');
     const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
     const row = model.closest('form')!.lastElementChild!.querySelector('#composer-model')!.parentElement!;
@@ -230,7 +286,7 @@ describe('settings in the toolbar', () => {
     expect(names).toEqual([
       expect.stringMatching(/^Attach files/),
       expect.stringMatching(/^Model: Fusion/),
-      'Settings: Default · Safe',
+      'Permissions: Safe',
       expect.stringMatching(/^(?:Branch|.*feat\/)/),
       'Stop turn',
       'Send now',
@@ -685,17 +741,18 @@ describe('composer menus and notices', () => {
     const reopen = await screen.findByRole('button', { name: 'Reopen' });
     const row = reopen.parentElement!;
     expect(row.textContent).toMatch(/^SettledReopen/);
-    // The model is text; the settings chip is the live control, and the branch sits on the same row.
+    // The model is text; the ring is the live control, and the branch sits on the same row.
     expect(
-      (await within(row).findByRole('button', { name: /^Model: Claude Haiku 4\.5\. This thread is read-only\.$/ }))
-        .textContent,
+      (
+        await within(row).findByRole('button', {
+          name: /^Model: Claude Haiku 4\.5\. Default context\. This thread is read-only\.$/,
+        })
+      ).textContent,
     ).toBe('Claude Haiku 4.5');
     for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
-    const menu = await openMenu(user, /^Settings:/);
-    await user.click(menu.getByRole('menuitem', { name: 'Usage' }));
-    expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
+    await openTool(user, 'Usage');
     await user.keyboard('{Escape}');
     await user.click(reopen);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());
@@ -734,11 +791,11 @@ describe('changing the execution mode', () => {
       });
     });
     onTestFinished(() => fetch.mockRestore());
-    const menu = await openMenu(user, /^Settings: (.+ · )?Safe$/);
-    const autopilot = await menu.findByRole('menuitemradio', { name: /^Autopilot/ });
+    const menu = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
+    const autopilot = await menu.findByRole('menuitemcheckbox', { name: /^Autopilot/ });
     await waitFor(() => expect(autopilot.hasAttribute('aria-disabled')).toBe(false));
     await user.click(autopilot);
-    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe · Autopilot$/ })).toBeTruthy();
     await waitFor(() =>
       expect(fetch.mock.calls.some(([input]) => /\/api\/sessions\/t-perf(\?|$)/.test(String(input)))).toBe(true),
     );
@@ -788,7 +845,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t6');
-    const menu = await openMenu(user, /^Settings: (.+ · )?Safe · .*2 allowed$/);
+    const menu = await openMenu(user, /^Permissions: (.+ · )?Safe · .*2 allowed$/);
     const allowAll = menu.getByRole('menuitemradio', { name: /^Allow all/ });
     expect(allowAll.textContent).toContain('Also allows 1 waiting request');
     expect(allowAll.textContent).toContain('chmod 0644 ~/.config/zsh/aliases.zsh && rm -f ~/.zcompdump*');
@@ -801,7 +858,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     expect(rows[0].textContent).toContain('Since notes.txt');
     expect(grants.textContent).toContain('Revoke clears every grant: Copilot cannot drop one alone.');
     await user.click(within(grants).getByRole('menuitem', { name: 'Clear all' }));
-    expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Safe(?!.*allowed)/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Safe(?!.*allowed)/ })).toBeTruthy();
   });
 
   test("a grant names a file in the Thread's folder relative to it, a file outside by its whole path and a command as written", async () => {
@@ -827,7 +884,7 @@ describe('the permissions picker and the requests it bypasses', () => {
     const seed = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     const { user } = await openTask('t6');
-    const menu = await openMenu(user, /^Settings: (.+ · )?Safe · .*3 allowed$/);
+    const menu = await openMenu(user, /^Permissions: (.+ · )?Safe · .*3 allowed$/);
     const rows = within(menu.getByRole('group', { name: 'Allowed for this session' })).getAllByRole('menuitem', {
       name: /^Revoke/,
     });

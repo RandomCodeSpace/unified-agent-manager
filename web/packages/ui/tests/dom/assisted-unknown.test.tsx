@@ -17,7 +17,7 @@ vi.mock('../../src/mock/data', async (importOriginal) => {
 
 test('an unread permission mode is shown as unknown, never as the old mode', async () => {
   const { user } = await openTask('t1');
-  const menu = await openMenu(user, /^Settings: (.+ · )?Permissions unknown$/);
+  const menu = await openMenu(user, /^Permissions: (.+ · )?Permissions unknown$/);
   expect(menu.getByText(/could not be confirmed\. Nothing is allowed automatically/)).toBeTruthy();
   for (const name of [/^Safe/, /^Assisted/, /^Allow all/])
     expect(menu.getByRole('menuitemradio', { name }).getAttribute('aria-checked')).toBe('false');

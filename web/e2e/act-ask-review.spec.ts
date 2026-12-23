@@ -141,7 +141,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   // The second write runs on the grant; the shell request waits.
   const held = conv.getByRole('group', { name: 'Run shell command' });
   await expect(held).toBeVisible();
-  const chip = page.getByRole('button', { name: /^Settings: (.+ · )?Safe.* · 1 allowed$/ });
+  const chip = page.getByRole('button', { name: /^Permissions: (.+ · )?Safe.* · 1 allowed$/ });
   await chip.click();
   const allowAll = page.getByRole('menuitemradio', { name: /^Allow all/ });
   await expect(allowAll).toContainText('Also allows 1 waiting request');
@@ -151,7 +151,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   await grants.getByRole('menuitem', { name: 'Clear all' }).click();
   await expect(grants).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^Settings: (.+ · )?Safe(?!.*allowed)/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Permissions: (.+ · )?Safe(?!.*allowed)/ })).toBeVisible();
   await held.getByRole('button', { name: 'Allow once' }).click();
 
   // Copilot dropped the grant: the next write asks again.
@@ -165,7 +165,7 @@ test('Allow all names the request it also allows; session grants are listed in t
   const asked = Date.now();
   // The owner takes a moment over the request, so its wait is long enough to be named.
   await expect.poll(async () => Date.now() - asked > 1500 && (await shown.isVisible())).toBe(true);
-  await page.getByRole('button', { name: /^Settings:/ }).click();
+  await page.getByRole('button', { name: /^Permissions:/ }).click();
   await page.getByRole('menuitemradio', { name: /^Allow all/ }).click();
   await expect(conv.getByText('All done.')).toBeVisible();
   // The changes button sits on the same line: press the details at its left edge.

@@ -121,12 +121,15 @@ into Autopilot.
 Linux account, files and credentials.** They can run shell commands,
 change files, read outside the Project and fetch URLs without asking.
 
-In a Thread you started, the main agent can also edit files and run Git
-across Projects, register a Project anywhere the service can work, and
-create missing folders. This includes paths outside the service user's
-home folder. In that Thread, subagents share the read scope and the
-budget. They keep their write restrictions. Child Threads and routine
-runs keep their own Project restrictions, even in Allow all.
+In the menu, **Allow all** says only that it approves by itself, within
+spending limits. It does more than that. In a Thread you started, the
+main agent can also edit files and run Git across Projects, register a
+Project anywhere the service can work, and create missing folders. This
+includes paths outside the service user's home folder. The main agent
+starts a new Thread only at your request. In that Thread, subagents share
+the read scope and the budget. They keep their write restrictions. Child
+Threads and routine runs keep their own Project restrictions, even in
+Allow all.
 
 Switching to **Allow all** (`/yolo`) can immediately approve a waiting
 request. UAM chooses **Allow once** for each eligible request, including
@@ -233,14 +236,16 @@ the request says so.
 
 ## Execution mode
 
-The toolbar shows the effort, the permissions and the execution mode
-together, such as **Default · Safe**. It leaves out Interactive, the usual
-mode, in which Copilot stops after each turn and waits for you. **Plan**
-is for reviewing a proposed approach. **Autopilot** lets Copilot continue
-working across turns. Safe still holds permission requests in Autopilot.
-**Execution unknown** means the current execution mode could not be
-confirmed. A new Thread's draft offers the same choice, and Autopilot then
-starts before the first message. When an automatic continuation gives no
+The permission button shows the permission and then the execution mode,
+such as **Safe · Autopilot**. It leaves out Interactive, the usual mode,
+in which Copilot stops after each turn and waits for you. **Plan** is for
+reviewing a proposed approach. **Autopilot** lets Copilot continue working
+across turns. Its switch is under the permissions in the menu: off is
+Interactive. When the switch cannot change, its line says why. Safe still
+holds permission requests in Autopilot. **was Autopilot** means that UAM
+read the mode before the conversation closed. **Execution unknown** means
+the current execution mode could not be confirmed. A new Thread's draft
+has the same switch, and Autopilot then starts before the first message. When an automatic continuation gives no
 reply and makes no tool call, UAM ends the run there. Copilot would
 otherwise continue up to its limit of continuations with nothing to show.
 

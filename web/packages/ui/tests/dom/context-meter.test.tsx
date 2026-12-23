@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { AppContextValue } from '../../src/components/common';
@@ -6,7 +6,7 @@ import { AppContext } from '../../src/components/common';
 import { ComposerTools } from '../../src/components/ComposerTools';
 import type { SessionDetail } from '../../src/api';
 import * as mockData from '../../src/mock/data';
-import { openMenu, openTask } from './render';
+import { openTask } from './render';
 import { toolsButton } from './tools';
 
 const session = {
@@ -55,22 +55,28 @@ function contextAt(used: number) {
 }
 
 test.each([
-  [50_000, null],
+  [50_000, 'text-accent'],
   [168_000, 'text-attention'],
   [192_000, 'text-error'],
-])('at %i tokens the settings chip names the context only when it is nearly full', async (used, tone) => {
-  contextAt(used);
-  const { user } = await openTask('t3');
-  const pct = Math.round((used / 200_000) * 100);
-  const chip = document.getElementById('composer-settings')!;
-  if (tone) {
-    expect(chip.getAttribute('aria-label')).toBe(`Settings: Default · Safe · Context ${pct}%`);
-    expect(within(chip).getByText(`Context ${pct}%`).className).toContain(tone);
-  } else {
-    expect(chip.getAttribute('aria-label')).toBe('Settings: Default · Safe');
-  }
-  // Its menu always has the row that opens the Context tab, with the share used.
-  const menu = await openMenu(user, /^Settings:/);
-  await user.click(menu.getByRole('menuitem', { name: `Context ${pct}% used` }));
-  expect(await screen.findByRole('dialog', { name: 'Tools' })).toBeTruthy();
-});
+])(
+  'at %i tokens the ring says the share, in a tone once it is nearly full, and opens the Context tab',
+  async (used, tone) => {
+    contextAt(used);
+    const { user } = await openTask('t3');
+    const pct = Math.round((used / 200_000) * 100);
+    const ring = document.getElementById('composer-tools')!;
+    expect(ring.getAttribute('aria-label')).toBe(`Context ${pct}% used. Usage and agent`);
+    expect(ring.querySelector('circle:last-of-type')!.getAttribute('class')).toContain(tone);
+    // The number stays quiet until the context is nearly full; the permission button never says it.
+    expect(within(ring).getByText(`${pct}%`).className.includes(tone)).toBe(pct >= 80);
+    expect(screen.getByRole('button', { name: 'Permissions: Safe' })).toBeTruthy();
+    // Its tip has the tokens.
+    await user.hover(ring);
+    await waitFor(() =>
+      expect(document.querySelector('[data-popup="tooltip"]')?.textContent).toContain(`${used / 1000}K of 200K tokens`),
+    );
+    await user.click(ring);
+    const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
+    expect(panel.getByRole('tab', { name: 'Context' }).getAttribute('aria-selected')).toBe('true');
+  },
+);
