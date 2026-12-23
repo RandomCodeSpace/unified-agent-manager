@@ -149,6 +149,8 @@ type Server struct {
 	revoked *revokedSessions
 	// signIns limits access-token checks by sign-in.
 	signIns *signInLimiter
+	// requests are the open streams and terminal commands, by sign-in.
+	requests sessionRequests
 	// terminalOrigins are the public origins as WebSocket origin patterns.
 	terminalOrigins []string
 	// mcpCallbackOrigins are configured HTTPS origins indexed by exact Host.
@@ -277,7 +279,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/backups", s.handleBackups)
 	mux.HandleFunc("POST /api/backups", s.handleStartBackup)
 	mux.HandleFunc("DELETE /api/backups/running", s.handleCancelBackup)
-	mux.HandleFunc("POST "+backupUploadPath, s.handleUploadBackup)
+	mux.HandleFunc("POST "+backupUploadPath, limited(make(chan struct{}, 1), errBackupUpload, s.handleUploadBackup))
 	mux.HandleFunc("GET /api/backups/{id}/download", s.handleDownloadBackup)
 	mux.HandleFunc("DELETE /api/backups/{id}", s.handleDeleteBackup)
 	mux.HandleFunc("POST /api/backups/{id}/preview", s.handlePreviewBackup)
@@ -296,7 +298,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/session-stats", s.handleSessionStats)
 	mux.HandleFunc("POST /api/worktrees/remove", s.handleRemoveWorktree)
 	mux.HandleFunc("GET /api/projects/{id}/previous", s.handlePrevious)
-	mux.HandleFunc("POST /api/projects/{id}/terminal/run", s.handleRunCommand)
+	mux.HandleFunc("POST /api/projects/{id}/terminal/run", s.forSession(false, s.handleRunCommand))
 	mux.HandleFunc("POST /api/projects/{id}/terminal/cancel", s.handleCancelCommand)
 	mux.HandleFunc("GET /api/projects/{id}/agents", s.handleTaskAgents)
 	mux.HandleFunc("GET /api/projects/{id}/step-agents", s.handleStepAgents)
@@ -332,7 +334,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/file-grants", s.handleCreateGrant)
 	mux.HandleFunc("DELETE /api/sessions/{id}/file-grants/{grant_id}", s.handleDeleteGrant)
 	mux.HandleFunc(grantKeyRoute, s.handleGrantFile)
-	mux.HandleFunc("POST /api/sessions/{id}/attachments", s.handleUpload)
+	mux.HandleFunc("POST /api/sessions/{id}/attachments", limited(make(chan struct{}, maxUploads), errTooManyUploads, s.handleUpload))
 	mux.HandleFunc("GET /api/sessions/{id}/attachments/{attachment_id}", s.handleAttachment)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/resume", s.handleQueueResume)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/clear", s.handleQueueClear)
@@ -384,8 +386,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/git", s.handleGitState)
 	mux.HandleFunc("POST /api/sessions/{id}/git/init", s.handleGitInit)
 	mux.HandleFunc("POST /api/sessions/{id}/git/branch", s.handleSwitchBranch)
-	mux.HandleFunc("GET /api/events", s.handleEvents)
-	mux.HandleFunc("GET /api/events/detail", s.handleDetailEvents)
+	mux.HandleFunc("GET /api/events", s.forSession(true, s.handleEvents))
+	mux.HandleFunc("GET /api/events/detail", s.forSession(true, s.handleDetailEvents))
 	mux.HandleFunc("POST /api/events/watch", s.handleWatch)
 	mux.HandleFunc("GET "+eventSocketPath, s.handleEventSocket)
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}", s.handleItemBody)
@@ -659,7 +661,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	// session on the server too, or a copy of it would work until it expires.
 	// Other browsers' cookies have their own MAC and stay signed in. The file
 	// views opened under the session end with it; they can outlive its cookie
-	// by up to fileKeyTTL.
+	// by up to fileKeyTTL. Its open streams and terminal commands end now.
 	if mac, exp, ok := s.sessionMAC(r); ok {
 		now := time.Now().Unix()
 		// Both are recorded even when a save fails: the set still holds in
@@ -671,6 +673,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Warn("web logout: the signed-out session may come back after a restart", "err", err)
 		}
+		s.requests.end(mac, errSignedOut)
 	}
 	s.setCookie(w, r, "", -1)
 	w.WriteHeader(http.StatusNoContent)

@@ -156,12 +156,18 @@ func startLiveCommand(t *testing.T, ts *testServer, project string, fields map[s
 	t.Cleanup(httpSrv.Close)
 	u, err := url.Parse(httpSrv.URL)
 	noErr(t, err)
+	return startLiveCommandAs(t, httpSrv, validCookie(ts.srv, u.Host), project, fields)
+}
+
+// startLiveCommandAs is startLiveCommand with the session cookie value.
+func startLiveCommandAs(t *testing.T, httpSrv *httptest.Server, cookie, project string, fields map[string]string) *liveCommand {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, httpSrv.URL+"/api/projects/"+project+"/terminal/run", strings.NewReader(commandBody(t, fields)))
 	noErr(t, err)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Cookie", cookieName+"="+validCookie(ts.srv, u.Host))
+	req.Header.Set("Cookie", cookieName+"="+cookie)
 	resp, err := httpSrv.Client().Do(req)
 	noErr(t, err)
 	t.Cleanup(func() { _ = resp.Body.Close() })

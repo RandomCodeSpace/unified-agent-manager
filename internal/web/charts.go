@@ -390,11 +390,16 @@ func chartValue(v any) (float64, error) {
 	return f, nil
 }
 
-// chartEnv is the environment chart commands run with: the service's, less
-// uam's own variables, with git and pagers kept from prompting.
+// commandEnv is the service's environment less uam's own variables, some of
+// which are keys, for the commands UAM runs.
+func commandEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "UAM_") })
+}
+
+// chartEnv is the environment chart commands run with: commandEnv, with git
+// and pagers kept from prompting.
 func chartEnv() []string {
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "UAM_") })
-	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "NO_COLOR=1", "TERM=dumb", "GH_PROMPT_DISABLED=1")
+	return append(commandEnv(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "NO_COLOR=1", "TERM=dumb", "GH_PROMPT_DISABLED=1")
 }
 
 // capWriter keeps up to limit bytes and cancels the run past them.

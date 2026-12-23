@@ -100,7 +100,9 @@ Thread in it, as the installed app does, returns to the view this browser
 showed last. The page catches up without sending a prompt. It retries stalled connections automatically.
 While the connection is down, a line at the top says so. On a phone it
 reads **Reconnecting. Work continues.** If
-updates keep stalling, check for proxy buffering. HTTPS uses event
+updates keep stalling, check for proxy buffering. One sign-in can hold 64
+event streams open, enough for some 30 pages; close some if a new one
+stays offline. HTTPS uses event
 streams. Plain HTTP tries WebSockets first and falls back to event
 streams, which can exhaust the browser's connection limit across tabs.
 
@@ -269,8 +271,10 @@ profile used only for UAM.
 ### Log out
 
 **Settings → Server → UAM and access → Log out** ends this browser's
-sign-in, with all copies of its cookie and its file views. Other browsers
-stay signed in. The log-out survives restarts unless UAM cannot save
+sign-in, with all copies of its cookie and its file views. Its open pages
+stop updating and its running [[guide/approvals-and-safety#Terminal|Terminal]]
+commands end. Agents keep working and other browsers stay signed in. The
+log-out survives restarts unless UAM cannot save
 `web-signed-out.json`. If the log reports that failure, fix the storage
 problem. Then [[#Replace the access token|replace the token]] to sign out
 all other browsers.

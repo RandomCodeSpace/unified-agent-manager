@@ -382,5 +382,9 @@ refusals.
 
 **Stop** or Ctrl+C with nothing selected ends the command and its
 process group. Closing the panel, reloading, losing the connection,
-disabling Terminal or stopping UAM also ends the command. You cannot
-reattach.
+logging out, an expired sign-in, disabling Terminal or stopping UAM also
+ends the command. You cannot reattach.
+
+A command gets the service's environment without the `UAM_*` variables,
+which can hold model keys. Set one in the command if it needs it, such as
+`UAM_CONFIG_DIR` for a `uam` command.
