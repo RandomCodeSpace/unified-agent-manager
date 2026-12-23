@@ -333,10 +333,10 @@ func (m *Manager) putAwayWork(ctx context.Context, s *webSession) (p *GitPending
 	if err != nil {
 		return nil, nil, own
 	}
-	resolve := repoPaths(repo.top, dir)
+	names := newRepoPaths(repo.top, dir)
 	set := make(map[string]bool, len(mine))
 	for _, path := range mine {
-		if rel, ok := resolve(path); ok {
+		for _, rel := range names.written(path) {
 			set[rel] = true
 		}
 	}

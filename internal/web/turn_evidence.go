@@ -1399,24 +1399,27 @@ func gitDirs(dir string) (top, gitdir, common string, ok bool) {
 // workdir without git.
 func turnFiles(ctx context.Context, workdir string, edits map[string]time.Time, facts turnFacts) []TurnFile {
 	l, err := listTaskChanges(ctx, workdir, edits, nil, facts.start, time.Time{})
-	resolve := func(p string) (string, bool) { return relativeTo(p, workdir), true }
-	if err == nil && l.repo != nil {
-		inRepo := repoPaths(l.repo.top, workdir)
-		resolve = func(p string) (string, bool) {
-			if rel, ok := inRepo(p); ok {
-				return rel, true
-			}
-			return filepath.Clean(p), true
-		}
-	}
 	listed := map[string]ChangedFile{}
 	for _, f := range l.turn {
 		listed[f.Path] = f
 	}
+	name := func(p string) string { return relativeTo(p, workdir) }
+	if err == nil && l.repo != nil {
+		inRepo := newRepoPaths(l.repo.top, workdir)
+		name = func(p string) string {
+			names := append(inRepo.written(p), filepath.Clean(p))
+			for _, rel := range names {
+				if _, ok := listed[rel]; ok {
+					return rel
+				}
+			}
+			return names[0]
+		}
+	}
 	out := []TurnFile{}
 	seen := map[string]bool{}
 	for _, e := range facts.edits {
-		rel, _ := resolve(e.path)
+		rel := name(e.path)
 		if seen[rel] {
 			continue
 		}

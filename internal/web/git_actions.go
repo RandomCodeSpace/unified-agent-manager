@@ -202,9 +202,9 @@ func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]
 	}
 	m.mu.Unlock()
 	resolve := func(dir string, paths []string, into map[string]bool) {
-		r := repoPaths(top, dir)
+		names := newRepoPaths(top, dir)
 		for _, p := range paths {
-			if rel, ok := r(p); ok {
+			for _, rel := range names.written(p) {
 				into[rel] = true
 			}
 		}
