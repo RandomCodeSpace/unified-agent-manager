@@ -494,7 +494,8 @@ function WorktreeList({
   const { worktree, branch } = confirm.target ?? {};
   return (
     <section aria-labelledby="worktrees-title" className={card}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pointer-coarse:gap-y-4">
+      {/* On a phone the button is a row of its own: 18px below, the 44px that it and the help above react on just meet. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pointer-coarse:gap-y-4.5">
         <div className="flex shrink-0 items-center gap-1">
           <h2 id="worktrees-title" className="text-title text-ink">
             Worktrees and branches

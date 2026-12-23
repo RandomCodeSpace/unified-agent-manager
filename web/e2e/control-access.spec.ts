@@ -18,6 +18,7 @@ import {
   type Model,
 } from './harness';
 import { autopilotOn, openSettings } from './settings-helpers';
+import { startWorktreeThread } from './workspace-helpers';
 
 const PHONE = { width: 390, height: 844 };
 const TOUCH = 44;
@@ -261,7 +262,16 @@ test.describe('to a finger', () => {
     await accessible(page, page.locator('body'));
   });
 
-  test('Settings reacts on 44x44, keeps an edge in forced colours and passes axe-core', async ({ page }) => {
+  test('Settings reacts on 44x44, keeps an edge in forced colours and passes axe-core', async ({
+    page,
+    project,
+    model,
+  }) => {
+    // With a worktree, its page has the list, and the clean-up beside the heading.
+    model.reply('work apart', 'Worked apart.');
+    await startWorktreeThread(page, project, 'work apart');
+    await expect(conversation(page).getByText('Worked apart.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
     await page.setViewportSize(PHONE);
     await page.goto('/#settings');
     const settings = page.getByRole('dialog', { name: 'Settings' });
@@ -272,6 +282,13 @@ test.describe('to a finger', () => {
       await openSettings(page, label);
       const back = page.getByRole('button', { name: 'All settings' });
       await expect(back).toBeVisible();
+      if (label === 'Projects & worktrees') {
+        await expect(settings.getByRole('button', { name: /^Clean up merged/ })).toBeVisible();
+        // On a wider phone the clean-up shares a row with the counts, right under the help beside the heading.
+        await page.setViewportSize({ width: 430, height: 932 });
+        await usable(page, settings);
+        await page.setViewportSize(PHONE);
+      }
       await accessible(page, settings);
       await back.tap();
       await expect(nav).toBeVisible();
