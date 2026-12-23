@@ -34,10 +34,14 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
   const stick = useRef(false);
   /** Whether the read in flight skips to the newest chunk; it stays set for Try again until one succeeds. */
   const jumping = useRef(false);
+  /** The read that was answered last, and whether the shell can print more. */
+  const answered = useRef({ read: '', runs: false });
 
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = [sessionId, taskId, reads].join(' ');
+    const answer = (runs: boolean) => (answered.current = { read, runs });
     const follow = () => {
       if (document.hidden) timer = setTimeout(follow, FOLLOW_MS);
       else {
@@ -45,6 +49,11 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
         setReads((n) => n + 1);
       }
     };
+    // Back from behind another tab only what a running shell printed meanwhile is asked for.
+    if (answered.current.read === read) {
+      if (answered.current.runs) timer = setTimeout(follow);
+      return () => clearTimeout(timer);
+    }
     const jump = jumping.current;
     api.backgroundOutput(sessionId, taskId, (jump ? BACKGROUND_OUTPUT_LATEST : '') + cursor.current).then(
       (out) => {
@@ -55,6 +64,7 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
           jump ||
           (following.current && !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24);
         cursor.current = out.cursor;
+        answer(!out.done && !out.more);
         if (jump) {
           jumping.current = false;
           setSkipped(true);
@@ -69,6 +79,7 @@ export function BackgroundOutput({ sessionId, taskId }: Readonly<{ sessionId: st
       },
       (e: unknown) => {
         if (!live) return;
+        answer(false);
         setError(describeError(e));
         if (!isStatus(e, 404)) setState('failed');
         else setState(cursor.current ? 'cut' : 'unreadable');

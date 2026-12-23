@@ -1,5 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { Activity } from 'react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { api } from '../../src/api';
+import { BackgroundOutput } from '../../src/components/BackgroundOutput';
 import { openTask, wide, type User } from './render';
 
 /** The output lines the panel shows. */
@@ -125,4 +128,46 @@ test('Jump to latest skips the waiting output, says so, and shows the newest lin
   expect(cursors(fetch).filter(Boolean)).toEqual(['latest:1']);
   expect(panel.queryByRole('button', { name: 'Load more' })).toBeNull();
   expect(panel.queryByRole('button', { name: 'Jump to latest' })).toBeNull();
+});
+
+test('back from behind another tab, output is asked for only where a running command can have printed more', async () => {
+  type Out = Awaited<ReturnType<typeof api.backgroundOutput>>;
+  const read = vi.spyOn(api, 'backgroundOutput');
+  const drawn = (front: boolean) => (
+    <Activity mode={front ? 'visible' : 'hidden'}>
+      <BackgroundOutput sessionId="s" taskId="t" />
+    </Activity>
+  );
+  const asked = () => read.mock.calls.map(([, , cursor]) => cursor);
+  /** Shows the output until `text`, then goes to another tab and back. */
+  const visit = async (out: Out, text: string | RegExp) => {
+    read.mockClear();
+    read.mockResolvedValue(out);
+    const view = render(drawn(true));
+    await screen.findByText(text);
+    view.rerender(drawn(false));
+    view.rerender(drawn(true));
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+    return view;
+  };
+  const more = await visit({ text: 'one', cursor: '3', done: false, more: true }, 'Load more');
+  expect(asked()).toEqual(['']);
+  more.unmount();
+  const done = await visit({ text: 'two', cursor: '3', done: true, more: false }, 'End of output.');
+  expect(asked()).toEqual(['']);
+  done.unmount();
+  const runs = await visit({ text: 'three', cursor: '5', done: false, more: false }, /^Running/);
+  await waitFor(() => expect(asked()).toEqual(['', '5']));
+  runs.unmount();
+
+  // A read that the other tab cut off is made again.
+  read.mockClear();
+  let answer: (out: Out) => void;
+  read.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  const cut = render(drawn(true));
+  cut.rerender(drawn(false));
+  cut.rerender(drawn(true));
+  expect(asked()).toEqual(['', '']);
+  await act(async () => answer({ text: 'four', cursor: '4', done: true, more: false }));
+  expect(screen.getByText('four')).toBeTruthy();
 });

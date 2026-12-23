@@ -1,6 +1,7 @@
 // What is open beside a Thread holds still while the conversation streams, on a slow remote desktop above all.
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { api } from '../../src/api';
 import { useResizable } from '../../src/lib/useResizable';
 import { seed } from '../../src/mock/data';
 import { log, openFromMenu, openTask, wide } from './render';
@@ -41,17 +42,21 @@ vi.mock('../../src/components/CodeView', async (original) => {
   };
 });
 
-/** Long enough for the next animation frame, where queued deltas land, and the render after it. */
-const frame = (ms = 25) =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  });
+beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Past the next animation frame, where queued deltas land, and the render after it. */
+const frame = (ms = 25) => act(() => vi.advanceTimersByTimeAsync(ms));
 const path = 'internal/vterm/redraw_test.go';
 
 /** t1 with Changes on a file, and that file whole in a second tab, both at rest. */
 async function twoTabs() {
   wide();
   const { mock, user } = await openTask('t1');
+  const diffs = vi.spyOn(api, 'changeFile');
   await openFromMenu(user, /^Changes/);
   const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
   await user.click(await changes.findByRole('button', { name: /^Go to internal\/vterm\/redraw_test\.go,/ }));
@@ -65,11 +70,12 @@ async function twoTabs() {
   });
   await log().findByText('Word');
   await frame(200);
-  return { mock, user };
+  return { mock, user, diffs };
 }
 
-test('fifty streamed words draw no panel: not the file in front, not Changes behind it or in front', async () => {
-  const { mock, user } = await twoTabs();
+test('streamed words draw no panel, whichever tab is in front, and no tab reads its diff again', async () => {
+  const { mock, user, diffs } = await twoTabs();
+  const read = diffs.mock.calls.length;
   const stream = async (from: number) => {
     drawn.count = {};
     for (let i = from; i < from + 25; i++) {
@@ -83,6 +89,11 @@ test('fifty streamed words draw no panel: not the file in front, not Changes beh
   await user.click(screen.getByRole('tab', { name: 'Changes' }));
   await frame(200);
   expect(await stream(200)).toEqual({});
+  await user.click(screen.getByRole('tab', { name: 'redraw_test.go' }));
+  expect(await screen.findByText(/^Change 1 of/)).toBeTruthy();
+  await frame(200);
+  expect(await stream(300)).toEqual({});
+  expect(diffs).toHaveBeenCalledTimes(read);
 });
 
 test('a press on a tab draws the panel that comes and the one that leaves once each', async () => {

@@ -1,5 +1,6 @@
 // The code of Changes is asked for early, two seconds after a Thread is on screen.
 import process from 'node:process';
+import { setImmediate as turn } from 'node:timers/promises';
 import { act } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { openTask } from './render';
@@ -11,11 +12,19 @@ vi.mock('../../src/components/Changes', () => {
 });
 
 test('the code of Changes that does not come early is no error of the page', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const lost = vi.fn();
   process.on('unhandledRejection', lost);
-  onTestFinished(() => void process.off('unhandledRejection', lost));
+  onTestFinished(() => {
+    process.off('unhandledRejection', lost);
+    vi.useRealTimers();
+  });
   await openTask('t1');
-  await vi.waitFor(() => expect(asked).toHaveBeenCalled(), { timeout: 5000 });
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(asked).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+  await expect(import('../../src/components/Changes')).rejects.toThrow();
+  // Node tells of a rejection that nobody took at the end of its turn.
+  await turn();
   expect(lost).not.toHaveBeenCalled();
 });
