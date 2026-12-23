@@ -316,8 +316,9 @@ keep it active.
 
 **Can settle** is a recommendation. Open the list to review suggested
 Threads and settle them individually. UAM asks a model to assess the
-last completed exchange, outstanding work and todo counts. Unsaved work
-can hide a suggestion. A new turn or rewind clears it.
+last completed exchange, outstanding work and todo counts. A Thread with
+unsaved work is not assessed until the work is saved, and unsaved work
+hides a suggestion. A new turn or rewind clears it.
 
 Under **Settings → Threads → Conversation → Suggest settling**, change the
 interval (default 15 minutes) or disable suggestions. This leaves

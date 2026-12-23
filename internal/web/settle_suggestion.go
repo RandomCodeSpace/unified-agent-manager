@@ -87,6 +87,18 @@ func (s *webSession) settleQuietLocked() bool {
 		!s.runsOrWaitsLocked() && s.rewindHoldLocked() == nil
 }
 
+// hasUnsavedWorkLocked reports whether Settle's guard (putAwayWork) would
+// find unsaved work, from what the summary knows of it: the worktree's
+// unsaved git work for a Thread in its own, else the Thread's own files not
+// committed yet. The caller holds mu.
+func (m *Manager) hasUnsavedWorkLocked(s *webSession) bool {
+	if s.place != nil && s.place.Worktree != "" {
+		p := m.gitPending[m.pendingTop[s.workdir]]
+		return p != nil && *p != (GitPending{})
+	}
+	return s.diff != nil && s.diffUnsaved > 0
+}
+
 // SettleCheckResult is a Thread's last settle check (SessionSummary).
 type SettleCheckResult struct {
 	Choice string    `json:"choice,omitempty"`
@@ -145,9 +157,9 @@ func (m *Manager) settleCheckTick() {
 	}
 }
 
-// CheckSettle starts the settle check of every quiet Thread whose last turn
-// has not been checked (no verdict) and is not being checked, judging them
-// one at a time in the background, and reports how many it checks.
+// CheckSettle starts the settle check of every quiet Thread without unsaved
+// work whose last turn has not been checked (no verdict) and is not being
+// checked, judging them one at a time in the background, and reports how many it checks.
 func (m *Manager) CheckSettle() (SettleCheck, error) {
 	m.mu.Lock()
 	m.settleCheckedAt = m.now()
@@ -161,7 +173,7 @@ func (m *Manager) CheckSettle() (SettleCheck, error) {
 	}
 	var all []due
 	for _, s := range m.sessions {
-		if s.settleChecking == 0 && s.settleVerdict == nil && !s.noSettle && s.settleQuietLocked() {
+		if s.settleChecking == 0 && s.settleVerdict == nil && !s.noSettle && s.settleQuietLocked() && !m.hasUnsavedWorkLocked(s) {
 			all = append(all, due{s, m.claimSettleLocked(s)})
 		}
 	}
@@ -211,6 +223,9 @@ func (m *Manager) CheckThreadSettle(id string) (SessionSummary, error) {
 	case s.noSettle:
 		m.mu.Unlock()
 		return SessionSummary{}, newError(http.StatusConflict, "settle suggestions are off for this thread")
+	case m.hasUnsavedWorkLocked(s):
+		m.mu.Unlock()
+		return SessionSummary{}, newError(http.StatusConflict, "the thread has unsaved work; commit it before it can settle")
 	}
 	if err := m.settleCheckableLocked(); err != nil {
 		m.mu.Unlock()
@@ -416,21 +431,12 @@ func settleInput(items []agentapi.Item, todos TodoView, outcome string) (key, in
 
 // settleSuggestionLocked is s's settle suggestion, "" for none: the
 // decision model picked settleDone for the last turn with at least
-// settleFloor, s is still quiet (settleQuietLocked), and Settle's guard
-// would find no unsaved work in what the summary knows of it (putAwayWork):
-// the worktree's unsaved git work for a Thread in its own, else the
-// Thread's own files not committed yet. The guard itself still runs on
-// Settle. The caller holds mu.
+// settleFloor, s is still quiet (settleQuietLocked) and it has no unsaved
+// work (hasUnsavedWorkLocked). Settle's guard itself still runs on Settle.
+// The caller holds mu.
 func (m *Manager) settleSuggestionLocked(s *webSession) string {
 	v := s.settleVerdict
-	if v == nil || s.noSettle || v.Choice != settleDone || v.Score < settleFloor || !m.settings.suggestSettle() || !s.settleQuietLocked() {
-		return ""
-	}
-	if s.place != nil && s.place.Worktree != "" {
-		if p := m.gitPending[m.pendingTop[s.workdir]]; p != nil && *p != (GitPending{}) {
-			return ""
-		}
-	} else if s.diff != nil && s.diffUnsaved > 0 {
+	if v == nil || s.noSettle || v.Choice != settleDone || v.Score < settleFloor || !m.settings.suggestSettle() || !s.settleQuietLocked() || m.hasUnsavedWorkLocked(s) {
 		return ""
 	}
 	return settleReason
