@@ -279,8 +279,9 @@ export const TurnHead = memo(
       // A turn with nothing to say still ends in its row when it has actions: copy and the menu show there on hover.
       const parts: ReactNode[] = [
         early && <Early key="early" early={early} />,
+        // A finger needs room for the details beside the files' own press, also after a turn of one second.
         elapsed && (
-          <span key="time" className="shrink-0">
+          <span key="time" className="shrink-0 pointer-coarse:min-w-6">
             {elapsed}
           </span>
         ),
