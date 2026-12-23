@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -397,6 +398,50 @@ func TestAStartOnAFullDiskContinuesOnceThereIsSpace(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A start on a full disk also holds what goes on by itself without a turn to
+// continue: a failed turn's retry, which uses up none of its tries meanwhile,
+// and a message that waits in the queue to go. Once there is space both go.
+func TestAStartOnAFullDiskHoldsRetriesAndQueues(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	failed, conv := createSession(t, m, prov)
+	failTurn(conv, agentapi.ErrorRateLimit)
+	waitUntil(t, "the retry", func() bool { return mustSummary(t, m, failed.ID).Retry != nil })
+	waits, _ := createSession(t, m, prov)
+	noErr(t, m.Shutdown(context.Background()))
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.Sessions[store.Key("fake", failed.ID)].Web.Retry.At = time.Now().Add(-time.Hour)
+		web := cfg.Sessions[store.Key("fake", waits.ID)].Web
+		web.Ship = &store.WebShip{Prompt: mustUUID(t), State: shipOpening, StartedAt: time.Now(), Branch: "b", Base: "main"}
+		web.Queue, _ = json.Marshal([]QueuedPrompt{{RequestID: web.Ship.Prompt, Text: "ship it", QueuedAt: time.Now(), Settings: PromptSettings{ContextSize: "default"}}})
+		cfg.WebSettings.Ship = true
+		return nil
+	}))
+	free := fillDisk(t, st)
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(failed.ConversationID, nil)
+	p.AddConversation(waits.ConversationID, nil)
+	m = startManager(t, st, p)
+	pause()
+	timer := func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.sessions[failed.ID].retryTimer != nil
+	}
+	d := detail(t, m, waits.ID)
+	if timer() || len(p.Opens()) != 0 || queueTexts(d) != "ship it" || d.QueuePaused || d.State != StateCompleted && d.State != StateIdle {
+		t.Fatalf("on a full disk: retry armed %t, %d opened, queue %q, paused %t, state %s", timer(), len(p.Opens()), queueTexts(d), d.QueuePaused, d.State)
+	}
+	free()
+	waitUntil(t, "the message that waited", func() bool { return strings.Join(sentIn(p, waits), ",") == "ship it" })
+	waitUntil(t, "the retry to be armed", timer)
+	if r := mustSummary(t, m, failed.ID).Retry; r == nil || r.Attempt != 1 {
+		t.Fatalf("retry = %+v", r)
+	}
+	fireRetry(t, m, failed.ID)
+	waitUntil(t, "the retry", func() bool { return strings.Join(sentIn(p, failed), ",") == rateContinuation })
 }
 
 // A command whose request cannot be saved does not run and leaves no record:

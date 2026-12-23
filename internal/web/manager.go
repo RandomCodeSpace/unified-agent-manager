@@ -194,8 +194,8 @@ type Manager struct {
 	creating  map[string]chan struct{}
 	epoch     string
 	seq       uint64
-	// lineOpen is set once Start loaded everything: before it no Thread that
-	// waits to start may start (startWaitingLocked).
+	// lineOpen is set once Start loaded everything and saved it: before it uam
+	// sends nothing by itself, as a restart would send it again (openLine).
 	lineOpen bool
 	// lineUsed is set where a prompt gets its Waits mark or a Thread its
 	// startAfter, and cleared by a look at the line that finds neither.
@@ -678,9 +678,10 @@ func (m *Manager) Start(ctx context.Context) error {
 			go m.checkSent(s, s.unconfirmed)
 		}
 		m.wakeCreatorLocked(s)
-		m.restoreRetryLocked(s)
-		if s.shipping() {
-			m.kickDrainLocked(s)
+		if s.retry != nil || s.shipping() || len(s.queue) != 0 && !s.queuePaused {
+			// It goes on by itself: its save shows first that the disk takes
+			// what it does next (openLine).
+			m.dirty[s.id] = struct{}{}
 		}
 	}
 	m.mu.Unlock()
@@ -737,17 +738,24 @@ func (m *Manager) openLineOnceSaved(resume []interruptedTurn) {
 	}
 }
 
-// openLine lets uam start turns by itself: it continues resume, and what
-// waits to start may start.
+// openLine lets uam start turns by itself: it continues resume and the failed
+// turns that wait for a retry, and what waits in a queue, or to start, may
+// start. Until then no queue drains, and no Ship or loop acts (lineOpen).
 func (m *Manager) openLine(resume []interruptedTurn) {
-	if len(resume) != 0 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lineOpen, m.lineUsed = true, true
+	if len(resume) != 0 && !m.closed {
 		m.wg.Add(1)
 		go m.resumeInterrupted(resume)
 	}
-	m.mu.Lock()
-	m.lineOpen, m.lineUsed = true, true
+	for _, s := range m.sessions {
+		m.restoreRetryLocked(s)
+		if !s.queuePaused {
+			m.kickDrainLocked(s)
+		}
+	}
 	m.startWaitingLocked()
-	m.mu.Unlock()
 }
 
 // supervise runs one of the Manager's loops until the Manager stops,

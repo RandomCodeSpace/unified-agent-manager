@@ -1229,6 +1229,35 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 	}
 }
 
+// A Ship loaded on a full disk merges nothing until the start is saved: what
+// the disk has of it can be old, as after a Stop shipping it did not take.
+func TestShipWaitsForTheStartToBeSaved(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state = "opened" })
+	h.ship(true)
+	st, conversation := h.m.store, summaryOf(t, h.m, h.id).ConversationID
+	noErr(t, h.m.Shutdown(context.Background()))
+	free := fillDisk(t, st)
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.AddConversation(conversation, nil)
+	h.start(st, prov)
+	calls := h.ran("")
+	h.pass()
+	if v := h.view(); v.State != shipChecks || h.ran("") != calls {
+		t.Fatalf("before the start is saved = %+v, calls %q", v, h.calls)
+	}
+	free()
+	waitIdle(t, h.m, h.id)
+	h.want(shipChecks, "")
+	h.later(shipGrace)
+	h.pass()
+	if v := h.view(); v.State != shipMerged {
+		t.Fatalf("ship = %+v", v)
+	}
+}
+
 // A message a restart found in the queue is sent when it is the Ship's, and
 // waits for the owner when anything else is with it.
 func TestShipQueueAfterARestart(t *testing.T) {

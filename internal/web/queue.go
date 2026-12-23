@@ -172,9 +172,10 @@ func (m *Manager) pauseQueueLocked(s *webSession) {
 }
 
 // kickDrainLocked has the queue's head sent once nothing else holds s.op.
-// The drain checks everything again first, so a spare kick is harmless.
+// The drain checks everything again first, so a spare kick is harmless. Before
+// the start is saved nothing goes: openLine kicks every queue then.
 func (m *Manager) kickDrainLocked(s *webSession) {
-	if m.closed || s.removed || len(s.queue) == 0 || s.queuePaused && !s.queue[0].Waits {
+	if m.closed || !m.lineOpen || s.removed || len(s.queue) == 0 || s.queuePaused && !s.queue[0].Waits {
 		return
 	}
 	m.wg.Add(1)

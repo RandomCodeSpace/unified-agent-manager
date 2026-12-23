@@ -86,9 +86,12 @@ const blockedUnsure = "outcome not known"
 // idleBlockedLocked says why uam may not start a turn of its own in s now, nor
 // merge its request, or "": s is not active, works, was stopped by the owner,
 // reached its budget or holds the owner's queued prompts, or it is not known
-// what was done in it last. The caller holds mu.
+// what was done in it last. Nothing goes before the start is saved (lineOpen).
+// The caller holds mu.
 func (m *Manager) idleBlockedLocked(s *webSession) string {
 	switch {
+	case !m.lineOpen:
+		return "starting"
 	case s == nil || s.removed || s.stage != StageActive:
 		// Settled and archived Threads are read-only.
 		return "not active"
