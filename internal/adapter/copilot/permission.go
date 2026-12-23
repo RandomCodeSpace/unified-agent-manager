@@ -201,19 +201,25 @@ func (c *conversation) permissionCompletedLocked(d *rpc.PermissionCompletedData)
 	c.emitInteractionLocked(in)
 }
 
+// maxSessionLabel bounds the button that allows for the session, in bytes. It is
+// far below what the service keeps of an answer's text, which must equal it.
+const maxSessionLabel = 200
+
 // sessionApproval builds the "allow for this session" decision the same way
 // the CLI's own prompt does, for the prompt kinds where that is unambiguous.
 // URL (origin pattern computed natively), path, hook, workflow and extension
 // prompts get no session option. The label and the hint name what the approval
-// covers, from the approval itself.
+// covers, from the approval itself; names that do not fit in the label stay in
+// the hint, which the request shows above it.
 func sessionApproval(pr rpc.PermissionPromptRequest) (dec rpc.PermissionDecision, label, hint string) {
 	var approval rpc.PermissionDecisionApproveForSessionApproval
-	var all, what string
+	var all, what, short string
 	switch r := pr.(type) {
 	case *rpc.PermissionPromptRequestCommands:
 		if r.CanOfferSessionApproval && len(r.CommandIdentifiers) > 0 {
 			approval = &rpc.PermissionDecisionApproveForSessionApprovalCommands{CommandIdentifiers: r.CommandIdentifiers}
 			all, what = "all "+strings.Join(r.CommandIdentifiers, ", ")+" commands", "every "+strings.Join(r.CommandIdentifiers, " or ")+" command"
+			short = "all commands of these kinds"
 		}
 	case *rpc.PermissionPromptRequestWrite:
 		if r.CanOfferSessionApproval {
@@ -225,19 +231,22 @@ func sessionApproval(pr rpc.PermissionPromptRequest) (dec rpc.PermissionDecision
 		all, what = "all reading of files", "every file read"
 	case *rpc.PermissionPromptRequestMCP:
 		approval = &rpc.PermissionDecisionApproveForSessionApprovalMCP{ServerName: r.ServerName, ToolName: &r.ToolName}
-		what = "the MCP tool " + r.ServerName + "/" + r.ToolName
+		what, short = "the MCP tool "+r.ServerName+"/"+r.ToolName, "this MCP tool"
 	case *rpc.PermissionPromptRequestMemory:
 		approval = &rpc.PermissionDecisionApproveForSessionApprovalMemory{}
 		what = "storing memories"
 	case *rpc.PermissionPromptRequestCustomTool:
 		approval = &rpc.PermissionDecisionApproveForSessionApprovalCustomTool{ToolName: r.ToolName}
-		what = "the tool " + r.ToolName
+		what, short = "the tool "+r.ToolName, "this tool"
 	}
 	if approval == nil {
 		return nil, "", ""
 	}
 	// The names in it are the agent's own words.
 	label = displaytext.Sanitize("Allow " + cmp.Or(all, what) + " in this session")
+	if len(label) > maxSessionLabel {
+		label = "Allow " + short + " in this session"
+	}
 	hint = displaytext.Sanitize("Allows " + what + " without asking until this Copilot session ends.")
 	return &rpc.PermissionDecisionApproveForSession{Approval: approval}, label, hint
 }

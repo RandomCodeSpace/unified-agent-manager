@@ -219,7 +219,7 @@ export function sessionGrants(interactions: readonly Interaction[], clearedAt?: 
     if (ix.kind !== 'permission' || ix.state !== 'answered' || !option || ix.resolution !== option.label) continue;
     const at = ix.decided_at ?? ix.time;
     if (clearedAt && at <= clearedAt) continue;
-    const allows = /^Allows (.+?) without asking/.exec(option.hint ?? '')?.[1];
+    const allows = /^Allows (.+) without asking until this Copilot session ends\.$/.exec(option.hint ?? '')?.[1];
     const what = allows ? allows.charAt(0).toUpperCase() + allows.slice(1) : ix.title;
     if (out.some((g) => g.what === what)) continue;
     const first =

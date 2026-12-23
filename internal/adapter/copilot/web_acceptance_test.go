@@ -89,6 +89,31 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 	}
 }
 
+// Names that do not fit on the button stay in the text above it, and the answer
+// the service saves is still the button's text.
+func TestWebSessionScopeWithLongNames(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("n", 5000)
+	for name, tc := range map[string]struct {
+		prompt      rpc.PermissionPromptRequest
+		label, hint string
+	}{
+		"shell":       {&rpc.PermissionPromptRequestCommands{FullCommandText: long, CanOfferSessionApproval: true, CommandIdentifiers: []string{long, "rm"}}, "Allow all commands of these kinds in this session", "Allows every " + long + " or rm command without asking until this Copilot session ends."},
+		"MCP tool":    {&rpc.PermissionPromptRequestMCP{ServerName: "project", ToolName: long}, "Allow this MCP tool in this session", "Allows the MCP tool project/" + long + " without asking until this Copilot session ends."},
+		"custom tool": {&rpc.PermissionPromptRequestCustomTool{ToolName: long}, "Allow this tool in this session", "Allows the tool " + long + " without asking until this Copilot session ends."},
+	} {
+		h := openWeb(t)
+		req := shellRequest("permission")
+		req.PromptRequest = tc.prompt
+		h.fs.onEvent(ev("request", req))
+		mustOK(t, h.conv.Respond(context.Background(), req.RequestID, agentapi.Answer{Decision: "approve_session"}))
+		ix := h.sink.interaction(req.RequestID)
+		if o := ix.Options[1]; o.Label != tc.label || o.Hint != tc.hint || ix.Resolution != tc.label {
+			t.Errorf("%s: button %q, text %q, answer %q", name, o.Label, o.Hint, ix.Resolution)
+		}
+	}
+}
+
 // A request carries its command and the addresses it names to the host's
 // checks, from the request or from its prompt.
 func TestWebPermissionCarriesItsCommandAndAddresses(t *testing.T) {

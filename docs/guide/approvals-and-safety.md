@@ -43,10 +43,10 @@ A Thread that waits shows **Permission** or **Answer** in the sidebar.
 
 **A permission.** Read the command, the path or the address, and the reason. Then
 choose **Allow once** or **Deny**. A button such as **Allow all touch commands in
-this session** also covers later actions. It names all that it allows, so read it
-first. The menu of the shield lists what you allowed in this way. **Revoke** there
-ends all of it. In Assisted, a model can write the summary of a command, so read the
-command itself.
+this session** also covers later actions. The text above the buttons names all that
+it allows, so read it first. The menu of the shield lists what you allowed in this
+way. **Revoke** there ends all of it. In Assisted, a model can write the summary of a
+command, so read the command itself.
 
 **A question.** Select an option or type your own answer, then choose **Answer**.
 **Decline** gives no answer. When the agent asks more than one question, each has
