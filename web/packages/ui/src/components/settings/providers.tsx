@@ -524,13 +524,18 @@ function CustomModels({
                         className="min-w-0 flex-1"
                         disabled={busy}
                         items={[
-                          { value: 'systemone', label: 'System One · /systemone' },
+                          {
+                            value: 'systemone',
+                            label: 'System One · /systemone',
+                            description: 'Picks one of the given answers',
+                          },
                           {
                             value: 'chat',
                             label:
                               draft.wire_api === 'responses'
                                 ? 'Responses · /responses'
                                 : 'Chat Completions · /chat/completions',
+                            description: 'Answers in text, which UAM reads',
                           },
                         ]}
                         value={draft.roles.get(id)?.system_one ? 'systemone' : 'chat'}
@@ -626,7 +631,7 @@ export function ProvidersPage({ saving, saveList }: Readonly<Pick<SettingsSave, 
     <Section
       id="providers"
       title="Custom providers"
-      help="Use OpenAI-compatible endpoints for chat, and System One or the chat API for decisions. Enter an API key here, or use a UAM_BYOM_<NAME> environment variable from the service."
+      help="Use OpenAI-compatible endpoints for chat. A decision goes to System One, an API that picks one of the given answers, or to the chat API. Enter an API key here, or use a UAM_BYOM_<NAME> environment variable from the service."
     >
       {catalogPending && <Note role="status">Loading provider accounts…</Note>}
       {metaError && (

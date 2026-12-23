@@ -51,7 +51,7 @@ test('each permission says what it lets through, in one line', async () => {
   expect(menu.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual([
     'SafeAsks before risky actions',
     'AssistedA small model approves; the rest ask you',
-    'Allow allApproves by itself, within spending limits',
+    'Allow allApproves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
   ]);
 });
 

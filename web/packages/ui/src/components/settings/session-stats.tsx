@@ -374,7 +374,7 @@ function CostSteps({ c }: Readonly<{ c: Counts }>) {
         </svg>
       </div>
       <p className="text-caption text-muted">
-        Per call:{' '}
+        Cost units add up Copilot’s price factor of each call’s model. They are not AI credits. Per call:{' '}
         {WHO.map(
           (who) =>
             `${who.label} ${fmt(num(c, `tokens.${who.group}_cost`) / Math.max(1, num(c, `tokens.${who.group}_calls`)), 2)}`,

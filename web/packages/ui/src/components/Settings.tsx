@@ -6,10 +6,10 @@ import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
 import { loadTheme } from '../lib/theme';
 import { BAR_BOX, Note, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
 import { SETTINGS_PAGES, SettingsRail, pageMatches, pagePath, settingSearch, type SettingsPage } from './SettingsNav';
-import { AlertsPage } from './settings/alerts';
+import { AlertsPage, searchAlerts } from './settings/alerts';
 import { ArchivedPage } from './settings/archived';
 import { BackgroundAIPage, searchBackgroundAI } from './settings/background-ai';
-import { BackupsPage } from './settings/backups';
+import { BackupsPage, searchBackups } from './settings/backups';
 import { BrowserPage, searchBrowser } from './settings/browser';
 import { ComposerPage, searchComposer } from './settings/composer';
 import { CopilotPage, accountProviders } from './settings/copilot';
@@ -50,6 +50,8 @@ const SEARCHES = [
   searchGit,
   searchOutputStyles,
   searchUam,
+  searchAlerts,
+  searchBackups,
   searchBrowser,
 ];
 

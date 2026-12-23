@@ -43,7 +43,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Menu } from '../ui/menu';
 import { Meter } from '../ui/meter';
-import { PendingSection, Section } from './parts';
+import { PendingSection, Section, type AddSetting } from './parts';
 
 const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
@@ -368,9 +368,9 @@ function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh: () => 
           Make backup
         </Button>
       </div>
-      <label htmlFor={`${id}-usage-box`} className="flex items-start gap-3">
+      <label htmlFor="backup-usage" className="flex items-start gap-3">
         <Checkbox
-          id={`${id}-usage-box`}
+          id="backup-usage"
           className="mt-0.5"
           checked={usage}
           onCheckedChange={setUsage}
@@ -383,9 +383,9 @@ function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh: () => 
           </span>
         </span>
       </label>
-      <label htmlFor={`${id}-keys-box`} className="flex items-start gap-3">
+      <label htmlFor="backup-keys" className="flex items-start gap-3">
         <Checkbox
-          id={`${id}-keys-box`}
+          id="backup-keys"
           className="mt-0.5"
           checked={keys}
           onCheckedChange={(on) => {
@@ -1338,6 +1338,11 @@ function ProjectFolders({
       })}
     </div>
   );
+}
+
+export function searchBackups(add: AddSetting) {
+  add('backups', 'backup-usage', 'Include the detailed usage database', 'make backup export');
+  add('backups', 'backup-keys', 'Include keys and tokens', 'make backup export secrets passphrase');
 }
 
 export function BackupsPage({ open }: Readonly<{ open: (id: SettingsPage) => void }>) {

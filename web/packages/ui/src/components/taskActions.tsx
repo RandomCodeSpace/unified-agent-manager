@@ -236,6 +236,7 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       key: 'export',
       label: 'Export as Markdown',
       icon: <Download />,
+      detail: 'The whole conversation, with the commands and their output.',
       disabled: busy,
       onSelect: () => exportMarkdown(s.id),
       separator: !runAgain,

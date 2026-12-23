@@ -535,6 +535,13 @@ export function searchSdd(add: AddSetting, { settings }: SearchSources) {
   const openspecShown = specToolAvailable(settings, 'openspec');
   const sddField = (id: string, label: string, aliases: string, value?: string) =>
     add('sdd', id, label, aliases, value || 'None');
+  add(
+    'sdd',
+    'sdd-gitlab-issues',
+    'Start specs from GitLab issues',
+    'spec kit openspec glab from issue',
+    !!settings.sdd_gitlab_issues,
+  );
   if (settings.spec_tools !== false)
     add(
       'sdd',
@@ -577,6 +584,14 @@ export function searchSdd(add: AddSetting, { settings }: SearchSources) {
     );
     add('sdd', 'sdd-extensions-title', 'Spec Kit extensions', 'install remove catalog marketplace');
   }
+  if ((speckitShown || openspecShown) && settings.spec_tools !== undefined)
+    add(
+      'sdd',
+      'sdd-specs-repo',
+      'Allow a specs repo',
+      'spec kit openspec separate repository checkout shared',
+      !!settings.sdd_specs_repo,
+    );
   if (openspecShown) {
     sddField(
       'sdd-openspec-config',

@@ -191,7 +191,7 @@ test.describe('help tips', () => {
     // On the page means drawn at its size; help behind a tip is kept for screen readers in one pixel.
     const drawn = async (text: string) => (await threads.getByText(text, { exact: true }).first().boundingBox())!.width;
     expect(await drawn('Model default.')).toBeGreaterThan(40);
-    expect(await drawn('Asks before risky actions.')).toBeLessThanOrEqual(1);
+    expect(await drawn('Asks before risky actions')).toBeLessThanOrEqual(1);
   });
 });
 

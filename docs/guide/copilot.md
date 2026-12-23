@@ -64,8 +64,9 @@ Threads that work or wait.** Look at what they did before you send again.
 
 ## Models
 
-Choose the model in the message box, between turns. **Fusion** lets Copilot
-choose. **Settings → Threads → New threads** sets the model for new Threads.
+Choose the model in the message box, between turns. **Fusion** is not one model:
+Copilot chooses the models itself, and can use more than one in a turn. **Settings →
+Threads → New threads** sets the model for new Threads.
 
 ## Model visibility
 
@@ -125,8 +126,9 @@ They stay there, so look at the current state before you act on an old one.
 ## Custom models (bring your own model)
 
 Use your own endpoint, for example Ollama or a company service. It must speak the
-OpenAI API or System One. **The endpoint gets your prompts, and its owner can
-charge you.** UAM calls it from the server.
+OpenAI API, or System One for decisions: a small API that picks one of the given
+answers. **The endpoint gets your prompts, and its owner can charge you.** UAM calls it
+from the server.
 
 1. Open **Settings → Models & AI → Custom providers**. Choose **Add provider**.
 2. Enter a name and the base URL.
@@ -150,8 +152,8 @@ Thread. Copilot CLI 1.0.129 sends an empty one for **Default** with Responses.
 ## Decision model
 
 UAM asks this model small questions: does a title still fit, is a Thread finished,
-what failed in a GitLab pipeline, can the next spec step start, which icon fits a
-Project. Choose it in **Settings → Models & AI → Background AI → Decision model**.
+what failed in a GitLab pipeline, did a spec step leave a question for you, which icon
+fits a Project. Choose it in **Settings → Models & AI → Background AI → Decision model**.
 
 **It gets parts of your conversations, CI logs and Project names.** Choose a
 provider that may read them.

@@ -248,7 +248,7 @@ function ListReader({
 
 /**
  * A Fusion phase's reader (DESIGN.md subagent sheet), beside the list like a subagent's: its state, the
- * phase and model, the route's level and how long, how many tokens and AI units it took; then a
+ * phase and model, the route's level and how long, how many tokens and AI credits it took; then a
  * reviewer's verdict, feedback and the defect it found, or that a working phase's thinking, messages and
  * steps are the conversation's; "Show in conversation" jumps to its turn (`turn`, the group's key).
  */
@@ -282,7 +282,7 @@ export function FusionPhaseReader({
   const status = phaseStatus(p);
   const step = fusionStep(p.kind);
   const name = p.model ? `${step} · ${modelName(meta, provider, p.model)}` : step;
-  const units = p.nano_aiu ? `${(p.nano_aiu / 1e9).toFixed(2)} AI units` : '';
+  const units = p.nano_aiu ? `${(p.nano_aiu / 1e9).toFixed(2)} AI credits` : '';
   const facts = [
     status ? STATUS_LABEL[status] : 'Planned',
     `${fusionLevel(fusion.level)} ${step.toLowerCase()}`,

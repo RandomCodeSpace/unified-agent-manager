@@ -321,11 +321,11 @@ export function BackgroundAI({
 const UTILITY_NOTE =
   'Writes titles, suggested replies, notes and, for messages in another alphabet, branch names. Also investigates failed GitLab pipelines.';
 const UTILITY_HELP =
-  "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
+  "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None makes no such calls: a new thread then keeps its first message as the title.";
 const DECISION_NOTE =
-  'Checks titles and finished threads, names what failed in a GitLab pipeline, starts spec steps and picks Project icons.';
+  'Checks titles and finished threads, names what failed in a GitLab pipeline and picks Project icons. In Assisted, it also checks whether a spec step left a question for you.';
 const DECISION_HELP =
-  'Icon suggestions send the project name only when no local icon is found. CI failure classification and settle checks send CI details or thread excerpts.';
+  "What it gets: a summary of the thread for a title, the last messages of a finished thread, the agent's last reply after a spec step, the end of the log of a failed job, or the Project name for an icon when no local one is found.";
 
 /** The Utility model menu of one provider: Cheapest (the default), None, then its visible models with their prices. */
 function UtilitySelect({

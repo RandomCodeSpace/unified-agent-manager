@@ -56,7 +56,12 @@ export function modelGroups(meta: Catalog, settings: Settings) {
 }
 
 export function searchModels(add: AddSetting) {
-  add('models', 'token-prices-title', 'Token costs', 'prices pricing usd dollars cache input output');
+  add(
+    'models',
+    'token-prices-title',
+    'Token costs',
+    'prices pricing usd dollars show all models model input output cache read write',
+  );
 }
 
 export function ModelsPage({

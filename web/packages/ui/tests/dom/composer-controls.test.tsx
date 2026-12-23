@@ -196,7 +196,9 @@ describe('settings in the toolbar', () => {
     const { user } = await openTask('t1');
     const safe = await openMenu(user, /^Permissions: (.+ · )?Safe$/);
     const allowAll = await safe.findByRole('menuitemradio', { name: /^Allow all/ });
-    expect(allowAll.textContent).toBe('Allow allApproves by itself, within spending limits');
+    expect(allowAll.textContent).toBe(
+      'Allow allApproves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
+    );
     await user.click(allowAll);
     expect(await screen.findByRole('button', { name: /^Permissions: (.+ · )?Allow all$/ })).toBeTruthy();
     // A choice closes the menu, as the Model menu does: it no longer covers the conversation.

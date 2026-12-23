@@ -89,8 +89,9 @@ The page can also list the repository's open issues, so that you can
 [[guide/git-and-gitlab#Threads from open issues|start a Thread from each]].
 
 Set the first choices in **Settings → Threads → New threads**. Until you do, a new Thread
-starts on **Fusion**, with the default effort and context size, in **Safe**. If the
-chosen model is not available, look at the model that UAM shows before you send.
+starts on **Fusion**, with which Copilot chooses the models itself. It has the default
+effort and context size, in **Safe**. If the chosen model is not available, look at the
+model that UAM shows before you send.
 
 ## Threads that wait to start
 
@@ -178,7 +179,7 @@ to see the full title, the Project, the branch and the changed files.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
 - **Provider marks.** With **Settings → Threads → Conversation → Show provider
   icons on threads** on, a line ends with the marks of the 2 model providers
-  that used the most AI units. **+N** lists the others. This is off by default.
+  that used the most AI credits. **+N** lists the others. This is off by default.
 
 **Search** finds Threads by name, title, Project or branch, also archived ones.
 From three characters, **In conversations** finds words in the conversations.

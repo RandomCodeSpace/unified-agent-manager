@@ -248,7 +248,7 @@ export function FeaturesPage({
             id="terminal"
             label="Terminal"
             helpVisible
-            help="High risk: anyone signed in can run shell commands on this machine as the uam user. A thread's header opens the terminal in the project folder. No command asks for permission. Turning this off ends every open shell."
+            help="High risk: anyone signed in can run shell commands on this machine as the Linux user that runs UAM. A thread's header opens the terminal in the project folder. No command asks for permission. Turning this off ends every open shell."
             checked={!!settings.terminal}
             disabled={saving}
             onChange={(terminal) => void save({ terminal })}
