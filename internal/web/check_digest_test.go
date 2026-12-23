@@ -1,8 +1,6 @@
 package web
 
 import (
-	"context"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -61,56 +59,20 @@ func TestCheckDigestOf(t *testing.T) {
 	}
 }
 
-// The digest is off until Settings turns it on, then applies at once to
-// the shell commands that run a check and to nothing else.
-func TestCheckDigestSetting(t *testing.T) {
+// Every Thread's shell commands that run a check get a digest, and nothing
+// else does.
+func TestCheckDigestReachesEveryThread(t *testing.T) {
 	t.Parallel()
-	st := openTestStore(t)
 	prov := agenttest.NewProvider("fake", allCaps)
-	m := startManager(t, st, prov)
-	_, conv := createSession(t, m, prov)
+	_, conv := createSession(t, startManager(t, openTestStore(t), prov), prov)
 	digest := func(tool, command string) string {
 		t.Helper()
 		return conv.Request().Hooks.Digest(t.Context(), agentapi.ToolUse{Tool: tool, Args: map[string]any{"command": command}}, new(int), func() string { return goOK })
 	}
-	if got := digest("bash", "go test ./..."); m.Settings().CheckDigest || got != "" {
-		t.Fatalf("default = %v, digest %q", m.Settings().CheckDigest, got)
-	}
-	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
-	noErr(t, err)
-	t.Cleanup(srv.Close)
-	ts := &testServer{srv: srv, m: m}
-	patch := func(body string, want int) string {
-		t.Helper()
-		w := ts.do(http.MethodPatch, "/api/settings", body, withCookie(ts))
-		if w.Code != want {
-			t.Fatalf("PATCH %s = %d %s, want %d", body, w.Code, w.Body, want)
-		}
-		return strings.TrimSpace(w.Body.String())
-	}
-	for _, body := range []string{`{"check_digest":null}`, `{"check_digest":"true"}`} {
-		if got := patch(body, http.StatusBadRequest); !strings.Contains(got, "check_digest must be true or false") {
-			t.Fatalf("PATCH %s = %s", body, got)
-		}
-	}
-	if got := patch(`{"check_digest":false}`, http.StatusOK); strings.Contains(got, "check_digest") {
-		t.Fatalf("PATCH check_digest false = %s", got)
-	}
-	if got := patch(`{"check_digest":true}`, http.StatusOK); !strings.Contains(got, `"check_digest":true`) {
-		t.Fatalf("PATCH check_digest true = %s", got)
-	}
-	if cfg, err := st.Load(); err != nil || !cfg.WebSettings.CheckDigest {
-		t.Fatalf("turned on: stored %v, %v", cfg.WebSettings.CheckDigest, err)
-	}
-	// The open Thread gets it without reopening.
 	if got := digest("bash", "go test ./... 2>&1 | tail -5"); !strings.HasSuffix(got, "exit code: 0\ncounts: 1 package ok") {
-		t.Fatalf("on: digest = %q", got)
+		t.Fatalf("digest = %q", got)
 	}
 	if got := digest("bash", "cat big.log") + digest("view", "go test ./..."); got != "" {
 		t.Fatalf("a command that runs no check, or another tool, got a digest: %q", got)
-	}
-	noErr(t, m.Shutdown(context.Background()))
-	if !startManager(t, st, agenttest.NewProvider("fake", allCaps)).Settings().CheckDigest {
-		t.Fatal("the setting was lost across a restart")
 	}
 }

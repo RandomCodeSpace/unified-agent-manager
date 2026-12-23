@@ -103,9 +103,9 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 	}
 }
 
-// onDemandTools are the uam tools few turns call. With the owner's setting
-// on they load through the provider's tool search (HostTool.OnDemand)
-// instead of adding their definitions to every request.
+// onDemandTools are the uam tools few turns call. They load through the
+// provider's tool search (HostTool.OnDemand) instead of adding their
+// definitions to every request.
 // See docs/guide/copilot.md "MCP servers".
 var onDemandTools = map[string]bool{createTaskToolName: true, addProjectToolName: true, publishToolName: true, surfaceToolName: true, secretTool.Name: true}
 
@@ -123,7 +123,7 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		return m.failedToolUse(ctx, s, use, failure)
 	}
 	req.Hooks.Succeeded = func(ctx context.Context, use agentapi.ToolUse) { m.succeededToolUse(ctx, s, use) }
-	req.Hooks.Digest = m.checkDigest
+	req.Hooks.Digest = checkDigest
 	req.Hooks.Prompt = func(context.Context) string { return m.takePromptNotes(s) }
 	req.Hooks.PromptQuiet = func(context.Context) string {
 		return strings.TrimSpace(m.budgetTurnNote(s) + "\n\n" + m.allowAllDecideNote(s))
@@ -158,10 +158,8 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 		req.Tools, req.CallTool = m.hostTools(req.SessionID, !s.ownerAgent(""))
 		// Only where the owner works: a routine's run would wait for nobody.
 		req.SecretPrompts = m.settings.SecretInput && s.ownerAgent("")
-		if m.settings.UAMToolsOnDemand {
-			for i := range req.Tools {
-				req.Tools[i].OnDemand = onDemandTools[req.Tools[i].Name]
-			}
+		for i := range req.Tools {
+			req.Tools[i].OnDemand = onDemandTools[req.Tools[i].Name]
 		}
 	}
 	return req

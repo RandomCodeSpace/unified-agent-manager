@@ -49,9 +49,6 @@ Part of [[guide/index]].
   stays. A partial switch, failed effort reset or uncertain result can
   close the conversation with an error. Copilot may have changed some
   settings. The next send must restore the recorded selection first.
-- **Tool programs.** A failed call inside a Copilot tool program can
-  deliver its full error to the program even when it exceeds the usual
-  8 KiB output limit.
 - **Diagrams.** Use fenced `mermaid` blocks. Large or unsupported
   diagrams may stay static. Interactive conversion can use a paid
   Utility model call. See [[guide/conversation#Diagrams and code]].

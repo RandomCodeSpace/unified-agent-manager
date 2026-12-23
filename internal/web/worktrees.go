@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -191,9 +190,6 @@ func validBase(base string) bool {
 		strings.IndexFunc(base, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
 }
 
-// maxWorktreeRoots caps the earlier worktrees folders kept listed.
-const maxWorktreeRoots = 20
-
 // defaultWorktreesDir is ~/.uam/worktrees, or worktreeRoot when set.
 func (m *Manager) defaultWorktreesDir() (string, error) {
 	if m.worktreeRoot != "" {
@@ -207,7 +203,7 @@ func (m *Manager) defaultWorktreesDir() (string, error) {
 }
 
 // worktreeRoots are the folders earlier versions put Thread worktrees in:
-// ~/.uam/worktrees and the ones Settings named. New worktrees go where the
+// ~/.uam/worktrees and the ones a setting named. New worktrees go where the
 // Copilot CLI puts its own (worktreePath).
 func (m *Manager) worktreeRoots() []string {
 	var roots []string
@@ -215,65 +211,10 @@ func (m *Manager) worktreeRoots() []string {
 		roots = append(roots, dir)
 	}
 	m.mu.Lock()
-	if m.settings.WorktreesDir != "" {
-		roots = append(roots, m.settings.WorktreesDir)
-	}
 	roots = append(roots, m.oldWorktreeRoots...)
 	m.mu.Unlock()
 	slices.Sort(roots)
 	return slices.Compact(roots)
-}
-
-// keptWorktreeRoots is the list of earlier worktrees folders once the
-// setting moves from before to after ("" is the default, always listed):
-// before joins it as the newest, after leaves it, at most maxWorktreeRoots.
-func keptWorktreeRoots(roots []string, before, after string) []string {
-	out := slices.DeleteFunc(slices.Clone(roots), func(r string) bool { return r == before || r == after })
-	if before != "" && before != after {
-		out = append(out, before)
-	}
-	if len(out) > maxWorktreeRoots {
-		out = out[len(out)-maxWorktreeRoots:]
-	}
-	return out
-}
-
-// checkWorktreesDir cleans a worktrees folder the owner chose: ~ is the
-// home folder; it must be absolute, a folder of the user's own when it
-// exists, and in no git repository. It returns "" for the default.
-func (m *Manager) checkWorktreesDir(raw string) (string, error) {
-	const field = "worktrees_dir"
-	dir := raw
-	if dir == "~" || strings.HasPrefix(dir, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", newError(http.StatusBadRequest, "%s cannot use ~: the server has no home directory", field)
-		}
-		dir = home + dir[1:]
-	}
-	if err := checkPathText(field, dir); err != nil {
-		return "", err
-	}
-	dir = filepath.Clean(dir)
-	info, err := os.Stat(dir) // #nosec G703 -- the owner names a folder of the server on purpose; dir is absolute and clean.
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return "", dirError(field, err)
-	case !info.IsDir():
-		return "", newError(http.StatusBadRequest, "%s is not a directory", field)
-	case !ownedByUser(info):
-		return "", newError(http.StatusBadRequest, "%s belongs to another user", field)
-	}
-	ctx, cancel := context.WithTimeout(m.ctx, gitTimeout)
-	defer cancel()
-	if inGitRepo(ctx, dir) {
-		return "", newError(http.StatusBadRequest, "%s is inside a git repository", field)
-	}
-	if def, err := m.defaultWorktreesDir(); err == nil && def == dir {
-		return "", nil
-	}
-	return dir, nil
 }
 
 // inGitRepo reports whether dir, or its nearest existing parent, is in a
@@ -1553,10 +1494,4 @@ func (s *Server) handleProjectBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
-}
-
-// ownedByUser reports whether info belongs to the user uam runs as.
-func ownedByUser(info os.FileInfo) bool {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int64(st.Uid) == int64(os.Geteuid())
 }

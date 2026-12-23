@@ -23,16 +23,12 @@ import (
 
 // newSDKClient points the SDK at the installed CLI, which lists skills by
 // name only.
-func newSDKClient() (sdkClient, error) { return newSDKClientListing(true) }
-
-// newSDKClientListing is newSDKClient with the choice of skill list:
-// skillNames sets skillListBudget.
-func newSDKClientListing(skillNames bool) (sdkClient, error) {
+func newSDKClient() (sdkClient, error) {
 	path, err := resolveCopilot()
 	if err != nil {
 		return nil, err
 	}
-	return sdkClientAt(nativeCopilot(path), true, skillNames), nil
+	return sdkClientAt(nativeCopilot(path), true), nil
 }
 
 // installedCLI is the CLI binary newSDKClient starts now, and its file.
@@ -51,18 +47,16 @@ func installedCLI() (string, os.FileInfo, error) {
 // and turn on the feature assisted permissions need, without changing the
 // service environment or the manual web terminal. export adds the local
 // usage export; a client that runs no model leaves it out, so it creates no
-// export file. skillNames sets skillListBudget. OpenSpec's telemetry and
-// update check are off for every command the CLI runs. The service took
-// the custom model keys out of its environment (store.TakeCustomModelKeys)
-// and gives the CLI each key with the session (byom).
-func sdkClientAt(path string, export, skillNames bool) sdkClient {
+// export file. OpenSpec's telemetry and update check are off for every
+// command the CLI runs. The service took the custom model keys out of its
+// environment (store.TakeCustomModelKeys) and gives the CLI each key with
+// the session (byom).
+func sdkClientAt(path string, export bool) sdkClient {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, journalRotation+"=") })
 	env = append(withFeatureFlag(env, "AUTO_APPROVAL"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
 	env = withDefault(env, wsMaxAge, "15")
 	env = spectools.OpenSpecOffline(env)
-	if skillNames {
-		env = withDefault(env, skillListBudget, "1")
-	}
+	env = withDefault(env, skillListBudget, "1")
 	if owner := cliOwner(); owner != "" {
 		env = append(env, CLIOwnerEnv+"="+owner)
 	}

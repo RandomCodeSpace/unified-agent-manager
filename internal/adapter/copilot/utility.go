@@ -136,7 +136,7 @@ func (p *webProvider) RunUtility(ctx context.Context, req agentapi.UtilityReques
 			Memory:                  &copilot.MemoryConfiguration{Enabled: false},
 		},
 		Skills:        copilot.SessionSkillOptions{Enabled: copilot.Bool(false)},
-		MCP:           copilot.SessionMCPOptions{DisabledServers: p.disabledMCPServers()},
+		MCP:           copilot.SessionMCPOptions{DisabledServers: disabledMCPServers},
 		SystemMessage: &copilot.SystemMessageConfig{Mode: "replace", Content: req.System},
 		Permissions: copilot.SessionPermissionOptions{OnRequest: func(copilot.PermissionRequest, copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
 			return &rpc.PermissionDecisionReject{}, nil

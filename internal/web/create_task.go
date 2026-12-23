@@ -132,8 +132,8 @@ type createTaskArgs struct {
 // taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
 // the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts.go), uam_publish (artifacts.go), uam_surface (surface.go), the uam
-// read tool and, while the owner's setting is on, uam_repo (uam_repo.go).
+// (charts.go), uam_publish (artifacts.go), uam_surface (surface.go) and the
+// uam read tool.
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
@@ -147,15 +147,10 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 		tools = append(tools, sendTool)
 	}
 	tools = append(tools, chartTool, publishTool, surfaceTool, uamTool)
-	if m.settings.RepoTool {
-		tools = append(tools, repoTool)
-	}
 	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
 		switch {
 		case call.Name == uamToolName:
 			return m.uamCall(ctx, taskID, call)
-		case call.Name == repoToolName:
-			return m.repoCall(ctx, taskID, call)
 		case call.Name == chartToolName:
 			return m.chartCall(ctx, taskID, call)
 		case call.Name == publishToolName:

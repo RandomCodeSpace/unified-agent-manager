@@ -564,7 +564,7 @@ export function install(): {
       st.tasks.find((t) => t.id === taskId && t.project_id === projectId)?.worktree?.path ??
       st.projects.find((p) => p.id === projectId)?.dir,
   );
-  const mcp = mcpMock(() => !!st.settings.github_mcp);
+  const mcp = mcpMock();
   const charts = chartMock(st.projects, (project) => broadcast('project', { project }));
   const surfaces = surfaceMock((name, payload, sessionId) => broadcast(name, payload, sessionId));
   const assist = assistMock({
@@ -575,7 +575,7 @@ export function install(): {
     newest: () => st.tasks.at(-1),
     summary: (t) => summary(t),
   });
-  const worktrees = worktreesMock(() => st.settings.worktrees_dir);
+  const worktrees = worktreesMock();
   // Spec Kit / OpenSpec: `?mock&spec=<scenario>` gives every Thread and Project one (mock/spec.ts); none by default.
   // `?mock&spec=extensions` adds the Spec Kit extensions list (mock/spec-extensions.ts).
   const extensions = extensionsMock({
@@ -1513,10 +1513,7 @@ export function install(): {
           key !== 'utility_unlimited' &&
           key !== 'suggest_replies' &&
           key !== 'suggest_settle' &&
-          key !== 'tools_on_demand' &&
           key !== 'compact_threshold' &&
-          key !== 'github_mcp' &&
-          key !== 'tool_programs' &&
           key !== 'check_gate' &&
           key !== 'spec_tools' &&
           key !== 'speckit_enabled' &&
@@ -1531,10 +1528,7 @@ export function install(): {
           key !== 'retitle_threads' &&
           key !== 'auto_mode_recovery' &&
           key !== 'resume_interrupted' &&
-          key !== 'repo_tool' &&
           key !== 'secret_input' &&
-          key !== 'check_digest' &&
-          key !== 'uam_tools_on_demand' &&
           key !== 'ci_fix_loop' &&
           key !== 'review_feedback' &&
           key !== 'merge_when_green' &&
@@ -1552,7 +1546,6 @@ export function install(): {
           key !== 'output_style' &&
           key !== 'output_styles' &&
           key !== 'coauthor' &&
-          key !== 'worktrees_dir' &&
           key !== 'branch_prefix' &&
           key !== 'trusted_domains' &&
           key !== 'sdd_speckit_constitution' &&
@@ -1572,14 +1565,6 @@ export function install(): {
         if (dir && !dir.startsWith('/')) return fail(400, 'default_project_dir must be an absolute path');
         if (dir && !folders.has(dir)) return fail(404, 'default_project_dir does not exist');
         st.settings = { ...st.settings, default_project_dir: dir };
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.worktrees_dir !== undefined) {
-        if (typeof body.worktrees_dir !== 'string') return fail(400, 'worktrees_dir must be a string');
-        const dir = cleanPath(body.worktrees_dir.replace(/^~(?=\/|$)/, '/home/user'));
-        if (dir && !dir.startsWith('/')) return fail(400, 'worktrees_dir must be an absolute path');
-        const { worktrees_dir: _, ...rest } = st.settings;
-        st.settings = dir && dir !== '/home/user/.uam/worktrees' ? { ...rest, worktrees_dir: dir } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.branch_prefix !== undefined) {
@@ -1606,12 +1591,6 @@ export function install(): {
       }
       if (typeof body.suggest_settle === 'boolean') {
         st.settings = { ...st.settings, suggest_settle: body.suggest_settle };
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.tools_on_demand !== undefined) {
-        if (typeof body.tools_on_demand !== 'boolean') return fail(400, 'tools_on_demand must be true or false');
-        const { tools_on_demand: _, ...rest } = st.settings;
-        st.settings = body.tools_on_demand ? rest : { ...rest, tools_on_demand: false };
         broadcast('settings', { settings: st.settings });
       }
       if (body.utility_unlimited !== undefined) {
@@ -1663,11 +1642,6 @@ export function install(): {
       if (body.allow_all_launch !== undefined) {
         if (typeof body.allow_all_launch !== 'boolean') return fail(400, 'allow_all_launch must be true or false');
         st.settings = { ...st.settings, allow_all_launch: body.allow_all_launch };
-      }
-      if (body.github_mcp !== undefined) {
-        if (typeof body.github_mcp !== 'boolean') return fail(400, 'github_mcp must be true or false');
-        st.settings = { ...st.settings, github_mcp: body.github_mcp };
-        broadcast('settings', { settings: st.settings });
       }
       if (body.check_gate !== undefined) {
         if (typeof body.check_gate !== 'boolean') return fail(400, 'check_gate must be true or false');
@@ -1811,35 +1785,10 @@ export function install(): {
         st.settings = body.routine_events ? { ...rest, routine_events: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
-      if (body.tool_programs !== undefined) {
-        if (typeof body.tool_programs !== 'boolean') return fail(400, 'tool_programs must be true or false');
-        const { tool_programs: _, ...rest } = st.settings;
-        st.settings = body.tool_programs ? { ...rest, tool_programs: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
       if (body.secret_input !== undefined) {
         if (typeof body.secret_input !== 'boolean') return fail(400, 'secret_input must be true or false');
         const { secret_input: _, ...rest } = st.settings;
         st.settings = body.secret_input ? { ...rest, secret_input: true } : rest;
-      }
-      if (body.repo_tool !== undefined) {
-        if (typeof body.repo_tool !== 'boolean') return fail(400, 'repo_tool must be true or false');
-        const { repo_tool: _, ...rest } = st.settings;
-        st.settings = body.repo_tool ? { ...rest, repo_tool: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.check_digest !== undefined) {
-        if (typeof body.check_digest !== 'boolean') return fail(400, 'check_digest must be true or false');
-        const { check_digest: _, ...rest } = st.settings;
-        st.settings = body.check_digest ? { ...rest, check_digest: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.uam_tools_on_demand !== undefined) {
-        if (typeof body.uam_tools_on_demand !== 'boolean')
-          return fail(400, 'uam_tools_on_demand must be true or false');
-        const { uam_tools_on_demand: _, ...rest } = st.settings;
-        st.settings = body.uam_tools_on_demand ? { ...rest, uam_tools_on_demand: true } : rest;
-        broadcast('settings', { settings: st.settings });
       }
       if (body.gitlab_auto_investigate !== undefined) {
         if (typeof body.gitlab_auto_investigate !== 'boolean')

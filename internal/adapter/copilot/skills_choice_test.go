@@ -112,37 +112,3 @@ func TestSkillSearchFindsASkillByWhatItDoes(t *testing.T) {
 		t.Fatalf("no skill to search gave %+v", tools)
 	}
 }
-
-// Tools on demand, the default, opens a conversation with tool search forced
-// and the skill search; turned off, the next one gets the CLI's own tool
-// list at once, and loses the skill search only on a CLI that describes
-// skills itself.
-func TestToolsOnDemandCanBeTurnedOff(t *testing.T) {
-	t.Parallel()
-	client := &configurationFakeClient{fakeClient: &fakeClient{}, skills: &rpc.ServerSkillList{Skills: []rpc.ServerSkill{{Name: "keep", Description: "Kept.", Enabled: true}}}}
-	p := newWebProvider(func() (sdkClient, error) { return client, nil }, time.Hour)
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	opened := func() (search bool, skills bool) {
-		t.Helper()
-		if _, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s", Workdir: t.TempDir(), Events: &recSink{}}); err != nil {
-			t.Fatal(err)
-		}
-		tools := client.create[len(client.create)-1].Tools
-		return tools.Search != nil, slices.ContainsFunc(tools.Definitions, func(tool copilot.Tool) bool { return tool.Name == skillSearchName })
-	}
-	if search, skills := opened(); !search || !skills {
-		t.Fatalf("on demand: tool search %v, skill search %v", search, skills)
-	}
-	p.SetToolsOnDemand(false)
-	if search, skills := opened(); search || !skills {
-		t.Fatalf("off, on a CLI that lists names: tool search %v, skill search %v", search, skills)
-	}
-	p.describedSkills.Store(true)
-	if search, skills := opened(); search || skills {
-		t.Fatalf("off, on a CLI that describes skills: tool search %v, skill search %v", search, skills)
-	}
-	p.SetToolsOnDemand(true)
-	if search, _ := opened(); !search {
-		t.Fatal("turned on again: no tool search")
-	}
-}

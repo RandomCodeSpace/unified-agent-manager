@@ -775,7 +775,6 @@ export function seed(): MockState {
           ],
           titles: true,
           host_tools: true,
-          github_mcp: true,
           assisted_permissions: true,
           custom_agents: true,
         },

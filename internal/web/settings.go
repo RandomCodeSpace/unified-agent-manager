@@ -42,9 +42,7 @@ func (m *Manager) Settings() Settings {
 // CompactionThreshold works the same way, store.MinCompactionThreshold to
 // store.MaxCompactionThreshold; the default itself is stored as nil.
 // SettleCheckMinutes too, one of store.SettleCheckMinutes.
-// GitHubMCP reaches open Tasks too (agentapi.GitHubMCPUser).
-// ToolsOnDemand reaches the providers at once (agentapi.ToolsOnDemandUser),
-// and so do ToolPrograms (agentapi.ToolProgramsUser) and AutoModeRecovery
+// AutoModeRecovery reaches the providers at once
 // (agentapi.AutoModeRecoveryUser).
 type SettingsPatch struct {
 	TokenPrices       *map[string]map[string]store.WebTokenPrice
@@ -61,22 +59,15 @@ type SettingsPatch struct {
 	// SuggestReplies turns suggested replies on or off.
 	SuggestReplies *bool
 	// SuggestSettle turns the "can be settled" suggestion on or off.
-	SuggestSettle *bool
-	// ToolsOnDemand turns loading tools and skills on demand on or off.
-	ToolsOnDemand         *bool
+	SuggestSettle         *bool
 	CompactionThreshold   **int
 	SettleCheckMinutes    **int
-	GitHubMCP             *bool
-	ToolPrograms          *bool
 	CheckGate             *bool
 	FailureRetry          *bool
 	RetitleThreads        *bool
 	AutoModeRecovery      *bool
 	ResumeInterrupted     *bool
-	RepoTool              *bool
 	SecretInput           *bool
-	CheckDigest           *bool
-	UAMToolsOnDemand      *bool
 	CIFixLoop             *bool
 	MergeWhenGreen        *bool
 	ReviewFeedback        *bool
@@ -104,10 +95,6 @@ type SettingsPatch struct {
 	OutputStyle *string
 	// CoAuthor sets the co-author trailer; a name must fit on one line.
 	CoAuthor *store.WebCoAuthor
-	// WorktreesDir names a folder of earlier worktrees to keep listed
-	// (worktreeRoots), "" for none; new worktrees do not go there. A
-	// leading ~ is the home folder.
-	WorktreesDir *string
 	// BranchPrefix sets the prefix of new Thread branches (cleanBranchPrefix);
 	// branches made before keep their names.
 	BranchPrefix *string
@@ -212,13 +199,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		}
 		projectDir = filepath.Clean(*p.DefaultProjectDir)
 		if err := checkDir("default_project_dir", projectDir); err != nil {
-			return Settings{}, err
-		}
-	}
-	var worktreesDir string
-	if p.WorktreesDir != nil && *p.WorktreesDir != "" {
-		var err error
-		if worktreesDir, err = m.checkWorktreesDir(*p.WorktreesDir); err != nil {
 			return Settings{}, err
 		}
 	}
@@ -439,9 +419,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.DefaultProjectDir != nil {
 		next.DefaultProjectDir = projectDir
 	}
-	if p.WorktreesDir != nil {
-		next.WorktreesDir = worktreesDir
-	}
 	if p.BranchPrefix != nil {
 		next.BranchPrefix = storedBranchPrefix(branchPrefix)
 	}
@@ -517,12 +494,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.CoAuthor != nil {
 		next.CoAuthor = coauthor
 	}
-	if p.GitHubMCP != nil {
-		next.GitHubMCP = *p.GitHubMCP
-	}
-	if p.ToolPrograms != nil {
-		next.ToolPrograms = *p.ToolPrograms
-	}
 	if p.CheckGate != nil {
 		next.CheckGate = *p.CheckGate
 	}
@@ -538,17 +509,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.ResumeInterrupted != nil {
 		next.ResumeInterrupted = *p.ResumeInterrupted
 	}
-	if p.RepoTool != nil {
-		next.RepoTool = *p.RepoTool
-	}
 	if p.SecretInput != nil {
 		next.SecretInput = *p.SecretInput
-	}
-	if p.CheckDigest != nil {
-		next.CheckDigest = *p.CheckDigest
-	}
-	if p.UAMToolsOnDemand != nil {
-		next.UAMToolsOnDemand = *p.UAMToolsOnDemand
 	}
 	if p.CIFixLoop != nil {
 		next.CIFixLoop = *p.CIFixLoop
@@ -601,9 +563,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SuggestSettle != nil {
 		next.SuggestSettle = suggestSetting(*p.SuggestSettle)
 	}
-	if p.ToolsOnDemand != nil {
-		next.ToolsOnDemand = suggestSetting(*p.ToolsOnDemand)
-	}
 	if p.UtilityUnlimited != nil {
 		next.UtilityUnlimited = *p.UtilityUnlimited
 	}
@@ -625,7 +584,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.WorktreesDir == current.WorktreesDir && next.Terminal == current.Terminal && next.GitHubMCP == current.GitHubMCP && next.ToolPrograms == current.ToolPrograms && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.UAMToolsOnDemand == current.UAMToolsOnDemand && next.CheckDigest == current.CheckDigest && next.RepoTool == current.RepoTool && next.SecretInput == current.SecretInput && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSpecsRepo == current.SDDSpecsRepo && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && next.toolsOnDemand() == current.toolsOnDemand() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.SecretInput == current.SecretInput && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSpecsRepo == current.SDDSpecsRepo && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
 		} else if p.GitLabAutoInvestigate != nil {
@@ -662,16 +621,12 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			}
 		}()
 	}
-	var oldRoots []string
 	if err := m.store.Update(func(cfg *store.Config) error {
 		if p.TokenPrices != nil {
 			cfg.WebSettings.TokenPrices = next.TokenPrices
 		}
 		cfg.WebSettings.SendDefault = next.SendDefault
 		cfg.WebSettings.DefaultProjectDir = next.DefaultProjectDir
-		cfg.WebSettings.WorktreesDir = next.WorktreesDir
-		oldRoots = keptWorktreeRoots(cfg.WebSettings.WorktreeRoots, current.WorktreesDir, next.WorktreesDir)
-		cfg.WebSettings.WorktreeRoots = oldRoots
 		cfg.WebSettings.BranchPrefix = next.BranchPrefix
 		cfg.WebSettings.TrustedDomains = slices.Clone(next.TrustedDomains)
 		cfg.WebSettings.SpecToolsOff = !next.SpecTools
@@ -689,17 +644,12 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig
 		next.saveFirstSteps(&cfg.WebSettings)
 		cfg.WebSettings.Terminal = next.Terminal
-		cfg.WebSettings.GitHubMCP = next.GitHubMCP
-		cfg.WebSettings.ToolPrograms = next.ToolPrograms
 		cfg.WebSettings.CheckGate = next.CheckGate
 		cfg.WebSettings.FailureRetry = next.FailureRetry
 		cfg.WebSettings.RetitleThreads = next.RetitleThreads
 		cfg.WebSettings.AutoModeRecovery = next.AutoModeRecovery
 		cfg.WebSettings.ResumeInterrupted = next.ResumeInterrupted
-		cfg.WebSettings.RepoTool = next.RepoTool
 		cfg.WebSettings.SecretInput = next.SecretInput
-		cfg.WebSettings.CheckDigest = next.CheckDigest
-		cfg.WebSettings.UAMToolsOnDemand = next.UAMToolsOnDemand
 		cfg.WebSettings.CIFixLoop = next.CIFixLoop
 		cfg.WebSettings.MergeWhenGreen = next.MergeWhenGreen
 		cfg.WebSettings.ReviewFeedback = next.ReviewFeedback
@@ -721,7 +671,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.UtilityUnlimited = next.UtilityUnlimited
 		cfg.WebSettings.SuggestReplies = next.SuggestReplies
 		cfg.WebSettings.SuggestSettle = next.SuggestSettle
-		cfg.WebSettings.ToolsOnDemand = next.ToolsOnDemand
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
 		cfg.WebSettings.SettleCheckMinutes = next.SettleCheckMinutes
 		cfg.WebSettings.HiddenModels = withProviders(cfg.WebSettings.HiddenModels, hidden)
@@ -746,15 +695,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	} else if p.GitLabAutoInvestigate != nil {
 		m.glab.clearNoAuth("")
 	}
-	if next.GitHubMCP != current.GitHubMCP {
-		m.setGitHubMCP(next.GitHubMCP)
-	}
-	if next.toolsOnDemand() != current.toolsOnDemand() {
-		m.setToolsOnDemand(next.toolsOnDemand())
-	}
-	if next.ToolPrograms != current.ToolPrograms {
-		m.setToolPrograms(next.ToolPrograms)
-	}
 	if next.AutoModeRecovery != current.AutoModeRecovery {
 		m.setAutoModeRecovery(next.AutoModeRecovery)
 	}
@@ -773,7 +713,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	// A CLI lookup may have landed since current was read (lookSettingsSDD).
 	next.SDDFound = m.settings.SDDFound
 	m.settings = next
-	m.oldWorktreeRoots = oldRoots
 	if !next.Terminal {
 		m.cancelCommandRunsLocked(errTerminalOff)
 	}

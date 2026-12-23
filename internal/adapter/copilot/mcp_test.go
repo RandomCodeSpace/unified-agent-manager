@@ -44,8 +44,8 @@ func TestMCPStatusesAreTheContracts(t *testing.T) {
 }
 
 // Tasks and Utility calls leave the built-in GitHub MCP server off, on create
-// and on resume, until it is turned on.
-func TestGitHubMCPServerOffUntilTurnedOn(t *testing.T) {
+// and on resume.
+func TestGitHubMCPServerOpensOff(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	h.fc.mu.Lock()
@@ -65,16 +65,6 @@ func TestGitHubMCPServerOffUntilTurnedOn(t *testing.T) {
 	for name, got := range map[string][]string{"create": h.fc.create[0].MCP.DisabledServers, "resume": h.fc.resume[0].MCP.DisabledServers, "utility": h.fc.create[1].MCP.DisabledServers} {
 		if !slices.Equal(got, off) {
 			t.Fatalf("%s disabled servers = %q, want %q", name, got, off)
-		}
-	}
-	h.p.SetGitHubMCP(true)
-	open("s-3", "s-1")
-	if _, err := h.p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-4", Workdir: "/work", Events: &recSink{}}); err != nil {
-		t.Fatal(err)
-	}
-	for name, got := range map[string][]string{"resume": h.fc.resume[1].MCP.DisabledServers, "utility": h.fc.create[2].MCP.DisabledServers, "create": h.fc.create[3].MCP.DisabledServers} {
-		if got != nil {
-			t.Fatalf("%s disabled servers = %q with the server on", name, got)
 		}
 	}
 }
@@ -99,10 +89,9 @@ func (s *mcpSwitchSession) MCPEnable(_ context.Context, name string, enabled boo
 	return nil
 }
 
-// switchingClient creates mcpSwitchSessions and runs during while one opens.
+// switchingClient creates mcpSwitchSessions.
 type switchingClient struct {
 	*fakeClient
-	during   func()
 	switched chan string
 }
 
@@ -111,62 +100,7 @@ func (c *switchingClient) CreateSession(ctx context.Context, cfg *copilot.Create
 	if err != nil {
 		return nil, err
 	}
-	if c.during != nil {
-		c.during()
-	}
 	return &mcpSwitchSession{fakeSession: s.(*fakeSession), switched: c.switched}, nil
-}
-
-// Turning the server on or off reaches the open sessions, one turned while
-// it opened too; turning it to what it is changes nothing, and after quick
-// changes the session ends as the setting does.
-func TestGitHubMCPSwitchReachesOpenSessions(t *testing.T) {
-	t.Parallel()
-	fc := &switchingClient{fakeClient: &fakeClient{}, switched: make(chan string, 8)}
-	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
-	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	fc.during = func() { p.SetGitHubMCP(true) }
-	if _, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", Workdir: "/work", Events: &recSink{}}); err != nil {
-		t.Fatal(err)
-	}
-	fc.during = nil
-	if got := fc.create[0].MCP.DisabledServers; !slices.Equal(got, []string{githubMCPServer}) {
-		t.Fatalf("opened with %q", got)
-	}
-	next := func(want string) {
-		t.Helper()
-		select {
-		case got := <-fc.switched:
-			if got != want {
-				t.Fatalf("switched %s, want %s", got, want)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("no switch, want %s", want)
-		}
-	}
-	next(githubMCPServer + "=true")
-	p.SetGitHubMCP(true)
-	p.SetGitHubMCP(false)
-	next(githubMCPServer + "=false")
-	select {
-	case got := <-fc.switched:
-		t.Fatalf("extra switch %s", got)
-	case <-time.After(100 * time.Millisecond):
-	}
-	for i := range 6 {
-		p.SetGitHubMCP(i%2 == 0)
-	}
-	last := ""
-	for quiet := false; !quiet; {
-		select {
-		case last = <-fc.switched:
-		case <-time.After(200 * time.Millisecond):
-			quiet = true
-		}
-	}
-	if last != githubMCPServer+"=false" {
-		t.Fatalf("last switch %q, want the setting, off", last)
-	}
 }
 
 func TestMCPToolCarriesTitleAndHints(t *testing.T) {
@@ -187,7 +121,7 @@ func TestMCPToolCarriesTitleAndHints(t *testing.T) {
 }
 
 // The open after the owner applied current settings turns the GitHub server
-// back to its saved setting, ending the Thread's own switch. Other opens
+// off again, ending the Thread's own switch. Other opens
 // switch nothing.
 func TestGitHubMCPApplyCurrentSettingsEndsTheThreadSwitch(t *testing.T) {
 	t.Parallel()
@@ -210,7 +144,7 @@ func TestGitHubMCPApplyCurrentSettingsEndsTheThreadSwitch(t *testing.T) {
 	select {
 	case got := <-fc.switched:
 		if got != githubMCPServer+"=false" {
-			t.Fatalf("the open after applying switched %s, want the saved setting, off", got)
+			t.Fatalf("the open after applying switched %s, want it off", got)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the open after applying switched nothing")

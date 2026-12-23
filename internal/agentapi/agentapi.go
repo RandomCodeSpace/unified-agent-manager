@@ -117,8 +117,6 @@ type Capabilities struct {
 	MCP bool `json:"mcp,omitempty"`
 	// CLIUpdate is true when the provider implements CLIUpdater.
 	CLIUpdate bool `json:"cli_update,omitempty"`
-	// GitHubMCP is true when the provider implements GitHubMCPUser.
-	GitHubMCP bool `json:"github_mcp,omitempty"`
 	// AssistedPermissions is true when the provider honours
 	// OpenRequest.AssistedApprovalModel, its conversations implement
 	// AssistedPermissionSetter, and its permission requests carry the
@@ -366,32 +364,6 @@ type UsageSessionRecorder interface {
 // and conversations opened or switched afterwards can select them.
 type CustomModelUser interface {
 	SetCustomModels([]CustomModel)
-}
-
-// GitHubMCPUser is implemented by a provider whose runtime has a built-in
-// GitHub MCP server. SetGitHubMCP turns it on or off for every conversation
-// opened or reopened afterwards, and for the open ones. It is off until the
-// first call.
-type GitHubMCPUser interface {
-	SetGitHubMCP(on bool)
-}
-
-// ToolsOnDemandUser is implemented by a provider that can keep tool
-// definitions and skill descriptions out of every request until the model
-// searches for one. SetToolsOnDemand(false) restores the runtime's own
-// lists: the tools for every conversation opened or reopened afterwards, the
-// skills from the runtime's next start. It is on until the first call.
-type ToolsOnDemandUser interface {
-	SetToolsOnDemand(on bool)
-}
-
-// ToolProgramsUser is implemented by a provider whose runtime lets the
-// model call tools from a short program instead of one model call per tool.
-// SetToolPrograms turns it on or off for every conversation opened or
-// reopened afterwards, where the runtime is new enough to have it. It is off
-// until the first call.
-type ToolProgramsUser interface {
-	SetToolPrograms(on bool)
 }
 
 // AutoModeRecoveryUser is implemented by a provider whose runtime can offer

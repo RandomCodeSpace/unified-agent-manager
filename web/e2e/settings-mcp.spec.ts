@@ -1,5 +1,4 @@
-// MCP servers: what a Thread's conversation sees of them and the built-in GitHub server's saved setting. The servers
-// come from Copilot's own user file.
+// MCP servers: what a Thread's conversation sees of them. The servers come from Copilot's own user file.
 import fs from 'node:fs';
 import path from 'node:path';
 import { type Page } from '@playwright/test';
@@ -23,7 +22,7 @@ async function openMcp(page: Page) {
   return { dialog, row };
 }
 
-test("a Thread's MCP servers: a connected one lists its tools, a failed one says why, and its switch takes a server's tools from the next turn; the built-in GitHub server is off until its saved setting turns it on", async ({
+test("a Thread's MCP servers: a connected one lists its tools, a failed one says why, and its switch takes a server's tools from the next turn; the built-in GitHub server starts off and its switch turns it on for the Thread", async ({
   browser,
   uam,
   workdir,
@@ -47,8 +46,6 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     for (const turn of ['one', 'two', 'three']) model.reply(`mcp turn ${turn}`, `Reply ${turn}.`);
     const tools = (turn: string) =>
       searchableTools(model.served().find((s) => s.fixture === `reply mcp turn ${turn}`)!.request);
-    const api = async (method: string, route: string, data?: unknown) =>
-      (await own.context.request.fetch(own.url + route, { method, data })).json() as Promise<Record<string, unknown>>;
     const { page } = own;
     const turn = async (name: string) => {
       await send(page, `mcp turn ${name}`);
@@ -78,8 +75,6 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     await expect(row('packdead')).toContainText('Failed');
     await expect(row('packtools').getByRole('button', { name: 'Restart' })).toHaveCount(0);
 
-    // Off by default, on an install that never saved the setting.
-    expect(await api('GET', '/api/settings')).not.toHaveProperty('github_mcp');
     await expect(row('github-mcp-server')).toContainText('Off for this thread');
     await expect(row('github-mcp-server').getByRole('switch')).not.toBeChecked();
 
@@ -100,25 +95,11 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     await page.keyboard.press('Escape');
     await turn('three');
     expect(tools('three')).toContain(TOOL);
-    const thread = page.url();
 
-    // UAM's own saved setting turns the GitHub server on.
-    await api('PATCH', '/api/settings', { github_mcp: true });
-    await expect.poll(async () => (await api('GET', '/api/settings')).github_mcp).toBe(true);
-
-    // The change reaches the open Thread at once: its conversation no longer holds the server turned off. Signed out,
-    // Copilot cannot start it, and lists none in its place.
-    await page.goto(thread);
+    // Signed out, Copilot cannot start the GitHub server, and lists none in its place.
     await openMcp(page);
-    await expect(row('packtools')).toContainText('Connected');
-    await expect(row('github-mcp-server')).toHaveCount(0);
-    await page.keyboard.press('Escape');
-
-    await api('PATCH', '/api/settings', { github_mcp: false });
-    await expect.poll(async () => (await api('GET', '/api/settings')).github_mcp ?? false).toBe(false);
-    await page.goto(thread);
-    await openMcp(page);
-    await expect(row('github-mcp-server')).toContainText('Off for this thread');
+    await row('github-mcp-server').getByRole('switch').click();
+    await expect(row('github-mcp-server')).not.toContainText('Off for this thread');
   } finally {
     await own.stop();
     await mcp.close();

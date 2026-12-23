@@ -139,13 +139,7 @@ type conversation struct {
 	control                sync.Mutex
 	// agent is the selected custom agent's ID, "" for the default agent;
 	// written under control and mu.
-	agent string
-	// spills are the files capProgramOutput saved (large_output.go), removed
-	// when the conversation is released; guarded by mu.
-	spills []string
-	// githubSwitch is held while the built-in GitHub MCP server is turned
-	// on or off, so the last switch applies the latest setting.
-	githubSwitch     sync.Mutex
+	agent            string
 	reportEmptyTasks bool
 	// stopRefused holds the shells the CLI refused to stop while listing
 	// them as running. shortcut: kept in memory, so a reopened conversation
@@ -292,7 +286,6 @@ func (c *conversation) release(ctx context.Context, perms []string, detached fun
 		defer log.Recover("copilot conversation release", &c.mu, &c.p.mu)
 		defer detached()
 		err := c.sess.Disconnect()
-		c.removeSpills()
 		if err == nil {
 			if releaseErr := c.p.recordUsageSession(c.client, c.id, false); releaseErr != nil {
 				log.Warn("release copilot usage ownership failed", "conversation", c.id, "error", releaseErr)

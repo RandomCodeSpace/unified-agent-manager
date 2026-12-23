@@ -6,7 +6,6 @@ status: current
 topics: [agents, subagents, messages, charts, forms, cards, publish, routines, pipelines]
 covers:
   - internal/web/create_task.go
-  - internal/web/uam_repo.go
   - internal/web/handoff.go
   - internal/web/messages.go
   - internal/web/charts.go
@@ -72,28 +71,6 @@ limit. You decide on the card.
 An agent can settle or archive Threads it started. If unsaved Git work
 blocks that action, inspect the changes yourself before deciding what to
 keep. See [[guide/threads#Settle, archive, and delete]].
-
-## Repository tool
-
-The repository tool is off by default. Settings no longer shows its switch,
-so a saved choice stays as it is. When it is on, open or reopen the Thread.
-Ask for a branch comparison, recent check results or tests affected by a
-change.
-
-The tool reads the Thread's repository without asking for each command.
-It doesn't run the suggested tests. As with **Changes**, Git configuration
-can invoke programs such as clean filters. Use it in repositories you
-trust.
-
-- Specify a commit, branch or tag to compare against. Otherwise UAM uses
-  the common ancestor with the remote default branch, falling back to
-  `HEAD`. Local edits and untracked files count too.
-- Recent checks can come from other Threads in the Project. Only results
-  UAM has already read are available. Confirm that a passing check covered
-  the revision you care about.
-- Test suggestions cover Go packages and their dependents. Missing local
-  modules or a newer required Go version can leave gaps. For other
-  languages, expect a file list.
 
 ## Threads started by an agent
 
