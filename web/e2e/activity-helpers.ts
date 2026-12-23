@@ -74,12 +74,14 @@ export function delegate(model: Model, match: FixtureMatch, steps: Step[], name:
   script(model, match, steps, {}, label);
 }
 
-/** Picks an item of the composer's Permissions and execution menu ("Yolo", "Autopilot", ...). */
+/** Picks a permission in the composer's permission menu ("Allow all", ...), or presses its Autopilot switch. */
 export async function pickMode(page: Page, item: string) {
-  await page.getByRole('button', { name: /^Settings:/ }).click();
-  await page.getByRole('menuitemradio', { name: new RegExp(`^${item} `) }).click();
-  // A choice closes the menu, as the Model menu does, so it does not cover the conversation.
-  await expect(page.getByRole('menu', { name: /^Settings:/ })).toBeHidden();
+  await page.getByRole('button', { name: /^Permissions:/ }).click();
+  const autopilot = item === 'Autopilot';
+  await page.getByRole(autopilot ? 'menuitemcheckbox' : 'menuitemradio', { name: new RegExp(`^${item} `) }).click();
+  // The switch leaves the menu open, so it is seen to move; a choice closes it, as the Model menu does.
+  if (autopilot) await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: /^Permissions:/ })).toBeHidden();
 }
 
 /** The work column's Agents section: a row per subagent and background command, running first, ended ones folded. */

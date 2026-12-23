@@ -540,9 +540,9 @@ test("changing a Thread's mode, effort or model leaves its time and its place in
   const before = await time.getAttribute('datetime');
 
   await rowOf(page, 'Settings row older').click();
-  await page.getByRole('button', { name: /^Settings:/ }).click();
+  await page.getByRole('button', { name: /^Permissions:/ }).click();
   await page.getByRole('menuitemradio', { name: /^Allow all / }).click();
-  await expect(page.getByRole('button', { name: /^Settings:.*Allow all/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Permissions:.*Allow all/ })).toBeVisible();
   await expect(time).toHaveAttribute('datetime', before!);
   await expect(rows.first()).toContainText('Settings row newer');
 
