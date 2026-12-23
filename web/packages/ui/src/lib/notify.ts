@@ -1,4 +1,4 @@
-// Notifications when a Task needs you or finishes, turned on per browser in Settings (`uam.notify`).
+// Notifications when a Task needs you or finishes, turned on per browser in Settings or from the offer (`uam.notify`).
 // Where Web Push works the service worker (worker/sw.ts) shows them, with no page open too:
 // mode `push`; an open page still shows a notice whose push has not come within PUSH_GRACE_MS
 // (the service may not reach the push service). Where push does not work an open page shows the
@@ -8,6 +8,8 @@
 import { api } from '../api';
 
 export const NOTIFY_KEY = 'uam.notify';
+/** Set once the owner answered the offer (components/NotifyOffer.tsx) or used the Settings switch: it never comes again. */
+export const NOTIFY_OFFERED_KEY = 'uam.notifyOffered';
 /** The notices a page already showed or skipped, by key, so other tabs skip them (`claimNotice`). */
 export const SEEN_KEY = 'uam.notified';
 const SEEN_FOR_MS = 10 * 60 * 1000;
@@ -77,6 +79,32 @@ export function notifySupport(): NotifySupport {
     (navigator as { standalone?: boolean }).standalone === true;
   if (needsHomeScreen(navigator.userAgent, navigator.maxTouchPoints ?? 0, standalone)) return 'home-screen';
   return typeof Notification === 'undefined' ? 'none' : 'ok';
+}
+
+/**
+ * What to offer this browser: turning notifications on, or on an iPhone or iPad the Home Screen app they need. Null
+ * when it cannot show them (also over plain HTTP), when the owner or the browser already decided, and when the answer
+ * could not be remembered.
+ */
+export function notifyOffer(): 'turn-on' | 'home-screen' | null {
+  if (!window.isSecureContext) return null;
+  try {
+    if (localStorage.getItem(NOTIFY_OFFERED_KEY)) return null;
+  } catch {
+    return null;
+  }
+  const support = notifySupport();
+  if (support === 'ok') return Notification.permission === 'default' ? 'turn-on' : null;
+  return support === 'home-screen' ? 'home-screen' : null;
+}
+
+/** The owner answered the offer, or used the Settings switch: it does not come again. */
+export function closeNotifyOffer(): void {
+  try {
+    localStorage.setItem(NOTIFY_OFFERED_KEY, '1');
+  } catch {
+    // Storage refused: without it nothing is offered.
+  }
 }
 
 /** The stored mode while the browser still allows notifications; null when off. */
@@ -163,9 +191,10 @@ async function subscribePush(): Promise<boolean> {
 
 export type EnableResult = { mode: NotifyMode } | { error: string };
 
-/** The Settings switch turned on: asks for permission (only here), then prefers push. */
+/** The Settings switch or the offer turned them on: asks for permission (only here), then prefers push. */
 export async function enableNotifications(): Promise<EnableResult> {
   if (typeof Notification === 'undefined') return { error: 'This browser cannot show notifications.' };
+  closeNotifyOffer();
   let permission: NotificationPermission;
   try {
     permission = await Notification.requestPermission();

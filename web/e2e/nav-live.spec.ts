@@ -243,6 +243,101 @@ test('notifications: permission is asked only when turned on; a Thread finishing
   }
 });
 
+/** Puts the page in the background, or back in front, as a tab switch does. */
+const background = (page: Page, hidden: boolean) =>
+  page.evaluate((h) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+
+/** The offer to turn notifications on, over the pane. */
+const notifyOffer = (page: Page) => page.getByRole('status').filter({ hasText: /notification/i });
+
+test('a Thread that finishes while the page is hidden offers notifications once: Turn on asks the browser, Not now is for good', async ({
+  browser,
+  uam,
+  project,
+  model,
+}) => {
+  for (const prompt of ['offer on screen', 'offer hidden', 'offer again']) model.reply(prompt, `Reply to ${prompt}.`);
+  for (const choice of ['Not now', 'Turn on']) {
+    const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 1280, height: 900 } });
+    try {
+      expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
+      await context.grantPermissions(['notifications']);
+      await notifyingContext(context);
+      const page = await context.newPage();
+      await page.goto(`/#task=${await idleThread(uam.api, project, `Offer ${choice}`)}`);
+      const turn = async (prompt: string, hidden: boolean) => {
+        await send(page, prompt);
+        if (hidden) await background(page, true);
+        await expect(conversation(page).getByText(`Reply to ${prompt}.`)).toBeVisible();
+        await expect(threadState(page, 'Finished')).toBeVisible();
+        if (hidden) await background(page, false);
+      };
+      await turn('offer on screen', false);
+      await expect(notifyOffer(page)).toHaveCount(0);
+
+      await turn('offer hidden', true);
+      await expect(notifyOffer(page)).toContainText('Get a notification when a thread needs you or finishes?');
+      // One line: no taller than its buttons and their padding.
+      expect((await notifyOffer(page).boundingBox())!.height).toBeLessThan(40);
+      expect(await asked(page)).toBe(0);
+      await notifyOffer(page).getByRole('button', { name: choice }).click();
+      await expect(notifyOffer(page)).toHaveCount(0);
+      expect(await asked(page)).toBe(choice === 'Turn on' ? 1 : 0);
+      await expect
+        .poll(() => page.evaluate(() => localStorage.getItem('uam.notify')))
+        .toBe(choice === 'Turn on' ? 'page' : null);
+
+      // Never again, also after a reload.
+      await page.reload();
+      await turn('offer again', true);
+      await expect(notifyOffer(page)).toHaveCount(0);
+      expect(await asked(page)).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test('on an iPhone the offer says that notifications need the installed app, and fits the screen', async ({
+  browser,
+  uam,
+  project,
+  model,
+}) => {
+  model.reply('phone offer', 'Reply for the phone.');
+  const context = await browser.newContext({
+    baseURL: uam.url,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
+  });
+  try {
+    expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
+    const page = await context.newPage();
+    await page.goto(`/#task=${await idleThread(uam.api, project, 'Phone offer')}`);
+    await send(page, 'phone offer');
+    await background(page, true);
+    await expect(conversation(page).getByText('Reply for the phone.')).toBeVisible();
+    await background(page, false);
+    const offer = notifyOffer(page);
+    await expect(offer).toContainText('Notifications work here only in the installed app');
+    await expect(offer).toContainText('tap Share, then Add to Home Screen');
+    await expect(offer.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
+    const box = (await offer.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await offer.getByRole('button', { name: 'Not now' }).click();
+    await expect(offer).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('the app manifest is served and the service worker registers when notifications are turned on', async ({
   browser,
   uam,
