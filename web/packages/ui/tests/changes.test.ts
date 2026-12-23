@@ -81,6 +81,7 @@ async function components(api, environment = {}) {
     },
   };
   const client = api;
+  const inPlace = new Set(['RevertDialog']);
   const names = [
     'ChevronDown',
     'ChevronLeft',
@@ -143,7 +144,11 @@ async function components(api, environment = {}) {
       ...environment,
       ...Object.fromEntries(names.map((name) => [name, name])),
       Fragment: 'fragment',
-      jsxNode: (type, props, ...children) => ({ type, key: props?.key, props: { ...props, children } }),
+      // A part of the sheet without state of its own is drawn in place, so the sheet's tree holds what it shows.
+      jsxNode: (type, props, ...children) =>
+        inPlace.has(type?.name)
+          ? type({ ...props, children })
+          : { type, key: props?.key, props: { ...props, children } },
       useLazyContextMenu: () => ({ shell: {}, menu: () => null }),
       describeError: String,
       structuredPatch: require('diff').structuredPatch,

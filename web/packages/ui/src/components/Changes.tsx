@@ -57,13 +57,13 @@ import {
   type ReviewComment,
 } from '../lib/review';
 import { FileView } from './changes/fileView';
+import { RevertDialog, useRevert } from './changes/revert';
 import { LineCounts, Note, Skeleton } from './common';
 import { lineCountsText } from '../lib/cost';
 import { FileIcon } from './FileIcon';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, rowClass } from './ui/button';
 import { Checkbox } from './ui/checkbox';
-import { AlertDialog, useConfirm } from './ui/dialog';
 import { Menu, type ActionItem } from './ui/menu';
 import { Segmented } from './ui/segmented';
 import { Tip } from './ui/tooltip';
@@ -237,7 +237,6 @@ export function ChangesSheet({
       return { ...r, viewed: marks };
     });
   const editable = !readOnly(session);
-  const revertible = (f: ChangeFile) => editable && !f.session_tracked && !f.no_revert;
   const comments = review.comments;
   const working = LIVE.includes(session.state);
   const [sending, setSending] = useState(false);
@@ -388,29 +387,7 @@ export function ChangesSheet({
     if (listed[at + by]) show(listed[at + by].path);
   };
 
-  const confirm = useConfirm<ChangeFile>();
-  const [reverting, setReverting] = useState(false);
-  const [revertError, setRevertError] = useState<string | null>(null);
-  const revert = async (path: string, ...rest: [hunk?: string, digest?: string, oldPath?: string]) => {
-    setRevertError(null);
-    try {
-      await api.revertChange(session.id, path, ...rest);
-      reread();
-    } catch (e) {
-      // The service's refusal often names the file already, as "<path>: why".
-      const message = describeError(e);
-      setRevertError(message.includes(`${path}:`) ? message : `Could not revert ${path}: ${message}`);
-      throw e;
-    }
-  };
-  const revertFile = () => {
-    const f = confirm.target;
-    if (!f) return;
-    setReverting(true);
-    (renamedBack(f) ? revert(f.path, undefined, f.digest, f.old_path) : revert(f.path, undefined, f.digest))
-      .then(confirm.close, () => confirm.close())
-      .finally(() => setReverting(false));
-  };
+  const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
 
   return (
     <SidePanel
@@ -681,21 +658,7 @@ export function ChangesSheet({
           onSend={sendComments}
         />
       )}
-      <AlertDialog
-        {...confirm.props}
-        className="max-w-88"
-        title="Revert this file?"
-        description={
-          confirm.target && renamedBack(confirm.target)
-            ? `${confirm.target.old_path} comes back as it was before this thread committed or changed it, and ${confirm.target.path} is deleted. Any other changes made to them are lost too.`
-            : confirm.target
-              ? `${confirm.target.path} goes back to how it was before this thread ${confirm.target.committed ? 'committed or changed' : 'changed'} it${confirm.target.status === 'untracked' || confirm.target.status === 'added' ? ': the new file is deleted' : ''}. Any other changes made to it are lost too.`
-              : undefined
-        }
-        confirmLabel="Revert file"
-        busy={reverting}
-        onConfirm={revertFile}
-      />
+      <RevertDialog confirm={confirm} reverting={reverting} revertFile={revertFile} />
     </SidePanel>
   );
 }
@@ -741,9 +704,6 @@ function OtherFiles({ files }: Readonly<{ files: ChangeFile[] }>) {
     </section>
   );
 }
-
-/** A committed rename reverts as a pair: its old path comes back and the new one goes. */
-const renamedBack = (f: ChangeFile) => !!f.committed && f.status === 'renamed' && !!f.old_path;
 
 const changeCounts = (f: ChangeFile) =>
   f.binary ? 'binary' : f.counts_unknown ? 'counts unknown' : lineCountsText(f.additions, f.deletions);
