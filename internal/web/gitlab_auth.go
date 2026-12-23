@@ -400,8 +400,11 @@ func (c *gitLabClient) glabToken(ctx context.Context, host, dir string) string {
 		return ""
 	}
 	env := append(glabEnv(), c.glabTokenEnv(host)...)
-	if out, err := c.run(ctx, dir, "", env, bin, "config", "get", "token", "--host", host); err == nil && strings.TrimSpace(out) != "" {
-		return strings.TrimSpace(out)
+	if out, err := c.run(ctx, dir, "", env, bin, "config", "get", "token", "--host", host); err == nil {
+		// A sentence is one of glab's notices and no token.
+		if out = strings.TrimSpace(out); out != "" && !strings.ContainsAny(out, " \t\r\n") {
+			return out
+		}
 	}
 	out, _ := c.run(ctx, dir, "", env, bin, "auth", "status", "--hostname", host, "--show-token")
 	for line := range strings.SplitSeq(out, "\n") {
@@ -413,7 +416,9 @@ func (c *gitLabClient) glabToken(ctx context.Context, host, dir string) string {
 }
 
 // runGitLabHelper runs a credential helper without a shell, its output
-// bounded. Its output can hold a token: callers never log or return it.
+// bounded. Its output can hold a token: callers never log or return it. What it
+// says on stderr counts only when there is nothing else: glab auth status
+// answers there, and each glab command can add a notice, as of its new version.
 func runGitLabHelper(ctx context.Context, dir, stdin string, env []string, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
@@ -421,9 +426,12 @@ func runGitLabHelper(ctx context.Context, dir, stdin string, env []string, name 
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(stdin)
-	var out glabOutput
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var out, stderr glabOutput
+	cmd.Stdout, cmd.Stderr = &out, &stderr
 	err := ended(cmd.Run())
+	if out.buf.Len() == 0 {
+		out = stderr
+	}
 	if out.exceeded {
 		err = errors.New("credential helper output limit exceeded")
 	}

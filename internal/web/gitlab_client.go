@@ -89,9 +89,29 @@ func (e *gitLabAPIError) Error() string {
 		return "The GitLab resource is unavailable or the account cannot access it."
 	case http.StatusTooManyRequests:
 		return "GitLab is rate limiting requests. Try again later."
-	default:
-		return "GitLab could not complete the request."
+	case 0:
+		return "GitLab could not be reached. Check its address and the network."
 	}
+	if e.StatusCode >= 300 && e.StatusCode < 400 {
+		return errGitLabPage.Error()
+	}
+	return fmt.Sprintf("GitLab could not complete the request (status %d). Try again later.", e.StatusCode)
+}
+
+var (
+	// errGitLabPage is a web page in place of data, such as the sign-in page of
+	// a proxy in front of GitLab.
+	errGitLabPage = errors.New("GitLab answered with a web page, not with data. A sign-in page or a proxy can be in front of it")
+	errGitLabSlow = fmt.Errorf("GitLab did not answer within %d seconds. Try again later", glabTimeout/time.Second)
+)
+
+// gitLabSlow is err, or errGitLabSlow when the limit of one read ended it and
+// not the caller.
+func gitLabSlow(caller, limit context.Context, err error) error {
+	if caller.Err() == nil && errors.Is(limit.Err(), context.DeadlineExceeded) {
+		return errGitLabSlow
+	}
+	return err
 }
 
 type gitLabPipelineResponse struct {
@@ -259,16 +279,19 @@ func gitLabReadMergeRequests(ctx context.Context, gate glabGate, base, sha, bran
 }
 
 // gitLabGetJSON reads an API v4 endpoint into into, its body bounded.
-func gitLabGetJSON(ctx context.Context, gate glabGate, endpoint string, into any) (http.Header, error) {
-	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
+func gitLabGetJSON(caller context.Context, gate glabGate, endpoint string, into any) (http.Header, error) {
+	ctx, cancel := context.WithTimeout(caller, glabTimeout)
 	defer cancel()
 	resp, err := gate.client().get(ctx, gate, "api/v4/"+endpoint)
 	if err != nil {
-		return nil, err
+		return nil, gitLabSlow(caller, ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if json.NewDecoder(io.LimitReader(resp.Body, gitLabResponseLimit)).Decode(into) != nil {
-		return nil, errors.New("GitLab returned an invalid or oversized response")
+		if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+			return nil, errGitLabPage
+		}
+		return nil, gitLabSlow(caller, ctx, errors.New("GitLab returned an invalid or oversized response"))
 	}
 	return resp.Header, nil
 }
@@ -317,24 +340,24 @@ func gitLabSafeURL(gate glabGate, raw string) string {
 }
 
 // readGitLabJobTrace keeps the last gitLabTraceLimit bytes of a job log.
-func readGitLabJobTrace(ctx context.Context, gate glabGate, projectID, jobID int64) (GitLabJobTrace, error) {
+func readGitLabJobTrace(caller context.Context, gate glabGate, projectID, jobID int64) (GitLabJobTrace, error) {
 	if !gitLabValidGate(gate) || projectID <= 0 || jobID <= 0 {
 		return GitLabJobTrace{}, errors.New("GitLab requires a valid project and job")
 	}
-	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
+	ctx, cancel := context.WithTimeout(caller, glabTimeout)
 	defer cancel()
 	resp, err := gate.client().get(ctx, gate, fmt.Sprintf("api/v4/projects/%d/jobs/%d/trace", projectID, jobID))
 	if err != nil {
-		return GitLabJobTrace{}, err
+		return GitLabJobTrace{}, gitLabSlow(caller, ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	tail := tailBuffer{limit: gitLabTraceLimit}
 	n, err := io.Copy(&tail, resp.Body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return GitLabJobTrace{}, ctx.Err()
+		if caller.Err() != nil {
+			return GitLabJobTrace{}, caller.Err()
 		}
-		return GitLabJobTrace{}, errors.New("GitLab job log could not be read")
+		return GitLabJobTrace{}, gitLabSlow(caller, ctx, errors.New("GitLab job log could not be read"))
 	}
 	return GitLabJobTrace{Text: redactTraceCredentials(displaytext.SanitizeText(tail.String())), Truncated: n > gitLabTraceLimit}, nil
 }

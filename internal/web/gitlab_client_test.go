@@ -339,6 +339,57 @@ func TestGitLabClientSafeErrors(t *testing.T) {
 	})
 }
 
+// What a company's server, or what is in front of it, can answer in place of
+// data, and what the page says of it.
+func TestGitLabClientSaysWhatAnswered(t *testing.T) {
+	t.Parallel()
+	const page = "<!DOCTYPE html>\n<html><head><title>Sign in</title></head><body><form action=\"/users/sign_in\"></form></body></html>"
+	html := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, page)
+		}
+	}
+	for name, tc := range map[string]struct {
+		answer http.HandlerFunc
+		want   string
+	}{
+		"a sign-in page": {html(http.StatusOK), errGitLabPage.Error()},
+		"a way to another server": {func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://login.example.com/", http.StatusFound)
+		}, errGitLabPage.Error()},
+		"no server behind the proxy": {html(http.StatusBadGateway), "GitLab could not complete the request (status 502). Try again later."},
+		"data that is no JSON":       {func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{") }, "GitLab returned an invalid or oversized response"},
+		"nothing": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+			"GitLab could not be reached. Check its address and the network."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(tc.answer)
+			t.Cleanup(srv.Close)
+			gate := glabGate{Host: "gitlab.example.com", Path: "group/sub/repo", Dir: t.TempDir(), api: gitLabTestClient(srv)}
+			if _, err := readGitLabPipeline(t.Context(), gate, gitLabFixtureSHA, "main"); err == nil || err.Error() != tc.want {
+				t.Fatalf("error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+	// Its own limit, and not the caller's, says that GitLab is slow.
+	late, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
+	other := errors.New("other")
+	for _, tc := range []struct {
+		caller, limit context.Context
+		want          error
+	}{
+		{t.Context(), late, errGitLabSlow}, {late, late, other}, {t.Context(), t.Context(), other},
+	} {
+		if got := gitLabSlow(tc.caller, tc.limit, other); !errors.Is(got, tc.want) {
+			t.Errorf("gitLabSlow = %v, want %v", got, tc.want)
+		}
+	}
+}
+
 // GitLab has no page of a commit that was not pushed. That is no fault to show.
 func TestGitLabClientCommitNotPushed(t *testing.T) {
 	t.Parallel()

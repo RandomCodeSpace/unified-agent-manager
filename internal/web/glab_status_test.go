@@ -179,6 +179,44 @@ func TestGlabStatusUnavailable(t *testing.T) {
 			t.Fatalf("status = %+v", got)
 		}
 	})
+	// Outside a project, a host with a port is asked on it, with glab's sign-in
+	// for it.
+	t.Run("port", func(t *testing.T) {
+		t.Parallel()
+		api := glabStatusClient(t, glabStatusFixture)
+		api.getenv = func(string) string { return "" }
+		api.lookPath = func(string) (string, error) { return "/usr/bin/glab", nil }
+		api.run = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) (string, error) {
+			return map[string]string{
+				"config get host": "gitlab.example.test:8443\n",
+				"config get user --host gitlab.example.test:8443":  "alex\n",
+				"config get token --host gitlab.example.test:8443": gitLabFakeToken + "\n",
+			}[strings.Join(args, " ")], nil
+		}
+		got := glabStatusManager(t, api).checkGlabStatus(t.Context(), "")
+		if !got.Authenticated || got.Hostname != "gitlab.example.test" || got.AuthSource != gitLabAuthGlab {
+			t.Fatalf("status = %+v", got)
+		}
+	})
+	// What is not about the credential is not said of it.
+	t.Run("no-answer", func(t *testing.T) {
+		t.Parallel()
+		for status, want := range map[int]string{
+			http.StatusBadGateway: "GitLab could not complete the request (status 502). Try again later.",
+			http.StatusOK:         errGitLabPage.Error() + ".",
+			http.StatusForbidden:  "GitLab did not accept the credential.",
+		} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "<html></html>")
+			}))
+			t.Cleanup(srv.Close)
+			if got := glabStatusManager(t, gitLabTestClient(srv)).checkGlabStatus(t.Context(), ""); got.Authenticated || !strings.HasPrefix(got.Message, want) {
+				t.Errorf("%d: status = %+v", status, got)
+			}
+		}
+	})
 	t.Run("github", func(t *testing.T) {
 		t.Parallel()
 		api := glabStatusClient(t, glabStatusFixture)

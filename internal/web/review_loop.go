@@ -18,7 +18,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -734,19 +733,40 @@ func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ..
 	if run != nil {
 		return run(ctx, dir, env, args...)
 	}
-	bin, err := execpath.Resolve("glab")
+	// Where the reads take glab's sign-in from, and not only from the system's
+	// folders: glab is often installed for one user.
+	bin, err := m.glab.client().lookPath("glab")
 	if err != nil {
-		return "", err
+		return "", errGlabMissing
 	}
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- resolved glab, fixed subcommands, no shell.
+	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- glab from the GitLab client's lookup, fixed subcommands, no shell.
 	cmd.Dir, cmd.Env = dir, append(append(os.Environ(), glabEnv()...), env...)
 	cmd.WaitDelay = time.Second
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := ended(cmd.Run()); err != nil {
-		return "", fmt.Errorf("glab %s: %w: %s", args[0], err, strings.TrimSpace(clampText(stderr.buf.String(), 200)))
+		return "", fmt.Errorf("glab %s: %w: %s", args[0], err, clampText(glabWords(stderr.buf.String()), 300))
 	}
 	return out.buf.String(), nil
+}
+
+// glabWords is the reason of a failed run in what glab wrote. glab sets it below
+// a line ERROR and cuts it into lines as wide as a terminal; without that line,
+// as of an older glab, it is the last one.
+func glabWords(stderr string) string {
+	var words []string
+	boxed := false
+	for line := range strings.Lines(stderr) {
+		switch line = strings.TrimSpace(line); {
+		case line == "ERROR":
+			boxed, words = true, nil
+		case line != "" && boxed:
+			words = append(words, line)
+		case line != "":
+			words = []string{line}
+		}
+	}
+	return cmp.Or(strings.Join(words, " "), "no reason given")
 }

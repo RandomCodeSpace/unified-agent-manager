@@ -415,6 +415,9 @@ your hosts need different tokens, choose a source for each.
 **Check access** tests the first host of the list. It shows the account, the
 rights of the token and its end date. It does not test a Project.
 
+Ship and **Merge when green** merge with `glab`. It must be on the PATH of the
+service and signed in to the host. Threads from open issues need it too.
+
 **The address of your GitLab.** UAM reads it from `origin`. Groups in groups, a port
 and a GitLab in a subfolder, such as `https://example.com/gitlab/`, need no setting
 with an `https` origin. Sign `glab` in with the port:

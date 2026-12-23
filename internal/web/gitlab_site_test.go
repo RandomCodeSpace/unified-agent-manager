@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -112,5 +114,29 @@ func TestGitLabTokenOfAPort(t *testing.T) {
 		if got := c.envHost(tc.host); got != tc.want {
 			t.Errorf("GITLAB_HOST=%q: the token may go to %s = %v", tc.env, tc.host, got)
 		}
+	}
+}
+
+// Once a day glab says on stderr that there is a new glab, and that is no part
+// of the token it gives, nor a token when it has none. A glab from before the
+// keyring gives it in auth status, on stderr too.
+func TestGitLabTokenBesideANoticeOfGlab(t *testing.T) {
+	t.Parallel()
+	const notice = "[glab] Update available: v1.116.0 → v1.141.0. Release notes: https://gitlab.com/gitlab-org/cli/-/releases/v1.141.0"
+	for name, tc := range map[string]struct{ get, status, want string }{
+		"token":       {"echo glpat-of-glab", "exit 1", "glpat-of-glab"},
+		"signed out":  {"echo", "echo '  X gitlab.example.com has not been authenticated with glab' >&2; exit 1", ""},
+		"nothing":     {"true", "exit 1", ""},
+		"auth status": {"true", "echo '  ✓ Token: glpat-of-status' >&2", "glpat-of-status"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bin := filepath.Join(t.TempDir(), "glab")
+			noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\necho '"+notice+"' >&2\nif [ \"$1\" = config ]; then "+tc.get+"; else "+tc.status+"; fi\n"), 0o700))
+			c := &gitLabClient{lookPath: func(string) (string, error) { return bin, nil }, run: runGitLabHelper, getenv: func(string) string { return "" }}
+			if got := c.glabToken(t.Context(), "gitlab.example.com", t.TempDir()); got != tc.want {
+				t.Fatalf("token = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

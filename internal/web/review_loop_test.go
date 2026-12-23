@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -457,6 +459,28 @@ func TestMergeWhenGreenOnGitLabNeedsThePipelineOfTheHead(t *testing.T) {
 		if got := glab(); len(got) != want {
 			t.Errorf("pipeline %s: glab = %q, want %d merges", pipeline, got, want)
 		}
+	}
+}
+
+// glab runs from where the sign-in is read with it: the service's PATH, which
+// can be a folder of one user.
+func TestRunGlabFromThePath(t *testing.T) {
+	t.Parallel()
+	m := &Manager{}
+	api := newGitLabClient(nil)
+	m.glab.useClient(api)
+	api.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
+	if _, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "merge"); !errors.Is(err, errGlabMissing) {
+		t.Fatalf("without glab: %v", err)
+	}
+	bin := filepath.Join(t.TempDir(), "glab")
+	noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$2\" = rebase ] && { echo no rights >&2; exit 1; }\necho \"$GLAB_CHECK_UPDATE $GITLAB_TOKEN $*\"\n"), 0o700))
+	api.lookPath = func(string) (string, error) { return bin, nil }
+	if out, err := m.runGlab(t.Context(), t.TempDir(), []string{"GITLAB_TOKEN=x"}, "mr", "merge", "5"); err != nil || out != "false x mr merge 5\n" {
+		t.Fatalf("glab = %q, %v", out, err)
+	}
+	if _, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "rebase", "5"); err == nil || !strings.Contains(err.Error(), "no rights") {
+		t.Fatalf("a refused rebase: %v", err)
 	}
 }
 

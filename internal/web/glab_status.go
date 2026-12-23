@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -65,8 +66,8 @@ func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabSt
 
 // glabStatus is checkGlabStatus; asked is called with the host it asks, or ""
 // when there is none to ask.
-func (m *Manager) glabStatus(ctx context.Context, projectDir string, asked func(host string)) glabStatus {
-	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
+func (m *Manager) glabStatus(caller context.Context, projectDir string, asked func(host string)) glabStatus {
+	ctx, cancel := context.WithTimeout(caller, glabTimeout)
 	defer cancel()
 	out := glabStatus{CheckedAt: time.Now().UTC()}
 	api := m.glab.client()
@@ -109,8 +110,14 @@ func (m *Manager) glabStatus(ctx context.Context, projectDir string, asked func(
 		Username string `json:"username"`
 		Name     string `json:"name"`
 	}
-	if !glabStatusRead(ctx, gate, "user", &user) || user.ID <= 0 || user.Username == "" {
+	if _, err := gitLabGetJSON(ctx, gate, "user", &user); err != nil || user.ID <= 0 || user.Username == "" {
 		out.Message = "GitLab did not accept the credential. Check the token and connectivity for this instance."
+		// A server that is away, slow or behind a sign-in page has said nothing
+		// about the credential.
+		var refused *gitLabAPIError
+		if err != nil && (!errors.As(err, &refused) || refused.StatusCode != http.StatusUnauthorized && refused.StatusCode != http.StatusForbidden) {
+			out.Message = strings.TrimSuffix(gitLabSlow(caller, ctx, err).Error(), ".") + "."
+		}
 		return out
 	}
 	out.Authenticated, out.Username, out.Name = true, user.Username, user.Name

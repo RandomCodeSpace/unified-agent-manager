@@ -9,8 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -186,22 +184,21 @@ func (m *Manager) issueRepo(ctx context.Context, id string) (repo issueRepo, ok 
 var (
 	// errGHMissing and errGlabMissing are a CLI that is not where UAM looks.
 	errGHMissing   = errors.New("gh is not installed")
-	errGlabMissing = errors.New("glab is not installed")
+	errGlabMissing = errors.New("UAM needs glab on its PATH")
 )
 
 // run runs repo's CLI with args, under the limits every gh and glab run has.
 func (r issueRepo) run(ctx context.Context, m *Manager, args ...string) (string, error) {
-	if !r.github {
-		bin, err := r.client().lookPath("glab")
-		if err != nil {
-			return "", errGlabMissing
-		}
-		return runIssueGlab(ctx, bin, r.glabGate, args...)
-	}
-	// The same limit as runGH's own, to tell a run that reached it.
+	// The same limit as runGH's and runGlab's own, to tell a run that reached it.
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
-	out, err := m.runGH(ctx, r.Dir, args...)
+	var out string
+	var err error
+	if r.github {
+		out, err = m.runGH(ctx, r.Dir, args...)
+	} else {
+		out, err = m.runGlab(ctx, r.Dir, r.client().glabTokenEnv(r.glabHost()), args...)
+	}
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", errIssueTimeout
 	}
@@ -211,42 +208,15 @@ func (r issueRepo) run(ctx context.Context, m *Manager, args ...string) (string,
 // errIssueTimeout is a run of gh or glab that outlived glabTimeout.
 var errIssueTimeout = errors.New("the issue read timed out")
 
-// runIssueGlab runs glab with args in gate's folder, without a shell or
-// prompts, bounded by glabTimeout and glabOutputLimit. It adds glabEnv, and
-// gate's glabTokenEnv, so an environment token goes only to its own host.
-func runIssueGlab(ctx context.Context, bin string, gate glabGate, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- glab from the GitLab client's lookup, fixed subcommands, validated number, no shell.
-	cmd.Dir, cmd.Env = gate.Dir, append(append(os.Environ(), glabEnv()...), gate.client().glabTokenEnv(gate.Host)...)
-	cmd.WaitDelay = time.Second
-	var out, stderr glabOutput
-	cmd.Stdout, cmd.Stderr = &out, &stderr
-	err := cmd.Run()
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "", errIssueTimeout
-	case err != nil:
-		return "", fmt.Errorf("%w: %s", err, glabReason(stderr.buf.String()))
-	case out.exceeded:
-		return "", errors.New("glab's answer was too long")
-	}
-	return out.buf.String(), nil
-}
-
-// glabReason is the last non-empty line glab wrote, short.
-func glabReason(stderr string) string {
-	lines := strings.Split(strings.TrimSpace(stderr), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(lines[i]); line != "" {
-			return clampText(line, 200)
-		}
-	}
-	return "no reason given"
-}
-
 // issueExit is what a failed run's error says before the CLI's own words.
-var issueExit = regexp.MustCompile(`^(?:gh \w+: )?exit status \d+: `)
+var issueExit = regexp.MustCompile(`^(?:gh|glab) \w+: exit status \d+: `)
+
+// glabHTTPStatus is the HTTP status in glab's words about a failed read.
+var glabHTTPStatus = regexp.MustCompile(`: ([45]\d\d) `)
+
+// theIssues is what of a list. GitLab has a list, if an empty one, for each
+// project that the account can see.
+const theIssues = "the issues"
 
 // issueError words a failed run that was to read what: the reason, and what
 // corrects it.
@@ -271,12 +241,19 @@ func (r issueRepo) issueError(what string, err error) error {
 		return newError(http.StatusConflict, "gh is not signed in to github.com. Run gh auth login in a terminal on the server.")
 	case r.github && has("HTTP 403", "HTTP 404", "resolve to a Repository"):
 		return newError(http.StatusConflict, "The gh account cannot see %s. Check it with gh auth status.", r.Path)
+	case !r.github && has("nvalid character '<'"):
+		return newError(http.StatusBadGateway, "%s.", errGitLabPage)
 	case !r.github && has("401 "):
-		return newError(http.StatusConflict, "glab is not signed in to %s. Run glab auth login --hostname %s in a terminal on the server.", r.Host, r.Host)
-	case !r.github && has("403 ", "404 Project"):
-		return newError(http.StatusConflict, "The glab account cannot see %s. Check it with glab auth status --hostname %s.", r.Path, r.Host)
+		return newError(http.StatusConflict, "glab is not signed in to %s. Run glab auth login --hostname %s in a terminal on the server.", r.Host, r.glabHost())
+	case !r.github && (has("403 ", "404 Project") || what == theIssues && has("404 Not Found")):
+		return newError(http.StatusConflict, "The glab account cannot see %s. Check it with glab auth status --hostname %s.", r.Path, r.glabHost())
 	}
-	reason = displaytext.Sanitize(glabReason(issueExit.ReplaceAllString(reason, "")))
+	if m := glabHTTPStatus.FindStringSubmatch(reason); m != nil && !r.github {
+		if status, _ := strconv.Atoi(m[1]); status >= 500 || status == http.StatusTooManyRequests {
+			return newError(http.StatusBadGateway, "%s", gitLabResponseError(status, nil))
+		}
+	}
+	reason = displaytext.Sanitize(issueExit.ReplaceAllString(reason, ""))
 	return newError(http.StatusBadGateway, "%s could not read %s: %s.", r.cli(), what, strings.TrimRight(reason, "."))
 }
 
@@ -320,7 +297,7 @@ func (m *Manager) listIssues(ctx context.Context, repo issueRepo) ([]OpenIssue, 
 	}
 	out, err := repo.run(ctx, m, args...)
 	if err != nil {
-		return nil, repo.issueError("the issues", err)
+		return nil, repo.issueError(theIssues, err)
 	}
 	// gh names a label in an object, and glab gives its name alone.
 	var raw []struct {
