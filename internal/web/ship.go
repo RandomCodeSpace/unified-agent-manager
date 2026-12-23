@@ -1618,11 +1618,11 @@ func fetchBranch(ctx context.Context, dir, branch string) error {
 // leave it too. Nor does the click hold for a turn the owner stops. While
 // ix.judged it is not known yet (judgeShipLocked). The caller holds mu.
 func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
-	if !s.shipping() || s.stopping() || s.activeTiming < 0 || s.turnOrigin != turnShip || ix.Kind != agentapi.InteractionPermission || ix.Cwd == "" || ix.LeavesSandbox {
+	if !s.shipping() || s.stopping() || s.activeTiming < 0 || s.turnOrigin != turnShip || ix.Kind != agentapi.InteractionPermission || ix.LeavesSandbox {
 		ix.ship = nil
 		return false
 	}
-	l := shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}
+	l := shipLimits{repo: s.ship.Repo, branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: cmp.Or(ix.Cwd, s.workdir)}
 	if v := ix.ship; v == nil || v.limits != l || v.command != ix.Command {
 		m.judgeShipLocked(s, ix, l)
 	}
@@ -1773,9 +1773,21 @@ func (l shipLimits) statement(st *syntax.Stmt) bool {
 			}
 			words[i] = word
 		}
-		return len(c.Assigns) == 0 && len(words) >= 2 && l.call(words)
+		return len(words) >= 2 && (len(c.Assigns) == 0 || markedCommit(c.Assigns, words)) && l.call(words)
 	}
 	return false
+}
+
+// markedCommit reports whether assigns before the call words is what uam itself
+// puts before a git commit of a GitLab branch (markGitLabCommits). It names the
+// commit in the branch's reflog, and changes nothing that git does.
+func markedCommit(assigns []*syntax.Assign, words []string) bool {
+	a := assigns[0]
+	if len(assigns) != 1 || words[0] != "git" || words[1] != "commit" || a.Name == nil || a.Name.Value != "GIT_REFLOG_ACTION" || a.Append || a.Index != nil || a.Value == nil {
+		return false
+	}
+	mark, ok := literalWord(a.Value)
+	return ok && strings.HasPrefix(mark, gitLabReceiptPrefix)
 }
 
 func (l shipLimits) call(words []string) bool {

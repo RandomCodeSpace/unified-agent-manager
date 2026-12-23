@@ -619,7 +619,14 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 				}{
 					{"git push -u origin " + h.branch, h.wt, true},
 					{"git push -u origin " + h.branch, filepath.Join(h.wt, "docs"), true},
-					{"git push -u origin " + h.branch, "", false},
+					// Copilot CLI 1.0.129 names no folder: each command starts in the
+					// Thread's.
+					{"git push -u origin " + h.branch, "", true},
+					{"cd docs && git push -u origin " + h.branch, "", false},
+					{"git -C docs push -u origin " + h.branch, "", false},
+					{"pushd docs && git push -u origin " + h.branch, "", false},
+					{"GIT_DIR=docs/.git git push -u origin " + h.branch, "", false},
+					{"(cd docs; git push -u origin " + h.branch + ")", "", false},
 					{"git push -u origin " + h.branch, h.repo, false},
 					{"git push -u origin " + h.branch, outside, false},
 					{"git push -u origin " + h.branch, filepath.Join(h.wt, "away"), false},

@@ -1678,8 +1678,15 @@ func TestShipAllowsInSafe(t *testing.T) {
 	here := t.TempDir()
 	writeRepoFile(t, here, "notes.md", "It is.\n")
 	for command, want := range map[string]bool{
-		"git add work.txt && git commit -m 'feat: work' && git push -u origin b":                         true,
-		"git commit -am \"fix: a\"\ngit push origin HEAD:b":                                              true,
+		"git add work.txt && git commit -m 'feat: work' && git push -u origin b": true,
+		"git commit -am \"fix: a\"\ngit push origin HEAD:b":                      true,
+		// As uam marks the agent's commit in a repository on GitLab.
+		markGitLabCommits("git add a && git commit -m 'feat: a' && git push -u origin b", gitLabCommitAction("11111111-2222-4333-8444-555555555555", "b", glabGate{Host: "gitlab.example.com", Path: "o/r"})): true,
+		"GIT_REFLOG_ACTION=other git commit -m x":                                                        false,
+		"GIT_REFLOG_ACTION=uam-commit:$(id) git commit -m x":                                             false,
+		"GIT_REFLOG_ACTION=uam-commit:1 GIT_DIR=x git commit -m x":                                       false,
+		"GIT_REFLOG_ACTION=uam-commit:1 git push origin main":                                            false,
+		"GIT_REFLOG_ACTION=uam-commit:1 git push origin b":                                               false,
 		"git push --set-upstream origin HEAD:refs/heads/b":                                               true,
 		"gh pr create --repo o/r --base main --head b --title 'T' --body 'It is.'":                       true,
 		"gh pr create -R o/r -B main -H b -t T -b 'It is.'":                                              true,
