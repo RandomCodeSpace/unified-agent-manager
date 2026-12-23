@@ -374,12 +374,18 @@ Set **Daily run limit** (default 24) and **Stop a run after** (default
 including **Run now**. **Budget for each run** limits credits separately
 for every run. Leaving it blank gives no credit cap.
 
+**Routines** has one card per Project with a row per routine. The row shows
+when it runs next, how the last run went and the model and mode. Select it
+to open the full prompt, the limits, where it works and its history. The
+row's menu has **Pause** or **Resume**, **Edit**, **History** and **Delete**.
+
 Use **Run now** to try the prompt, even while paused. It leaves the next
 scheduled time alone. Each run starts a Thread and gets the previous
 outcome when available. Stop a running job in its Thread. **Pause** suspends
 scheduling.
 
-**History** shows the last 100 attempts. UAM skips a run while the
+**History** shows the last 100 attempts, each with **Open thread** while its
+Thread exists. UAM skips a run while the
 previous Thread is busy, including on a follow-up you sent. Skips don't
 count toward the daily limit, which resets at midnight on the server.
 

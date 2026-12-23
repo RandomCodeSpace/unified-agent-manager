@@ -87,7 +87,7 @@ export function autopilotHint(on: boolean): string {
     : 'The run is one turn: it ends when the agent first stops.';
 }
 
-/** A routine's mode in words, as its card shows it. */
+/** A routine's mode in words, as its row shows it. */
 export function routineModeLabel(r: Pick<Routine, 'mode' | 'autopilot'>): string {
   if (r.mode === 'safe') return r.autopilot ? 'Safe with autopilot' : 'Safe';
   return r.autopilot ? 'Allow all with autopilot' : 'Allow all';
@@ -142,6 +142,11 @@ export function runTime(iso: string, locale?: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/** A moment of the coming week, which its day names: "Thu 09:00" in this browser's locale and zone. */
+export function weekTime(iso: string, locale?: string): string {
+  return new Date(iso).toLocaleString(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 /** How far ahead a time is: "in 5 min", "in 3 h", "in 2 days"; "now" once due. */
