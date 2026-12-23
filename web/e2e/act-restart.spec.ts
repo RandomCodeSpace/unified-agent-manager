@@ -219,9 +219,14 @@ test('subagents still running after their turn: a restart names them and marks t
     await send(page, 'delegate one more');
     await expect(conv.getByText('Second is at work.')).toBeVisible();
     await expect.poll(() => state()).toEqual(['completed', 1]);
-    // The running work is on disk before the crash.
-    const saved = () => fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8');
-    await expect.poll(saved).toMatch(/"running_work":\s*\{\s*"agents":\s*\[\s*\{\s*"name":\s*"second"/);
+    // The running work and the end of its turn are on disk before the crash: without that end UAM continues the turn itself.
+    const saved = () => {
+      const { sessions } = JSON.parse(fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8')) as {
+        sessions: Record<string, { web: { turn: string; running_work?: { agents?: { name: string }[] } } }>;
+      };
+      return Object.values(sessions).map(({ web }) => [web.turn, web.running_work?.agents?.map((a) => a.name)]);
+    };
+    await expect.poll(saved).toEqual([['completed', ['second']]]);
     await own.crash();
     await expect(conv.getByText('Started what is still needed.')).toBeVisible({ timeout: 30_000 });
     await expect(threadState(page, 'Finished')).toBeVisible();
