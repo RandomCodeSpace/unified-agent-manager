@@ -25,8 +25,8 @@ function CheckRow({ check, onOpenPage }: Readonly<{ check: HealthCheck; onOpenPa
       <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
           <p className="text-ui text-body [overflow-wrap:anywhere]">
-            <span className="font-medium text-ink">{uamText(check.name)}</span>{' '}
-            <span className="sr-only">{label}</span> <span>{uamText(check.text)}</span>
+            <span className="font-medium text-ink">{uamText(check.name)}</span> <span className="sr-only">{label}</span>{' '}
+            <span>{uamText(check.text)}</span>
             {check.detail && (
               <>
                 {' '}

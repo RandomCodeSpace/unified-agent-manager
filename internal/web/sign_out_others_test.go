@@ -79,7 +79,16 @@ func TestSignOutOthersKeepsOnlyTheBrowserThatAsked(t *testing.T) {
 		}
 	}
 
+	// Only one browser is ever kept: a later one that asks ends this one.
+	next := ts.login(t, testHost)
+	links["next"] = ts.fileLink(t, sum.ID, next)
+	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", next)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", mine)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, links["mine between"], "")
+
 	// Log out still ends the browser that was kept, with its links.
+	mine, links["mine before"] = next, links["next"]
+	ts.want(t, http.StatusOK, http.MethodGet, links["mine before"], "")
 	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", mine)
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", mine)
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, links["mine before"], "")
