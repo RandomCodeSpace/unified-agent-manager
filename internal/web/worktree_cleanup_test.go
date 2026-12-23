@@ -341,9 +341,10 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	}
 }
 
-// A worktree whose HEAD left the Thread's branch is never removed without
-// force: a commit made on a detached HEAD is on no branch and would go with
-// it. Settle, Archive and the quiet-week sweep refuse first, naming why.
+// A worktree whose HEAD left the Thread's branch is never removed: a commit
+// made on a detached HEAD is on no branch and would go with it. The owner's
+// force only answers for unsaved files. Settle, Archive and the quiet-week
+// sweep refuse first, naming why.
 func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -376,6 +377,10 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 			}
 			refused("settle check", ts.m.checkUnsaved(t.Context(), sum.ID))
 			refused("owner's unforced remove", ts.m.RemoveWorktree(t.Context(), path, false))
+			writeRepoFile(t, path, "draft.txt", "draft\n")
+			refused("owner's forced remove", ts.m.RemoveWorktree(t.Context(), path, true))
+			refused("forced removal", removeWorktree(t.Context(), path, branch, true))
+			noErr(t, os.Remove(filepath.Join(path, "draft.txt")))
 			setNow(ts.m, summaryOf(t, ts.m, sum.ID).UpdatedAt.Add(autoSettleAfter))
 			ts.m.autoSettle()
 			if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageActive {

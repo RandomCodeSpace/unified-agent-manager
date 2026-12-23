@@ -571,10 +571,10 @@ func offBranch(ctx context.Context, path, branch string) error {
 	return newError(http.StatusConflict, "git could not tell which branch this Thread's worktree is on: %s", gitMessage(stderr))
 }
 
-// removeWorktree removes the worktree at path and keeps its branch. Without
-// force git refuses one with changed or untracked files, and this refuses
-// one with ignored files to keep and a Thread's that is not on branch
-// (offBranch); branch is "" for a worktree of no Thread.
+// removeWorktree removes the worktree at path and keeps its branch. It refuses
+// a Thread's that is not on branch (offBranch); branch is "" for a worktree of
+// no Thread. Without force git refuses one with changed or untracked files,
+// and this one with ignored files to keep.
 func removeWorktree(ctx context.Context, path, branch string, force bool) error {
 	git, err := lookGit()
 	if err != nil {
@@ -587,11 +587,12 @@ func removeWorktree(ctx context.Context, path, branch string, force bool) error 
 	if code != 0 {
 		return newError(http.StatusConflict, "%s is not a git worktree: %s", path, gitMessage(stderr))
 	}
+	if err := offBranch(ctx, path, branch); err != nil {
+		return err
+	}
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
-	} else if err := offBranch(ctx, path, branch); err != nil {
-		return err
 	} else if n, err := ignoredToKeep(ctx, git, path); err != nil {
 		return err
 	} else if n > 0 {
@@ -1048,8 +1049,8 @@ func (m *Manager) keepWorktree(ctx context.Context, dir string, place *store.Web
 }
 
 // RemoveWorktree removes a listed worktree on the owner's word. One with
-// changes needs force, and so does one not on its Thread's branch
-// (offBranch); one whose Thread is working is refused; the open
+// changes needs force; one not on its Thread's branch (offBranch) is refused
+// also then, and so is one whose Thread is working; the open
 // conversation of its Thread is closed first, and its next use recreates
 // the worktree from the branch.
 func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) error {
@@ -1098,12 +1099,13 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 			m.closeConversation(conv)
 		}
 	}
+	// Before the files, also with force: the owner's word on those does not
+	// cover commits that are on no branch.
+	if err := offBranch(ctx, path, branch); err != nil {
+		return err
+	}
 	var common, left string
 	if !force {
-		// Before the files: forcing past those must not take commits too.
-		if err := offBranch(ctx, path, branch); err != nil {
-			return err
-		}
 		if _, uncommitted, _ := worktreePending(ctx, path); uncommitted > 0 {
 			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{strconv.Itoa(uncommitted)},
 				Message: strconv.Itoa(uncommitted) + " " + plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
