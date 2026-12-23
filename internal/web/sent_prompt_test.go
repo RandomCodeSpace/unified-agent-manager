@@ -685,7 +685,7 @@ func TestAFollowUpInARoutinesThreadIsBackInTheQueue(t *testing.T) {
 	m := startManager(t, st, p)
 	waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
 	run := turnInput{text: "run", launch: true}
-	if m.sentPromptOf(mustLookup(t, m, sum.ID), run, nil, mustUUID(t), false) != nil {
+	if _, saved := m.sentPromptOf(mustLookup(t, m, sum.ID), run, nil, mustUUID(t), false); saved {
 		t.Error("the run's first message is saved to be sent again")
 	}
 }

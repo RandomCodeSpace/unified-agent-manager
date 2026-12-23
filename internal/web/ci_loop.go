@@ -76,13 +76,18 @@ func (m *Manager) ciBlockedLocked(s *webSession) string {
 	case s != nil && s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds:
 		return "rounds used"
 	}
-	return idleBlockedLocked(s)
+	return m.idleBlockedLocked(s)
 }
 
-// idleBlockedLocked says why uam may not start a turn of its own in s now,
-// or "": s is not active, works, was stopped by the owner, reached its
-// budget or holds the owner's queued prompts. The caller holds mu.
-func idleBlockedLocked(s *webSession) string {
+// blockedUnsure is idleBlockedLocked's answer while the outcome of the last
+// message, a rewind or a spec step is not known (uamSendGuardLocked).
+const blockedUnsure = "outcome not known"
+
+// idleBlockedLocked says why uam may not start a turn of its own in s now, nor
+// merge its request, or "": s is not active, works, was stopped by the owner,
+// reached its budget or holds the owner's queued prompts, or it is not known
+// what was done in it last. The caller holds mu.
+func (m *Manager) idleBlockedLocked(s *webSession) string {
 	switch {
 	case s == nil || s.removed || s.stage != StageActive:
 		// Settled and archived Threads are read-only.
@@ -95,6 +100,8 @@ func idleBlockedLocked(s *webSession) string {
 		return "budget reached"
 	case len(s.queue) > 0:
 		return "prompts queued"
+	case m.uamSendGuardLocked(s) != nil:
+		return blockedUnsure
 	}
 	return ""
 }

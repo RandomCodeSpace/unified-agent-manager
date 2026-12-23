@@ -64,6 +64,9 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			m.notePlanAliasLocked(s, it)
 			m.linkTurnTimingLocked(s, it)
 			m.upsertItemLocked(s, it, true)
+			if it.Kind == agentapi.ItemUser {
+				m.arrivedLocked(s)
+			}
 			m.wrapItemLocked(s, it)
 			if s.noteEdits(it) {
 				m.kickDiffLocked(s)

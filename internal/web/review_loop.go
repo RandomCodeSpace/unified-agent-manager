@@ -135,8 +135,13 @@ func (m *Manager) reviewThreads(ctx context.Context, settings, ships bool) {
 		}
 		// A turn that goes on by itself, after a restart or a failure, is not
 		// over for a Ship.
-		if idleBlockedLocked(s) == "" && (!s.shipping() || s.resuming == nil && s.retry == nil) {
-			todo = append(todo, candidate{id, s.workdir})
+		switch m.idleBlockedLocked(s) {
+		case "":
+			if !s.shipping() || s.resuming == nil && s.retry == nil {
+				todo = append(todo, candidate{id, s.workdir})
+			}
+		case blockedUnsure:
+			m.shipUnsureLocked(s)
 		}
 	}
 	m.mu.Unlock()
@@ -220,7 +225,7 @@ func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	if s == nil || !m.settings.ReviewFeedback && !s.shipping() || idleBlockedLocked(s) != "" || s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds {
+	if s == nil || !m.settings.ReviewFeedback && !s.shipping() || m.idleBlockedLocked(s) != "" || s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds {
 		return false
 	}
 	for i := range req.comments {
@@ -290,7 +295,7 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
-	if !m.settings.MergeWhenGreen || idleBlockedLocked(s) != "" || s.review != nil && s.review.MergeTried == req.head {
+	if !m.settings.MergeWhenGreen || m.idleBlockedLocked(s) != "" || s.review != nil && s.review.MergeTried == req.head {
 		m.mu.Unlock()
 		return
 	}

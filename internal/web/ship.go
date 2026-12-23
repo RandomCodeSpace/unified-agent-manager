@@ -37,8 +37,8 @@ import (
 // Ships that run.
 //
 // The state is kept with the Thread (store.WebShip), so a restart goes on
-// with it. The owner's Stop and a reached budget hold it, as they hold every
-// round (idleBlockedLocked).
+// with it. The owner's Stop, a reached budget and a message whose outcome is
+// not known hold it, as they hold every round (idleBlockedLocked).
 
 // The states of a Ship.
 const (
@@ -225,6 +225,8 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 		err = errShipOff
 	}
 	base, branch, dir, working := m.shipBaseLocked(s), s.branch, s.workdir, busy(s.state())
+	// A message to the agent settles what the last one left open.
+	unsure := errors.Is(m.uamSendGuardLocked(s), errUncertainSend)
 	m.mu.Unlock()
 	if err != nil {
 		return SessionSummary{}, err
@@ -277,7 +279,7 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	if err != nil {
 		return failed(newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", host, shortError(err)))
 	}
-	if saved && req != nil && req.base == base && git.has(req.head) && git.ask("merge-base", "--is-ancestor", "HEAD", req.head) {
+	if saved && !unsure && req != nil && req.base == base && git.has(req.head) && git.ask("merge-base", "--is-ancestor", "HEAD", req.head) {
 		ship.State = shipChecks
 	}
 	if git.err != nil {
@@ -392,6 +394,8 @@ func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
 		return err
 	case !m.settings.Ship:
 		return errShipOff
+	case s.rewindHoldLocked() != nil:
+		return s.rewindHoldLocked()
 	case s.shipping() && s.ship.State != shipNeedsYou:
 		return newError(http.StatusConflict, "this thread is being shipped already")
 	case ship.Prompt == "" && s.budget.Reached:
@@ -526,7 +530,7 @@ func (m *Manager) updateShip(id string, was *store.WebShip, change func(*store.W
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	if s == nil || !s.shipping() || !s.ship.StartedAt.Equal(was.StartedAt) || idleBlockedLocked(s) != "" {
+	if s == nil || !s.shipping() || !s.ship.StartedAt.Equal(was.StartedAt) || m.idleBlockedLocked(s) != "" {
 		return false
 	}
 	before, old := m.summaryLocked(s), cloneShip(s.ship)
@@ -548,6 +552,26 @@ func (m *Manager) shipTo(id string, ship *store.WebShip, state, reason string) {
 
 func (m *Manager) shipNeedsYou(id string, ship *store.WebShip, reason string) {
 	m.shipTo(id, ship, shipNeedsYou, clipRunes(displaytext.Sanitize(reason), maxDetailRunes))
+}
+
+// shipUnsureLocked tells the owner why the Ship of the idle s stands still:
+// nobody knows what was done in s last (blockedUnsure), and a merge could go
+// past it. It waits shipOpenWait first, as the conversation can still show the
+// message, and not at all for the check of a start, which ends by itself. The
+// caller holds mu.
+func (m *Manager) shipUnsureLocked(s *webSession) {
+	if !s.shipping() || s.ship.State == shipNeedsYou || s.unconfirmed != nil || m.now().Sub(s.updatedAt) < shipOpenWait {
+		return
+	}
+	why := m.uamSendGuardLocked(s)
+	reason := why.Error()
+	if errors.Is(why, errUncertainSend) {
+		reason = "it is not known whether the last message arrived; your next message continues it"
+	}
+	before := m.summaryLocked(s)
+	m.setShipLocked(s, shipNeedsYou, reason)
+	m.persistLocked(s)
+	m.changedLocked(s, before)
 }
 
 // shipRead notes a read of the request at the time at. One that failed holds
@@ -1174,7 +1198,7 @@ type shipRound struct {
 func (m *Manager) shipRound(id string, ship *store.WebShip, r shipRound) {
 	m.mu.Lock()
 	s := m.sessions[id]
-	if s == nil || !s.shipping() || !s.ship.StartedAt.Equal(ship.StartedAt) || idleBlockedLocked(s) != "" {
+	if s == nil || !s.shipping() || !s.ship.StartedAt.Equal(ship.StartedAt) || m.idleBlockedLocked(s) != "" {
 		m.mu.Unlock()
 		return
 	}

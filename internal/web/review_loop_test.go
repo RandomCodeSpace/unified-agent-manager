@@ -22,7 +22,7 @@ func waitIdle(t *testing.T, m *Manager, id string) {
 	waitUntil(t, "the thread to be idle", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		return idleBlockedLocked(m.sessions[id]) == ""
+		return m.idleBlockedLocked(m.sessions[id]) == ""
 	})
 }
 
@@ -262,6 +262,13 @@ func TestMergeWhenGreenGitHub(t *testing.T) {
 		t.Fatal("merged into a branch other than the default one")
 	}
 	gh.set(func(g *fakeReviewGH) { g.base = "" })
+	// Not while it is not known what the owner's last message did.
+	setSession(m, sum.ID, func(s *webSession) { s.last = &Submission{Status: SubmissionUncertain} })
+	m.reviewPass(t.Context())
+	if len(gh.ran("pr merge")) != 0 {
+		t.Fatal("merged past a message whose outcome is not known")
+	}
+	setSession(m, sum.ID, func(s *webSession) { s.last = nil })
 	m.reviewPass(t.Context())
 	merges := gh.ran("pr merge")
 	if len(merges) != 1 || !slices.Equal(merges[0], []string{"pr", "merge", "12", "--repo", "o/r", "--squash", "--match-head-commit", gh.head}) {

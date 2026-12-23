@@ -213,7 +213,7 @@ Ship. If the host does not answer, UAM starts nothing and tells why.
 | **Ready to merge** | You chose not to merge. All else is done. |
 | **Merging**, **Merged** | After **Merge refused, trying again**, UAM tries once more. |
 | **On hold** | You stopped the Thread, its budget is reached or its queue is paused. Your next message, a larger budget or **Resume** continues it. |
-| **Needs you** | UAM cannot continue and tells why. The sidebar shows **Ship stuck**, and you get a notification and an [[guide/running-the-service#Alerts to a web address|alert]]. |
+| **Needs you** | UAM cannot continue and tells why, for example when it does not know if your last message arrived. The sidebar shows **Ship stuck**, and you get a notification and an [[guide/running-the-service#Alerts to a web address|alert]]. |
 
 The agent gets at most
 [[guide/agents-and-automation#Failed pipelines|two rounds before your next message]],

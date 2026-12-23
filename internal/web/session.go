@@ -253,7 +253,10 @@ type webSession struct {
 	// sent is the owner's message on its way to the provider, and
 	// unconfirmed the one uam was sending as it last stopped, until the
 	// start's check ended (sent_prompt.go).
-	sent, unconfirmed  *sentPrompt
+	sent, unconfirmed *sentPrompt
+	// handed is the last message handed to the provider, for as long as its
+	// outcome may not be known (arrivedLocked). It is not saved.
+	handed             *sentPrompt
 	commandSubmissions []Submission
 	commandLedger      string
 	stopSeq            uint64

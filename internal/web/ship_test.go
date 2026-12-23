@@ -529,6 +529,103 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 	})
 }
 
+// While nobody knows whether the owner's last message arrived, its Ship merges
+// nothing and then tells them. It goes on by itself once the conversation shows
+// the message, or after their next one.
+func TestShipWaitsForTheOutcomeOfAMessage(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"it shows", "it shows before the call failed", "the next message", "another click"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, true)
+			h.push("work.txt", "work\n")
+			h.set(func(h *shipHost) { h.state, h.checks = "opened", "running" })
+			h.ship(true)
+			h.want(shipChecks, "")
+			show := func() {
+				h.conv.EmitItem(agentapi.Item{ID: "u1", Kind: agentapi.ItemUser, Text: "not yet", Time: h.clock()})
+			}
+			early := how == "it shows before the call failed"
+			h.conv.SetSendHook(func(context.Context, string) error {
+				if early {
+					h.conv.EmitTurn(agentapi.TurnWorking, "")
+					show()
+				}
+				return fmt.Errorf("%w: timed out", agentapi.ErrSubmissionUncertain)
+			})
+			want := SubmissionUncertain
+			if early {
+				want = SubmissionAccepted
+			}
+			mustSubmit(t, h.m, h.id, "not yet", mustUUID(t), ModeSend, want)
+			h.conv.SetSendHook(nil)
+			h.set(func(h *shipHost) { h.checks = "success" })
+			h.later(shipGrace)
+			if early {
+				h.conv.EmitTurn(agentapi.TurnCompleted, "")
+				waitIdle(t, h.m, h.id)
+			} else {
+				h.want(shipChecks, "")
+				h.later(shipOpenWait)
+				h.want(shipNeedsYou, "not known whether the last message arrived")
+				if n := h.ran("pr merge"); n != 0 {
+					t.Fatalf("%d merges", n)
+				}
+			}
+			switch how {
+			case "it shows":
+				h.conv.EmitTurn(agentapi.TurnWorking, "")
+				show()
+				h.conv.EmitTurn(agentapi.TurnCompleted, "")
+				if last := detail(t, h.m, h.id).LastSubmission; last == nil || last.Status != SubmissionAccepted || last.Error != "" {
+					t.Fatalf("last = %+v", last)
+				}
+			case "the next message":
+				mustSubmit(t, h.m, h.id, "go on", mustUUID(t), ModeSend, SubmissionAccepted)
+				h.turn(2, nil)
+			case "another click":
+				h.ship(true)
+				if text := h.turn(2, nil); !strings.HasPrefix(text, "Ship this work.") {
+					t.Fatalf("message = %s", text)
+				}
+				h.want(shipChecks, "") // its first look at this head
+				h.later(shipGrace)
+			}
+			waitIdle(t, h.m, h.id)
+			h.want(shipMerged, "")
+		})
+	}
+}
+
+// A rewind that is not reconciled holds a Ship too, and a start's check of a
+// message does without a word to the owner, as it ends by itself.
+func TestShipWaitsForARewindAndTheStartsCheck(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state = "opened" })
+	set := func(change func(s *webSession)) {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		change(h.m.sessions[h.id])
+	}
+	set(func(s *webSession) { s.rewind = &store.WebRewind{State: rewindUncertain} })
+	if _, err := h.m.Ship(t.Context(), h.id, true); !errors.Is(err, errRewindUnreconciled) {
+		t.Fatalf("a click before the rewind is reconciled = %v", err)
+	}
+	set(func(s *webSession) { s.rewind = nil })
+	h.ship(true)
+	set(func(s *webSession) { s.unconfirmed = &sentPrompt{} })
+	h.later(shipOpenWait)
+	h.want(shipChecks, "")
+	set(func(s *webSession) { s.unconfirmed, s.rewind = nil, &store.WebRewind{State: rewindUncertain} })
+	h.want(shipNeedsYou, "the last rewind must be reconciled first")
+	set(func(s *webSession) { s.rewind = nil })
+	h.want(shipChecks, "") // its first look at this head
+	h.later(shipGrace)
+	h.want(shipMerged, "")
+}
+
 // A request that is open with all of the branch's work needs no message, and
 // "open it, do not merge" stops at ready, also with Merge when green on.
 func TestShipOpenOnlyAndWithoutAMessage(t *testing.T) {

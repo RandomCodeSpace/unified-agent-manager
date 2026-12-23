@@ -53,25 +53,46 @@ type sentPrompt struct {
 	back    bool
 }
 
-// sentPromptOf is the message in sends as reqID. It is nil for a command,
-// which has effects its record does not tell, for what uam sends by itself,
-// and for a routine run's first message: the run is not run again.
-func (m *Manager) sentPromptOf(s *webSession, in turnInput, uploads []*upload, reqID string, steer bool) *sentPrompt {
-	if !validRequestID(reqID) || in.command != "" || in.resume != nil || in.wrap {
-		return nil
+// sentPromptOf is the message in sends as reqID, and whether it is saved for
+// the next start: not what uam sends by itself, nor a routine run's first
+// message, as the run is not run again. It is nil for a command, which has
+// effects its record does not tell, and for what is not in s's ledger.
+func (m *Manager) sentPromptOf(s *webSession, in turnInput, uploads []*upload, reqID string, steer bool) (sent *sentPrompt, saved bool) {
+	if !validRequestID(reqID) || in.command != "" {
+		return nil, false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.routineID != "" && in.launch {
-		return nil
-	}
 	after := ""
 	if i := s.lastMain(agentapi.ItemUser, len(s.items)); i >= 0 {
 		after = s.items[i].ID
 	}
 	now := m.now()
 	return &sentPrompt{SentAt: now, After: after, Steer: steer, QueuedPrompt: QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: now, Files: in.files, Attachments: uploadInfos(uploads),
-		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}}}
+		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}}}, in.resume == nil && !in.wrap && (s.routineID == "" || !in.launch)
+}
+
+// arrived reports whether the conversation here shows the message handed to
+// the provider as reqID: a call can fail after the provider took it. The
+// caller holds mu.
+func (s *webSession) arrived(reqID string) bool {
+	if s.handed == nil || s.handed.RequestID != reqID {
+		return false
+	}
+	found, _ := s.handed.recordedIn(agentapi.History{Items: s.items})
+	return found
+}
+
+// arrivedLocked ends the doubt about s's last message once the conversation
+// shows it, so what waited for its outcome goes on (uamSendGuardLocked). The
+// caller holds mu and publishes the change.
+func (m *Manager) arrivedLocked(s *webSession) {
+	if s.last == nil || s.last.Status != SubmissionUncertain || !s.arrived(s.last.RequestID) {
+		return
+	}
+	id := s.last.RequestID
+	s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == id })
+	m.noteSubmissionLocked(s, Submission{RequestID: id, Status: SubmissionAccepted, Time: m.now()})
 }
 
 // loadedSentPrompt is web's saved message whose outcome is not known, nil
