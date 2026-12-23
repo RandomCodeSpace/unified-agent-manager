@@ -22,11 +22,18 @@ export { expect };
 /** The custom model every Thread runs on unless a case picks another. */
 export const MOCK_MODEL = { name: 'mock', displayName: 'Mock', modelId: 'mock-1' };
 
-/**
- * What aimock answers to every request no script matched: uam's own background
- * calls (titles, suggested replies, the outcome line). No case asserts it.
- */
+/** What aimock answers to every request no script matched, such as uam's background titles. No case asserts it. */
 export const BACKGROUND_REPLY = 'aimock background reply';
+
+/**
+ * What it answers to a background call that asks for one JSON object (subagent names, suggested replies, memory): a
+ * refused request. Four answers that break their contract make uam stop that purpose for the day, for every later case
+ * of the worker; a request that failed does not count as an answer.
+ */
+const BACKGROUND_REFUSAL = { status: 400, error: { message: 'aimock: no script', type: 'invalid_request_error' } };
+const wantsJSON = (req: ChatCompletionRequest) =>
+  !req.tools?.length &&
+  req.messages.some((m) => m.role === 'system' && textOf(m.content).includes('Return exactly one JSON object'));
 
 /** A model request aimock served, as the case's journal records it. */
 export type ServedRequest = { fixture: string; request: ChatCompletionRequest };
@@ -336,7 +343,7 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
         match: {},
         response: (req) => {
           if (svc.dir && isAgentIn(req, svc.dir)) svc.unscripted.push(req);
-          return { content: BACKGROUND_REPLY };
+          return wantsJSON(req) ? BACKGROUND_REFUSAL : { content: BACKGROUND_REPLY };
         },
       };
       svc.apply();
