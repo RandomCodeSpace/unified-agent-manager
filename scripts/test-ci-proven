@@ -21,10 +21,10 @@ expect() {
     fi
   done
   # The rest of a complete run stays as it is.
-  if ! diff <(grep -vE '^(e2e|aimock|race|race_packages)=' <<<"$complete") <(grep -vE '^(e2e|aimock|race|race_packages)=' <<<"$got") >&2; then failed=1; fi
+  if ! diff <(grep -vE '^(e2e|aimock|race|race_packages|race_parts)=' <<<"$complete") <(grep -vE '^(e2e|aimock|race|race_packages|race_parts)=' <<<"$got") >&2; then failed=1; fi
 }
 
-everything=(e2e=true aimock=true race=true race_packages=./...)
+everything=(e2e=true aimock=true race=true race_packages=./... 'race_parts=["internal/web","others"]')
 # Docs only, and a scope that is empty or from before this script: nothing is proven.
 expect $'full=false\ngo=false\nrace=false\nrace_packages=\ne2e=false\ne2e_specs=\naimock=false' "" "${everything[@]}"
 expect "" "" "${everything[@]}"
@@ -38,7 +38,8 @@ expect $'e2e=true\ne2e_specs=e2e/changes.spec.ts' "" e2e=true
 # Some packages: all others stay, whole names only.
 all=$(GOPROXY=off go list -e ./...)
 expect $'race=true\nrace_packages='"$mod/internal/web $mod/cmd/uam" "" e2e=true race=true \
-  "race_packages=$(grep -vxF -e "$mod/internal/web" -e "$mod/cmd/uam" <<<"$all" | paste -sd' ')"
+  "race_packages=$(grep -vxF -e "$mod/internal/web" -e "$mod/cmd/uam" <<<"$all" | paste -sd' ')" 'race_parts=["others"]'
+expect $'race=true\nrace_packages='"$(grep -vxF "$mod/internal/web" <<<"$all" | paste -sd' ')" "" race=true "race_packages=$mod/internal/web" 'race_parts=["internal/web"]'
 expect $'race=true\nrace_packages='"$mod/internal/web" "race" race=true race_packages=./...
 expect $'race=true\nrace_packages='"$(paste -sd' ' <<<"$all")" "" race=false race_packages=
 # A race job that did not run proves nothing, whatever packages are named.

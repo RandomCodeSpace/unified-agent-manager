@@ -13,7 +13,8 @@
 #
 # GO_TEST_SPLIT_PARTS sets the number of processes (default 4). GO_TEST_SPLIT_PKG
 # and GO_TEST_SPLIT_PACKAGES (default ./...) choose other packages: CI passes the
-# packages a change affects (scripts/ci-changes).
+# packages a change affects (scripts/ci-changes). GO_TEST_SPLIT_ONLY runs one of
+# two jobs' worth: the split package (internal/web) or the "others".
 set -euo pipefail
 
 mode=${1:?usage: go-test-split test | race | cover OUT}
@@ -46,6 +47,14 @@ fi
 split_import=$(go list "$split_pkg")
 listed=$(go list "${packages[@]}")
 mapfile -t others < <(grep -vxF "$split_import" <<<"$listed")
+case ${GO_TEST_SPLIT_ONLY:-} in
+  "") ;;
+  "$split_dir")
+    grep -qxF "$split_import" <<<"$listed" || { echo "go-test-split: $split_pkg is not among the packages" >&2; exit 2; }
+    others=() ;;
+  others) listed=$(printf '%s\n' "${others[@]}") ;;
+  *) echo "go-test-split: GO_TEST_SPLIT_ONLY is $split_dir or others" >&2; exit 2 ;;
+esac
 
 case "$mode" in
   test)

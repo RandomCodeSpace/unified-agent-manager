@@ -4,12 +4,15 @@
 #   scripts/ci-changes BASE [HEAD]   # the files that differ between two commits
 #   scripts/ci-changes --files LIST  # a path list, one per line ("-" reads stdin)
 #   scripts/ci-changes               # no base (a push to main, a manual run): everything
+#   scripts/ci-changes --race-parts "PACKAGE..."  # only race_parts, for these packages
 #
 #   full        run everything: no base, or a path that can affect any job
 #   go          Go tests, on go_packages: the changed packages and every package
 #               that imports them, directly, transitively or from its tests
 #   race        the same packages with the race detector, race_packages; apart,
-#               because main can leave out what is proven (scripts/ci-proven)
+#               because main can leave out what is proven (scripts/ci-proven).
+#               race_parts is the test-race matrix: internal/web takes as long
+#               as all the others together
 #   web         the web build and tests; web_files lists the changed files that
 #               still exist, relative to web/, for vitest related (empty: all DOM tests)
 #   e2e         the browser pack: all of it when the UI or the web server changed, else
@@ -25,6 +28,23 @@
 # neither vitest nor playwright (through pnpm run) honours -- before them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+race_parts() {
+  local web parts=()
+  web=$(go list -m)/internal/web
+  if [[ $1 == ./... ]]; then
+    parts=(internal/web others)
+  else
+    [[ " $1 " != *" $web "* ]] || parts+=(internal/web)
+    # A matrix needs one entry even when the job is skipped.
+    [[ $1 == "$web" ]] || parts+=(others)
+  fi
+  printf '["%s"]\n' "$(IFS=,; sed 's/,/","/g' <<<"${parts[*]}")"
+}
+if [[ ${1:-} == --race-parts ]]; then
+  race_parts "${2-}"
+  exit 0
+fi
 
 full=false go=false web=false dom_all=false e2e_all=false release=false docs_only=true
 files=() dirs=() web_files=() specs=()
@@ -147,6 +167,7 @@ go=$go
 go_packages=$go_packages
 race=$go
 race_packages=$go_packages
+race_parts=$(race_parts "$go_packages")
 web=$web
 web_files=${web_files[*]}
 e2e=$e2e

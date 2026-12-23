@@ -28,7 +28,7 @@ while IFS= read -r line; do
   case $line in
     e2e=true) [[ $e2e == false ]] || line=e2e=false ;;
     aimock=true) [[ $aimock == false ]] || line=aimock=false ;;
-    race=true) continue ;; # printed with its packages
+    race=true | race_parts=*) continue ;; # printed with their packages
     race_packages=*)
       if [[ $race == ./... ]]; then
         left=""
@@ -40,6 +40,7 @@ while IFS= read -r line; do
         left=${line#*=}
       fi
       if [[ -n $left ]]; then echo race=true; else echo race=false; fi
+      echo "race_parts=$("$(dirname "$0")/ci-changes" --race-parts "$left")"
       line=race_packages=$left ;;
   esac
   printf '%s\n' "$line"

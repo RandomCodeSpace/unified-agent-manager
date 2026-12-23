@@ -67,8 +67,8 @@ The release workflow repeats the source-parent/child checks, rebuilds the UI
 with the pinned Node version, and refuses a bundle that differs from the tag,
 including extra ignored files. `make check-web` checks existing build output
 without rebuilding it.
-GoReleaser builds the UI for local snapshots; CI snapshots embed the bundle the
-CI web job built. For releases it checks and embeds the tagged bundle already
+GoReleaser builds the UI for local snapshots; CI snapshots embed the bundle that
+CI built. For releases it checks and embeds the tagged bundle already
 rebuilt and verified by the release verify job; the publishing job does not need
 Node.js or another UI build.
 Only the tag is pushed for the generated child; source PRs carry no bundle.
@@ -115,18 +115,18 @@ request's base, or for the queue the `main` the group builds on, so a batch is
 tested as its union) and prints which jobs are needed (`scripts/test-ci-changes`
 checks its rules):
 
-| Change | Jobs, besides `lint`, `govulncheck`, `gosec` (and `dependency-review` on a pull request) |
+| Change | Jobs, besides `checks` (lint, govulncheck, gosec, the docs check and, on a pull request, the dependency review; for a Go or web change also jscpd, for a web change oxfmt, oxlint and the types) |
 | --- | --- |
 | Docs only (`docs/`, root `*.md`) | none |
-| Go (`cmd/`, `internal/`, `*.go`) | `web`, `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
-| Web (`web/`) | `web`, six `web-tests` shards (lint and unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
+| Go (`cmd/`, `internal/`, `*.go`) | `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
+| Web (`web/`) | four `web-tests` shards (unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed); `test-ui`, which runs on the built bundle: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
 | Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`, `scripts/smoke-binary`, `scripts/check-release`) | adds `snapshot` |
 | `scripts/queue-pr`, `scripts/update-model-prices.py` (CI never runs them) | none |
 | CI, `Makefile`, `scripts/ci-changes`, `scripts/ci-proven`, their tests, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
 
 On those events `quality-gate` requires at least 90% of the new Go and web lines
 covered (`coverage-gate.ts --diff-base`). A manual run and a release fallback run
-everything: six `web-tests` and six `test-ui` shards, the whole-tree `coverage`,
+everything: four `web-tests` and six `test-ui` shards, the whole-tree `coverage`,
 `quality-gate` with the 90% complete-code floors for Go, Web and combined, the
 distro matrix and the snapshot. So does a push to `main`, less what is proven for
 the same commit (see below), and it saves the Go caches. A failed `main` run is
@@ -146,26 +146,30 @@ output of `scripts/ci-changes`); a queue run that reuses the pull request's resu
 hands that artifact on. On a push to `main`, `scripts/ci-proven` leaves out the
 browser pack when the earlier run had all of it, `test-aimock` when it ran, and
 from `test-race` the packages that it covered. All the rest runs: coverage and
-component tests for the floors of the whole project, lint, the security checks,
-the static binaries, the distros and the snapshot. Together the two runs are a
+component tests for the floors of the whole project, the checks,
+the distros and the snapshot. Together the two runs are a
 complete run of the commit, and a release accepts it. When a lookup fails, or a
 Go cache of this week does not exist yet, `main` runs that part completely. For a
 complete run in one piece, start CI by hand.
 
-The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
-builds the bundle once; every Go job and the snapshot embed that artifact.
-On a full run `build-artifacts` builds the static `uam` and CLI test binary
-that `distros` runs; each `test-ui` shard builds its own `uam` while it installs
-the browser. `test-race` runs the race detector and `coverage` the uninstrumented
-tests with the report, in parallel. `test-aimock` runs the real Copilot CLI, at
-the version the workflow pins, against aimock, a local mock model, with no
-sign-in or secrets, and `test-ui` drives the web interface in Chromium against
-the same CLI and mock (see [[testing/overview]]). A browser case that fails and
-then passes when repeated leaves its shard green; the job summary and a warning name
-it, and [[testing/overview#Nightly checks]] counts it. The snapshot job cross-builds
-and checks the release archives, starts the amd64 binary and rehearses the release scripts
-(`scripts/test-release-packaging`, `scripts/test-version`, the Cosign contract
-and `goreleaser check`).
+For any change that needs it, `changes` also builds the web bundle once; every Go
+job, the browser pack and the snapshot embed that artifact. `checks` type-checks it.
+On a full run `distros` builds the static `uam` and CLI test binary and runs them on
+each distro; each `test-ui` shard builds its own `uam` while it installs the
+browser. The shards of `test-ui` and `web-tests` take about the same time, by the
+times in `web/e2e/times.json` and `web/packages/ui/tests/dom/times.json`; when they
+end far apart, `web/scripts/ci-times.ts` writes both anew from the logs of complete
+runs. `test-race` runs the race detector, in one job for `internal/web` and one for
+all other packages, and `coverage` the uninstrumented tests with the report, in
+parallel. `test-aimock` runs the real Copilot CLI, at the version the workflow pins,
+against aimock, a local mock model, with no sign-in or secrets, and `test-ui` drives
+the web interface in Chromium against the same CLI and mock (see
+[[testing/overview]]). A browser case that fails and then passes when repeated
+leaves its shard green; the job summary and a warning name it, and
+[[testing/overview#Nightly checks]] counts it. The snapshot job cross-builds and
+checks the release archives, starts the amd64 binary and rehearses the release
+scripts (`scripts/test-release-packaging`, `scripts/test-version`, the Cosign
+contract and `goreleaser check`).
 
 A release tag does not rerun CI when its source commit already has a passing
 full CI run (a `push` to `main`, which completes the queue's run, or a manual

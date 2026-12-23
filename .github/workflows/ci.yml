@@ -2,8 +2,8 @@ name: CI
 
 # One workflow for pull requests, the merge queue, main and release fallbacks.
 # The changes job (scripts/ci-changes) decides what a change can affect; pull
-# requests and the merge queue run lint, govulncheck and gosec always and the
-# rest only where the change reaches, with a new-code coverage gate. The merge
+# requests and the merge queue run the checks (lint, govulncheck, gosec) always and
+# the rest only where the change reaches, with a new-code coverage gate. The merge
 # queue diffs the whole group against main, so a batch is tested as its union.
 # A queue commit with exactly the files its pull request's last green run
 # tested (nothing merged ahead of it since) reuses that result and runs nothing.
@@ -46,7 +46,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -59,6 +59,7 @@ jobs:
       go_packages: ${{ steps.changes.outputs.go_packages }}
       race: ${{ steps.changes.outputs.race }}
       race_packages: ${{ steps.changes.outputs.race_packages }}
+      race_parts: ${{ steps.changes.outputs.race_parts }}
       web: ${{ steps.changes.outputs.web }}
       web_files: ${{ steps.changes.outputs.web_files }}
       e2e: ${{ steps.changes.outputs.e2e }}
@@ -187,44 +188,32 @@ jobs:
           path: ${{ runner.temp }}/tested-tree
           retention-days: 7
 
-  web:
-    name: web
-    needs: changes
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.release == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+      # The web bundle that the Go tests, the browser pack and the release embed. It
+      # is built here and not in a job of its own: all of those wait for both, and
+      # a second job takes as long to start as the build. checks type-checks it.
       - name: Set up pnpm
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
 
       - name: Set up Node
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: web/.node-version
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
 
-      - name: Install web dependencies
-        run: pnpm --dir web install --frozen-lockfile
-
-      - name: Check web formatting (oxfmt)
-        run: pnpm --dir web run fmt:check
-
-      - name: Check code duplication (jscpd)
-        run: pnpm --dir web exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..
-
-      # prebuild runs lint and unit tests; web-tests shard 1 runs both with coverage.
-      - name: Typecheck and build web assets
+      - name: Build web assets
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         run: |
-          pnpm --dir web --config.enable-pre-post-scripts=false run build
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec node --experimental-strip-types scripts/build.ts bundle
           make check-web
 
       - name: Upload web assets
+        if: steps.changes.outputs.go == 'true' || steps.changes.outputs.web == 'true' || steps.changes.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-web-assets
@@ -232,11 +221,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Six shards: a full run splits every component test, otherwise the tests
-  # related to the changed web files (vitest related), which for a shared
-  # component is most of them.
+  # Four parts of equal time (web/vitest.config.ts): a full run splits every
+  # component test, otherwise the tests related to the changed web files (vitest
+  # related), which for a shared component is most of them.
   web-tests:
-    name: web-tests (${{ matrix.shard }}/6)
+    name: web-tests (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -244,7 +233,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -264,11 +253,7 @@ jobs:
       - name: Install web dependencies
         run: pnpm --dir web install --frozen-lockfile
 
-      # Shard 1, the lightest, also lints and runs the unit tests.
-      - name: Lint web
-        if: matrix.shard == 1
-        run: pnpm --dir web run lint
-
+      # Shard 1, with fewer component tests, also runs the unit tests.
       - name: Web unit tests with coverage
         if: matrix.shard == 1
         run: |
@@ -298,10 +283,10 @@ jobs:
           WEB_FILES: ${{ needs.changes.outputs.web_files }}
         run: |
           if test "$FULL" = true || test -z "$WEB_FILES"; then
-            pnpm --dir web run test:dom --coverage "--shard=$SHARD/6"
+            pnpm --dir web run test:dom --coverage "--shard=$SHARD/4"
           else
             read -ra files <<<"$WEB_FILES"
-            pnpm --dir web exec vitest related --run --coverage --passWithNoTests "--shard=$SHARD/6" "${files[@]}"
+            pnpm --dir web exec vitest related --run --coverage --passWithNoTests "--shard=$SHARD/4" "${files[@]}"
           fi
 
       - name: Upload web component coverage
@@ -313,8 +298,11 @@ jobs:
           if-no-files-found: ${{ needs.changes.outputs.full == 'true' && 'error' || 'warn' }}
           retention-days: 1
 
-  lint:
-    name: lint
+  # Everything that reads the code and runs none of it, in one job: each of these
+  # checks alone spends as long on its set-up as on its work. One that fails does
+  # not hide the others.
+  checks:
+    name: checks
     needs: changes
     if: needs.changes.outputs.reused != 'true'
     runs-on: ubuntu-latest
@@ -325,8 +313,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Review dependency changes
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
       - name: Set up Go
         id: go
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/go
         with:
           cache: analysis
@@ -334,24 +327,68 @@ jobs:
       # gofmt, goimports, govet and staticcheck run inside golangci-lint (.golangci.yml).
       # v2.15.0's release binary is built with Go 1.27, new enough for go.mod, so no goinstall compile.
       - name: GolangCI-Lint
+        if: ${{ !cancelled() }}
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
           args: ./...
 
+      - name: Run govulncheck
+        if: ${{ !cancelled() }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
+          govulncheck ./...
+
+      # Prebuilt release binary avoids compiling gosec's large AI/gRPC SDK tree on every run.
+      - name: Run gosec
+        if: ${{ !cancelled() }}
+        env:
+          GOSEC_VERSION: 2.26.1
+          GOSEC_SHA256: 665f48c10b10251ab70ef06635c8522900e6d25b0e6902931a697af2f7646360
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/gosec.tar.gz"
+          curl -fsSL "https://github.com/securego/gosec/releases/download/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz" -o "${archive}"
+          printf '%s  %s\n' "${GOSEC_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}" gosec
+          "${RUNNER_TEMP}/gosec" -exclude-dir=.claude -exclude-dir=vendor ./...
+
       - name: Check developer documentation
+        if: ${{ !cancelled() }}
         run: ./scripts/docs check
+
+      - name: Set up pnpm
+        if: ${{ !cancelled() && (needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - name: Set up Node
+        if: ${{ !cancelled() && (needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: web/.node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # jscpd reads the Go files too.
+      - name: Check code duplication (jscpd)
+        if: ${{ !cancelled() && (needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec jscpd --config ../.jscpd.json --fail-on-empty --no-tips ..
+
+      - name: Check web formatting (oxfmt), lint and types
+        if: ${{ !cancelled() && needs.changes.outputs.web == 'true' }}
+        run: pnpm --dir web exec node --experimental-strip-types scripts/build.ts check
 
       # Here and not in changes, which every other job waits for.
       - name: Test the scripts of this workflow
-        if: needs.changes.outputs.full == 'true'
+        if: ${{ !cancelled() && needs.changes.outputs.full == 'true' }}
         run: |
           scripts/test-ci-changes
           scripts/test-ci-proven
           scripts/test-e2e-repeats
-
-  # Race detection only: coverage comes from the uninstrumented run below,
-  # which finishes well before this one and lets quality-gate start earlier.
 
       - name: Save Go caches
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
@@ -360,12 +397,19 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
+  # Race detection only: coverage comes from the uninstrumented run below,
+  # which finishes well before this one and lets quality-gate start earlier.
+  # Two jobs: internal/web, and all other packages, which together take as long.
   test-race:
-    name: test-race
+    name: test-race (${{ matrix.part }})
     if: needs.changes.outputs.race == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.race_parts) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -386,19 +430,24 @@ jobs:
       - name: Test with race detector
         env:
           GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.race_packages }}
+          GO_TEST_SPLIT_ONLY: ${{ matrix.part }}
         run: scripts/go-test-split race
 
-  # The real Copilot CLI against aimock, a local mock of the model API, with
-  # no sign-in, secrets or AI credits. The CLI version is pinned above.
-  # Does not depend on internal/web, so it starts immediately without waiting for `web`.
+      # Both jobs restore one cache. This one saves it, about once a week, so it
+      # compiles the tests of the other packages too.
+      - name: Complete the Go caches
+        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true' && matrix.part == 'internal/web'
+        run: go test -race -run '^$' ./... >/dev/null
 
       - name: Save Go caches
-        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
+        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true' && matrix.part == 'internal/web'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
+  # The real Copilot CLI against aimock, a local mock of the model API, with
+  # no sign-in, secrets or AI credits. The CLI version is pinned above.
   test-aimock:
     name: test-aimock
     if: needs.changes.outputs.aimock == 'true'
@@ -438,9 +487,6 @@ jobs:
       - name: Test the Copilot CLI against aimock
         run: make test-aimock
 
-  # The browser regression pack (web/e2e): Chromium drives the built uam with
-  # the real Copilot CLI and aimock as the model. No sign-in, secrets or AI credits.
-
       - name: Save Go caches
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -448,15 +494,17 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
+  # The browser regression pack (web/e2e): Chromium drives the built uam with
+  # the real Copilot CLI and aimock as the model. No sign-in, secrets or AI credits.
   # A full run splits the whole pack six ways; otherwise only the changed specs
   # run (scripts/ci-changes). Each shard builds uam while it installs the rest.
   test-ui:
     name: test-ui (${{ matrix.shard }}/${{ strategy.job-total }})
     if: needs.changes.outputs.e2e == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Playwright shards split the cases, so the pack stays inside the timeout as it grows.
+    # Parts of whole specs that take about the same time (web/scripts/e2e-part.ts).
     strategy:
       fail-fast: false
       matrix:
@@ -489,7 +537,7 @@ jobs:
           name: ci-web-assets
           path: internal/web/dist
 
-      # Independent, so together: uam (the build-artifacts flags, so its cache),
+      # Independent, so together: uam (the flags of distros, so its cache),
       # the Copilot CLI, and the web dependencies then Chromium. The pack runs
       # headless, which uses only the headless shell; the runner image already
       # has its system libraries.
@@ -507,14 +555,17 @@ jobs:
 
       # No specs means the whole pack. The specs are safe to split (see
       # web-tests); playwright through pnpm run would ignore them after --.
+      # e2e-part.ts fails rather than name none, which would run them all.
       - name: Run the browser regression pack
         env:
           UAM_E2E_BIN: ${{ github.workspace }}/bin/uam
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PART: ${{ matrix.shard }}/${{ strategy.job-total }}
           SPECS: ${{ needs.changes.outputs.e2e_specs }}
         run: |
           read -ra specs <<<"$SPECS"
-          pnpm --dir web run test:e2e "--shard=$SHARD" "${specs[@]}"
+          part="$(cd web && node --experimental-strip-types scripts/e2e-part.ts "$PART" "${specs[@]}")"
+          read -ra specs <<<"$part"
+          pnpm --dir web run test:e2e "${specs[@]}"
 
       - name: Upload the Playwright report and traces
         if: failure()
@@ -529,7 +580,7 @@ jobs:
   coverage:
     name: coverage
     if: needs.changes.outputs.go == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -556,6 +607,7 @@ jobs:
       - name: Test with coverage
         env:
           GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.go_packages }}
+          UAM_EXPECT_WEB_ASSETS: built # the packaging test: the bundle is embedded
         run: scripts/go-test-split cover coverage.out
 
       - name: Upload Go coverage
@@ -635,8 +687,6 @@ jobs:
           test -s web/coverage/coverage-web-dom-2/lcov.info
           test -s web/coverage/coverage-web-dom-3/lcov.info
           test -s web/coverage/coverage-web-dom-4/lcov.info
-          test -s web/coverage/coverage-web-dom-5/lcov.info
-          test -s web/coverage/coverage-web-dom-6/lcov.info
 
       - name: Enforce complete-code coverage floors
         if: env.NEW_CODE != 'true'
@@ -648,20 +698,20 @@ jobs:
             --lcov web/coverage/coverage-web-dom-2/lcov.info \
             --lcov web/coverage/coverage-web-dom-3/lcov.info \
             --lcov web/coverage/coverage-web-dom-4/lcov.info \
-            --lcov web/coverage/coverage-web-dom-5/lcov.info \
-            --lcov web/coverage/coverage-web-dom-6/lcov.info \
             --min-go 90 \
             --min-web 90 \
             --min-total 90
 
-  # Full runs: static binaries for the distro matrix, with the bundle embedded.
-  # lint type-checks every package and the tests compile what they test, so the
-  # untagged whole-tree build is not repeated here. Other runs with a web
-  # change only check the embedded bundle.
-  build-artifacts:
-    name: build static binaries
-    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.web == 'true'
-    needs: [changes, web]
+  # Full runs: the same static binary and authenticated web lifecycle tests on
+  # every supported Linux distro, each in its own container, all at once in one job
+  # that also builds them (the checks take seconds; a runner per distro mostly booted
+  # and downloaded). checks type-checks every package and the tests compile what they
+  # test, so the untagged whole-tree build is not repeated here. Tests use disposable
+  # runtime/config directories inside the container.
+  distros:
+    name: distros
+    if: needs.changes.outputs.full == 'true'
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -683,54 +733,13 @@ jobs:
           path: internal/web/dist
 
       - name: Verify modules
-        if: needs.changes.outputs.full == 'true'
         run: go mod verify
 
       - name: Build uam and web test binaries (static)
-        if: needs.changes.outputs.full == 'true'
         run: |
           mkdir -p dist
           go build -tags copilot_no_inprocess -trimpath -o dist/uam ./cmd/uam
           go test -tags copilot_no_inprocess -c -o dist/cli.test ./internal/cli/
-
-      # A full run checks the built bundle in the internal/web tests.
-      - name: Check the embedded web bundle
-        if: needs.changes.outputs.full != 'true'
-        env:
-          UAM_EXPECT_WEB_ASSETS: built
-        run: go test -count=1 -run '^TestEmbeddedFrontendPackaging$' ./internal/web
-
-      - name: Upload artifacts
-        if: needs.changes.outputs.full == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: distro-binaries
-          path: dist/
-          retention-days: 1
-
-      - name: Save Go caches
-        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.go.outputs.cache-path }}
-          key: ${{ steps.go.outputs.cache-key }}
-
-  # The same static binary and authenticated web lifecycle tests on every
-  # supported Linux distro, each in its own container, all at once in one job
-  # (the checks take seconds; a runner per distro mostly booted and downloaded).
-  # Tests use disposable runtime/config directories inside the container.
-  distros:
-    name: distros
-    if: needs.changes.outputs.full == 'true'
-    needs: [changes, build-artifacts]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: distro-binaries
-          path: dist
 
       - name: Smoke uam and run the web lifecycle and CLI tests on each distro
         run: |
@@ -770,11 +779,18 @@ jobs:
             exit 1
           fi
 
+      - name: Save Go caches
+        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
+
   # Runs when the release tooling changed (scripts/ci-changes) and on full runs.
   snapshot:
     name: GoReleaser snapshot
     if: github.ref_type != 'tag' && needs.changes.outputs.release == 'true'
-    needs: [changes, web]
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -865,75 +881,6 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
-  govulncheck:
-    name: govulncheck
-    needs: changes
-    if: needs.changes.outputs.reused != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      CGO_ENABLED: "0"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        id: go
-        uses: ./.github/actions/go
-        with:
-          cache: analysis
-
-      - name: Run govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
-          govulncheck ./...
-
-  gosec:
-    name: gosec
-    needs: changes
-    if: needs.changes.outputs.reused != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      CGO_ENABLED: "0"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go
-        id: go
-        uses: ./.github/actions/go
-        with:
-          cache: analysis
-
-      # Prebuilt release binary avoids compiling gosec's large AI/gRPC SDK tree on every run.
-      - name: Install gosec
-        env:
-          GOSEC_VERSION: 2.26.1
-          GOSEC_SHA256: 665f48c10b10251ab70ef06635c8522900e6d25b0e6902931a697af2f7646360
-        run: |
-          set -euo pipefail
-          archive="${RUNNER_TEMP}/gosec.tar.gz"
-          curl -fsSL "https://github.com/securego/gosec/releases/download/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz" -o "${archive}"
-          printf '%s  %s\n' "${GOSEC_SHA256}" "${archive}" | sha256sum -c -
-          tar -xzf "${archive}" -C "${RUNNER_TEMP}" gosec
-          chmod +x "${RUNNER_TEMP}/gosec"
-
-      - name: Run gosec
-        run: '"${RUNNER_TEMP}/gosec" -exclude-dir=.claude -exclude-dir=vendor ./...'
-
-  dependency-review:
-    name: dependency-review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-
   # The one check branch protection requires. Jobs run only where the change
   # reaches, so they cannot be required by name; this job fails when any job
   # failed or was cancelled, or was skipped although the changes job's outputs
@@ -941,36 +888,30 @@ jobs:
   ci:
     name: ci
     if: ${{ always() }}
-    needs: [changes, web, web-tests, lint, test-race, test-aimock, test-ui, coverage, quality-gate, build-artifacts, distros, snapshot, govulncheck, gosec, dependency-review]
+    needs: [changes, web-tests, checks, test-race, test-aimock, test-ui, coverage, quality-gate, distros, snapshot]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every needed job to pass
         env:
-          EVENT: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           CHANGES: ${{ toJSON(needs.changes.outputs) }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           # A job missing from $needed (changes) is always needed.
-          bad="$(jq -r --arg event "$EVENT" --arg ref_type "$REF_TYPE" --argjson c "$CHANGES" '
+          bad="$(jq -r --arg ref_type "$REF_TYPE" --argjson c "$CHANGES" '
             ($c.go == "true") as $go | ($c.web == "true") as $web | ($c.release == "true") as $release
             | ($c.reused != "true") as $run
             | {
-                lint: $run,
-                govulncheck: $run,
-                gosec: $run,
-                web: ($go or $web or $release),
+                checks: $run,
                 "web-tests": $web,
                 "test-race": ($c.race == "true"),
                 coverage: $go,
                 "quality-gate": ($go or $web),
                 "test-aimock": ($c.aimock == "true"),
                 "test-ui": ($c.e2e == "true"),
-                "build-artifacts": ($c.full == "true" or $web),
                 distros: ($c.full == "true"),
-                snapshot: ($release and $ref_type != "tag"),
-                "dependency-review": ($event == "pull_request")
+                snapshot: ($release and $ref_type != "tag")
               } as $needed
             | to_entries[]
             | .key as $job
