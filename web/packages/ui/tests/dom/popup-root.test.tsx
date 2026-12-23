@@ -160,6 +160,31 @@ test('a choice of a menu on a Settings page that leaves Settings leaves neither 
   expect(ahead()).toEqual(['home', 'view', 'next']);
 });
 
+test('a popover that opens under the pointer has no entry; a press on it opens one that has', async () => {
+  touch();
+  const { ahead } = tab();
+  const user = userEvent.setup();
+  render(
+    <Popover.Root>
+      <Popover.Trigger openOnHover delay={0}>
+        Chart tools
+      </Popover.Trigger>
+      <Popover.Content aria-label="Chart tools">Show the table</Popover.Content>
+    </Popover.Root>,
+  );
+  await user.hover(screen.getByText('Chart tools'));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  // Every effect and microtask of the opening is over.
+  await act(async () => {});
+  expect(history.pushState).not.toHaveBeenCalled();
+  expect(ahead()).toEqual(['home', 'view']);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  screen.getByText('Chart tools').focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(ahead()).toEqual(['home', 'view', { sheets: 1 }]));
+});
+
 test('a menu that its owner refuses to open has no entry', async () => {
   touch();
   const { ahead } = tab();
