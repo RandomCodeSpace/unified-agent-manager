@@ -278,7 +278,7 @@ export function ComposerPage({
           id="allow-all-launch"
           label="Start threads without confirmation in Allow all"
           helpVisible
-          help="An agent starts the threads you ask for, and those it finds necessary, without asking you first, up to five active ones. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined. On by default."
+          help="An agent starts the threads you ask for, and those it finds necessary, without asking you first, up to five active ones. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined. The same is true for the routines that an agent creates or starts. On by default."
           checked={!!settings.allow_all_launch}
           disabled={saving}
           onChange={(allow_all_launch) => void save({ allow_all_launch })}
