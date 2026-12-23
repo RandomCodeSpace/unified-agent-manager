@@ -439,10 +439,6 @@ jobs:
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true' && matrix.part == 'internal/web'
         run: go test -race -run '^$' ./... >/dev/null
 
-  # The real Copilot CLI against aimock, a local mock of the model API, with
-  # no sign-in, secrets or AI credits. The CLI version is pinned above.
-  # Does not depend on internal/web, so it starts immediately without waiting for `web`.
-
       - name: Save Go caches
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true' && matrix.part == 'internal/web'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -450,6 +446,8 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
+  # The real Copilot CLI against aimock, a local mock of the model API, with
+  # no sign-in, secrets or AI credits. The CLI version is pinned above.
   test-aimock:
     name: test-aimock
     if: needs.changes.outputs.aimock == 'true'
@@ -489,9 +487,6 @@ jobs:
       - name: Test the Copilot CLI against aimock
         run: make test-aimock
 
-  # The browser regression pack (web/e2e): Chromium drives the built uam with
-  # the real Copilot CLI and aimock as the model. No sign-in, secrets or AI credits.
-
       - name: Save Go caches
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -499,6 +494,8 @@ jobs:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-key }}
 
+  # The browser regression pack (web/e2e): Chromium drives the built uam with
+  # the real Copilot CLI and aimock as the model. No sign-in, secrets or AI credits.
   # A full run splits the whole pack six ways; otherwise only the changed specs
   # run (scripts/ci-changes). Each shard builds uam while it installs the rest.
   test-ui:
