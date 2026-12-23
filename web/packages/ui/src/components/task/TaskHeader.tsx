@@ -90,7 +90,7 @@ export interface HeaderProps {
   onTerminal: (projectId: string) => void;
   /** The finished turn has evidence to read (checks, claims, files), or it failed to load: without git the menu leads to it. */
   evidence?: boolean;
-  /** Pinned charts, published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. */
+  /** Pinned charts, published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. A phone has them in the menu too. */
   linksShown: boolean;
   /** The work column's button, while the column can sit beside the conversation: whether it shows, and the toggle. */
   column?: { shown: boolean; onToggle: () => void } | null;
@@ -269,7 +269,8 @@ function HeaderState({
  * The Thread's 44px header: its icon, name and state, then the work column's button, Terminal and the actions menu.
  * Changes and the pages on the web are in the work column, and in the actions menu too, so they stay near while the
  * column is closed; pinned charts, published pages and the spec feature are in the menu only where nothing else on the
- * screen opens them. A phone folds Terminal into the menu. The branch is on the composer's control row (PlaceFoot).
+ * screen opens them, and on a phone, where the count line that does is away at times. A phone folds Terminal into the
+ * menu. The branch is on the composer's control row (PlaceFoot).
  */
 export const TaskHeader = memo(
   function TaskHeader({
@@ -322,8 +323,9 @@ export const TaskHeader = memo(
     } else if (evidence)
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
     work.push(...shipActions(session, actions));
+    const elsewhere = linksShown && !phone;
     const pinned = project?.charts ?? 0;
-    if (pinned > 0 && !linksShown)
+    if (pinned > 0 && !elsewhere)
       work.push({
         key: 'charts',
         label: chartsOpen ? 'Close pinned charts' : 'Pinned charts',
@@ -332,7 +334,7 @@ export const TaskHeader = memo(
         onSelect: onToggleCharts,
       });
     const published = session.artifacts ?? 0;
-    if (published > 0 && !linksShown)
+    if (published > 0 && !elsewhere)
       work.push({
         key: 'artifacts',
         label: artifactsOpen ? 'Close published pages' : 'Published pages',
@@ -340,7 +342,7 @@ export const TaskHeader = memo(
         icon: <AppWindow />,
         onSelect: onToggleArtifacts,
       });
-    if (spec && !linksShown)
+    if (spec && !elsewhere)
       work.push({
         key: 'spec',
         label: specOpen

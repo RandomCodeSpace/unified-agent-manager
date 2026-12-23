@@ -102,6 +102,17 @@ test('on a phone the menu has Terminal and the project settings, which have no b
   expect(await screen.findByRole('dialog', { name: /Edit project/ })).toBeTruthy();
 });
 
+test('on a phone the menu always has what the work column holds: the row above the message box can be away', async () => {
+  onPhone();
+  seed('t20', { artifacts: 2 });
+  const { user } = await openTask('t20');
+  // That row opens the same things here.
+  await screen.findByRole('button', { name: /^(Checks and links|Linked threads)\b.*Show them$/ });
+  const menu = await openMenu(user, 'Thread actions');
+  expect(menu.getByRole('menuitem', { name: /^Pinned charts/ })).toBeTruthy();
+  expect(menu.getByRole('menuitem', { name: /^Published pages/ })).toBeTruthy();
+});
+
 test('beside a question, whose row has no place for the ring, More actions opens the Tools', async () => {
   const { user } = await openTask('t2').catch(() => ({ user: userEvent.setup() }));
   const more = await openMenu(user, 'More actions');
