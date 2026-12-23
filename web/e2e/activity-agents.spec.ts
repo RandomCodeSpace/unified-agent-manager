@@ -30,7 +30,7 @@ test.afterEach(async () => {
 /** What the CLI sends the model between autopilot turns. */
 const CONTINUE = 'You have not yet marked the task as complete';
 
-test('a subagent shows in the Agents section while it works, opens its own transcript, and its work stays out of the Thread', async ({
+test('a subagent shows in the Agents section while it works, opens its own transcript, and its work stays out of the thread', async ({
   page,
   project,
   model,

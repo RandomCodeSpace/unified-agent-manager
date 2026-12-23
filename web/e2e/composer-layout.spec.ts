@@ -28,7 +28,7 @@ test('the row keeps its controls in their places as the window narrows, never ov
   };
 
   // The time split lives in Tools > Usage, and the background shells and the More menu are gone from the row.
-  await expect(form.getByRole('button', { name: /^Time in this Thread/ })).toHaveCount(0);
+  await expect(form.getByRole('button', { name: /^Time in this thread/ })).toHaveCount(0);
   await expect(form.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0);
   await expect(form.getByRole('button', { name: /^More settings/ })).toHaveCount(0);
   await expect(modelButton).toHaveText('Mock', { useInnerText: true });

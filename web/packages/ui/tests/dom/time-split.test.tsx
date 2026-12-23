@@ -68,7 +68,7 @@ test('the Usage tab shows the split as the model and local tiles, the waiting in
   );
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   await userEvent.click(await screen.findByRole('tab', { name: 'Usage' }));
-  const time = await screen.findByRole('region', { name: 'This Thread' });
+  const time = await screen.findByRole('region', { name: 'This thread' });
   await waitFor(() => expect(tile('Model time')).toBe('Model time4m 12s47 calls · 38%'));
   expect(read).toHaveBeenCalledWith('task-1', expect.any(AbortSignal));
   expect(tile('Local time')).toBe('Local time6m 51s112 runs · 62%');
@@ -105,7 +105,7 @@ test('a journal without model call records still shows local time and says model
   );
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
   await userEvent.click(await screen.findByRole('tab', { name: 'Usage' }));
-  const time = await screen.findByRole('region', { name: 'This Thread' });
+  const time = await screen.findByRole('region', { name: 'This thread' });
   await waitFor(() => expect(tile('Model time')).toBe('Model timeNot recorded0 calls'));
   expect(tile('Local time')).toBe('Local time6m 51s112 runs');
   expect(time.textContent).not.toContain('%');

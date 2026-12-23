@@ -462,7 +462,7 @@ export const TaskHeader = memo(
                       repository
                     </>
                   )}
-                  , so this Thread has no Changes view.
+                  , so this thread has no Changes view.
                   {noGit === 'not_installed' &&
                     ' Install it there, for example with sudo apt install git or sudo dnf install git.'}
                 </Popover.Description>

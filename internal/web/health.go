@@ -207,7 +207,7 @@ func (s *Server) checkUAM(ctx context.Context) HealthCheck {
 	case st.Restart == restartAvailable:
 		c.State, c.Text, c.Page = healthLook, fmt.Sprintf("%s is running. %s is installed and waits for a restart.", s.version, st.Installed), "uam"
 	case st.Restart == restartPending:
-		c.State, c.Text, c.Page = healthLook, s.version+" is running. It restarts when no Thread works or waits.", "uam"
+		c.State, c.Text, c.Page = healthLook, s.version+" is running. It restarts when no thread works or waits.", "uam"
 	}
 	return c
 }
@@ -262,7 +262,7 @@ func (m *Manager) checkSignIn(ctx context.Context, p agentapi.Provider, in agent
 	switch {
 	case !running:
 		// The last thing known, from when it ran.
-		run.Text, then = "Not running. It starts with the next Thread.", " This is from when it last ran."
+		run.Text, then = "Not running. It starts with the next thread.", " This is from when it last ran."
 		if !info.Available && !info.SignedOut && !info.AccountMismatch {
 			signIn.State, signIn.Text = healthLook, "Not known until Copilot runs."
 			return []HealthCheck{signIn, run}
@@ -294,7 +294,7 @@ func (m *Manager) checkSignIn(ctx context.Context, p agentapi.Provider, in agent
 		if n := u.RuntimeStalls(); n > 0 {
 			run.State, run.Text, run.Page = healthLook, fmt.Sprintf("Running, but requests stalled in %d turns since it started. A restart makes new connections.", n), name
 		} else if old := m.runningCLI(name); old != "" {
-			run.State, run.Text, run.Page = healthLook, "Running "+old+". It restarts onto the installed release when no Thread works or waits.", name
+			run.State, run.Text, run.Page = healthLook, "Running "+old+". It restarts onto the installed release when no thread works or waits.", name
 		}
 	}
 	return []HealthCheck{signIn, run}

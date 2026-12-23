@@ -32,7 +32,7 @@ const (
 	budgetWarnPoints = 5
 )
 
-var errBudgetReached = &Error{Status: http.StatusConflict, Code: "budget_reached", Message: "This Thread reached its budget. Raise or remove the budget to send more."}
+var errBudgetReached = &Error{Status: http.StatusConflict, Code: "budget_reached", Message: "This thread reached its budget. Raise or remove the budget to send more."}
 
 // BudgetView is SessionSummary.Budget. Spent is the AI units the Thread's
 // conversation reported since the budget was set; QuotaUsed is the highest

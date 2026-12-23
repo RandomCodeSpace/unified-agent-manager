@@ -163,7 +163,7 @@ func TestAutoSettleReopenClearsSettledByAndRestartsTheClock(t *testing.T) {
 	}
 }
 
-// mergedThread is a Thread in its own worktree with one commit on its
+// mergedThread is a thread in its own worktree with one commit on its
 // branch, in a repository whose origin has main as its default branch, as
 // the refs on disk have it. Nothing is fetched: land moves that ref.
 func mergedThread(t *testing.T) (ts *testServer, repo string, sum SessionSummary, land func()) {

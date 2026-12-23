@@ -44,7 +44,7 @@ test('a started Thread is one live card in its parent: its question with Answer,
   const card = conv.getByRole('region', { name: 'Started thread Port helper' });
   await expect(card.getByText('Waiting for you', { exact: true })).toBeVisible();
   const events = card.getByRole('list', { name: 'Events of Port helper' });
-  await expect(events.getByText('Started by this Thread')).toBeVisible();
+  await expect(events.getByText('Started by this thread')).toBeVisible();
   await expect(events.getByText('Which port? · waiting for you')).toBeVisible();
   const answer = card.getByRole('button', { name: 'Answer in Port helper' });
 
@@ -97,12 +97,12 @@ test('a started Thread is one live card in its parent: its question with Answer,
   const fold = card.getByRole('button', { name: '3 events' });
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
-  await expect(events.getByText('Started by this Thread')).toBeVisible();
+  await expect(events.getByText('Started by this thread')).toBeVisible();
   await expect(events.getByText(/Which port\? · you answered 8080/)).toBeVisible();
   await expect(events.getByText(/^Turn ended · completed/)).toBeVisible();
   await expect(conv.getByText(/got the owner's answer|waits for the owner|ended its turn/)).toHaveCount(0);
-  const caption = conv.getByRole('note').filter({ hasText: 'UAM woke this Thread:' });
-  await expect(caption).toHaveText(/^UAM woke this Thread: Port helper finished · /);
+  const caption = conv.getByRole('note').filter({ hasText: 'UAM woke this thread:' });
+  await expect(caption).toHaveText(/^UAM woke this thread: Port helper finished · /);
   await expect(conv.getByText(WAKE, { exact: false })).toHaveCount(0);
   await expect(conv.getByRole('button', { name: 'Edit message' })).toHaveCount(1);
   // The agent still got the notes the transcript no longer draws.
@@ -142,7 +142,7 @@ test("stopping a started Thread does not wake its parent: the card says Stopped 
   await page.goto(parent);
   await expect(card.getByText('Stopped by you', { exact: true })).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(conv.getByRole('note').filter({ hasText: 'UAM woke this Thread:' })).toHaveCount(0);
+  await expect(conv.getByRole('note').filter({ hasText: 'UAM woke this thread:' })).toHaveCount(0);
 
   // The owner's next message brings the note; no wake turn ran before it.
   await send(page, 'what happened');

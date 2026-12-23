@@ -308,7 +308,7 @@ test.each(['Check out a branch to follow its pipelines.', 'The tracked commit is
 
 test.each([
   ['a new branch', base({ message: 'Pipelines appear after this branch has a commit.' })],
-  ['a Thread without GitLab', { ...base({ message: 'This Thread has no GitLab origin.' }), supported: false }],
+  ['a Thread without GitLab', { ...base({ message: 'This thread has no GitLab origin.' }), supported: false }],
   [
     'a Thread GitLab cannot see',
     { ...base({ message: 'Check out a branch to follow its pipelines.' }), supported: false, origin: undefined },

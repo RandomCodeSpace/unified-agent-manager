@@ -4,14 +4,14 @@ import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
 describe('Child hand-off evidence setting', () => {
-  test("Report child Threads' checks and merge conflicts is off by default, saves on, and shows a stored on", async () => {
+  test("Report child threads' checks and merge conflicts is off by default, saves on, and shows a stored on", async () => {
     const opened = async () => {
       const view = renderApp('#settings');
       await view.user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
       const section = within(await screen.findByRole('region', { name: 'Conversation' }));
       return {
         ...view,
-        toggle: section.getByRole('switch', { name: "Report child Threads' checks and merge conflicts" }),
+        toggle: section.getByRole('switch', { name: "Report child threads' checks and merge conflicts" }),
       };
     };
 

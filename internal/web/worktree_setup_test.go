@@ -539,7 +539,7 @@ func TestForkedWorktreeIsSetUp(t *testing.T) {
 }
 
 // An unchanged copy, and an unchanged file the setup command made, do not
-// keep the worktree of a settled Thread. Using the Thread again brings the
+// keep the worktree of a settled Thread. Using the thread again brings the
 // worktree back set up.
 func TestSettleRemovesAPreparedWorktreeAndReopenPreparesIt(t *testing.T) {
 	t.Parallel()

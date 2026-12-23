@@ -704,7 +704,7 @@ describe('settings', () => {
     expect(background.getByRole('combobox', { name: 'GitHub Copilot utility model' })).toBeTruthy();
     expect(background.getByRole('combobox', { name: 'Decision model' })).toBeTruthy();
     expect(background.getByText(/^Writes titles, suggested replies/)).toBeTruthy();
-    expect(background.getByText(/^Checks titles and finished Threads/)).toBeTruthy();
+    expect(background.getByText(/^Checks titles and finished threads/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Models', exact: true })).toBeNull();
     await user.click(page_('GitHub Copilot'));
     const account = within(screen.getByRole('region', { name: 'GitHub Copilot' }));

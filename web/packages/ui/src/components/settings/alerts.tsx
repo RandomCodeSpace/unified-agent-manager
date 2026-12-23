@@ -19,11 +19,11 @@ const FORMATS: { value: AlertFormat; label: string }[] = [
 ];
 
 const KINDS: { value: AlertKind; label: string }[] = [
-  { value: 'question', label: 'A Thread needs an answer' },
-  { value: 'permission', label: 'A Thread needs a permission' },
-  { value: 'failed', label: 'A Thread failed' },
-  { value: 'finished', label: 'A Thread finished' },
-  { value: 'ship', label: 'The Ship of a Thread is stuck' },
+  { value: 'question', label: 'A thread needs an answer' },
+  { value: 'permission', label: 'A thread needs a permission' },
+  { value: 'failed', label: 'A thread failed' },
+  { value: 'finished', label: 'A thread finished' },
+  { value: 'ship', label: 'The Ship of a thread is stuck' },
   { value: 'disk', label: 'A disk is nearly full' },
 ];
 
@@ -112,7 +112,7 @@ export function AlertsSettings() {
         id="alerts-on"
         label="Send alerts to a web address"
         helpVisible
-        help="An alert has the Thread's title, its state and its address. It has no text from the conversation, no file names and no prompt. The title can repeat words of your first message."
+        help="An alert has the thread's title, its state and its address. It has no text from the conversation, no file names and no prompt. The title can repeat words of your first message."
       >
         <Switch
           aria-label="Send alerts to a web address"

@@ -16,7 +16,7 @@ import {
 import { openSettings } from './settings-helpers';
 import { allowEach, bash, git, startWorktreeThread, worktrees } from './workspace-helpers';
 
-const place = (page: Page) => page.getByRole('radiogroup', { name: 'Where this Thread runs' });
+const place = (page: Page) => page.getByRole('radiogroup', { name: 'Where this thread runs' });
 const branchButton = (page: Page) => page.getByRole('button', { name: /^Branch / });
 const toggle = (page: Page) => page.getByRole('button', { name: /^(Local|Remote): / });
 

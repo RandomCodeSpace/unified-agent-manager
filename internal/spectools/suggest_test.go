@@ -97,7 +97,7 @@ func TestRemoteFact(t *testing.T) {
 // and keep no title.
 func TestThreadFacts(t *testing.T) {
 	got := ThreadFacts([]string{"Fix login crash", "fix: flaky test", "Bug in export", "Add docs", "Refactor parser"})
-	if !reflect.DeepEqual(labels(got), []string{"past Threads: 3 of the last 5 Threads fixed bugs"}) {
+	if !reflect.DeepEqual(labels(got), []string{"past threads: 3 of the last 5 threads fixed bugs"}) {
 		t.Fatalf("facts = %q", labels(got))
 	}
 	if ThreadFacts(nil) != nil {

@@ -303,7 +303,7 @@ export function OpenIssuesList({ control }: Readonly<{ control: Control }>) {
 export function OpenIssuesNotes({ control }: Readonly<{ control: Control }>) {
   const { chosen, failures, starting } = control;
   const lines = [
-    control.worktreeEach && 'Each Thread gets its own worktree.',
+    control.worktreeEach && 'Each thread gets its own worktree.',
     control.waits,
     chosen.length >= MAX_ISSUES && `At most ${MAX_ISSUES} at once.`,
   ].filter(Boolean);

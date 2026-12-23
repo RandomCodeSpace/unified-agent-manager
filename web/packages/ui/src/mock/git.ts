@@ -85,7 +85,7 @@ export function gitMock(host: GitHost) {
         return json(200, {
           branches: branchesOf(p),
           uncommitted: pendingIn(p.id),
-          ...(working ? { busy: { id: working.id, name: working.name || working.title || 'A Thread' } } : {}),
+          ...(working ? { busy: { id: working.id, name: working.name || working.title || 'A thread' } } : {}),
         });
       }
       const r = url.pathname.match(/^\/api\/sessions\/([^/]+)\/git(\/[a-z]+)?$/);
@@ -98,7 +98,7 @@ export function gitMock(host: GitHost) {
       // A started Thread switches its Project folder's branch: the folder's Threads must have finished, and an
       // existing branch needs its changes committed.
       if (action === '/branch') {
-        if (task.worktree) return fail(409, 'a Thread in its own worktree keeps its branch');
+        if (task.worktree) return fail(409, 'a thread in its own worktree keeps its branch');
         const working = host
           .tasks()
           .find(
@@ -111,7 +111,7 @@ export function gitMock(host: GitHost) {
         if (working)
           return fail(
             409,
-            `“${working.name || working.title || 'A Thread'}” is working in this folder. Wait for it to finish.`,
+            `“${working.name || working.title || 'A thread'}” is working in this folder. Wait for it to finish.`,
             'branch_busy',
           );
         const n = pendingIn(p.id);

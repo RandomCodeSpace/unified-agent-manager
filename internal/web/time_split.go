@@ -101,7 +101,7 @@ func (m *Manager) TaskTimeSplit(ctx context.Context, id string) (*TimeSplit, err
 		return &TimeSplit{Tools: []TimeSplitTool{}}, nil
 	}
 	if err != nil {
-		return nil, newError(http.StatusInternalServerError, "the Thread's session journal could not be read")
+		return nil, newError(http.StatusInternalServerError, "the thread's session journal could not be read")
 	}
 	return &split, nil
 }

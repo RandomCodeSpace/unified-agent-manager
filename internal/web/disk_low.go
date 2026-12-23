@@ -238,7 +238,7 @@ func (m *Manager) checkDiskSpace() {
 		told = append(told, name)
 		// It passes the browser's push service and goes to the web address of
 		// the alerts: no path.
-		id, holds := "disk-"+name, "It holds the "+low.Of+". When it is full, nothing is saved and Threads stop."
+		id, holds := "disk-"+name, "It holds the "+low.Of+". When it is full, nothing is saved and threads stop."
 		key := noticeKey(id, noticeDisk, m.seq)
 		if !m.pageVisibleLocked() {
 			push := m.tellPagesLocked(id, noticeDisk, "Disk nearly full: "+low.left(), holds)

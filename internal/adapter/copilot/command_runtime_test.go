@@ -631,13 +631,13 @@ func TestWebCommandCatalogDescribesWebHandling(t *testing.T) {
 	for _, cmd := range listed {
 		byName[cmd.Name] = cmd
 	}
-	if c := byName["rename"]; c.Description != "Rename this web Thread" || c.InputHint != "Thread name (omit to open rename)" || c.InputRequired || c.DisabledReason != "" {
+	if c := byName["rename"]; c.Description != "Rename this web thread" || c.InputHint != "Thread name (omit to open rename)" || c.InputRequired || c.DisabledReason != "" {
 		t.Fatalf("rename = %+v", c)
 	}
 	if c := byName[allowAllCommand]; !strings.Contains(c.Description, "permission policy") || c.DisabledReason != "" {
 		t.Fatalf("allow-all = %+v", c)
 	}
-	if c := byName["permissions"]; c.Description != "Manage this Thread's Safe/Allow all permission policy" || c.DisabledReason != "" {
+	if c := byName["permissions"]; c.Description != "Manage this thread's Safe/Allow all permission policy" || c.DisabledReason != "" {
 		t.Fatalf("permissions = %+v", c)
 	}
 	for name, reason := range map[string]string{"every": "Scheduled commands", "share": "Publishing and remote sessions"} {

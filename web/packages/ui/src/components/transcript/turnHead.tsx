@@ -99,7 +99,7 @@ const EARLY_TONE = {
  */
 export function ownerReason(reason: string | undefined): string | undefined {
   if (!reason) return undefined;
-  if (/^uam budget:/i.test(reason)) return 'the Thread reached its budget, so uam held the call';
+  if (/^uam budget:/i.test(reason)) return 'the thread reached its budget, so uam held the call';
   const fuse = /^uam fuse: (\S+) refused (\d{3})\b[^;]*;\s*reopens (.+)$/i.exec(reason);
   if (fuse) return `uam paused calls to ${fuse[1]} after it refused them (${fuse[2]}); they open again at ${fuse[3]}`;
   return /^uam [\w-]+:/i.test(reason) ? undefined : reason;
@@ -514,7 +514,7 @@ function TurnFacts({
       {!agent && timing?.budget_wrap_at && (
         <p
           className="text-warning"
-          title="UAM told the agent to wrap up near the Thread's budget. Change it in Tools > Usage."
+          title="UAM told the agent to wrap up near the thread's budget. Change it in Tools > Usage."
         >
           {`Budget: wrap-up at ${timing.budget_wrap_at}%`}
         </p>

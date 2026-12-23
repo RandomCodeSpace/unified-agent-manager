@@ -139,7 +139,7 @@ describe('Background AI', () => {
     );
     const [decides, sends] = described('Decision model');
     expect(decides.textContent).toBe(
-      'Checks titles and finished Threads, names what failed in a GitLab pipeline, starts spec steps and picks Project icons.',
+      'Checks titles and finished threads, names what failed in a GitLab pipeline, starts spec steps and picks Project icons.',
     );
     expect(sends.textContent).toMatch(/settle checks send CI details or thread excerpts/);
     expect(card.getByRole('status').textContent).toMatch(

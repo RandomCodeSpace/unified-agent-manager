@@ -115,8 +115,8 @@ test.describe('on a phone', () => {
       await fits(10);
       await alerts(page).getByRole('button', { name: 'Change' }).tap();
       await fits(11);
-      await alerts(page).getByText('A Thread finished', { exact: true }).tap();
-      await expect(alerts(page).getByRole('checkbox', { name: 'A Thread finished' })).not.toBeChecked();
+      await alerts(page).getByText('A thread finished', { exact: true }).tap();
+      await expect(alerts(page).getByRole('checkbox', { name: 'A thread finished' })).not.toBeChecked();
       await alerts(page).getByRole('radio', { name: 'ntfy' }).tap();
       await expect(alerts(page).getByRole('radio', { name: 'ntfy' })).toBeChecked();
     } finally {

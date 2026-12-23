@@ -2125,7 +2125,7 @@ export function install(): {
         if (working)
           return fail(
             409,
-            `“${working.name || working.title || 'A Thread'}” is working in this folder. Wait for it to finish.`,
+            `“${working.name || working.title || 'A thread'}” is working in this folder. Wait for it to finish.`,
             { code: 'branch_busy', refs: [working.id] },
           );
         let branch = String(place.branch ?? '');
@@ -2326,7 +2326,7 @@ export function install(): {
         stage !== 'archived' &&
         !(r[2] === 'settle' && stage !== 'active')
       ) {
-        return fail(409, "This Thread's own changes are not saved anywhere else.", {
+        return fail(409, "This thread's own changes are not saved anywhere else.", {
           code: 'unsaved_work',
           git_pending: { ...p },
           refs: (st.changes[t.project_id] ?? []).slice(0, 3).map((c) => c.path),

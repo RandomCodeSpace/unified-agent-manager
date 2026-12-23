@@ -11,7 +11,7 @@ afterEach(() => {
   forgetAsides();
 });
 
-const TASK = 'Asides in this Thread';
+const TASK = 'Asides in this thread';
 const TURN = 'Asides in this turn';
 const reader = (name = TASK) => screen.queryByRole('dialog', { name });
 /** t3's three kept asides (src/mock/asides.ts), oldest first. */
@@ -321,7 +321,7 @@ describe('the /btw entry and its question', () => {
     expect(open[0].input_hint).toBe('question');
     expect(withAside(list, true)).toBe(open);
     expect(withAside(list, false)[0].disabled_reason).toBe(
-      "Ask aside needs the Thread's conversation open. Send a prompt to open it first.",
+      "Ask aside needs the thread's conversation open. Send a prompt to open it first.",
     );
   });
 

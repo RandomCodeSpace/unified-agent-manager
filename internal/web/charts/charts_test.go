@@ -317,7 +317,7 @@ func TestChartReadsJSONOutput(t *testing.T) {
 }
 
 // A call draws a chart for its own Thread only, and answers not found when
-// the Thread was deleted while it wrote.
+// the thread was deleted while it wrote.
 func TestChartCall(t *testing.T) {
 	t.Parallel()
 	f, core := newCharts(t)

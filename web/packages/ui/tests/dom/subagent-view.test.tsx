@@ -35,7 +35,7 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
     'true',
   );
   expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull();
-  // Its link goes back to the Thread to write.
+  // Its link goes back to the thread to write.
   await user.click(screen.getByRole('button', { name: 'Write to Accessibility pass on the post template ↖' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: /^Transcript of / })).toBeNull());
   expect(window.location.hash).toBe('#task=t8');
@@ -182,7 +182,7 @@ test('Esc leaves the subagent after Settings opened and closed over it, with foc
   expect(window.location.hash).toBe('#task=t8');
 });
 
-test("another Thread leaves the subagent: coming back shows the Thread's conversation with its composer", async () => {
+test("another Thread leaves the subagent: coming back shows the thread's conversation with its composer", async () => {
   const { user } = renderApp('#task=t8&agent=a1');
   await transcript('Survey templates for missing alt text and labels');
   const nav = await sidebar();

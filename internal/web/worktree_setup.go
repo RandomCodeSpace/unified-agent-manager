@@ -51,7 +51,7 @@ const (
 
 // errSettingUp refuses a prompt or a command until the setup it started, or
 // found running, has ended; a prompt then waits in the queue.
-var errSettingUp = newError(http.StatusConflict, "UAM is setting up this Thread's worktree. Try again once that has finished.")
+var errSettingUp = newError(http.StatusConflict, "UAM is setting up this thread's worktree. Try again once that has finished.")
 
 // worktreeSetup is a worktree's running setup command; cancel ends it. The
 // Threads there that have a prompt to send wait for the same one.

@@ -103,7 +103,7 @@ export function ReadPlan({
             draft={draft?.version === planVersion ? (draft.value ?? null) : null}
             draftError={
               !draftAvailable
-                ? 'The current draft is unavailable while this Thread is closed.'
+                ? 'The current draft is unavailable while this thread is closed.'
                 : draft?.version === planVersion
                   ? (draft.error ?? '')
                   : ''

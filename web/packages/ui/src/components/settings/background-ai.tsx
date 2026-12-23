@@ -323,7 +323,7 @@ const UTILITY_NOTE =
 const UTILITY_HELP =
   "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
 const DECISION_NOTE =
-  'Checks titles and finished Threads, names what failed in a GitLab pipeline, starts spec steps and picks Project icons.';
+  'Checks titles and finished threads, names what failed in a GitLab pipeline, starts spec steps and picks Project icons.';
 const DECISION_HELP =
   'Icon suggestions send the project name only when no local icon is found. CI failure classification and settle checks send CI details or thread excerpts.';
 
@@ -447,7 +447,7 @@ export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSo
   add(
     'background-ai',
     'retitle-threads',
-    'Retitle Threads as they change',
+    'Retitle threads as they change',
     'title rename decision',
     !!settings.retitle_threads,
   );
@@ -524,7 +524,7 @@ export function BackgroundAIPage({
       )}
       <SwitchRow
         id="retitle-threads"
-        label="Retitle Threads as they change"
+        label="Retitle threads as they change"
         help="Every third reply, the Decision model checks the title and the Utility model rewrites it when it no longer fits."
         checked={!!settings.retitle_threads}
         disabled={saving}

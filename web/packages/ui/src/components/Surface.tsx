@@ -472,7 +472,7 @@ export function SurfaceView({
               setFailed(
                 sub.status === 'uncertain'
                   ? 'it is not known whether the agent got it; check the conversation before pressing again'
-                  : sub.error || 'the Thread did not take it',
+                  : sub.error || 'the thread did not take it',
               );
               return;
             }

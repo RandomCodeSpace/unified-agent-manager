@@ -63,7 +63,7 @@ export function SpecsWarnings({ path, shared }: Readonly<{ path: string; shared:
       <p className={line}>
         <PencilLine aria-hidden="true" className={icon} />
         <span>
-          Agents write in {code(path)}, outside the Thread folder. Changes and Rewind do not track edits there.
+          Agents write in {code(path)}, outside the thread folder. Changes and Rewind do not track edits there.
         </span>
       </p>
     </div>

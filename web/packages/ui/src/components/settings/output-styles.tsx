@@ -19,7 +19,7 @@ export function OutputStylesPage({ saving, save }: Readonly<Pick<SettingsSave, '
     <Section
       id="output-style"
       title="Output styles"
-      help="How agents write their replies: tone, length, formatting. A style replaces Copilot's own style instructions rather than adding to them, so it costs only its own length in the context. New Threads use a change; a started Thread keeps the style it began with."
+      help="How agents write their replies: tone, length, formatting. A style replaces Copilot's own style instructions rather than adding to them, so it costs only its own length in the context. New threads use a change; a started thread keeps the style it began with."
     >
       <OutputStyleSettings settings={settings} builtin={meta?.output_styles} saving={saving} onSave={save} />
     </Section>

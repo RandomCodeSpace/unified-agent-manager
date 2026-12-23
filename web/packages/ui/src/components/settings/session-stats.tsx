@@ -286,7 +286,7 @@ function Permissions({ c, all }: Readonly<{ c: Counts; all: Counts }>) {
       <p className="text-caption text-muted">
         Waits: median {c.get('approvals.wait_median_s') ?? '–'} s, 9 of 10 within {c.get('approvals.wait_p90_s') ?? '–'}{' '}
         s, total {fmt(num(c, 'approvals.wait_total_s') / 3600, 1)} h.
-        {threads > 0 && num(all, 'config.threads_yolo') === threads && ` All ${fmt(threads)} Threads use Allow all.`}
+        {threads > 0 && num(all, 'config.threads_yolo') === threads && ` All ${fmt(threads)} threads use Allow all.`}
       </p>
     </Card>
   );

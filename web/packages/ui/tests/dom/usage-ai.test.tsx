@@ -172,8 +172,8 @@ describe('Usage and live activity', () => {
     rerender({ threads: 1, subagents: 0, background: 0, local: 1 });
     expect(now.queryByRole('button')).toBeNull();
     expect(now.getByText('1 AI call · 1 local thread')).toBeTruthy();
-    expect(now.getByText('1 Thread · Background AI idle')).toBeTruthy();
-    expect(now.getByText('Local: 1 Thread running a tool')).toBeTruthy();
+    expect(now.getByText('1 thread · Background AI idle')).toBeTruthy();
+    expect(now.getByText('Local: 1 thread running a tool')).toBeTruthy();
   });
 
   test('Threads past the service’s list are counted, not dropped', async () => {

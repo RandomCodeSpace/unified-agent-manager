@@ -99,7 +99,7 @@ test('the ledger counts the cited items by recorded state and lists each with wh
     ['#4', 'Login times out', 'Open'],
     ['#5', 'Crash on save', 'reply says closed', 'Open'],
     ['#6', 'Copy', 'Closed'],
-    ['#31', 'no definition in this Thread'],
+    ['#31', 'no definition in this thread'],
     ['#1', '2 matches', 'step · Build the image', 'bug · Image too large'],
   ];
   expect(rows).toHaveLength(want.length);

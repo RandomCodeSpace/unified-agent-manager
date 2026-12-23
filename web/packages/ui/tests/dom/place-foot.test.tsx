@@ -60,7 +60,7 @@ async function send(user: User, text: string) {
 describe('a draft Thread', () => {
   test('shows only the place and the branch, and the menu names the Thread that keeps the folder on its branch', async () => {
     const { user } = await draft(/unified-agent-manager/);
-    const where = within(screen.getByRole('radiogroup', { name: 'Where this Thread runs' }));
+    const where = within(screen.getByRole('radiogroup', { name: 'Where this thread runs' }));
     expect(where.getByRole('radio', { name: 'Project folder' }).getAttribute('aria-checked')).toBe('true');
     expect(where.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('false');
     expect(strip().textContent).toBe(`Project folderNew worktree${FOLDER}`);
@@ -324,7 +324,7 @@ describe('a started Thread', () => {
     guard({});
     const { user } = await openTask('t1');
     const menu = await openBranches(user);
-    expect(menu.getByText('This Thread is working. The branch can change when it finishes.')).toBeTruthy();
+    expect(menu.getByText('This thread is working. The branch can change when it finishes.')).toBeTruthy();
     expect(menu.queryAllByRole('option')).toEqual([]);
   });
 
@@ -349,7 +349,7 @@ describe('what the service says cannot work is not shown', () => {
   test('a Project that offers no place shows its branch as text: no choice, no menu', async () => {
     projectCannot('branch', 'switch', 'worktree', 'worktree_remote');
     await draft(/unified-agent-manager/);
-    expect(screen.queryByRole('radiogroup', { name: 'Where this Thread runs' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Where this thread runs' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Branch / })).toBeNull();
     expect(screen.getByTitle(FOLDER).textContent).toBe(FOLDER);
   });

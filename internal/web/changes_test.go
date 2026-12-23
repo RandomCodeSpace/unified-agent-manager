@@ -915,9 +915,9 @@ func TestChangesOfARemovedWorktreeNameItsBranch(t *testing.T) {
 	for _, tc := range []struct {
 		stage, want string
 	}{
-		{StageActive, "This Thread's worktree was removed. It worked on branch " + branch + ". Send a message to restore the worktree."},
-		{StageSettled, "This Thread's worktree was removed. It worked on branch " + branch + ". Reopen the Thread and send a message to restore the worktree."},
-		{StageArchived, "This Thread's worktree was removed. It worked on branch " + branch + ". Unarchive the Thread and send a message to restore the worktree."},
+		{StageActive, "This thread's worktree was removed. It worked on branch " + branch + ". Send a message to restore the worktree."},
+		{StageSettled, "This thread's worktree was removed. It worked on branch " + branch + ". Reopen the thread and send a message to restore the worktree."},
+		{StageArchived, "This thread's worktree was removed. It worked on branch " + branch + ". Unarchive the thread and send a message to restore the worktree."},
 	} {
 		ts.m.mu.Lock()
 		ts.m.sessions[sum.ID].stage = tc.stage

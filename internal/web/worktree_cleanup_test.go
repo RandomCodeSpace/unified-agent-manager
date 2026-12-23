@@ -528,7 +528,7 @@ func TestReopenFailsWhenTheBranchIsGone(t *testing.T) {
 	}
 	opens := len(ts.prov.Opens())
 	sub, err := ts.m.Submit(sum.ID, PromptRequest{Text: "again", RequestID: mustUUID(t)})
-	want := "could not restore this Thread's worktree: branch " + branch + " is gone, and uam has no record of removing it"
+	want := "could not restore this thread's worktree: branch " + branch + " is gone, and uam has no record of removing it"
 	if err != nil || sub.Status != SubmissionRejected || !strings.Contains(sub.Error, want) {
 		t.Fatalf("submit = %+v, %v", sub, err)
 	}

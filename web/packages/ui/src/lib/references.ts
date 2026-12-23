@@ -19,7 +19,7 @@ export const mismatched = (r: Reference) =>
 
 /** What a cited item is, in words: its title, or why there is none. */
 export function referenceWords(r: Reference): string {
-  if (r.status === 'unresolved') return 'no definition in this Thread';
+  if (r.status === 'unresolved') return 'no definition in this thread';
   if (r.status === 'ambiguous') return `${r.candidates?.length ?? 0} matches`;
   return r.title || '';
 }

@@ -67,7 +67,7 @@ describe('subagents', () => {
     expect(bar().getAttribute('aria-label')).toBe('State: Failed');
     expect(within(bar()).getByText('Failed')).toBeTruthy();
     expect(window.location.hash).toBe('#task=t8&agent=a3');
-    // The error is said once, at the end under Error, as what went back to the Thread; not again as a result.
+    // The error is said once, at the end under Error, as what went back to the thread; not again as a result.
     const error = within(transcript).getByRole('region', { name: 'Error' });
     expect(error.textContent).toContain('axe-core is not installed in this project.');
     expect(error.textContent).toContain('to Accessibility pass on the post template');
@@ -241,7 +241,7 @@ describe('subagents', () => {
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     };
-    // A subagent opened in the Conversation pane: Esc goes back to the Thread, as Back does.
+    // A subagent opened in the Conversation pane: Esc goes back to the thread, as Back does.
     await open(user, /^Check contrast of the theme tokens, running/);
     const transcript = await view('Check contrast of the theme tokens');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -286,7 +286,7 @@ describe('subagents', () => {
     await user.click(list.getByRole('button', { name: /^Audit package internal\/web, completed/ }));
     await asConversation(user);
     const transcript = within(await view('Audit package internal/web'));
-    // Read as a conversation: what it was asked first, its work, and what went back to the Thread at the end, green.
+    // Read as a conversation: what it was asked first, its work, and what went back to the thread at the end, green.
     expect(within(bar()).getByText('Done')).toBeTruthy();
     const result = await transcript.findByRole('region', { name: 'Result' });
     expect(result.textContent).toContain('returned to');
@@ -478,7 +478,7 @@ describe('subagents', () => {
     await user.click(idle);
     await asConversation(user);
     expect(within(await view('Audit package cmd/tool9')).queryByRole('textbox')).toBeNull();
-    // The composer stays, read-only: no message, its settings locked, a way back to the Thread to write.
+    // The composer stays, read-only: no message, its settings locked, a way back to the thread to write.
     expect(screen.getByText('Subagents take no messages.', { exact: false })).toBeTruthy();
     expect((document.getElementById('composer-text') as HTMLTextAreaElement).disabled).toBe(true);
   });

@@ -69,7 +69,7 @@ export function issuesMock({
       const taken = sessions().find(
         (s) => s.project_id === projectId && s.issue?.url === url && (s.stage ?? 'active') === 'active',
       );
-      return taken ? fail(409, `the issue is already in the Thread “${taken.name}”`) : null;
+      return taken ? fail(409, `the issue is already in the thread “${taken.name}”`) : null;
     },
     route(method: string, path: string, body: Json): Response | null {
       const m = /^\/api\/projects\/([^/]+)\/issues(?:\/(\d+))?$/.exec(path);

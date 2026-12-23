@@ -54,7 +54,7 @@ export function HandoffCard({
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
         {onContinue && (
           <Button size="sm" variant="primary" onClick={() => onContinue(handoffPrompt(session, items))}>
-            Continue in a new Thread
+            Continue in a new thread
           </Button>
         )}
         <p className="min-w-48 flex-1 text-caption text-muted">

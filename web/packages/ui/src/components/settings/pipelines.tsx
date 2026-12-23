@@ -24,14 +24,14 @@ export function searchPipelines(add: AddSetting, { settings }: SearchSources) {
   add(
     'pipelines',
     'ci-fix-loop',
-    'Send failed pipelines back to the Thread',
+    'Send failed pipelines back to the thread',
     'ci actions fix loop',
     !!settings.ci_fix_loop,
   );
   add(
     'pipelines',
     'review-feedback',
-    'Send review comments back to the Thread',
+    'Send review comments back to the thread',
     'pr pull request feedback',
     !!settings.review_feedback,
   );
@@ -60,16 +60,16 @@ export function PipelinesPage({ saving, save }: Readonly<Pick<SettingsSave, 'sav
     <Section id="pipelines" title="Pipelines & reviews">
       <SwitchRow
         id="ci-fix-loop"
-        label="Send failed pipelines back to the Thread"
-        help="When the pipeline of a branch a Thread pushed fails, UAM sends the failed jobs and the end of their logs to that Thread as a new turn. GitHub Actions is checked with gh every minute, GitLab by the pipeline monitor. At most 2 rounds before your next message; none while the Thread is working, stopped, settled, over its budget or has your messages queued."
+        label="Send failed pipelines back to the thread"
+        help="When the pipeline of a branch a thread pushed fails, UAM sends the failed jobs and the end of their logs to that thread as a new turn. GitHub Actions is checked with gh every minute, GitLab by the pipeline monitor. At most 2 rounds before your next message; none while the thread is working, stopped, settled, over its budget or has your messages queued."
         checked={!!settings.ci_fix_loop}
         disabled={saving}
         onChange={(ci_fix_loop) => void save({ ci_fix_loop })}
       />
       <SwitchRow
         id="review-feedback"
-        label="Send review comments back to the Thread"
-        help="When a Thread's branch has an open pull request or merge request, UAM sends new comments of its unresolved review threads, from people with write access to the repository, to that Thread as a new turn, each comment once; your own comments and pull requests from forks are left out. Checked every 2 minutes with gh or glab; none while the Thread is working, stopped, settled, over its budget or has your messages queued."
+        label="Send review comments back to the thread"
+        help="When a thread's branch has an open pull request or merge request, UAM sends new comments of its unresolved review threads, from people with write access to the repository, to that thread as a new turn, each comment once; your own comments and pull requests from forks are left out. Checked every 2 minutes with gh or glab; none while the thread is working, stopped, settled, over its budget or has your messages queued."
         checked={!!settings.review_feedback}
         disabled={saving}
         onChange={(review_feedback) => void save({ review_feedback })}
@@ -77,7 +77,7 @@ export function PipelinesPage({ saving, save }: Readonly<Pick<SettingsSave, 'sav
       <SwitchRow
         id="merge-when-green"
         label="Merge when green"
-        help="UAM squash-merges a Thread's pull request or merge request into the default branch once it is mergeable with its required checks passed, no review thread is unresolved, no collaborator requested changes, and the Thread is idle with the request's head checked out. It merges as you would, pinned to that head: never forced, never as an admin, never past a rule. The conversation notes the merge."
+        help="UAM squash-merges a thread's pull request or merge request into the default branch once it is mergeable with its required checks passed, no review thread is unresolved, no collaborator requested changes, and the thread is idle with the request's head checked out. It merges as you would, pinned to that head: never forced, never as an admin, never past a rule. The conversation notes the merge."
         checked={!!settings.merge_when_green}
         disabled={saving}
         onChange={(merge_when_green) => void save({ merge_when_green })}
@@ -93,7 +93,7 @@ export function PipelinesPage({ saving, save }: Readonly<Pick<SettingsSave, 'sav
       <SwitchRow
         id="gitlab-auto"
         label="Investigate failed GitLab pipelines"
-        help="Starts a Thread on the Utility model when the pipeline of a UAM commit fails. Off: choose Investigate on the Thread's pipeline."
+        help="Starts a thread on the Utility model when the pipeline of a UAM commit fails. Off: choose Investigate on the thread's pipeline."
         checked={!!settings.gitlab_auto_investigate}
         disabled={saving}
         onChange={(gitlab_auto_investigate) => void save({ gitlab_auto_investigate })}

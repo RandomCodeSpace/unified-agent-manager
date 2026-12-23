@@ -55,7 +55,7 @@ test("the turn's details list the numbered issues a reply cites and each jumps t
   await expect(rows.nth(4)).toContainText('reply says closed');
   await expect(rows.nth(5)).not.toContainText('reply says');
   await expect(rows.nth(6)).toContainText('#31');
-  await expect(rows.nth(6)).toContainText('no definition in this Thread');
+  await expect(rows.nth(6)).toContainText('no definition in this thread');
 
   // A row jumps to the reply that defined the issue.
   await rows.nth(0).getByRole('button').click();
@@ -75,7 +75,7 @@ test("the turn's details list the numbered issues a reply cites and each jumps t
   await ledger.click();
   await expect(ledger).toHaveAttribute('aria-expanded', 'false');
   await conversation(page)
-    .getByRole('button', { name: /^#31: no definition in this Thread/ })
+    .getByRole('button', { name: /^#31: no definition in this thread/ })
     .click();
   await expect(ledger).toHaveAttribute('aria-expanded', 'true');
   await expect(rows.nth(6)).toBeVisible();

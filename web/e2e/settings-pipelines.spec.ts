@@ -4,8 +4,8 @@ import { expect, test } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
 const SWITCHES = [
-  ['Send failed pipelines back to the Thread', 'ci_fix_loop'],
-  ['Send review comments back to the Thread', 'review_feedback'],
+  ['Send failed pipelines back to the thread', 'ci_fix_loop'],
+  ['Send review comments back to the thread', 'review_feedback'],
   ['Merge when green', 'merge_when_green'],
   ['Ship', 'ship'],
   ['Investigate failed GitLab pipelines', 'gitlab_auto_investigate'],

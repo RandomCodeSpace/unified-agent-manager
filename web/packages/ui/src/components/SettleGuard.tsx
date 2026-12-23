@@ -24,8 +24,8 @@ export interface UnsavedTarget {
 
 const VERB = { settle: 'Settle', archive: 'Archive' } as const;
 const WHERE = {
-  settle: 'Settling moves this Thread out of Active (Reopen brings it back)',
-  archive: 'Archiving moves this Thread to Settings → Archived (Unarchive brings it back)',
+  settle: 'Settling moves this thread out of Active (Reopen brings it back)',
+  archive: 'Archiving moves this thread to Settings → Archived (Unarchive brings it back)',
 } as const;
 
 /**

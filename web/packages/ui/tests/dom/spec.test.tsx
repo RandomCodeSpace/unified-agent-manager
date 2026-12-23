@@ -62,7 +62,7 @@ describe('the offer on a Thread', () => {
     expect(await screen.findByText('2 clarifications open', undefined, { timeout: 8000 })).toBeTruthy();
   }, 20_000);
 
-  test('Not now hides the row for this Thread', async () => {
+  test('Not now hides the row for this thread', async () => {
     const decline = vi.spyOn(api, 'specAction');
     const { user } = await openSpec('#task=t3', 'offer-openspec');
     const offer = await row('Spec tools');
@@ -141,7 +141,7 @@ describe('warnings', () => {
     const warning = await row('Spec tools');
     const check = warning.getByRole('button', { name: 'Check again' }) as HTMLButtonElement;
     await user.click(check);
-    expect(await warning.findByText('Skills and agents were not reloaded: the Thread is busy')).toBeTruthy();
+    expect(await warning.findByText('Skills and agents were not reloaded: the thread is busy')).toBeTruthy();
     expect(warning.queryByRole('alert')).toBeNull();
     await waitFor(() => expect(check.disabled).toBe(false));
   });
@@ -684,16 +684,16 @@ describe('offering again from Tools', () => {
     expect(offers(panel!)).toBeNull();
   });
 
-  test('a Thread’s Not now: Offer again brings the notice back in this Thread', async () => {
+  test('a Thread’s Not now: Offer again brings the notice back in this thread', async () => {
     const action = vi.spyOn(api, 'specAction');
     const { user } = await openSpec('#task=t3', 'offer');
     await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
     const section = within(offers((await agentTab(user))!)!);
-    expect(section.getByText('Spec Kit in this Thread')).toBeTruthy();
+    expect(section.getByText('Spec Kit in this thread')).toBeTruthy();
     expect(section.getByText('Declined: you chose Not now')).toBeTruthy();
     expect(section.queryByText(/^Setup offer/)).toBeNull();
-    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
+    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this thread again' }));
     expect(action).toHaveBeenLastCalledWith('t3', { action: 'reoffer' });
     expect(await screen.findByText('This Project uses Spec Kit.')).toBeTruthy();
     await waitFor(() => expect(offers(within(screen.getByRole('dialog', { name: 'Tools' })))).toBeNull());
@@ -705,8 +705,8 @@ describe('offering again from Tools', () => {
     await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
     const section = within(offers((await agentTab(user))!)!);
-    expect(section.getByText('Spec Kit in this Thread')).toBeTruthy();
-    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
+    expect(section.getByText('Spec Kit in this thread')).toBeTruthy();
+    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this thread again' }));
     expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
     expect(action).not.toHaveBeenCalled();
   });
@@ -719,7 +719,7 @@ describe('offering again from Tools', () => {
     const section = within(offers((await agentTab(user))!)!);
     expect(section.getByText('Setup offer · unified-agent-manager')).toBeTruthy();
     expect(section.getByText('Hidden: you chose Not in this Project')).toBeTruthy();
-    expect(section.queryByText(/in this Thread$/)).toBeNull();
+    expect(section.queryByText(/in this thread$/)).toBeNull();
     await user.click(section.getByRole('button', { name: 'Offer Setup offer · unified-agent-manager again' }));
     expect(offer).toHaveBeenCalledWith('p1');
     expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();
@@ -736,7 +736,7 @@ describe('offering again: focus, both rows and read-only Threads', () => {
     await user.click((await row('Spec tools')).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
     const panel = (await agentTab(user))!;
-    await user.click(panel.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
+    await user.click(panel.getByRole('button', { name: 'Offer Spec Kit in this thread again' }));
     expect(await screen.findByText('This Project uses Spec Kit.')).toBeTruthy();
     await waitFor(() => expect(panel.queryByRole('tab', { name: 'Agent' })).toBeNull());
     await waitFor(() => {
@@ -753,7 +753,7 @@ describe('offering again: focus, both rows and read-only Threads', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Spec tools' })).toBeNull());
     const section = within(offers((await agentTab(user))!)!);
     const project = 'Offer Setup offer · unified-agent-manager again';
-    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this Thread again' }));
+    await user.click(section.getByRole('button', { name: 'Offer Spec Kit in this thread again' }));
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(project));
     await user.click(section.getByRole('button', { name: project }));
     expect(await screen.findByText('Spec Kit is installed on this machine.')).toBeTruthy();

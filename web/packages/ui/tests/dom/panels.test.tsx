@@ -533,7 +533,7 @@ describe('changes', () => {
 
   test('a Thread whose worktree was removed still opens Changes, which says so', async () => {
     const reason =
-      "This Thread's worktree was removed. It worked on branch uam/thread-ab12. Reopen the Thread and send a message to restore the worktree.";
+      "This thread's worktree was removed. It worked on branch uam/thread-ab12. Reopen the thread and send a message to restore the worktree.";
     const changes = vi.spyOn(api, 'changes').mockResolvedValue({
       scope: 'task',
       label: '',

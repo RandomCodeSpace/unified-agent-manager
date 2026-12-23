@@ -16,12 +16,12 @@ export function modelCallDetails(calls: ModelCalls): string[] {
   const lines: string[] = [];
   if (callsInFlight(calls)) {
     const parts = [
-      calls.threads && plural(calls.threads, 'Thread'),
+      calls.threads && plural(calls.threads, 'thread'),
       calls.subagents && plural(calls.subagents, 'subagent'),
     ].filter(Boolean);
     parts.push(calls.background ? `Background AI: ${plural(calls.background, 'call')}` : 'Background AI idle');
     lines.push(parts.join(' · '));
   }
-  if (calls.local) lines.push(`Local: ${plural(calls.local, 'Thread')} running a tool`);
+  if (calls.local) lines.push(`Local: ${plural(calls.local, 'thread')} running a tool`);
   return lines;
 }

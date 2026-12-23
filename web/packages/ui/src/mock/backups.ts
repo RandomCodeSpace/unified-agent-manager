@@ -116,7 +116,7 @@ function preview(item: BackupItem, tries: number, unlocked: boolean): BackupPrev
     backup_first: { projects: 2, threads: 37, path: '~/.config/uam.pre-import-2026-12-18-1102' },
     sign_in_after: [
       { what: 'GitHub Copilot', why: 'Threads cannot run until you sign in.' },
-      { what: '2 MCP servers with OAuth', why: 'Each asks when a Thread first uses it.' },
+      { what: '2 MCP servers with OAuth', why: 'Each asks when a thread first uses it.' },
     ],
   };
 }
@@ -170,7 +170,7 @@ export function backupsMock({
     const next = [item, ...items];
     items = next.filter((i) => next.filter((j) => j.kind === i.kind).indexOf(i) < KEEP || i.id === running?.id);
   };
-  const busy = () => mode === 'busy' && json(409, { error: '2 Threads are running; stop them first', running: 2 });
+  const busy = () => mode === 'busy' && json(409, { error: '2 threads are running; stop them first', running: 2 });
 
   function start(usageDetail: boolean, secrets: boolean) {
     const now = new Date();

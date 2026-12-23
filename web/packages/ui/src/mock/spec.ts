@@ -837,7 +837,7 @@ export function specMock({
         if (m[2] && method === 'POST') {
           // A busy Thread's check reads the state again but cannot reload its skills now.
           const reload = s === 'reload_error' && {
-            reload_error: 'skills and agents were not reloaded: the Thread is busy',
+            reload_error: 'skills and agents were not reloaded: the thread is busy',
           };
           return json(200, { ...stateOf(t, s), ...reload });
         }
@@ -862,7 +862,7 @@ export function specMock({
         if (action === 'issue') {
           if (!issue) return json(400, { error: 'issue needs the issue' });
           if (current.thread?.mode !== 'accepted')
-            return json(409, { error: 'the Thread does not use a spec workflow' });
+            return json(409, { error: 'the thread does not use a spec workflow' });
           threads.set(t.id, { ...current.thread, issue: { iid: issue.iid, url: issue.url } });
           return json(200, stateOf(t, s));
         }
@@ -889,7 +889,7 @@ export function specMock({
         } else if (action === 'skip') {
           const step = String(body.step ?? '');
           if (current.thread?.mode !== 'accepted')
-            return json(409, { error: 'the Thread does not use a spec workflow' });
+            return json(409, { error: 'the thread does not use a spec workflow' });
           if (current.thread.tool !== 'speckit' || (step !== 'clarify' && step !== 'analyze'))
             return json(400, { error: "only Spec Kit's clarify and analyze steps can be skipped" });
           const skipped = current.thread.skipped ?? [];
@@ -897,10 +897,10 @@ export function specMock({
         } else if (action === 'hook') {
           // As the service: a hook sent from More steps, with its step and phase; the mock records nothing.
           if (!settings().sdd_extension_steps || current.thread?.mode !== 'accepted')
-            return json(409, { error: 'the Thread shows no Spec Kit extension steps' });
+            return json(409, { error: 'the thread shows no Spec Kit extension steps' });
         } else if (action === 'hold' || action === 'resume') {
           if (current.thread?.mode !== 'accepted')
-            return json(409, { error: 'the Thread does not use a spec workflow' });
+            return json(409, { error: 'the thread does not use a spec workflow' });
           threads.set(t.id, { ...current.thread, hold: action === 'hold' });
         } else
           return json(400, {

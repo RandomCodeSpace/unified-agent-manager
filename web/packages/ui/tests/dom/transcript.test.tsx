@@ -891,7 +891,7 @@ describe('started threads', () => {
     const fold = card.getByRole('button', { name: '19 events' });
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     const list = within(card.getByRole('list', { name: 'Events of Language' }));
-    expect(list.getByText('Started by this Thread')).toBeTruthy();
+    expect(list.getByText('Started by this thread')).toBeTruthy();
     expect(list.getByRole('button', { name: '12 earlier events · Show all 19' })).toBeTruthy();
     expect(list.queryByText('Question 12?', { exact: false })).toBeNull();
     expect(list.getByText('Question 13?', { exact: false }).textContent).toBe('Question 13? · you answered Answer 13');
@@ -1261,7 +1261,7 @@ describe('started threads', () => {
         },
       ],
     });
-    expect(view.getByRole('note').textContent).toMatch(/^UAM woke this Thread: Tokens finished · \d{1,2}:36/);
+    expect(view.getByRole('note').textContent).toMatch(/^UAM woke this thread: Tokens finished · \d{1,2}:36/);
     expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
@@ -1269,7 +1269,7 @@ describe('started threads', () => {
   test('a thread that was not created wakes with plain words, no link', () => {
     const { view } = show({ turnTimings: [timings[0], { ...timings[1], woke: [{ thread: '', end: 'not created' }] }] });
     const caption = view.getByRole('note');
-    expect(caption.textContent).toMatch(/^UAM woke this Thread: a thread it started was not created · /);
+    expect(caption.textContent).toMatch(/^UAM woke this thread: a thread it started was not created · /);
     expect(within(caption).queryByRole('button')).toBeNull();
   });
 
@@ -1308,7 +1308,7 @@ describe('started threads', () => {
   test("the wake turn is a uam caption, not the owner's message", () => {
     const { view, select } = show();
     const caption = view.getByRole('note');
-    expect(caption.textContent).toMatch(/^UAM woke this Thread: Tokens finished · \d{1,2}:36/);
+    expect(caption.textContent).toMatch(/^UAM woke this thread: Tokens finished · \d{1,2}:36/);
     expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
     expect(view.getAllByText('You:', { exact: false })).toHaveLength(1);

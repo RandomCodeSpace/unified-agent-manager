@@ -52,16 +52,16 @@ export function Schedules({
           <Button
             size="sm"
             variant="subtle"
-            aria-label={`Scheduled in this Thread: ${count}`}
+            aria-label={`Scheduled in this thread: ${count}`}
             className="shrink-0 bg-canvas px-1.5 text-caption tabular-nums text-muted pointer-coarse:min-w-11"
           />
         }
       >
         <CalendarClock aria-hidden="true" className="text-faint" />
-        <span className="max-sm:hidden">Scheduled in this Thread ·</span> {count}
+        <span className="max-sm:hidden">Scheduled in this thread ·</span> {count}
       </Popover.Trigger>
       <Popover.Content className="w-80 gap-2">
-        <Popover.Title>Scheduled in this Thread</Popover.Title>
+        <Popover.Title>Scheduled in this thread</Popover.Title>
         <Popover.Description>
           {snapshot.known
             ? 'The provider runs these while this conversation is open.'

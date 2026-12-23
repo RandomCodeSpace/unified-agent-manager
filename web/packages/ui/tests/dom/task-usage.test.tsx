@@ -146,7 +146,7 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   await openUsage();
   await screen.findByText('Current model: auto → native-current');
   const panel = screen.getByRole('tabpanel');
-  expect([...panel.children].map((el) => el.getAttribute('aria-label'))).toEqual(['Budget', 'This Thread', null]);
+  expect([...panel.children].map((el) => el.getAttribute('aria-label'))).toEqual(['Budget', 'This thread', null]);
   // The budget is a meter with its line, and the form waits behind Change.
   const budget = within(screen.getByRole('region', { name: 'Budget' }));
   expect(budget.getByText('stops at 20').parentElement!.textContent).toBe(
@@ -169,7 +169,7 @@ test('the tab leads with the budget, then six figures for this Thread, then four
     'Tokens out41.9K12K reasoning',
     'Code4 files+120 −33',
   ]);
-  expect(screen.getByRole('region', { name: 'This Thread' }).textContent).toContain(
+  expect(screen.getByRole('region', { name: 'This thread' }).textContent).toContain(
     '2m 58s waiting on you (3 requests), not counted',
   );
   // Four native details, closed, each with its table.
@@ -210,14 +210,14 @@ test('the tab leads with the budget, then six figures for this Thread, then four
   ]);
 });
 
-test('requests answered at once (auto-approved, under a second in all) put no waiting line on This Thread', async () => {
+test('requests answered at once (auto-approved, under a second in all) put no waiting line on This thread', async () => {
   vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   vi.spyOn(api, 'taskTimeSplit').mockResolvedValue({ ...split, waiting_ms: 400, waits: 8 });
   draw();
   await openUsage();
   await screen.findByText('Current model: auto → native-current');
   await waitFor(() => expect(tile('Local time')).toContain('112 runs'));
-  expect(screen.getByRole('region', { name: 'This Thread' }).textContent).not.toContain('waiting on you');
+  expect(screen.getByRole('region', { name: 'This thread' }).textContent).not.toContain('waiting on you');
 });
 
 test('a subagent row is named by what it was asked to do, with its kind, not its ID', async () => {
@@ -265,7 +265,7 @@ test('a draft Thread is not closed: its native metrics wait for the Thread to st
   const read = vi.spyOn(api, 'taskUsageMetrics').mockResolvedValue(metrics);
   draw({ ...session, id: '', conversation_id: '', open: false, usage: undefined });
   await openUsage();
-  expect(await screen.findByText('Native usage metrics are reported once the Thread starts.')).toBeTruthy();
+  expect(await screen.findByText('Native usage metrics are reported once the thread starts.')).toBeTruthy();
   expect(screen.queryByText(/closed or inactive/)).toBeNull();
   expect(read).not.toHaveBeenCalled();
 });
@@ -275,7 +275,7 @@ test('closed and inactive Tasks never read or resume, while unsupported services
   vi.spyOn(api, 'taskTimeSplit').mockResolvedValue(split);
   const view = draw({ ...session, open: false });
   await openUsage();
-  expect(await screen.findByText('Native usage metrics are unavailable for a closed or inactive Thread.')).toBeTruthy();
+  expect(await screen.findByText('Native usage metrics are unavailable for a closed or inactive thread.')).toBeTruthy();
   // The grid never collapses: the tiles that need the native read say so, the others keep their figures.
   expect(screen.getAllByText('Not available').length).toBe(3);
   expect(tile('AI credits')).toBe('AI credits9.0');
@@ -284,7 +284,7 @@ test('closed and inactive Tasks never read or resume, while unsupported services
   expect(read).not.toHaveBeenCalled();
   view.select({ ...session, stage: 'settled' });
   await openUsage();
-  await screen.findByText('Native usage metrics are unavailable for a closed or inactive Thread.');
+  await screen.findByText('Native usage metrics are unavailable for a closed or inactive thread.');
   expect(read).not.toHaveBeenCalled();
   view.select({ ...session, capabilities: { ...session.capabilities, usage_metrics: undefined } });
   // Without native metrics the Usage tab keeps the recorded report alone.
@@ -304,7 +304,7 @@ test('a closed Thread takes its tokens from the session log, with cache and reas
   await openUsage();
   expect(
     await screen.findByText(
-      'Native usage metrics are unavailable for a closed or inactive Thread; tokens are from the session log.',
+      'Native usage metrics are unavailable for a closed or inactive thread; tokens are from the session log.',
     ),
   ).toBeTruthy();
   expect(tile('Tokens in')).toBe('Tokens in1.5M900K from cache');
@@ -445,7 +445,7 @@ test('a running Thread takes a budget in AI credits and quota percent, shows wha
   expect(
     screen.getByText(
       withUam(
-        /Budget reached: the Thread is wrapping up\. A tool already running finishes; UAM denies new ones and has the agent write a handoff\./,
+        /Budget reached: the thread is wrapping up\. A tool already running finishes; UAM denies new ones and has the agent write a handoff\./,
       ),
     ),
   ).toBeTruthy();
@@ -470,7 +470,7 @@ test('a running Thread takes a budget in AI credits and quota percent, shows wha
     '2.6 of 2.5 AI credits since set · 104%stops at 2.5',
   );
   expect(screen.getByText('stops at 80%').parentElement!.textContent).toBe('Account quota not read yetstops at 80%');
-  expect(screen.getByText(withUam(/Budget reached: UAM stopped this Thread/))).toBeTruthy();
+  expect(screen.getByText(withUam(/Budget reached: UAM stopped this thread/))).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Change' }));
   await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
   expect(settings).toHaveBeenLastCalledWith('task-1', { budget: { credits: 0, quota_percent: 0 } });

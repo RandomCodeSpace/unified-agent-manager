@@ -19,7 +19,7 @@ function expectAnchoredTo(dialog: HTMLElement, id: string) {
 describe('settling or archiving with unsaved git work', () => {
   const files = data.seed().changes.p1.map((c) => c.path);
 
-  test('a Thread in its own worktree: the row says Settle…, asks at once beside the row with the counts, and Settle anyway settles', async () => {
+  test('a thread in its own worktree: the row says Settle…, asks at once beside the row with the counts, and Settle anyway settles', async () => {
     const { user } = renderApp();
     const side = await sidebar();
     const stage = vi.spyOn(api, 'stage');
@@ -34,7 +34,7 @@ describe('settling or archiving with unsaved git work', () => {
     const guard = within(dialog);
     expect(
       guard.getByText(
-        'Settling moves this Thread out of Active (Reopen brings it back); this work is not saved anywhere else.',
+        'Settling moves this thread out of Active (Reopen brings it back); this work is not saved anywhere else.',
       ),
     ).toBeTruthy();
     // Counts are neutral blocks with the tone on the glyph and the word (ui/blocks), never a filled tag.
@@ -86,7 +86,7 @@ describe('settling or archiving with unsaved git work', () => {
     const stage = vi
       .spyOn(api, 'stage')
       .mockImplementationOnce(async () => {
-        throw new ApiError(409, "This Thread's folder has unsaved git work.", {
+        throw new ApiError(409, "This thread's folder has unsaved git work.", {
           code: 'unsaved_work',
           git_pending: { uncommitted: 1, unpushed: 0 },
           refs: ['notes.md'],
@@ -176,7 +176,7 @@ describe('settling or archiving with unsaved git work', () => {
     const real = api.stage.bind(api);
     vi.spyOn(api, 'stage')
       .mockImplementationOnce(async () => {
-        throw new ApiError(409, "This Thread's folder has unsaved git work.", {
+        throw new ApiError(409, "This thread's folder has unsaved git work.", {
           code: 'unsaved_work',
           git_pending: { uncommitted: 0, unpushed: 2 },
           refs: [],

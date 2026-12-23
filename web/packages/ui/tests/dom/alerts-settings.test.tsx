@@ -67,7 +67,7 @@ describe('Settings → Alerts', () => {
     const user = show({ alerts: async () => saved, changeAlerts });
     await user.click(await screen.findByRole('radio', { name: 'ntfy' }));
     expect(changeAlerts).toHaveBeenLastCalledWith({ format: 'ntfy' });
-    const finished = screen.getByRole('checkbox', { name: 'A Thread finished' });
+    const finished = screen.getByRole('checkbox', { name: 'A thread finished' });
     await user.click(finished);
     expect(changeAlerts).toHaveBeenLastCalledWith({ notices: ['question', 'permission', 'failed', 'ship', 'disk'] });
     await user.click(finished);

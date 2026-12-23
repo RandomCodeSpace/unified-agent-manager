@@ -143,7 +143,7 @@ test('closed and unsupported providers keep quick totals without resuming or req
   const read = vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   const view = draw({ ...session, open: false });
   await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
-  expect(await screen.findByText('Context breakdown is unavailable for a closed Thread.')).toBeTruthy();
+  expect(await screen.findByText('Context breakdown is unavailable for a closed thread.')).toBeTruthy();
   expect(screen.queryByText(LABEL)).toBeNull();
   expect(read).not.toHaveBeenCalled();
   // Tools stays open while the Thread opens; the tab follows the open state.
@@ -157,8 +157,8 @@ test('a draft Thread is not closed: its context waits for the Thread to start', 
   const read = vi.spyOn(api, 'contextBreakdown').mockResolvedValue({ info });
   draw({ ...session, id: '', conversation_id: '', open: false, context: undefined });
   await userEvent.click(screen.getByRole('button', { name: /^Tools/ }));
-  expect(await screen.findByText('Context breakdown is reported once the Thread starts.')).toBeTruthy();
-  expect(screen.queryByText(/closed Thread/)).toBeNull();
+  expect(await screen.findByText('Context breakdown is reported once the thread starts.')).toBeTruthy();
+  expect(screen.queryByText(/closed thread/)).toBeNull();
   expect(read).not.toHaveBeenCalled();
 });
 
@@ -328,7 +328,7 @@ test('the prompt prefix lists MCP tool cost by server and the loaded instruction
   expect(await screen.findByText('No instruction files loaded.')).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'MCP tool cost' })).toBeNull();
   await reopen({ mcp_servers: [], instructions: null });
-  expect(await screen.findByText("No MCP tools in this Thread's tool set.")).toBeTruthy();
+  expect(await screen.findByText("No MCP tools in this thread's tool set.")).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Instruction files' })).toBeNull();
   await reopen(undefined);
   await screen.findByRole('region', { name: 'Largest messages' });

@@ -417,7 +417,7 @@ func TestModelBrandMatchesTheUI(t *testing.T) {
 	}
 }
 
-// Show provider icons on Threads is off by default, set by PATCH, saved,
+// Show provider icons on threads is off by default, set by PATCH, saved,
 // and gone from the file once off again.
 func TestProviderIconsSetting(t *testing.T) {
 	t.Parallel()

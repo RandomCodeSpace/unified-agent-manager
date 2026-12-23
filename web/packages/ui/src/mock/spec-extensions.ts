@@ -175,8 +175,8 @@ const SUGGESTED: Record<string, Suggested[]> = {
     {
       id: 'bug',
       by: 'utility',
-      reason: '9 of the last 22 Threads here fixed reported bugs; this gives them one flow.',
-      facts: ['.github/ISSUE_TEMPLATE', '9 of the last 22 Threads fixed bugs'],
+      reason: '9 of the last 22 threads here fixed reported bugs; this gives them one flow.',
+      facts: ['.github/ISSUE_TEMPLATE', '9 of the last 22 threads fixed bugs'],
     },
     {
       id: 'corp-api',
@@ -187,8 +187,8 @@ const SUGGESTED: Record<string, Suggested[]> = {
     {
       id: 'assess',
       by: 'utility',
-      reason: 'Several Threads here started from a loose idea; this shapes one before Specify.',
-      facts: ['4 of the last 22 Threads worked on docs'],
+      reason: 'Several threads here started from a loose idea; this shapes one before Specify.',
+      facts: ['4 of the last 22 threads worked on docs'],
     },
   ],
   p3: [

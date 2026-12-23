@@ -391,7 +391,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		switch {
 		case next.Mode != specAccepted:
 			m.mu.Unlock()
-			return SpecState{}, newError(http.StatusConflict, "the Thread does not use a spec workflow")
+			return SpecState{}, newError(http.StatusConflict, "the thread does not use a spec workflow")
 		case next.Tool != spectools.SpecKit || !known || !optional:
 			m.mu.Unlock()
 			return SpecState{}, newError(http.StatusBadRequest, "only Spec Kit's clarify and analyze steps can be skipped")
@@ -402,7 +402,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		switch {
 		case !m.settings.SDDExtensionSteps || next.Mode != specAccepted || next.Tool != spectools.SpecKit:
 			m.mu.Unlock()
-			return SpecState{}, newError(http.StatusConflict, "the Thread shows no Spec Kit extension steps")
+			return SpecState{}, newError(http.StatusConflict, "the thread shows no Spec Kit extension steps")
 		case !known || (a.When != "before" && a.When != "after") || !spectools.ExtensionSkill(a.Skill):
 			m.mu.Unlock()
 			return SpecState{}, newError(http.StatusBadRequest, "a hook needs a Spec Kit step, before or after, and an extension's skill")
@@ -417,7 +417,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 	case "issue":
 		if next.Mode != specAccepted {
 			m.mu.Unlock()
-			return SpecState{}, newError(http.StatusConflict, "the Thread does not use a spec workflow")
+			return SpecState{}, newError(http.StatusConflict, "the thread does not use a spec workflow")
 		}
 	case "clear_issue":
 		// Once Specify (Propose) ran, the issue is what the feature started from: the record stays.
@@ -430,7 +430,7 @@ func (m *Manager) UpdateThreadSpec(id string, a SpecAction) (SpecState, error) {
 		// Hold keeps the next step for the owner until Resume (spec_auto.go).
 		if next.Mode != specAccepted {
 			m.mu.Unlock()
-			return SpecState{}, newError(http.StatusConflict, "the Thread does not use a spec workflow")
+			return SpecState{}, newError(http.StatusConflict, "the thread does not use a spec workflow")
 		}
 		// Resume lifts only the owner's Hold, or a due step's hold (after a
 		// restart, or a guard): on a Thread not held it changes nothing,

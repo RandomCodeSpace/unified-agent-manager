@@ -49,7 +49,7 @@ const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default
 
 /** The page's subtitle under its title and switch. */
 export const BACKUPS_SUBTITLE =
-  'Move Projects, Threads and settings to another machine. Copilot sign-in never leaves this machine.';
+  'Move projects, threads and settings to another machine. Copilot sign-in never leaves this machine.';
 
 const kindLabel = (kind: BackupItem['kind']) => (kind === 'export' ? 'Export' : 'Automatic');
 const listClass = cn('flex flex-col divide-y divide-hairline overflow-hidden border border-hairline', corner.md);
@@ -600,7 +600,7 @@ function BackupList({
       )}
       {!upload && !data.running && data.items.length === 0 && <Note>No backups yet.</Note>}
       <p className="text-caption text-muted">
-        UAM also copies its Projects, Threads and settings once a day and keeps the last 7 copies. The copies do not
+        UAM also copies its projects, threads and settings once a day and keeps the last 7 copies. The copies do not
         hold Copilot&apos;s conversations.{' '}
         {data.daily_copy ? `Last copy: ${backupWhen(data.daily_copy)}.` : 'No copy yet.'}
       </p>
@@ -640,7 +640,7 @@ function BackupList({
         {...restore.props}
         onOpenChange={(open) => !open && !inFlight.current && restore.close()}
         title={`Restore ${restore.target?.name ?? 'this backup'}?`}
-        description="UAM puts this data back in place of its current Projects, Threads and settings, then restarts. The current data is backed up first."
+        description="UAM puts this data back in place of its current projects, threads and settings, then restarts. The current data is backed up first."
         confirmLabel="Restore"
         danger
         busy={busy}
@@ -1078,7 +1078,7 @@ function ImportPreview({
         </Mark>
         <Mark ok={!preview.versions.copilot_cli.newer_in_backup}>
           {`Copilot CLI ${preview.versions.copilot_cli.backup} made it; this machine has ${preview.versions.copilot_cli.here}.`}
-          {preview.versions.copilot_cli.newer_in_backup && ' Update the CLI before you resume Threads.'}
+          {preview.versions.copilot_cli.newer_in_backup && ' Update the CLI before you resume threads.'}
         </Mark>
       </div>
       {preview.secrets !== 'none' && (
@@ -1159,8 +1159,8 @@ function ImportPreview({
         <Heading>Backed up first</Heading>
         <p className="text-caption text-muted">
           This machine&apos;s UAM data ({preview.backup_first.projects}{' '}
-          {preview.backup_first.projects === 1 ? 'Project' : 'Projects'}, {preview.backup_first.threads}{' '}
-          {preview.backup_first.threads === 1 ? 'Thread' : 'Threads'}) and their Copilot sessions go to{' '}
+          {preview.backup_first.projects === 1 ? 'project' : 'projects'}, {preview.backup_first.threads}{' '}
+          {preview.backup_first.threads === 1 ? 'thread' : 'threads'}) and their Copilot sessions go to{' '}
           <span className="font-mono text-body">{preview.backup_first.path}</span>.
         </p>
         <p className="text-caption text-muted">Copilot session folders already on this machine stay as they are.</p>
@@ -1196,7 +1196,7 @@ function ImportPreview({
         {...replace.props}
         onOpenChange={(open) => !open && !inFlight.current && replace.close()}
         title="Replace UAM data?"
-        description={`UAM replaces its Projects, Threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
+        description={`UAM replaces its projects, threads and settings with the ${countsText(preview.counts)} in this backup, then restarts. The current data is backed up first; Restore on that backup puts it back.`}
         confirmLabel="Replace UAM data"
         danger
         busy={busy}
@@ -1267,7 +1267,7 @@ function ProjectFolders({
             {skipped ? (
               <div className="flex flex-wrap items-center gap-2">
                 <p className="min-w-0 flex-1 text-caption text-muted">
-                  Skipped. It comes in archived, with its Threads.
+                  Skipped. It comes in archived, with its threads.
                 </p>
                 <Button size="sm" variant="secondary" onClick={() => onRemap(p.id, sameRemote?.dir ?? '')}>
                   Use a folder

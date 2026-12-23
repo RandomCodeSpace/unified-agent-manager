@@ -569,7 +569,7 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 // missing folder. An active Thread's next open restores the worktree; the
 // message names the control that makes the Thread active again.
 func removedWorktreeReason(branch, stage string) string {
-	reason := "This Thread's worktree was removed."
+	reason := "This thread's worktree was removed."
 	if branch != "" {
 		reason += " It worked on branch " + branch + "."
 	}
@@ -577,9 +577,9 @@ func removedWorktreeReason(branch, stage string) string {
 	case StageActive:
 		return reason + " Send a message to restore the worktree."
 	case StageArchived:
-		return reason + " Unarchive the Thread and send a message to restore the worktree."
+		return reason + " Unarchive the thread and send a message to restore the worktree."
 	}
-	return reason + " Reopen the Thread and send a message to restore the worktree."
+	return reason + " Reopen the thread and send a message to restore the worktree."
 }
 
 // taskFileDiff is one file of the task or turn scope: compared with HEAD,

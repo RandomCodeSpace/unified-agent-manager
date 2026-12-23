@@ -291,6 +291,6 @@ func TestTurnEndReadWhileBusyIsNotAWarning(t *testing.T) {
 			t.Fatalf("want one %s line: %s", level, logs)
 		}
 	}
-	kick(fmt.Errorf("%w: native changes are available when the Thread settles", agentapi.ErrBusy), "DEBUG")
+	kick(fmt.Errorf("%w: native changes are available when the thread settles", agentapi.ErrBusy), "DEBUG")
 	kick(errors.New("read failed"), "WARN")
 }

@@ -120,7 +120,7 @@ describe('Settings → SDD → Spec Kit extensions', () => {
     expect(dialog.getByText('2 commands, 1 hook')).toBeTruthy();
     expect(
       dialog.getByText(
-        "An extension's scripts and hooks run in this Project's Threads. Install only what your team trusts.",
+        "An extension's scripts and hooks run in this Project's threads. Install only what your team trusts.",
       ),
     ).toBeTruthy();
     expect(dialog.getByText('Not committed. Review it in Changes.')).toBeTruthy();

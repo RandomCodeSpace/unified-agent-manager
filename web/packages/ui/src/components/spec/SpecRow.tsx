@@ -275,7 +275,7 @@ function problemWords(
         body: (
           <>
             Found at <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm">{t.cli.path}</code> in your
-            login shell, outside the PATH UAM started with. A restart picks it up; running Threads continue after it.
+            login shell, outside the PATH UAM started with. A restart picks it up; running threads continue after it.
           </>
         ),
       };
@@ -291,7 +291,7 @@ function problemWords(
     case 'store_elsewhere':
       return {
         title: `This Project keeps its ${name} specs outside the repository.`,
-        body: `Its config sets a store, and UAM reads only inside the Thread's folder, so it cannot follow the steps.`,
+        body: `Its config sets a store, and UAM reads only inside the thread's folder, so it cannot follow the steps.`,
       };
   }
 }
@@ -478,7 +478,7 @@ export function SpecTopRow({
         <>
           <ToolBadge tool={t} />
           <p className="min-w-48 flex-1 text-ui text-body">
-            <strong className="font-semibold text-ink">This Project uses {name}.</strong> Build this Thread as a{' '}
+            <strong className="font-semibold text-ink">This Project uses {name}.</strong> Build this thread as a{' '}
             {WORK[t].thing}? UAM takes it through {WORK[t].steps}.
           </p>
           <span className="flex shrink-0 items-center gap-1">
@@ -557,7 +557,7 @@ export function SpecTopRow({
             ) : (
               <>
                 <strong className="font-semibold text-ink">{first.label} is installed on this machine.</strong> Set it
-                up in {project} and build this Thread as a {WORK[first.tool].thing}?
+                up in {project} and build this thread as a {WORK[first.tool].thing}?
               </>
             )}
           </p>

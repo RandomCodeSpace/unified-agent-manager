@@ -23,7 +23,7 @@ export async function startWorktreeThread(page: Page, project: Project, prompt: 
   await openHome(page);
   await newThread(page, project);
   await page
-    .getByRole('radiogroup', { name: 'Where this Thread runs' })
+    .getByRole('radiogroup', { name: 'Where this thread runs' })
     .getByRole('radio', { name: 'New worktree' })
     .click();
   if (yolo) await pickMode(page, 'Allow all');

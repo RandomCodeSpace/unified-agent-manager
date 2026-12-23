@@ -176,7 +176,7 @@ export function FeaturesPage({
               id="spec-tools"
               label="Spec-driven development"
               helpVisible
-              help="Offer Spec Kit or OpenSpec in new Threads and show the steps above the composer. UAM reads local files and sends the tool's commands. On by default."
+              help="Offer Spec Kit or OpenSpec in new threads and show the steps above the composer. UAM reads local files and sends the tool's commands. On by default."
               checked={settings.spec_tools}
               disabled={saving}
               onChange={(spec_tools) =>
@@ -204,7 +204,7 @@ export function FeaturesPage({
             id="check-gate"
             label="Check gate"
             helpVisible
-            help="After a turn that edited files, UAM runs the Project's check command and sends failures back to the agent. It does this in the Thread's folder, at most twice per message. It runs without asking, so only in Allow all Threads. Off by default."
+            help="After a turn that edited files, UAM runs the Project's check command and sends failures back to the agent. It does this in the thread's folder, at most twice per message. It runs without asking, so only in Allow all threads. Off by default."
             checked={!!settings.check_gate}
             disabled={saving}
             onChange={(check_gate) => void save({ check_gate })}
@@ -248,7 +248,7 @@ export function FeaturesPage({
             id="terminal"
             label="Terminal"
             helpVisible
-            help="High risk: anyone signed in can run shell commands on this machine as the uam user. A Thread's header opens the terminal in the project folder. No command asks for permission. Turning this off ends every open shell."
+            help="High risk: anyone signed in can run shell commands on this machine as the uam user. A thread's header opens the terminal in the project folder. No command asks for permission. Turning this off ends every open shell."
             checked={!!settings.terminal}
             disabled={saving}
             onChange={(terminal) => void save({ terminal })}

@@ -377,7 +377,7 @@ func (m *Manager) stopForeground(conv agentapi.Conversation) error {
 	case errors.Is(err, agentapi.ErrClosed):
 		return newError(http.StatusConflict, msgConversationClosed)
 	case errors.Is(err, agentapi.ErrBusy):
-		return newError(http.StatusConflict, "another operation on the Thread is in progress; try Stop again")
+		return newError(http.StatusConflict, "another operation on the thread is in progress; try Stop again")
 	default:
 		return newError(http.StatusBadGateway, "cancel failed: %s", shortError(err))
 	}

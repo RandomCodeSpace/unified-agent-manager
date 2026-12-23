@@ -12,9 +12,9 @@ async function opened() {
 }
 
 describe('Pipelines & reviews', () => {
-  test('Send failed pipelines back to the Thread is off by default, saves on, and shows a stored on', async () => {
+  test('Send failed pipelines back to the thread is off by default, saves on, and shows a stored on', async () => {
     const { user, section, unmount } = await opened();
-    const toggle = section.getByRole('switch', { name: 'Send failed pipelines back to the Thread' });
+    const toggle = section.getByRole('switch', { name: 'Send failed pipelines back to the thread' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
       /At most 2 rounds before your next message/,
@@ -40,7 +40,7 @@ describe('Pipelines & reviews', () => {
     const again = await opened();
     expect(
       again.section
-        .getByRole('switch', { name: 'Send failed pipelines back to the Thread' })
+        .getByRole('switch', { name: 'Send failed pipelines back to the thread' })
         .getAttribute('aria-checked'),
     ).toBe('true');
   });
@@ -50,7 +50,7 @@ describe('Pipelines & reviews', () => {
     const fetch = vi.spyOn(window, 'fetch');
     onTestFinished(() => fetch.mockRestore());
     for (const [name, body] of [
-      ['Send review comments back to the Thread', '{"review_feedback":true}'],
+      ['Send review comments back to the thread', '{"review_feedback":true}'],
       ['Merge when green', '{"merge_when_green":true}'],
       ['Ship', '{"ship":true}'],
     ]) {

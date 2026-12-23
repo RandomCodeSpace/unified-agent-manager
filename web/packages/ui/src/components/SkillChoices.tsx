@@ -135,7 +135,7 @@ export function SkillChoices({
       <p id={`${id}-note`} className="text-caption text-muted">
         {skills && !every && `${effective.filter((n) => names.includes(n)).length} of ${names.length} offered. `}
         UAM's own skills are always offered. A skill costs a request only its name.
-        {thread && (reason ? ` ${reason}` : ' Fixed when the Thread starts. The Project default is in Edit project.')}
+        {thread && (reason ? ` ${reason}` : ' Fixed when the thread starts. The Project default is in Edit project.')}
       </p>
     </div>
   );

@@ -636,7 +636,7 @@ export function EditProjectDialog({
           <Field
             id="edit-output-style"
             label="Output style"
-            hint="How agents in this Project's Threads write their replies; a Thread can pick its own in Tools."
+            hint="How agents in this Project's threads write their replies; a thread can pick its own in Tools."
             hintVisible
           >
             <Select
@@ -652,7 +652,7 @@ export function EditProjectDialog({
           <Field
             id="edit-branch-prefix"
             label="Branch prefix"
-            hint={`What this Project's new Thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`}
+            hint={`What this Project's new thread branches start with. Leave empty to use the one in Settings${globalPrefix ? ` (${globalPrefix})` : ', no prefix'}.`}
             hintVisible
           >
             <Input
@@ -702,7 +702,7 @@ export function EditProjectDialog({
         {!project.scratch && <DirectoryAccess key={project.id} id={project.id} project collapsed />}
         <section aria-labelledby="edit-skills" className="flex min-w-0 flex-col gap-1">
           <h3 id="edit-skills" className="text-caption text-muted">
-            Skills for new Threads
+            Skills for new threads
           </h3>
           <div className="max-h-64 overflow-y-auto overscroll-contain px-2">
             <SkillChoices projectId={project.id} value={skills} onChange={setSkills} />
