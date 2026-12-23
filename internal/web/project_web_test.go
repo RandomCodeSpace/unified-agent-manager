@@ -16,7 +16,7 @@ func TestProjectWebURLFromRemote(t *testing.T) {
 		"https://gitlab.example.com/group/sub/project.git":                  "https://gitlab.example.com/group/sub/project",
 		"git@gitlab.example.com:group/sub/project.git":                      "https://gitlab.example.com/group/sub/project",
 		"ssh://git@gitlab.example.com:2222/group/sub/project.git":           "https://gitlab.example.com/group/sub/project",
-		"https://user:secret@gitlab.example.com:8443/group/sub/project.git": "https://gitlab.example.com/group/sub/project",
+		"https://user:secret@gitlab.example.com:8443/group/sub/project.git": "https://gitlab.example.com:8443/group/sub/project",
 		"":                        "",
 		"/srv/git/repo.git":       "",
 		"file:///srv/git/repo":    "",

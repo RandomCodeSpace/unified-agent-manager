@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -379,18 +381,22 @@ func TestReviewRoundRemembersOnlySent(t *testing.T) {
 
 // gitLabReview is the GitLab fixture with merge request !5 on main, whose
 // one discussion is resolved or not, and a fake glab.
-func gitLabReview(t *testing.T, resolved bool) (gitLabWorkflowFixture, func() [][]string) {
+func gitLabReview(t *testing.T, resolved bool, change ...func(map[string]gitLabFixtureResponse)) (gitLabWorkflowFixture, func() [][]string) {
 	t.Helper()
 	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
-		// A fork's request with the same branch name comes first.
+		// A fork's request with the same branch name comes first, and GitLab's
+		// list still names the head before the last push.
 		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&per_page=20&source_branch=main"] = gitLabFixtureResponse{body: `[{"iid":6,"web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/6","sha":"` + gitLabFixtureSHA + `","draft":false,"source_project_id":9,"target_project_id":1,"target_branch":"main"},` +
-			`{"iid":5,"web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/5","sha":"` + gitLabFixtureSHA + `","draft":false,"source_project_id":1,"target_project_id":1,"target_branch":"main"}]`}
+			`{"iid":5,"web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/5","sha":"c0ed4435dee67886c476dcf2e5bec4459a471724","draft":false,"source_project_id":1,"target_project_id":1,"target_branch":"main"}]`}
 		r["projects/group%2Fsub%2Frepo/members/all/7"] = gitLabFixtureResponse{body: `{"access_level":30}`}
 		r["projects/group%2Fsub%2Frepo/members/all/8"] = gitLabFixtureResponse{body: `{"access_level":20}`}
 		r["user"] = gitLabFixtureResponse{body: `{"username":"me"}`}
-		r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":{"status":"success"}}`}
+		r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":{"status":"success","sha":"` + gitLabFixtureSHA + `"}}`}
 		r["projects/group%2Fsub%2Frepo/merge_requests/5/discussions?per_page=100"] = gitLabFixtureResponse{body: fmt.Sprintf(`[{"notes":[{"id":31,"body":"Use the helper.","author":{"id":7,"username":"bob"},"resolvable":true,"resolved":%t,"position":{"new_path":"a.go","new_line":3}},{"id":32,"body":"Mine.","author":{"id":1,"username":"me"},"resolvable":true,"resolved":%t},`+
 			`{"id":33,"body":"Reporter.","author":{"id":8,"username":"rita"},"resolvable":true,"resolved":%t},{"id":34,"body":"Outsider.","author":{"id":9,"username":"eve"},"resolvable":true,"resolved":%t}]}]`, resolved, resolved, resolved, resolved)}
+		for _, c := range change {
+			c(r)
+		}
 	})
 	var mu sync.Mutex
 	var glab [][]string
@@ -427,11 +433,79 @@ func TestReviewFeedbackAndMergeGitLab(t *testing.T) {
 
 	f, glab = gitLabReview(t, true)
 	f.m.reviewRound(t.Context(), f.source.ID, f.repo)
-	if got := glab(); len(got) != 1 || !slices.Equal(got[0], []string{"mr", "merge", "5", "--repo", "gitlab.example.com/group/sub/repo", "--squash", "--sha", f.sha, "--auto-merge", "--yes"}) {
+	if got := glab(); len(got) != 1 || !slices.Equal(got[0], []string{"mr", "merge", "5", "--repo", "https://gitlab.example.com/group/sub/repo", "--squash", "--sha", f.sha, "--auto-merge", "--yes"}) {
 		t.Fatalf("glab = %q", got)
 	}
 	if got := sentTexts(f.prov.Last()); len(got) != 0 {
 		t.Fatalf("resolved discussions were sent: %q", got)
+	}
+}
+
+// Directly after a push GitLab still has the passed pipeline of the commit
+// before, and calls the request mergeable. The pipeline of the merged result has
+// a commit of its own, which counts when it is made of the head.
+func TestMergeWhenGreenOnGitLabNeedsThePipelineOfTheHead(t *testing.T) {
+	const of, before, gone = "c0ed4435dee67886c476dcf2e5bec4459a471724", "d1fe5546eff78997d587edf3f6cfd5560b582835", "e2af6657faa89aa8e698fea4a7dae6671c693946"
+	for pipeline, want := range map[string]int{
+		`{"status":"success","sha":"` + of + `","ref":"main"}`:                                     0,
+		`{"status":"success","sha":"` + of + `","ref":"refs/merge-requests/5/merge"}`:              1,
+		`{"status":"success","sha":"` + before + `","ref":"refs/merge-requests/5/merge"}`:          0,
+		`{"status":"success","sha":"` + gone + `","ref":"refs/merge-requests/5/merge"}`:            0,
+		`{"status":"success","sha":"` + gitLabFixtureSHA + `","ref":"refs/merge-requests/5/head"}`: 1,
+		`{"status":"running","sha":"` + gitLabFixtureSHA + `","ref":"main"}`:                       0,
+		`null`: 0,
+	} {
+		f, glab := gitLabReview(t, true, func(r map[string]gitLabFixtureResponse) {
+			r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":` + pipeline + `}`}
+			// The target's commit comes first, as GitLab makes it.
+			r["projects/group%2Fsub%2Frepo/repository/commits/"+of] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + gitLabFixtureSHA + `"]}`}
+			r["projects/group%2Fsub%2Frepo/repository/commits/"+before] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + of + `"]}`}
+		})
+		f.m.reviewRound(t.Context(), f.source.ID, f.repo)
+		if got := glab(); len(got) != want {
+			t.Errorf("pipeline %s: glab = %q, want %d merges", pipeline, got, want)
+		}
+	}
+}
+
+// glab runs from where the sign-in is read with it: the service's PATH, which
+// can be a folder of one user.
+func TestRunGlabFromThePath(t *testing.T) {
+	t.Parallel()
+	m := &Manager{}
+	api := newGitLabClient(nil)
+	m.glab.useClient(api)
+	api.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
+	if _, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "merge"); !errors.Is(err, errGlabMissing) {
+		t.Fatalf("without glab: %v", err)
+	}
+	bin := filepath.Join(t.TempDir(), "glab")
+	noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$2\" = rebase ] && { echo no rights >&2; exit 1; }\necho \"$GLAB_CHECK_UPDATE $GITLAB_TOKEN $*\"\n"), 0o700))
+	api.lookPath = func(string) (string, error) { return bin, nil }
+	if out, err := m.runGlab(t.Context(), t.TempDir(), []string{"GITLAB_TOKEN=x"}, "mr", "merge", "5"); err != nil || out != "false x mr merge 5\n" {
+		t.Fatalf("glab = %q, %v", out, err)
+	}
+	if _, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "rebase", "5"); err == nil || !strings.Contains(err.Error(), "no rights") {
+		t.Fatalf("a refused rebase: %v", err)
+	}
+}
+
+// An answer that is cut is no answer, and what glab says of a failure can name
+// the credential it used.
+func TestRunGlabLongAnswerAndCredentials(t *testing.T) {
+	t.Parallel()
+	m := &Manager{}
+	api := newGitLabClient(nil)
+	m.glab.useClient(api)
+	bin := filepath.Join(t.TempDir(), "glab")
+	noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = mr ] && { echo 'Get https://oauth2:fake-word@git.corp.example/api/v4: PRIVATE-TOKEN: "+gitLabFakeToken+" is refused' >&2; exit 1; }\nhead -c 1048577 /dev/zero\n"), 0o700))
+	api.lookPath = func(string) (string, error) { return bin, nil }
+	if out, err := m.runGlab(t.Context(), t.TempDir(), nil, "issue", "list"); out != "" || !errors.Is(err, errGlabLong) {
+		t.Errorf("a long answer = %d bytes, %v", len(out), err)
+	}
+	_, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "merge")
+	if err == nil || !strings.Contains(err.Error(), "is refused") || strings.Contains(err.Error(), gitLabFakeToken) || strings.Contains(err.Error(), "fake-word") {
+		t.Errorf("a refusal = %v", err)
 	}
 }
 

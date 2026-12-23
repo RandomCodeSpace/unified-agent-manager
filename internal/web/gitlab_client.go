@@ -89,9 +89,29 @@ func (e *gitLabAPIError) Error() string {
 		return "The GitLab resource is unavailable or the account cannot access it."
 	case http.StatusTooManyRequests:
 		return "GitLab is rate limiting requests. Try again later."
-	default:
-		return "GitLab could not complete the request."
+	case 0:
+		return "GitLab could not be reached. Check its address and the network."
 	}
+	if e.StatusCode >= 300 && e.StatusCode < 400 {
+		return errGitLabPage.Error()
+	}
+	return fmt.Sprintf("GitLab could not complete the request (status %d). Try again later.", e.StatusCode)
+}
+
+var (
+	// errGitLabPage is a web page in place of data, such as the sign-in page of
+	// a proxy in front of GitLab.
+	errGitLabPage = errors.New("GitLab answered with a web page, not with data. A sign-in page or a proxy can be in front of it")
+	errGitLabSlow = fmt.Errorf("GitLab did not answer within %d seconds. Try again later", glabTimeout/time.Second)
+)
+
+// gitLabSlow is err, or errGitLabSlow when the limit of one read ended it and
+// not the caller.
+func gitLabSlow(caller, limit context.Context, err error) error {
+	if caller.Err() == nil && errors.Is(limit.Err(), context.DeadlineExceeded) {
+		return errGitLabSlow
+	}
+	return err
 }
 
 type gitLabPipelineResponse struct {
@@ -123,8 +143,9 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 		ID                int64  `json:"id"`
 		PathWithNamespace string `json:"path_with_namespace"`
 		WebURL            string `json:"web_url"`
+		Builds            string `json:"builds_access_level"`
 	}
-	if _, err := gitLabGetJSON(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err != nil {
+	if err := gitLabGetKnown(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err != nil {
 		return result, err
 	}
 	if project.ID <= 0 || !strings.EqualFold(project.PathWithNamespace, gate.Path) || (projectID > 0 && project.ID != projectID) {
@@ -140,8 +161,11 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	if pipelineID == 0 {
 		query := url.Values{"sha": {sha}, "ref": {branch}, "order_by": {"id"}, "sort": {"desc"}, "per_page": {"1"}, "page": {"1"}}
 		var pipelines []gitLabPipelineResponse
-		if _, err := gitLabGetJSON(ctx, gate, base+"/pipelines?"+query.Encode(), &pipelines); err != nil {
-			return result, err
+		// A project with CI/CD off has none, and answers 403 to the question.
+		if project.Builds != "disabled" {
+			if _, err := gitLabGetJSON(ctx, gate, base+"/pipelines?"+query.Encode(), &pipelines); err != nil {
+				return result, err
+			}
 		}
 		if len(pipelines) == 0 {
 			var err error
@@ -173,9 +197,15 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	return result, err
 }
 
+// gitLabMatchingPipeline reports whether p is of the exact commit and branch. A
+// project can run its pipelines for merge requests only: GitLab answers with
+// them when it is asked for the source branch, and names the request as their
+// ref.
 func gitLabMatchingPipeline(p gitLabPipelineResponse, projectID int64, sha, branch string) bool {
-	return p.ID > 0 && p.ProjectID == projectID && p.SHA == sha && p.Ref == branch
+	return p.ID > 0 && p.ProjectID == projectID && p.SHA == sha && (p.Ref == branch || gitLabRequestRef.MatchString(p.Ref))
 }
+
+var gitLabRequestRef = regexp.MustCompile(`^refs/merge-requests/[0-9]+/head$`)
 
 func gitLabReadJobs(ctx context.Context, gate glabGate, base string, pipeline gitLabPipelineResponse) ([]GitLabJob, error) {
 	jobs := make([]GitLabJob, 0)
@@ -221,7 +251,12 @@ func gitLabReadMergeRequests(ctx context.Context, gate glabGate, base, sha, bran
 			SourceProjectID int64  `json:"source_project_id"`
 		}
 		endpoint := fmt.Sprintf("%s/repository/commits/%s/merge_requests?per_page=%d&page=%d", base, sha, gitLabPageSize, page)
-		if _, err := gitLabGetJSON(ctx, gate, endpoint, &batch); err != nil {
+		_, err := gitLabGetJSON(ctx, gate, endpoint, &batch)
+		var refused *gitLabAPIError
+		if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
+			return mrs, nil // the project was read, so it is the commit: not pushed yet
+		}
+		if err != nil {
 			return nil, err
 		}
 		count += len(batch)
@@ -244,18 +279,55 @@ func gitLabReadMergeRequests(ctx context.Context, gate glabGate, base, sha, bran
 }
 
 // gitLabGetJSON reads an API v4 endpoint into into, its body bounded.
-func gitLabGetJSON(ctx context.Context, gate glabGate, endpoint string, into any) (http.Header, error) {
-	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
+func gitLabGetJSON(caller context.Context, gate glabGate, endpoint string, into any) (http.Header, error) {
+	ctx, cancel := context.WithTimeout(caller, glabTimeout)
 	defer cancel()
 	resp, err := gate.client().get(ctx, gate, "api/v4/"+endpoint)
 	if err != nil {
-		return nil, err
+		return nil, gitLabSlow(caller, ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if json.NewDecoder(io.LimitReader(resp.Body, gitLabResponseLimit)).Decode(into) != nil {
-		return nil, errors.New("GitLab returned an invalid or oversized response")
+		if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+			return nil, errGitLabPage
+		}
+		return nil, gitLabSlow(caller, ctx, errors.New("GitLab returned an invalid or oversized response"))
 	}
 	return resp.Header, nil
+}
+
+// gitLabKnownFor is how long an answer that hardly changes is kept.
+const gitLabKnownFor = 10 * time.Minute
+
+type gitLabKnown struct {
+	body json.RawMessage
+	at   time.Time
+}
+
+// gitLabGetKnown is gitLabGetJSON for what each pass asks and what hardly
+// changes: the project of an origin, and the account.
+func gitLabGetKnown(ctx context.Context, gate glabGate, endpoint string, into any) error {
+	c := gate.client()
+	key := gate.glabHost() + "\n" + c.gitLabBase(gate) + "\n" + endpoint
+	c.mu.Lock()
+	known, ok := c.known[key]
+	c.mu.Unlock()
+	if !ok || c.now().Sub(known.at) >= gitLabKnownFor {
+		known = gitLabKnown{at: c.now()}
+		if _, err := gitLabGetJSON(ctx, gate, endpoint, &known.body); err != nil {
+			return err
+		}
+	}
+	if json.Unmarshal(known.body, into) != nil {
+		return errors.New("GitLab returned an invalid or oversized response")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.known == nil || len(c.known) > 1000 {
+		c.known = make(map[string]gitLabKnown)
+	}
+	c.known[key] = known
+	return nil
 }
 
 func gitLabResponseError(status int, headers http.Header) *gitLabAPIError {
@@ -283,7 +355,8 @@ func gitLabValidSHA(sha string) bool {
 }
 
 // gitLabSafeURL keeps an address GitLab returned when it is on the
-// project's web host (gate.Web's scheme and host) or https on the remote's.
+// project's web host (gate.Web's scheme and host), where its API is, or https
+// on the remote's.
 func gitLabSafeURL(gate glabGate, raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil {
@@ -291,6 +364,9 @@ func gitLabSafeURL(gate glabGate, raw string) string {
 	}
 	web, webErr := url.Parse(gate.Web)
 	onWeb := gate.Web != "" && webErr == nil && u.Scheme == web.Scheme && strings.EqualFold(u.Host, web.Host)
+	if base, err := url.Parse(gate.base); err == nil && gate.base != "" {
+		onWeb = onWeb || u.Scheme == base.Scheme && strings.EqualFold(u.Host, base.Host)
+	}
 	if !onWeb && (u.Scheme != "https" || !strings.EqualFold(u.Host, gate.Host)) {
 		return ""
 	}
@@ -298,24 +374,24 @@ func gitLabSafeURL(gate glabGate, raw string) string {
 }
 
 // readGitLabJobTrace keeps the last gitLabTraceLimit bytes of a job log.
-func readGitLabJobTrace(ctx context.Context, gate glabGate, projectID, jobID int64) (GitLabJobTrace, error) {
+func readGitLabJobTrace(caller context.Context, gate glabGate, projectID, jobID int64) (GitLabJobTrace, error) {
 	if !gitLabValidGate(gate) || projectID <= 0 || jobID <= 0 {
 		return GitLabJobTrace{}, errors.New("GitLab requires a valid project and job")
 	}
-	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
+	ctx, cancel := context.WithTimeout(caller, glabTimeout)
 	defer cancel()
 	resp, err := gate.client().get(ctx, gate, fmt.Sprintf("api/v4/projects/%d/jobs/%d/trace", projectID, jobID))
 	if err != nil {
-		return GitLabJobTrace{}, err
+		return GitLabJobTrace{}, gitLabSlow(caller, ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	tail := tailBuffer{limit: gitLabTraceLimit}
 	n, err := io.Copy(&tail, resp.Body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return GitLabJobTrace{}, ctx.Err()
+		if caller.Err() != nil {
+			return GitLabJobTrace{}, caller.Err()
 		}
-		return GitLabJobTrace{}, errors.New("GitLab job log could not be read")
+		return GitLabJobTrace{}, gitLabSlow(caller, ctx, errors.New("GitLab job log could not be read"))
 	}
 	return GitLabJobTrace{Text: redactTraceCredentials(displaytext.SanitizeText(tail.String())), Truncated: n > gitLabTraceLimit}, nil
 }

@@ -101,8 +101,9 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	switch r := d.PermissionRequest.(type) {
 	case *rpc.PermissionRequestShell:
 		in.Command = r.FullCommandText
-		if r.ResolvedWorkingDirectory != nil {
-			in.Cwd = *r.ResolvedWorkingDirectory
+		in.Cwd = deref(r.ResolvedWorkingDirectory)
+		if in.Cwd == "" && agentID == "" {
+			in.Cwd = c.shellDirs[in.ToolCallID]
 		}
 	case *rpc.PermissionRequestURL:
 		in.URLs = []string{r.URL}
@@ -115,7 +116,7 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	}
 	switch r := d.PromptRequest.(type) {
 	case *rpc.PermissionPromptRequestPath:
-		in.PathAccess = string(r.AccessKind)
+		in.PathAccess = cmp.Or(string(r.AccessKind), "path")
 		in.Command = cmp.Or(in.Command, deref(r.FullCommandText))
 	case *rpc.PermissionPromptRequestCommands:
 		in.Command = cmp.Or(in.Command, r.FullCommandText)
@@ -135,6 +136,37 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	add(agentapi.Option{ID: "reject", Label: "Deny", Reject: true}, &rpc.PermissionDecisionReject{})
 	c.pending[d.RequestID] = in
 	c.emitInteractionLocked(in)
+}
+
+// shellStartArgs are the arguments of a bash call that change nothing in where
+// its command starts.
+var shellStartArgs = []string{"command", "description", "mode", "initial_wait"}
+
+// noteShellDir keeps the folder that the main agent's shell call in starts in,
+// because the CLI does not put it into the permission request (1.0.129). The CLI
+// starts each command afresh in the session's folder, which the hook names. A
+// call that names a shell (shellId) can run where that one was made, and what an
+// argument not known here does is not known: then the request has no folder, nor
+// has it one after a call that did not run (allowed).
+func (c *conversation) noteShellDir(in copilot.PreToolUseHookInput, allowed bool) {
+	if in.AgentID != "" || in.ToolCallID == "" {
+		return
+	}
+	args, _ := in.ToolArgs.(map[string]any)
+	known := allowed && in.ToolName == "bash" && args != nil
+	for arg := range args {
+		known = known && slices.Contains(shellStartArgs, arg)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.shellDirs, in.ToolCallID)
+	if !known {
+		return
+	}
+	if c.shellDirs == nil || len(c.shellDirs) >= maxToolCalls {
+		c.shellDirs = map[string]string{}
+	}
+	c.shellDirs[in.ToolCallID] = in.WorkingDirectory
 }
 
 // approveOnce is the option that allows one request and nothing more.

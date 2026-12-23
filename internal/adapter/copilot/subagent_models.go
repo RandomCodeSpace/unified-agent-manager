@@ -45,7 +45,9 @@ func (c *conversation) preToolUse(in copilot.PreToolUseHookInput, _ copilot.Hook
 	}
 	// The last decision for a call ID wins: a deny drops the record an
 	// earlier allow kept.
-	c.tools.noteMainAgentCall(in.ToolName, in.ToolCallID, err == nil && (out == nil || out.PermissionDecision != "deny"))
+	allowed := err == nil && (out == nil || out.PermissionDecision != "deny")
+	c.tools.noteMainAgentCall(in.ToolName, in.ToolCallID, allowed)
+	c.noteShellDir(in, allowed)
 	return out, err
 }
 

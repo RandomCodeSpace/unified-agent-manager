@@ -37,8 +37,9 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if err != nil || !strings.Contains(first.Error, "rate limiting") {
 		t.Fatalf("first rate limit: %+v, %v", first, err)
 	}
-	if got := gitLabLimitsCalls(t, gate); got != 1 {
-		t.Fatalf("requests=%d, want 1", got)
+	// The project's address, then its pipeline.
+	if got := gitLabLimitsCalls(t, gate); got != 2 {
+		t.Fatalf("requests=%d, want 2", got)
 	}
 	g.m.gitlab.work.Lock()
 	until := g.m.gitlab.retryAt[gate.Host]
@@ -49,7 +50,7 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := gitLabLimitsCalls(t, gate); got != 1 {
+	if got := gitLabLimitsCalls(t, gate); got != 2 {
 		t.Fatalf("request repeated during backoff: %d", got)
 	}
 	// Another Task on the same host must share the server's backoff.

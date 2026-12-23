@@ -403,7 +403,8 @@ func TestGitLabAPIBase(t *testing.T) {
 		"http://gitlab.example.com/group/repo.git":       "https://gitlab.example.com",
 		"http://127.0.0.1:8929/group/repo.git":           "http://127.0.0.1:8929",
 		"http://localhost:8929/group/repo.git":           "http://localhost:8929",
-		"/srv/repo":                                      "",
+		"ssh://git@[2001:db8::1]:2222/group/repo.git":    "https://[2001:db8::1]",
+		"/srv/repo": "",
 	} {
 		if got := gitLabAPIBase(remote); got != want {
 			t.Errorf("gitLabAPIBase(%q) = %q, want %q", remote, got, want)
@@ -425,6 +426,10 @@ func TestGitLabHostSettings(t *testing.T) {
 		if w := ts.do(http.MethodPatch, "/api/settings", body, auth); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s = %d %s", body, w.Code, w.Body)
 		}
+	}
+	// A host with a port is one of its own; the usual port goes.
+	if w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_hosts":[{"host":"gitlab.example.com:8443"},{"host":"gitlab.example.com:443"}]}`, auth); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `{"host":"gitlab.example.com:8443","token_present":false}`) || !strings.Contains(w.Body.String(), `{"host":"gitlab.example.com","token_present":false}`) {
+		t.Fatalf("ports = %d %s", w.Code, w.Body)
 	}
 	w := ts.do(http.MethodPatch, "/api/settings", `{"gitlab_hosts":[{"host":" https://GitLab.Example.com/ ","auth_source":"pat","token":"glpat-secret-value"}]}`, auth)
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "glpat-secret") || !strings.Contains(w.Body.String(), `"gitlab_hosts":[{"host":"gitlab.example.com","auth_source":"pat","token_present":true}]`) {

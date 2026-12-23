@@ -65,7 +65,7 @@ func branchLinkFromRemote(remote string) (string, bool) {
 	if host == "github.com" {
 		tree = "/tree/"
 	}
-	link, err := cleanBranchLink((&url.URL{Scheme: "https", Host: host, Path: "/" + path}).String() + tree + branchPlaceholder)
+	link, err := cleanBranchLink(glabGate{Host: host, base: gitLabAPIBase(remote)}.address("/"+path) + tree + branchPlaceholder)
 	return link, err == nil
 }
 
@@ -77,12 +77,10 @@ func (m *Manager) detectBranchLink(ctx context.Context, dir string) (link string
 	if !ok {
 		return "", false, false
 	}
-	if gate, gitLab := glabOriginFromRemote(dir, remote); gitLab {
-		gate.api = m.glab.client()
-		if web := m.glab.withWeb(ctx, gate).Web; web != "" {
-			if clean, err := cleanBranchLink(web + "/-/tree/" + branchPlaceholder); err == nil {
-				return clean, true, true
-			}
+	if gate, gitLab := m.glab.originOf(ctx, dir, remote); gitLab {
+		gate = m.glab.withWeb(ctx, gate)
+		if clean, err := cleanBranchLink(gate.webURL() + "/-/tree/" + branchPlaceholder); err == nil {
+			return clean, gate.Web != "", true
 		}
 	}
 	link, ok = branchLinkFromRemote(remote)

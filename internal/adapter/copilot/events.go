@@ -381,6 +381,9 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 		}
 	case *rpc.ToolExecutionCompleteData:
+		if agentID == "" {
+			delete(c.shellDirs, d.ToolCallID)
+		}
 		// Its item follows. A failed task call may say why its subagent ended.
 		if sa, ok := c.subs.apply(ev); ok {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})

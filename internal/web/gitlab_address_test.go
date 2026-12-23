@@ -133,7 +133,7 @@ func newOwnGitLab(t *testing.T, g *ownGitLab, remote string, setup func(c *gitLa
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- the test's own server
 	}
 	api.getenv = func(name string) string {
-		return map[string]string{"GITLAB_TOKEN": gitLabFakeToken, "GITLAB_HOST": "127.0.0.1"}[name]
+		return map[string]string{"GITLAB_TOKEN": gitLabFakeToken, "GITLAB_HOST": at}[name]
 	}
 	if setup != nil {
 		setup(api)
@@ -162,6 +162,46 @@ func tools(said map[string]string) func(c *gitLabClient) {
 				return out, nil
 			}
 			return "", errors.New("not said")
+		}
+	}
+}
+
+// A project has one name, whatever its origin: for the Ship and the merge of a
+// request, for the issues and for the pipelines. It is the one that has the
+// sign-in.
+func TestOneNameForAProject(t *testing.T) {
+	t.Parallel()
+	const at = "gitlab.corp.example:8443"
+	g := &ownGitLab{host: at, path: "group/sub/project", ssh: "ssh://git@ssh.corp.example:2222/group/sub/project.git"}
+	h := newOwnGitLab(t, g, g.ssh, known(at))
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state = "opened" })
+	if _, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"open_issues": true}}); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, remote := range []string{g.ssh, "https://" + at + "/group/sub/project.git"} {
+		names["Ship of "+remote] = h.m.shipRepo(t.Context(), h.wt, remote, g.path)
+	}
+	req, err := h.m.findRequest(t.Context(), h.wt, h.branch, "main", false)
+	if err != nil || req == nil {
+		t.Fatalf("request = %+v, %v", req, err)
+	}
+	names["merge"] = req.repo
+	h.m.mu.Lock()
+	project := h.m.sessions[h.id].projectID
+	h.m.mu.Unlock()
+	issues, ok, err := h.m.issueRepo(t.Context(), project)
+	if !ok || err != nil {
+		t.Fatalf("issues = %+v, %v", issues, err)
+	}
+	names["issues"] = issues.arg()
+	_, _, gate, _, err := h.m.gitLabSelection(t.Context(), h.id)
+	noErr(t, err)
+	names["pipelines"] = gate.repoArg()
+	for of, name := range names {
+		if name != "https://"+at+"/group/sub/project" {
+			t.Errorf("%s: %s", of, name)
 		}
 	}
 }
@@ -383,9 +423,10 @@ func TestPushRefused(t *testing.T) {
 func TestCredentialHelperHearsThePort(t *testing.T) {
 	t.Parallel()
 	for remote, want := range map[string]string{
-		"https://git.example.com:8443/group/project.git":   "git.example.com:8443",
-		"https://git.example.com/group/project.git":        "git.example.com",
-		"ssh://git@git.example.com:2222/group/project.git": "git.example.com",
+		"https://git.example.com:8443/group/project.git":   "https\nhost=git.example.com:8443",
+		"https://git.example.com/group/project.git":        "https\nhost=git.example.com",
+		"ssh://git@git.example.com:2222/group/project.git": "https\nhost=git.example.com",
+		"http://localhost:8080/group/project.git":          "http\nhost=localhost:8080",
 	} {
 		c := newGitLabClient(nil)
 		c.getenv = func(string) string { return "" }
@@ -396,7 +437,7 @@ func TestCredentialHelperHearsThePort(t *testing.T) {
 			return "username=me\npassword=glpat-x\n", nil
 		}
 		gate, ok := glabOriginFromRemote("", remote)
-		if tok, err := c.token(t.Context(), gate, nil); !ok || err != nil || tok.token != "glpat-x" || asked != "protocol=https\nhost="+want+"\n\n" {
+		if tok, err := c.token(t.Context(), gate, nil); !ok || err != nil || tok.token != "glpat-x" || asked != "protocol="+want+"\n\n" {
 			t.Errorf("%s asked for %q: %+v, %v", remote, asked, tok, err)
 		}
 	}
@@ -409,7 +450,7 @@ func TestSubfolderIsFoundWithoutRegardToCase(t *testing.T) {
 	gate, _ := glabOriginFromRemote(t.TempDir(), "https://git.corp.example/GitLab/group/project.git")
 	gate.api = newGitLabClient(nil)
 	tools(map[string]string{"glab config get subfolder --host git.corp.example": "gitlab\n"})(gate.api)
-	if at := gitLabElsewhere(t.Context(), gate); len(at) == 0 || at[0].gate.base != "https://git.corp.example/gitlab" || at[0].gate.Path != "group/project" {
-		t.Fatalf("places = %+v", at)
+	if gate = gate.placed(t.Context()); gate.base != "https://git.corp.example/gitlab" || gate.Path != "group/project" {
+		t.Fatalf("placed = %+v", gate)
 	}
 }

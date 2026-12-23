@@ -404,28 +404,35 @@ Clear the field to have no branch link.
 UAM reads merge requests, pipelines and issues from GitLab with your account.
 
 1. Open **Settings → Accounts → GitLab**. Choose **Add host**.
-2. Enter the host. Choose how UAM signs in, or keep **Auto**.
+2. Enter the host, with its port if the address has one: `example.com:8443`. Choose
+   how UAM signs in, or keep **Auto**.
 3. Choose **Save hosts**, then **Check access**.
 
 **Auto** tries a saved token, then `GITLAB_TOKEN` or `GL_TOKEN` of the service,
 then Git Credential Manager, then `glab`. UAM uses the two variables only for
 `GITLAB_HOST` (`gitlab.com` if it is not set) and for hosts you added here. If
-your hosts need different tokens, choose a source for each.
+your hosts need different tokens, choose a source for each. A sign-in is for one host
+and one port: UAM does not send it to another port of the same host.
 
 **Check access** tests the first host of the list. It shows the account, the
 rights of the token and its end date. It does not test a Project.
 
+Ship and **Merge when green** merge with `glab`. It must be on the PATH of the
+service and signed in to the host. Threads from open issues need it too.
+
 **The address of your GitLab.** UAM reads it from `origin`. Groups in groups, a port
 and a GitLab in a subfolder, such as `https://example.com/gitlab/`, need no setting
-with an `https` origin. An `ssh` origin does not have all of this:
+with an `https` origin. Sign in with the port, here or with
+`glab auth login --hostname example.com:8443`. An `ssh` origin does not have all of
+this:
 
-- If `ssh` uses another host than the web page, add the web host here. UAM uses it when
-  GitLab says that the project has this `ssh` address.
-- If the web page has a port or a subfolder, tell `glab`: `glab config set --global
-  api_host example.com:8443 --host example.com`, and `subfolder` in the same way.
+- If `ssh` uses another host or port than the web page, add the web host here. UAM uses
+  it when GitLab says that the project has this `ssh` address.
+- If the web page is in a subfolder, tell `glab`: `glab config set --global
+  subfolder gitlab --host example.com`. If the sign-in of `glab` has no port, tell it
+  the port in the same way: `api_host example.com:8443`.
 
-This is so for merge requests and merged branches. Pipelines and issues use the address
-of `origin` as it is.
+**Check access** makes UAM read the settings of `glab` again.
 
 ## GitLab links and pipelines
 
@@ -434,6 +441,10 @@ and pipeline. Open the pipeline to see its jobs, read the **Log** of a failed
 job, or choose **Investigate** to start a Thread that looks for the cause.
 Check the commit before you act: the pipeline can belong to a commit that the
 Thread did not make. **No pipeline** tells why none shows.
+
+UAM asks for a pipeline each minute until it ends. When a commit has none, UAM asks
+each ten minutes after a while, and each hour after an hour. A push or **Refresh**
+asks at once.
 
 Two switches in **Settings → Threads → Pipelines & reviews** act on a failure
 by themselves. Both are off by default and cost credits.

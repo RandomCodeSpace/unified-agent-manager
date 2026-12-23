@@ -179,6 +179,80 @@ func TestGlabStatusUnavailable(t *testing.T) {
 			t.Fatalf("status = %+v", got)
 		}
 	})
+	// Outside a project, a host with a port is asked on it, with glab's sign-in
+	// for it.
+	t.Run("port", func(t *testing.T) {
+		t.Parallel()
+		api := glabStatusClient(t, glabStatusFixture)
+		api.getenv = func(string) string { return "" }
+		api.lookPath = func(string) (string, error) { return "/usr/bin/glab", nil }
+		api.run = func(_ context.Context, _, _ string, _ []string, _ string, args ...string) (string, error) {
+			return map[string]string{
+				"config get host": "gitlab.example.test:8443\n",
+				"config get user --host gitlab.example.test:8443":  "alex\n",
+				"config get token --host gitlab.example.test:8443": gitLabFakeToken + "\n",
+			}[strings.Join(args, " ")], nil
+		}
+		got := glabStatusManager(t, api).checkGlabStatus(t.Context(), "")
+		if !got.Authenticated || got.Hostname != "gitlab.example.test:8443" || got.AuthSource != gitLabAuthGlab {
+			t.Fatalf("status = %+v", got)
+		}
+	})
+	// A project that was found by the settings glab had before is looked for again.
+	t.Run("new settings", func(t *testing.T) {
+		t.Parallel()
+		m := glabStatusManager(t, glabStatusClient(t, glabStatusFixture))
+		m.glab.webs = map[string]glabWeb{"git@ssh.example.test:group/repo.git": {found: gitLabFound{host: "old.example.test", web: "https://old.example.test/group/repo"}}}
+		m.checkGlabStatus(t.Context(), "")
+		if len(m.glab.webs) != 0 {
+			t.Fatalf("kept %+v", m.glab.webs)
+		}
+	})
+	// Without a sign-in for the port the message names the command for it.
+	t.Run("port without sign-in", func(t *testing.T) {
+		t.Parallel()
+		api := glabStatusClient(t, glabStatusFixture)
+		api.getenv = func(name string) string { return map[string]string{"GITLAB_HOST": "gitlab.example.test:8443"}[name] }
+		tools(map[string]string{"glab config get user --host gitlab.example.test": "alex\n", "glab config get token --host gitlab.example.test": gitLabFakeToken + "\n"})(api)
+		if got := glabStatusManager(t, api).checkGlabStatus(t.Context(), ""); got.Authenticated || !strings.Contains(got.Message, "glab auth login --hostname gitlab.example.test:8443 ") {
+			t.Fatalf("status = %+v", got)
+		}
+	})
+	// Two projects on two ports of a host: the one asked about is checked.
+	t.Run("project on the port", func(t *testing.T) {
+		t.Parallel()
+		api := glabStatusClient(t, glabStatusFixture)
+		m := glabStatusManager(t, api)
+		m.projects = map[string]*Project{}
+		for id, remote := range map[string]string{"a": "https://gitlab.example.test:9443/group/repo.git", "b": "https://gitlab.example.test:8443/group/repo.git"} {
+			m.projects[id] = &Project{ID: id, Dir: glabTestRepo(t, remote)}
+		}
+		if gate, ok := m.gitLabProjectForHost(t.Context(), "gitlab.example.test:8443"); !ok || gate.base != "https://gitlab.example.test:8443" {
+			t.Errorf("project = %+v", gate)
+		}
+		if gate, ok := m.gitLabProjectForHost(t.Context(), "gitlab.example.test"); ok {
+			t.Errorf("a project on another port = %+v", gate)
+		}
+	})
+	// What is not about the credential is not said of it.
+	t.Run("no-answer", func(t *testing.T) {
+		t.Parallel()
+		for status, want := range map[int]string{
+			http.StatusBadGateway: "GitLab could not complete the request (status 502). Try again later.",
+			http.StatusOK:         errGitLabPage.Error() + ".",
+			http.StatusForbidden:  "GitLab did not accept the credential.",
+		} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, "<html></html>")
+			}))
+			t.Cleanup(srv.Close)
+			if got := glabStatusManager(t, gitLabTestClient(srv)).checkGlabStatus(t.Context(), ""); got.Authenticated || !strings.HasPrefix(got.Message, want) {
+				t.Errorf("%d: status = %+v", status, got)
+			}
+		}
+	})
 	t.Run("github", func(t *testing.T) {
 		t.Parallel()
 		api := glabStatusClient(t, glabStatusFixture)

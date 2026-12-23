@@ -214,6 +214,56 @@ func TestShipAsksForCommitsNotPushed(t *testing.T) {
 	}
 }
 
+// GitLab has a push on the branch some seconds before the request has it, and
+// its list of requests names the head before for hours. Neither costs a round
+// or holds the merge.
+func TestShipWaitsForGitLabToTakeInAPush(t *testing.T) {
+	t.Parallel()
+	fixed := func(t *testing.T) *shipHost {
+		h := newShipHost(t, false)
+		h.set(func(h *shipHost) { h.checks = "failed" })
+		h.ship(true)
+		h.openRequest()
+		h.pass()
+		h.turn(2, func() {
+			before := h.local()
+			h.push("work.txt", "fixed\n")
+			h.set(func(h *shipHost) { h.taken, h.listed, h.checks = before, before, "success" })
+		})
+		h.pass()
+		if v := h.view(); v.State != shipFixing || v.Round != 1 || len(sentTexts(h.conv)) != 2 {
+			t.Fatalf("while the push is taken in = %+v, messages %q", v, sentTexts(h.conv))
+		}
+		return h
+	}
+	t.Run("later", func(t *testing.T) {
+		t.Parallel()
+		h := fixed(t)
+		h.set(func(h *shipHost) { h.taken = "" })
+		h.want(shipMerged, "")
+		if h.merges() != 1 || len(sentTexts(h.conv)) != 2 {
+			t.Fatalf("%d merges, messages %q", h.merges(), sentTexts(h.conv))
+		}
+	})
+	t.Run("never", func(t *testing.T) {
+		t.Parallel()
+		h := fixed(t)
+		h.later(shipOpenWait)
+		h.want(shipFixing, shipCommits)
+	})
+	t.Run("a click", func(t *testing.T) {
+		t.Parallel()
+		h := newShipHost(t, false)
+		before := h.local()
+		h.push("work.txt", "work\n")
+		h.set(func(h *shipHost) { h.state, h.listed, h.checks = "opened", before, "running" })
+		h.ship(true)
+		if v := h.view(); v.State != shipChecks || len(sentTexts(h.conv)) != 0 {
+			t.Fatalf("the request is complete: %+v, messages %q", v, sentTexts(h.conv))
+		}
+	})
+}
+
 // An update uam asked for is the Thread's own; a commit on top of it, and on
 // GitHub a merge that holds more than its two sides, are not.
 func TestShipTellsAnUpdateFromOtherCommits(t *testing.T) {
@@ -589,6 +639,13 @@ func TestShipLeavesAPolicysRequestToTheOwner(t *testing.T) {
 			if h.ask("sandbox", push, h.wt, func(ix *agentapi.Interaction) { ix.LeavesSandbox = true }) {
 				t.Error("allowed to leave the sandbox")
 			}
+			// The same words can come with a question about a path or an address.
+			if h.ask("path", "git add /srv/other/notes.md", h.wt, func(ix *agentapi.Interaction) { ix.PathAccess = "shell" }) {
+				t.Error("allowed a path outside the folder")
+			}
+			if h.ask("address", push, h.wt, func(ix *agentapi.Interaction) { ix.URLs = []string{"https://example.com/x"} }) {
+				t.Error("allowed an address")
+			}
 		})
 	}
 }
@@ -619,7 +676,13 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 				}{
 					{"git push -u origin " + h.branch, h.wt, true},
 					{"git push -u origin " + h.branch, filepath.Join(h.wt, "docs"), true},
+					// Where it runs is not known.
 					{"git push -u origin " + h.branch, "", false},
+					{"cd docs && git push -u origin " + h.branch, h.wt, false},
+					{"git -C docs push -u origin " + h.branch, h.wt, false},
+					{"pushd docs && git push -u origin " + h.branch, h.wt, false},
+					{"GIT_DIR=docs/.git git push -u origin " + h.branch, h.wt, false},
+					{"(cd docs; git push -u origin " + h.branch + ")", h.wt, false},
 					{"git push -u origin " + h.branch, h.repo, false},
 					{"git push -u origin " + h.branch, outside, false},
 					{"git push -u origin " + h.branch, filepath.Join(h.wt, "away"), false},
@@ -845,6 +908,27 @@ func TestShipAllowsOnlyInItsOwnTurns(t *testing.T) {
 	h.turn(3, func() {
 		if !h.ask("round", push, h.wt) {
 			t.Error("not allowed in a round")
+		}
+	})
+}
+
+// A person merged the request before the click: there is nothing to open. With a
+// commit after it there is.
+func TestShipOfWorkMergedAlready(t *testing.T) {
+	t.Parallel()
+	bothHosts(t, func(t *testing.T, h *shipHost) {
+		h.push("work.txt", "work\n")
+		h.set(func(h *shipHost) { h.state = "merged" })
+		if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "has this work, and it is merged") {
+			t.Fatalf("Ship = %v", err)
+		}
+		if v := h.view(); v != (ShipView{}) || len(sentTexts(h.conv)) != 0 {
+			t.Fatalf("ship = %+v, messages %q", v, sentTexts(h.conv))
+		}
+		commitFile(t, h.wt, "more.txt", "more\n")
+		h.ship(true)
+		if v := h.view(); v.State != shipOpening {
+			t.Fatalf("with a new commit = %+v", v)
 		}
 	})
 }

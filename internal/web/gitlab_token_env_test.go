@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -14,6 +15,31 @@ import (
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A project that was not found is looked for again when GitLab says so.
+func TestProjectIsLookedForAgainWhenGitLabSaysSo(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		answer http.Response
+		want   time.Duration
+	}{
+		"a limit": {http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"600"}}}, 10 * time.Minute},
+		"busy":    {http.Response{StatusCode: http.StatusInternalServerError}, gitLabBusyRetry},
+		"refused": {http.Response{StatusCode: http.StatusForbidden}, gitLabWebRetry},
+	} {
+		c := newGitLabClient(func() []store.WebGitLabHost { return []store.WebGitLabHost{{Host: "own.example", Token: "glpat-own"}} })
+		c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+			answer := tc.answer
+			answer.Body, answer.Request = io.NopCloser(strings.NewReader("")), r
+			return &answer, nil
+		})
+		gate, _ := glabOriginFromRemote(t.TempDir(), "https://own.example/group/project.git")
+		gate.api = c
+		if _, retry := findGitLabProject(t.Context(), gate); retry != tc.want {
+			t.Errorf("%s: again after %v, want %v", name, retry, tc.want)
+		}
+	}
+}
 
 // The search for the GitLab of an origin asks several hosts, each with its own
 // token only, and glab gets the environment's token only for the host it is for.
@@ -40,8 +66,8 @@ func TestHostSearchKeepsEachTokenAtItsHost(t *testing.T) {
 	}
 	gate, ok := glabOriginFromRemote(t.TempDir(), "git@git.other.example:team/app.git")
 	gate.api = c
-	if found, passing := findGitLabProject(t.Context(), gate); !ok || found.host != "" || passing {
-		t.Fatalf("found = %+v, passing %v", found, passing)
+	if found, retry := findGitLabProject(t.Context(), gate); !ok || found.host != "" || retry != gitLabWebRetry {
+		t.Fatalf("found = %+v, again after %v", found, retry)
 	}
 	for host, tokens := range sent {
 		want := map[string]string{"own.example": "glpat-env", "third.example": "glpat-third"}[host]

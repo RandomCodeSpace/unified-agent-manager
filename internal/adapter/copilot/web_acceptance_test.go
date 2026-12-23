@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -162,6 +163,93 @@ func TestWebPermissionCarriesItsCommandAndAddresses(t *testing.T) {
 	h.fs.onEvent(ev("request", &rpc.PermissionRequestedData{RequestID: "permission", PermissionRequest: &rpc.PermissionRequestShell{FullCommandText: "ls", ResolvedWorkingDirectory: &cwd}}))
 	if ix := h.sink.interaction("permission"); ix == nil || ix.Cwd != cwd {
 		t.Fatalf("permission = %+v, want its folder %q", ix, cwd)
+	}
+}
+
+// recordedShellRequest is a request of CLI 1.0.129 for a bash call, shortened: it
+// names no folder that the SDK reads.
+const recordedShellRequest = `{"requestId":"permission","permissionRequest":{"kind":"shell","toolCallId":"call_2","fullCommandText":"git push -u origin uam/work","shellType":"bash","intention":"Run the step",
+"commands":[{"identifier":"git push","readOnly":false,"allowMatchIdentifier":null}],"hasParseErrors":false,"commandSegments":[{"identifier":"git push","fullCommandText":"git push -u origin uam/work","allowMatchIdentifier":null,"staticTokens":["git","push","-u","origin","uam/work"],"hasUnboundExecutableContent":false,"workingDirectory":"/work/sub"}],
+"possiblePaths":["push","origin","uam/work"],"canOfferSessionApproval":false,"hasWriteFileRedirection":false,"possibleUrls":[]},"promptRequest":{"kind":"commands","toolCallId":"call_2","fullCommandText":"git push -u origin uam/work","intention":"Run the step","commandIdentifiers":["git push"],"canOfferSessionApproval":false}}`
+
+// The CLI starts each command afresh in the session's folder, which its hook
+// before the call names. A call in a shell with a name, which stays open, one of a
+// subagent, and one with an argument uam does not know can run elsewhere.
+func TestShellRequestFolderComesFromTheCall(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change func(*copilot.PreToolUseHookInput, map[string]any)
+		want   string
+	}{
+		"plain": {func(*copilot.PreToolUseHookInput, map[string]any) {}, "/work/sub"},
+		"waits longer": {func(_ *copilot.PreToolUseHookInput, args map[string]any) {
+			args["mode"], args["initial_wait"] = "sync", 120.0
+		}, "/work/sub"},
+		"a shell with a name": {func(_ *copilot.PreToolUseHookInput, args map[string]any) { args["shellId"] = "build" }, ""},
+		"a folder of its own": {func(_ *copilot.PreToolUseHookInput, args map[string]any) { args["workdir"] = "/other" }, ""},
+		"a subagent":          {func(in *copilot.PreToolUseHookInput, _ map[string]any) { in.AgentID = "agent" }, ""},
+		"another call":        {func(in *copilot.PreToolUseHookInput, _ map[string]any) { in.ToolCallID = "call_1" }, ""},
+		"another tool":        {func(in *copilot.PreToolUseHookInput, _ map[string]any) { in.ToolName = "write_bash" }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := openWeb(t)
+			args := map[string]any{"command": "git push -u origin uam/work", "description": "Run the step"}
+			in := copilot.PreToolUseHookInput{ToolCallID: "call_2", ToolName: "bash", WorkingDirectory: "/work/sub", ToolArgs: args}
+			tc.change(&in, args)
+			c := h.conv.(*conversation)
+			_, err := c.preToolUse(in, copilot.HookInvocation{SessionID: "s-1"})
+			mustOK(t, err)
+			var request rpc.PermissionRequestedData
+			mustOK(t, json.Unmarshal([]byte(recordedShellRequest), &request))
+			h.fs.onEvent(ev("request", &request))
+			if ix := h.sink.interaction("permission"); ix == nil || ix.Command != "git push -u origin uam/work" || ix.Cwd != tc.want {
+				t.Fatalf("permission = %+v, want the folder %q", ix, tc.want)
+			}
+			// The same words from a subagent have no folder, and its end is not the call's.
+			agent, theirs := "agent", request
+			theirs.RequestID = "theirs"
+			h.fs.onEvent(copilot.SessionEvent{ID: "their request", AgentID: &agent, Data: &theirs})
+			if ix := h.sink.interaction("theirs"); ix == nil || ix.Cwd != "" {
+				t.Fatalf("permission of a subagent = %+v", ix)
+			}
+			h.fs.onEvent(copilot.SessionEvent{ID: "their end", AgentID: &agent, Data: &rpc.ToolExecutionCompleteData{ToolCallID: in.ToolCallID}})
+			c.mu.Lock()
+			kept := c.shellDirs["call_2"]
+			c.mu.Unlock()
+			if kept != tc.want {
+				t.Fatalf("kept %q after the end of a subagent's call, want %q", kept, tc.want)
+			}
+			h.fs.onEvent(ev("done", &rpc.ToolExecutionCompleteData{ToolCallID: in.ToolCallID}))
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if len(c.shellDirs) != 0 {
+				t.Fatalf("kept after the call: %v", c.shellDirs)
+			}
+		})
+	}
+}
+
+// A call that did not run, or that runs elsewhere, has not the folder of an
+// earlier one with its ID.
+func TestShellFolderIsOfTheLastCall(t *testing.T) {
+	t.Parallel()
+	call := func(args map[string]any) copilot.PreToolUseHookInput {
+		args["command"] = "git push"
+		return copilot.PreToolUseHookInput{ToolCallID: "call", ToolName: "bash", WorkingDirectory: "/work", ToolArgs: args}
+	}
+	for name, again := range map[string]func(*conversation){
+		"refused": func(c *conversation) { c.noteShellDir(call(map[string]any{}), false) },
+		"a shell": func(c *conversation) { c.noteShellDir(call(map[string]any{"shellId": "build"}), true) },
+	} {
+		c := &conversation{}
+		c.noteShellDir(call(map[string]any{}), true)
+		if c.shellDirs["call"] != "/work" {
+			t.Fatalf("%s: before = %v", name, c.shellDirs)
+		}
+		if again(c); len(c.shellDirs) != 0 {
+			t.Errorf("%s: after = %v", name, c.shellDirs)
+		}
 	}
 }
 

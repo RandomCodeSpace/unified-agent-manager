@@ -1244,6 +1244,16 @@ func TestShipReviewWaitsForTheFailedChecks(t *testing.T) {
 // "Merge when green" does not go around what a review found: neither after the
 // Ship ends, nor from a Thread in another folder of the same branch.
 func TestMergeWhenGreenLeavesTheFaults(t *testing.T) {
+	// The same request is held when glab knows its project by two names.
+	t.Run("two sign-ins", func(t *testing.T) {
+		const url = "https://git.example:8443/o/r/-/merge_requests/5"
+		m := &Manager{sessions: map[string]*webSession{"s": {ship: &store.WebShip{State: shipChecks, Repo: "https://git.example/o/r", Branch: "b", URL: url}}}}
+		for want, req := range map[bool]*reviewRequest{true: {url: url}, false: {url: url + "0"}} {
+			if ships, _ := m.shipHoldsMergeLocked("https://git.example:8443/o/r", "b", req); ships != want {
+				t.Errorf("a Ship holds %s = %v", req.url, ships)
+			}
+		}
+	})
 	t.Parallel()
 	refused := func(h *shipHost, id string) (n int) {
 		for _, it := range detail(h.t, h.m, id).Items {

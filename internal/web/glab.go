@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,32 +33,77 @@ const gitLabNoAuthBackoff = 10 * time.Minute
 
 // glabGate is a checkout's GitLab origin. Web is the project's web address
 // GitLab returned (withWeb), id its ID and forkOf the project it was forked
-// from; empty until read. base is the address its API is under
-// (gitLabAPIBase); api reads it, the default client when nil.
+// from; empty until read. base is the address its API is under (gitLabAPIBase,
+// then placed); glab is the host, with its port, that has the sign-in for it, when
+// that is not Host; api reads it, the default client when nil.
 type glabGate struct {
-	Host, Path, Dir, Web, remote, base string
-	id, forkOf                         int64
-	api                                *gitLabClient
+	Host, Path, Dir, Web, remote, base, glab string
+	id, forkOf                               int64
+	api                                      *gitLabClient
+}
+
+// glabHost is the host glab knows gate's GitLab by.
+func (g glabGate) glabHost() string { return cmp.Or(g.glab, g.Host) }
+
+// repoArg is the project as glab's --repo takes it. It names the host: glab
+// reads a path alone as one on its default host.
+func (g glabGate) repoArg() string {
+	return "https://" + g.glabHost() + "/" + g.Path
+}
+
+// place is the host of gate's address with the port it has there (gitLabPlaceOf).
+func (g glabGate) place() string {
+	if u, err := url.Parse(g.base); err == nil && u.Host != "" {
+		return gitLabPlaceOf(u.Scheme, u.Host)
+	}
+	return g.Host
+}
+
+// placed is gate with what glab's configuration says of its GitLab
+// (glabSite): the API's own address, which an SSH remote does not name, and the
+// folder GitLab is below, which is then no part of the project's path. An
+// address in clear is taken for a loopback host only, as gitLabAPIBase does.
+func (g glabGate) placed(ctx context.Context) glabGate {
+	site := g.client().site(ctx, g.place(), g.Dir)
+	if g.glab = site.host; site.host == g.Host {
+		g.glab = ""
+	}
+	if site.api != "" {
+		scheme := "https"
+		if u, err := url.Parse("http://" + site.api); err == nil && site.protocol == "http" && gitLabLoopback(u.Hostname()) {
+			scheme = "http"
+		}
+		g.base = scheme + "://" + site.api
+	}
+	if site.folder != "" {
+		g.base += "/" + site.folder
+		// Only a web address has the folder in it. GitLab does not tell capitals
+		// from small letters.
+		if n := len(site.folder) + 1; webRemote(g.remote) && len(g.Path) > n && strings.EqualFold(g.Path[:n], site.folder+"/") && strings.Contains(g.Path[n:], "/") {
+			g.Path = g.Path[n:]
+		}
+	}
+	return g
 }
 
 // webURL is the project's web address: GitLab's when it gave one, else
-// https on the remote's host.
+// https on the API's host.
 func (g glabGate) webURL() string {
 	if g.Web != "" {
 		return g.Web
 	}
-	return (&url.URL{Scheme: "https", Host: g.Host, Path: "/" + g.Path}).String()
+	return g.address("/" + g.Path)
 }
 
-// address is path's https address on the gate's host, with the port of an
-// https remote: an ssh or http port is not the web server's.
+// address is path's https address on the gate's GitLab: below the API's
+// address, else on the remote's host.
 func (g glabGate) address(path string) string {
 	u := url.URL{Scheme: "https", Host: g.Host, Path: path}
 	if strings.Contains(g.Host, ":") {
 		u.Host = "[" + g.Host + "]"
 	}
-	if remote, err := url.Parse(g.remote); err == nil && remote.Scheme == "https" {
-		u.Host = strings.ToLower(remote.Host)
+	if base, err := url.Parse(g.base); err == nil && base.Scheme == "https" {
+		u.Host, u.Path = base.Host, base.Path+path
 	}
 	return u.String()
 }
@@ -85,7 +131,8 @@ type glabGovernor struct {
 	// webs holds the project each origin remote URL was found to be (withWeb).
 	webs map[string]glabWeb
 	// noAuthUntil suppresses background monitor polling on hosts that
-	// returned errGitLabNoCredentials until the deadline expires or is cleared.
+	// returned errGitLabNoCredentials until the deadline expires or is cleared,
+	// by the host of the sign-in (glabHost).
 	noAuthUntil map[string]time.Time
 }
 
@@ -106,9 +153,30 @@ func (g *glabGovernor) useClient(api *gitLabClient) {
 
 // origin is dir's GitLab origin, read with this governor's client.
 func (g *glabGovernor) origin(ctx context.Context, dir string) (glabGate, bool) {
-	gate, ok := glabOrigin(ctx, dir)
+	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
+	if err != nil {
+		return glabGate{}, false
+	}
+	return g.originOf(ctx, dir, remote)
+}
+
+// originOf is origin for a remote that is read already.
+func (g *glabGovernor) originOf(ctx context.Context, dir, remote string) (glabGate, bool) {
+	gate, ok := glabOriginFromRemote(dir, remote)
 	gate.api = g.client()
-	return gate, ok
+	if !ok {
+		return gate, false
+	}
+	return gate.placed(ctx), true
+}
+
+// forgetSites has glab's configuration read again, which may have changed, and
+// each project looked for again at the address it gives.
+func (g *glabGovernor) forgetSites() {
+	g.client().forgetSites()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	clear(g.webs)
 }
 
 // forget drops cached credentials, checks, web addresses and unauthenticated
@@ -185,13 +253,9 @@ func (g *glabGovernor) withWeb(ctx context.Context, gate glabGate) glabGate {
 	if cached && (e.found.web != "" || time.Now().Before(e.until)) {
 		return e.found.on(gate)
 	}
-	found, passing := findGitLabProject(ctx, gate)
+	found, retry := findGitLabProject(ctx, gate)
 	if ctx.Err() != nil {
 		return gate
-	}
-	retry := gitLabWebRetry
-	if passing {
-		retry = gitLabBusyRetry
 	}
 	g.mu.Lock()
 	if g.webs == nil {
@@ -242,6 +306,13 @@ func parseRemote(remote string) (host, path string, ok bool) {
 		return "", "", false
 	}
 	return host, path, true
+}
+
+// webRemote reports whether remote is a web address: what an ssh one says after
+// the host is only the project's path.
+func webRemote(remote string) bool {
+	u, err := url.Parse(remote)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http")
 }
 
 type glabOutput struct {

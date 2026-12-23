@@ -188,6 +188,23 @@ func TestGitLabClientRejectsDifferentPipeline(t *testing.T) {
 	}
 }
 
+// A project can run pipelines for merge requests only. GitLab has them in its
+// answer for the source branch, under the name of the request.
+func TestGitLabClientPipelineOfARequest(t *testing.T) {
+	t.Parallel()
+	for ref, want := range map[string]bool{"refs/merge-requests/12/head": true, "refs/merge-requests/12/merge": false, "refs/merge-requests/12/head/x": false} {
+		responses := make(map[string]gitLabFixtureResponse)
+		for endpoint, r := range gitLabClientResponses("work") {
+			r.body = strings.ReplaceAll(r.body, `"ref":"work"`, `"ref":"`+ref+`"`)
+			responses[endpoint] = r
+		}
+		got, err := readGitLabPipeline(t.Context(), gitLabClientFake(t, responses), gitLabFixtureSHA, "work")
+		if (err == nil && got.Pipeline != nil && got.Pipeline.Ref == ref && len(got.Jobs) == 1) != want {
+			t.Errorf("%s: snapshot = %+v, %v", ref, got, err)
+		}
+	}
+}
+
 func TestGitLabClientNoPipeline(t *testing.T) {
 	t.Parallel()
 	responses := gitLabClientResponses("main")
@@ -322,6 +339,129 @@ func TestGitLabClientSafeErrors(t *testing.T) {
 	})
 }
 
+// What a company's server, or what is in front of it, can answer in place of
+// data, and what the page says of it.
+func TestGitLabClientSaysWhatAnswered(t *testing.T) {
+	t.Parallel()
+	const page = "<!DOCTYPE html>\n<html><head><title>Sign in</title></head><body><form action=\"/users/sign_in\"></form></body></html>"
+	html := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, page)
+		}
+	}
+	for name, tc := range map[string]struct {
+		answer http.HandlerFunc
+		want   string
+	}{
+		"a sign-in page": {html(http.StatusOK), errGitLabPage.Error()},
+		"a way to another server": {func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://login.example.com/", http.StatusFound)
+		}, errGitLabPage.Error()},
+		"no server behind the proxy": {html(http.StatusBadGateway), "GitLab could not complete the request (status 502). Try again later."},
+		"data that is no JSON":       {func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{") }, "GitLab returned an invalid or oversized response"},
+		"nothing": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+			"GitLab could not be reached. Check its address and the network."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(tc.answer)
+			t.Cleanup(srv.Close)
+			gate := glabGate{Host: "gitlab.example.com", Path: "group/sub/repo", Dir: t.TempDir(), api: gitLabTestClient(srv)}
+			if _, err := readGitLabPipeline(t.Context(), gate, gitLabFixtureSHA, "main"); err == nil || err.Error() != tc.want {
+				t.Fatalf("error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+	// Its own limit, and not the caller's, says that GitLab is slow.
+	late, cancel := context.WithTimeout(t.Context(), 0)
+	defer cancel()
+	other := errors.New("other")
+	for _, tc := range []struct {
+		caller, limit context.Context
+		want          error
+	}{
+		{t.Context(), late, errGitLabSlow}, {late, late, other}, {t.Context(), t.Context(), other},
+	} {
+		if got := gitLabSlow(tc.caller, tc.limit, other); !errors.Is(got, tc.want) {
+			t.Errorf("gitLabSlow = %v, want %v", got, tc.want)
+		}
+	}
+}
+
+// GitLab has no page of a commit that was not pushed. That is no fault to show.
+func TestGitLabClientCommitNotPushed(t *testing.T) {
+	t.Parallel()
+	responses := gitLabClientResponses("work")
+	for endpoint := range responses {
+		switch {
+		case strings.HasPrefix(endpoint, "projects/42/pipelines?"):
+			responses[endpoint] = gitLabFixtureResponse{body: "[]"}
+		case strings.Contains(endpoint, "/repository/commits/"):
+			responses[endpoint] = gitLabFixtureResponse{status: http.StatusNotFound, body: `{"message":"404 Commit Not Found"}`}
+		}
+	}
+	got, err := readGitLabPipeline(t.Context(), gitLabClientFake(t, responses), gitLabFixtureSHA, "work")
+	if err != nil || got.Pipeline != nil || len(got.MergeRequests) != 0 {
+		t.Fatalf("snapshot = %+v, %v", got, err)
+	}
+}
+
+// A project with CI/CD off refuses the question for its pipelines. It has none,
+// and its requests show.
+func TestGitLabClientWithoutCICD(t *testing.T) {
+	t.Parallel()
+	responses := gitLabClientResponses("work")
+	for endpoint, response := range responses {
+		switch {
+		case endpoint == "projects/group%2Fsub%2Frepo":
+			response.body = strings.Replace(response.body, "{", `{"builds_access_level":"disabled",`, 1)
+			responses[endpoint] = response
+		case strings.HasPrefix(endpoint, "projects/42/pipelines?"):
+			responses[endpoint] = gitLabFixtureResponse{status: http.StatusForbidden, body: `{"message":"403 Forbidden"}`}
+		case strings.Contains(endpoint, "/repository/commits/"):
+			responses[endpoint] = gitLabFixtureResponse{body: `[{"iid":7,"source_branch":"work","source_project_id":42,"title":"Work","state":"opened","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/7"}]`}
+		}
+	}
+	got, err := readGitLabPipeline(t.Context(), gitLabClientFake(t, responses), gitLabFixtureSHA, "work")
+	if err != nil || got.Pipeline != nil || len(got.MergeRequests) != 1 {
+		t.Fatalf("snapshot = %+v, %v", got, err)
+	}
+}
+
+// The project of an origin and the account are the same at each pass: they are
+// asked once in a while, and again after the settings changed.
+func TestGitLabClientKeepsWhatHardlyChanges(t *testing.T) {
+	t.Parallel()
+	gate := gitLabClientFake(t, gitLabClientResponses("main"))
+	now := time.Now()
+	gate.api.now = func() time.Time { return now }
+	read := func() int {
+		t.Helper()
+		before := strings.Count(gitLabCalls(gate), "projects/group%2Fsub%2Frepo\n")
+		if _, err := readGitLabPipeline(t.Context(), gate, gitLabFixtureSHA, "main"); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(gitLabCalls(gate), "projects/group%2Fsub%2Frepo\n") - before
+	}
+	if first, second := read(), read(); first != 1 || second != 0 {
+		t.Fatalf("the project was asked %d and %d times", first, second)
+	}
+	now = now.Add(gitLabKnownFor)
+	if again := read(); again != 1 {
+		t.Fatalf("the project was asked %d times later", again)
+	}
+	gate.api.forget()
+	if again := read(); again != 1 {
+		t.Fatalf("the project was asked %d times after a change", again)
+	}
+	var number int
+	if err := gitLabGetKnown(t.Context(), gate, "projects/group%2Fsub%2Frepo", &number); err == nil {
+		t.Fatal("an object was read as a number")
+	}
+}
+
 func TestGitLabClientTraceTail(t *testing.T) {
 	t.Parallel()
 	for _, size := range []int{12, gitLabTraceLimit, glabOutputLimit * 2} {
@@ -401,6 +541,17 @@ func TestGitLabClientSafeLinks(t *testing.T) {
 	valid := "https://gitlab.example.com/group/repo/-/pipelines/91"
 	if got := gitLabSafeURL(remote, valid); got != valid {
 		t.Fatalf("valid link discarded: %q", got)
+	}
+	// So does the address of its API, when an SSH remote has no web port.
+	port := glabGate{Host: "gitlab.example.com", base: "https://gitlab.example.com:8443/gitlab"}
+	for raw, want := range map[string]bool{
+		"https://gitlab.example.com:8443/gitlab/group/repo/-/issues/3": true,
+		"https://gitlab.example.com:9443/group/repo":                   false,
+		"http://gitlab.example.com:8443/group/repo":                    false,
+	} {
+		if got := gitLabSafeURL(port, raw); (got != "") != want {
+			t.Errorf("gitLabSafeURL(%q) = %q, want kept %v", raw, got, want)
+		}
 	}
 	// The project's web address names the host links are on.
 	web := glabGate{Host: "ssh.example.com", Web: "http://web.example.com:8080/gitlab/group/repo"}

@@ -100,6 +100,7 @@ async function fakeGitLab(source: string) {
   web = `http://${HOST}:${port}/group/proj`;
   return {
     web,
+    host: `${HOST}:${port}`,
     mr,
     /** A person merges on the host's page, as a squash. */
     merge: () => {
@@ -132,7 +133,7 @@ test('one click ships a Thread: the agent pushes and opens the request, a second
   try {
     const { page } = own;
     const saved = await page.request.patch('/api/settings', {
-      data: { ship: true, ship_review: true, gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] },
+      data: { ship: true, ship_review: true, gitlab_hosts: [{ host: gitlab.host, auth_source: 'pat', token: TOKEN }] },
     });
     expect(saved.ok()).toBe(true);
     // The review is a background call: no tools, and a system prompt of its own. Its answer takes a while.

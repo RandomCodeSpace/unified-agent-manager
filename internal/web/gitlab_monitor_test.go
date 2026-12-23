@@ -712,6 +712,62 @@ func TestGitLabMonitorStopsOnSettledPipelinesAndPrunesDeletedThreads(t *testing.
 	}
 }
 
+// A commit without a pipeline costs a company's server few reads: after some
+// minutes one in ten minutes, after an hour one an hour, until a push.
+func TestGitLabMonitorIsQuietWithoutAPipeline(t *testing.T) {
+	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
+		for endpoint := range r {
+			if strings.HasPrefix(endpoint, "projects/42/pipelines?") {
+				r[endpoint] = gitLabFixtureResponse{body: "[]"}
+			}
+		}
+	})
+	f.record(t)
+	later := time.Now()
+	f.m.now = func() time.Time { return later }
+	reads := func(minutes int) int {
+		before := strings.Count(gitLabCalls(f.gate), "/pipelines?")
+		for range minutes {
+			later = later.Add(time.Minute)
+			f.m.gitLabMonitorPass(t.Context())
+		}
+		return strings.Count(gitLabCalls(f.gate), "/pipelines?") - before
+	}
+	if first, hour, next := reads(10), reads(50), reads(60); first != 10 || hour > 6 || next > 2 || next == 0 {
+		t.Fatalf("reads = %d in ten minutes, %d in the rest of the hour, %d in the next", first, hour, next)
+	}
+	gitIn(t, f.repo, "update-ref", "refs/remotes/origin/main", f.sha)
+	if got := reads(3); got != 3 {
+		t.Fatalf("after a push: %d reads in three minutes", got)
+	}
+}
+
+// A project the account cannot see is asked again sooner: access can be given
+// at any time.
+func TestGitLabQuiet(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	at := func(minutes int) *time.Time { v := now.Add(-time.Duration(minutes) * time.Minute); return &v }
+	for name, tc := range map[string]struct {
+		state GitLabPipelineState
+		quiet bool
+	}{
+		"never read":             {GitLabPipelineState{}, false},
+		"a pipeline":             {GitLabPipelineState{Pipeline: &GitLabPipeline{ID: 1}, CheckedAt: at(1), noneSince: *at(90)}, false},
+		"new":                    {GitLabPipelineState{CheckedAt: at(1), noneSince: *at(5)}, false},
+		"some minutes":           {GitLabPipelineState{CheckedAt: at(1), noneSince: *at(20)}, true},
+		"some minutes, and due":  {GitLabPipelineState{CheckedAt: at(10), noneSince: *at(20)}, false},
+		"hours":                  {GitLabPipelineState{CheckedAt: at(30), noneSince: *at(90)}, true},
+		"hours, and due":         {GitLabPipelineState{CheckedAt: at(60), noneSince: *at(190)}, false},
+		"hours of a failed read": {GitLabPipelineState{CheckedAt: at(10), noneSince: *at(190), Error: "x"}, false},
+		"pushed since the reads": {GitLabPipelineState{CheckedAt: at(1), noneSince: *at(20), pushed: "a"}, false},
+	} {
+		if got := gitLabQuiet(tc.state, "", now); got != tc.quiet {
+			t.Errorf("%s: quiet = %v", name, got)
+		}
+	}
+}
+
 // gitLabFrames counts the gitlab events queued for sub.
 func gitLabFrames(t *testing.T, sub *Subscriber) int {
 	t.Helper()
