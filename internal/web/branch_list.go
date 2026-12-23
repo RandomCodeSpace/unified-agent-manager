@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -28,8 +27,8 @@ const (
 	keptMerged = "merged: goes with the next clean-up"
 )
 
-// KeptBranch is a branch uam made that no listed worktree has checked out,
-// and why it is still here.
+// KeptBranch is a branch uam made, or one with a uam/ name that it does not
+// know, that no listed worktree has checked out, and why it is still here.
 type KeptBranch struct {
 	ProjectID string `json:"project_id"`
 	TaskID    string `json:"task_id,omitempty"`
@@ -181,14 +180,16 @@ func (m *Manager) branchNames() map[string]string {
 	for _, repo := range m.projectRepos(m.ctx) {
 		branches, _, _ := m.uamBranches(m.ctx, repo.gitRepo)
 		for _, b := range branches {
-			names[repo.common+"\n"+b.name] = b.name
+			if b.made {
+				names[repo.common+"\n"+b.name] = b.name
+			}
 		}
 	}
 	return names
 }
 
-// RemoveBranch deletes one branch uam made on the owner's word, merged or not,
-// while it is at tip, the commit the owner saw. One that a Thread, a worktree
+// RemoveBranch deletes one listed branch on the owner's word, merged or not,
+// and whoever made it, while it is at tip, the commit the owner saw. One that a Thread, a worktree
 // or a branch request has, or that is the default branch, is refused. A copy on
 // origin stays: it is the way back.
 func (m *Manager) RemoveBranch(ctx context.Context, project, branch, tip string) error {
@@ -200,6 +201,8 @@ func (m *Manager) RemoveBranch(ctx context.Context, project, branch, tip string)
 	if err != nil || repo == nil {
 		return newError(http.StatusConflict, "git could not read the project's folder")
 	}
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
 	forks, ok := m.forkBranches()
 	if !ok {
 		return newError(http.StatusConflict, "the branch requests could not be read; try again")
@@ -223,15 +226,8 @@ func (m *Manager) RemoveBranch(ctx context.Context, project, branch, tip string)
 	case work.held:
 		return newError(http.StatusConflict, "%s stays: %s", branch, work.proof.kept)
 	}
-	m.worktrees.ops.Lock()
-	defer m.worktrees.ops.Unlock()
-	m.mu.Lock()
-	busy := m.branchBusyLocked(branch)
-	m.mu.Unlock()
-	if busy {
-		return newError(http.StatusConflict, "%s stays: %s", branch, keptBusy)
-	}
-	if !m.removeMergedBranch(ctx, repo.top, branch, tip) {
+	if err := m.deleteMadeBranch(ctx, repo, branch, tip); err != nil {
+		log.Info("branch kept", "branch", branch, "error", err)
 		return newError(http.StatusConflict, "git did not delete %s. Look at it again.", branch)
 	}
 	m.markBranchRemoved(repo.common, branch, "")
@@ -259,13 +255,9 @@ func (s *Server) handleRemoveBranch(w http.ResponseWriter, r *http.Request) {
 }
 
 // finishedStay fills in why the worktree e, which no active Thread has, is
-// still here. Files that a removal would lose keep also one that is merged.
+// still here.
 func (e *WorktreeEntry) finishedStay(why stay) {
-	if e.Stage == stageName(StageActive) {
-		return
-	}
-	e.Kept, e.URL = why.kept, why.url
-	if e.Kept == keptMerged && e.Uncommitted > 0 {
-		e.Kept = fmt.Sprintf("%d %s not committed", e.Uncommitted, plural(e.Uncommitted, "file", "files"))
+	if e.Stage != stageName(StageActive) {
+		e.Kept, e.URL = why.kept, why.url
 	}
 }

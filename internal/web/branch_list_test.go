@@ -156,7 +156,7 @@ func TestListSaysWhyAWorktreeStays(t *testing.T) {
 	// An ignored file would be lost with the folder too.
 	noErr(t, os.Rename(filepath.Join(h.wt, "draft.txt"), filepath.Join(h.wt, "keep.local")))
 	noErr(t, os.WriteFile(filepath.Join(h.repo, ".git", "info", "exclude"), []byte("*.local\n"), 0o600))
-	if e := entry(); e.Kept != "1 file not committed" {
+	if e := entry(); e.Kept != "1 ignored file would be lost" {
 		t.Fatalf("with an ignored file = %q", e.Kept)
 	}
 	noErr(t, os.Remove(filepath.Join(h.wt, "keep.local")))
@@ -174,6 +174,7 @@ func TestCleanMerged(t *testing.T) {
 	h.freeze(t)
 	h.push("work.txt", "work\n")
 	gitIn(t, h.repo, "branch", "uam/unfinished", "main")
+	h.m.recordBranch(repoOf(t.Context(), h.repo), "uam/unfinished")
 	gitIn(t, h.repo, "switch", "-q", "uam/unfinished")
 	commitFile(t, h.repo, "unfinished.txt", "unfinished\n")
 	gitIn(t, h.repo, "switch", "-q", "main")

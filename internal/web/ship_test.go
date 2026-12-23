@@ -73,6 +73,7 @@ type shipHost struct {
 	fork   bool // the request is from a fork
 	onTop  bool // an open request merges into the branch
 	second bool // the branch has another request, still open
+	unread bool // GitLab names no commit for that one yet
 	// fail is what a command of that name answers with.
 	fail map[string]error
 }
@@ -368,7 +369,11 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(endpoint, project+"/merge_requests?"):
 		list := []any{}
 		if h.second {
-			list = append(list, map[string]any{"iid": 14, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/14", "state": "opened", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": "main"})
+			second := map[string]any{"iid": 14, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/14", "state": "opened", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": "main"}
+			if h.unread {
+				second["sha"] = nil
+			}
+			list = append(list, second)
 		}
 		if h.newer != "" && h.state == "opened" && strings.Contains(endpoint, "state=opened&") {
 			list = append(list, map[string]any{"iid": 6, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/6", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.newer})

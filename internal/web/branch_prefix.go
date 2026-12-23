@@ -2,7 +2,10 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -12,8 +15,8 @@ import (
 
 const (
 	// legacyBranchPrefix started every branch uam made before the prefix
-	// became a setting. uam owned that namespace, so such a branch counts as
-	// one uam made (madeBranch) whatever the setting is now.
+	// became a setting, and those have no record. The uam of a colleague makes
+	// such names too, so the name alone says nothing (madeBranch).
 	legacyBranchPrefix = "uam/"
 	// worktreeFolderPrefix starts the folder of every worktree uam makes on a
 	// branch of its own, whatever the branch prefix (worktreeFolder).
@@ -100,21 +103,49 @@ func (m *Manager) branchPrefix(id string) string {
 
 // madeBranch reports whether uam made branch in the repository whose common
 // git directory is repo: it recorded the branch when it made it
-// (recordBranch), or the name has legacyBranchPrefix. Every path that acts
-// on branches as uam's own asks this, never the prefix setting, so a branch
-// of the owner's that shares the prefix is never taken for uam's. repo ""
-// accepts a record in any repository, for a stored place read without its
-// repository.
+// (recordBranch), or it is one from before the record (legacyBranchPrefix) that
+// a Thread of this repository has as its own, which is then recorded. Every
+// path that acts on branches as uam's own asks this, never the name or the
+// prefix setting, so a branch of the owner's or of a colleague's that shares
+// the prefix is never taken for uam's.
 func (m *Manager) madeBranch(repo, branch string) bool {
-	if strings.HasPrefix(branch, legacyBranchPrefix) {
-		return true
-	}
 	m.madeMu.Lock()
-	defer m.madeMu.Unlock()
-	if repo != "" {
-		_, found := slices.BinarySearch(m.made[repo], branch)
+	_, found := slices.BinarySearch(m.made[repo], branch)
+	m.madeMu.Unlock()
+	if found || repo == "" || !strings.HasPrefix(branch, legacyBranchPrefix) {
 		return found
 	}
+	dirs := map[string]bool{}
+	m.mu.Lock()
+	for _, s := range m.sessions {
+		if p := m.projects[s.projectID]; p != nil && !s.removed && ownBranch(s.place) == branch {
+			dirs[p.Dir] = true
+		}
+	}
+	m.mu.Unlock()
+	for dir := range dirs {
+		if repoOf(m.ctx, dir) == repo {
+			m.recordBranch(repo, branch)
+			return true
+		}
+	}
+	return false
+}
+
+// ownBranch is the branch uam made for the Thread at place, while uam did not
+// delete it; "" for none.
+func ownBranch(place *store.WebPlace) string {
+	if place == nil || place.Existing || place.BranchRemoved {
+		return ""
+	}
+	return place.Branch
+}
+
+// recordedAnywhere reports whether uam recorded branch in any repository, for
+// a stored place read without its repository.
+func (m *Manager) recordedAnywhere(branch string) bool {
+	m.madeMu.Lock()
+	defer m.madeMu.Unlock()
 	for _, names := range m.made {
 		if _, found := slices.BinarySearch(names, branch); found {
 			return true
@@ -135,7 +166,7 @@ func (m *Manager) madeBranches(repo string) []string {
 // stored lasts until restart; the branch then counts as the owner's, which
 // only keeps it.
 func (m *Manager) recordBranch(repo, branch string) {
-	if repo == "" || !store.ValidMadeBranch(branch) || strings.HasPrefix(branch, legacyBranchPrefix) {
+	if repo == "" || !store.ValidMadeBranch(branch) {
 		return
 	}
 	m.madeMu.Lock()
@@ -204,14 +235,58 @@ func repoOf(ctx context.Context, dir string) string {
 	return repo.common
 }
 
-// deleteMadeBranch deletes branch, one uam made, in the repository holding
-// dir, and drops its record.
-func (m *Manager) deleteMadeBranch(ctx context.Context, dir, branch string) error {
-	if _, err := runGitWrite(ctx, dir, nil, "branch", "-D", branch); err != nil {
+// deleteMadeBranch deletes branch, one uam made, in repo while it is at tip,
+// and drops its record.
+func (m *Manager) deleteMadeBranch(ctx context.Context, repo *gitRepo, branch, tip string) error {
+	if err := deleteBranch(ctx, repo, branch, tip); err != nil {
 		return err
 	}
-	if repo := repoOf(ctx, dir); repo != "" {
-		m.forgetBranch(repo, branch)
-	}
+	m.forgetBranch(repo.common, branch)
 	return nil
+}
+
+// branchTip is the commit of the local branch, "" when git cannot tell.
+func branchTip(ctx context.Context, repo *gitRepo, branch string) string {
+	tip, _ := gitAnswer(ctx, repo)("rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	return tip
+}
+
+// deleteBranch deletes the local branch while it is at tip, the commit that
+// was checked: git compares it as it deletes, so a commit made meanwhile keeps
+// the branch. One that a worktree has checked out, or that a rebase or a
+// bisect goes back to, stays.
+func deleteBranch(ctx context.Context, repo *gitRepo, branch, tip string) error {
+	ref := "refs/heads/" + branch
+	where, code := gitAnswer(ctx, repo)("for-each-ref", "--format=%(worktreepath)", ref)
+	if code != 0 || where != "" || tip == "" || branchesInSteps(repo.common)[branch] {
+		return fmt.Errorf("%s is in use, or could not be read", branch)
+	}
+	if _, err := runGitWrite(ctx, repo.top, nil, "update-ref", "-d", ref, tip); err != nil {
+		return err
+	}
+	// The branch's settings, as git branch -D removes them; it can have none.
+	_, _ = runGitWrite(ctx, repo.top, nil, "config", "--local", "--remove-section", "branch."+branch)
+	return nil
+}
+
+// branchesInSteps are the branches of the repository whose common git
+// directory is common that a rebase or a bisect in one of its worktrees goes
+// back to, or that a rebase moves with it. HEAD is on none of them meanwhile,
+// so git names no worktree for them.
+func branchesInSteps(common string) map[string]bool {
+	in := map[string]bool{}
+	dirs := []string{common}
+	trees, _ := os.ReadDir(filepath.Join(common, "worktrees"))
+	for _, t := range trees {
+		dirs = append(dirs, filepath.Join(common, "worktrees", t.Name()))
+	}
+	for _, dir := range dirs {
+		for _, name := range []string{"rebase-merge/head-name", "rebase-apply/head-name", "rebase-merge/update-refs", "BISECT_START"} {
+			raw, _ := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- git's own state files.
+			for line := range strings.Lines(string(raw)) {
+				in[strings.TrimPrefix(strings.TrimSpace(line), "refs/heads/")] = true
+			}
+		}
+	}
+	return in
 }

@@ -537,6 +537,7 @@ func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo
 	}
 	log.Info("web thread branch made", "project", project.ID, "branch", branch)
 	m.recordBranch(repo.common, branch)
+	tip := branchTip(ctx, repo, branch)
 	undo := func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
@@ -546,7 +547,7 @@ func (m *Manager) makeBranch(ctx context.Context, project Project, repo *gitRepo
 				return
 			}
 		}
-		_ = m.deleteMadeBranch(ctx, repo.top, branch)
+		_ = m.deleteMadeBranch(ctx, repo, branch, tip)
 	}
 	return project.Dir, &store.WebPlace{Mode: placeBranch, Branch: branch, Base: previous}, undo, nil
 }
@@ -648,6 +649,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	if !place.Existing {
 		m.recordBranch(repo.common, branch)
 	}
+	tip := branchTip(ctx, repo, branch)
 	undo := func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), gitWriteTimeout)
 		defer cancel()
@@ -659,7 +661,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 		m.forgetWorktreeLocked(path, place.PortBase)
 		m.mu.Unlock()
 		if !place.Existing {
-			_ = m.deleteMadeBranch(ctx, repo.top, branch)
+			_ = m.deleteMadeBranch(ctx, repo, branch, tip)
 		}
 	}
 	workdir := filepath.Join(path, filepath.FromSlash(strings.TrimSpace(string(prefix))))
@@ -1428,13 +1430,13 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 
 // loadedPlace is a stored place, or nil when it is not one this version
 // can act on. It is read without its repository, so a branch uam recorded
-// in any repository counts as made.
+// in any repository counts as made, and so does one from before the record.
 func (m *Manager) loadedPlace(p *store.WebPlace) *store.WebPlace {
 	if p == nil {
 		return nil
 	}
 	// A branch uam made, in either mode, or one the owner chose for a worktree.
-	made := m.madeBranch("", p.Branch)
+	made := strings.HasPrefix(p.Branch, legacyBranchPrefix) || m.recordedAnywhere(p.Branch)
 	if p.Mode == placeBranch && made || p.Mode == placeWorktree && (made || p.Existing) {
 		clone := *p
 		return &clone

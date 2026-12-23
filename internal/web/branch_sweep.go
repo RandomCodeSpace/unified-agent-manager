@@ -19,9 +19,11 @@ import (
 // work is merged (branchProof): when a Thread settles, is archived or deleted
 // (kickWorktreeRemoveLocked), and every hour for what stayed then.
 
-// uamBranch is a branch uam made, as the refs on disk have it.
+// uamBranch is a branch uam made, or with made false one that only has such a
+// name (legacyBranchPrefix), as the refs on disk have it.
 type uamBranch struct {
 	name, tip string
+	made      bool
 	// worktree is the folder git has it checked out in, "" for none.
 	worktree string
 	// pushed: see wasPushed.
@@ -60,9 +62,10 @@ func (m *Manager) projectRepos(ctx context.Context) []*projectRepo {
 	return repos
 }
 
-// uamBranches are the local branches uam made in repo (madeBranch: the
-// recorded ones and the legacy uam/… ones). ok is false when git could not
-// tell. gone are the recorded ones that are not there.
+// uamBranches are the local branches in repo that uam made (madeBranch), and
+// those with a uam/ name that it does not know (uamBranch.made): the list shows
+// them and nothing takes them. ok is false when git could not tell. gone are
+// the recorded ones that are not there.
 func (m *Manager) uamBranches(ctx context.Context, repo *gitRepo) (branches []uamBranch, gone []string, ok bool) {
 	recorded := m.madeBranches(repo.common)
 	args := []string{"for-each-ref", "--format=%(refname)%00%(objectname)%00%(worktreepath)%00%(upstream)", "refs/heads/" + legacyBranchPrefix}
@@ -86,12 +89,16 @@ func (m *Manager) uamBranches(ctx context.Context, repo *gitRepo) (branches []ua
 	for line := range strings.Lines(refs) {
 		f := strings.Split(strings.TrimSuffix(line, "\n"), "\x00")
 		name := strings.TrimPrefix(f[0], "refs/heads/")
+		if len(f) != 4 || found[name] {
+			continue
+		}
 		// A pattern also gives the branches below a name.
-		if len(f) != 4 || found[name] || !m.madeBranch(repo.common, name) {
+		made := m.madeBranch(repo.common, name)
+		if !made && !strings.HasPrefix(name, legacyBranchPrefix) {
 			continue
 		}
 		found[name] = true
-		branches = append(branches, uamBranch{name: name, tip: f[1], worktree: f[2], pushed: onOrigin[name] || f[3] == "refs/remotes/origin/"+name})
+		branches = append(branches, uamBranch{name: name, tip: f[1], made: made, worktree: f[2], pushed: onOrigin[name] || f[3] == "refs/remotes/origin/"+name})
 	}
 	return branches, slices.DeleteFunc(recorded, func(b string) bool { return found[b] }), true
 }
@@ -107,6 +114,16 @@ func (m *Manager) branchBusyLocked(name string) bool {
 		}
 	}
 	return false
+}
+
+// branchNeeded reports whether a Thread (branchBusyLocked) or a branch request
+// needs branch, or whether that cannot be told now. Every deletion that nobody
+// asked for by name asks it, under worktrees.ops.
+func (m *Manager) branchNeeded(branch string) bool {
+	forks, ok := m.forkBranches()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !ok || forks[branch] || m.branchBusyLocked(branch)
 }
 
 // forkBranches are the branches of the branch requests that no Thread has
@@ -132,10 +149,6 @@ func (m *Manager) forkBranches() (names map[string]bool, ok bool) {
 // (fetchMerged): nothing is fetched.
 // shortcut: every unproven branch is read again each hour, remember them per commit if that costs.
 func (m *Manager) removeLandedBranches() {
-	forks, ok := m.forkBranches()
-	if !ok {
-		return
-	}
 	for _, repo := range m.projectRepos(m.ctx) {
 		branches, gone, ok := m.uamBranches(m.ctx, repo.gitRepo)
 		if !ok {
@@ -150,9 +163,7 @@ func (m *Manager) removeLandedBranches() {
 		def := readDefaultBranch(m.ctx, repo.top)
 		folders := m.removableFolders(m.ctx)
 		for _, b := range branches {
-			if !forks[b.name] {
-				m.removeMergedWork(repo.gitRepo, b, def, folders)
-			}
+			m.removeMergedWork(repo.gitRepo, b, def, folders)
 		}
 	}
 }
@@ -180,8 +191,12 @@ func (m *Manager) removableFolders(ctx context.Context) map[string]string {
 	return folders
 }
 
-// keptBusy is why a branch that a Thread needs stays.
-const keptBusy = "a thread uses it"
+const (
+	// keptBusy is why a branch that a Thread needs stays, and keptUnknown why
+	// one that only has a uam/ name does.
+	keptBusy    = "a thread uses it"
+	keptUnknown = "UAM has no record that it made this branch"
+)
 
 // landedWork is what mergedWork decided about a branch uam made.
 type landedWork struct {
@@ -191,8 +206,6 @@ type landedWork struct {
 	proof mergeProof
 	// held says that something has the branch, so it stays whatever its proof.
 	held bool
-	// made says that a Thread has it as its own.
-	made bool
 }
 
 // mergedWork decides whether b, and the worktree that has it checked out, can
@@ -217,7 +230,7 @@ func (m *Manager) mergedWork(ctx context.Context, repo *gitRepo, b uamBranch, de
 	busy := m.branchBusyLocked(b.name)
 	for _, s := range m.sessions {
 		if !s.removed && s.place != nil && s.place.Branch == b.name {
-			w.made, off = true, append(off, s.place.Worktree)
+			off = append(off, s.place.Worktree)
 		}
 	}
 	m.mu.Unlock()
@@ -239,7 +252,17 @@ func (m *Manager) mergedWork(ctx context.Context, repo *gitRepo, b uamBranch, de
 		w.path = off[i]
 		return hold("its worktree is on another branch")
 	}
-	w.proof = branchProof(ctx, dir, w.path != "", b.name, def, m.hostSaid(repo.common, b.name))
+	switch {
+	case branchesInSteps(repo.common)[b.name]:
+		return hold("a rebase or a bisect in a worktree goes back to it")
+	case !b.made:
+		w.proof.kept = keptUnknown
+		return w
+	}
+	m.mu.Lock()
+	prepared := m.preparedAtLocked(w.path, nil)
+	m.mu.Unlock()
+	w.proof = branchProof(ctx, dir, w.path != "", prepared, b.name, def, m.hostSaid(repo.common, b.name))
 	return w
 }
 
@@ -250,7 +273,7 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
 	work := m.mergedWork(m.ctx, repo, b, def, folders)
-	if work.proof.tip == "" {
+	if work.proof.tip == "" || m.branchNeeded(b.name) {
 		return
 	}
 	var removed RemovedWorktree
@@ -266,24 +289,28 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 			return
 		}
 	}
-	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, work.proof, work.made || m.madeHere(repo, b.name))
+	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, work.proof)
 	if work.path != "" {
 		m.logRemoved(removed)
 	}
 }
 
-// takeMergedBranch deletes branch, proven merged by proof, and says so on the
-// Threads that had it; its copy on origin is to go too when uam made it for
-// certain (mine). It reports whether it did.
-func (m *Manager) takeMergedBranch(repo *gitRepo, branch string, proof mergeProof, mine bool) bool {
-	if !m.removeMergedBranch(m.ctx, repo.top, branch, proof.tip) {
+// takeMergedBranch deletes branch, which uam made, at the commit proven merged
+// by proof, and says so on the Threads that had it; its copy on origin is to go
+// too. It reports whether it did: one that is needed (branchNeeded) or that got
+// a commit since then stays. The caller holds worktrees.ops.
+func (m *Manager) takeMergedBranch(repo *gitRepo, branch string, proof mergeProof) bool {
+	if m.branchNeeded(branch) {
 		return false
 	}
+	if err := m.deleteMadeBranch(m.ctx, repo, branch, proof.tip); err != nil {
+		log.Info("merged branch kept", "branch", branch, "error", err)
+		return false
+	}
+	log.Info("merged branch removed", "branch", branch, "commit", proof.tip)
 	m.count("merged_removed")
 	m.markBranchRemoved(repo.common, branch, proof.into)
-	if mine {
-		m.leaveRemote(repo, branch, proof.head)
-	}
+	m.leaveRemote(repo, branch, proof.head)
 	return true
 }
 

@@ -70,20 +70,6 @@ func (m *Manager) remoteBranchesGo() bool {
 	return !m.settings.KeepRemoteBranches
 }
 
-// madeHere reports whether this uam made branch for certain: it recorded it,
-// or the branch's reflog says that it was created here, and not as a copy of
-// origin's. Its uam/ name alone is no reason to delete a branch on origin: the
-// uam of a colleague makes such names too, and to check one out makes a local
-// branch of that name.
-func (m *Manager) madeHere(repo *gitRepo, branch string) bool {
-	if slices.Contains(m.madeBranches(repo.common), branch) {
-		return true
-	}
-	moves, code := gitAnswer(m.ctx, repo)("reflog", "show", "--format=%gs", "refs/heads/"+branch)
-	from, ok := strings.CutPrefix(moves[strings.LastIndexByte(moves, '\n')+1:], "branch: Created from ")
-	return code == 0 && ok && !strings.HasSuffix(from, "origin/"+branch)
-}
-
 // findRemotes finds the copies on origin that earlier versions left: a Thread
 // says that uam deleted its branch as merged, and the remote-tracking ref is
 // still there. Each is looked at once in a run of uam.
@@ -135,8 +121,8 @@ func (m *Manager) deleteRemoteBranches() {
 		return
 	}
 	for _, r := range due[:min(len(due), maxRemoteDeletes)] {
-		if m.ctx.Err() != nil {
-			break
+		if m.ctx.Err() != nil || !m.remoteBranchesGo() {
+			break // the owner can turn it off at any moment
 		}
 		result, err := m.deleteRemoteBranch(m.ctx, r)
 		log.Info("merged branch on the remote", "branch", r.Branch, "result", result, "error", err)
@@ -176,8 +162,10 @@ func (m *Manager) deleteRemoteBranches() {
 //   - The host answers, and no open request is from the branch or merges into
 //     it: GitHub closes such a request when the branch goes.
 //   - The branch on origin is exactly at the commit proven merged, or at the
-//     head of a merged request from it. Git checks this again as it deletes
-//     (--force-with-lease), so a commit pushed at the last moment stays.
+//     head of a merged request from it whose work is still there (keptIn). Git
+//     checks this again as it deletes (--force-with-lease), so a commit pushed
+//     at the last moment stays.
+//   - The owner did not turn it off meanwhile.
 //   - It is not the default branch, and that is known.
 //
 // A branch the host has deleted already is no failure. After it, the
@@ -187,7 +175,8 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 	if err != nil {
 		return remoteFails, err
 	}
-	answer := gitAnswer(ctx, &gitRepo{git: git, top: r.Repo})
+	repo := &gitRepo{git: git, top: r.Repo, common: r.Repo} // the refs need no checkout
+	answer := gitAnswer(ctx, repo)
 	exists := func(ref string) bool { _, code := answer("rev-parse", "--verify", "--quiet", ref); return code == 0 }
 	ref, tracking := "refs/heads/"+r.Branch, "refs/remotes/origin/"+r.Branch
 	if exists(ref) {
@@ -209,11 +198,21 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 		return remoteFails, err
 	}
 	if at != "" {
-		if at != r.Head && !slices.ContainsFunc(reqs, func(q *reviewRequest) bool { return q.state == requestMerged && q.head == at }) {
-			if r.Head != "" {
+		if at != r.Head {
+			i := slices.IndexFunc(reqs, func(q *reviewRequest) bool { return q.state == requestMerged && q.head == at })
+			switch {
+			case i < 0 && r.Head != "":
 				return remoteStays, errors.New("it moved after the merge")
+			case i < 0:
+				return remoteWaits, errors.New("not merged")
 			}
-			return remoteWaits, errors.New("not merged")
+			into, err := keptIn(ctx, repo, def, reqs[i], func(branch string) error { return fetchBranch(ctx, r.Repo, branch) })
+			switch {
+			case err != nil:
+				return remoteFails, err
+			case into == "":
+				return remoteWaits, errors.New("merged into " + reqs[i].base + ", which is gone")
+			}
 		}
 		onTop, err := m.requestsOf(ctx, r.Repo, requestOpen, r.Branch, true)
 		if err != nil {
@@ -221,6 +220,9 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 		}
 		if len(onTop) > 0 {
 			return remoteWaits, errors.New(onTop[0].ref + " merges into it")
+		}
+		if !m.remoteBranchesGo() {
+			return remoteWaits, errors.New("turned off")
 		}
 		// Without the repository's pre-push hook: nothing is published, and
 		// nobody is there to see what it runs.

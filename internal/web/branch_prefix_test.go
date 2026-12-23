@@ -161,14 +161,19 @@ func TestSweepTakesOnlyBranchesUamMade(t *testing.T) {
 	gitIn(t, repo, "merge", "-q", "--no-ff", "-m", "merge", mine)
 	gitIn(t, repo, "branch", "feat/owners", "main")
 	gitIn(t, repo, "branch", "uam/legacy", "main")
+	gitIn(t, repo, "branch", "uam/unknown", "main")
 	common := repoOf(t.Context(), repo)
 	ts.m.recordBranch(common, "feat/deleted-by-hand")
+	ts.m.recordBranch(common, "uam/legacy")
 	if _, err := ts.m.Settle(sum.ID); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "worktree removed", func() bool { return worktreeGone(sum.Worktree.Path) })
 	land()
 	ts.m.removeLandedBranches()
+	if !branchExists(t, repo, "uam/unknown") {
+		t.Fatal("removed a branch uam only knows by its name")
+	}
 	if branchExists(t, repo, mine) || branchExists(t, repo, "uam/legacy") {
 		t.Fatalf("kept uam's branches: %q %v, uam/legacy %v", mine, branchExists(t, repo, mine), branchExists(t, repo, "uam/legacy"))
 	}
@@ -236,7 +241,7 @@ func TestLoadedPlaceUsesTheRecord(t *testing.T) {
 		t.Fatal("dropped a recorded branch's place")
 	}
 	m.forgetBranch("/repo/.git", "feat/x")
-	if m.madeBranch("", "feat/x") {
+	if m.recordedAnywhere("feat/x") || m.madeBranch("", "uam/x") {
 		t.Fatal("record kept")
 	}
 }

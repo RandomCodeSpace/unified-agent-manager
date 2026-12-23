@@ -100,7 +100,7 @@ func (m *Manager) fetchMerged(now bool) {
 			m.mu.Lock()
 			skip := !b.pushed || !landing[b.name] && m.branchBusyLocked(b.name)
 			m.mu.Unlock()
-			if !skip && m.hostSaid(repo.common, b.name).askDue(b.tip, landing[b.name], now, m.now()) {
+			if !skip && b.made && m.hostSaid(repo.common, b.name).askDue(b.tip, landing[b.name], now, m.now()) {
 				asks = append(asks, hostAsk{repo: repo.common, dir: repo.top, branch: b.name, tip: b.tip})
 			}
 		}
@@ -114,8 +114,8 @@ func (m *Manager) fetchMerged(now bool) {
 
 // settleLanded settles every active Thread nothing waits on (unattendedLocked)
 // whose own worktree holds work that is merged (branchProof), without waiting
-// for its quiet week. Settling removes the worktree and, on that proof alone,
-// the branch uam made for the Thread (madeBranch) (kickWorktreeRemoveLocked).
+// for its quiet week. Settling removes the worktree and, on the same proof made
+// again, the branch uam made for the Thread (kickWorktreeRemoveLocked).
 // It runs in the hourly sweep and after a Ship merged, off every request path,
 // and reads the refs on disk and what the host last said (fetchMerged):
 // nothing is fetched, and a Project whose default branch is not known is left
@@ -129,7 +129,6 @@ func (m *Manager) settleLanded() {
 	}
 	defaults := map[string]string{}
 	repos := map[string]string{}
-	merged := map[string]mergeProof{}
 	proven := map[*webSession]bool{}
 	var kept []string
 	for _, c := range due {
@@ -149,9 +148,12 @@ func (m *Manager) settleLanded() {
 		if def == "" || def == c.branch {
 			continue
 		}
-		proof := branchProof(m.ctx, c.path, true, c.branch, def, m.hostSaid(repo, c.branch), c.updated...)
+		m.mu.Lock()
+		prepared := m.preparedAtLocked(c.path, nil)
+		m.mu.Unlock()
+		proof := branchProof(m.ctx, c.path, true, prepared, c.branch, def, m.hostSaid(repo, c.branch), c.updated...)
 		if proof.tip != "" {
-			merged[c.path], proven[c.s] = proof, true
+			proven[c.s] = true
 		} else if proof.unproven {
 			kept = append(kept, c.id)
 		}
@@ -165,16 +167,11 @@ func (m *Manager) settleLanded() {
 	for _, id := range kept {
 		m.worktrees.unproven[id] = true
 	}
-	m.worktrees.merged = merged
 	m.mu.Unlock()
 	m.countN("merged_kept", len(kept))
 	if len(proven) > 0 {
 		m.sweepSettle(settledByMerged, func(s *webSession) bool { return proven[s] && m.unattendedLocked(s) })
 	}
-	// The proof is for this sweep only: a later settle reads the work again.
-	m.mu.Lock()
-	m.worktrees.merged = nil
-	m.mu.Unlock()
 }
 
 // sweepSettle settles, as by, every Task settleable reports, then writes

@@ -202,3 +202,144 @@ func TestSweepKeepsBranchesInUse(t *testing.T) {
 		})
 	}
 }
+
+// A deleted Thread, a removed worktree and a dismissed branch request leave
+// the branch that another Thread chose or a branch request waits for, and
+// every branch while the requests cannot be read.
+func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
+	t.Parallel()
+	chosen := func(t *testing.T, h *shipHost) {
+		sum, err := h.m.Create(CreateRequest{ProjectID: summaryOf(t, h.m, h.id).ProjectID, Provider: "fake"})
+		noErr(t, err)
+		setSession(h.m, sum.ID, func(s *webSession) {
+			s.place, s.stage = &store.WebPlace{Mode: placeWorktree, Branch: h.branch, Existing: true}, StageSettled
+		})
+	}
+	waits := func(t *testing.T, h *shipHost) {
+		noErr(t, h.m.store.Update(func(cfg *store.Config) error {
+			cfg.WebForks = map[string]store.WebFork{mustUUID(t): {Provider: "fake", Workdir: h.repo, Place: &store.WebPlace{Mode: placeWorktree, Branch: h.branch}}}
+			return nil
+		}))
+	}
+	for name, need := range map[string]func(*testing.T, *shipHost){"another Thread chose it": chosen, "a branch request": waits, "nothing": func(*testing.T, *shipHost) {}} {
+		for how, remove := range map[string]func(t *testing.T, h *shipHost){
+			"the Thread is deleted": func(t *testing.T, h *shipHost) {
+				if _, err := h.m.Archive(h.id); err != nil {
+					t.Fatal(err)
+				}
+				h.removals()
+				need(t, h)
+				gitIn(t, h.repo, "merge", "-q", h.branch) // git branch -d takes it
+				noErr(t, h.m.Delete(h.id))
+			},
+			"a worktree of no Thread is removed": func(t *testing.T, h *shipHost) {
+				gitIn(t, h.repo, "merge", "-q", h.branch)
+				need(t, h)
+				setSession(h.m, h.id, func(s *webSession) { s.place = nil })
+				noErr(t, h.m.RemoveWorktree(t.Context(), h.wt, false))
+			},
+			"a branch request is dismissed": func(t *testing.T, h *shipHost) {
+				setSession(h.m, h.id, func(s *webSession) { s.place = nil })
+				need(t, h)
+				h.m.mu.Lock()
+				h.m.kickForkWorktreesRemoveLocked([]store.WebFork{{Workdir: h.repo, Start: h.branch, Place: &store.WebPlace{Mode: placeWorktree, Branch: h.branch, Worktree: h.wt}}})
+				h.m.mu.Unlock()
+				h.removals()
+			},
+		} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				t.Parallel()
+				h := newShipHost(t, true)
+				commitFile(t, h.wt, "work.txt", "work\n")
+				remove(t, h)
+				if name == "nothing" {
+					waitUntil(t, "the branch to go", func() bool { return !branchExists(t, h.repo, h.branch) })
+					return
+				}
+				waitUntil(t, "the worktree to go", func() bool { return worktreeGone(h.wt) })
+				for deadline := time.Now().Add(500 * time.Millisecond); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+					if !branchExists(t, h.repo, h.branch) {
+						t.Fatal("the branch went")
+					}
+				}
+			})
+		}
+	}
+}
+
+// What happened between the sweep's proof and the removal counts: the proof is
+// made again once nothing else can change the worktree.
+func TestProofIsMadeAgainBeforeTheRemoval(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	mergedOnHost(t, h)
+	h.m.fetchMerged(false)
+	h.m.worktrees.ops.Lock()
+	h.m.settleLanded()
+	if got := summaryOf(t, h.m, h.id); got.Stage != StageSettled {
+		h.m.worktrees.ops.Unlock()
+		t.Fatalf("not settled: %+v", got.Stage)
+	}
+	// The files are as they were, and the commit is only in a reflog.
+	commitFile(t, h.wt, "lost.txt", "lost\n")
+	gitIn(t, h.wt, "reset", "-q", "--hard", "HEAD~1")
+	h.m.worktrees.ops.Unlock()
+	h.removals()
+	if !branchExists(t, h.repo, h.branch) {
+		t.Fatal("deleted the branch with the last trace of a commit")
+	}
+}
+
+// A branch goes at the commit that was checked and at no other, not while a
+// rebase or a bisect goes back to it, and with its settings.
+func TestDeleteBranchAtTheCheckedCommit(t *testing.T) {
+	t.Parallel()
+	dir := worktreeRepo(t)
+	repo, _, err := openRepo(t.Context(), dir)
+	noErr(t, err)
+	gitIn(t, dir, "switch", "-q", "-c", "topic")
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		commitFile(t, dir, name, name)
+	}
+	gitIn(t, dir, "branch", "stacked", "topic~1")
+	gitIn(t, dir, "config", "branch.topic.remote", "origin")
+	tip := branchTip(t.Context(), repo, "topic")
+	refused := func(what, branch, tip string) {
+		t.Helper()
+		if err := deleteBranch(t.Context(), repo, branch, tip); err == nil || !branchExists(t, dir, branch) {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	refused("checked out", "topic", tip)
+	refused("moved", "stacked", tip)
+	refused("not read", "stacked", "")
+	gitIn(t, dir, "bisect", "start", "-q", "HEAD", "HEAD~2")
+	refused("in a bisect", "topic", tip)
+	gitIn(t, dir, "bisect", "reset", "-q")
+	wt := filepath.Join(t.TempDir(), "wt")
+	gitIn(t, dir, "switch", "-q", "main")
+	gitIn(t, dir, "worktree", "add", "-q", wt, "topic")
+	gitIn(t, wt, "-c", "sequence.editor=sed -i 1s/pick/edit/", "-c", "rebase.updateRefs=true", "rebase", "-q", "-i", "topic~2")
+	refused("in a rebase", "topic", tip)
+	refused("moved by a rebase", "stacked", branchTip(t.Context(), repo, "stacked"))
+	gitIn(t, wt, "rebase", "--abort")
+	gitIn(t, dir, "worktree", "remove", "--force", wt)
+	noErr(t, deleteBranch(t.Context(), repo, "topic", tip))
+	if branchExists(t, dir, "topic") || gitOutput(t, dir, "config", "--default", "", "--get", "branch.topic.remote") != "" {
+		t.Fatal("the branch or its settings stayed")
+	}
+}
+
+// A Thread's place can change while its worktree is removed.
+func TestRemovalReadsThePlaceOnce(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	mergedOnHost(t, h)
+	if _, err := h.m.Settle(h.id); err != nil {
+		t.Fatal(err)
+	}
+	for !worktreeGone(h.wt) {
+		setSession(h.m, h.id, func(s *webSession) { s.place.PortBase++ })
+	}
+	h.removals()
+}

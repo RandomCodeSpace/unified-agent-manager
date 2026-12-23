@@ -1,10 +1,12 @@
 package web
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -272,30 +274,116 @@ func TestFindsTheBranchesEarlierVersionsLeft(t *testing.T) {
 	}
 }
 
-// A branch of a colleague's uam that somebody checked out here is not taken on
-// origin, though its name starts with uam/.
-func TestColleaguesBranchStaysOnOrigin(t *testing.T) {
+// A uam/ branch that this uam did not make stays, here and on origin, however
+// it came here and though its work is merged: a colleague's uam makes such names
+// too. Its Thread is in another repository, or there is none. The owner can
+// still delete it here by name.
+func TestColleaguesBranchStays(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, true)
 	h.set(func(h *shipHost) {
-		gitIn(t, h.host, "switch", "-q", "-c", "uam/theirs", "origin/main")
-		commitFile(t, h.host, "theirs.txt", "theirs\n")
-		gitIn(t, h.host, "push", "-q", "origin", "uam/theirs")
-		gitIn(t, h.host, "push", "-q", "origin", "HEAD:main")
+		for _, name := range []string{"uam/checked-out", "uam/fetched", "uam/plain"} {
+			gitIn(t, h.host, "switch", "-q", "-C", name, "origin/main")
+			commitFile(t, h.host, filepath.Base(name)+".txt", "theirs\n")
+			gitIn(t, h.host, "push", "-q", "origin", name)
+			gitIn(t, h.host, "push", "-q", "origin", "HEAD:main")
+			gitIn(t, h.host, "fetch", "-q", "origin")
+		}
 	})
 	gitIn(t, h.repo, "fetch", "-q", "origin")
-	gitIn(t, h.repo, "branch", "uam/theirs", "origin/uam/theirs")
-	gitIn(t, h.repo, "branch", "uam/ours", "origin/main")
-	repo, _, err := openRepo(t.Context(), h.repo)
+	gitIn(t, h.repo, "branch", "uam/checked-out", "origin/uam/checked-out")
+	gitIn(t, h.repo, "fetch", "-q", "origin", "uam/fetched") // as gh pr checkout does
+	gitIn(t, h.repo, "branch", "uam/fetched", "FETCH_HEAD")
+	gitIn(t, h.repo, "branch", "uam/plain", h.rev("uam/plain"))
+	// A Thread of another repository has a branch of the same name.
+	other := worktreeRepo(t)
+	sum, err := h.m.Create(CreateRequest{ProjectID: addProject(t, h.m, other), Provider: "fake"})
 	noErr(t, err)
-	if h.m.madeHere(repo, "uam/theirs") || !h.m.madeHere(repo, "uam/ours") {
-		t.Fatal("madeHere")
-	}
+	setSession(h.m, sum.ID, func(s *webSession) {
+		s.place, s.stage = &store.WebPlace{Mode: placeWorktree, Branch: "uam/plain"}, StageSettled
+	})
 	h.m.removeLandedBranches()
-	if branchExists(t, h.repo, "uam/theirs") || len(h.remotes()) != 0 {
-		t.Fatalf("branch here %v, still to do %+v", branchExists(t, h.repo, "uam/theirs"), h.remotes())
+	h.m.findRemotes()
+	h.m.deleteRemoteBranches()
+	list := h.list()
+	for _, name := range []string{"uam/checked-out", "uam/fetched", "uam/plain"} {
+		if !branchExists(t, h.repo, name) || !h.onRemote(name) {
+			t.Errorf("%s: here %v, on origin %v", name, branchExists(t, h.repo, name), h.onRemote(name))
+		}
+		i := slices.IndexFunc(list.Branches, func(b KeptBranch) bool { return b.Branch == name })
+		if i < 0 || list.Branches[i].Kept != keptUnknown || len(list.Branches[i].Unavailable) > 0 {
+			t.Fatalf("%s listed in %+v", name, list.Branches)
+		}
+		if code, said := h.removeBranch(list.Branches[i]); code != http.StatusNoContent || branchExists(t, h.repo, name) || !h.onRemote(name) {
+			t.Fatalf("remove %s = %d %s", name, code, said)
+		}
 	}
-	if s := remoteFails.String() + remoteWaits.String(); !strings.Contains(s, "failed") {
-		t.Fatal(s)
+	if len(h.remotes()) != 0 {
+		t.Fatalf("still to do = %+v", h.remotes())
+	}
+}
+
+// A branch from before uam recorded the uam/ ones is its own while a Thread of
+// this repository says so, also when that Thread is deleted now.
+func TestBranchFromBeforeTheRecordIsUams(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	common := repoOf(t.Context(), h.repo)
+	h.m.forgetBranch(common, h.branch)
+	if cfg, err := h.m.store.Load(); err != nil || cfg.WebBranches != nil {
+		t.Fatalf("records = %v, %v", cfg.WebBranches, err)
+	}
+	mergedOnHost(t, h)
+	if _, err := h.m.Archive(h.id); err != nil {
+		t.Fatal(err)
+	}
+	h.removals()
+	if branchExists(t, h.repo, h.branch) {
+		t.Fatal("the branch of a Thread stayed")
+	}
+
+	h = newShipHost(t, true)
+	common = repoOf(t.Context(), h.repo)
+	commitFile(t, h.wt, "work.txt", "work\n")
+	if _, err := h.m.Archive(h.id); err != nil {
+		t.Fatal(err)
+	}
+	h.removals()
+	h.m.forgetBranch(common, h.branch)
+	noErr(t, h.m.Delete(h.id))
+	waitUntil(t, "the record", func() bool { return h.m.recordedAnywhere(h.branch) })
+	gitIn(t, h.repo, "push", "-q", "origin", h.branch+":main")
+	h.m.removeLandedBranches()
+	if branchExists(t, h.repo, h.branch) {
+		t.Fatal("the branch of a deleted Thread stayed")
+	}
+}
+
+// The switch counts for the next branch of a round that runs.
+func TestRemoteDeletionStopsWhenTurnedOff(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	mergedOnHost(t, h)
+	tip := h.rev(h.branch)
+	gitIn(t, h.repo, "worktree", "remove", "--force", h.wt)
+	gitIn(t, h.repo, "branch", "-D", h.branch)
+	gitIn(t, h.bare, "branch", "uam/second", h.branch)
+	h.m.madeMu.Lock()
+	for _, name := range []string{h.branch, "uam/second"} {
+		h.m.remotes = append(h.m.remotes, store.WebRemoteBranch{Repo: repoOf(t.Context(), h.repo), Branch: name, Head: tip, At: h.clock()})
+	}
+	h.m.madeMu.Unlock()
+	asked := 0
+	h.m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+		if asked++; asked == 1 {
+			if _, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"keep_remote_branches": true}}); err != nil {
+				t.Error(err)
+			}
+		}
+		return h.gh(args)
+	})
+	h.m.deleteRemoteBranches()
+	if !h.onRemote(h.branch) || !h.onRemote("uam/second") || asked > 2 {
+		t.Fatalf("on origin %v and %v, asked %d times", h.onRemote(h.branch), h.onRemote("uam/second"), asked)
 	}
 }

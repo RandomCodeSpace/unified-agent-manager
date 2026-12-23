@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // mergedOnHost is a Thread whose branch is pushed and whose request was
@@ -25,7 +27,7 @@ func mergedOnHost(t *testing.T, h *shipHost) {
 // proofOf is what uam knows about the branch of h's Thread now.
 func (h *shipHost) proofOf() mergeProof {
 	h.t.Helper()
-	return branchProof(h.t.Context(), h.wt, true, h.branch, "main", h.m.hostSaid(repoOf(h.t.Context(), h.repo), h.branch))
+	return branchProof(h.t.Context(), h.wt, true, nil, h.branch, "main", h.m.hostSaid(repoOf(h.t.Context(), h.repo), h.branch))
 }
 
 // The host's word that a request from the branch was merged is a proof where
@@ -81,6 +83,15 @@ func TestHostProvesAMerge(t *testing.T) {
 			mergedOnHost(t, h)
 			h.set(func(h *shipHost) { h.second = true })
 		}, kept: " is open"},
+		"another request is open and not read yet": {setup: func(t *testing.T, h *shipHost) {
+			mergedOnHost(t, h)
+			h.set(func(h *shipHost) { h.second, h.unread = true, true })
+		}, kept: " is open"},
+		"an ignored file": {setup: func(t *testing.T, h *shipHost) {
+			mergedOnHost(t, h)
+			noErr(t, os.WriteFile(filepath.Join(h.repo, ".git", "info", "exclude"), []byte("*.local\n"), 0o600))
+			writeRepoFile(t, h.wt, "notes.local", "only here\n")
+		}, kept: "1 ignored file would be lost"},
 		"the request is from a fork": {setup: func(t *testing.T, h *shipHost) {
 			mergedOnHost(t, h)
 			h.set(func(h *shipHost) { h.fork = true })
@@ -145,6 +156,10 @@ func TestHostProvesAMerge(t *testing.T) {
 					if proof.tip != "" || !strings.Contains(proof.kept, tc.kept) {
 						t.Fatalf("proof = %+v, want kept: %q", proof, tc.kept)
 					}
+					h.m.settleLanded()
+					if got := summaryOf(t, h.m, h.id); got.Stage != StageActive || worktreeGone(h.wt) {
+						t.Fatalf("settled: %+v", got.Stage)
+					}
 					return
 				}
 				if tip := gitOutput(t, h.repo, "rev-parse", h.branch); proof.tip != tip || proof.head != h.head() || proof.into != "" || proof.kept != "" {
@@ -184,19 +199,42 @@ func TestReopenAfterAMergeIntoAnotherBranch(t *testing.T) {
 	})
 }
 
-// The branch a request was merged into can be gone itself, as after a stack of
-// requests: the default branch has the work then.
+// The branch a request was merged into can be gone itself. After a stack of
+// requests the default branch has the work then; when that branch was given up,
+// the work is on no other branch and stays, here and on the host.
 func TestMergedIntoABranchThatIsGone(t *testing.T) {
 	t.Parallel()
-	h := newShipHost(t, true)
-	gitIn(t, h.repo, "push", "-q", "origin", "main:refs/heads/stack")
-	h.set(func(h *shipHost) { h.base = "stack" })
-	h.push("work.txt", "work\n")
-	h.set(func(h *shipHost) { h.merge() })
-	gitIn(t, h.bare, "branch", "-D", "stack")
-	h.m.fetchMerged(false)
-	if proof := h.proofOf(); proof.tip == "" || proof.into != "" {
-		t.Fatalf("proof = %+v", proof)
+	for name, landed := range map[string]bool{"the default branch has the work": true, "it was given up": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bothHosts(t, func(t *testing.T, h *shipHost) {
+				gitIn(t, h.repo, "push", "-q", "origin", "main:refs/heads/stack")
+				h.set(func(h *shipHost) { h.base = "stack" })
+				h.push("work.txt", "work\n")
+				h.set(func(h *shipHost) {
+					h.merge()
+					if landed {
+						h.onHost("main", func(dir string) { squashInto(t, dir, "origin/stack") })
+					}
+				})
+				gitIn(t, h.bare, "branch", "-D", "stack")
+				h.m.fetchMerged(false)
+				proof := h.proofOf()
+				if landed != (proof.tip != "") || proof.into != "" || !landed && !strings.Contains(proof.kept, "merged into stack, which UAM cannot fetch from origin") {
+					t.Fatalf("proof = %+v", proof)
+				}
+				// The agent's own deletion, and the one of a branch that uam deleted here.
+				if _, deny := h.yolo().delete(t, "git push origin --delete "+h.branch); landed != (deny == "") || !landed && !strings.Contains(deny, "merged into stack, which is not on the remote") {
+					t.Fatalf("refusal = %q", deny)
+				}
+				gitIn(t, h.repo, "worktree", "remove", "--force", h.wt)
+				gitIn(t, h.repo, "branch", "-D", h.branch)
+				want := map[bool]remoteResult{true: remoteGone, false: remoteWaits}[landed]
+				if got, err := h.m.deleteRemoteBranch(t.Context(), store.WebRemoteBranch{Repo: repoOf(t.Context(), h.repo), Branch: h.branch}); got != want || h.onRemote(h.branch) == landed {
+					t.Fatalf("on the host = %s, %v", got, err)
+				}
+			})
+		})
 	}
 }
 
@@ -273,10 +311,10 @@ func TestUnreadableMergeIsNoProof(t *testing.T) {
 	if a := h.m.hostSaid(common, h.branch); !a.failed || a.head != "" {
 		t.Fatalf("without the base = %+v", a)
 	}
-	if p := branchProof(t.Context(), t.TempDir(), false, h.branch, "main", nil); p.tip != "" || p.kept == "" {
+	if p := branchProof(t.Context(), t.TempDir(), false, nil, h.branch, "main", nil); p.tip != "" || p.kept == "" {
 		t.Fatalf("outside a repository = %+v", p)
 	}
-	if p := branchProof(t.Context(), h.repo, false, "uam/none", "main", nil); p.tip != "" || p.kept == "" {
+	if p := branchProof(t.Context(), h.repo, false, nil, "uam/none", "main", nil); p.tip != "" || p.kept == "" {
 		t.Fatalf("a branch that is gone = %+v", p)
 	}
 	h.m.askAbout(context.Background(), t.TempDir(), h.branch)

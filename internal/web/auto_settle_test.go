@@ -437,11 +437,11 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 		t.Parallel()
 		ts, repo, sum, _ := mergedThread(t)
 		branch := sum.Worktree.Branch
-		if ts.m.removeMergedBranch(t.Context(), repo, branch, gitOutput(t, repo, "rev-parse", "main")) || !branchExists(t, repo, branch) {
+		gitIn(t, repo, "worktree", "remove", "--force", sum.Worktree.Path)
+		r, _, err := openRepo(t.Context(), repo)
+		noErr(t, err)
+		if ts.m.takeMergedBranch(r, branch, mergeProof{tip: gitOutput(t, repo, "rev-parse", "main")}) || !branchExists(t, repo, branch) {
 			t.Fatal("removed a branch that is not at the proven commit")
-		}
-		if ts.m.removeMergedBranch(t.Context(), repo, "main", gitOutput(t, repo, "rev-parse", "main")) || !branchExists(t, repo, "main") {
-			t.Fatal("removed a branch uam did not make")
 		}
 	})
 	// A settle by hand takes the branch in the same step once its work landed.

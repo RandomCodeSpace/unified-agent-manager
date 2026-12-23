@@ -227,7 +227,8 @@ func (m *Manager) staysOnRemote(ctx context.Context, s *webSession, r *remoteRef
 
 // notMerged says why the work on branch does not count as merged on r, "" when
 // it does: its commit is in the default branch, or it is the head of a merged
-// request from it. While the host says that a request from it or into it is
+// request from it whose work is still there (keptIn). While the host says that
+// a request from it or into it is
 // open, it does not count: GitHub closes such a request when the branch goes.
 // Only the host of origin is asked.
 func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) string {
@@ -251,7 +252,13 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) s
 				return req.ref + " is open"
 			case req.state != requestMerged:
 			case req.head == r.at[branch]:
-				landed = true
+				into, err := keptIn(ctx, r.repo, r.def, req, func(branch string) error { return fetchBranch(ctx, r.repo.top, branch) })
+				switch {
+				case into != "":
+					landed = true
+				case err == nil:
+					why = "it was merged into " + req.base + ", which is not on the remote, and " + r.def + " does not have the work"
+				}
 			default:
 				why = "it moved after " + req.ref + " was merged"
 			}
