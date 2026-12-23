@@ -598,11 +598,8 @@ describe('routines', () => {
     const menu = within(await screen.findByRole('dialog', { name: 'Worktree branch' }));
     // A run never takes over an existing branch: New branch is the only row.
     await waitFor(() => expect(menu.queryByText('Reading branches…')).toBeNull());
-    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'New branch from feat/web-project-defaults-and-sidebar-revamp',
-    ]);
+    expect(menu.getAllByRole('option').map((o) => o.textContent)).toEqual(['New branch from origin/main']);
     await user.keyboard('{Escape}');
-    await user.click(dialog.getByRole('button', { name: /^Local: / }));
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Nightly smoke');
     await user.type(
       dialog.getByRole('textbox', { name: 'What the agent should do' }),
@@ -610,21 +607,15 @@ describe('routines', () => {
     );
     await user.click(dialog.getByRole('button', { name: 'Create routine' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
-    expect(create.mock.calls[0][1].place).toEqual({
-      mode: 'worktree',
-      base: 'feat/web-project-defaults-and-sidebar-revamp',
-      remote: true,
-    });
+    expect(create.mock.calls[0][1].place).toEqual({ mode: 'worktree', base: 'main', remote: true });
     const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
     await user.click(card.getByRole('button', { name: 'Nightly smoke' }));
-    expect(card.getByText('New worktree from feat/web-project-defaults-and-sidebar-revamp')).toBeTruthy();
+    expect(card.getByText('New worktree from main')).toBeTruthy();
     // Its form opens on the saved choice, and saves a change back to the Project folder.
     await choose(user, card, 'Edit');
     const edit = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
     expect(edit.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
-    expect(
-      edit.getByRole('button', { name: 'Branch New branch from origin/feat/web-project-defaults-and-sidebar-revamp' }),
-    ).toBeTruthy();
+    expect(edit.getByRole('button', { name: 'Branch New branch from origin/main' })).toBeTruthy();
     await user.click(edit.getByRole('radio', { name: 'Project folder' }));
     await user.click(edit.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());

@@ -25,6 +25,7 @@ import {
   type ThreadPlace,
 } from '../api';
 import { cn } from '../lib/cn';
+import { localWorktree, newWorktree, remoteWorktree } from '../lib/places';
 import { timeAgo } from './common';
 import { Button, coarseHit } from './ui/button';
 import { Segmented } from './ui/segmented';
@@ -323,9 +324,9 @@ function BranchButton({
 /**
  * A draft Thread's place under the composer: the segmented Project folder | New worktree, then the branch dropdown. In
  * the Project folder it switches the folder's branch (New branch from the folder's branch, or an existing branch,
- * `branch-switch-v1`); in New worktree it makes a new branch from the folder's branch (Local, or origin's copy with
- * Remote), or checks out an existing branch. Nothing is made before the first message, which carries the choice; the
- * new branch's own name shows only once it exists.
+ * `branch-switch-v1`); in New worktree it makes a new branch from origin's default branch (Remote) or from the folder's
+ * branch (Local), or checks out an existing branch. Nothing is made before the first message, which carries the choice;
+ * the new branch's own name shows only once it exists.
  *
  * A `routine` chooses the same for each of its runs, which nobody watches: the Project folder is taken as it is (no branch
  * menu there, since a run never switches the folder the other Threads share), and a worktree always gets a new branch (a
@@ -350,7 +351,8 @@ export function DraftPlaceFoot({
   // A worktree on an existing branch checks it out; without one it makes a new branch.
   const onBranch = worktree && !!place.branch;
   const remote = worktree && !!place.remote;
-  // Without a base the server starts a new worktree from origin's default branch when Copilot's worktreeBaseRef says so.
+  // Only a routine has a worktree without a base: it starts from the folder's branch, or from origin's default one when
+  // Copilot's worktreeBaseRef says so.
   const source = (!onBranch && place.base) || (project.worktree_from_default && project.default_branch) || from;
   // A new branch from the remote starts from origin's copy of the branch, so the button names that copy.
   const newFrom = remote && !onBranch && !source.startsWith('origin/') ? `origin/${source}` : source;
@@ -365,7 +367,7 @@ export function DraftPlaceFoot({
     if (worktree) {
       if (p.kind === 'existing')
         onPlace({ mode: 'worktree', branch: p.branch.name, ...(p.branch.remote ? { remote: true } : {}) });
-      else if (onBranch) onPlace({ mode: 'worktree' });
+      else if (onBranch) onPlace(newWorktree(project));
     } else if (p.kind === 'new') onPlace({ mode: 'branch' });
     else if (!p.branch.remote && p.branch.name === project.branch) onPlace({ mode: 'current' });
     else onPlace({ mode: 'switch', branch: p.branch.name, ...(p.branch.remote ? { remote: true } : {}) });
@@ -379,7 +381,7 @@ export function DraftPlaceFoot({
           value={worktree ? 'worktree' : 'current'}
           className={routine ? undefined : 'ml-1'}
           onValueChange={(v) => {
-            if ((v === 'worktree') !== worktree) onPlace({ mode: v === 'worktree' ? 'worktree' : 'current' });
+            if ((v === 'worktree') !== worktree) onPlace(v === 'worktree' ? newWorktree(project) : { mode: 'current' });
           }}
           items={[
             {
@@ -432,26 +434,18 @@ export function DraftPlaceFoot({
         <Tip
           label={
             remote
-              ? 'From origin, fetched first. Press for the local branch.'
-              : 'From the local branch. Press for origin, fetched first.'
+              ? "From origin, fetched first. Press for the Project folder's branch."
+              : "From the Project folder's branch. Press for origin, fetched first."
           }
         >
           <Button
             size="sm"
-            aria-label={remote ? 'Remote: start from origin' : 'Local: start from the local branch'}
+            aria-label={remote ? 'Remote: start from origin' : "Local: start from the Project folder's branch"}
             className={cn(
               'shrink-0 text-caption font-normal pointer-coarse:h-9 [&_svg]:size-3.5',
               remote ? 'text-ink' : 'text-muted',
             )}
-            onClick={() => {
-              // Either way the place names the branch the button shows: its local branch, or origin's copy of it.
-              const name = source.replace(/^origin\//, '');
-              onPlace(
-                remote
-                  ? { mode: 'worktree', ...(place.base ? { base: name } : {}) }
-                  : { mode: 'worktree', ...(name !== 'HEAD' ? { base: name } : {}), remote: true },
-              );
-            }}
+            onClick={() => onPlace(remote ? localWorktree(project) : remoteWorktree(project))}
           >
             {remote ? <Cloud aria-hidden="true" /> : <Laptop aria-hidden="true" />}
             {/* A phone keeps the glyph alone, so the branch button beside it has room to name its branch. */}

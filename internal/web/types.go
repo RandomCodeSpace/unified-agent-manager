@@ -139,9 +139,12 @@ type Project struct {
 	// is empty without an origin or when git cannot tell.
 	DefaultBranch string `json:"default_branch,omitempty"`
 	// WorktreeFromDefault says Copilot's worktreeBaseRef is "defaultBranch"
-	// with DefaultBranch known, so a new worktree given no base starts from
-	// it (worktreeStart). Read with Branch and never stored.
+	// with DefaultBranch known, so the runs of a routine given no base start
+	// from it too (worktreeSource). Read with Branch and never stored.
 	WorktreeFromDefault bool `json:"worktree_from_default,omitempty"`
+	// WorktreeFromHead says that setting is "head": a new worktree given no
+	// base starts from what Dir has checked out, not from DefaultBranch.
+	WorktreeFromHead bool `json:"worktree_from_head,omitempty"`
 	// Unavailable names the options that cannot work here
 	// (projectUnavailable), so the browser leaves them out. Read with Branch
 	// and never stored.

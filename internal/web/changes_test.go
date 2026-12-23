@@ -366,7 +366,7 @@ func TestProjectDefaultBranchFollowsOriginHead(t *testing.T) {
 }
 
 // A Project says when Copilot's worktreeBaseRef starts a new worktree given
-// no base from origin's default branch (worktreeStart), so a draft can name
+// no base from origin's default branch (worktreeSource), so a draft can name
 // that branch rather than the folder's.
 func TestProjectWorktreeFromDefaultFollowsCopilotSettings(t *testing.T) {
 	t.Parallel()
@@ -379,6 +379,7 @@ func TestProjectWorktreeFromDefaultFollowsCopilotSettings(t *testing.T) {
 	type wire struct {
 		DefaultBranch       string `json:"default_branch"`
 		WorktreeFromDefault bool   `json:"worktree_from_default"`
+		WorktreeFromHead    bool   `json:"worktree_from_head"`
 	}
 	p, err := m.AddProject(dir, "")
 	noErr(t, err)
@@ -386,7 +387,7 @@ func TestProjectWorktreeFromDefaultFollowsCopilotSettings(t *testing.T) {
 	noErr(t, err)
 	var added wire
 	noErr(t, json.Unmarshal(raw, &added))
-	if added != (wire{"trunk", true}) {
+	if added != (wire{"trunk", true, false}) {
 		t.Fatalf("added project = %s, want worktree_from_default on default_branch trunk", raw)
 	}
 	sub, _, err := m.Subscribe("")
@@ -395,7 +396,7 @@ func TestProjectWorktreeFromDefaultFollowsCopilotSettings(t *testing.T) {
 	m.refreshBranches(t.Context(), true, p.ID)
 	var announced wire
 	decodeField(t, frameOf(t, sub, "project"), "project", &announced)
-	if announced != (wire{"trunk", false}) {
+	if announced != (wire{"trunk", false, true}) {
 		t.Fatalf("project frame after worktreeBaseRef head = %+v", announced)
 	}
 }
@@ -407,7 +408,7 @@ func TestWorktreeFromDefaultIsFalseOutsideARepository(t *testing.T) {
 	m, _, _ := newTestManager(t)
 	m.copilotHome = t.TempDir()
 	noErr(t, os.WriteFile(filepath.Join(m.copilotHome, "settings.json"), []byte(`{"worktreeBaseRef":"defaultBranch"}`), 0o600))
-	if m.worktreeFromDefault(t.Context(), t.TempDir()) {
+	if m.worktreeBaseRef(t.Context(), t.TempDir()) != "" {
 		t.Fatal("a folder outside any repository reads as starting worktrees from the default branch")
 	}
 }

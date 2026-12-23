@@ -67,11 +67,11 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 	}
 	branch, noGit := readBranch(m.ctx, canonical)
 	var defaultBranch string
-	var fromDefault bool
+	var baseRef string
 	var link *string
 	if noGit == "" {
 		defaultBranch = readDefaultBranch(m.ctx, canonical)
-		fromDefault = defaultBranch != "" && m.worktreeFromDefault(m.ctx, canonical)
+		baseRef = m.worktreeBaseRef(m.ctx, canonical)
 		if detected, _, ok := m.detectBranchLink(m.ctx, canonical); ok {
 			link = &detected
 		}
@@ -101,7 +101,7 @@ func (m *Manager) AddProject(dir, name string) (Project, error) {
 	if existing != "" {
 		return Project{}, projectExists(existing)
 	}
-	p := Project{ID: id, Name: clean, Dir: canonical, CreatedAt: m.now(), Branch: branch, NoGit: noGit, DefaultBranch: defaultBranch, WorktreeFromDefault: fromDefault, Unavailable: projectUnavailable(m.ctx, canonical, branch), BranchLink: link, linkTried: true}
+	p := Project{ID: id, Name: clean, Dir: canonical, CreatedAt: m.now(), Branch: branch, NoGit: noGit, DefaultBranch: defaultBranch, WorktreeFromDefault: defaultBranch != "" && baseRef == baseRefDefault, WorktreeFromHead: baseRef == baseRefHead, Unavailable: projectUnavailable(m.ctx, canonical, branch), BranchLink: link, linkTried: true}
 	p.image = image
 	if err := m.store.Update(func(cfg *store.Config) error {
 		for _, other := range cfg.WebProjects {

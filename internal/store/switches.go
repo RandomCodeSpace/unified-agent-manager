@@ -43,6 +43,9 @@ type WebSwitches struct {
 	// KeepRemoteBranches leaves the copy on origin of a merged branch uam made,
 	// which uam deletes with the local one otherwise (branch_remote.go).
 	KeepRemoteBranches bool `json:"keep_remote_branches,omitempty"`
+	// ThreadsInFolder has the browser start new Threads in the Project's folder,
+	// not in a new worktree from origin's default branch.
+	ThreadsInFolder bool `json:"threads_in_folder,omitempty"`
 	// RoutineEvents lets routines fire on repository events
 	// (routine_events.go).
 	RoutineEvents bool `json:"routine_events,omitempty"`

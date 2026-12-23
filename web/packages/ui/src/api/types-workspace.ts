@@ -44,8 +44,10 @@ export interface Project {
   no_git?: 'not_installed' | 'not_repository';
   /** The default branch of the directory's origin, from its local refs; absent without an origin, when git cannot tell, and from older servers. */
   default_branch?: string;
-  /** Copilot's worktreeBaseRef is `defaultBranch`: a new worktree given no base starts from `default_branch`. Absent otherwise and from older servers. */
+  /** Copilot's worktreeBaseRef is `defaultBranch`: a routine's new worktree given no base starts from `default_branch` too. Absent otherwise and from older servers. */
   worktree_from_default?: boolean;
+  /** Copilot's worktreeBaseRef is `head`: a new worktree given no base starts from what the folder has checked out. Absent otherwise. */
+  worktree_from_head?: boolean;
   /** The options that cannot work here, which are then not shown (`offers`); absent when all can be tried, and from older servers. */
   unavailable?: Unavailable[];
   /** How many charts are pinned to the Project; absent when none. */

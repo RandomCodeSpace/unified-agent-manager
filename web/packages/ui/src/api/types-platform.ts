@@ -954,6 +954,8 @@ export interface Settings {
   merge_when_green?: boolean;
   /** Whether the copy on origin of a merged branch UAM made stays when UAM deletes the local one; absent while it goes too, the default. */
   keep_remote_branches?: boolean;
+  /** Whether new Threads start in the Project folder; absent while they start in a new worktree from origin's default branch, the default. */
+  threads_in_folder?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
   routine_events?: boolean;
   /** Whether the new thread page lists the open issues of the Project's GitHub or GitLab repository, read with gh or glab; absent while off, the default. */

@@ -17,6 +17,13 @@ async function openPage(project = 'p1', query = 'openissues=1', from = data.seed
   return rendered;
 }
 
+/** The mock with Settings that start new Threads in the Project folder, so ticking a second issue changes the place. */
+const inFolder = () => {
+  const seed = data.seed();
+  seed.settings.threads_in_folder = true;
+  return seed;
+};
+
 const list = async () => within(await screen.findByRole('region', { name: 'Open issues' }));
 const box = async (name: RegExp) => (await list()).findByRole('checkbox', { name });
 const prompts = (mock: ReturnType<typeof renderApp>['mock']) => mock.received.filter((r) => r.route === 'prompt');
@@ -114,7 +121,7 @@ describe('starting Threads', () => {
 
   test('several start one after the other in worktrees with the composer settings, and the page stays', async () => {
     const create = vi.spyOn(api, 'createSession');
-    const { user, mock } = await openPage();
+    const { user, mock } = await openPage('p1', 'openissues=1', inFolder());
     await user.click(await box(/^#412 /));
     expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
     await user.click(await box(/^#398 /));
@@ -141,8 +148,17 @@ describe('starting Threads', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /^#398 / })).toBeTruthy();
   });
 
+  test('where new Threads start in worktrees anyway, ticking a second issue changes nothing', async () => {
+    const { user } = await openPage();
+    await user.click(await box(/^#412 /));
+    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(await box(/^#398 /));
+    expect(screen.getByRole('radio', { name: 'New worktree' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByText('Each thread gets its own worktree.')).toBeNull();
+  });
+
   test('says in one line how many wait with a limit of working Threads', async () => {
-    const seed = data.seed();
+    const seed = inFolder();
     // One that only opens its conversation for a page takes no place; one whose message is on its way takes one.
     const [sending, ...opening] = seed.tasks.filter(
       (t) => t.state === 'completed' && (t.stage ?? 'active') === 'active',
@@ -236,7 +252,7 @@ describe('starting Threads', () => {
   });
 
   test('a failed issue that got a Thread elsewhere is no longer named or tried again, and the place comes back', async () => {
-    const { user, mock } = await openPage();
+    const { user, mock } = await openPage('p1', 'openissues=1', inFolder());
     await user.click(await box(/^#77 /));
     await user.click(await box(/^#412 /));
     await fill(user, composer(), 'Fix this.');
@@ -299,7 +315,7 @@ describe('starting Threads', () => {
 
   test('the owner can put several in the Project folder, and one tick again needs no worktree', async () => {
     const create = vi.spyOn(api, 'createSession');
-    const { user } = await openPage();
+    const { user } = await openPage('p1', 'openissues=1', inFolder());
     await user.click(await box(/^#412 /));
     await user.click(await box(/^#398 /));
     await user.click(await box(/^#398 /));

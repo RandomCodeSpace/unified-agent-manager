@@ -267,7 +267,10 @@ test('settling keeps a worktree that holds an ignored file, and Settings counts 
   await expect(threadState(page, 'Settled')).toBeVisible();
 
   await openSettings(page, 'Projects & worktrees');
-  const row = page.getByRole('list', { name: 'Worktrees' }).getByRole('listitem').filter({ hasText: tree.branch });
+  const row = page
+    .getByRole('list', { name: 'Worktrees' })
+    .getByRole('listitem')
+    .filter({ hasText: tree.branch });
   // out/ counts; node_modules/ is made again by an install and does not.
   await expect(row).toContainText('1 not committed');
   expect(fs.readFileSync(path.join(tree.path, 'out/report.csv'), 'utf8')).toBe('r\n');
@@ -419,4 +422,71 @@ test('Settings lists the worktrees biggest first, with each Thread, its stage an
   );
   expect(order[0]).toBeGreaterThanOrEqual(0);
   expect(order[0]).toBeLessThan(order[1]);
+});
+
+/** Gives the repository at `workdir` an origin whose default branch is main, and returns its folder. */
+function withOrigin(workdir: string) {
+  const origin = `${workdir}-origin.git`;
+  git(path.dirname(workdir), 'clone', '-q', '--bare', workdir, origin);
+  git(workdir, 'remote', 'add', 'origin', origin);
+  git(workdir, 'fetch', '-q', 'origin');
+  git(workdir, 'remote', 'set-head', 'origin', 'main');
+  return origin;
+}
+
+test('a new Thread starts in a new worktree from the newest commit on the remote; a setting starts it in the Project folder', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
+  // Somebody pushed to main, which nothing here knows yet, and the Project folder works on another branch.
+  const origin = withOrigin(workdir);
+  const old = git(workdir, 'rev-parse', 'main');
+  fs.writeFileSync(path.join(workdir, 'pushed.txt'), 'pushed\n');
+  git(workdir, 'add', 'pushed.txt');
+  git(workdir, 'commit', '-q', '-m', 'pushed by somebody');
+  git(workdir, 'push', '-q', 'origin', 'main');
+  git(workdir, 'reset', '-q', '--hard', old);
+  git(workdir, 'update-ref', 'refs/remotes/origin/main', old);
+  git(workdir, 'switch', '-q', '-c', 'topic');
+
+  // The Project's frame is read again at most every two seconds: wait for the one that knows the default branch.
+  await expect
+    .poll(async () => {
+      const list = (await uam.api('GET', '/api/projects')) as { projects: { id: string; default_branch?: string }[] };
+      return list.projects.find((p) => p.id === project.id)?.default_branch;
+    })
+    .toBe('main');
+  model.reply('start without a choice', 'Started without a choice.');
+  await openHome(page);
+  await newThread(page, project);
+  const place = page.getByRole('radiogroup', { name: 'Where this thread runs' });
+  await expect(place.getByRole('radio', { name: 'New worktree' })).toBeChecked();
+  await expect(page.getByRole('button', { name: /^Remote: / })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Branch New branch from origin/main', exact: true })).toBeVisible();
+  await send(page, 'start without a choice');
+  await expect(conversation(page).getByText('Started without a choice.')).toBeVisible();
+  const [tree] = worktrees(workdir);
+  expect(fs.existsSync(path.join(tree.path, 'pushed.txt'))).toBe(true);
+  expect(git(tree.path, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'main'));
+  expect(git(workdir, 'branch', '--show-current')).toBe('topic');
+
+  const restore = await keepSettings(uam, ['threads_in_folder']);
+  try {
+    await openSettings(page, 'New threads');
+    await page
+      .getByRole('radiogroup', { name: 'New threads start in' })
+      .getByRole('radio', { name: 'Project folder' })
+      .click();
+    await expect
+      .poll(async () => ((await uam.api('GET', '/api/settings')) as { threads_in_folder?: boolean }).threads_in_folder)
+      .toBe(true);
+    await openHome(page);
+    await newThread(page, project);
+    await expect(place.getByRole('radio', { name: 'Project folder' })).toBeChecked();
+  } finally {
+    await restore();
+  }
 });
