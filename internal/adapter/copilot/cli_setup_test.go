@@ -20,7 +20,7 @@ func TestCLISetupReadsTheCLIAndItsNode(t *testing.T) {
 		}
 	}
 	got := p.CLISetup(t.Context())
-	if got.Found || got.Minimum != minCLIVersion || got.Install != "npm install -g @github/copilot" {
+	if got.Found || got.Minimum != minCLIVersion || got.Install != "npm install -g @github/copilot" || got.NodeMinimum != "22" || got.Err != nil {
 		t.Fatalf("without a CLI = %+v", got)
 	}
 	if p.RuntimeRunning() {

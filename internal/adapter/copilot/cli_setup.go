@@ -4,34 +4,27 @@ import (
 	"context"
 	"os/exec"
 	"strconv"
-	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// nodeMinimumMajor is the oldest Node.js the CLI's npm package supports
-// (docs.github.com, "Installing GitHub Copilot CLI").
-const nodeMinimumMajor = 22
-
-// CLISetup implements agentapi.CLIInspector.
+// CLISetup implements agentapi.CLIInspector. Like CheckSetup it looks for
+// Node.js when the CLI came from npm, or has to be installed with it.
 func (p *webProvider) CLISetup(ctx context.Context) agentapi.CLISetup {
-	out := agentapi.CLISetup{Minimum: minCLIVersion, Install: "npm install -g " + copilotPackage}
+	out := agentapi.CLISetup{Minimum: minCLIVersion, Install: cliInstallCommand}
 	path, err := exec.LookPath("copilot")
-	if err != nil {
-		return out
-	}
-	out.Found = true
-	if nodeScript(path) {
-		out.NodeMinimum = strconv.Itoa(nodeMinimumMajor)
+	out.Found = err == nil
+	if !out.Found || nodeScript(path) {
+		out.NodeMinimum = strconv.Itoa(minNodeMajor)
 		if node, err := exec.LookPath("node"); err == nil {
-			out.Node, _ = runCLI(ctx, webCheckTimeout, node, "--version")
+			out.Node, out.NodeTooOld = nodeVersion(ctx, node)
 			out.Node = installedVersionExpr.FindString(out.Node)
 		}
-		major, err := strconv.Atoi(strings.SplitN(out.Node, ".", 2)[0])
-		out.NodeTooOld = err == nil && major < nodeMinimumMajor
 	}
-	out.Installed, out.Err = cliVersion(ctx, path)
-	out.TooOld = belowMinimum(out.Installed)
+	if out.Found {
+		out.Installed, out.Err = cliVersion(ctx, path)
+		out.TooOld = belowMinimum(out.Installed)
+	}
 	return out
 }
 

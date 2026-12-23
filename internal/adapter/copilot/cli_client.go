@@ -203,15 +203,22 @@ func nodeProblem(ctx context.Context) string {
 	if err != nil {
 		return "node is not on PATH"
 	}
+	if version, tooOld := nodeVersion(ctx, path); tooOld {
+		return "node is " + cleanText(version)
+	}
+	return ""
+}
+
+// nodeVersion is what the node at path says it is, "" when it does not run,
+// and whether that is older than minNodeMajor.
+func nodeVersion(ctx context.Context, path string) (version string, tooOld bool) {
 	version, err := runCLI(ctx, webCheckTimeout, path, "--version")
 	if err != nil {
-		return ""
+		return "", false
 	}
 	major, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), ".")
-	if n, err := strconv.Atoi(major); err != nil || n >= minNodeMajor {
-		return ""
-	}
-	return "node is " + cleanText(version)
+	n, err := strconv.Atoi(major)
+	return version, err == nil && n < minNodeMajor
 }
 
 func nodeScript(path string) bool {
