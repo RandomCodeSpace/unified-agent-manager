@@ -856,7 +856,7 @@ describe('started threads', () => {
   ];
   const show = (props: Partial<Parameters<typeof Transcript>[0]> & { threads?: string[] } = {}) => {
     const select = vi.fn();
-    const node = ({ threads = ['child-1', 'child-2'], ...more }: typeof props) => (
+    const node = ({ threads = ['child-2'], ...more }: typeof props) => (
       <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
         <TaskList.Provider value={threadsOf(...threads)}>
           <Transcript
@@ -1512,7 +1512,7 @@ describe('started threads', () => {
   });
 
   test('the name of a deleted thread is plain text, and the rest of its line still opens', () => {
-    const { view } = show({ items: recorded, threads: ['child-1'] });
+    const { view } = show({ items: recorded, threads: [] });
     const line = view.container.querySelector<HTMLElement>('[data-arrival]')!;
     const [only, ...more] = within(line).getAllByRole('button');
     expect(more).toEqual([]);

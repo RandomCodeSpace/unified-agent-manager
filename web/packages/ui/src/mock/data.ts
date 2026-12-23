@@ -460,7 +460,7 @@ export function talkTasks(dir: string): MockTask[] {
           id: 'n4',
           kind: 'notice',
           time: ago(20),
-          text: 'uam thread: Thread "Write the release notes" (t-notes), which you started, ended its turn: completed. Files changed: 1. Its last reply: > The notes are in `docs/releases/next.md`. > > They name the new port and the setting.',
+          text: 'uam thread: Thread "Write the release notes" (t-notes), which you started, ended its turn: completed. Files changed: 1. Its last reply:\n> The notes are in `docs/releases/next.md`.\n>\n> They name the new port and the setting.',
         },
         user(
           'u4',
