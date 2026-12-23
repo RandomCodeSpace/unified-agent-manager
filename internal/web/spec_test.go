@@ -440,3 +440,42 @@ func TestProjectSpecOfferSetupAgain(t *testing.T) {
 		t.Fatalf("switched off = %s", w.Body)
 	}
 }
+
+// A Project says when its folder has spec files that a new worktree from
+// origin would not have.
+func TestProjectSpecFilesOnlyHere(t *testing.T) {
+	noSpecCLIs(t)
+	repo := worktreeRepo(t)
+	bare := filepath.Join(t.TempDir(), "remote.git")
+	gitIn(t, repo, "clone", "-q", "--bare", repo, bare)
+	gitIn(t, repo, "remote", "add", "origin", bare)
+	push := func() {
+		t.Helper()
+		gitIn(t, repo, "push", "-q", "origin", "HEAD:main")
+		gitIn(t, repo, "fetch", "-q", "origin")
+		gitIn(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	}
+	push()
+	ts := newTestServer(t, ServerConfig{})
+	id := addProject(t, ts.m, repo)
+	check := func(what string, want bool) {
+		t.Helper()
+		if st, body := specGet(t, ts, "/api/projects/"+id+"/spec"); st.LocalOnly != want {
+			t.Fatalf("%s = %s", what, body)
+		}
+	}
+	check("no spec tool", false)
+	noErr(t, os.CopyFS(repo, os.DirFS(filepath.Join("..", "spectools", "testdata", "openspec"))))
+	check("not committed", true)
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-q", "-m", "openspec")
+	check("not pushed", true)
+	push()
+	check("on origin", false)
+	writeRepoFile(t, repo, ".github/workflows/ci.yml", "on: push\n")
+	writeRepoFile(t, repo, "openspec/config.yaml", "changed: true\n")
+	check("other files, and a change of one that origin has", false)
+	noErr(t, os.WriteFile(filepath.Join(repo, ".git", "info", "exclude"), []byte("speckit-*\n"), 0o600))
+	writeRepoFile(t, repo, ".github/skills/speckit-plan/SKILL.md", "plan\n")
+	check("a skill that git ignores", true)
+}

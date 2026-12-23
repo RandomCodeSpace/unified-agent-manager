@@ -821,6 +821,8 @@ export interface SpecState {
   step_agents?: SpecStepAgents;
   /** Where the Project's new specs go when it has a specs repo; `missing` when the repo is gone or no git checkout. */
   specs_repo?: { label: string; dir: string; repo: string; missing?: boolean };
+  /** In a Project's state: its folder has files of the tool that origin does not, so a new worktree would start without them. */
+  local_only?: boolean;
 }
 
 /** One agent a step's turn named: `none` marks a task kind tasks.md had no tasks of, whose line was left out; `started_at` is when Copilot started it, absent before. */

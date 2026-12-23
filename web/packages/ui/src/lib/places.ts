@@ -1,6 +1,9 @@
 import type { Project, Settings, ThreadPlace } from '../api';
 import { offers } from '../api/types-workspace.ts';
 
+/** The Project folder, as it is. */
+export const FOLDER: ThreadPlace = { mode: 'current' };
+
 /** A new worktree from what the Project folder has checked out, its commits not pushed included (Local). */
 export function localWorktree(project: Project): ThreadPlace {
   return { mode: 'worktree', base: project.branch ?? 'HEAD' };
@@ -33,5 +36,5 @@ export function defaultPlace(project: Project, settings: Settings): ThreadPlace 
     !project.scratch &&
     offers(project, 'worktree') &&
     offers(project, 'worktree_remote');
-  return fresh ? newWorktree(project) : { mode: 'current' };
+  return fresh ? newWorktree(project) : FOLDER;
 }
