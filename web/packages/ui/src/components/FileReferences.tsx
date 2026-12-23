@@ -86,18 +86,23 @@ const MISSING = 'missing';
 
 /**
  * Whether `path` is to be looked up, whether its answer is still to come, and what it is when it names a file or folder.
- * With `asked` false it only says whether an answer is to come, for a mention that is still arriving.
+ * With `asked` false it only says whether an answer is to come, for a mention that is still arriving. With `exact` only
+ * the file at `path` itself answers.
  */
-export function useFileReference(path: string | undefined, inlineText?: string, asked = true) {
+export function useFileReference(path: string | undefined, inlineText?: string, asked = true, exact = false) {
   const owner = useContext(Files);
   const lookup = path ? owner : null;
   const snapshot = useCallback(() => {
     if (!lookup || !path || (inlineText !== undefined && !lookup.eligible(inlineText, path))) return INELIGIBLE;
     if (!asked) return WAITING;
+    if (exact) {
+      const answer = lookup.cache.exact(path);
+      return answer === undefined ? WAITING : (answer ?? MISSING);
+    }
     const exists = lookup.cache.get(path);
     if (exists === undefined) return WAITING;
     return lookup.cache.answer(path) ?? MISSING;
-  }, [lookup, path, inlineText, asked]);
+  }, [lookup, path, inlineText, asked, exact]);
   // A mention that was answered as no file stays code while it shows, whatever a later answer says.
   const [missing, setMissing] = useState<string>();
   // Unrelated resolver answers need no render. Every render reads the store

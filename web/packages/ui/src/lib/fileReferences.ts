@@ -51,6 +51,8 @@ export class FileCache {
       answer?: FileAnswer;
     }
   >();
+  /** Paths that are no file themselves, for the mentions that no search is made for, until when. */
+  private readonly noExact = new Map<string, number>();
   expired?: (path: string) => void;
   constructor(expired?: (path: string) => void) {
     this.expired = expired;
@@ -81,6 +83,18 @@ export class FileCache {
   answer(path: string): FileAnswer | undefined {
     const entry = this.entries.get(path);
     return entry?.exists ? (entry.answer ?? A_FILE) : undefined;
+  }
+  /** Like `answer`, for a mention that only the exact file at `path` may link: null when there is none. */
+  exact(path: string, now = Date.now()): FileAnswer | null | undefined {
+    if ((this.noExact.get(path) ?? 0) > now) return null;
+    const exists = this.get(path, now);
+    if (exists === undefined) return undefined;
+    const answer = this.answer(path);
+    return answer?.kind === 'file' && (!answer.target || answer.project) ? answer : null;
+  }
+  setNoExact(path: string, now = Date.now()) {
+    if (this.noExact.size >= FILE_CACHE_ENTRIES) this.noExact.clear();
+    this.noExact.set(path, now + MISSING_MS);
   }
   /** Whether the answer for `path` needs no recheck yet. */
   fresh(path: string, now = Date.now()): boolean {
@@ -114,6 +128,7 @@ export class FileCache {
    * one reads as unknown, and a link stays one.
    */
   recheck(path: string) {
+    this.noExact.delete(path);
     for (const [known, entry] of this.entries) {
       if (known !== path && !path.endsWith(`/${known}`)) continue;
       if (entry.exists) entry.until = 0;
@@ -125,6 +140,7 @@ export class FileCache {
     this.entries.delete(path);
   }
   clear() {
+    this.noExact.clear();
     this.entries.clear();
     this.bytes = 0;
   }
@@ -410,10 +426,13 @@ export class FileReferences {
     if (this.controller) return;
     const paths: string[] = [];
     const included = new Set<string>();
+    // Those that a mention other than one in plain text asks for: only for these is the folder searched.
+    const searched = new Set<string>();
     for (const [element, root] of this.roots) {
       if (!root.visible) continue;
       this.forCandidates(element, (candidate) => {
         const path = candidate.dataset.fileReference;
+        if (path && candidate.dataset.exact === undefined) searched.add(path);
         if (!path || this.attempted.has(candidate)) return;
         // Keep marking duplicates after a full batch so a failed answer cannot retry
         // through another spelling of the same visible candidate. No layout reads then.
@@ -444,8 +463,11 @@ export class FileReferences {
       if (!this.active || controller.signal.aborted || epoch !== this.epoch) return;
       for (const file of result.files) {
         if (!included.has(file.path)) continue;
-        if (file.search) this.names.add(file.path);
-        else this.keep(file);
+        if (!file.search) this.keep(file);
+        else {
+          this.cache.setNoExact(file.path);
+          if (searched.has(file.path)) this.names.add(file.path);
+        }
       }
       this.retryDelay = RETRY_MS;
       this.emit();

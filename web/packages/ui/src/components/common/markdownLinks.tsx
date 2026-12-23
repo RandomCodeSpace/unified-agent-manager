@@ -9,7 +9,7 @@ import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { useFileDemand, useFileReference } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { InTableContext } from '../DataTable';
-import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext } from './codeBlock';
+import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext, textOf } from './codeBlock';
 import { FileLink, TablePath } from './fileLink';
 import { GitLabMark } from './status';
 
@@ -215,6 +215,31 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
         />
       ) : (
         code
+      )}
+    </span>
+  );
+}
+
+/** A path in the reply's prose (`remarkPlainPaths`): a link when that exact file exists, and the words as written when not. */
+export function PathText({ children }: Readonly<{ children?: ReactNode }>) {
+  const text = textOf(children) ?? '';
+  const workdir = useContext(WorkdirContext);
+  const { streaming } = useContext(MdContext);
+  const file = codeFile(text, workdir, true);
+  const { eligible, waiting, answer } = useFileReference(file?.path, text, !streaming, true);
+  if (!file) return text;
+  return (
+    <span key={file.path} data-file-reference={eligible ? file.path : undefined} data-exact="">
+      {answer || (waiting && certainFile(text, file.path)) ? (
+        <FileLink
+          path={answer?.target ?? file.path}
+          waiting={waiting}
+          hash={file.hash}
+          fromProject={!!answer?.from_project}
+          project={answer?.project}
+        />
+      ) : (
+        text
       )}
     </span>
   );

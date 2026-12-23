@@ -224,6 +224,44 @@ test('exact paths do not wait for the search of a name, which is asked for once 
   ]);
 });
 
+test('a path in plain text links only the exact file, and no search is made for it', async (t) => {
+  const { root } = mentions(t, ['lib/gen.py', 'lib/both.py', 'lib/both.py']);
+  const [plain, both] = root.querySelectorAll();
+  plain.dataset.exact = both.dataset.exact = '';
+  const asked = [];
+  const owner = new FileReferences('/repo', async (paths, _signal, search) => {
+    asked.push([search, ...paths]);
+    return {
+      files: paths.map((path) =>
+        search
+          ? { path, exists: false, kind: 'file', target: `tools/${path}` }
+          : { path, exists: false, kind: 'unavailable', search: true },
+      ),
+    };
+  });
+  t.after(() => owner.stop());
+  owner.observe(root);
+  owner.start();
+  for (let i = 0; i < 4; i++) await tick();
+  // The other mention of lib/both.py is code, which a search may answer.
+  assert.deepEqual(asked, [
+    [false, 'lib/gen.py', 'lib/both.py'],
+    [true, 'lib/both.py'],
+  ]);
+  assert.equal(owner.cache.exact('lib/gen.py'), null);
+  assert.equal(owner.cache.exact('lib/both.py'), null);
+  assert.equal(owner.cache.answer('lib/both.py')?.target, 'tools/lib/both.py');
+  assert.equal(owner.cache.exact('lib/gen.py', Date.now() + 5_001), undefined, 'a new mention is asked for again');
+  owner.cache.recheck('lib/gen.py');
+  assert.equal(owner.cache.exact('lib/gen.py'), undefined);
+  owner.cache.set('src/a.ts', true);
+  assert.equal(owner.cache.exact('src/a.ts')?.kind, 'file');
+  owner.cache.set('/shop/a.ts', true, undefined, { kind: 'file', target: 'a.ts', project: { id: 'p', name: 'Shop' } });
+  assert.equal(owner.cache.exact('/shop/a.ts')?.project?.id, 'p');
+  owner.cache.set('src/none.ts', false);
+  assert.equal(owner.cache.exact('src/none.ts'), null);
+});
+
 test('a name that was missing while a tool changed a file is searched for again; a failed search is tried again later', async (t) => {
   const { root } = mentions(t, ['gen.py']);
   const answers = [];

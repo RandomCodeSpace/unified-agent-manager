@@ -222,3 +222,21 @@ test('a file of another project opens from its absolute path, and only that file
   await expect(conv.locator('code', { hasText: loose })).toBeVisible();
   fs.rmSync(outside, { recursive: true, force: true });
 });
+
+test('a path in plain text is a link only when exactly that file is there', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.mkdirSync(path.join(workdir, 'tools', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(workdir, 'tools', 'lib', 'gen.py'), 'print(1)\n');
+  model.reply('name files', 'I changed tools/lib/gen.py:1, not lib/gen.py or docs/later.md.');
+  await startThread(page, project, 'name files');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const line = conversation(page).locator('p', { hasText: 'I changed' });
+  await expect(line).toHaveText('I changed gen.py:1, not lib/gen.py or docs/later.md.');
+  await expect(line.getByRole('link')).toHaveCount(1);
+  await line.getByRole('link', { name: 'Open tools/lib/gen.py at line 1' }).click();
+  await expect(page.getByRole('complementary', { name: 'Preview gen.py' })).toContainText('print(1)');
+});

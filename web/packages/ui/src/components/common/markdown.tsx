@@ -16,6 +16,7 @@ import { sameNameTails } from '../../lib/filePaths';
 import { UAM_NAME } from '../../lib/words';
 import { parseSimpleParagraph, plainParser, splitBlocks } from '../../lib/markdown';
 import { displayMath, MATH_OPTIONS, texDelimiters } from '../../lib/math';
+import { plainPaths, remarkPlainPaths } from '../../lib/plainPaths';
 import { remarkReferences } from '../../lib/references';
 import { commandsOf, outlineOf, remarkRich } from '../../lib/richMarkdown';
 import { useFileDemand } from '../FileReferences';
@@ -33,6 +34,7 @@ import {
   MdTable,
   MermaidBlock,
   SHELL,
+  SessionContext,
   languageOf,
   textOf,
 } from './codeBlock';
@@ -49,7 +51,7 @@ import {
   echoOver,
 } from './markdownBlocks';
 import { MdImage } from './markdownImages';
-import { InlineCode, MdLink } from './markdownLinks';
+import { InlineCode, MdLink, PathText } from './markdownLinks';
 import { MdMath } from './markdownMath';
 
 interface MdNode {
@@ -165,8 +167,9 @@ function sanitizeHast(node: HastLike) {
 
 const TALLY_WORD = /\b(?:passed|failed|skipped|errors?)\b/i;
 
-const mdComponents: Components & { 'uam-name': typeof Uam } = {
+const mdComponents: Components & { 'uam-name': typeof Uam; 'file-path': typeof PathText } = {
   'uam-name': Uam,
+  'file-path': PathText,
   a: MdLink,
   img: MdImage,
   // GitLab HTML may carry `<picture><source srcset>`: drop the sources so every image goes through MdImage.
@@ -246,6 +249,7 @@ function renderUnifiedMarkdown(
     tally: boolean;
     rich: boolean;
     uam: boolean;
+    paths: boolean;
     origin?: GitLabOrigin;
     cited?: ReadonlyMap<string, number>;
     rehypePlugins?: Options['rehypePlugins'];
@@ -260,6 +264,7 @@ function renderUnifiedMarkdown(
     richTransforms[key](mdast);
   }
   if (opts.origin) gitlabTransformOf(opts.origin)(mdast);
+  if (opts.paths) remarkPlainPaths(mdast);
   if (opts.uam) remarkUam(mdast);
   if (opts.cited && !opts.streaming) referenceTransformOf(opts.cited)(mdast);
   const proc = rehypeFor(opts.rehypePlugins);
@@ -310,8 +315,11 @@ const MarkdownBlock = memo(function MarkdownBlock({
   const origin = useContext(GitLabItemsContext)?.origin;
   // A reply that ends its turn with its references in: each number it cites opens them.
   const cited = useCites()?.cited;
+  // A Thread's reply, whose paths can be files of its folder.
+  const paths = !!useContext(SessionContext) && rich && plainPaths(text).length > 0;
   const canFast =
     !cited &&
+    !paths &&
     !text.includes('$$') &&
     !rehypePlugins &&
     !origin &&
@@ -337,7 +345,18 @@ const MarkdownBlock = memo(function MarkdownBlock({
         </p>
       );
   } else {
-    content = renderUnifiedMarkdown(text, { breaks, streaming, first, tally, rich, uam, origin, cited, rehypePlugins });
+    content = renderUnifiedMarkdown(text, {
+      breaks,
+      streaming,
+      first,
+      tally,
+      rich,
+      uam,
+      paths,
+      origin,
+      cited,
+      rehypePlugins,
+    });
   }
   return <MdContext.Provider value={source}>{content}</MdContext.Provider>;
 });

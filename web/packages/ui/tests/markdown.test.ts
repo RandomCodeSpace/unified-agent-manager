@@ -15,6 +15,7 @@ import {
   tailOf,
   taskFile,
 } from '../src/lib/filePaths.ts';
+import { plainPaths } from '../src/lib/plainPaths.ts';
 
 const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
 
@@ -187,6 +188,25 @@ test('inline code looks like a path when it has a slash or a file extension, and
   ]) {
     assert.equal(looksLikePath(other), false, other);
   }
+});
+
+test('only a path with a folder and a known extension, standing alone, is certain in plain text', () => {
+  const names = (text) => plainPaths(text).map((path) => path.text);
+  assert.deepEqual(
+    names(
+      'Changed src/app.go, ./web/a.test.ts:12 and (docs/größe/x.md). See /srv/shop/b.py:3-7; then src/c.go, .github/ci.yml.',
+    ),
+    ['src/app.go', './web/a.test.ts:12', 'docs/größe/x.md', '/srv/shop/b.py:3-7', 'src/c.go', '.github/ci.yml'],
+  );
+  for (const none of [
+    'app.go and origin/main or and/or',
+    'https://example.org/a/b.js and example.org/a/b.js and github.com/a/b.go',
+    '~/notes/a.md, $HOME/bin/x.sh, src/**/*.ts, src/*.ts',
+    'the ratio 3/4.5 and v1/2.3',
+    'pkg/file.go/inner, a/b.go:x, me@host/a.txt',
+    'src/{a,b}/x.ts',
+  ])
+    assert.deepEqual(names(none), [], none);
 });
 
 test('an absolute path outside the Task folder names a file only as itself', () => {

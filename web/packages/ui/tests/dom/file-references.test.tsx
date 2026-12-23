@@ -344,6 +344,39 @@ test('an absolute path into another project links to that file, named with its p
   expect(await within(panel).findByText(/^Only this file is open\./)).toBeTruthy();
 });
 
+test("a path in plain text links when that exact file exists, with no search; the owner's own words do not", async () => {
+  const bodies: unknown[] = [];
+  vi.mocked(fetch).mockImplementation(async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { paths: string[] };
+    bodies.push(body);
+    return Response.json({
+      files: body.paths.map((path) =>
+        path === 'src/plain.go'
+          ? { path, exists: true, kind: 'file' }
+          : { path, exists: false, kind: 'unavailable', search: true },
+      ),
+    });
+  });
+  const text =
+    'Changed src/plain.go:7 and lib/part.py, but not **out/none.md**, see [src/plain.go](https://a.example/x).';
+  const own: Item = { id: 'own', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Look at src/plain.go please' };
+  render(<Conversation entries={[own, { ...items[1], text }]} />);
+  const link = await screen.findByRole('link', { name: 'Open src/plain.go at line 7' });
+  expect(link.textContent).toBe('plain.go:7');
+  const line = link.closest('p')!;
+  await waitFor(() =>
+    expect(line.textContent).toBe('Changed plain.go:7 and lib/part.py, but not out/none.md, see src/plain.go.'),
+  );
+  expect(
+    within(line)
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href')),
+  ).toEqual(['/api/sessions/task/files/view/src/plain.go#L7', 'https://a.example/x']);
+  expect(line.querySelector('code')).toBeNull();
+  expect(screen.getByText('Look at src/plain.go please')).toBeTruthy();
+  expect(bodies).toEqual([{ paths: ['src/plain.go', 'lib/part.py', 'out/none.md'] }]);
+});
+
 for (const gone of [path, 'shots/view.png'])
   test(`the panel says in one sentence that ${gone} is gone, and the link stays`, async () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
