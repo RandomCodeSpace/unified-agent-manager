@@ -137,6 +137,34 @@ test('the icon-only Model picker keeps its width and the toolbar wraps instead',
   }
 });
 
+test("the composer's branch takes the room the row leaves, and gives way before the model does", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const branch = 'feat/web-project-defaults-and-sidebar-revamp-for-low-windows';
+  git(workdir, 'checkout', '-q', '-b', branch);
+  model.reply('branch chip', 'Chip reply.');
+  await startThread(page, project, 'branch chip');
+  await expect(conversation(page).getByText('Chip reply.')).toBeVisible();
+  const form = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Message' }) });
+  const name = form.getByRole('button', { name: `Branch ${branch}` }).locator('.truncate');
+  const cut = (el: Element) => el.scrollWidth - el.clientWidth;
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => name.evaluate(cut), { message: `px of the branch cut at ${width}px` }).toBe(0);
+  }
+  // A row just wide enough to name the branch: the branch is cut, the model and the actions are whole.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await form.evaluate((el) => (el.style.width = '620px'));
+  await expect.poll(() => name.evaluate(cut)).toBeGreaterThan(0);
+  expect(await form.getByRole('button', { name: 'Model: Mock' }).locator('.truncate').evaluate(cut)).toBe(0);
+  const send = (await form.getByRole('button', { name: 'Send', exact: true }).boundingBox())!;
+  const box = (await form.boundingBox())!;
+  expect(send.x + send.width).toBeLessThanOrEqual(box.x + box.width);
+});
+
 test('a phone keeps the Thread actions menu inside the screen when a label is longer than it', async ({
   page,
   project,

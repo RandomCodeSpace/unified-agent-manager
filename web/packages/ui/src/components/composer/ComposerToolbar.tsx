@@ -906,17 +906,16 @@ function ComposerToolbarView({
           {settingsTools(settingsMenu)}
         </>
       )}
-      {/* The actions keep the far right, so Stop rises in beside Send and nothing else moves; the branch rides with them. */}
-      <span className="ml-auto flex min-w-0 shrink items-center gap-1">
-        {project && !newTask && (
-          // In a narrow row the branch keeps its glyph and its name for screen readers: the row has room for the actions.
-          <span
-            data-composer-foot=""
-            className="flex min-w-0 items-center empty:hidden *:data-place:max-w-48 @max-xl/toolbar:[&_.truncate]:sr-only"
-          >
-            <PlaceFoot session={session} project={project} />
-          </span>
-        )}
+      {/* The branch takes the room the row leaves and gives way first. In a narrow row it keeps its glyph and its name
+          for screen readers: the row has room for the actions. */}
+      <span
+        data-composer-foot=""
+        className="ml-auto flex min-w-0 shrink-999 items-center not-empty:min-w-11 @max-xl/toolbar:[&_.truncate]:sr-only"
+      >
+        {project && !newTask && <PlaceFoot session={session} project={project} />}
+      </span>
+      {/* The actions keep the far right, so Stop rises in beside Send and nothing else moves. */}
+      <span className="flex shrink-0 items-center gap-1">
         {/* Saving a setting is words: the Task's state glyph is the one ring. */}
         {busy === 'settings' && <output className="shrink-0 text-caption text-muted">Saving…</output>}
         {/* The /btw mode cue, drawn with the text that names it: Send's icon alone does not say it asks aside. */}
