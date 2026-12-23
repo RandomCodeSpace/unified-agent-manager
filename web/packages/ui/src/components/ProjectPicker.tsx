@@ -63,6 +63,9 @@ export function KeyHints() {
   );
 }
 
+/** A Project row's icon buttons: on touch each is a full 44px wide, so its neighbour does not take its presses. */
+const ROW_ICON = 'text-muted pointer-coarse:w-11';
+
 /** Inside Search, selecting a project scopes the sidebar and leaves the input ready for a query. */
 export function SearchProjects({
   projects,
@@ -90,7 +93,7 @@ export function SearchProjects({
           size="sm"
           data-scope=""
           aria-pressed={!filter}
-          className="h-9 w-full justify-start gap-2 px-2 text-body"
+          className="h-9 w-full justify-start gap-2 px-2 text-body pointer-coarse:h-11"
           onClick={() => onPick(null)}
         >
           <Layers />
@@ -117,12 +120,7 @@ export function SearchProjects({
             {p.id === filter && <Check />}
           </Button>
           <Tip label="Routines">
-            <Button
-              size="icon"
-              aria-label={`Routines of ${p.name}`}
-              className="text-muted"
-              onClick={() => onRoutines(p)}
-            >
+            <Button size="icon" aria-label={`Routines of ${p.name}`} className={ROW_ICON} onClick={() => onRoutines(p)}>
               <Clock />
             </Button>
           </Tip>
@@ -133,14 +131,14 @@ export function SearchProjects({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Open ${p.name} on the web`}
-                className={buttonVariants({ size: 'icon', className: 'text-muted' })}
+                className={buttonVariants({ size: 'icon', className: ROW_ICON })}
               >
                 <HostMark href={p.web_url} branchLink={p.branch_link} />
               </a>
             </Tip>
           )}
           <Tip label="Edit project">
-            <Button size="icon" aria-label={`Edit ${p.name}`} className="text-muted" onClick={() => onEdit(p)}>
+            <Button size="icon" aria-label={`Edit ${p.name}`} className={ROW_ICON} onClick={() => onEdit(p)}>
               <Settings />
             </Button>
           </Tip>
