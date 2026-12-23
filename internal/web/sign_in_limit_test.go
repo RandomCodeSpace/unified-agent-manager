@@ -205,6 +205,8 @@ func TestKnownBrowserSignsInWhileOthersAreLimited(t *testing.T) {
 					r.AddCookie(&http.Cookie{Name: known.Name, Value: value})
 				})
 			}
+			// Nor is one UAM signed for another Host.
+			ts.want(t, http.StatusTooManyRequests, http.MethodPost, "/api/login", good, others(tries+1), browser, withHost("127.0.0.1:9000"))
 			for range signInPerClient {
 				ts.want(t, http.StatusUnauthorized, http.MethodPost, "/api/login", bad, others(tries+1), browser)
 			}
