@@ -22,10 +22,10 @@ import (
 const taskTool = "task"
 
 // preToolUse runs uam's checks on every call, a subagent-starting task call
-// included, so a refusal (a reached budget, a fuse) also stops new
-// subagents. Signed out, a task call it lets through leaves with a custom
-// model argument, because the model the CLI would otherwise pick is not known
-// here; the call is refused when no custom model is usable.
+// included, so a refusal (a reached budget) also stops new subagents. Signed
+// out, a task call it lets through leaves with a custom model argument, because
+// the model the CLI would otherwise pick is not known here; the call is refused
+// when no custom model is usable.
 func (c *conversation) preToolUse(in copilot.PreToolUseHookInput, _ copilot.HookInvocation) (*copilot.PreToolUseHookOutput, error) {
 	var (
 		out *copilot.PreToolUseHookOutput
@@ -61,7 +61,7 @@ func (c *conversation) checkToolUse(in copilot.PreToolUseHookInput) (*copilot.Pr
 		if patch, ok := in.ToolArgs.(string); ok && in.ToolName == "apply_patch" {
 			args = map[string]any{"patch": patch}
 		}
-		verdict := c.hooks.Pre(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, PermissionKind: c.tools.permissionKind(in.ToolName), AgentID: in.AgentID, ToolCallID: in.ToolCallID})
+		verdict := c.hooks.Pre(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, AgentID: in.AgentID, ToolCallID: in.ToolCallID})
 		if verdict.Context != "" || verdict.Deny != "" || verdict.Args != nil || verdict.Ask {
 			if strings.HasPrefix(verdict.Context, "uam trail:") || strings.HasPrefix(verdict.Context, "uam thread:") || strings.HasPrefix(verdict.Context, "uam memory:") {
 				c.logNotice(verdict.Context)
@@ -221,7 +221,7 @@ func (p *webProvider) subagentModel(allowed []string, requested, task string) st
 func (c *conversation) succeededToolUse(in copilot.PostToolUseHookInput, _ copilot.HookInvocation) (*copilot.PostToolUseHookOutput, error) {
 	if c.hooks.Succeeded != nil {
 		args, _ := in.ToolArgs.(map[string]any)
-		c.hooks.Succeeded(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, PermissionKind: c.tools.permissionKind(in.ToolName)})
+		c.hooks.Succeeded(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory})
 	}
 	return c.digestOutput(in), nil
 }
@@ -235,7 +235,7 @@ func (c *conversation) failedToolUse(in copilot.PostToolUseFailureHookInput, _ c
 	if patch, ok := in.ToolArgs.(string); ok && in.ToolName == "apply_patch" {
 		args = map[string]any{"patch": patch}
 	}
-	note := c.hooks.Failed(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory, PermissionKind: c.tools.permissionKind(in.ToolName)}, in.Error)
+	note := c.hooks.Failed(context.Background(), agentapi.ToolUse{Tool: in.ToolName, Args: args, Workdir: in.WorkingDirectory}, in.Error)
 	if note == "" {
 		return nil, nil
 	}

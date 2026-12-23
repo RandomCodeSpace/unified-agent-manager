@@ -1,49 +1,12 @@
 package web
 
 import (
-	"cmp"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
-
-// Copilot handles ordinary folder access. Only an owner-controlled agent
-// in Allow all can cross Project boundaries.
-func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) string {
-	dir := cmp.Or(use.Workdir, s.workdir)
-	across := s.allowAllOwnerAgent(use.AgentID)
-	for _, path := range toolPaths(use) {
-		path, ok := resolveEditPath(rawJoin(dir, path))
-		if !ok {
-			return fmt.Sprintf("uam scope: cannot resolve %s. Check the path and its links. Retry only with a verified target.", path)
-		}
-		if !across {
-			if p := m.editProjectLocked(path); p != nil && p.ID != s.projectID {
-				return fmt.Sprintf("uam scope: %s belongs to project %q. %s", path, p.Name, otherProjectStep(s, use, p))
-			}
-		}
-	}
-	if across || s.place != nil && s.place.Worktree != "" {
-		return ""
-	}
-	return walkShellCalls(use, dir, func(call shellCall) string {
-		if s.allowAllOwnerThread() && gitInspection(call) {
-			return ""
-		}
-		return gitTargets(call, func(flag, value, target string) string {
-			target = gitTargetDir(value, target)
-			if p := m.editProjectLocked(target); target != "" && p != nil && p.ID != s.projectID {
-				return fmt.Sprintf("uam scope: git %s %s is in project %q. %s", flag, value, p.Name, otherProjectStep(s, use, p))
-			}
-			return ""
-		})
-	})
-}
 
 // gitTargetDir expands a home-relative value left unresolved by gitTargets.
 func gitTargetDir(value, target string) string {
@@ -53,46 +16,6 @@ func gitTargetDir(value, target string) string {
 		}
 	}
 	return target
-}
-
-// otherProjectStep is what a refused change in project p asks of the agent
-// of use. Only an owner-started Thread can start a Thread in p.
-func otherProjectStep(s *webSession, use agentapi.ToolUse, p *Project) string {
-	switch {
-	case use.AgentID != "":
-		return "Do not change it from here. Report it to the main agent in your result."
-	case s.spawnedBy != "":
-		return fmt.Sprintf("Ask your parent thread %s to handle this change in project %q. It can handle the work directly within its authority.", s.spawnedBy, p.ID)
-	case s.routineID != "" || s.autoInvestigation:
-		return "Stay in your assigned project and report the limitation."
-	}
-	return fmt.Sprintf("Only use %s for project %q if the owner explicitly requested a thread in that project. Otherwise report the remaining change briefly.", createTaskToolName, p.ID)
-}
-
-// The most specific registered folder or tracked worktree owns
-// the path. A registered folder wins a tie. Idle Threads still own their
-// worktrees.
-func (m *Manager) editProjectLocked(path string) *Project {
-	var owner *Project
-	var root string
-	for _, p := range m.projects {
-		if len(p.Dir) > len(root) && withinDir(p.Dir, path) {
-			owner, root = p, p.Dir
-		}
-	}
-	for _, s := range m.sessions {
-		if s.removed || s.place == nil || s.place.Worktree == "" {
-			continue
-		}
-		dir := s.checkout.Root
-		if dir == "" {
-			dir = resolvedPath(s.place.Worktree)
-		}
-		if p := m.projects[s.projectID]; p != nil && len(dir) > len(root) && withinDir(dir, path) {
-			owner, root = p, dir
-		}
-	}
-	return owner
 }
 
 // sessionStateDirLocked is the Copilot session folder of s's conversation;

@@ -166,10 +166,8 @@ func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
 	if _, err := m.SetMode(kept.ID, "yolo"); err != nil {
 		t.Fatal(err)
 	}
-	setSession(m, inherited.ID, func(s *webSession) { s.fuses = map[fuseKey]*fuseEntry{{}: {}} })
 	noErr(t, m.Shutdown(context.Background()))
 	m = startManager(t, st, prov)
-	setSession(m, inherited.ID, func(s *webSession) { s.fuses = map[fuseKey]*fuseEntry{{}: {}} })
 	// A failed mode change left this one's runtime mode unknown; it follows too.
 	setSession(m, unknown.ID, func(s *webSession) { s.modeUnknown = true })
 
@@ -180,8 +178,8 @@ func TestStartedThreadsFollowTheirCreatorOutOfYolo(t *testing.T) {
 		t.Fatalf("after the creator went Safe: modes = %q", got)
 	}
 	setSession(m, inherited.ID, func(s *webSession) {
-		if s.fuses != nil || s.modeInherited {
-			t.Errorf("followed thread: fuses %v, inherited %v", s.fuses, s.modeInherited)
+		if s.modeInherited {
+			t.Error("the followed thread still counts as inheriting")
 		}
 	})
 	setSession(m, unknown.ID, func(s *webSession) {

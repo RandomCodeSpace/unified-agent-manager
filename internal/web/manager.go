@@ -326,11 +326,9 @@ type Manager struct {
 	// call is logged: every look at a Thread asks again while the pause
 	// lasts, and only the first is a log line (assist.go).
 	utility            utilityLog
-	counts             uamCounts             // uam's own action counts (uam_counts.go)
-	statsScan          statsScan             // the background session-stats scan (session_stats.go)
-	health             modelHealth           // each model's recent calls (model_health.go)
-	fetchFuses         map[string]*fetchFuse // guarded by mu; saved beside the store (fuses.go)
-	fetchFusesMu       sync.Mutex            // orders the writes of that file; taken before mu
+	counts             uamCounts   // uam's own action counts (uam_counts.go)
+	statsScan          statsScan   // the background session-stats scan (session_stats.go)
+	health             modelHealth // each model's recent calls (model_health.go)
 	suggestPauseLogged atomic.Bool
 	tokens             tokenLedger   // guarded by mu; persisted by the existing flush loop
 	harness            *harnessUsage // optional local harness collector; snapshots guarded by mu
@@ -445,6 +443,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.noteSave(nil)
 	// What a killed run left mid-write; only this service writes these files.
 	removeTempFiles(filepath.Dir(m.store.Path()), ".token-usage-", ".worktrees-", ".uam-counts-", ".fetch-fuses-", utilityLogFile+".tmp.")
+	// The web hosts that earlier versions skipped after a refusal.
+	_ = os.Remove(filepath.Join(filepath.Dir(m.store.Path()), "fetch-fuses.json"))
 	m.loadTokenLedger()
 	usageLedger, err := m.prepareHarnessUsage()
 	if err != nil {

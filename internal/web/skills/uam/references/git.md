@@ -10,11 +10,10 @@ destination before pushing and open requests from your branch into its base.
 A child working from its creator's branch leaves integration and push to
 the creator. Preserve work and stay in scope.
 
-In an owner-started Allow all Thread, subagents can inspect another
-Project with plain `git -C <folder> status`, `diff`, `log`, `show`,
-`ls-files` or `blame`. Keep writes in the assigned scope.
-Inspect the status, diff and branch history first. Stage named paths. Use
-a separate checkout for a busy branch.
+Use `git -C <folder>` in another checkout, and keep writes in the assigned
+scope. Inspect the status, diff and branch history first. Use a separate
+checkout for a busy branch. `git add -A` and `git commit -a` are refused
+only while another Thread works in the folder.
 
 The main agent of an owner-started Allow all Thread can delete merged
 branches on a remote: run `git push <remote> --delete <branch>...` alone in

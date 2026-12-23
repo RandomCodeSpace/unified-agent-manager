@@ -840,6 +840,64 @@ func TestAimockJournalStaysWhole(t *testing.T) {
 	}
 }
 
+// An edit outside the Thread's folder is Copilot's to ask for, as uam refuses
+// none for its place: the request comes before anything is written, also once
+// the owner allowed edits for the session, and in Assisted its reviewer judges
+// it. Only the folder for temporary files counts as the Thread's own.
+func TestAimockEditOutsideTheFolderAsks(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir, outside := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", t.TempDir())
+	fixtures := []mockFixture{reply("Apply the policy to the concrete mechanics", "DENY: not asked for")}
+	edit := func(prompt, id, path string) {
+		fixtures = append(fixtures, toolRound(prompt, id, "Written.", toolCall(id, "create", map[string]any{"path": path, "file_text": "x\n"}))...)
+	}
+	safe, judged := filepath.Join(outside, "safe.txt"), filepath.Join(outside, "judged.txt")
+	edit("write inside", "call_in", filepath.Join(dir, "in.txt"))
+	edit("write outside", "call_out", safe)
+	edit("write with a review", "call_judged", judged)
+	mock := startAimock(t, fixtures)
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{Workdir: dir})
+	asks := func(prompt, id, path string) agentapi.Interaction {
+		t.Helper()
+		from := len(th.sink.all())
+		mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: prompt}))
+		e := awaitEvent(t, ctx, th.sink, from, "a request or the turn to end", func(e agentapi.Event) bool {
+			return e.Kind == agentapi.EventInteraction || e.Kind == agentapi.EventTurn && e.Turn.State != agentapi.TurnWorking
+		})
+		if e.Interaction == nil || e.Interaction.ToolCallID != id || !slices.Contains(e.Interaction.Files, path) {
+			t.Fatalf("%s: got %+v, want a request for %s", prompt, e, path)
+		}
+		return *e.Interaction
+	}
+	ends := func(perm agentapi.Interaction, decision string) {
+		t.Helper()
+		from := len(th.sink.all())
+		mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: decision}))
+		th.turnEnd(t, ctx, from)
+	}
+	ends(asks("write inside", "call_in", filepath.Join(dir, "in.txt")), "approve_session")
+	perm := asks("write outside", "call_out", safe)
+	if perm.PathAccess != "write" || !slices.Contains(perm.Paths, safe) {
+		t.Fatalf("request = %+v, want one for a folder outside the Thread's", perm)
+	}
+	ends(perm, "reject")
+
+	mustOK(t, th.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(ctx, aimockModel.SelectionID()))
+	perm = asks("write with a review", "call_judged", judged)
+	if perm.Assisted.Recommendation != "requireApproval" || perm.Assisted.Model != aimockModel.ModelID {
+		t.Fatalf("review = %+v, want one that leaves it to the owner", perm.Assisted)
+	}
+	ends(perm, "reject")
+	for _, path := range []string{safe, judged} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("%s was written", path)
+		}
+	}
+}
+
 // In Assisted the runtime's policy lets uam accept what the reviewer
 // approved, and the journal then names that review as the decision's source.
 // A command it did not approve carries the CLI's own summary of it, shown

@@ -148,9 +148,6 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 	case err == nil:
 		m.countAnswer(ix.Interaction, answer)
 		s.askedCalls = slices.DeleteFunc(s.askedCalls, func(id string) bool { return id != "" && id == ix.ToolCallID })
-		if ix.Kind == agentapi.InteractionPermission && answer.Decision == "approve_session" {
-			s.fuses = nil
-		}
 		if st, _ := resolution(ix.Interaction, answer); !wasYolo && ix.Kind == agentapi.InteractionPermission && st == agentapi.InteractionRejected {
 			ix.ownerDenied = true
 		}

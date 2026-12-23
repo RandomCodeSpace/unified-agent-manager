@@ -733,11 +733,9 @@ type ModelUsage struct {
 // Providers normalize raw
 // patch strings to Args["patch"].
 type ToolUse struct {
-	// PermissionKind comes from verified provider metadata or a permission request.
-	PermissionKind string
-	Tool           string
-	Args           map[string]any
-	Workdir        string
+	Tool    string
+	Args    map[string]any
+	Workdir string
 	// AgentID is the subagent making the call; "" for the main agent.
 	AgentID string
 	// ToolCallID is the provider's ID of the call; "" when it gives none.
@@ -763,7 +761,7 @@ type ToolHooks struct {
 	Pre        func(context.Context, ToolUse) ToolVerdict
 	// Succeeded observes completed tool calls without changing their result.
 	Succeeded func(context.Context, ToolUse)
-	// Failed also receives native automatic permission denials, with PermissionKind.
+	// Failed observes a failed tool call and may add host context to it.
 	Failed func(context.Context, ToolUse, string) string
 	// Digest returns a short summary to append to a tool result that was
 	// saved to a file for being too large to give the model whole, "" for

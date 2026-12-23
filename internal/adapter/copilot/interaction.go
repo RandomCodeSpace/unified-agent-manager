@@ -16,8 +16,6 @@ import (
 )
 
 type interaction struct {
-	permissionUse          agentapi.ToolUse // original tool plus native permission kind
-	permissionHookResolved bool             // native hook requests never become owner interactions
 	agentapi.Interaction
 	decisions map[string]rpc.PermissionDecision         // permissions: option id -> decision
 	reply     chan userReply                            // questions: releases the blocked SDK handler
@@ -56,9 +54,6 @@ func humanDecision() *rpc.PermissionDecisionContext {
 }
 
 func (c *conversation) emitInteractionLocked(in *interaction) {
-	if in.permissionHookResolved {
-		return
-	}
 	v := in.Interaction
 	c.emitLocked(agentapi.Event{Kind: agentapi.EventInteraction, Interaction: &v})
 }
@@ -70,7 +65,7 @@ func (c *conversation) Respond(ctx context.Context, id string, ans agentapi.Answ
 		return agentapi.ErrClosed
 	}
 	in := c.pending[id]
-	if in == nil || in.answering || in.permissionHookResolved {
+	if in == nil || in.answering {
 		c.mu.Unlock()
 		return agentapi.ErrInteractionGone
 	}
@@ -256,9 +251,6 @@ func (c *conversation) withdrawLocked(why string, gone func(*interaction) bool) 
 			continue // a plan review ends in expirePlansLocked
 		}
 		delete(c.pending, id)
-		if in.permissionHookResolved {
-			continue
-		}
 		in.State, in.Resolution = agentapi.InteractionExpired, why
 		c.emitInteractionLocked(in)
 		switch {

@@ -2,7 +2,7 @@
 
 A `uam trail:` note signals a concurrent edit. Re-read the file.
 After `uam memory:`, check prior decisions against newer work. Search your
-own Thread for missing context. Respect denials and reopening times.
+own Thread for missing context. Respect denials.
 
 Before expensive work, compare the prompt estimate in `sense` with remaining
 credits. An account warning describes overall usage. A Thread budget limits

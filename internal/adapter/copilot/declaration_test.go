@@ -450,7 +450,7 @@ func TestDeclarationCatalogRefusals(t *testing.T) {
 	s := &fakeSession{id: "session", toolCatalogs: []fakeToolCatalog{{tools: []rpc.CurrentToolMetadata{mcp, own}}}}
 	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
 	defer d.stop()
-	if err := d.catalog(context.Background(), s, d.tool()); err != nil || !d.ready || d.permissionKind("search") != "mcp" || d.permissionKind(declarationToolName) != "" {
+	if err := d.catalog(context.Background(), s, d.tool()); err != nil || !d.ready {
 		t.Fatalf("MCP catalog = %v, ready %v", err, d.ready)
 	}
 	// Only a tool list change invalidates it.
@@ -465,7 +465,7 @@ func TestDeclarationCatalogRefusals(t *testing.T) {
 }
 
 // A session with more tools than any former bound still gets its uam
-// tools and MCP classification.
+// tools.
 func TestDeclarationCatalogHasNoToolCountCliff(t *testing.T) {
 	t.Parallel()
 	tools := []rpc.CurrentToolMetadata{{Name: declarationToolName}}
@@ -475,7 +475,7 @@ func TestDeclarationCatalogHasNoToolCountCliff(t *testing.T) {
 	}
 	d := newDeclarationTool(func(context.Context, string) (string, error) { return "/tmp/report.txt", nil })
 	defer d.stop()
-	if err := d.catalog(context.Background(), &fakeSession{id: "session", catalog: tools}, d.tool()); err != nil || !d.ready || d.permissionKind("mcp-999") != "mcp" {
+	if err := d.catalog(context.Background(), &fakeSession{id: "session", catalog: tools}, d.tool()); err != nil || !d.ready {
 		t.Fatalf("large catalog = %v, ready %v", err, d.ready)
 	}
 }

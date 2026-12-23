@@ -115,8 +115,8 @@ func TestOwnerApprovalGitOnce(t *testing.T) {
 	if d := f.deny(t, "git reset --hard", ""); !strings.Contains(d, approvalTool.Name) {
 		t.Fatalf("missing recovery: %q", d)
 	}
-	if d := f.deny(t, "git add .", ""); d == "" || strings.Contains(d, approvalTool.Name) {
-		t.Fatalf("blanket staging offered a prompt: %q", d)
+	if d := f.deny(t, "git stash", ""); d == "" || strings.Contains(d, approvalTool.Name) {
+		t.Fatalf("a stash without a tag offered a prompt: %q", d)
 	}
 	command := f.gitCommand(t, discardRequest, "pkg/app/a.txt", nil)
 	if !strings.Contains(command, " restore --source=") || !strings.HasSuffix(command, " --staged --worktree -- .") {

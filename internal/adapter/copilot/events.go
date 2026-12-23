@@ -21,14 +21,8 @@ import (
 // arrive on the same stream with the envelope agentId; they are tagged with
 // it so they never enter the main transcript or end the main turn.
 func (c *conversation) onEvent(ev copilot.SessionEvent) {
-	var after func()
 	c.mu.Lock()
-	defer func() {
-		c.mu.Unlock()
-		if after != nil {
-			after()
-		}
-	}()
+	defer c.mu.Unlock()
 	if c.closed {
 		return
 	}
@@ -424,7 +418,7 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		c.permissionRequestedLocked(d, ev.Timestamp, agentID)
 		return
 	case *rpc.PermissionCompletedData:
-		after = c.permissionCompletedLocked(d)
+		c.permissionCompletedLocked(d)
 		return
 	case *rpc.SessionShutdownData:
 		if d.TotalNanoAiu != nil && *d.TotalNanoAiu >= 0 {

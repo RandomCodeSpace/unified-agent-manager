@@ -13,11 +13,6 @@ import (
 func TestGitGuard(t *testing.T) {
 	t.Parallel()
 	denied := []string{
-		"git add -A",
-		"git add .",
-		"git add --all && git commit -m x",
-		"git -C ../other add -Av",
-		"cd repo; git add *",
 		"git reset --hard origin/main",
 		"git --git-dir /tmp/x/.git reset --hard",
 		"git --work-tree ../w --git-dir ../w/.git reset --hard",
@@ -35,9 +30,6 @@ func TestGitGuard(t *testing.T) {
 		"git stash apply",
 		"git stash drop",
 		"git stash clear",
-		"git commit --no-verify -m x",
-		"git commit -n -m x",
-		"git push --no-verify",
 		"git clean -f",
 		"git clean -fd",
 		"git clean -fdx",
@@ -82,6 +74,12 @@ func TestGitGuard(t *testing.T) {
 		}
 	}
 	allowed := []string{
+		"git add -A",
+		"git add .",
+		"git add --all && git commit -m x",
+		"git commit --no-verify -m x",
+		"git commit -n -m x",
+		"git push --no-verify",
 		"git add internal/web/git_guard.go README.md",
 		"git add -p file.go",
 		"git commit -m 'never git add -A or git push -f'",
@@ -125,7 +123,7 @@ func TestGitGuard(t *testing.T) {
 			t.Errorf("%q refused: %s", command, got)
 		}
 	}
-	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git add -A"}}, gitGuard{}); got != "" {
+	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "edit", Args: map[string]any{"command": "git clean -f"}}, gitGuard{}); got != "" {
 		t.Errorf("non-shell tool refused: %s", got)
 	}
 
@@ -192,7 +190,7 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{"sudo apt-get install -y flock", false},
 		{"sudo -u dev git reset --hard", true},
 		{"doas git reset --hard", true},
-		{"echo a b | xargs git add -A", true},
+		{"echo a b | xargs git clean -f", true},
 		{"xargs -n 1 -I {} git push -f origin {}", true},
 		{"/usr/bin/time -v git reset --hard", true},
 		{"time git push -f", true},
@@ -200,13 +198,13 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{"sh -c 'git push -f'", true},
 		{`bash -c "git reset --hard origin/main"`, true},
 		{"bash -lc 'cd repo && git clean -fd'", true},
-		{"/bin/sh -ec 'git add -A'", true},
+		{"/bin/sh -ec 'git clean -f'", true},
 		{"bash -o pipefail -c 'git push --force'", true},
 		{"bash -c -o pipefail 'git push -f'", true},
-		{"bash -cO extglob 'git add -A'", true},
-		{`sh -c "echo $name && git add -A"`, true},
-		{"bash -c -o pipefail 'git status' 'git add -A'", false},
-		{"bash script.sh -c 'git add -A'", false},
+		{"bash -cO extglob 'git clean -f'", true},
+		{`sh -c "echo $name && git clean -f"`, true},
+		{"bash -c -o pipefail 'git status' 'git clean -f'", false},
+		{"bash script.sh -c 'git clean -f'", false},
 		{"timeout 30 bash -c 'git push --force'", true},
 		{`bash -c "sh -c 'git push -f'"`, true},
 		{`git push -f""`, true},
@@ -214,7 +212,7 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{`git reset --hard""`, true},
 		{`git reset --h""ard`, true},
 		{`git reset "--hard"''`, true},
-		{`git add -A''`, true},
+		{`git clean -f''`, true},
 		{`'git' push -f`, true},
 		{`"git" "push" "--force"`, true},
 		{`\git push -f`, true},
@@ -225,7 +223,7 @@ func TestGitGuardReadsWrappedAndQuotedCommands(t *testing.T) {
 		{`find . -name '*.orig' -exec git clean -f {} +`, true},
 		{`find . -type d -execdir git reset --hard \;`, true},
 		{`find . -name x -exec timeout 5 sh -c 'git push -f' \;`, true},
-		{`find . -name x -exec true \; -ok git add -A \;`, true},
+		{`find . -name x -exec true \; -ok git clean -f \;`, true},
 		{"git push $'--force'", true},
 		{`git reset $'--h\x61rd'`, true},
 		{`find . -name git -exec ls {} \;`, false},
@@ -277,13 +275,6 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 		{"git push --forc origin HEAD", true},
 		{"git reset --har", true},
 		{"git clean --forc", true},
-		{"git add --al", true},
-		{"git commit --no-verif -m x", true},
-		{"git commit -nm x", true},
-		{"git commit -anm x", true},
-		{"git commit -m -n -n", true},
-		{"git commit -m -- --no-verify", true},
-		{"git commit -S -n", true},
 		{"git checkout -f main", true},
 		{"git checkout --force", true},
 		{"git checkout -fb feature", true},
@@ -298,8 +289,6 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 		{"git branch -m -f old new", true},
 		{"git branch --move --force old new", true},
 		{"git update-ref -d refs/heads/feature", true},
-		{"git -c alias.p='push -f' p", true},
-		{"git -C repo -c ALIAS.wipe='reset --hard' wipe", true},
 		{"git push origin feature-x", false},
 		{"git push origin HEAD:refs/heads/feature-x", false},
 		{"git push origin HEAD:main", false},
@@ -323,41 +312,24 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 		{"git update-ref refs/heads/x abc123", false},
 		{"git -c user.name=x commit -m y", false},
 		{"git -c core.pager=cat log -1", false},
-		{`git commit -m"no verify needed"`, false},
-		{"git commit -uno -m x", false},
-		{"git commit -m -n", false},
-		{"git commit -sm --no-verify", false},
-		{"git commit --message -n", false},
 		{"git commit --amend --no-edit", false},
 		{"git commit --allow-empty -m x", false},
 		{"git commit -am x", false},
 		{"git add -u", false},
 		// Every spelling of the whole folder.
-		{"git add ././", true},
-		{"git add ./.", true},
-		{"git add './*'", true},
-		{"git add :/.", true},
 		{"git checkout -- ././", true},
 		{"git restore ':(top)'", true},
-		{"git add ./main.go ./web/", false},
-		{"git add :/web/a.ts", false},
 		// The command env -S splits, and settings given for one command.
 		{`env -S "git reset --hard"`, true},
 		{`env -S"git reset" --hard`, true},
 		{`timeout 5 env -i --split-string='git push -f' origin HEAD`, true},
 		{`env -S "git status"`, false},
-		{"env X=1 git commit -S -m x", false},
 		{"git -c clean.requireForce=false clean -d", true},
 		{"git -c clean.requireForce=false clean -nd", false},
-		{"git -c core.hooksPath=/dev/null commit -m x", true},
-		{"git -c core.hooksPath= push origin HEAD", true},
-		{"git -c core.hooksPath=.githooks commit -m x", false},
-		{"git -c core.hooksPath=scripts/hooks merge topic", false},
-		{"git --config-env alias.p=P p", true},
-		{"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='push -f'; git p", true},
-		{"env GIT_CONFIG_PARAMETERS=\"'core.hookspath=/dev/null'\" git commit -m x", true},
-		{"git -c core.hooksPath=/dev/null log -1", false},
-		{"GIT_CONFIG_GLOBAL=/dev/null git commit -m x", false},
+		{"git --config-env clean.requireForce=F clean -d", true},
+		{"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=clean.requireforce GIT_CONFIG_VALUE_0=false; git clean -d", true},
+		{"git -c core.hooksPath=/dev/null commit -m x", false},
+		{"env GIT_CONFIG_PARAMETERS=\"'clean.requireforce=false'\" git clean -d", true},
 		// A script a shell can read only in part.
 		{"git reset --hard\n)", true},
 		{"git status\n)", false},
@@ -378,50 +350,61 @@ func TestGitGuardFollowsTheFolder(t *testing.T) {
 		noErr(t, os.MkdirAll(dir, 0o755))
 	}
 	inOther := func(dir string) bool { return withinDir(other, dir) }
-	guard := gitGuard{worktree: own, known: inOther, folder: own}
-	across := gitGuard{worktree: own, known: inOther, folder: own, across: true, shared: inOther}
+	guard := gitGuard{worktree: own, folder: own, shared: inOther}
 	shared := gitGuard{folder: own, shared: inOther}
 	for _, tc := range []struct {
 		command string
 		g       gitGuard
 		refused bool
 	}{
-		{"cd " + other + " && git commit -m x", guard, true},
-		{"cd ../other && git commit -m x", guard, true},
-		{"cd web && cd ../../other && git commit -m x", guard, true},
-		{"pushd ../other; git commit -m x", guard, true},
+		{"cd " + other + " && git commit -am x", guard, true},
+		{"cd ../other && git commit -am x", guard, true},
+		{"cd web && cd ../../other && git commit -am x", guard, true},
+		{"pushd ../other; git commit -am x", guard, true},
 		{"cd ../other && git status", guard, false},
 		{"cd ../other && git log --oneline", guard, false},
-		{"cd web; cd ../../other; cd -; git commit -m x", guard, false},
-		{"pushd ../other; popd; git commit -m x", guard, false},
-		{"bash -c 'cd ../other && git commit -m x'", guard, true},
-		{"env -C ../other git commit -m x", guard, true},
-		{"(cd ../other && ls); git commit -m x", guard, false},
-		{"echo $(cd ../other && git add a.go)", guard, true},
-		{"cd web && git add a.ts && git commit -m x", guard, false},
+		{"cd web; cd ../../other; cd -; git commit -am x", guard, false},
+		{"pushd ../other; popd; git commit -am x", guard, false},
+		{"bash -c 'cd ../other && git commit -am x'", guard, true},
+		{"env -C ../other git commit -am x", guard, true},
+		{"(cd ../other && ls); git commit -am x", guard, false},
+		{"echo $(cd ../other && git add -u)", guard, true},
+		{"cd web && git add -A && git commit -am x", guard, false},
 		{"cd ../other && git -C " + own + " status", guard, false},
-		{"cd ../plain && git init -q && git commit -m x", guard, false},
+		{"cd ../plain && git init -q && git commit -am x", guard, false},
 		{`cd "$D" && git status`, guard, false},
-		{"export GIT_DIR=../other/.git; git commit -m x", guard, true},
-		{"GIT_WORK_TREE=../other; export GIT_WORK_TREE; git commit -m x", guard, true},
-		{"env GIT_DIR=../other/.git git commit -m x", guard, true},
-		{"export GIT_DIR=../other/.git; unset GIT_DIR; git commit -m x", guard, false},
+		{"export GIT_DIR=../other/.git; git commit -am x", guard, true},
+		{"GIT_WORK_TREE=../other; export GIT_WORK_TREE; git commit -am x", guard, true},
+		{"env GIT_DIR=../other/.git git commit -am x", guard, true},
+		{"export GIT_DIR=../other/.git; unset GIT_DIR; git commit -am x", guard, false},
 		{"export GIT_PAGER=cat; git log -1", guard, false},
-		{"cd ../other && git commit -am x", across, true},
-		{"cd ../other && git commit -m x a.go", across, false},
-		{"cd web && git commit -am x", across, false},
+		{"cd ../other && git commit -m x a.go", guard, false},
+		{"cd web && git commit -am x", guard, false},
 		{"cd ../other && git commit -am x", shared, true},
 		{"cd web && git commit -am x", shared, false},
-		{"git switch main --", across, true},
-		{"git checkout main --", across, true},
-		{"git checkout -b x --", across, true},
-		{"git checkout main -- a.go", across, false},
+		{"git switch main --", guard, true},
+		{"git checkout main --", guard, true},
+		{"git checkout -b x --", guard, true},
+		{"git checkout main -- a.go", guard, false},
 	} {
 		use := shellUse(tc.command)
 		use.Workdir = own
 		if got := gitGuardToolUse(use, tc.g); (got != "") != tc.refused {
 			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
 		}
+	}
+}
+
+// Without the call's folder, relative values are read from the worktree.
+func TestGitGuardReadsACallWithoutItsFolder(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	own, other := filepath.Join(root, "own"), filepath.Join(root, "other")
+	noErr(t, os.MkdirAll(own, 0o755))
+	noErr(t, os.MkdirAll(other, 0o755))
+	g := gitGuard{worktree: own, shared: func(dir string) bool { return withinDir(other, dir) }}
+	if gitGuardToolUse(shellUse("git -C ../other commit -am x"), g) == "" || gitGuardToolUse(shellUse("git -C . commit -am x"), g) != "" {
+		t.Fatal("a call without its folder is not read from the worktree")
 	}
 }
 
@@ -435,7 +418,7 @@ func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
 		"git push -f origin HEAD:main\n":     true,
 		"git reset --hard{enter}":            true,
 		"timeout 9 git clean -fd\n":          true,
-		"cd repo && git add -A\n":            true,
+		"cd repo && git clean -f\n":          true,
 		"git status\n":                       false,
 		"git push -u origin HEAD\n":          false,
 		"y\n":                                false,
@@ -448,41 +431,14 @@ func TestGitGuardReadsKeysSentToARunningShell(t *testing.T) {
 			t.Errorf("%q: refused %q, want refused=%v", input, got, refused)
 		}
 	}
-	if got := noPushToolUse(keys("git push origin HEAD\n"), "uam/x"); got == "" {
-		t.Error("keys running git push were not refused for a Thread whose branch is merged by its creator")
-	}
 	if got := gitGuardToolUse(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"input": "git push -f"}}, gitGuard{}); got != "" {
 		t.Errorf("read_bash refused: %s", got)
 	}
 }
 
-// The no-push rule reads wrapped commands and the new spelling of create.
-func TestNoPushReadsWrappedCommands(t *testing.T) {
-	t.Parallel()
-	for command, refused := range map[string]bool{
-		"timeout 60 git push":               true,
-		"env GH_TOKEN=x gh pr create":       true,
-		"gh pr new --fill":                  true,
-		"gh -R org/repo pr new":             true,
-		"glab mr new --fill":                true,
-		"sudo -E glab mr create":            true,
-		"bash -c 'git push -u origin HEAD'": true,
-		"xargs gh pr create --title":        true,
-		"gh pr view 12":                     false,
-		"timeout 5 gh pr list":              false,
-		"glab mr list":                      false,
-		"bash -c 'git status'":              false,
-		"echo gh pr new":                    false,
-	} {
-		if got := noPushToolUse(shellUse(command), "uam/x"); (got != "") != refused {
-			t.Errorf("%q: refused %q, want refused=%v", command, got, refused)
-		}
-	}
-}
-
 // In a folder another unfinished Thread works in, commands that take in its
 // edits or move its branch are refused; path-scoped ones still run. Alone
-// in the folder, all of them run.
+// in the folder, all of them run, a blanket add too.
 func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 	t.Parallel()
 	cases := map[string]bool{
@@ -492,6 +448,17 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 		"timeout 5 git commit -am x":       true,
 		"git add -u":                       true,
 		"git add --update":                 true,
+		"git add -A":                       true,
+		"git add -Av web":                  true,
+		"git add --al":                     true,
+		"git add .":                        true,
+		"git add *":                        true,
+		"git add ././":                     true,
+		"git add './*'":                    true,
+		"git add :/.":                      true,
+		"git add -- .":                     true,
+		"git add ./main.go ./web/":         false,
+		"git add :/web/a.ts":               false,
 		"git stash push -m tag":            true,
 		"git stash -u -m tag":              true,
 		"git stash push -m tag --":         true,
@@ -515,6 +482,11 @@ func TestGitGuardInAFolderSharedWithAnotherThread(t *testing.T) {
 		"git commit -m x a.go":             false,
 		"git commit -m -a":                 false,
 		"git commit -m --all":              false,
+		"git commit --message -a":          false,
+		"git commit -sm --all":             false,
+		"git commit -uall -m x":            false,
+		"git commit -S -a":                 true,
+		"git commit -m -- --all":           true,
 		"git commit -am -n":                true,
 		`git commit -m"fix a"`:             false,
 		"git commit --amend -m x":          false,
@@ -646,10 +618,18 @@ func TestGitGuardSeesThreadsElsewhereInTheRepository(t *testing.T) {
 	}
 }
 
-func TestGitGuardAllowAllOtherCheckout(t *testing.T) {
+// A Thread may work in another checkout in every mode; its own stays on its
+// branch, and the rules for lost work go with it.
+func TestGitGuardInAnotherCheckout(t *testing.T) {
+	for _, mode := range []string{"safe", "yolo"} {
+		t.Run(mode, func(t *testing.T) { testAnotherCheckout(t, mode) })
+	}
+}
+
+func testAnotherCheckout(t *testing.T, mode string) {
 	m, prov, _ := newTestManager(t)
 	mine, other := plainRepo(t), plainRepo(t)
-	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, mine), Provider: prov.Name(), Mode: "yolo"})
+	sum, err := m.Create(CreateRequest{ProjectID: addProject(t, m, mine), Provider: prov.Name(), Mode: mode})
 	noErr(t, err)
 	s := budgetSession(t, m, sum.ID)
 	setSession(m, sum.ID, func(s *webSession) { s.place = &store.WebPlace{Mode: placeWorktree, Worktree: mine} })
@@ -662,6 +642,8 @@ func TestGitGuardAllowAllOtherCheckout(t *testing.T) {
 	}
 	check(mine, "switch main", true)
 	check(other, "switch main", false)
+	check(other, "add -A", false)
+	check(other, "commit -am all", false)
 	// The rule is for the Thread's own checkout, whichever way a command
 	// gets to another one; a checkout in its folder is another one too.
 	noErr(t, os.MkdirAll(filepath.Join(mine, "web"), 0o755))

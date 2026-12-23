@@ -501,9 +501,6 @@ type webSession struct {
 	// the owner asked; like pinned, it is not activity.
 	noSettle bool
 
-	// fuses are transient Task-local refusals shared with subagents.
-	fuses map[fuseKey]*fuseEntry
-
 	// budget is the owner's spending limit (budget.go). budgetWarned is set
 	// once the agent was told to wrap up, budgetStopping while uam's stop
 	// for it is on its way. wrap is the wrap-up at the limit, and handoff

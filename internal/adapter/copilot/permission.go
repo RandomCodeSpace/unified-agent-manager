@@ -80,6 +80,9 @@ func (a sdkSessionAdapter) ResetSessionApprovals(ctx context.Context) error {
 }
 
 func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData, at time.Time, agentID string) {
+	if d.ResolvedByHook != nil && *d.ResolvedByHook {
+		return // answered already: nobody is asked
+	}
 	if sa := c.subs.byID[agentID]; agentID != "" && (c.stoppedSubagents[agentID] || sa != nil && sa.Status == agentapi.SubagentCancelled) {
 		return
 	}
@@ -91,9 +94,6 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 		Interaction: agentapi.Interaction{ID: d.RequestID, Kind: agentapi.InteractionPermission, Title: title, Detail: clip(detail, maxToolText), Intention: permissionIntention(d), State: agentapi.InteractionPending, Time: at, AgentID: agentID, ToolCallID: permissionToolCallID(d.PermissionRequest), Assisted: assistedReview(d, c.assistedModel), LeavesSandbox: leavesSandbox(d)},
 		decisions:   map[string]rpc.PermissionDecision{},
 		accepts:     d.ApprovalPolicy != nil && d.ApprovalPolicy.CanAcceptAssistedApproval,
-	}
-	if d.PermissionRequest != nil {
-		in.permissionUse.PermissionKind = string(d.PermissionRequest.Kind())
 	}
 	// The request and its prompt can differ in kind (a shell command asking
 	// for paths), so the host's checks get what either one names.
@@ -131,15 +131,6 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 		if !slices.Contains(in.URLs, r.URL) {
 			in.URLs = append(in.URLs, r.URL)
 		}
-	}
-	if tool := c.tr.tools[in.ToolCallID]; tool != nil {
-		in.permissionUse.Tool = tool.Name
-		_ = json.Unmarshal([]byte(tool.Input), &in.permissionUse.Args)
-	}
-	if d.ResolvedByHook != nil && *d.ResolvedByHook {
-		in.permissionHookResolved = true
-		c.pending[d.RequestID] = in
-		return
 	}
 	add := func(opt agentapi.Option, dec rpc.PermissionDecision) {
 		in.Options = append(in.Options, opt)
@@ -193,10 +184,10 @@ func leavesSandbox(d *rpc.PermissionRequestedData) bool {
 
 // permissionCompletedLocked reports a permission the CLI resolved without
 // this client (a hook, policy, or the turn ending).
-func (c *conversation) permissionCompletedLocked(d *rpc.PermissionCompletedData) func() {
+func (c *conversation) permissionCompletedLocked(d *rpc.PermissionCompletedData) {
 	in := c.pending[d.RequestID]
 	if in == nil || in.reply != nil {
-		return nil
+		return
 	}
 	end := ending{state: agentapi.InteractionExpired}
 	if d.Result != nil {
@@ -211,21 +202,11 @@ func (c *conversation) permissionCompletedLocked(d *rpc.PermissionCompletedData)
 	}
 	if in.answering {
 		in.ended = &end // the answer says more when it was the one taken (Respond)
-		return nil
+		return
 	}
 	delete(c.pending, d.RequestID)
 	in.State, in.Resolution = end.state, end.resolution
 	c.emitInteractionLocked(in)
-	// Count native automatic denials only. Owner answers, cancelled requests,
-	// and our own Pre-hook refusals never feed the fuse back into itself.
-	if c.hooks.Failed != nil && d.Result != nil && in.permissionUse.PermissionKind != "" && (d.DecisionSource == nil || *d.DecisionSource != rpc.PermissionDecisionSourceHumanResponse) {
-		switch d.Result.Kind() {
-		case rpc.PermissionResultKindDeniedByPermissionRequestHook, rpc.PermissionResultKindDeniedByRules, rpc.PermissionResultKindDeniedByContentExclusionPolicy, rpc.PermissionResultKindDeniedNoApprovalRuleAndCouldNotRequestFromUser:
-			use := in.permissionUse
-			return func() { c.hooks.Failed(context.Background(), use, string(d.Result.Kind())) }
-		}
-	}
-	return nil
 }
 
 // sessionApproval builds the "allow for this session" decision the same way

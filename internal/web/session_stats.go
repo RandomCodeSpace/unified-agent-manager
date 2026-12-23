@@ -152,8 +152,7 @@ type usageSum struct {
 // modelSpend is one model's calls' cost units and AI units.
 type modelSpend struct{ Cost, Aiu float64 }
 
-// fetchStatus is a failed web_fetch's class: its HTTP status, a refusal by
-// uam's fuse, a timeout, or other.
+// fetchStatus is the HTTP status in the error of a failed web_fetch.
 var fetchStatus = regexp.MustCompile(`status code (\d{3})\b`)
 
 type sessionTally struct {
@@ -761,14 +760,12 @@ func (t *sessionTally) addFetch(e *journalEvent, js *journalScan) {
 }
 
 // blockedFetch are the failure classes that say a host is unreachable from
-// here, not that a URL was wrong: those the fuse blocks, and timeouts.
-var blockedFetch = map[string]bool{"status_401": true, "status_403": true, "status_407": true, "status_451": true, "refused_by_fuse": true, "timeout": true}
+// here, not that a URL was wrong.
+var blockedFetch = map[string]bool{"status_401": true, "status_403": true, "status_407": true, "status_451": true, "timeout": true}
 
 // fetchFailureClass names a failed web_fetch by its error message.
 func fetchFailureClass(message string) string {
 	switch {
-	case strings.Contains(message, "uam fuse:"):
-		return "refused_by_fuse"
 	case fetchStatus.MatchString(message):
 		return "status_" + fetchStatus.FindStringSubmatch(message)[1]
 	case strings.Contains(strings.ToLower(message), "timeout") || strings.Contains(strings.ToLower(message), "timed out"):

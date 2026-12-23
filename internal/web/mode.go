@@ -296,9 +296,6 @@ func (m *Manager) setMode(id, mode string, opHeld bool) (SessionSummary, error) 
 		return SessionSummary{}, err
 	}
 	before := m.summaryLocked(s)
-	if s.mode != md {
-		s.fuses = nil
-	}
 	s.mode, s.modeInherited = md, false
 	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
@@ -324,7 +321,7 @@ func (m *Manager) safeChildrenLocked(s *webSession, was string) {
 		// A child whose runtime mode is unknown still records Safe, which
 		// its next open or mode change applies.
 		before := m.summaryLocked(c)
-		c.mode, c.modeInherited, c.fuses = store.ModeSafe, false, nil
+		c.mode, c.modeInherited = store.ModeSafe, false
 		m.changedLocked(c, before)
 	}
 }
@@ -376,9 +373,6 @@ func (m *Manager) setAssistedMode(s *webSession, md store.Mode) (SessionSummary,
 		return SessionSummary{}, newError(http.StatusNotFound, msgSessionNotFound)
 	}
 	before := m.summaryLocked(s)
-	if s.mode != md || s.modeUnknown {
-		s.fuses = nil
-	}
 	s.mode, s.modeUnknown, s.modeInherited = md, false, false
 	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
@@ -429,9 +423,6 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 			// Manual read-back cannot confirm a previous Allow all choice.
 			s.mode, s.modeInherited = store.ModeSafe, false
 		}
-	}
-	if string(s.mode) != before.Mode {
-		s.fuses = nil
 	}
 	m.autoAllowPendingLocked(s, before.Mode != string(store.ModeYolo))
 	m.changedLocked(s, before)
