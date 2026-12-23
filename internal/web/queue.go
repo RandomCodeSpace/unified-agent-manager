@@ -197,7 +197,8 @@ func (m *Manager) pauseQueueLocked(s *webSession) {
 		s.queue[i].Waits = false
 	}
 	s.queuePaused, s.queueChanged = true, true
-	m.logLocked("queue paused", "session", s.id, "request", s.queue[0].RequestID, "state", s.state())
+	id, request, state := s.id, s.queue[0].RequestID, s.state()
+	m.logLocked(func() { log.Info("queue paused", "session", id, "request", request, "state", state) })
 }
 
 // queueHeldLocked is why nothing of s's queue can be sent now, "" when its head

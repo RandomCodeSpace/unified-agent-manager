@@ -140,7 +140,10 @@ func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	}
 	claimed, gate := m.decideLocked(s, ix)
 	if gate != "" {
-		m.logLocked("permission request", "session", s.id, "request", ix.ID, "mode", string(s.mode), "gate", gate, "allowed", claimed)
+		id, request, mode := s.id, ix.ID, string(s.mode)
+		m.logLocked(func() {
+			log.Info("permission request", "session", id, "request", request, "mode", mode, "gate", gate, "allowed", claimed)
+		})
 	}
 	return claimed
 }
