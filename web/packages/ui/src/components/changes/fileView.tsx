@@ -6,6 +6,7 @@ import type { ReviewComment } from '../../lib/review';
 import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
+import type { Written } from './comments';
 import { renderHunk, type LineNotes } from './hunk';
 import { filePatch, numberedLines, type Anchor, type QuietDiff } from './patch';
 import { DiffRows } from './rows';
@@ -49,7 +50,7 @@ export function FileView({
   const own = useMemo(() => (given === undefined ? filePatch(file) : null), [given, file]);
   const patch = given === undefined ? own : given;
   const [draft, setDraft] = useState<Anchor | null>(null);
-  const written = useRef<string | null>(null);
+  const written = useRef<Written>(null);
   const [asked, setAsked] = useState<number | undefined>(undefined);
   if (draftLine !== asked && patch && !(patch instanceof Error)) {
     setAsked(draftLine);
@@ -77,7 +78,6 @@ export function FileView({
         ? (anchor) => {
             // A click that ends a text selection is for copying, not commenting.
             if (globalThis.getSelection?.()?.toString()) return;
-            written.current = null;
             setDraft(anchor);
           }
         : undefined,

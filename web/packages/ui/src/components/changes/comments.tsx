@@ -9,7 +9,10 @@ import { Textarea } from '../ui/textarea';
 /** An update of the page waits while a comment is written (`data-draft`). */
 const markDraft = (box: HTMLTextAreaElement) => box.toggleAttribute('data-draft', !!box.value.trim());
 
-/** Where a comment on a line is written, under that line. `textRef` keeps what is written while the diff around it is drawn again; it is null for a new one, which takes the focus. */
+/** What is written of the open comment, and the line it is for: its box's label. */
+export type Written = { on: string; text: string } | null;
+
+/** Where a comment on a line is written, under that line. `textRef` keeps its text while the diff around it is drawn again; the box of another line starts empty, and takes the focus. */
 export function CommentBox({
   label,
   textRef,
@@ -17,17 +20,20 @@ export function CommentBox({
   onCancel,
 }: Readonly<{
   label: string;
-  textRef: RefObject<string | null>;
+  textRef: RefObject<Written>;
   onSave: (body: string) => void;
   onCancel: () => void;
 }>) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!ref.current) return;
-    if (textRef.current === null) ref.current.focus({ preventScroll: true });
-    ref.current.value = textRef.current ??= '';
+    if (textRef.current?.on !== label) {
+      textRef.current = { on: label, text: '' };
+      ref.current.focus({ preventScroll: true });
+    }
+    ref.current.value = textRef.current.text;
     markDraft(ref.current);
-  }, [textRef]);
+  }, [textRef, label]);
   const save = () => {
     const body = ref.current?.value.trim() ?? '';
     if (body) onSave(body);
@@ -47,7 +53,7 @@ export function CommentBox({
         placeholder="What should the agent change here?"
         className="min-h-0 px-2 py-1.5"
         onChange={(e) => {
-          textRef.current = e.target.value;
+          textRef.current = { on: label, text: e.target.value };
           markDraft(e.target);
         }}
         onKeyDown={(e) => {

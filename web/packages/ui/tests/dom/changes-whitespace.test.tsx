@@ -120,6 +120,7 @@ test('shown again, each part reverts whole, and what is written of a comment sta
   const view = await open(user, sheet, 'src/app.ts');
   await user.click(view.getByRole('button', { name: 'Comment on line 21' }));
   await user.type(view.getByRole('textbox'), 'Half a thought');
+  await user.click(view.getByRole('button', { name: 'Comment on line 21' })); // the same line again
   await toggle(user, 'src/app.ts');
   await waitFor(() => expect(lines()).toContain('-  one'));
   expect(view.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Half a thought');
