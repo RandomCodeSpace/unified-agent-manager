@@ -165,6 +165,8 @@ type Server struct {
 	health healthState
 	// backupUploadLimit caps a backup upload's body; tests lower it.
 	backupUploadLimit int64
+	// uploadWait is how long an upload may send nothing; tests lower it.
+	uploadWait time.Duration
 }
 
 // NewServer validates cfg and builds the handler.
@@ -178,7 +180,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	s := &Server{
 		m: cfg.Manager, token: cfg.Token, headerLog: cfg.LogHeaders,
 		csrf: http.NewCrossOriginProtection(), assets: cfg.Assets, version: cfg.Version, heartbeat: heartbeatInterval,
-		signIns: newSignInLimiter(), saveKey: SetToken, started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes,
+		signIns: newSignInLimiter(), saveKey: SetToken, started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes, uploadWait: uploadIdleWait,
 	}
 	for _, origin := range cfg.PublicOrigins {
 		normalized, err := NormalizePublicOrigin(origin)
@@ -282,7 +284,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/backups", s.handleBackups)
 	mux.HandleFunc("POST /api/backups", s.handleStartBackup)
 	mux.HandleFunc("DELETE /api/backups/running", s.handleCancelBackup)
-	mux.HandleFunc("POST "+backupUploadPath, limited(make(chan struct{}, 1), errBackupUpload, s.handleUploadBackup))
+	mux.HandleFunc("POST "+backupUploadPath, s.limitUploads(make(chan struct{}, 1), errBackupUpload, s.handleUploadBackup))
 	mux.HandleFunc("GET /api/backups/{id}/download", s.handleDownloadBackup)
 	mux.HandleFunc("DELETE /api/backups/{id}", s.handleDeleteBackup)
 	mux.HandleFunc("POST /api/backups/{id}/preview", s.handlePreviewBackup)
@@ -337,7 +339,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/file-grants", s.handleCreateGrant)
 	mux.HandleFunc("DELETE /api/sessions/{id}/file-grants/{grant_id}", s.handleDeleteGrant)
 	mux.HandleFunc(grantKeyRoute, s.handleGrantFile)
-	mux.HandleFunc("POST /api/sessions/{id}/attachments", limited(make(chan struct{}, maxUploads), errTooManyUploads, s.handleUpload))
+	mux.HandleFunc("POST /api/sessions/{id}/attachments", s.limitUploads(make(chan struct{}, maxUploads), errTooManyUploads, s.handleUpload))
 	mux.HandleFunc("GET /api/sessions/{id}/attachments/{attachment_id}", s.handleAttachment)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/resume", s.handleQueueResume)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/clear", s.handleQueueClear)
@@ -1565,6 +1567,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, "attachments can be at most 10 MiB")
 			return
 		}
+		if errors.Is(err, errUploadStopped) {
+			writeFailure(w, err)
+			return
+		}
 		writeError(w, http.StatusBadRequest, "could not read the upload")
 		return
 	}
@@ -1748,6 +1754,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	defer s.m.Unsubscribe(sub)
 	if page := r.URL.Query().Get("page"); validPageID(page) {
 		s.m.notePage(sub, page)
+	}
+	if signInEnded(w, r) {
+		return
 	}
 	rc := http.NewResponseController(w)
 	h := w.Header()

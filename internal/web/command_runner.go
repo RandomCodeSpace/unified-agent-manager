@@ -344,6 +344,17 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 	cmd.Env = commandEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = wr[0], wr[1], []*os.File{wr[2]}
+	// canceled says why the run ended before its shell did.
+	canceled := func() {
+		done.Canceled = true
+		if cause := context.Cause(r.ctx); !errors.Is(cause, context.Canceled) {
+			done.Error = cause.Error()
+		}
+	}
+	if r.ctx.Err() != nil {
+		canceled()
+		return done
+	}
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
 		return fail("the shell did not start", err)
@@ -374,10 +385,8 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 		case <-exited:
 			waiting = false
 		case <-r.ctx.Done():
-			done.Canceled, waiting = true, false
-			if cause := context.Cause(r.ctx); !errors.Is(cause, context.Canceled) {
-				done.Error = cause.Error()
-			}
+			waiting = false
+			canceled()
 			endGroup(pid, exited)
 		case <-ticker.C:
 			out.write(keepAliveFrame)

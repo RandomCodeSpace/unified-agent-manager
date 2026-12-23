@@ -103,8 +103,7 @@ showed last. The page catches up without sending a prompt. It retries stalled co
 While the connection is down, a line at the top says so. On a phone it
 reads **Reconnecting. Work continues.** If
 updates keep stalling, check for proxy buffering. One sign-in can hold 64
-event streams open, enough for some 30 pages; close some if a new one
-stays offline. HTTPS uses event
+event streams open, enough for some 30 pages; one more ends the oldest. HTTPS uses event
 streams. Plain HTTP tries WebSockets first and falls back to event
 streams, which can exhaust the browser's connection limit across tabs.
 

@@ -467,6 +467,9 @@ func (s *Server) handleDetailEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.m.Unsubscribe(sub)
+	if signInEnded(w, r) {
+		return
+	}
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
