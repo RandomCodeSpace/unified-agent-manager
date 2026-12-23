@@ -393,16 +393,16 @@ func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
 // (placeInstructionsLocked) and git rules say how.
 func shipPrompt(github bool, repo, branch, base string, merge bool) string {
 	// The repository and both branches by name, as shipLimits wants them.
-	request, create := "merge request", "glab mr create --repo "+repo+" --target-branch "+base+" --source-branch "+branch+" --yes"
+	request, text, create := "merge request", "--description", "glab mr create --repo "+repo+" --target-branch "+base+" --source-branch "+branch+" --yes"
 	if github {
-		request, create = "pull request", "gh pr create --repo "+repo+" --base "+base+" --head "+branch
+		request, text, create = "pull request", "--body", "gh pr create --repo "+repo+" --base "+base+" --head "+branch
 	}
 	then := "uam watches its checks and merges it once they pass, so do not merge it yourself"
 	if !merge {
 		then = "uam watches its checks; do not merge it"
 	}
-	return fmt.Sprintf("Ship this work. Commit everything that belongs to it, and nothing else. Push it with `%s`, never with force. Open a %s into %s with `%s` and a title and description, unless one is open. Follow the git rules and the uam place note. Then stop: %s. If you cannot finish, say why in one line.",
-		shipPush(branch), request, base, create, then)
+	return fmt.Sprintf("Ship this work. Commit everything that belongs to it, and nothing else. Push it with `%s`, never with force. Open a %s into %s with `%s`, `--title` and `%s`, unless one is open. Follow the git rules and the uam place note. Then stop: %s. If you cannot finish, say why in one line.",
+		shipPush(branch), request, base, create, text, then)
 }
 
 // shipPush is the push a Ship asks for: it names the branch, as shipLimits
@@ -1401,7 +1401,7 @@ func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
 
 // shipLimits is what a Ship's click allows: its repository on the host, its
 // branch, its base, the Thread's folder, and the folder a command runs in,
-// which has to be that or below.
+// which has to be that or a folder of the same repository below it.
 type shipLimits struct{ repo, branch, base, folder, cwd string }
 
 // allow reports whether command does nothing but commit, push the branch to
@@ -1409,18 +1409,31 @@ type shipLimits struct{ repo, branch, base, folder, cwd string }
 // the shell computes, a redirect, a variable, another program or an option not
 // listed here makes it false, and the owner is asked as usual.
 func (l shipLimits) allow(command string) bool {
-	if !l.inFolder(l.cwd) {
+	if !l.inRepository() {
 		return false
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
 	return err == nil && len(f.Stmts) > 0 && !slices.ContainsFunc(f.Stmts, func(st *syntax.Stmt) bool { return !l.statement(st) })
 }
 
-// inFolder reports whether path, its links resolved, is the Thread's folder
-// or below it; false when it does not exist.
-func (l shipLimits) inFolder(path string) bool {
-	real, err := filepath.EvalSymlinks(path)
-	return err == nil && filepath.IsAbs(real) && inDir(realPath(l.folder), real)
+// inRepository reports whether cwd, its links resolved, is the Thread's folder
+// or below it with no other repository on the way: there git add, commit and
+// push are of that one, and its origin is another address.
+func (l shipLimits) inRepository() bool {
+	dir, err := filepath.EvalSymlinks(l.cwd)
+	folder := realPath(l.folder)
+	if err != nil || !filepath.IsAbs(dir) || !inDir(folder, dir) {
+		return false
+	}
+	for ; dir != folder; dir = filepath.Dir(dir) {
+		// A bare one has no .git; git finds it by its HEAD.
+		for _, mark := range []string{".git", "HEAD"} {
+			if _, err := os.Lstat(filepath.Join(dir, mark)); !errors.Is(err, fs.ErrNotExist) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (l shipLimits) statement(st *syntax.Stmt) bool {
@@ -1447,11 +1460,6 @@ func (l shipLimits) statement(st *syntax.Stmt) bool {
 func (l shipLimits) call(words []string) bool {
 	text := func(string) bool { return true }
 	is := func(want string) func(string) bool { return func(v string) bool { return v == want } }
-	// A body from a file of the Thread's folder, by a plain relative path: the
-	// shell reads a leading ~ as a home folder, and a link can lead out.
-	file := func(v string) bool {
-		return !strings.HasPrefix(v, "~") && filepath.IsLocal(v) && l.inFolder(filepath.Join(l.cwd, v))
-	}
 	args := words[2:]
 	switch words[0] + " " + words[1] {
 	case "git add":
@@ -1473,7 +1481,9 @@ func (l shipLimits) call(words []string) bool {
 	switch words[0] + " " + words[1] {
 	case "gh pr":
 		into, from = []string{"--base", "-B"}, []string{"--head", "-H"}
-		flags = map[string]func(string) bool{"--title": text, "-t": text, "--body": text, "-b": text, "--body-file": file, "-F": file}
+		// No --body-file: the file can be one that git leaves out of the
+		// repository, and the text of a request is read by others.
+		flags = map[string]func(string) bool{"--title": text, "-t": text, "--body": text, "-b": text}
 		bare = []string{"--fill", "-f", "--fill-first", "--fill-verbose"}
 	case "glab mr":
 		into, from = []string{"--target-branch", "-b"}, []string{"--source-branch", "-s"}
