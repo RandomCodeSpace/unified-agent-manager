@@ -26,58 +26,39 @@ covers:
 
 Part of [[guide/index]].
 
-## Branch link
+UAM works in the Git repository of your Project. This page tells how to give a
+Thread its own branch or worktree, how to review and revert what it changed,
+and how to connect GitLab.
 
-To open a Thread's branch on the web, choose its row in the work column,
-or the Thread menu item, such as **Open fix-login on the web**. If Git has no
-local record of `origin/<branch>`, the link says it opens origin's default
-branch instead (`main` if unknown). Fetch to update those records.
-
-UAM detects the link once from `origin`. In **Edit project**, use **Detect
-from git remote** to preview a replacement, then save it. For a custom
-host, enter an HTTPS address containing `{branch}` exactly once, such as
-`https://git.example.org/team/app/-/tree/{branch}`. Leave credentials out.
-Clear and save the field to disable automatic linking.
-
-## Project web link
-
-Choose **Open on the web** beside a Project in **Search** or **Open project on the
-web** in a Thread's menu. UAM uses the repository address from a standard
-GitHub or GitLab branch link, falling back to `origin`. With neither
-address available, the action is absent.
+- To keep Threads apart, choose **New worktree** before the first message. See
+  [[#Branches and worktrees]].
+- To see what a Thread changed, open **Changes** in its menu. See [[#Changes]].
+- To start work from an issue, see [[#Threads from open issues]].
 
 ## Branches and worktrees
 
-Choose where to work before sending the first message. Leaving a draft
-creates no branch or worktree.
+Choose where the Thread works before you send its first message. The choice is
+below the message box.
 
-- **Project folder** uses the current checkout. All Threads there share
-  files, local changes and the checked-out branch.
-- **New branch** takes uncommitted work with it in that same folder.
-  To switch branches, select an existing branch instead. A remote choice
-  creates a local tracking branch or uses one already tracking it.
-- **New worktree** gives the Thread a separate checkout. Choose this to
-  work in parallel. File references, previews, Changes and the Thread's
-  terminal follow that checkout, including the Project subfolder.
+| Choice | What happens |
+|---|---|
+| **Project folder** | The Thread works in the folder as it is. All Threads there share files, local changes and the branch. |
+| **New branch**, in the branch menu | UAM makes a branch in the same folder. Your uncommitted work goes with it. |
+| **New worktree** | The Thread gets its own copy of the repository. Use this for work in parallel. |
 
-You can also change branches from a started Thread in the shared folder.
-That changes the branch for **every Thread there** immediately. Finish
-running work, resolve requests and drain queues in that folder first.
-Commit or stash tracked changes before switching to an existing branch.
-A Thread in its own worktree keeps its branch.
+You can also select an existing branch. If you change the branch of the shared
+folder later, it changes for **every Thread there**. First let their work
+finish, and commit or stash changed files. A Thread in its own worktree keeps
+its branch.
 
-**Choosing a worktree base.** For a new branch, **Local** uses the local
-commit. **Remote** fetches origin's copy first. Uncommitted edits in the
-Project folder stay there. If the fetch fails, the message stays in the
-composer. Fix Git access or choose Local and send again. The base must
-contain the Project folder. Without an explicit base, Copilot's
-`worktreeBaseRef` can select the default branch.
+**The base of a new worktree.** **Local** starts from the commit on this
+machine. **Remote** gets origin's newest commit first. If that fails, your
+message stays in the message box: correct the Git access or choose **Local**.
+Uncommitted changes of the Project folder do not come along.
 
-To commit directly to an existing branch, select it under **Local** or
-**Remote** instead of creating a branch. Free it from any other checkout
-first. Remote fetches and creates a tracking branch, so if the local name
-already exists, choose it under Local. UAM leaves a branch you selected
-in place when removing the worktree.
+**An existing branch.** To commit to a branch that exists, select it instead of
+making a new one. No other checkout may use it. UAM does not delete a branch
+that you selected.
 
 **Names and locations.** UAM names new branches from the Thread name or
 first message. For example, “Add dark mode” can become
@@ -89,38 +70,35 @@ its checkout, verify the current branch and run `git push -u origin HEAD`.
 default `uam/` for future branches. **Edit project → Branch prefix**
 overrides it for one Project. Renaming a Thread leaves its branch alone.
 
-Look under `<repository>/.worktrees/` unless you set Copilot's
-`worktreePathTemplate` in your user settings. **Settings → Threads →
-Projects & worktrees** lists managed worktrees, space used, pending work
-and recent removals. It also lists worktrees left in older locations.
+Worktrees are in `<repository>/.worktrees/`, unless `worktreePathTemplate` in
+your Copilot user settings names another place. **Settings → Threads →
+Projects & worktrees** lists them with their size and unsaved work.
 
-**Branching the conversation.** [[guide/conversation#Branch from here]]
-in a worktree makes a separate worktree at the source's **current commit**.
-It copies tracked changes and non-ignored untracked files, even if you
-chose an older turn. Changes inside submodules or nested repositories
-can block the copy. Save them separately and retry. If the source
-worktree is already gone, the new one starts from its branch.
+**Branching the conversation.** [[guide/conversation#Branch from here]] in a
+worktree makes a second worktree from the **current commit**, with the
+uncommitted files. This is so also when you branch from an older reply. Changes
+in submodules can stop the copy. Save them first.
 
-**Cleanup and recovery.** Settling, archiving or deleting a Thread can
-remove its checkout. UAM normally keeps a checkout that another active
-Thread uses, that has changed or untracked files, or whose HEAD is detached
-or on the wrong branch. Ignored files such as `.env` also keep it on disk,
-with two exceptions. Files that [[#Worktree setup]] put there do not keep
-it while they are unchanged. **Ignored content under these names can
-disappear without a warning** when the worktree goes away.
+### Cleanup and recovery
+
+UAM removes a Thread's worktree after you settle, archive or delete the Thread.
+It keeps the worktree when another active Thread uses it, or when it has
+changed files, new files, ignored files such as `.env`, or another branch than
+the Thread's. An unchanged file from [[#Worktree setup]] does not count.
+
+**Ignored content under these names can disappear without a warning** when the
+worktree goes away.
 
 `node_modules`, `dist`, `build`, `bin`, `target`, `.venv`, `venv`,
 `__pycache__`, `.cache`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
 `.tox`, `.gradle`, `.next`, `.turbo`, `coverage`, `test-results`,
 `playwright-report`, `.DS_Store`.
 
-Back up anything you need before using **Remove** in Settings. A clean
-worktree can go immediately. Confirming removal with changes discards
-them. If Remove is unavailable, check for running Threads or terminal
-commands, a Git lock, a missing repository, a branch mismatch or, for a
-worktree whose Thread is gone, commits on a detached HEAD that are on no
-branch. Put such commits on a branch with `git branch <name>` there, and
-Remove comes back.
+You can also choose **Remove** in Settings. If the worktree has changes, UAM
+asks first. **Your confirmation deletes them.** When **Remove** is not
+available, look for a Thread or a Terminal command that runs there, a Git lock
+or another branch. If commits are on no branch, run `git branch <name>` in the
+worktree first.
 
 Manual settlement normally leaves the branch. Deleting the Thread can
 also delete its UAM-created branch if Git considers it merged into its
@@ -129,93 +107,70 @@ the feature branch itself.** UAM can also clean up branches after their
 work lands on the default branch, including after manual settlement.
 It recognizes recorded branches and the legacy `uam/` namespace.
 
-While a Thread's worktree is gone, its Changes panel names the branch
-instead of listing files. Reopen and send a message to restore a removed
-worktree from its branch. If UAM recorded removing the merged branch, it
-can restart from origin's default branch. If the branch disappeared
-without that record, restore it yourself and resend. See
-[[guide/threads#Settle, archive, and delete]].
+To continue a Thread whose worktree is gone, reopen it and send a message. UAM
+makes the worktree again from the branch. If UAM removed the merged branch, it
+starts from origin's default branch. If the branch is gone for another reason,
+restore it yourself first.
 
 ## Worktree setup
 
-UAM prepares each new worktree so that the agent can build and test at
-once. Child Threads, routines, branched conversations and restored
-worktrees get the same preparation.
+A new worktree has no ignored files and no installed packages. UAM can prepare
+it, so that the agent can build and test at once. This applies to each new or
+restored worktree, also of child Threads and routines.
 
-**Ignored files.** Git puts no ignored files, such as `.env`, in a new
-worktree. To share them, add a `.worktreeinclude` file to the Project
-folder. It uses the `.gitignore` pattern syntax. UAM copies each file in
-the Project folder that matches and that Git ignores. It never copies a
-tracked file, a file that the worktree's branch does not ignore, or a link
-that leads out of the Project. A link inside the Project arrives as the
-file it points to. If a folder in the file's path is a link on the
-worktree's branch, UAM leaves the file out. If more than 500 files or
-100 MB match, UAM copies none. A note in the Thread says what was left
-out. Without a `.worktreeinclude`, UAM copies nothing.
+**Copy ignored files.** Add a file `.worktreeinclude` to the Project folder. It
+has the syntax of `.gitignore`. UAM copies each ignored file that matches, such
+as `.env`. It never copies a tracked file or a link that leads out of the
+Project. If more than 500 files or 100 MB match, UAM copies none. A note in the
+Thread tells what UAM did not copy.
 
-**Setup command.** Under **Settings → Projects & worktrees → Worktree
-setup**, set one command for a Project, such as `npm ci`. It is off by
-default. UAM never takes it from the repository, and an agent cannot
-change it. The command runs once in each new worktree, after the copy and
-before the first message goes to the agent. It runs as your shell user
-without approval in every permission mode, and it can run scripts from the
-branch. Set it only for trusted projects.
+**Run a setup command.** Open **Settings → Threads → Projects & worktrees →
+Worktree setup** and choose **Set** beside a Project. Enter one command, such
+as `npm ci`. Only you can set it: UAM does not read it from the repository, and
+an agent cannot change it.
 
-While it runs, the Thread shows **Setting up the worktree** with the
-elapsed time, and your messages wait. **Stop** ends the command and pauses
-the queue. **Resume** then sends the messages without a second run. The
-command can run for up to ten minutes. If it fails, the first message
-still goes. The agent gets the command, its exit code and the end of its
-output, and the Thread shows you the same once. If UAM stops while the
-command runs, resume the queue or send a message after the restart. UAM
-then runs the command again and sends the waiting messages in order.
+**Set a command only for a Project you trust.** It runs as your user without
+approval in every permission mode, and it can run scripts of the branch.
 
-Threads that share a worktree, such as those from **Run again**, share its
-setup. The command runs once, and messages in the other Threads wait for
-it too. **Stop** in a waiting Thread ends only that Thread's wait. **Stop**
-in the Thread that started the command ends it for all of them.
+- The command runs once, after the copy and before the first message goes to
+  the agent. Your messages wait. It can run for ten minutes.
+- If it fails, the message still goes. You and the agent see the exit code and
+  the end of the output.
+- **Stop** ends the command and pauses the queue. **Resume** then sends the
+  messages without a second run.
+- If UAM stops during the command, resume the queue or send a message after the
+  restart. The command then runs again.
+- Threads that share a worktree share its setup. The others wait for it too.
+  **Stop** in the Thread that started it ends it for all.
 
-**Ports.** Each worktree gets a range of ten ports between 20000 and
-29999. It keeps the range until the worktree is removed. A restored
-worktree gets a new range. The agent is told the range. The setup command
-gets the first port as `UAM_PORT_BASE`. UAM checks that the ports are free
-when it picks them. It does not reserve them, so another program can still
-take one. Threads that share a worktree share its ports.
+**Ports.** Each worktree gets ten ports between 20000 and 29999 until it is
+removed. The agent knows them, and the setup command gets the first one as
+`UAM_PORT_BASE`. UAM does not reserve them: another program can take one.
 
-**What cleanup removes.** An unchanged copy, or an unchanged file that the
-setup command made, does not keep the worktree on disk. A changed one
-does. UAM records up to 500 files and 100 MB of setup output outside the
-folder names listed above. Larger output keeps the worktree. Add files of
-your own after the command ends: UAM cannot tell a file that another
-program writes during the run from the command's output. If a Terminal
-command or a turn of another Thread runs in the worktree at that time, UAM
-records no output, and the files keep the worktree.
+**Cleanup.** Files that UAM copied or that the command made do not keep the
+worktree on disk while they are unchanged. UAM remembers up to 500 such files
+and 100 MB. Add files of your own only after the command ends. UAM cannot tell
+them from its output before that.
 
 ## Changes
 
-Open **Changes** to review files attributed to this Thread, including
-subagent edits and committed changes. Filter by **Committed**
-or **Not committed**. Use a turn's **View changes** for that turn's
-snapshot. **Expand changes** opens a larger review when space permits.
-In a low window Changes opens expanded. Choose **Back to thread** to see
-the conversation beside it. UAM keeps that choice until you reload the
-page.
+**Changes** shows the files that this Thread changed, also those of its
+subagents and those it committed. Open it from the Thread's menu or the work
+column.
 
-A file can include edits by other people or Threads. Files marked
-**Session tracking** may include shell writes and are read-only here.
-Large lists can be cut short. Without session tracking, shell writes
-may be missing. Check **Also changed in this folder** and Git status
-before assuming the list is complete.
+1. Select a file to see its changed lines. **Committed** and **Not committed**
+   filter the list.
+2. Select lines to comment on them. **Send N comments to the thread** sends all
+   comments as one message.
+3. Mark a file **Viewed**. The mark goes away when the file changes again.
 
-Mark files **Viewed** as you go. Changing a file clears its mark. Select
-diff lines to comment (a phone shows one number a line: the new one, or
-the old one on a removed line), then **Send N comments to the thread** to submit
-one message, queued if busy. Unsent comments and marks survive reloads
-in this browser.
+A turn's **View changes** shows only what that turn did. Comments and marks stay
+in this browser until you send them.
 
-A long diff draws its line numbers and colours near the part in view.
-Find in page, select and copy still work on all of it. A match far away
-shows as plain text until you scroll or close the browser's search bar.
+**The list can be incomplete, and a file can also have changes of other people
+or Threads.** Files marked **Session tracking** can come from shell commands and
+are read-only here. Look also at **Also changed in this folder** and at
+`git status` before you trust the list.
 
 **Revert** reverses a hunk or restores the whole working file, potentially
 discarding someone else's edits. It leaves commit history intact. If the
@@ -329,45 +284,55 @@ child Thread whose branch its parent merges has no Ship.
 
 ## No Git
 
-Open the warning to see why Git features are unavailable. Install Git on
-the host if needed. Outside a repository, **Set up git here** initializes
-one in the Project folder. No Project does not offer setup. You can still
-inspect available [[guide/conversation#Finish evidence]] without Git.
+If Git features are not available, open the warning. It tells the reason. In a
+folder without a repository, **Set up git here** makes one. The
+[[guide/conversation#Finish evidence|evidence]] of a turn works without Git.
+
+## Project web link
+
+The Thread's menu has two links to the web.
+
+- **Open project on the web** opens the repository. The same link is beside the
+  Project in **Search**.
+- **Open fix-login on the web** opens the branch, here `fix-login`. If the
+  branch is not on origin, the entry says so and opens the default branch.
+
+UAM finds both addresses from `origin`. For another host, open **Edit project →
+Branch link** and enter an address with `{branch}` once, such as
+`https://git.example.org/team/app/-/tree/{branch}`. Do not put a password in it.
+Clear the field to have no branch link.
 
 ## GitLab authentication and settings
 
-Under **Settings → Accounts → GitLab**, configure each host. **Check
-access** checks the first host in the list or, when the list is empty,
-`GITLAB_HOST` or the host set in `glab`. It verifies authentication,
-token scopes and expiry where GitLab reports them. It does not check
-access to a Project.
+UAM reads merge requests, pipelines and issues from GitLab with your account.
 
-Pin a credential source or use automatic selection. UAM tries a saved
-personal access token, the service's `GITLAB_TOKEN` or `GL_TOKEN`, Git
-Credential Manager, then `glab`. Environment tokens are eligible for
-`GITLAB_HOST` (default `gitlab.com`) and hosts added in Settings.
-For other hosts, UAM runs `glab` without them, so `glab` uses its own sign-in.
-Choose a host-specific source if those hosts need different credentials.
+1. Open **Settings → Accounts → GitLab**. Choose **Add host**.
+2. Enter the host. Choose how UAM signs in, or keep **Auto**.
+3. Choose **Save hosts**, then **Check access**.
+
+**Auto** tries a saved token, then `GITLAB_TOKEN` or `GL_TOKEN` of the service,
+then Git Credential Manager, then `glab`. UAM uses the two variables only for
+`GITLAB_HOST` (`gitlab.com` if it is not set) and for hosts you added here. If
+your hosts need different tokens, choose a source for each.
+
+**Check access** tests the first host of the list. It shows the account, the
+rights of the token and its end date. It does not test a Project.
 
 ## GitLab links and pipelines
 
-With a GitLab `origin`, open merge requests, issues, jobs or commits from
-replies. Open the Thread's pipeline to inspect jobs, read a failed job's
-log, **Refresh** or **Investigate** in a separate Thread. Check the commit
-before acting. Monitoring can follow the branch's HEAD even when UAM
-made no commit. With a detached HEAD, or after the tracked commit left
-the branch, the work column's **No pipeline** button opens a note that
-says why no pipeline shows.
+When `origin` is on GitLab, the work column shows the Thread's merge request
+and pipeline. Open the pipeline to see its jobs, read the **Log** of a failed
+job, or choose **Investigate** to start a Thread that looks for the cause.
+Check the commit before you act: the pipeline can belong to a commit that the
+Thread did not make. **No pipeline** tells why none shows.
 
-Two independent switches in **Settings → Threads → Pipelines & reviews**
-can act on the same failure.
+Two switches in **Settings → Threads → Pipelines & reviews** act on a failure
+by themselves. Both are off by default and cost credits.
 
-- **Investigate failed GitLab pipelines** starts an investigation Thread.
-  If every failure appears infrastructure-related, investigate manually.
-- **Send failed pipelines back to the Thread** sends failed jobs and log
-  excerpts to the original Thread for up to two turns before your next
-  message. See
-  [[guide/agents-and-automation#Failed pipelines]].
+- **Investigate failed GitLab pipelines** starts a Thread that investigates. It
+  does not start one when only the runner failed.
+- **Send failed pipelines back to the Thread** sends the failed jobs to the
+  Thread that pushed. See [[guide/agents-and-automation#Failed pipelines]].
 
 ## Threads from open issues
 
@@ -416,19 +381,9 @@ is not signed in or fails, the page says why and what to do.
 
 ## GitLab issues for specs
 
-**Settings → Threads → SDD → Start specs from GitLab issues**, off by
-default, lets a Thread's first Spec Kit or OpenSpec step start from one
-issue of the Project's GitLab project. It uses `glab`, not the credentials
-above: the Project's `origin` must be a GitLab remote, and `glab` must be
-installed and signed in for that host. UAM checks with
-`glab auth status --hostname <host>` once per host every five minutes, and
-reads each issue with one `glab issue view <iid> --output json`. It never lists or searches
-issues for this and never writes to them.
+The first step of Spec Kit or OpenSpec can start from a GitLab issue. See
+[[guide/spec-tools#From a GitLab issue]].
 
-Every `glab` run starts without a shell, with a 20-second limit and a
-1 MiB output limit. Where no session bus runs, UAM sets
-`DBUS_SESSION_BUS_ADDRESS=disabled:`, so `glab`'s keyring lookup cannot
-start a `dbus-daemon` that outlives the call. Environment tokens reach
-`glab` only for the hosts listed under
-[GitLab authentication and settings](#gitlab-authentication-and-settings).
-See [[guide/spec-tools#From a GitLab issue]].
+UAM runs `glab` for this and for open issues. Each call has a limit of 20
+seconds and 1 MiB. `glab` gets `GITLAB_TOKEN` or `GL_TOKEN` only for the hosts
+named in [[#GitLab authentication and settings]].
