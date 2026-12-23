@@ -10,6 +10,7 @@ import {
 import { useApi } from '../../ApiContext';
 import { describeError, isStatus, newRequestId } from '../../api';
 import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, mediaRefusal, type Kind } from '../../lib/attachments';
+import { imageWork, smallerImage } from '../../lib/smallerImage';
 import { type Pending } from '../Attachments';
 import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
@@ -68,6 +69,83 @@ export function useComposerAttachments({
     };
   }, []);
 
+  /** Sends `file` for the chip `key`, or holds it for a new Task's first Send. `note`: what was done to it before. */
+  function begin(key: string, file: File, kind: Kind, note?: string): Pending {
+    const chip = { key, name: file.name, size: file.size, kind, note };
+    if (kind === 'image') {
+      const reader = new FileReader();
+      // Only while the chip is still an image: the upload may have come back as text first.
+      reader.onload = () => {
+        const preview = reader.result;
+        if (typeof preview === 'string')
+          setUploads((u) => u.map((x) => (x.key === key && x.kind === 'image' ? { ...x, preview } : x)));
+      };
+      reader.readAsDataURL(file);
+    }
+    if (newTask) {
+      held.current.set(key, file);
+      return { ...chip, progress: 1, status: 'done' };
+    }
+    const up = api.upload(session.id, file, (p) => patch(key, { progress: p }), selection.model);
+    inflight.current.add(up.abort);
+    up.done
+      .finally(() => inflight.current.delete(up.abort))
+      .then((a) => {
+        // The service sniffs the bytes: what it stored is the kind, whatever the name said (a text file named .png is text).
+        // An image the name did not reveal has no thumbnail of its own yet; it shows the stored copy.
+        const stored = kindOf(a.mime);
+        settle(key, (x) => ({
+          ...x,
+          status: 'done',
+          id: a.id,
+          progress: 1,
+          name: a.name,
+          size: a.size ?? file.size,
+          kind: stored,
+          note,
+          working: undefined,
+          preview: stored === 'image' ? (x.preview ?? api.attachmentUrl(session.id, a.id)) : undefined,
+          abort: undefined,
+        }));
+      })
+      .catch((e) => {
+        if (isStatus(e, 0) && e.message === 'Upload cancelled') return;
+        const error = sentence(describeError(e));
+        settle(key, (x) => ({ ...x, status: 'error', error, working: undefined, abort: undefined }));
+      });
+    return { ...chip, progress: 0, status: 'uploading', abort: up.abort };
+  }
+
+  /**
+   * An image over the limit is made smaller first, and a HEIC photo becomes one a model reads. What the browser cannot
+   * do so goes by the rules of any file: the image is refused, and the photo goes as a file.
+   */
+  function prepare(key: string, file: File, work: 'shrink' | 'convert'): Pending {
+    const left = new AbortController();
+    const abort = () => left.abort();
+    inflight.current.add(abort);
+    void smallerImage(file, answerImages?.mime_types, left.signal).then((smaller) => {
+      inflight.current.delete(abort);
+      if (left.signal.aborted) return;
+      const error = smaller ? null : checkUpload(file, media, [], modelLabel);
+      // Also where a question parked the chip meanwhile: it comes back as this upload, which its Remove stops.
+      const next: Partial<Pending> = error
+        ? { status: 'error', error, abort: undefined }
+        : begin(key, smaller?.file ?? file, smaller ? 'image' : fileKind(file), smaller?.note);
+      settle(key, (x) => ({ ...x, ...next, working: undefined }));
+    });
+    return {
+      key,
+      name: file.name,
+      size: file.size,
+      kind: 'image',
+      progress: 0,
+      status: 'uploading',
+      working: work === 'shrink' ? 'Making it smaller…' : 'Converting…',
+      abort,
+    };
+  }
+
   /** `pastedText` is the paste a chip of a long paste holds, for Keep as text. */
   function addFiles(list: File[], pastedText?: string) {
     if (locked || !list.length) return;
@@ -82,54 +160,27 @@ export function useComposerAttachments({
     const next: Pending[] = [];
     for (const file of picked) {
       const key = newRequestId();
-      const kind = fileKind(file);
-      const reason = checkUpload(file, media, kinds, modelLabel);
+      let kind = fileKind(file);
+      let work = imageWork(file);
+      // A model without images reads a HEIC photo no better as a JPEG: it goes as a file.
+      if (work === 'convert') {
+        const images = kinds.filter((k) => k === 'image').length;
+        if (mediaRefusal('image', media, images, modelLabel)) work = null;
+        else kind = 'image';
+      }
+      const size = work ? 1 : file.size;
+      const reason = checkUpload(
+        { name: work ? 'image.png' : file.name, type: work ? 'image/png' : file.type, size },
+        media,
+        kinds,
+        modelLabel,
+      );
       if (reason) {
         next.push({ key, name: file.name, size: file.size, kind, progress: 0, status: 'error', error: reason });
         continue;
       }
       kinds.push(kind);
-      if (kind === 'image') {
-        const reader = new FileReader();
-        // Only while the chip is still an image: the upload may have come back as text first.
-        reader.onload = () => {
-          const preview = reader.result;
-          if (typeof preview === 'string')
-            setUploads((u) => u.map((x) => (x.key === key && x.kind === 'image' ? { ...x, preview } : x)));
-        };
-        reader.readAsDataURL(file);
-      }
-      if (newTask) {
-        held.current.set(key, file);
-        next.push({ key, name: file.name, size: file.size, kind, progress: 1, status: 'done' });
-        continue;
-      }
-      const up = api.upload(session.id, file, (p) => patch(key, { progress: p }), selection.model);
-      next.push({ key, name: file.name, size: file.size, kind, progress: 0, status: 'uploading', abort: up.abort });
-      inflight.current.add(up.abort);
-      up.done
-        .finally(() => inflight.current.delete(up.abort))
-        .then((a) => {
-          // The service sniffs the bytes: what it stored is the kind, whatever the name said (a text file named .png is text).
-          // An image the name did not reveal has no thumbnail of its own yet; it shows the stored copy.
-          const stored = kindOf(a.mime);
-          settle(key, (x) => ({
-            ...x,
-            status: 'done',
-            id: a.id,
-            progress: 1,
-            name: a.name,
-            size: a.size ?? file.size,
-            kind: stored,
-            preview: stored === 'image' ? (x.preview ?? api.attachmentUrl(session.id, a.id)) : undefined,
-            abort: undefined,
-          }));
-        })
-        .catch((e) => {
-          if (isStatus(e, 0) && e.message === 'Upload cancelled') return;
-          const error = sentence(describeError(e));
-          settle(key, (x) => ({ ...x, status: 'error', error, abort: undefined }));
-        });
+      next.push(work ? prepare(key, file, work) : begin(key, file, kind));
     }
     setUploads((u) => [...u, ...(pastedText === undefined ? next : next.map((n) => ({ ...n, text: pastedText })))]);
   }

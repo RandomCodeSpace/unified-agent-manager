@@ -204,6 +204,8 @@ Use the paper clip, paste, or drop files on the page.
 | One other file | 10 MiB |
 | Pasted text that becomes the file `pasted-text.txt` | more than 8 KiB |
 
+- UAM makes a larger PNG, JPEG or WebP smaller before it sends it. Point at the
+  name of the file to see what was done.
 - **Keep as text** puts a pasted file back into the message.
 - For images and PDFs, choose a model that reads them. If Send is blocked,
   change the model or remove the file.

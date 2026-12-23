@@ -78,13 +78,17 @@ test('the service types an upload by its bytes; SVG and archives go as files for
         mimeType: 'image/svg+xml',
         buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
       },
-      { name: 'huge.png', mimeType: 'image/png', buffer: Buffer.concat([PNG, Buffer.alloc(3 * 1024 * 1024)]) },
+      {
+        name: 'huge.gif',
+        mimeType: 'image/gif',
+        buffer: Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(3 * 1024 * 1024)]),
+      },
       { name: 'vector.txt', mimeType: 'text/plain', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
       { name: 'huge.txt', mimeType: 'text/plain', buffer: Buffer.alloc(256 * 1024 + 1, 'a') },
     ]);
     await expect(form(page).getByText('74 B · File', { exact: true })).toHaveCount(2);
     await expect(form(page).getByText('41 B · File', { exact: true })).toHaveCount(2);
-    await expect(refusal(page, 'huge.png')).toContainText('Images can be at most 3 MiB');
+    await expect(refusal(page, 'huge.gif')).toContainText('Images can be at most 3 MiB');
     await expect(form(page).getByText('256 KB · Text', { exact: true })).toBeVisible();
     // A refused file blocks Send until it is removed.
     await page.getByRole('textbox', { name: 'Message' }).fill('would not go');
@@ -92,7 +96,7 @@ test('the service types an upload by its bytes; SVG and archives go as files for
       'aria-disabled',
       'true',
     );
-    for (const name of ['archive.txt', 'bundle.zip', 'drawing.svg', 'huge.png', 'vector.txt', 'huge.txt'])
+    for (const name of ['archive.txt', 'bundle.zip', 'drawing.svg', 'huge.gif', 'vector.txt', 'huge.txt'])
       await drop(name);
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
 

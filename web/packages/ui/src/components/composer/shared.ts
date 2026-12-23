@@ -121,7 +121,8 @@ export const MAX_FILE_REFS = 20;
 export const LIST_ID = 'composer-picker';
 /** The composer's form: Try again on the new thread page sends it. */
 export const COMPOSER_FORM = 'composer-form';
-export const LIMITS_TEXT = 'Images up to 3 MiB, any other file up to 10 MiB · 5 per message';
+export const LIMITS_TEXT =
+  'Images up to 3 MiB (larger ones are made smaller), any other file up to 10 MiB · 5 per message';
 /** Typing pauses this long before the draft is written. */
 export const DRAFT_DELAY = 250;
 /** A touch screen: focusing the composer would raise the keyboard over the conversation (as App's select). */
