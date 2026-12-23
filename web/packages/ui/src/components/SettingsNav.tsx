@@ -38,6 +38,12 @@ export const SETTINGS_GROUPS = [
           'composer enter send now after this turn queue steer suggest suggested replies provider icons brand sidebar keyboard high risk launch goal retry failed turns rate limit context full child children handoff hand-off evidence checks merge conflict conflicts thread direct requests',
       },
       {
+        id: 'output-styles',
+        label: 'Output styles',
+        keywords:
+          'output style styles tone concise brief verbose length formatting writing simplified technical english ste asd-ste100 default library agents write',
+      },
+      {
         id: 'worktrees',
         label: 'Projects & worktrees',
         keywords:
@@ -108,17 +114,6 @@ export const SETTINGS_GROUPS = [
     ],
   },
   {
-    label: 'Replies',
-    pages: [
-      {
-        id: 'output-styles',
-        label: 'Output styles',
-        keywords:
-          'output style styles tone concise brief verbose length formatting writing simplified technical english ste asd-ste100 default library agents write',
-      },
-    ],
-  },
-  {
     label: 'Server',
     pages: [
       {
@@ -132,6 +127,12 @@ export const SETTINGS_GROUPS = [
         label: 'Health',
         keywords:
           'doctor diagnose diagnostic diagnosis problem trouble broken status check version node git gh glab proxy certificate boot systemd disk log error report support works needs look',
+      },
+      {
+        id: 'alerts',
+        label: 'Alerts',
+        keywords:
+          'alert webhook web hook url address ntfy slack teams script send notify notification notice message test phone',
       },
       {
         id: 'backups',
@@ -305,8 +306,8 @@ export function SettingsRail({
       aria-label="Settings sections"
       onKeyDown={onListKeyDown}
       className={cn(
-        'flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-6',
-        list ? 'w-full' : 'w-64',
+        'flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain px-3',
+        list ? 'w-full pb-6' : 'w-64 pb-4',
       )}
     >
       {/* Stays at the top while the pages scroll; its padding paints over them in place of the gap below it. */}
@@ -445,7 +446,10 @@ export function SettingsRail({
       {/* A scroll cue: while pages are below, this fade stays on the rail's foot over them (past the bottom padding, where sticky stops) and says so; at the end it rests in that padding, over nothing. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none sticky -bottom-6 -mt-2 -mb-6 flex h-6 shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted"
+        className={cn(
+          'pointer-events-none sticky -mt-2 flex shrink-0 items-end justify-end bg-linear-to-t from-canvas text-caption text-muted',
+          list ? '-bottom-6 -mb-6 h-6' : '-bottom-4 -mb-4 h-4',
+        )}
       >
         {more && (
           <span className="flex items-center gap-0.5 bg-canvas pl-1">

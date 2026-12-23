@@ -48,7 +48,8 @@ Two options change what the backup holds:
 - **Usage detail** adds the per-call usage database. The database can
   be large, so the backup leaves it out by default. It always includes
   the daily usage totals.
-- **Keys and tokens** adds custom model keys, GitLab tokens and the
+- **Keys and tokens** adds custom model keys, GitLab tokens, the
+  [[guide/running-the-service#Alerts to a web address|alert address]] and the
   Copilot MCP server configuration, sealed with a passphrase you choose.
   UAM cannot recover this passphrase. Without it, the backup holds no key
   or token.
@@ -78,8 +79,8 @@ To go back to a copy:
    to `sessions.json` in the config folder. Leave the copy where it is.
 4. Start UAM with `uam web`.
 
-Keep `byom.key` beside `sessions.json`. Without it, custom models and
-GitLab hosts ask for their keys and tokens again. Changes made after the
+Keep `byom.key` beside `sessions.json`. Without it, custom models, GitLab
+hosts and alerts ask for their keys, tokens and address again. Changes made after the
 copy are gone from UAM. Copilot's own session folders stay as they are.
 
 ## Restore a backup

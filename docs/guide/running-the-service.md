@@ -1,22 +1,25 @@
 ---
 id: guide/running-the-service
 kind: guide
-summary: Checking the service's health, browser notifications, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
+summary: Checking the service's health, browser notifications, alerts to a web address, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
 status: current
-topics: [service, health, report, notifications, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
+topics: [service, health, report, notifications, alerts, webhook, ntfy, slack, teams, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
 covers:
   - internal/daemonruntime/
   - internal/cli/web.go
   - internal/web/restart.go
   - internal/web/health.go
   - internal/web/health_report.go
+  - internal/web/alerts/
   - internal/web/sign_ins.go
   - internal/web/resume.go
   - internal/web/sent_prompt.go
+  - web/packages/ui/src/components/settings/alerts.tsx
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
   - web/packages/ui/src/components/settings/health.tsx
   - web/e2e/act-restart.spec.ts
+  - web/e2e/settings-alerts.spec.ts
   - web/e2e/settings-health.spec.ts
   - web/e2e/shell-restart.spec.ts
 ---
@@ -48,6 +51,8 @@ says so.
 - **Boot service**: whether UAM starts at boot.
 - **Disk**: the free space for the settings and the worktrees, and whether UAM
   can write there.
+- **Alerts**, while [[#Alerts to a web address|alerts]] are on: when the last
+  one arrived, or why it did not.
 - The newest **Backup** or daily copy (a look after 30 days without either), the
   size of the data and the log, and the **Last error** in the log.
 
@@ -97,6 +102,52 @@ Web Push works with UAM closed if the server can reach the browser's
 push service over HTTPS. If push setup fails, keep a tab open for alerts.
 If permission is blocked, check browser or organisation settings.
 Turning the switch off unsubscribes this browser.
+
+## Alerts to a web address
+
+UAM can also send its notices to one web address, for example when browser
+notifications do not reach you on each computer. The address can be an ntfy
+topic, a Slack or Teams webhook, or a script of yours. This is off by default
+and applies to the server, not to one browser.
+
+1. Open **Settings → Server → Alerts**, enter the **Address** and choose
+   **Save**. It must start with `https://`. `http://` works only for the
+   computer that UAM runs on, such as `http://localhost:9000/`.
+2. Choose the **Format**. **Slack/Teams text** sends JSON with one field,
+   `text`. A Teams workflow must read that field. **ntfy** sends the state as
+   the message, with the title and the link in ntfy's headers.
+3. Choose **Send a test**. The page says if the address took it.
+4. Turn on **Send alerts to a web address** and choose which notices to send.
+
+An alert has the Thread's title, its state and its address, which is the
+[[#Same-host HTTPS reverse proxy|public address]] if one is set. It has no text
+from the conversation, no file names and no prompt. But a title can repeat
+words of your first message. [[guide/threads#Names and titles|Rename the Thread]]
+if that is a problem. An alert is sent also while a page shows the Thread.
+
+**Plain JSON** has these fields. `kind` is `question`, `permission`, `failed`
+or `finished`, and `test` for a test. `key` is the same if UAM sends one notice again.
+
+```json
+{
+  "key": "4be1…:finished:812",
+  "kind": "finished",
+  "title": "Night check",
+  "state": "Finished",
+  "url": "https://uam.example.com/#task=4be1…"
+}
+```
+
+The address can hold a secret. After you save it, UAM shows only its host. The
+log and the report never have it. It is stored encrypted, and a
+[[guide/backups#Make a backup|backup]] has it only with a passphrase.
+
+UAM sends each notice once. If the address does not answer in 15 seconds or has
+a problem of its own, UAM tries at most three times. UAM does not follow a
+redirect. Alerts go one after the other, in the order of the notices. When an
+address is slow, up to 20 alerts wait, and UAM leaves out the rest. When you
+change the address or turn alerts off, UAM drops what waits. A failure changes nothing in the Thread. [[#Health]] shows the last one
+with its reason until the next alert arrives.
 
 ## Disconnect and reconnect
 

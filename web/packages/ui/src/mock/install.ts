@@ -53,6 +53,7 @@ import { cliMock } from './cli';
 import { serviceMock } from './service';
 import { backupsMock } from './backups';
 import { mockHealth, mockReport } from './health';
+import { mockAlerts } from './alerts';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -1294,6 +1295,8 @@ export function install(): {
     if (path === '/api/logout') return json(204);
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
     if (path === '/api/health') return json(200, mockHealth());
+    if (path === '/api/alerts') return mockAlerts(method, body);
+    if (path === '/api/alerts/test') return json(200, { ok: true, text: 'The address took the test alert.' });
     if (path === '/api/health/report')
       return new Response(mockReport(), {
         headers: {

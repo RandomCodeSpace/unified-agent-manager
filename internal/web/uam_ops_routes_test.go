@@ -47,6 +47,8 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/fs/dirs":           "makes folders anywhere for the folder picker; agents use their shell",
 	"POST /api/push/subscribe":    "browser push subscription",
 	"POST /api/push/unsubscribe":  "browser push subscription",
+	"PATCH /api/alerts":           "settings, with an address that can hold a secret",
+	"POST /api/alerts/test":       "sends the owner's test alert to the outside",
 	"POST /api/service/restart":   "restarts uam and every Thread",
 	"DELETE /api/service/restart": "cancels a pending uam restart",
 

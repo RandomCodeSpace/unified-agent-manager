@@ -25,6 +25,7 @@ import (
 const (
 	testModelKey   = "synthetic-model-key-0001"
 	testGitLabPAT  = "synthetic-gitlab-token-0001"
+	testAlertURL   = "https://alerts.example.invalid/synthetic-topic-0001"
 	testPassphrase = "synthetic passphrase"
 )
 
@@ -79,6 +80,7 @@ func withSecrets(c *store.Config) {
 		{Name: "envlab", BaseURL: "https://env.example.invalid/v1", ModelID: "m2", APIKeyEnv: store.CustomModelKeyPrefix + "LAB"},
 	}
 	c.WebSettings.GitLabHosts = []store.WebGitLabHost{{Host: "gitlab.example.invalid", AuthSource: "pat", Token: testGitLabPAT}, {Host: "glab.example.invalid", AuthSource: "glab"}}
+	c.WebSettings.Alerts = store.WebAlerts{URL: testAlertURL, Format: "ntfy"}
 }
 
 func writeBackupFile(t *testing.T, path, body string) {
@@ -249,7 +251,7 @@ func TestExportLeavesSecretsOutAndCopiesOnlyUsedSessions(t *testing.T) {
 	if bytes.Contains(data, []byte(testModelKey)) || a.Manifest.Secrets != backup.SecretsNone || a.Secrets != nil {
 		t.Fatal("an export without a passphrase holds a key")
 	}
-	if sessions := readArchiveFile(t, data, "uam/sessions.json"); strings.Contains(sessions, testModelKey) || strings.Contains(sessions, testGitLabPAT) {
+	if sessions := readArchiveFile(t, data, "uam/sessions.json"); strings.Contains(sessions, testModelKey) || strings.Contains(sessions, testGitLabPAT) || strings.Contains(sessions, "synthetic-topic") {
 		t.Fatal("sessions.json holds a secret")
 	}
 	if a.Manifest.Counts != (backup.Counts{Projects: 2, Threads: 2}) || len(a.Manifest.Projects) != 2 || a.Manifest.Machine.Home != e.home || a.Manifest.UAMVersion != "v1.0.0" {
@@ -401,6 +403,9 @@ func TestRestoreOnAnotherMachineRemapsAndUnlocksSecrets(t *testing.T) {
 	if len(cfg.WebSettings.CustomModels) != 2 || cfg.WebSettings.CustomModels[0].APIKey != testModelKey || cfg.WebSettings.GitLabHosts[0].Token != testGitLabPAT || cfg.WebSettings.GitLabHosts[1].Token != "" {
 		t.Fatalf("secrets = %+v %+v", cfg.WebSettings.CustomModels, cfg.WebSettings.GitLabHosts)
 	}
+	if a := cfg.WebSettings.Alerts; a.URL != testAlertURL || a.Format != "ntfy" {
+		t.Fatalf("alerts = %+v", a)
+	}
 	var recA, recB *store.SessionRecord
 	for _, rec := range cfg.Sessions {
 		switch rec.ID {
@@ -459,6 +464,9 @@ func TestRestoreWithoutSecrets(t *testing.T) {
 	models := cfg.WebSettings.CustomModels
 	if len(models) != 2 || models[0].APIKey != "" || models[0].KeyError == "" || models[1].APIKeyEnv == "" {
 		t.Fatalf("custom models = %+v", models)
+	}
+	if a := cfg.WebSettings.Alerts; a.URL != "" || a.SealedURL == "" || a.URLError == "" {
+		t.Fatalf("alerts = %+v", a)
 	}
 }
 

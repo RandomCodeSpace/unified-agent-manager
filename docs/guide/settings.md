@@ -68,6 +68,10 @@ Search for the feature in **Find a setting** to turn it back on.
   rate-limited request on Fusion. UAM asks you each time. The
   [[guide/approvals-and-safety#Launch confirmations|launch preference]]
   under **High risk** lets you require confirmation for every new Thread in Allow all.
+- **Output styles** saves instructions for how the agent should answer. A new
+  Thread takes its own choice first, then the **Edit project** choice, then the
+  global default. A change of the defaults leaves existing Threads on their
+  style. **Copilot** is the provider's own style.
 - **Projects & worktrees** sets the default folder, the branch prefix and each
   Project's [[guide/git-and-gitlab#Worktree setup|setup command]]. Review
   disk usage here. With [[guide/conversation#Check gate]] on, this page
@@ -175,13 +179,6 @@ Use **GitHub Copilot** for [[guide/copilot#GitHub Copilot sign-in|sign-in]],
 CLI updates and runtime restarts. Use [[guide/git-and-gitlab|GitLab]]
 to configure and check access per host.
 
-## Replies
-
-Under **Output styles**, save instructions for how the agent should answer.
-A new Thread takes its own choice first, then the **Edit project** choice,
-then the global default. Changing defaults leaves existing Threads on their
-chosen style. Choose **Copilot** to use the provider's own style.
-
 ## Server
 
 Use **UAM and access** to restart UAM with the current version or an installed update,
@@ -198,11 +195,14 @@ Use **Health** to see what works on the server, what to do about what does
 not, and to download a report for someone who helps. See
 [[guide/running-the-service#Health]].
 
+Use **Alerts** to send UAM's notices also to a web address, such as ntfy, Slack,
+Teams or a script. See [[guide/running-the-service#Alerts to a web address]].
+
 Use **Backups** to make, download and restore backups of UAM's data; see
 [[guide/backups]].
 
 ## This browser
 
-Use **Appearance & alerts** to set notifications, theme and motion separately
+Use **Appearance & alerts** to set this browser's notifications, theme and motion separately
 on each browser. With Windows High Contrast on, the page takes the system's
 colours: each control has an outline, and what is chosen a thick one.

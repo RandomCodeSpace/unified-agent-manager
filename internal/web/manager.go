@@ -318,6 +318,7 @@ type Manager struct {
 	usageHome          string            // set by RunDaemon before Start; empty disables local discovery
 	ownPort            string            // guarded by mu; this service's port and public hosts (never_auto.go)
 	ownHosts           []string
+	address            DaemonState // guarded by mu; where a browser opens this service
 	// routines is the routine scheduler (routines.go).
 	routines routineState
 	// backups is the backup or restore under way and the passphrase tries
@@ -412,6 +413,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	cfg, err := m.store.Load()
 	if err != nil {
 		return fmt.Errorf("load web sessions: %w", err)
+	}
+	if err := m.features.start(); err != nil {
+		return fmt.Errorf("start the features: %w", err)
 	}
 	// The first snapshot tells the owner the state file was set aside.
 	m.noteSave(nil)
@@ -655,12 +659,13 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.wakeCreatorLocked(s)
 	}
 	m.mu.Unlock()
-	m.wg.Add(6)
+	m.wg.Add(7)
 	go m.supervise("gitlab loop", m.gitlabLoop)
 	go m.supervise("github loop", m.githubLoop)
 	go m.supervise("persist loop", m.persistLoop)
 	go m.supervise("sweep loop", m.sweepLoop)
 	go m.supervise("routine loop", m.routineLoop)
+	go m.supervise("alert loop", m.features.alerts.Run)
 	if usage {
 		m.wg.Add(1)
 		go m.supervise("usage loop", m.usageLoop)

@@ -15,6 +15,7 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await expect(pagesOf('Threads')).toHaveText([
     'New threads',
     'Conversation',
+    'Output styles',
     'Projects & worktrees',
     'Archived',
     'Commits & pull requests',
@@ -22,9 +23,8 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   ]);
   await expect(pagesOf('Models & AI')).toHaveText(['Models', 'Background AI', 'Custom providers']);
   await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab']);
-  await expect(pagesOf('Replies')).toHaveText(['Output styles']);
   await expect(railPage(page, 'Features')).toBeVisible();
-  await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Health', 'Session stats']);
+  await expect(pagesOf('Server')).toHaveText(['UAM and access', 'Health', 'Alerts', 'Session stats']);
   await expect(pagesOf('This browser')).toHaveText(['Appearance & alerts']);
   // A wide screen opens on Features; a page not shown yet is not in the document.
   await expect(railPage(page, 'Features')).toHaveAttribute('aria-current', 'page');
@@ -42,7 +42,7 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await find(page).press('Enter');
   await expect(find(page)).toHaveValue('');
   await expect(railPage(page, 'Custom providers')).toHaveAttribute('aria-current', 'page');
-  await expect(rail(page).getByRole('button')).toHaveCount(17);
+  await expect(rail(page).getByRole('button')).toHaveCount(18);
   await expect(page.getByRole('region', { name: 'Custom providers' })).toBeVisible();
 
   // The page stays mounted, hidden, once shown: its open form keeps what was typed.

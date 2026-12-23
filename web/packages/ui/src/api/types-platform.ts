@@ -721,6 +721,23 @@ export interface Health {
   checks: HealthCheck[];
 }
 
+export type AlertFormat = 'json' | 'text' | 'ntfy';
+export type AlertKind = 'question' | 'permission' | 'failed' | 'finished';
+
+/** GET /api/alerts: the notices that also go to one web address, of which only the host is ever sent back. */
+export interface Alerts {
+  on: boolean;
+  /** Empty without an address. */
+  host: string;
+  format: AlertFormat;
+  notices: AlertKind[];
+  /** Why the saved address cannot be used. */
+  error?: string;
+}
+
+/** PATCH /api/alerts: an empty `url` removes the address and turns alerts off. */
+export type AlertsChange = Partial<Pick<Alerts, 'on' | 'format' | 'notices'>> & { url?: string };
+
 /** GET /api/worktrees: biggest first, from every folder worktrees went in. */
 export interface Worktrees {
   /** The folder new worktrees go in. */

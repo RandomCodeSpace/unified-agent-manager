@@ -15,6 +15,8 @@ import type {
   ProviderCLI,
   ServiceStatus,
   Health,
+  Alerts,
+  AlertsChange,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -174,6 +176,11 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     health: () => call<Health>('GET', '/api/health'),
     /** The report's file, with the checks as `health` answered them last. */
     healthReport: () => download('/api/health/report'),
+    /** Settings → Alerts: the notices sent to a web address. */
+    alerts: () => call<Alerts>('GET', '/api/alerts'),
+    changeAlerts: (body: AlertsChange) => call<Alerts>('PATCH', '/api/alerts', body),
+    /** Sends one alert to the saved address and says what happened. */
+    testAlerts: () => call<{ ok: boolean; text: string }>('POST', '/api/alerts/test', {}),
     sessionStats: (scan = false) =>
       call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
     /** Settings → Backups: the list, the run in progress and the size estimate. */

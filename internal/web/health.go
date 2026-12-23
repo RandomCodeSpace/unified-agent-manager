@@ -192,7 +192,7 @@ func (s *Server) healthProbes() []healthProbe {
 			one("Boot service", func(ctx context.Context) HealthCheck { return checkBoot(boot(ctx)) }))
 	}
 	return append(probes, healthProbe{"Disk", func(context.Context) []HealthCheck { return m.checkDisks() }},
-		one("Backup", func(context.Context) HealthCheck { return m.checkBackups() }),
+		healthProbe{"Alerts", func(context.Context) []HealthCheck { return m.checkAlerts() }}, one("Backup", func(context.Context) HealthCheck { return m.checkBackups() }),
 		one("Data and log", m.checkSizes), one("Last error", func(context.Context) HealthCheck { return checkLastError(log.Files(), m.now()) }))
 }
 
@@ -620,6 +620,25 @@ func later(a, b time.Time) time.Time {
 		return b
 	}
 	return a
+}
+
+// checkAlerts says how the last alert went, once alerts to a web address are
+// on. The page shows the host; the report does not.
+func (m *Manager) checkAlerts() []HealthCheck {
+	st := m.features.alerts.Status()
+	c := HealthCheck{Name: "Alerts", State: healthOK, Text: "On.", Detail: st.Host}
+	switch {
+	case !st.On:
+		return nil
+	case st.Problem != "":
+		c.State, c.Text, c.Page = healthLook, st.Problem, "alerts"
+	case st.Last.Failure != "":
+		c.State, c.Page = healthLook, "alerts"
+		c.Text = fmt.Sprintf("The alert of %s was not sent. %s", st.Last.At.Local().Format(healthTime), st.Last.Failure)
+	case !st.Last.At.IsZero():
+		c.Text = "Last alert: " + st.Last.At.Local().Format(healthTime) + "."
+	}
+	return []HealthCheck{c}
 }
 
 // checkSizes sizes uam's folder and its log. It is never a problem by

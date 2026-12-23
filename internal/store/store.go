@@ -1195,6 +1195,8 @@ type WebSettings struct {
 	// Direct PAT tokens are kept in this private store, encrypted with the
 	// key file beside it.
 	GitLabHosts []WebGitLabHost `json:"gitlab_hosts,omitempty"`
+	// Alerts sends the notices also to a web address. Off when absent.
+	Alerts WebAlerts `json:"alerts,omitzero"`
 	// CommitPrompt is the instructions for commit messages; the built-in
 	// ones when empty.
 	CommitPrompt string `json:"commit_prompt,omitempty"`
@@ -1281,6 +1283,23 @@ type WebGitLabHost struct {
 	Token       string `json:"token,omitempty"`
 	SealedToken string `json:"-"`
 	TokenError  string `json:"-"`
+}
+
+// WebAlerts is where the notices go besides the browsers
+// (internal/web/alerts).
+type WebAlerts struct {
+	On bool `json:"on,omitempty"`
+	// URL is the address, which can hold a secret: the state file has it
+	// encrypted (sealed_keys.go). After a load, SealedURL keeps a stored
+	// one this process could not decrypt, and URLError says why.
+	URL       string `json:"url,omitempty"`
+	SealedURL string `json:"-"`
+	URLError  string `json:"-"`
+	// Format is how the address reads an alert: "text" (Slack, Teams),
+	// "ntfy", or plain JSON when empty.
+	Format string `json:"format,omitempty"`
+	// Skip lists the kinds of notices that are not sent.
+	Skip []string `json:"skip,omitempty"`
 }
 
 // WebCustomModel is one OpenAI-compatible model. Name names its provider
@@ -1780,6 +1799,9 @@ func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys boo
 	if s.openGitLabTokens(&cfg.WebSettings) {
 		plainKeys = true
 	}
+	if s.openAlertURL(&cfg.WebSettings) {
+		plainKeys = true
+	}
 	cleanGitLabHosts(&cfg.WebSettings)
 	cleanTaskDefaults(&cfg.WebSettings)
 	if l := cfg.WebSettings.UtilityDailyLimit; l != nil && *l < 0 {
@@ -2101,7 +2123,8 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return nil, err
 	}
-	// Saved custom model keys and GitLab host tokens never reach the file in clear.
+	// Saved custom model keys, GitLab host tokens and the alert address never
+	// reach the file in clear.
 	sealed, err := s.sealCustomKeys(cfg.WebSettings.CustomModels)
 	if err != nil {
 		return nil, err
@@ -2112,6 +2135,9 @@ func (s *Store) save(cfg Config) (*snapshot, error) {
 		return nil, err
 	}
 	cfg.WebSettings.GitLabHosts = sealedHosts
+	if cfg.WebSettings.Alerts, err = s.sealAlertURL(cfg.WebSettings.Alerts); err != nil {
+		return nil, err
+	}
 	keyFile := stat(s.keyPath()) // before encode reads the key
 	data, snap, err := s.encode(cfg)
 	if err != nil {

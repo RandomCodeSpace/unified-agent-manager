@@ -588,6 +588,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	// Event streams never go idle on their own; end them so Shutdown can
 	// finish. Browsers reconnect to the next service.
 	httpSrv.RegisterOnShutdown(mgr.DropSubscribers)
+	httpSrv.RegisterOnShutdown(mgr.features.stop)
 	// Notify (not Ignore) keeps default dispositions for anything this
 	// process starts: providers must not inherit an ignored SIGHUP.
 	signals := make(chan os.Signal, 1)

@@ -26,6 +26,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Notices tell the owner a Task needs them or finished: a "notify" event to
@@ -200,22 +201,25 @@ func (m *Manager) holdFinishedLocked(s *webSession) {
 	s.finishedHold = hold
 }
 
-// announceLocked sends s's notice of kind to every page and, unless a page
-// shows s, to every subscribed browser. The caller holds mu.
+// announceLocked sends s's notice of kind to every page, to the owner's web
+// address (alerts) and, unless a page shows s, to every subscribed browser.
+// The caller holds mu.
 func (m *Manager) announceLocked(s *webSession, kind string, after SessionSummary) {
 	title, body := noticeText(s, kind, after.Ask)
 	m.broadcastLocked("notify", "", func(seq uint64) any {
 		return noticeEvent{Seq: seq, SessionID: s.id, Kind: kind, Title: title, Body: body, Key: noticeKey(s.id, kind, seq)}
 	})
 	m.count("notices_" + kind)
+	// broadcastLocked took the next seq whether or not a page listens.
+	key := noticeKey(s.id, kind, m.seq)
+	m.alert(feature.Notice{Key: key, Kind: kind, Title: noticeName(s), State: noticeLabels[kind], URL: m.address.ThreadURL(s.id)})
 	// The owner is looking at the Task: no push. A service worker shows
 	// every push it gets (browsers penalise or replace silent ones), so the
 	// decision is made here.
 	if m.onScreenLocked(s.id) {
 		return
 	}
-	// broadcastLocked took the next seq whether or not a page listens.
-	payload := pushPayload{Title: title, Body: body, Task: s.id, Kind: kind, Key: noticeKey(s.id, kind, m.seq), Badge: m.needsYouLocked()}
+	payload := pushPayload{Title: title, Body: body, Task: s.id, Kind: kind, Key: key, Badge: m.needsYouLocked()}
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("push notification", &m.mu)
@@ -335,19 +339,23 @@ func (m *Manager) needsYouLocked() int {
 	return n
 }
 
+var noticeLabels = map[string]string{
+	noticeQuestion:   "Needs answer",
+	noticePermission: "Needs permission",
+	noticeFailed:     "Error",
+	noticeFinished:   "Finished",
+}
+
+// noticeName is the Thread as a notice names it.
+func noticeName(s *webSession) string { return clipNotice(cmp.Or(s.name, s.title, "New thread")) }
+
 // noticeText is the notice's title, "<Thread>: <state label>" in the words
 // the Thread list uses, and its body, for a Thread that needs the owner: the
 // question, or a permission's kind with the first words of its command. A
 // notice also passes the browser's push service and shows on a locked
 // screen, so arguments, paths and addresses stay in UAM.
 func noticeText(s *webSession, kind string, ask *Ask) (title, body string) {
-	label := map[string]string{
-		noticeQuestion:   "Needs answer",
-		noticePermission: "Needs permission",
-		noticeFailed:     "Error",
-		noticeFinished:   "Finished",
-	}[kind]
-	title = clipNotice(cmp.Or(s.name, s.title, "New thread")) + ": " + label
+	title = noticeName(s) + ": " + noticeLabels[kind]
 	if ask != nil && (kind == noticeQuestion || kind == noticePermission) {
 		body = ask.Title
 		if words := commandWords(s.askCommand); kind == noticePermission && words != "" {

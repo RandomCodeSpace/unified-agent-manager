@@ -48,3 +48,14 @@ type Submission struct {
 	Time          time.Time               `json:"time"`
 	CommandResult *agentapi.CommandResult `json:"command_result,omitempty"`
 }
+
+// Notice is one notice about a Thread, as it goes to places outside uam. It
+// has no text of the conversation.
+type Notice struct {
+	// Key names the notice, the same wherever it goes; Kind is question,
+	// permission, failed or finished.
+	Key, Kind string
+	// Title is the Thread's title, State its state in the Thread list's
+	// words, and URL its address.
+	Title, State, URL string
+}

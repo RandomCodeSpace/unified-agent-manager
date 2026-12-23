@@ -16,6 +16,7 @@ covers:
   - internal/web/compression.go
   - internal/web/sign_ins.go
   - internal/web/health.go
+  - internal/web/alerts/
   - web/packages/ui/src/api.ts
 ---
 
@@ -70,6 +71,16 @@ row in Settings that saves it. The settings file, `GET` and
 the switch as `m.settings.<Field>`. A setting that is on by default or has a
 value is not a switch: add it to `store.WebSettings`, `Settings` and
 `SettingsPatch` in `internal/web`.
+
+### Alerts
+
+`GET /api/alerts` answers `{"on","host","format","notices"}`. The saved address
+is never in an answer. `error` says why it cannot be used. `PATCH /api/alerts`
+takes `on`, `url`, `format` (`json`, `text` or `ntfy`) and `notices`, the kinds
+to send (`question`, `permission`, `failed`, `finished`). An empty `url` removes
+the address and turns alerts off. `POST /api/alerts/test` sends one alert to
+the saved address and answers `{"ok","text"}`. These settings are not in
+`GET /api/settings`. See [[guide/running-the-service#Alerts to a web address]].
 
 ### Event stream
 
