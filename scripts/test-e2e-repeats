@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Exercise scripts/e2e-repeats with a gh that answers from fixtures.
+set -euo pipefail
+script=$(cd "$(dirname "$0")" && pwd)/e2e-repeats
+bin=$(mktemp -d)
+trap 'rm -rf "$bin"' EXIT
+cat >"$bin/gh" <<'GH'
+#!/usr/bin/env bash
+# gh api [--paginate] PATH [--jq FILTER], or gh api graphql -f query=... -f ids[]=...
+filter=. ids=()
+while (($#)); do
+  case $1 in
+    api | --paginate) ;;
+    --jq) filter=$2; shift ;;
+    -f) [[ $2 != ids* ]] || ids+=("${2#*=}"); shift ;;
+    *) path=$1 ;;
+  esac
+  shift
+done
+suite() { printf '{"createdAt":"%sT10:00:00Z","workflowRun":{"url":"https://example.invalid/%s"},"checkRuns":{"nodes":[%s]}}' "$@"; }
+job() { local IFS=,; printf '{"name":"%s","conclusion":"%s","annotations":{"nodes":[%s]}}' "$1" "$2" "${*:3}"; }
+warning() { printf '{"title":"%s","message":"%s"}' "$@"; }
+again='Passed only when repeated'
+case $path in
+  *event=push*) json='{"workflow_runs":[{"check_suite_node_id":"S1"},{"check_suite_node_id":"S2"},{"check_suite_node_id":"S3"}]}' ;;
+  *event=merge_group*) json='{"workflow_runs":[{"check_suite_node_id":"S4"}]}' ;;
+  graphql)
+    if [[ " ${ids[*]} " == *" ${GH_REFUSES:-none} "* ]]; then echo 'HTTP 403' >&2; exit 1; fi
+    nodes=()
+    for id in "${ids[@]}"; do
+      case $id in
+        S1) nodes+=("$(suite 2026-12-01 1 "$(job 'test-ui (1/6)' SUCCESS),$(job 'test-ui (2/6)' SUCCESS "$(warning "$again" 'a.spec.ts › one | two')" "$(warning "$again" 'b.spec.ts › three')" "$(warning '' 'a notice of GitHub')")")") ;;
+        S2) nodes+=("$(suite 2026-12-02 2 "$(job 'test-ui (1/6)' SUCCESS "$(warning "$again" 'a.spec.ts › one | two')"),$(job lint SUCCESS "$(warning x y)")")") ;;
+        S3) nodes+=("$(suite 2026-12-02 3 "$(job 'test-ui (1/6)' FAILURE)")") ;;
+        S4) nodes+=("$(suite 2026-12-02 4 "$(job 'test-ui (1/1)' SKIPPED),$(job lint SUCCESS)")") ;; # a docs change
+      esac
+    done
+    json=$(IFS=,; printf '{"data":{"nodes":[%s]}}' "${nodes[*]}") ;;
+  *) echo "unexpected gh api $path" >&2; exit 1 ;;
+esac
+jq -r "$filter" <<<"$json"
+GH
+chmod +x "$bin/gh"
+export PATH=$bin:$PATH
+got=$("$script" 7 | sed 's/since .*/since DATE/')
+want='### Browser cases that passed only when repeated: 3 in 3 runs since DATE
+
+| Day (UTC) | Runs with the pack | Cases repeated |
+| --- | ---: | ---: |
+| 2026-12-01 | 1 | 2 |
+| 2026-12-02 | 2 | 1 |
+
+| Case | Times | A run |
+| --- | ---: | --- |
+| a.spec.ts › one \| two | 2 | https://example.invalid/2 |
+| b.spec.ts › three | 1 | https://example.invalid/1 |'
+if [[ $got != "$want" ]]; then diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2; exit 1; fi
+
+# An answer that GitHub refuses is an error, not a quiet zero.
+if GH_REFUSES=S2 "$script" 7 >/dev/null 2>&1; then echo 'a refused read counted as none' >&2; exit 1; fi

@@ -115,6 +115,10 @@ jobs:
         if: steps.changes.outputs.full == 'true'
         run: scripts/test-ci-changes
 
+      - name: Test the count of repeated browser cases
+        if: steps.changes.outputs.full == 'true'
+        run: scripts/test-e2e-repeats
+
       # The tree this pull request run tests, for the merge queue to compare.
       - name: Record the tested tree
         if: github.event_name == 'pull_request'
