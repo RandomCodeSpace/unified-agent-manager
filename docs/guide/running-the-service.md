@@ -277,7 +277,9 @@ cut off by a later restart is asked again once.
 
 Messages that waited behind a turn go after it once UAM continues it, in
 their order. They stay paused when the turn is not continued, or when the
-queue was already paused before the restart. Stopped turns, older
+queue was already paused before the restart. A Thread that
+[[guide/threads#Threads that wait to start|waited to start]] keeps waiting
+and begins by itself. Stopped turns, older
 interruptions, routine runs, exhausted budgets and unconfirmed submissions
 are skipped. If the provider cannot reopen a conversation, check its
 status and continue manually.

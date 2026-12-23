@@ -1,7 +1,7 @@
 ---
 id: guide/threads
 kind: guide
-summary: Projects, Threads, titles, sidebar ordering, Home, read state, states, settle/archive/delete, unsaved work, and history.
+summary: Projects, Threads, titles, waiting to start, sidebar ordering, Home, read state, states, settle/archive/delete, unsaved work, and history.
 status: current
 topics: [projects, threads, sidebar, home, unread, settle, archive, history, since-you-left]
 covers:
@@ -9,6 +9,8 @@ covers:
   - internal/web/notify.go
   - internal/web/project_image.go
   - internal/web/settle_suggestion.go
+  - internal/web/thread_limit.go
+  - web/e2e/act-thread-limit.spec.ts
   - web/e2e/nav-home.spec.ts
   - web/e2e/nav-sidebar.spec.ts
   - web/e2e/nav-projects.spec.ts
@@ -103,6 +105,39 @@ Set defaults in **Settings → Threads → New threads**. The initial choices
 are automatic model selection, default effort and context, and Safe mode.
 If the saved model is unavailable, check the replacement model and its
 defaults before sending.
+
+## Threads that wait to start
+
+Threads that work at the same time compete for memory, processor time and
+the provider's rate limit. Turn on **Settings → Threads → Conversation →
+Threads that work at the same time** and choose a number from 1 to 20. It
+is off by default and starts with 4.
+
+While that many Threads work, further turns wait: the first message of a
+new Thread, your message to a quiet Thread, a queued message, a routine
+and work that an agent starts. The Thread shows **Waiting to start** and
+begins by itself when there is room. What you typed goes first, then the
+oldest. **Start now** beside the waiting message starts it at once, above
+the limit. A command, such as `/compact`, does not wait.
+
+A Thread that waits for your answer, or for a Thread it started or wrote
+to, leaves its place to another one. It goes on at once when the answer
+comes, so more Threads than the limit can work for a while. UAM never
+stops work that has begun. Subagents and background commands do not count,
+but the [[guide/git-and-gitlab#Worktree setup|setup of a new worktree]] does.
+A Thread that is stopped, over its budget or signed out, or whose queue is
+paused, is skipped.
+
+To start a Thread after another one, choose **Start now → After** below
+the composer of the new Thread. UAM lists the Threads of the same Project
+that have not finished. The new Thread begins once the other one has ended
+its turn, with nothing queued and no background work. If the other Thread
+fails or you stop, archive or delete it, the new one keeps waiting and
+says so. Choose **Start now**, or continue the other Thread.
+
+A restart of UAM keeps the waiting Threads and their order. With
+[[guide/running-the-service#Resume interrupted turns]] on, the turns it
+cut wait with them.
 
 ## Names and titles
 
@@ -217,6 +252,7 @@ reports for it. **Mark all as read** marks those children too.
 | State | What to do |
 |---|---|
 | Starting, Working or Compacting | Follow the turn. Compaction makes room in the conversation. |
+| Waiting to start | Nothing, or choose **Start now**. The row's tip and the waiting message say what it waits for. See [[#Threads that wait to start]]. |
 | Needs answer or Needs permission (**Answer** or **Permission** in the sidebar) | Open the request and respond. |
 | Finished | Review the reply and check for background work. |
 | Stopped | Check the reason. You, Copilot or a routine limit may have stopped the turn. |

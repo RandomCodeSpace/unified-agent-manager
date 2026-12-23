@@ -354,7 +354,8 @@ after its current assignment.
   composer shows the first waiting message and the count, for example
   **2 waiting**. Select the count to open the queue. Edit the text of
   your own waiting prompt and choose **Save** to keep its place, or
-  cancel it before dispatch.
+  cancel it before dispatch. With a limit of working Threads, the line
+  also says [[guide/threads#Threads that wait to start|why the message waits]].
 
 In **Settings → Threads → Conversation**, choose **Send now** (default) or
 **After this turn** for Enter. Ctrl+Enter (Cmd+Enter on Mac) takes the
