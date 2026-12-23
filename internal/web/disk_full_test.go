@@ -399,3 +399,22 @@ func TestAFailedSaveIsTriedAgainByItself(t *testing.T) {
 		t.Fatalf("saved stage = %q", got)
 	}
 }
+
+// The end of a branch's record that cannot be saved is saved later: after a
+// restart an owner's branch of that name must not count as uam's.
+func TestADroppedBranchRecordIsSavedOnceThereIsSpace(t *testing.T) {
+	t.Parallel()
+	m, _, st := newTestManager(t)
+	m.recordBranch("/repo/.git", "feat/x")
+	m.recordBranch("/other/.git", "feat/y")
+	free := fillDisk(t, st)
+	m.forgetBranch("/repo/.git", "feat/x")
+	m.recordBranch("/other/.git", "feat/z")
+	free()
+	m.forgetBranch("/other/.git") // the hourly sweep found no branch gone
+	cfg, err := st.Load()
+	noErr(t, err)
+	if want := map[string][]string{"/other/.git": {"feat/y", "feat/z"}}; !reflect.DeepEqual(cfg.WebBranches, want) {
+		t.Fatalf("saved = %v, want %v", cfg.WebBranches, want)
+	}
+}

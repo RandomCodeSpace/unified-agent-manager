@@ -132,6 +132,9 @@ type Manager struct {
 	// is taken while holding it.
 	madeMu sync.Mutex
 	made   map[string][]string
+	// madeUnsaved is set while the last save of made failed: the hourly sweep
+	// saves it again (forgetBranch).
+	madeUnsaved bool
 	// branchMu orders Project branch reads, so an older read never replaces
 	// a newer one. It is never taken while holding mu.
 	branchMu sync.Mutex
