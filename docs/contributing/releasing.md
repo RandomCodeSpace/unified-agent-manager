@@ -14,6 +14,7 @@ covers:
   - .github/workflows/auto-queue.yml
   - scripts/queue-pr
   - scripts/ci-changes
+  - scripts/ci-proven
   - .github/workflows/nightly-alpha.yml
   - scripts/prepare-release
   - scripts/verify-release-source
@@ -121,14 +122,15 @@ checks its rules):
 | Web (`web/`) | `web`, six `web-tests` shards (lint and unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
 | Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`, `scripts/smoke-binary`, `scripts/check-release`) | adds `snapshot` |
 | `scripts/queue-pr`, `scripts/update-model-prices.py` (CI never runs them) | none |
-| CI, `Makefile`, `scripts/ci-changes`, `scripts/test-ci-changes`, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
+| CI, `Makefile`, `scripts/ci-changes`, `scripts/ci-proven`, their tests, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
 
 On those events `quality-gate` requires at least 90% of the new Go and web lines
-covered (`coverage-gate.ts --diff-base`). A push to `main`, a manual run and a
-release fallback run everything: six `web-tests` and six `test-ui` shards, the
-whole-tree `coverage`, `quality-gate` with the 90% complete-code floors for Go,
-Web and combined, the distro matrix and the snapshot, and they save the Go
-caches. A failed `main` run is fixed with a follow-up pull request.
+covered (`coverage-gate.ts --diff-base`). A manual run and a release fallback run
+everything: six `web-tests` and six `test-ui` shards, the whole-tree `coverage`,
+`quality-gate` with the 90% complete-code floors for Go, Web and combined, the
+distro matrix and the snapshot. So does a push to `main`, less what is proven for
+the same commit (see below), and it saves the Go caches. A failed `main` run is
+fixed with a follow-up pull request.
 
 A merge-queue run first checks whether its commit has exactly the files the
 pull request's own CI run tested: that run uploads the tree hash it tested
@@ -137,6 +139,18 @@ queue commit's tree, provided the newest CI run for the pull request's head
 passed. When they match (nothing merged ahead of it since), every other job is
 skipped and `ci` passes on the pull request's result. Otherwise, or when any
 lookup fails, the queue runs as above.
+
+`main` gets the very commit that the queue tested, so it does not repeat those
+tests. The artifact `tested-tree` also holds what the run tested (`scope`, the
+output of `scripts/ci-changes`); a queue run that reuses the pull request's result
+hands that artifact on. On a push to `main`, `scripts/ci-proven` leaves out the
+browser pack when the earlier run had all of it, `test-aimock` when it ran, and
+from `test-race` the packages that it covered. All the rest runs: coverage and
+component tests for the floors of the whole project, lint, the security checks,
+the static binaries, the distros and the snapshot. Together the two runs are a
+complete run of the commit, and a release accepts it. When a lookup fails, or a
+Go cache of this week does not exist yet, `main` runs that part completely. For a
+complete run in one piece, start CI by hand.
 
 The web job checks copy-paste duplication (`make cpd` / `jscpd`), typechecks and
 builds the bundle once; every Go job and the snapshot embed that artifact.
@@ -154,10 +168,12 @@ and checks the release archives, starts the amd64 binary and rehearses the relea
 and `goreleaser check`).
 
 A release tag does not rerun CI when its source commit already has a passing
-full CI run (a `push` to `main` or a manual run): the release verify job checks
-the tag and ancestry, validates the GoReleaser configuration, rebuilds and
-compares the tagged bundle, and runs govulncheck. A source commit without one (a
-run still going, or an unmerged alpha or beta source) runs the whole CI first.
+full CI run (a `push` to `main`, which completes the queue's run, or a manual
+run). If one unsteady test failed on `main`, choose **Re-run failed jobs** before
+the release: a pass there counts. The release verify job checks the tag and
+ancestry, validates the GoReleaser configuration, rebuilds and compares the tagged
+bundle, and runs govulncheck. A source commit without one (a run still going, or
+an unmerged alpha or beta source) runs the whole CI first.
 
 After it published, the release workflow calls `check-release.yml`. On an amd64
 and on an arm64 runner, `scripts/check-release` downloads the archive, checks its

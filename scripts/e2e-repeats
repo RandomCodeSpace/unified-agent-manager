@@ -2,7 +2,8 @@
 # Counts the browser cases that passed only when CI repeated them, by day, as
 # Markdown: such a case leaves its run green, so nothing else shows how often it
 # happens. web/e2e/repeat-summary.ts marks each one with a warning on its test-ui
-# job; this reads them from the runs on main and in the merge queue. Needs gh and jq.
+# job; this reads them from the runs of pull requests, of the merge queue and on
+# main. The same files are tested once, so each run counts. Needs gh and jq.
 #
 #   scripts/e2e-repeats [DAYS]    # default 7
 set -euo pipefail
@@ -24,7 +25,7 @@ read_runs() {
 export -f read_runs
 
 since=$(date -u -d "$days days ago" +%Y-%m-%d)
-for event in push merge_group; do
+for event in pull_request merge_group push; do
   gh api --paginate "repos/$repo/actions/workflows/ci.yml/runs?event=$event&status=completed&created=%3E%3D$since&per_page=100" \
     --jq '.workflow_runs[].check_suite_node_id'
 done | xargs -r -P 4 -n 20 bash -euo pipefail -c 'read_runs "$@"' _ | jq -rs --arg since "$since" '

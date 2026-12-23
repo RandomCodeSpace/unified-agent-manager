@@ -7,9 +7,12 @@ name: CI
 # queue diffs the whole group against main, so a batch is tested as its union.
 # A queue commit with exactly the files its pull request's last green run
 # tested (nothing merged ahead of it since) reuses that result and runs nothing.
-# A push to main, a manual run and a release fallback run everything, enforce
-# the whole-project coverage floors and save the Go caches. A failed main run is
-# fixed with a follow-up pull request.
+# A push to main completes what ran for the same commit before it: the queue's run
+# hands over what it, or the pull request's run it reused, tested completely, and
+# main runs all the rest (scripts/ci-proven), enforces the whole-project coverage
+# floors and saves the Go caches. Together they are a complete run of the commit.
+# A manual run and a release fallback run everything. A failed main run is fixed
+# with a follow-up pull request.
 
 on:
   push:
@@ -38,7 +41,8 @@ concurrency:
 
 jobs:
   # What the change can affect: see scripts/ci-changes for the outputs and rules.
-  # A push, a manual run or a release fallback has no base and runs everything.
+  # A push, a manual run or a release fallback has no base and runs everything; a
+  # push to main leaves out what the queue's run of the same commit proves.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -46,13 +50,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: read # the pull request's run and its tested-tree artifact
+      actions: read # the runs before this one and their tested-tree artifacts
     outputs:
       reused: ${{ steps.reuse.outputs.reused || 'false' }}
       base: ${{ steps.changes.outputs.base }}
       full: ${{ steps.changes.outputs.full }}
       go: ${{ steps.changes.outputs.go }}
       go_packages: ${{ steps.changes.outputs.go_packages }}
+      race: ${{ steps.changes.outputs.race }}
+      race_packages: ${{ steps.changes.outputs.race_packages }}
       web: ${{ steps.changes.outputs.web }}
       web_files: ${{ steps.changes.outputs.web_files }}
       e2e: ${{ steps.changes.outputs.e2e }}
@@ -97,42 +103,88 @@ jobs:
           fi
           echo "reused=$reused" >> "$GITHUB_OUTPUT"
 
+      # main gets the very commit the queue tested. The queue's run ends a moment
+      # after its last check, which can be a moment after the merge.
+      - name: Find what the merge queue proved for this commit
+        id: proof
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          found=false
+          for wait in 0 5 10 15; do
+            sleep "$wait"
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$GITHUB_SHA&per_page=1" \
+              --jq '.workflow_runs[0] | select(.status == "completed") | "\(.id) \(.conclusion)"') || run=""
+            test -z "$run" || break
+          done
+          # Any lookup that fails just means a complete run.
+          if [[ $run == *" success" ]] &&
+            gh run download "${run% *}" -R "$GITHUB_REPOSITORY" -n tested-tree -D "$RUNNER_TEMP/proof" &&
+            test -s "$RUNNER_TEMP/proof/scope" &&
+            test "$(cat "$RUNNER_TEMP/proof/tree")" = "$(git rev-parse 'HEAD^{tree}')"; then
+            found=true
+          fi
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
+      # test-race and test-aimock save their caches from main: each runs completely
+      # there when its cache of this week and this go.sum does not exist yet.
+      - name: Look up the cache of the race tests
+        id: race-cache
+        if: steps.proof.outputs.found == 'true'
+        uses: ./.github/actions/go
+        with:
+          cache: race
+          lookup-only: true
+
+      - name: Look up the cache of the aimock tests
+        id: aimock-cache
+        if: steps.proof.outputs.found == 'true'
+        uses: ./.github/actions/go
+        with:
+          cache: aimock
+          lookup-only: true
+
       - name: Classify the change
         id: changes
         env:
           BASE: ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.sha) || (github.event_name == 'merge_group' && github.event.merge_group.base_sha) || '' }}
           REUSED: ${{ steps.reuse.outputs.reused }}
+          PROVEN: ${{ steps.proof.outputs.found }}
+          KEEP: ${{ steps.race-cache.outputs.cache-hit != 'true' && 'race' || '' }} ${{ steps.aimock-cache.outputs.cache-hit != 'true' && 'aimock' || '' }}
         run: |
           set -euo pipefail
+          if test "$PROVEN" = true; then
+            read -ra keep <<<"$KEEP"
+            scripts/ci-changes | scripts/ci-proven "$RUNNER_TEMP/proof/scope" "${keep[@]}" | tee -a "$GITHUB_OUTPUT"
+            echo "::notice::completes CI run $(cat "$RUNNER_TEMP/proof/run"), which passed on the same files"
+            exit 0
+          fi
           if test "$REUSED" = true; then
             scripts/ci-changes --files - </dev/null | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi
           if test -n "$BASE"; then git fetch --no-tags --depth=1 origin "$BASE"; fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          scripts/ci-changes ${BASE:+"$BASE"} | tee -a "$GITHUB_OUTPUT"
+          scripts/ci-changes ${BASE:+"$BASE"} | tee -a "$GITHUB_OUTPUT" "$RUNNER_TEMP/scope"
 
-      - name: Test the change classifier
-        if: steps.changes.outputs.full == 'true'
-        run: scripts/test-ci-changes
-
-      - name: Test the count of repeated browser cases
-        if: steps.changes.outputs.full == 'true'
-        run: scripts/test-e2e-repeats
-
-      # The tree this pull request run tests, for the merge queue to compare.
+      # The tree this run tests and how much of it, for the merge queue and then
+      # for main. A queue run that reuses the pull request's hands that one on.
       - name: Record the tested tree
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'merge_group' && steps.reuse.outputs.reused != 'true')
         run: |
           mkdir -p "$RUNNER_TEMP/tested-tree"
           git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tested-tree/tree"
+          cp "$RUNNER_TEMP/scope" "$RUNNER_TEMP/tested-tree/scope"
+          echo "$GITHUB_RUN_ID" > "$RUNNER_TEMP/tested-tree/run"
 
       - name: Upload the tested tree
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-tree
-          path: ${{ runner.temp }}/tested-tree/tree
+          path: ${{ runner.temp }}/tested-tree
           retention-days: 7
 
   web:
@@ -290,6 +342,14 @@ jobs:
       - name: Check developer documentation
         run: ./scripts/docs check
 
+      # Here and not in changes, which every other job waits for.
+      - name: Test the scripts of this workflow
+        if: needs.changes.outputs.full == 'true'
+        run: |
+          scripts/test-ci-changes
+          scripts/test-ci-proven
+          scripts/test-e2e-repeats
+
   # Race detection only: coverage comes from the uninstrumented run below,
   # which finishes well before this one and lets quality-gate start earlier.
 
@@ -302,7 +362,7 @@ jobs:
 
   test-race:
     name: test-race
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.race == 'true'
     needs: [changes, web]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -325,7 +385,7 @@ jobs:
       # internal/web, most of the tests, runs as four processes; see the script.
       - name: Test with race detector
         env:
-          GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.go_packages }}
+          GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.race_packages }}
         run: scripts/go-test-split race
 
   # The real Copilot CLI against aimock, a local mock of the model API, with
@@ -902,7 +962,7 @@ jobs:
                 gosec: $run,
                 web: ($go or $web or $release),
                 "web-tests": $web,
-                "test-race": $go,
+                "test-race": ($c.race == "true"),
                 coverage: $go,
                 "quality-gate": ($go or $web),
                 "test-aimock": ($c.aimock == "true"),
