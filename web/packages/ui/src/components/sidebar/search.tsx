@@ -1,10 +1,12 @@
 import { Search, X } from 'lucide-react';
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, taskName, type Project, type SearchResults, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { sidebarTasks, threadTree } from '../../lib/tasks';
 import { openAtTurn } from '../../lib/turnTarget';
+import { useLateCode } from '../../lib/useLateCode';
+import { useCodeLost } from '../common/primitives';
 import { ProjectBadge } from '../common/status';
 import { KeyHints, SearchProjects } from '../ProjectPicker';
 import { useTaskActions } from '../taskActions';
@@ -16,12 +18,7 @@ import { NAV, onListKeyDown } from './keys';
 import { ThreadLists } from './tree';
 
 /** The pages of Settings name what can be found, and are read with the first word typed here; without them the search goes on. */
-const SettingHits = lazy(() =>
-  import('./settingHits').then(
-    (m) => ({ default: m.SettingHits }),
-    () => ({ default: () => null }),
-  ),
-);
+const loadHits = () => import('./settingHits');
 
 /** The name matches the search shows; the status line counts the rest. */
 const SPOTLIGHT_CAP = 50;
@@ -152,6 +149,7 @@ export function SearchDialog({
     setSpotlight(false);
   };
   const searching = !!query.trim();
+  const settings = useLateCode(query.trim().length >= SETTINGS_QUERY && loadHits, useCodeLost());
   const matches = useMemo(
     () => (spotlight && searching ? sidebarTasks(projects, sessions, actions.filter, query) : []),
     [spotlight, searching, projects, sessions, actions.filter, query],
@@ -175,13 +173,11 @@ export function SearchDialog({
         sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
         listed={new Set(named.map((s) => s.id))}
       />
-      {query.trim().length >= SETTINGS_QUERY && (
-        <Suspense fallback={null}>
-          <SettingHits
-            query={query}
-            onOpen={(page, setting) => leaveSearch(() => actions.onSettings({ page, setting }))}
-          />
-        </Suspense>
+      {settings && (
+        <settings.SettingHits
+          query={query}
+          onOpen={(page, setting) => leaveSearch(() => actions.onSettings({ page, setting }))}
+        />
       )}
     </>
   );

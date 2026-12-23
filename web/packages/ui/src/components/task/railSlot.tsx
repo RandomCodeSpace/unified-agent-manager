@@ -1,12 +1,13 @@
-import { Suspense, lazy, memo, useMemo, type RefObject } from 'react';
+import { memo, useMemo, type RefObject } from 'react';
 import type { Item, SessionDetail } from '../../api';
 import { drawnTurns, othersMessages, ownMessages } from '../../lib/ownMessages';
 import { isRealUserTurn } from '../../lib/turnState';
+import { useLateCode } from '../../lib/useLateCode';
 import { useMedia } from '../common';
 import { useStableHandlers } from '../composer/stable';
 import { useSameList } from '../transcript/shared';
 
-const MessageRail = lazy(() => import('./MessageRail').then((m) => ({ default: memo(m.MessageRail) })));
+const loadRail = () => import('./MessageRail').then((m) => ({ MessageRail: memo(m.MessageRail) }));
 
 /** From this many messages of the user on, the rail helps. */
 const FROM = 8;
@@ -50,10 +51,11 @@ export function RailSlot({
     [messages, from],
   );
   const stable = useStableHandlers({ items: () => session.items, onGo });
-  if (!room || messages.list.length < FROM) return null;
+  // Nobody asked for the rail: a thread whose rail does not come is only without it.
+  const rail = useLateCode(room && messages.list.length >= FROM && loadRail);
   return (
-    <Suspense fallback={null}>
-      <MessageRail
+    rail && (
+      <rail.MessageRail
         messages={messages}
         turns={turns}
         above={above}
@@ -63,6 +65,6 @@ export function RailSlot({
         items={stable.items}
         onGo={stable.onGo}
       />
-    </Suspense>
+    )
   );
 }

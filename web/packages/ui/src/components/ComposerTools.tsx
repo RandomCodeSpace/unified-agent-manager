@@ -1,17 +1,6 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { Copy, Lock, Plug, PowerOff, SlidersHorizontal } from 'lucide-react';
-import {
-  Suspense,
-  lazy,
-  useContext,
-  useEffect,
-  useId,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type ReactNode,
-  type Ref,
-} from 'react';
+import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
 import { readOnly, type Model, type SessionDetail, type Subagent } from '../api';
@@ -20,11 +9,13 @@ import { useCopied } from '../lib/clipboard';
 import { specTurnedOff } from '../lib/spec';
 import { runLines } from '../lib/subagents';
 import { duration } from '../lib/transcript';
+import { useLateCode } from '../lib/useLateCode';
 import { ContextReport, contextShown } from './ComposerUsage';
 import { ContextTab } from './Context';
 import { Key } from './InlinePicker';
 import { AgentChoices, LoadedSkills, sandboxLine, useTaskAgents } from './TaskAgent';
 import { clockTime, Num, useApp } from './common';
+import { useCodeLost } from './common/primitives';
 import { StyleChoices } from './OutputStyles';
 import { SkillChoices } from './SkillChoices';
 import { SpecContext, type SpecControl } from './spec/useSpec';
@@ -36,7 +27,7 @@ import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 import { useTaskActions } from './taskActions';
 
-const McpTaskDialog = lazy(() => import('./McpTask').then((m) => ({ default: m.McpTaskDialog })));
+const loadMcp = () => import('./McpTask');
 
 export type Tool = 'context' | 'usage' | 'agent' | 'style' | 'skills' | 'folders';
 /** What the panel's opener gets: the tabs the Task has, a way to open one, and where the panel anchors. */
@@ -140,6 +131,11 @@ export function ComposerTools({
   const mcp = started && !!session.capabilities.mcp;
   const closes = started && session.open;
   const [mcpOpen, setMcpOpen] = useState(false);
+  const codeLost = useCodeLost();
+  const servers = useLateCode(mcpOpen && loadMcp, () => {
+    setMcpOpen(false);
+    codeLost();
+  });
   const { settings, meta } = useApp();
   const builtin = meta?.output_styles ?? [];
   // A new Thread picks from what is on offer; a started one only shows the style it pinned.
@@ -350,10 +346,8 @@ export function ComposerTools({
           {body}
         </AnchoredReader>
       )}
-      {mcpOpen && (
-        <Suspense fallback={null}>
-          <McpTaskDialog sessionId={session.id} snapshot={session.mcp_status} onClose={() => setMcpOpen(false)} />
-        </Suspense>
+      {servers && (
+        <servers.McpTaskDialog sessionId={session.id} snapshot={session.mcp_status} onClose={() => setMcpOpen(false)} />
       )}
     </>
   );
