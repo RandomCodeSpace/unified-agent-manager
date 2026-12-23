@@ -262,9 +262,9 @@ all other browsers.
 
 **If you lose a device, sign it out at once.** On the same page, choose
 **Sign out all other browsers**. It ends every other sign-in, with its open
-pages, file links and notifications. This browser stays signed in, also on
-the file links it opened. Threads keep running and UAM does not restart. The
-other browsers can sign in again with the access token.
+pages, file links, notifications and Terminal commands. This browser stays
+signed in, also on the file links it opened. Threads keep running and UAM
+does not restart. The other browsers can sign in again with the access token.
 
 ### Replace the access token
 
