@@ -1009,11 +1009,11 @@ export const DEFAULT_BRANCH_PREFIX = 'uam/';
 export const DEFAULT_COMPACT_THRESHOLD = 80;
 
 /** The service's built-in commit message instructions: what an empty `Settings.commit_prompt` uses. */
-export const DEFAULT_COMMIT_PROMPT = `Follow Conventional Commits: a subject line "type(scope): summary", where type is feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert and the scope is optional. Write the summary in the imperative, in plain words, at most 72 characters, with no trailing period. Add a body only when the reason is not obvious: a blank line, then a few short lines on why. Mark a breaking change with "!" after the type and a "BREAKING CHANGE:" footer.`;
+export const DEFAULT_COMMIT_PROMPT = `Write one line only: "type(scope): summary" (Conventional Commits). Type is feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert. The scope is optional, and "!" after it marks a breaking change. Write the summary in the imperative, in plain words, at most 72 characters, with no period at the end. Add no body.`;
 
 /** The service's built-in pull and merge request instructions: what an empty `Settings.gitlab_mr_prompt` uses. */
 export const DEFAULT_MR_PROMPT = `- Title: one short line in plain, professional words that names the outcome, in the style of the repository's commits (Conventional Commits when it uses them).
-- Description: two or three short lines in plain words on what changes and why. No headings, no list of every change, no filler.`;
+- Description: explain the change to a reader who has not seen the work: the problem or need, what is different now, why it is solved this way, and how it was checked. Use short paragraphs or bullets in plain words, as long as the change needs. Do not go through the files and what changed in each: the diff shows that.`;
 
 /** Replies suggested for the transcript ending with item `item_id`; both empty when none are offered. */
 export interface Suggestions {

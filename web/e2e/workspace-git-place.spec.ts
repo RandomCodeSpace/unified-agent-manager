@@ -74,7 +74,7 @@ test('the commit and pull request instructions save and reset in Settings and re
   try {
     await start('rules by default');
     const byDefault = systemOf(model, 'rules by default');
-    expect(byDefault).toContain('Follow Conventional Commits');
+    expect(byDefault).toContain('(Conventional Commits)');
     expect(byDefault).toContain('no Co-authored-by trailer and no line crediting an AI, agent or tool');
 
     await openSettings(page, 'Commits & pull requests');
@@ -82,7 +82,7 @@ test('the commit and pull request instructions save and reset in Settings and re
     const requests = page.getByRole('textbox', { name: 'Pull and merge requests' });
     const formOf = (box: typeof commits) => page.locator('form').filter({ has: box });
     await expect(commits).toHaveValue('');
-    await expect(commits).toHaveAttribute('placeholder', /^Follow Conventional Commits/);
+    await expect(commits).toHaveAttribute('placeholder', /^Write one line only/);
     await commits.fill('Start every subject with WIDGET.');
     await formOf(commits).getByRole('button', { name: 'Save' }).click();
     await requests.fill('Title merge requests with GADGET.');
@@ -110,7 +110,7 @@ test('the commit and pull request instructions save and reset in Settings and re
     const saved = systemOf(model, 'rules once saved');
     expect(saved).toContain('Start every subject with WIDGET.');
     expect(saved).toContain('Title merge requests with GADGET.');
-    expect(saved).not.toContain('Follow Conventional Commits');
+    expect(saved).not.toContain('(Conventional Commits)');
     expect(saved).toContain('End every commit message with the trailer \\"Co-authored-by: Ada <ada@example.com>\\"');
 
     await openSettings(page, 'Commits & pull requests');

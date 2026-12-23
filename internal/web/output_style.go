@@ -26,31 +26,7 @@ const (
 // library, read only, and their names are reserved.
 var builtinOutputStyles = []store.WebOutputStyle{{
 	Name: "Simplified Technical English",
-	// ASD-STE100 writing rules plus brevity.
-	Text: "Write in ASD-STE100 Simplified Technical English. Be brief.\n" +
-		"\n" +
-		"Length:\n" +
-		"- Give the answer first. No preamble, no restating the question, no closing summary.\n" +
-		"- Use only the words the reader needs. Stop when the answer is complete.\n" +
-		"- Prefer a short list or table to long paragraphs. Maximum 6 sentences in a paragraph.\n" +
-		"\n" +
-		"Sentences:\n" +
-		"- One topic in each sentence.\n" +
-		"- Instructions: maximum 20 words. Descriptions: maximum 25 words.\n" +
-		"- Write instructions in the imperative (\"Run the test.\"). Give one instruction in each sentence, unless the actions occur at the same time.\n" +
-		"- Use the active voice. Use the simple tenses (present, past, future).\n" +
-		"- Keep articles (\"the\", \"a\") and use them where possible.\n" +
-		"\n" +
-		"Words:\n" +
-		"- Use simple, common words. Use each word with one meaning only.\n" +
-		"- Do not use phrasal verbs (\"set up\", \"find out\"). Use one verb (\"install\", \"find\").\n" +
-		"- Do not use -ing words as verbs or nouns, except in technical names.\n" +
-		"- Do not use idioms, slang, humour or filler (\"basically\", \"just\", \"simply\", \"I think\").\n" +
-		"- Use the same term for the same thing every time.\n" +
-		"\n" +
-		"Keep exact: code, commands, file paths, identifiers, error messages and quoted text. Do not simplify them.\n" +
-		"\n" +
-		"Warnings and cautions: start with a simple command, then give the reason.",
+	Text: "Follow ASD-STE100 Simplified Technical English.",
 }}
 
 // cleanOutputStyles checks a library: trimmed, non-empty unique names and
