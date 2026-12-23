@@ -145,6 +145,7 @@ async function components(api, environment = {}) {
       readOnly: () => false,
       newRequestId: () => 'request',
       cn: (...c) => c.filter(Boolean).join(' '),
+      PHONE_LINES: '',
       rowClass: '',
       useBackCloses: (open, close) => (back = open ? close : null),
       ...environment,

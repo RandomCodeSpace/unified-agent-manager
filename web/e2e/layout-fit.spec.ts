@@ -1,6 +1,8 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
+import { delegate, subagentAsked } from './activity-helpers';
+import { attach, uploadsDone } from './composer-helpers';
 import {
   askArgs,
   conversation,
@@ -241,6 +243,61 @@ test('the Thread actions menu opens under its button with its right edge on it, 
       await expect(menu).toBeHidden();
     }
   }
+});
+
+test('a phone gives a long thread title, subagent name and file name two lines, a desktop one; the menu has a longer title whole', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  const title = 'Keep the reading place in the conversation when older messages load above the first one';
+  const agent = 'Find every unclosed transaction in repositories';
+  const file = 'quarterly-report-of-the-payments-team-with-every-region-2026.txt';
+  const args = { name: 'caller-finder', description: agent, prompt: 'Find them', agent_type: 'general-purpose' };
+  delegate(
+    model,
+    { userMessage: 'long names' },
+    [[{ id: 'call_task', name: 'task', arguments: args }], 'The search runs.'],
+    'caller-finder',
+    'Found them.',
+  );
+  model.on(subagentAsked('Find them'), { content: 'There are 3 callers.' }, {}, 'subagent');
+  const thread = await startThread(page, project, 'long names');
+  await expect(conversation(page).getByText('Found them.')).toBeVisible();
+  await uam.api('PATCH', `/api/sessions/${thread.split('#task=')[1]}`, { name: title });
+  const name = page.getByRole('heading', { level: 1, name: title });
+  await expect(name).toBeVisible();
+  await attach(page, [{ name: file, mimeType: 'text/plain', buffer: Buffer.from('hello\n') }]);
+  await uploadsDone(page);
+  const chip = page.locator('form').getByTitle(file, { exact: true });
+  const bar = name.locator('xpath=ancestor::header');
+  const lines = (l: Locator) =>
+    l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+
+  const barHeight = (await bar.boundingBox())!.height;
+  expect([await lines(name), await lines(chip)]).toEqual([1, 1]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => [await lines(name), await lines(chip)]).toEqual([2, 2]);
+  expect((await bar.boundingBox())!.height).toBe(barHeight);
+  await page.getByRole('button', { name: 'Thread actions' }).click();
+  await expect(page.getByRole('menu').getByText(title, { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: /^Agents, 1\. Show them$/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Work' })
+    .getByRole('button', { name: /Show the subagents$/ })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Agents and commands' })
+    .getByRole('button', { name: new RegExp(`^${agent} `) })
+    .click();
+  await page.getByRole('button', { name: 'Open as conversation' }).click();
+  const trail = page.getByRole('navigation', { name: 'Trail' }).getByText(agent, { exact: true });
+  await expect.poll(() => lines(trail)).toBe(2);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect.poll(() => lines(trail)).toBe(1);
 });
 
 test('a phone gives Home its title a row of its own, each line whole', async ({ page, uam, project, model }) => {

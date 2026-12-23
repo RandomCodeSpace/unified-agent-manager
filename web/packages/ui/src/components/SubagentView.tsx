@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
-import { cn } from '../lib/cn';
+import { PHONE_LINES, cn } from '../lib/cn';
 import { awaitsUser } from '../lib/transcript';
 import { subagentName as agentName } from '../lib/subagents';
 import { BAR_ROW, BAR_BOX, ProjectBadge, STATE_LABELS, useMedia } from './common';
@@ -145,10 +145,10 @@ export function SubagentBar({
           {SEP}
           <span
             aria-current="page"
-            className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink"
+            className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink max-sm:h-auto max-sm:leading-[18px]"
           >
             {!phone && <AgentGlyph />}
-            <span className="truncate" title={agentName(s)}>
+            <span className={cn('truncate', PHONE_LINES)} title={agentName(s)}>
               {agentName(s)}
             </span>
             {phone && (

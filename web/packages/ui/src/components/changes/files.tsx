@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, MessageSquare, ShieldAlert } from 'lucide-react';
 import type { ChangeFile } from '../../api';
-import { cn } from '../../lib/cn';
+import { PHONE_LINES, cn } from '../../lib/cn';
 import { riskOf } from '../../lib/review';
 import { LineCounts, Note } from '../common';
 import { FileIcon } from '../FileIcon';
@@ -125,7 +125,7 @@ export function GroupHead({
           {commits.map((c) => (
             <li key={c.hash} className="flex items-baseline gap-2 text-caption">
               <code className="shrink-0 font-mono text-code-sm text-muted">{c.hash}</code>
-              <span className="min-w-0 flex-1 truncate text-ink" title={c.subject}>
+              <span className={cn('min-w-0 flex-1 truncate text-ink', PHONE_LINES)} title={c.subject}>
                 {c.subject}
               </span>
               <span className="shrink-0 text-muted tabular-nums">
@@ -168,7 +168,7 @@ export function OtherFiles({ files }: Readonly<{ files: ChangeFile[] }>) {
             {files.map((f) => (
               <li key={f.path} className="flex min-h-7 items-center gap-2 px-2 text-ui">
                 <FileIcon path={f.path} />
-                <span className="min-w-0 flex-1 truncate text-muted" title={f.path}>
+                <span className={cn('min-w-0 flex-1 truncate text-muted', PHONE_LINES)} title={f.path}>
                   {f.path}
                 </span>
                 <span className="shrink-0 text-caption tabular-nums text-muted">{changeCounts(f)}</span>

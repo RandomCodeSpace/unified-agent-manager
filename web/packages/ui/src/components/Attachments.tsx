@@ -14,7 +14,7 @@ import {
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { type Attachment } from '../api';
 import { formatSize, kindOf, type Kind } from '../lib/attachments';
-import { cn } from '../lib/cn';
+import { PHONE_LINES, cn } from '../lib/cn';
 import { previewClick } from '../lib/preview';
 import { usePreview } from '../lib/previewContext';
 import { FileIcon } from './FileIcon';
@@ -103,7 +103,7 @@ export function UploadChip({
   return (
     <div
       className={cn(
-        'relative flex h-11 max-w-72 min-w-0 items-center gap-2 overflow-hidden rounded-sm bg-tint-well pr-0.5 pl-1 animate-rise',
+        'relative flex h-11 max-w-72 min-w-0 items-center gap-2 overflow-hidden rounded-sm bg-tint-well pr-0.5 pl-1 animate-rise max-sm:h-auto max-sm:min-h-11 max-sm:py-1',
         failed && 'bg-error-wash',
       )}
       role={failed ? 'alert' : undefined}
@@ -111,7 +111,7 @@ export function UploadChip({
       <Thumb kind={item.kind} src={item.preview} name={item.name} className={cn(failed && 'opacity-60')} />
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <span
-          className="truncate text-ui text-ink"
+          className={cn('truncate text-ui text-ink', PHONE_LINES)}
           title={
             item.text === undefined
               ? [item.name, item.note].filter(Boolean).join(', ')
@@ -165,9 +165,9 @@ export function UploadChip({
 /** A referenced project path in the composer. */
 export function FileRefChip({ path, onRemove }: Readonly<{ path: string; onRemove: () => void }>) {
   return (
-    <span className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-sm bg-tint-well pl-1.5 text-caption text-ink animate-rise">
+    <span className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-sm bg-tint-well pl-1.5 text-caption text-ink animate-rise max-sm:h-auto max-sm:min-h-7 max-sm:py-0.5">
       <AtSign aria-hidden="true" className="size-3 shrink-0 text-faint" />
-      <span className="truncate" title={path}>
+      <span className={cn('truncate', PHONE_LINES)} title={path}>
         {path}
       </span>
       <Button
@@ -410,7 +410,7 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
   const body: ReactNode = (
     <>
       <KindIcon kind={kind} name={a.name} className="size-4 shrink-0 text-muted" />
-      <span className={cn('min-w-0 truncate', !a.id && 'text-muted')} title={a.name}>
+      <span className={cn('min-w-0 truncate', PHONE_LINES, !a.id && 'text-muted')} title={a.name}>
         {a.name}
       </span>
       <span className="shrink-0 text-caption tabular-nums text-muted">
@@ -418,7 +418,8 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
       </span>
     </>
   );
-  const cls = 'relative inline-flex h-8 max-w-full items-center gap-1.5 rounded-sm bg-tint-well px-2 text-ui text-ink';
+  const cls =
+    'relative inline-flex h-8 max-w-full items-center gap-1.5 rounded-sm bg-tint-well px-2 text-ui text-ink max-sm:h-auto max-sm:min-h-8 max-sm:py-1';
   if (!a.id) {
     return (
       <span className={cls} title="No stored copy of this file">
