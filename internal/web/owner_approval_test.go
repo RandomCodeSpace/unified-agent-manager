@@ -30,6 +30,9 @@ func newApprovalFixture(t *testing.T, dir string) approvalFixture {
 	return approvalFixture{m, budgetSession(t, m, sum.ID), taskConv(t, prov, sum.ID), dir}
 }
 
+// request makes the call raw and gives its one card to answer; nil is for a
+// call that must show none. An answer can also end the card by what it changes:
+// the call closes it a moment later, so the card can still be there once more.
 func (f approvalFixture) request(t *testing.T, raw, agent string, answer func(agentapi.Interaction)) agentapi.HostToolResult {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -43,6 +46,7 @@ func (f approvalFixture) request(t *testing.T, raw, agent string, answer func(ag
 		}
 		done <- result
 	}()
+	answered := ""
 	for {
 		select {
 		case result := <-done:
@@ -52,14 +56,14 @@ func (f approvalFixture) request(t *testing.T, raw, agent string, answer func(ag
 		case <-time.After(5 * time.Millisecond):
 		}
 		for _, ix := range detail(t, f.m, f.s.id).Interactions {
-			if ix.ToolCallID != call.CallID || ix.State != agentapi.InteractionPending {
+			if ix.ToolCallID != call.CallID || ix.State != agentapi.InteractionPending || ix.ID == answered {
 				continue
 			}
-			if answer == nil || ix.Kind != agentapi.InteractionQuestion || !strings.HasPrefix(ix.ID, "uam-approval-") {
+			if answer == nil || answered != "" || ix.Kind != agentapi.InteractionQuestion || !strings.HasPrefix(ix.ID, "uam-approval-") {
 				t.Fatalf("unexpected owner card: %+v", ix)
 			}
+			answered = ix.ID
 			answer(ix)
-			answer = nil
 		}
 	}
 }
