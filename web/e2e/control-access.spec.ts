@@ -107,7 +107,8 @@ test.describe('to a finger', () => {
     await accessible(page, page.locator('body'));
     await page.getByRole('button', { name: /^Show sidebar/ }).tap();
     const drawer = page.getByRole('dialog', { name: 'Threads' });
-    await expect(drawer.getByRole('button', { name: 'Needs you, 1' })).toBeVisible();
+    // Other cases of the worker may have left Threads that wait, too.
+    await expect(drawer.getByRole('button', { name: /^Needs you, [1-9]/ })).toBeVisible();
     await usable(page, drawer);
   });
 
