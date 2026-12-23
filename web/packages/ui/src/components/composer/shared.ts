@@ -81,11 +81,11 @@ export const UNKNOWN_RISK = {
   text: 'The permission mode could not be confirmed. Nothing is allowed automatically until you choose a mode again.',
 } as const;
 
-/** What each permission lets through, wherever a mode is chosen: also what the owner cannot guess from its name. */
+/** What each permission lets through, wherever a mode is chosen; the guide says the rest (docs/guide/approvals-and-safety.md). */
 export const MODE_TEXT = {
-  safe: 'Asks before risky actions.',
-  assisted: 'gpt-6-luna allows what it approves; the rest ask you. Each review is a model call.',
-  yolo: 'Approves eligible requests by itself. In threads you start, the main agent can also work across projects, create folders, register projects and start new threads. Spending limits still apply.',
+  safe: 'Asks before risky actions',
+  assisted: 'A small model approves; the rest ask you',
+  yolo: 'Approves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
 } as const;
 
 export function sizeLabel(id: string): string {

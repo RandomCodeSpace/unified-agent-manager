@@ -100,8 +100,7 @@ The plan keeps the Thread's permission mode. **Implement in autopilot** and
 Linux account, files and credentials.** They can run commands, change files, read
 outside the Project and open web pages without asking.
 
-- **It does more than its line in the menu says.** In a Thread that you started, the
-  main agent can also work and use Git in other Projects, add Projects, make folders,
+- In a Thread that you started, the main agent can also work and use Git in other Projects, add Projects, make folders,
   and [[#Launch confirmations|start Threads]], also outside your home folder. Its
   subagents can read there, but not write. Child Threads and routines stay in their own
   Project.

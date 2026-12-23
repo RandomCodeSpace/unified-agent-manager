@@ -140,7 +140,7 @@ test('the permission menu says each choice in one line with Autopilot as a switc
     const menu = page.getByRole('menu', { name: /^Permissions:/ });
     await expect(menu.getByRole('menuitemradio').filter({ hasNotText: 'Assisted' })).toHaveText([
       'SafeAsks before risky actions',
-      'Allow allApproves by itself, within spending limits',
+      'Allow allApproves by itself, within spending limits; in threads you start, the agent can also work in other projects and start threads',
     ]);
     // It holds the permission and Autopilot, nothing of the model or the context.
     await expect(menu.getByText(/Effort|Context|Usage/)).toHaveCount(0);
