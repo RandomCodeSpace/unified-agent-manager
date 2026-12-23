@@ -74,7 +74,7 @@ func openAssistedConversation(t *testing.T, fc *fakeClient, convID, model string
 	t.Helper()
 	p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	return p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: convID, Workdir: "/work", Events: &recSink{}, AssistedApprovalModel: model})
+	return p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s-1", ConversationID: convID, Workdir: "/work", Events: &recSink{}, AssistedApprovalModel: model, AssistedInstructions: "Require approval for: x."})
 }
 
 func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
@@ -86,7 +86,7 @@ func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
 	if len(fs.permModes) != 1 || fs.permModes[0].Mode != rpc.PermissionModeAssisted || fs.permModes[0].AssistedApprovalModel == nil || *fs.permModes[0].AssistedApprovalModel != "gpt-6-luna" || fs.sentAtPermMode != 0 {
 		t.Fatalf("set mode = %+v", fs.permModes)
 	}
-	if len(fs.configures) != 1 || fs.configures[0].AssistedApprovalInstructions == nil || *fs.configures[0].AssistedApprovalInstructions != assistedRules || !strings.HasPrefix(assistedRules, "Require approval for: ") {
+	if len(fs.configures) != 1 || fs.configures[0].AssistedApprovalInstructions == nil || *fs.configures[0].AssistedApprovalInstructions != "Require approval for: x." {
 		t.Fatalf("reviewer rules = %+v", fs.configures)
 	}
 	if !newWebProvider(nil, time.Hour).Capabilities().AssistedPermissions {
@@ -101,6 +101,13 @@ func TestOpenAppliesAssistedPermissionsWithTheExplicitReviewer(t *testing.T) {
 	plain := &fakeClient{}
 	if _, err := openAssisted(t, plain, ""); err != nil || len(plain.sessions[0].permModes) != 0 {
 		t.Fatalf("plain open = %v, modes %d", err, len(plain.sessions[0].permModes))
+	}
+	// The rules wait for a later change to Assisted.
+	later, err := openAssisted(t, &fakeClient{}, "")
+	mustOK(t, err)
+	mustOK(t, later.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(context.Background(), "gpt-6-luna"))
+	if got := later.(*conversation).sess.(*fakeSession).configures; len(got) != 1 || *got[0].AssistedApprovalInstructions != "Require approval for: x." {
+		t.Fatalf("reviewer rules after a change = %+v", got)
 	}
 }
 

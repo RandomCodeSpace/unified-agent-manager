@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"context"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -63,37 +62,25 @@ type shellCall struct {
 }
 
 // walkShellCalls gives fn each command of a shell call that starts in dir,
-// and of the keys a write_bash call sends to a running shell, until fn
-// refuses one. A script over maxReading is not read to its end.
+// until fn refuses one. A script over maxReading is not read to its end.
 func walkShellCalls(use agentapi.ToolUse, dir string, fn func(shellCall) string) string {
 	left := maxReading
 	return walkShellScript(shellText(use), 2, shellCall{dir: dir, back: dir, left: &left}, fn)
 }
 
-// shellText is the text a shell reads of a shell call, or of the keys a
-// write_bash call sends to one; "" for another tool.
+// shellText is the command of a shell call; "" for another tool.
 func shellText(use agentapi.ToolUse) string {
-	text, _ := use.Args["command"].(string)
-	if use.Tool == "write_bash" {
-		input, _ := use.Args["input"].(string)
-		return strings.ReplaceAll(input, "{enter}", "\n")
-	} else if permissionToolKind(use.Tool) != "shell" {
+	if permissionToolKind(use.Tool) != "shell" {
 		return ""
 	}
+	text, _ := use.Args["command"].(string)
 	return text
 }
 
-// shellPart is text a shell reads as one script; file is nil when it does
-// not parse.
-type shellPart struct {
-	text string
-	file *syntax.File
-}
-
-// shellParts are text whole, or its lines that parse and the others when it
-// does not: a shell runs the lines before and, at a prompt, after one it
-// cannot read. read is false when that takes more steps than are left.
-func shellParts(text string, left *int) (parts []shellPart, read bool) {
+// shellFile is text parsed whole, or its lines that parse when it does not: a
+// shell runs the lines before the one it cannot read. It is nil when that takes
+// more steps than are left.
+func shellFile(text string, left *int) *syntax.File {
 	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
 	parse := func(text string) *syntax.File {
 		if f, err := parser.Parse(strings.NewReader(text), ""); err == nil {
@@ -101,50 +88,22 @@ func shellParts(text string, left *int) (parts []shellPart, read bool) {
 		}
 		return nil
 	}
-	if *left -= len(text); *left < 0 {
-		return nil, false
+	if !spend(left, len(text)) {
+		return nil
 	}
 	if f := parse(text); f != nil {
-		return []shellPart{{text, f}}, true
+		return f
 	}
-	var lines, others []string
+	var lines []string
 	for line := range strings.SplitSeq(text, "\n") {
-		if *left -= lineSteps; *left < 0 {
-			return nil, false
-		}
-		if strings.TrimSpace(line) == "" {
-			continue
+		if !spend(left, lineSteps) {
+			return nil
 		}
 		if parse(line) != nil {
 			lines = append(lines, line)
-		} else {
-			others = append(others, line)
 		}
 	}
-	if text := strings.Join(lines, "\n"); text != "" {
-		parts = append(parts, shellPart{text, parse(text)})
-	}
-	if len(others) > 0 {
-		parts = append(parts, shellPart{strings.Join(others, "\n"), nil})
-	}
-	return parts, true
-}
-
-// keysWithLine is a write_bash call with the text earlier calls left on its
-// shell's line put before its own, and the text it leaves there itself.
-func (s *webSession) keysWithLine(use agentapi.ToolUse) (_ agentapi.ToolUse, shell, left string) {
-	if use.Tool != "write_bash" {
-		return use, "", ""
-	}
-	shell, _ = use.Args["shellId"].(string)
-	input, _ := use.Args["input"].(string)
-	use.Args = maps.Clone(use.Args)
-	use.Args["input"] = s.unfinished[shell] + input
-	left = shellText(use)
-	if _, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(left), ""); !syntax.IsIncomplete(err) {
-		left = left[strings.LastIndexByte(left, '\n')+1:]
-	}
-	return use, shell, left[max(0, len(left)-4096):]
+	return parse(strings.Join(lines, "\n"))
 }
 
 // walkShellScript is walkShellCalls for one script that starts as at says;
@@ -189,24 +148,19 @@ func walkShellScript(script string, depth int, at shellCall, fn func(shellCall) 
 			deny = fn(call)
 			return
 		}
-		// Keep literal commands on either side of an expansion, just as the
-		// permission check reads the script.
+		// Keep literal commands on either side of an expansion.
 		arg := c.Args[len(c.Args)-len(inner)+script]
-		for _, text := range (&shellValues{left: at.left}).wordTexts(arg.Parts, new(bool)) {
+		for _, text := range wordTexts(arg.Parts, at.left) {
 			if deny == "" {
 				deny = walkShellScript(text, depth-1, call, fn)
 			}
 		}
 	}
-	parts, _ := shellParts(script, at.left)
-	for _, part := range parts {
-		if part.file == nil {
-			continue
-		}
+	if file := shellFile(script, at.left); file != nil {
 		// A shell of its own (a subshell, a pipe) leaves the folder and
 		// variables of the one around it alone.
 		var around []*shellCall
-		syntax.Walk(part.file, func(n syntax.Node) bool {
+		syntax.Walk(file, func(n syntax.Node) bool {
 			var keep *shellCall
 			own := false
 			switch n := n.(type) {

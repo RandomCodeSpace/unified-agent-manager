@@ -365,7 +365,7 @@ func testPathsOutsideTheWorktree(t *testing.T, mode string) {
 	outside := filepath.Join(main, "a.go")
 	path := func(id, access, p string) agentapi.Interaction {
 		ix := reviewed(id, "approve", assistedApprovalModel)
-		ix.PathAccess, ix.Paths = access, []string{p}
+		ix.PathAccess, ix.Detail = access, p
 		return ix
 	}
 	allowed := func(id string) {

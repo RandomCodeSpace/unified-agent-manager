@@ -56,7 +56,7 @@ test('a file write asks with its diff and the path once; a long reason is cut', 
   );
 });
 
-test('Allow for this session, where Copilot offers it, stays secondary after two Allow once, and then covers the next request', async ({
+test('a grant for the session, where Copilot offers it, names what it allows, stays secondary after two Allow once, and then covers the next request', async ({
   page,
   project,
   model,
@@ -82,21 +82,21 @@ test('Allow for this session, where Copilot offers it, stays secondary after two
   // Copilot offers no session approval for a URL, and uam adds none.
   const fetch = conv.getByRole('group', { name: 'Fetch URL' });
   await expect(fetch.getByRole('button', { name: 'Allow once' })).toBeVisible();
-  await expect(fetch.getByRole('button', { name: 'Allow for this session' })).toHaveCount(0);
+  await expect(fetch.getByRole('button', { name: /in this session$/ })).toHaveCount(0);
   await fetch.getByRole('button', { name: 'Deny' }).click();
   await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
 
   await send(page, 'four writes');
   const card = (n: number) => conv.getByRole('group', { name: 'Write file' }).filter({ hasText: `s${n}.txt` });
   for (const n of [1, 2]) {
-    await expect(card(n).getByRole('button', { name: 'Allow for this session' })).toBeVisible();
+    await expect(card(n).getByRole('button', { name: 'Allow all writing of files in this session' })).toBeVisible();
     // The main button stands last, at the right.
     await expect(card(n).getByRole('button').last()).toHaveText('Allow once');
     await card(n).getByRole('button', { name: 'Allow once' }).click();
   }
   await expect(card(3).getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(card(3).getByRole('button').last()).toHaveText('Allow once');
-  await card(3).getByRole('button', { name: 'Allow for this session' }).click();
+  await card(3).getByRole('button', { name: 'Allow all writing of files in this session' }).click();
   // The session approval covers the fourth write: no card.
   await expect(conv.getByText('Four written.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -120,7 +120,6 @@ test('a destructive shell request says why and has no main button; a harmless on
         },
       },
     ],
-    'Cleaned.',
   ]);
   await startThread(page, project, 'touch then clean');
   const cards = conversation(page).getByRole('group', { name: 'Run shell command' });
@@ -136,7 +135,7 @@ test('a destructive shell request says why and has no main button; a harmless on
     await deny.evaluate(background),
   );
   // The session option says what it allows and until when.
-  await harmless.getByRole('button', { name: 'Allow for this session' }).hover();
+  await harmless.getByRole('button', { name: 'Allow all touch commands in this session' }).hover();
   await expect(page.getByRole('tooltip')).toHaveText(
     'Allows every touch command without asking until this Copilot session ends.',
   );
@@ -161,7 +160,8 @@ test('a destructive shell request says why and has no main button; a harmless on
   expect(await once.evaluate(background)).toBe(await risky.getByRole('button', { name: 'Deny' }).evaluate(background));
   await expect(risky.getByRole('button').last()).toHaveText('Allow once');
   await risky.getByRole('button', { name: 'Deny' }).click();
-  await expect(threadState(page, 'Finished')).toBeVisible();
+  // Copilot asked for it, and ends the turn on a denial.
+  await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
 });
 
 async function watchPermissionCards(page: Page) {
@@ -261,78 +261,50 @@ test('Assisted is refused with the reason while its reviewer model is not offere
   expect(fs.existsSync(path.join(workdir, 'assisted.txt'))).toBe(false);
 });
 
-test('a held shell request waits on a card that says why; Allow all holds none', async ({
+test('a command that uses UAM waits on a card that says why; Allow all holds none', async ({
   page,
   project,
   model,
-  workdir,
 }) => {
-  fs.writeFileSync(path.join(workdir, '.env'), 'SECRET_MARKER=1\n');
-  model.reply('warm for the env', 'Warm.');
-  model.toolRound(
-    'read the env',
-    [{ id: 'call_env', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env' } }],
-    'Env read.',
-  );
-  model.toolRound(
-    'read it once more',
-    [{ id: 'call_env_again', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env again' } }],
-    'Env not read.',
-  );
-  model.toolRound(
-    'read it in allow all',
-    [{ id: 'call_env_yolo', name: 'bash', arguments: { command: 'cat .env', description: 'Read the env' } }],
-    'Env read in Allow all.',
-  );
-  model.toolRound(
-    'run the computed command',
-    [
-      {
-        id: 'call_computed',
-        name: 'bash',
-        arguments: { command: 'X=\'printf "held\\n" > held.txt\'; eval "$X"', description: 'Write a computed line' },
-      },
-    ],
-    'Computed ran.',
-  );
-  await startThread(page, project, 'warm for the env');
+  // The text names UAM's command, and the command itself only prints it.
+  const uses = (id: string) => [
+    { id, name: 'bash', arguments: { command: 'echo "uam web" MARKER', description: 'Name UAM' } },
+  ];
+  model.reply('warm for uam', 'Warm.');
+  model.toolRound('name uam', uses('call_uam'), 'UAM named.');
+  model.toolRound('name it once more', uses('call_uam_again'), 'UAM not named.');
+  model.toolRound('name it in allow all', uses('call_uam_yolo'), 'UAM named in Allow all.');
+  await startThread(page, project, 'warm for uam');
   await expect(threadState(page, 'Finished')).toBeVisible();
 
-  // The CLI runs a plain read without asking; uam makes it ask, and holds the request.
-  await send(page, 'read the env');
-  const card = conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'cat .env' });
+  // uam makes the CLI ask, and holds the request.
+  await send(page, 'name uam');
+  const card = conversation(page).getByRole('group', { name: 'Run shell command' }).filter({ hasText: 'MARKER' });
   await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(threadState(page, 'Needs permission')).toBeVisible();
   // The card says why uam asks; it once read "No reason provided".
-  const why = 'It names a credential file or a private folder of UAM or Copilot, so no mode runs it without the owner.';
+  const why =
+    "It names UAM's own command, port or address. UAM works with the owner's rights, so only the owner can allow this.";
   await expect(card).toContainText(why);
   await expect(card).not.toContainText('No reason provided');
-  expect(toolResult(model, 'call_env')).toBeUndefined();
+  expect(toolResult(model, 'call_uam')).toBeUndefined();
   await card.getByRole('button', { name: 'Allow once' }).click();
-  await expect(conversation(page).getByText('Env read.')).toBeVisible();
-  expect(toolResult(model, 'call_env')).toContain('SECRET_MARKER');
+  await expect(conversation(page).getByText('UAM named.')).toBeVisible();
+  expect(toolResult(model, 'call_uam')).toContain('MARKER');
 
   // Denied, the agent reads the same reason.
-  await send(page, 'read it once more');
-  await conversation(page)
-    .getByRole('group', { name: 'Run shell command' })
-    .filter({ hasText: 'cat .env' })
-    .getByRole('button', { name: 'Deny' })
-    .click();
-  await expect(conversation(page).getByText('Env not read.')).toBeVisible();
-  expect(toolResult(model, 'call_env_again')).toContain(why);
-  expect(toolResult(model, 'call_env_again')).not.toContain('SECRET_MARKER');
+  await send(page, 'name it once more');
+  await card.getByRole('button', { name: 'Deny' }).click();
+  await expect(conversation(page).getByText('UAM not named.')).toBeVisible();
+  expect(toolResult(model, 'call_uam_again')).toContain(why);
 
-  // Allow all holds nothing for the owner: both requests run with no card.
+  // Allow all holds nothing for the owner: the command runs with no card.
   await expect(threadState(page, 'Finished')).toBeVisible();
   await pickMode(page, 'Allow all');
   await watchPermissionCards(page);
-  await send(page, 'read it in allow all');
-  await expect(conversation(page).getByText('Env read in Allow all.')).toBeVisible();
+  await send(page, 'name it in allow all');
+  await expect(conversation(page).getByText('UAM named in Allow all.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  expect(toolResult(model, 'call_env_yolo')).toContain('SECRET_MARKER');
-  await send(page, 'run the computed command');
-  await expect(conversation(page).getByText('Computed ran.')).toBeVisible();
-  expect(fs.readFileSync(path.join(workdir, 'held.txt'), 'utf8')).toBe('held\n');
+  expect(toolResult(model, 'call_uam_yolo')).toContain('MARKER');
   expect(await page.evaluate(() => (window as unknown as { cardsSeen: number }).cardsSeen)).toBe(0);
 });

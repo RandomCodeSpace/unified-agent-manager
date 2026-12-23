@@ -176,9 +176,6 @@ type webSession struct {
 	// askedCalls are the tool calls preToolUse made ask; their requests
 	// wait for the owner until answered; not persisted.
 	askedCalls []string
-	// unfinished is the text write_bash calls left on the line of each open
-	// shell, by its ID; not persisted.
-	unfinished map[string]string
 	// Owner decisions are local to this turn, never persisted or inherited.
 	approval          *ownerApproval
 	declinedApprovals map[string]bool
@@ -609,8 +606,6 @@ type webSession struct {
 
 type interaction struct {
 	agentapi.Interaction
-	// patterns are the file name patterns a search tool is given.
-	patterns []string
 	// answering is set while this service's answer is with the provider, so
 	// a concurrent second answer is refused instead of racing it.
 	answering bool
@@ -624,7 +619,8 @@ type interaction struct {
 	autoRetried bool
 	// shipped is set when the owner's Ship allowed it (ship.go).
 	shipped bool
-	// ownerDenied is set once the owner denied this permission request.
+	// ownerDenied is set while the owner's Deny of this permission request is
+	// given, and stays once it is.
 	ownerDenied bool
 	// told is set once the creator of a started Thread was told the owner
 	// has this request (childAskLocked).

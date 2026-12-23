@@ -7,6 +7,7 @@ topics: [approvals, safety, allow-all, assisted, autopilot, git-guard, terminal]
 covers:
   - internal/adapter/copilot/sandbox.go
   - internal/adapter/copilot/git_rules.go
+  - internal/web/own_api.go
   - internal/web/terminal/
   - web/e2e/act-permissions.spec.ts
   - web/e2e/act-autopilot-setting.spec.ts
@@ -33,17 +34,19 @@ command that runs as your user.
 ## Approvals and questions
 
 New Threads start in **Safe** unless you change the default in **Settings
-→ Threads → New threads**. In Safe, UAM leaves permission requests for
-you. Copilot can run some actions without requesting permission. UAM and
+→ Threads → New threads**. In Safe, Copilot decides what needs your permission,
+and in [[#Assisted]] its reviewer answers some of these requests. UAM only adds
+the question for [[#Commands that use UAM|its own commands]]. UAM and
 provider rules can also refuse an action before you see a card.
 
 A Thread that waits shows **Permission** or **Answer** in the sidebar.
 
 **A permission.** Read the command, the path or the address, and the reason. Then
-choose **Allow once** or **Deny**. **Allow for this session** also covers later
-actions: read what it covers first. The menu of the shield lists what you allowed in
-this way. **Revoke** there ends all of it. In Assisted, a model can write the summary
-of a command, so read the command itself.
+choose **Allow once** or **Deny**. A button such as **Allow all touch commands in
+this session** also covers later actions. The text above the buttons names all that
+it allows, so read it first. The menu of the shield lists what you allowed in this
+way. **Revoke** there ends all of it. In Assisted, a model can write the summary of a
+command, so read the command itself.
 
 **A question.** Select an option or type your own answer, then choose **Answer**.
 **Decline** gives no answer. When the agent asks more than one question, each has
@@ -105,7 +108,7 @@ outside the Project and open web pages without asking.
 - All agents can work and use Git in other Projects, also subagents, child Threads and
   routines.
 - **When you switch to Allow all, UAM can approve waiting requests at once**, also
-  those under [[#Never automatic]] and [[#Leaving the sandbox]]. Answer or deny
+  those under [[#Commands that use UAM]] and [[#Leaving the sandbox]]. Answer or deny
   them first. If you switch back, these approvals stay.
 - UAM still asks you when the policy of your organization wants a person, and
   when it cannot read a request.
@@ -137,33 +140,29 @@ of Projects do not change.
 
 ## Assisted
 
-A reviewer model reads each permission request. UAM allows the request only if
-the reviewer approves it and UAM's own rules permit it. All others wait for you.
+Copilot's reviewer model reads the permission requests. If it approves one, UAM
+allows it. All others wait for you.
 
-The reviewer has the instruction to leave these to you: credentials outside the
-folder, deleting outside it, a push to main or master, a force push, and sending
-code to a host that you did not name. This is an instruction to a model. The
-rules under [[#Never automatic]] apply in each case.
+UAM gives the reviewer one instruction: leave
+[[#Commands that use UAM|commands and web requests that use UAM]] to you. All other
+decisions are its own. **It is a model, so it can be wrong.**
 
 If Assisted is not available, new Threads start in Safe and say why. Routines
 cannot use Assisted.
 
-## Never automatic
+## Commands that use UAM
 
-In Safe and Assisted, UAM always leaves these requests to you:
+`uam thread`, `uam web` and requests to UAM's own address work with your rights.
+In Safe and Assisted, UAM always leaves them to you, also if the reviewer
+approves or if you allowed such commands for the session.
 
-- credentials and private folders, such as SSH keys, cloud and Git sign-ins,
-  `.env` files, tokens and the data of UAM and Copilot;
-- commands and web requests that go to UAM itself;
-- commands that UAM cannot read completely, for example with variables, wildcards
-  or a name put together from parts.
+In Assisted, this also applies to what an MCP tool gets. A tool that you allowed for
+the session does not ask again.
 
-UAM can also refuse without asking you. This happens when an agent types a
-protected command into a running shell, and when too many commands already wait.
-Tell the agent to run the command on its own.
-
-UAM reads the text of a command. It cannot predict all that a shell or a script
-does.
+UAM looks for these commands, its port and its public addresses in the text of the
+request. Thus it can also ask about a harmless command that has the same words or
+number, and it cannot predict all that a script does. If too many of these commands
+wait, UAM refuses the next one.
 
 ## Leaving the sandbox
 

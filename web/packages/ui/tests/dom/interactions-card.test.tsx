@@ -61,10 +61,10 @@ test('a shell request the provider lets you allow for the session offers it', ()
     id: 's',
     title: 'Run shell command',
     detail: 'go test ./...',
-    options: [options[0], { id: 'approve_session', label: 'Allow for this session' }, options[1]],
+    options: [options[0], { id: 'approve_session', label: 'Allow all go test commands in this session' }, options[1]],
   };
   render(<InteractionCard session={session} interaction={shell} onUpdate={() => {}} />);
-  expect(screen.getByRole('button', { name: 'Allow for this session' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Allow all go test commands in this session' })).toBeTruthy();
   expect(document.querySelector('pre')!.textContent).toBe('go test ./...');
 });
 
@@ -215,7 +215,7 @@ test("a composer question's choices show inline code as code, and a short viewpo
 const once = { id: 'approve_once', label: 'Allow once', allow_once: true };
 const sessionWide = {
   id: 'approve_session',
-  label: 'Allow for this session',
+  label: 'Allow all reading of files in this session',
   hint: 'Allows every file read without asking until this Copilot session ends.',
 };
 const deny = { id: 'reject', label: 'Deny', reject: true };
@@ -234,7 +234,7 @@ test('Allow once stays the primary, last, even when the provider lists the sessi
     );
     expect(footer()).toEqual([
       { name: 'Deny', variant: 'neutral' },
-      { name: 'Allow for this session', variant: 'warning' },
+      { name: 'Allow all reading of files in this session', variant: 'warning' },
       { name: 'Allow once', variant: 'primary' },
     ]);
     unmount();
@@ -250,7 +250,8 @@ test('a wider grant says what it reaches in words, beside the one-time scope', (
     />,
   );
   expect(screen.getByText('Allow once applies to this request only.')).toBeTruthy();
-  expect(screen.getByText(/Allows every file read without asking/)).toBeTruthy();
+  // The button names the grant; the line under the request does not say the name again.
+  expect(screen.getByText(sessionWide.hint)).toBeTruthy();
 });
 
 test('without a wider grant there is no scope note; Deny is neutral, not red', () => {
@@ -275,7 +276,7 @@ test('a risky request keeps all actions neutral and explains the wider grant', (
   render(<InteractionCard session={session} interaction={risky} onUpdate={() => {}} />);
   expect(footer()).toEqual([
     { name: 'Deny', variant: 'neutral' },
-    { name: 'Allow for this session', variant: 'neutral' },
+    { name: 'Allow all reading of files in this session', variant: 'neutral' },
     { name: 'Allow once', variant: 'neutral' },
   ]);
   expect(screen.getByText(/Allows every file read without asking/)).toBeTruthy();

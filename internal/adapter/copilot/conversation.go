@@ -43,6 +43,7 @@ type conversation struct {
 	// with their callbacks by request ID.
 	links            requestLinks
 	stoppedSubagents map[string]bool
+	assistedRules    string // OpenRequest.AssistedInstructions
 	assistedModel    string // the reviewer of the assisted mode last applied, "" in manual
 	tr               *transcript
 	subs             *subagentLog

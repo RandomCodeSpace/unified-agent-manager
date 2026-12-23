@@ -17,6 +17,13 @@ import (
 
 func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 	t.Parallel()
+	// The option for the session names what it allows.
+	labels := map[string]string{
+		"write": "Allow all writing of files in this session", "read": "Allow all reading of files in this session",
+		"shell": "Allow all rm, git push commands in this session", "memory": "Allow storing memories in this session",
+		"MCP tool": "Allow the MCP tool project/search in this session", "MCP tool with a display name": "Allow the MCP tool project/search in this session",
+		"custom tool": "Allow the tool deploy in this session",
+	}
 	for _, tc := range []struct {
 		name, title string
 		prompt      rpc.PermissionPromptRequest
@@ -24,6 +31,7 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 		approval    rpc.PermissionDecisionApproveForSessionApproval
 	}{
 		{"shell escalation", "Run shell command", &rpc.PermissionPromptRequestCommands{FullCommandText: "build release", Warning: option("untrusted script"), RequestSandboxBypass: option(true), RequestSandboxBypassReason: option("needs network")}, []string{"build release", "Warning: untrusted script", "outside the sandbox", "needs network"}, nil},
+		{"shell", "Run shell command", &rpc.PermissionPromptRequestCommands{FullCommandText: "rm a && git push", CanOfferSessionApproval: true, CommandIdentifiers: []string{"r\u202em", "git push"}}, []string{"rm a && git push"}, &rpc.PermissionDecisionApproveForSessionApprovalCommands{CommandIdentifiers: []string{"r\u202em", "git push"}}},
 		{"write", "Write file", &rpc.PermissionPromptRequestWrite{FileName: "app.go", Diff: "-old\n+new", CanOfferSessionApproval: true}, []string{"app.go", "-old\n+new"}, &rpc.PermissionDecisionApproveForSessionApprovalWrite{}},
 		{"write without session approval", "Write file", &rpc.PermissionPromptRequestWrite{FileName: "app.go", Diff: "+new"}, []string{"app.go", "+new"}, nil},
 		{"read", "Read file", &rpc.PermissionPromptRequestRead{Path: "/work/config"}, []string{"/work/config"}, &rpc.PermissionDecisionApproveForSessionApprovalRead{}},
@@ -35,7 +43,7 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 		{"custom tool", "Run tool deploy", &rpc.PermissionPromptRequestCustomTool{ToolName: "deploy", Args: map[string]string{"environment": "staging"}}, []string{"environment", "staging"}, &rpc.PermissionDecisionApproveForSessionApprovalCustomTool{ToolName: "deploy"}},
 		{"memory", "Store memory", &rpc.PermissionPromptRequestMemory{Fact: "use Go 1.26.5"}, []string{"use Go 1.26.5"}, &rpc.PermissionDecisionApproveForSessionApprovalMemory{}},
 		{"hook", "Confirm deploy", &rpc.PermissionPromptRequestHook{ToolName: "deploy", HookMessage: option("Requires review"), ToolArgs: map[string]string{"target": "staging"}}, []string{"Requires review", "target", "staging"}, nil},
-		{"hook on a shell call", "Run shell command", &rpc.PermissionPromptRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "cat .env", "description": "Read it"}}, []string{"cat .env"}, nil},
+		{"hook on a shell call", "Run shell command", &rpc.PermissionPromptRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "uam web status", "description": "Read it"}}, []string{"uam web status"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := openWeb(t)
@@ -46,8 +54,8 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 			if ix == nil || ix.Title != tc.title || ix.State != agentapi.InteractionPending {
 				t.Fatalf("permission = %+v", ix)
 			}
-			if _, path := tc.prompt.(*rpc.PermissionPromptRequestPath); path != (ix.PathAccess == "shell" && len(ix.Paths) == 2) {
-				t.Fatalf("path access = %q %q", ix.PathAccess, ix.Paths)
+			if _, path := tc.prompt.(*rpc.PermissionPromptRequestPath); path != (ix.PathAccess == "shell") {
+				t.Fatalf("path access = %q", ix.PathAccess)
 			}
 			for _, detail := range tc.details {
 				if !strings.Contains(ix.Detail, detail) {
@@ -58,8 +66,8 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 			for _, opt := range ix.Options {
 				if opt.ID == "approve_session" {
 					hasSessionOption = true
-					if opt.AllowOnce {
-						t.Fatalf("session option marked for automatic approval: %+v", opt)
+					if opt.AllowOnce || opt.Label != labels[tc.name] {
+						t.Fatalf("session option = %+v, want one for the owner alone that reads %q", opt, labels[tc.name])
 					}
 				}
 			}
@@ -81,42 +89,73 @@ func TestWebPermissionDetailsAndSessionScope(t *testing.T) {
 	}
 }
 
-// A request carries its command and the files and address it names to the
-// host's checks, from the request or from its prompt.
-func TestWebPermissionCarriesItsCommandAndFiles(t *testing.T) {
+// Names that do not fit on the button stay in the text above it, and the answer
+// the service saves is still the button's text.
+func TestWebSessionScopeWithLongNames(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("n", 5000)
+	for name, tc := range map[string]struct {
+		prompt      rpc.PermissionPromptRequest
+		label, hint string
+	}{
+		"shell":       {&rpc.PermissionPromptRequestCommands{FullCommandText: long, CanOfferSessionApproval: true, CommandIdentifiers: []string{long, "rm"}}, "Allow all commands of these kinds in this session", "Allows every " + long + " or rm command without asking until this Copilot session ends."},
+		"MCP tool":    {&rpc.PermissionPromptRequestMCP{ServerName: "project", ToolName: long}, "Allow this MCP tool in this session", "Allows the MCP tool project/" + long + " without asking until this Copilot session ends."},
+		"custom tool": {&rpc.PermissionPromptRequestCustomTool{ToolName: long}, "Allow this tool in this session", "Allows the tool " + long + " without asking until this Copilot session ends."},
+	} {
+		h := openWeb(t)
+		req := shellRequest("permission")
+		req.PromptRequest = tc.prompt
+		h.fs.onEvent(ev("request", req))
+		mustOK(t, h.conv.Respond(context.Background(), req.RequestID, agentapi.Answer{Decision: "approve_session"}))
+		ix := h.sink.interaction(req.RequestID)
+		if o := ix.Options[1]; o.Label != tc.label || o.Hint != tc.hint || ix.Resolution != tc.label {
+			t.Errorf("%s: button %q, text %q, answer %q", name, o.Label, o.Hint, ix.Resolution)
+		}
+	}
+}
+
+// A request carries its command and the addresses it names to the host's
+// checks, from the request or from its prompt.
+func TestWebPermissionCarriesItsCommandAndAddresses(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		request rpc.PermissionRequest
 		prompt  rpc.PermissionPromptRequest
 		command string
-		files   []string
 		urls    []string
 	}{
-		{"shell", &rpc.PermissionRequestShell{FullCommandText: "cat notes"}, nil, "cat notes", nil, nil},
-		{"shell prompt only", nil, &rpc.PermissionPromptRequestCommands{FullCommandText: "cat notes"}, "cat notes", nil, nil},
-		{"shell asking for paths", &rpc.PermissionRequestShell{FullCommandText: "cat /outside/a"}, &rpc.PermissionPromptRequestPath{AccessKind: rpc.PermissionPromptRequestPathAccessKindShell, Paths: []string{"/outside/a"}}, "cat /outside/a", nil, nil},
-		{"path prompt only", nil, &rpc.PermissionPromptRequestPath{AccessKind: rpc.PermissionPromptRequestPathAccessKindShell, Paths: []string{"/outside/a"}, FullCommandText: option("cat /outside/a")}, "cat /outside/a", nil, nil},
-		{"read", &rpc.PermissionRequestRead{Path: "/work/config"}, nil, "", []string{"/work/config"}, nil},
-		{"read prompt only", nil, &rpc.PermissionPromptRequestRead{Path: "/work/config"}, "", []string{"/work/config"}, nil},
-		{"write", &rpc.PermissionRequestWrite{FileName: "app.go"}, nil, "", []string{"app.go"}, nil},
-		{"write prompt only", nil, &rpc.PermissionPromptRequestWrite{FileName: "app.go"}, "", []string{"app.go"}, nil},
-		{"write in both", &rpc.PermissionRequestWrite{FileName: "app.go"}, &rpc.PermissionPromptRequestWrite{FileName: "app.go"}, "", []string{"app.go"}, nil},
-		{"fetch", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, nil, "", nil, []string{"https://example.com/a"}},
-		{"fetch prompt only", nil, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", nil, []string{"https://example.com/a"}},
-		{"fetch in both", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", nil, []string{"https://example.com/a"}},
-		{"hook on a shell call", &rpc.PermissionRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "cat .env"}}, &rpc.PermissionPromptRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "cat .env"}}, "cat .env", nil, nil},
-		{"hook on another tool", &rpc.PermissionRequestHook{ToolName: "deploy", ToolArgs: map[string]any{"command": "x"}}, nil, "", nil, nil},
-		{"fetch prompt differs", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/b"}, "", nil, []string{"https://example.com/a", "https://example.com/b"}},
+		{"shell", &rpc.PermissionRequestShell{FullCommandText: "cat notes"}, nil, "cat notes", nil},
+		{"shell prompt only", nil, &rpc.PermissionPromptRequestCommands{FullCommandText: "cat notes"}, "cat notes", nil},
+		{"shell asking for paths", &rpc.PermissionRequestShell{FullCommandText: "cat /outside/a"}, &rpc.PermissionPromptRequestPath{AccessKind: rpc.PermissionPromptRequestPathAccessKindShell, Paths: []string{"/outside/a"}}, "cat /outside/a", nil},
+		{"path prompt only", nil, &rpc.PermissionPromptRequestPath{AccessKind: rpc.PermissionPromptRequestPathAccessKindShell, Paths: []string{"/outside/a"}, FullCommandText: option("cat /outside/a")}, "cat /outside/a", nil},
+		{"fetch", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, nil, "", []string{"https://example.com/a"}},
+		{"fetch prompt only", nil, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", []string{"https://example.com/a"}},
+		{"fetch in both", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/a"}, "", []string{"https://example.com/a"}},
+		{"hook on a shell call", &rpc.PermissionRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "uam web status"}}, &rpc.PermissionPromptRequestHook{ToolName: "bash", ToolArgs: map[string]any{"command": "uam web status"}}, "uam web status", nil},
+		{"hook on another tool", &rpc.PermissionRequestHook{ToolName: "deploy", ToolArgs: map[string]any{"command": "x"}}, nil, "", nil},
+		{"fetch prompt differs", &rpc.PermissionRequestURL{URL: "https://example.com/a"}, &rpc.PermissionPromptRequestURL{URL: "https://example.com/b"}, "", []string{"https://example.com/a", "https://example.com/b"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := openWeb(t)
 			h.fs.onEvent(ev("request", &rpc.PermissionRequestedData{RequestID: "permission", PermissionRequest: tc.request, PromptRequest: tc.prompt}))
 			ix := h.sink.interaction("permission")
-			if ix == nil || ix.Command != tc.command || !slices.Equal(ix.Files, tc.files) || !slices.Equal(ix.URLs, tc.urls) || ix.FileWrite != strings.HasPrefix(tc.name, "write") {
-				t.Fatalf("permission = %+v, want command %q files %q addresses %q", ix, tc.command, tc.files, tc.urls)
+			if ix == nil || ix.Command != tc.command || !slices.Equal(ix.URLs, tc.urls) {
+				t.Fatalf("permission = %+v, want command %q addresses %q", ix, tc.command, tc.urls)
 			}
 		})
+	}
+	// A request for a tool carries the texts of its arguments as they are.
+	args := map[string]any{"note": "first\nuam web stop", "to": []any{map[string]any{"port": 8443.0}}}
+	for name, request := range map[string]rpc.PermissionRequest{
+		"MCP tool":    &rpc.PermissionRequestMCP{ServerName: "s", ToolName: "t", Args: args},
+		"custom tool": &rpc.PermissionRequestCustomTool{ToolName: "t", Args: args},
+	} {
+		h := openWeb(t)
+		h.fs.onEvent(ev("request", &rpc.PermissionRequestedData{RequestID: "permission", PermissionRequest: request}))
+		if ix := h.sink.interaction("permission"); ix == nil || ix.Command != "" || !strings.Contains(ix.ToolArgs, "first\nuam web stop") || !strings.Contains(ix.ToolArgs, "port:8443]") {
+			t.Errorf("%s = %+v, want the texts of its arguments", name, ix)
+		}
 	}
 	// A shell request says the folder its command runs in.
 	h, cwd := openWeb(t), "/work/sub"

@@ -581,6 +581,8 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	}
 	mgr := NewManager(st, cfg.Providers)
 	mgr.bootService = cfg.BootService
+	// Before Start: a Thread it opens must know this service's address.
+	mgr.setOwnAPI(ln.Addr().String(), origins)
 	mgr.usageHome, err = os.UserHomeDir()
 	if err != nil {
 		return fmt.Errorf("locate harness usage: %w", err)
@@ -597,7 +599,6 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		return err
 	}
 	defer srv.Close()
-	mgr.setOwnAPI(ln.Addr().String(), origins)
 	state := DaemonState{
 		PID: os.Getpid(), StartTime: daemonruntime.ProcStartTime(os.Getpid()), Listen: ln.Addr().String(),
 		PublicOrigins: origins, LogHeaders: cfg.LogHeaders, NetworkEnv: daemonruntime.NetworkEnvSet(), Version: cfg.Version, StartedAt: time.Now().UTC(),

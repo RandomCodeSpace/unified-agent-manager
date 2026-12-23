@@ -34,7 +34,7 @@ export function PermissionMenu({
 }>) {
   const { session, newTask, subagent, locked } = task;
   const { mode, autopilot } = settings;
-  // "Allow for this session" grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
+  // Session grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
   const grants =
     newTask || subagent || mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
   const face = permissionFace(task, settings, grants.length);

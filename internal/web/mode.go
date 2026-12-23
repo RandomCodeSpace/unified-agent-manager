@@ -129,7 +129,8 @@ func (m *Manager) syncAssisted(provider string) {
 // that option (the provider's policy says a person must decide) stay with
 // the user. Assisted answers with the decision its review carries, none when
 // the provider's policy or the request (one to leave the sandbox) leaves it to
-// a person, and also holds sensitive requests and calls preToolUse made ask.
+// a person, and also holds requests that use UAM itself (usesUAMLocked) and
+// calls preToolUse made ask.
 // It reports whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	ix.Hold = ""
@@ -148,7 +149,7 @@ func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 		if s.askedLocked(ix) {
 			return false
 		}
-		if ix.Hold = m.neverAutoWhyLocked(s, ix); ix.Hold == "" && ix.LeavesSandbox && decision == "" {
+		if ix.Hold = m.usesUAMLocked(append([]string{ix.Command, ix.ToolArgs}, ix.URLs...)...); ix.Hold == "" && ix.LeavesSandbox && decision == "" {
 			ix.Hold = sandboxHold
 		}
 		if ix.Hold != "" {

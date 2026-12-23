@@ -544,7 +544,7 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	}
 	// The turn may have ended meanwhile, with no drain or pause for what is
 	// left: only a completed one lets the queue go on.
-	if s.state() == StateCompleted {
+	if s.letsQueueGoOn() {
 		m.kickDrainLocked(s)
 	} else if !busy(s.state()) {
 		m.pauseQueueLocked(s)
@@ -692,7 +692,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 			s.queueChanged = true
 			// The turn may have ended while the queue was empty. Never
 			// retry a refused steer into the same running turn.
-			if s.state() == StateCompleted {
+			if s.letsQueueGoOn() {
 				m.kickDrainLocked(s)
 			} else if !busy(s.state()) {
 				m.pauseQueueLocked(s)

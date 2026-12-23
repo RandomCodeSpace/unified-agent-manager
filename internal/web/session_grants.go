@@ -9,7 +9,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// maxDeniedScan bounds how many of the newest items deniedLast reads for a
+// maxDeniedScan bounds how many of the newest items endingDenial reads for a
 // reply after the denial.
 const maxDeniedScan = 400
 
@@ -19,9 +19,9 @@ func (s *Server) sessionGrantRoutes(mux *http.ServeMux) {
 	})
 }
 
-// ClearSessionGrants drops every "Allow for this session" grant of the
-// Thread's open conversation. The provider cannot drop one grant alone, so
-// Revoke on any grant clears them all. The grants given before the clear no
+// ClearSessionGrants drops every session grant ("Allow all … in this session")
+// of the Thread's open conversation. The provider cannot drop one grant alone,
+// so Revoke on any grant clears them all. The grants given before the clear no
 // longer show (GrantsClearedAt).
 func (m *Manager) ClearSessionGrants(id string) (SessionSummary, error) {
 	m.mu.Lock()
@@ -65,17 +65,36 @@ func (m *Manager) ClearSessionGrants(id string) (SessionSummary, error) {
 	return m.summaryLocked(s), nil
 }
 
-// deniedLast is the request the owner denied that ended the Thread's last
-// turn: the first line of its detail, else its title. It is empty unless the
-// turn finished with that denial as the main agent's last request and no
-// reply after it.
+// deniedLast names the request of endingDenial while the Thread rests on that
+// turn: the first line of its detail, else its title.
 func (s *webSession) deniedLast() string {
-	if s.state() != StateCompleted || len(s.turnTimings) == 0 {
+	if s.state() != StateCompleted {
 		return ""
+	}
+	ix := s.endingDenial()
+	if ix == nil {
+		return ""
+	}
+	detail, _, _ := strings.Cut(strings.TrimSpace(ix.Detail), "\n\n")
+	return clipRunes(firstNonEmpty(firstLine(detail), ix.Title), maxAskRunes)
+}
+
+// letsQueueGoOn reports whether the Thread rests on a completed turn that the
+// owner did not end with a Deny: that stops the work, as their Stop does.
+func (s *webSession) letsQueueGoOn() bool {
+	return s.state() == StateCompleted && s.endingDenial() == nil
+}
+
+// endingDenial is the request the owner denied that ended the Thread's last
+// turn. It is nil unless the turn completed with that denial as the main
+// agent's last request and no reply after it.
+func (s *webSession) endingDenial() *interaction {
+	if len(s.turnTimings) == 0 {
+		return nil
 	}
 	turn := s.turnTimings[len(s.turnTimings)-1]
 	if turn.State != StateCompleted {
-		return ""
+		return nil
 	}
 	var last *interaction
 	for i := len(s.interactions) - 1; i >= 0; i-- {
@@ -85,7 +104,7 @@ func (s *webSession) deniedLast() string {
 		}
 	}
 	if last == nil || !last.ownerDenied || last.Time.Before(turn.StartedAt) {
-		return ""
+		return nil
 	}
 	for i, n := len(s.items)-1, 0; i >= 0 && n < maxDeniedScan; i, n = i-1, n+1 {
 		it := &s.items[i] // items are large; never copy them to look
@@ -93,9 +112,8 @@ func (s *webSession) deniedLast() string {
 			break
 		}
 		if it.AgentID == "" && it.Kind == agentapi.ItemAssistant && strings.TrimSpace(it.Text) != "" {
-			return ""
+			return nil
 		}
 	}
-	detail, _, _ := strings.Cut(strings.TrimSpace(last.Detail), "\n\n")
-	return clipRunes(firstNonEmpty(firstLine(detail), last.Title), maxAskRunes)
+	return last
 }

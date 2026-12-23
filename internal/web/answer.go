@@ -74,6 +74,8 @@ func (m *Manager) Answer(id, interactionID string, answer agentapi.Answer) (agen
 		return agentapi.Interaction{}, newError(http.StatusGone, msgInteractionExpired)
 	}
 	ix.answering = true
+	// Known before the answer is given: the turn's end can overtake its reply.
+	ix.ownerDenied = ix.Kind == agentapi.InteractionPermission && state == agentapi.InteractionRejected
 	var lift stopLift
 	if lifts {
 		lift = m.releaseStopLocked(s)
@@ -142,15 +144,12 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 	wasYolo := ix.yolo
 	if err != nil {
 		// Not answered: the request is the user's again.
-		ix.yolo, ix.assisted, ix.switched = false, false, false
+		ix.yolo, ix.assisted, ix.switched, ix.ownerDenied = false, false, false, false
 	}
 	switch {
 	case err == nil:
 		m.countAnswer(ix.Interaction, answer)
 		s.askedCalls = slices.DeleteFunc(s.askedCalls, func(id string) bool { return id != "" && id == ix.ToolCallID })
-		if st, _ := resolution(ix.Interaction, answer); !wasYolo && ix.Kind == agentapi.InteractionPermission && st == agentapi.InteractionRejected {
-			ix.ownerDenied = true
-		}
 		if ix.State == agentapi.InteractionPending {
 			ix.State, ix.Resolution = resolution(ix.Interaction, answer)
 			ix.DecidedAt = m.now()

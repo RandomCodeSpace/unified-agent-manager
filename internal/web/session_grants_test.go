@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -153,6 +154,69 @@ func TestDeniedNamesTheRequestThatEndedTheTurn(t *testing.T) {
 		s := mustSummary(t, m, sum.ID)
 		return s.State == StateCompleted && s.Denied == ""
 	})
+}
+
+// A Deny that ends the turn holds the queued messages until the owner resumes
+// the queue, however the turn's end and the answer cross. The agent that went
+// on after the Deny finished its turn, so the queue goes on too.
+func TestADenyThatEndsTheTurnPausesTheQueue(t *testing.T) {
+	t.Parallel()
+	for name, pauses := range map[string]bool{"after the answer": true, "before the answer returns": true, "while a message joins the turn": true, "with a reply": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			sum, conv := createSession(t, m, prov)
+			mustSubmit(t, m, sum.ID, "first", mustUUID(t), ModeSend, SubmissionAccepted)
+			conv.EmitTurn(agentapi.TurnWorking, "")
+			conv.EmitInteraction(permissionRequest("p1"))
+			waitUntil(t, "permission", func() bool { return mustSummary(t, m, sum.ID).Ask != nil })
+			later := mustUUID(t)
+			mustSubmit(t, m, sum.ID, "later", later, ModeQueue, SubmissionQueued)
+			deny := func() {
+				if _, err := m.Answer(sum.ID, "p1", agentapi.Answer{Decision: "deny"}); err != nil {
+					t.Error(err)
+				}
+			}
+			ends := func() { conv.EmitTurn(agentapi.TurnCompleted, "") }
+			switch name {
+			case "before the answer returns":
+				conv.SetRespondHook(func(context.Context, string, agentapi.Answer) error {
+					ix := permissionRequest("p1")
+					ix.State = agentapi.InteractionRejected
+					conv.EmitInteraction(ix)
+					ends()
+					return nil
+				})
+				deny()
+			case "while a message joins the turn":
+				conv.SetSteerHook(func(context.Context, string) error {
+					deny()
+					ends()
+					return errors.New("no turn is running")
+				})
+				if err := m.SteerQueued(sum.ID, later); err == nil {
+					t.Error("the message joined a turn that had ended")
+				}
+			case "with a reply":
+				deny()
+				conv.EmitItem(agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "I leave it.", Time: time.Now().Add(time.Second)})
+				ends()
+			default:
+				deny()
+				ends()
+			}
+			if pauses {
+				waitUntil(t, "a paused queue", func() bool {
+					d := detail(t, m, sum.ID)
+					return d.State == StateCompleted && d.Denied != "" && d.QueuePaused && queueTexts(d) == "later"
+				})
+				noErr(t, m.ResumeQueue(sum.ID))
+			}
+			if last := waitLastSubmission(t, m, sum.ID, later); last.Status != SubmissionAccepted || !slices.Equal(conv.Sends(), []string{"first", "later"}) {
+				t.Fatalf("the waiting message = %+v, sent %q", last, conv.Sends())
+			}
+		})
+	}
 }
 
 // A request waiting when the owner switches to Allow all is recorded as

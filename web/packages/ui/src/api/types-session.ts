@@ -242,7 +242,7 @@ export interface SessionSummary {
   ask?: Ask;
   /** The request the owner denied when that denial ended the last turn with no reply; absent otherwise. */
   denied?: string;
-  /** When the owner last cleared the "Allow for this session" grants; grants given before it no longer hold. */
+  /** When the owner last cleared the session grants; grants given before it no longer hold. */
   grants_cleared_at?: string;
   /** When the provider last reported anything for the open conversation, to the minute; absent until it does. */
   event_at?: string;

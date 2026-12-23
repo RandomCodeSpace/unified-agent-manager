@@ -60,7 +60,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	c := &conversation{
 		p: p, client: client, id: req.ConversationID, sink: req.Events, hooks: req.Hooks, skillDirs: req.SkillDirectories, pending: map[string]*interaction{}, tr: newTranscript(), subs: newSubagentLog(),
 		seen: map[string]bool{}, watch: map[string]time.Time{},
-		reportEmptyTasks: req.ConversationID != "",
+		reportEmptyTasks: req.ConversationID != "", assistedRules: req.AssistedInstructions,
 	}
 	gate, uamTools, err := sessionTools(req.SessionID, req.ValidateFile, req.Tools, req.CallTool)
 	if err != nil {

@@ -20,6 +20,7 @@ import {
   promoted,
   questionOf,
   readableInput,
+  sessionGrants,
   subagentSummary,
   summarizeTurn,
   toolLabel,
@@ -31,6 +32,28 @@ import {
   uamToolWord,
   windowInteractions,
 } from '../src/lib/transcript.ts';
+
+test('a session grant is listed with all that its text names, also a name that holds words of the sentence', () => {
+  const label = 'Allow this tool in this session';
+  const grant = (id: string, hint: string) => ({
+    id,
+    kind: 'permission' as const,
+    title: 'Run tool',
+    state: 'answered' as const,
+    resolution: label,
+    time: `2026-01-01T00:00:0${id}Z`,
+    options: [{ id: 'approve_session', label, hint }],
+  });
+  const end = ' without asking until this Copilot session ends.';
+  assert.deepEqual(
+    sessionGrants([
+      grant('1', `Allows the tool run without asking first${end}`),
+      grant('2', `Allows every rm command${end}`),
+      grant('3', 'Allows more in other words.'),
+    ]).map((g) => g.what),
+    ['The tool run without asking first', 'Every rm command', 'Run tool'],
+  );
+});
 
 test('a recorded file declaration folds into activity without a separate file card', () => {
   const declaration = { artifact_id: 'artifact-1', path: '/repo/README' };

@@ -420,7 +420,10 @@ test('Stop while a background subagent waits on permission finishes the Thread w
   script(
     model,
     subagentAsked('Read the guarded file'),
-    [[{ id: 'call_sub_guard', name: 'bash', arguments: { command: 'cat .env', description: 'Read it' } }], 'Read.'],
+    [
+      [{ id: 'call_sub_guard', name: 'bash', arguments: { command: 'uam thread list', description: 'Read it' } }],
+      'Read.',
+    ],
     {},
     'subagent',
   );

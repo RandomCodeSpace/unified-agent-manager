@@ -137,7 +137,10 @@ test('Allow all names the request it also allows; session grants are listed in t
   await page.setViewportSize({ width: 1600, height: 900 });
   await startThread(page, project, 'grant and clear');
   const conv = conversation(page);
-  await conv.getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Allow for this session' }).click();
+  await conv
+    .getByRole('group', { name: 'Write file' })
+    .getByRole('button', { name: 'Allow all writing of files in this session' })
+    .click();
   // The second write runs on the grant; the shell request waits.
   const held = conv.getByRole('group', { name: 'Run shell command' });
   await expect(held).toBeVisible();

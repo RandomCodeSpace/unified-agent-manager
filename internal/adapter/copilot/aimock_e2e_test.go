@@ -867,7 +867,7 @@ func TestAimockEditOutsideTheFolderAsks(t *testing.T) {
 		e := awaitEvent(t, ctx, th.sink, from, "a request or the turn to end", func(e agentapi.Event) bool {
 			return e.Kind == agentapi.EventInteraction || e.Kind == agentapi.EventTurn && e.Turn.State != agentapi.TurnWorking
 		})
-		if e.Interaction == nil || e.Interaction.ToolCallID != id || !slices.Contains(e.Interaction.Files, path) {
+		if e.Interaction == nil || e.Interaction.ToolCallID != id || !strings.Contains(e.Interaction.Detail, path) {
 			t.Fatalf("%s: got %+v, want a request for %s", prompt, e, path)
 		}
 		return *e.Interaction
@@ -880,7 +880,7 @@ func TestAimockEditOutsideTheFolderAsks(t *testing.T) {
 	}
 	ends(asks("write inside", "call_in", filepath.Join(dir, "in.txt")), "approve_session")
 	perm := asks("write outside", "call_out", safe)
-	if perm.PathAccess != "write" || !slices.Contains(perm.Paths, safe) {
+	if perm.PathAccess != "write" {
 		t.Fatalf("request = %+v, want one for a folder outside the Thread's", perm)
 	}
 	ends(perm, "reject")

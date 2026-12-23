@@ -43,8 +43,8 @@ func TestReadRemoteDelete(t *testing.T) {
 			t.Errorf("%s was read as %+v", command, got)
 		}
 	}
-	if _, ok := readRemoteDelete(agentapi.ToolUse{Tool: "write_bash", Args: map[string]any{"command": "git push origin --delete a"}}, "/repo"); ok {
-		t.Error("keys for a running shell were read as one command")
+	if _, ok := readRemoteDelete(agentapi.ToolUse{Tool: "read_bash", Args: map[string]any{"command": "git push origin --delete a"}}, "/repo"); ok {
+		t.Error("a call of another tool was read as a command")
 	}
 }
 
