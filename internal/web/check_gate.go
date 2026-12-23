@@ -21,6 +21,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // The check gate (docs/guide/conversation.md "Check gate"): with the setting on,
@@ -348,14 +349,14 @@ func shortDuration(d time.Duration) string {
 // environment but env, until it exits or ctx ends; the group goes with it.
 func runCheckCommand(ctx context.Context, dir, command string, env ...string) checkResult {
 	res := checkResult{exit: -1}
-	shell, err := terminalShell()
+	shell, err := feature.Shell()
 	if err != nil {
 		res.output = "uam found no shell to run it: " + err.Error()
 		return res
 	}
 	c := exec.CommandContext(ctx, shell, "-c", command) // #nosec G204 G702 -- the setup command the owner set, or the check command they set or uam found in the Project's files, run because they turned the check gate on.
 	c.Dir = dir
-	c.Env = append(chartEnv(), env...)
+	c.Env = append(feature.CommandEnv(), env...)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second
@@ -368,7 +369,7 @@ func runCheckCommand(ctx context.Context, dir, command string, env ...string) ch
 	}
 	_ = c.Wait()
 	_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-	res.took, res.exit, res.output = time.Since(started), exitCode(c.ProcessState), out.String()
+	res.took, res.exit, res.output = time.Since(started), feature.ExitCode(c.ProcessState), out.String()
 	res.timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
 	res.cancelled = errors.Is(ctx.Err(), context.Canceled)
 	return res

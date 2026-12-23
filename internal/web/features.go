@@ -14,6 +14,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/search"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/terminal"
 )
 
 // features are the parts of the service that live in packages of their own
@@ -23,14 +24,15 @@ import (
 //
 // The Manager calls no feature while it holds mu, but for alert.
 type features struct {
-	search *search.Feature
-	cards  *cards.Feature
-	charts *charts.Feature
-	alerts *alerts.Feature
+	search   *search.Feature
+	cards    *cards.Feature
+	charts   *charts.Feature
+	alerts   *alerts.Feature
+	terminal *terminal.Feature
 }
 
 func newFeatures(c core) features {
-	return features{search: search.New(c), cards: cards.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c)}
+	return features{search: search.New(c), cards: cards.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c), terminal: terminal.New(c)}
 }
 
 // start readies the features, before the Manager drives a Thread.
@@ -45,6 +47,7 @@ func (f features) routes(mux *http.ServeMux) {
 	f.cards.Routes(mux)
 	f.charts.Routes(mux)
 	f.alerts.Routes(mux)
+	f.terminal.Routes(mux)
 }
 
 // surfaceCall runs a uam_surface call of the Task taskID.
@@ -143,6 +146,12 @@ func (c core) ThreadWritten(id string, frames ...feature.Frame) error {
 	}
 	return nil
 }
+
+// TerminalOn is the Terminal's setting.
+func (c core) TerminalOn() bool { return c.m.Settings().Terminal }
+
+// Count adds one to the number name of the session stats.
+func (c core) Count(name string) { c.m.count(name) }
 
 // Submission is the outcome of the Thread threadID's request requestID.
 func (c core) Submission(threadID, requestID string) (feature.Submission, bool) {

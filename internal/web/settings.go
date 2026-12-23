@@ -588,6 +588,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	} else if investigate {
 		m.glab.clearNoAuth("")
 	}
+	// Last, once mu is free again; settingsMu keeps the changes in their order.
+	defer func() { m.features.terminal.SettingsChanged(next.Terminal) }()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// The settle suggestion and the spec step's issue in each summary follow
@@ -602,9 +604,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	// A CLI lookup may have landed since current was read (lookSettingsSDD).
 	next.SDDFound = m.settings.SDDFound
 	m.settings = next
-	if !next.Terminal {
-		m.cancelCommandRunsLocked(errTerminalOff)
-	}
 	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: next} })
 	for s, sum := range before {
 		m.changedLocked(s, sum)

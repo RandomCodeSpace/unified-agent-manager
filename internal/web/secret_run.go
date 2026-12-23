@@ -20,6 +20,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Secret input: the owner types a value for one command, and the agent gets
@@ -215,7 +216,7 @@ func validateSecretAnswer(req *agentapi.SecretRequest, answers [][]string) error
 // group with no input, with value in the variable a names, and returns its
 // result with the value hidden. The group ends with it.
 func runSecretCommand(ctx context.Context, dir string, a secretArgs, value string) (agentapi.HostToolResult, error) {
-	shell, err := terminalShell()
+	shell, err := feature.Shell()
 	if err != nil {
 		return agentapi.HostToolResult{}, fmt.Errorf("no shell found: %w", err)
 	}
@@ -223,7 +224,7 @@ func runSecretCommand(ctx context.Context, dir string, a secretArgs, value strin
 	defer cancel()
 	c := exec.CommandContext(runCtx, shell, "-c", a.Command) // #nosec G204 G702 -- the exact command the owner read and gave the secret to, in the service user's shell.
 	c.Dir = dir
-	c.Env = append(chartEnv(), a.Name+"="+value)
+	c.Env = append(feature.CommandEnv(), a.Name+"="+value)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second
@@ -234,7 +235,7 @@ func runSecretCommand(ctx context.Context, dir string, a secretArgs, value strin
 	}
 	_ = c.Wait()
 	_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-	code := exitCode(c.ProcessState)
+	code := feature.ExitCode(c.ProcessState)
 	log.Info("command with a secret ended", "code", code, "stopped", runCtx.Err() != nil)
 
 	cut := len(out.buf) == maxSecretOutput

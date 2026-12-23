@@ -120,9 +120,7 @@ func TestLogoutEndsItsOwnOpenRequests(t *testing.T) {
 	if streamEnded(streams["other"].Body, 200*time.Millisecond) {
 		t.Fatal("Log out ended another sign-in's stream")
 	}
-	if err := ts.m.cancelCommandRun(project, runs["other"].start.RunID); err != nil {
-		t.Fatalf("Log out ended another sign-in's command: %v", err)
-	}
+	cancelCommand(t, ts, project, runs["other"].start.RunID, "Log out ended another sign-in's command")
 	waitGone(t, otherShell)
 	if got, err := ts.m.Summary(sum.ID); err != nil || got.State != StateWorking {
 		t.Fatalf("the agent's turn after Log out = %v, %v", got.State, err)
@@ -169,9 +167,7 @@ func TestSignOutOthersKeepsOwnOpenRequests(t *testing.T) {
 			if streamEnded(myStream.Body, 200*time.Millisecond) {
 				t.Error("this browser's stream ended")
 			}
-			if err := ts.m.cancelCommandRun(project, myRun.start.RunID); err != nil {
-				t.Errorf("this browser's command ended: %v", err)
-			}
+			cancelCommand(t, ts, project, myRun.start.RunID, "this browser's command ended")
 			if done := myRun.done(t); !done.Canceled || done.Error != "" {
 				t.Errorf("this browser's command = %+v", done)
 			}
@@ -237,9 +233,7 @@ func TestOpenStreamsPerSignInAreCapped(t *testing.T) {
 			t.Errorf("%s stream ended", name)
 		}
 	}
-	if err := ts.m.cancelCommandRun(project, run.start.RunID); err != nil {
-		t.Fatalf("the streams ended a command: %v", err)
-	}
+	cancelCommand(t, ts, project, run.start.RunID, "the streams ended a command")
 	waitGone(t, shell)
 }
 
@@ -317,10 +311,9 @@ func TestEndedSignInGetsNoFirstAnswer(t *testing.T) {
 	if ts.srv.limitUploads(make(chan struct{}, 1), errTooManyUploads, ts.srv.handleUpload)(w, r); w.Code != http.StatusUnauthorized {
 		t.Errorf("upload = %d %s", w.Code, w.Body)
 	}
-	r = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"command":"touch started"}`)).WithContext(ctx)
-	r.SetPathValue("id", project)
+	r = httptest.NewRequest(http.MethodPost, "/api/projects/"+project+"/terminal/run", strings.NewReader(`{"command":"touch started"}`)).WithContext(ctx)
 	w = httptest.NewRecorder()
-	ts.srv.handleRunCommand(w, r)
+	ts.srv.mux.ServeHTTP(w, r)
 	if res := readCommandResult(t, bufio.NewReader(w.Body)); !res.done.Canceled || res.done.Error != errSignedOut.Error() {
 		t.Errorf("command of an ended sign-in = %+v", res.done)
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
@@ -221,3 +222,6 @@ func dirError(field string, err error) error {
 	}
 	return fmt.Errorf("%s: %w", field, err)
 }
+
+// isDir reports whether a server-known dir is an existing directory.
+func isDir(dir string) bool { return feature.IsDir(dir) }

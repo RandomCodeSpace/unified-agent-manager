@@ -9,6 +9,9 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 )
 
+// ShellNames are the shells uam knows to read a script as sh does.
+var ShellNames = []string{"sh", "bash", "rbash", "dash", "zsh", "ksh"}
+
 // Shell is the shell that runs the owner's commands: $SHELL when it is an
 // absolute path to an executable, else FallbackShell.
 func Shell() (string, error) {
@@ -36,6 +39,12 @@ func Environ() []string {
 // git and pagers kept from prompting.
 func CommandEnv() []string {
 	return append(Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "NO_COLOR=1", "TERM=dumb", "GH_PROMPT_DISABLED=1")
+}
+
+// IsDir reports whether a server-known dir is an existing directory.
+func IsDir(dir string) bool {
+	info, err := os.Stat(dir) // #nosec G703 -- dir is a server-known project/worktree directory or a directory reported by the shell on fd 3.
+	return err == nil && info.IsDir()
 }
 
 // ExitCode is a command's exit status, or 128 plus the signal that ended it,

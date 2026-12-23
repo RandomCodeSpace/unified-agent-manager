@@ -46,6 +46,10 @@ func Errorf(status int, format string, args ...any) *Error {
 	return &Error{Status: status, Message: fmt.Sprintf(format, args...)}
 }
 
+// ErrShuttingDown refuses, or ends, what a service that stops does not do any
+// more.
+var ErrShuttingDown = Errorf(http.StatusServiceUnavailable, "the uam web service is shutting down")
+
 // ErrorStatus is the HTTP status and message of err; an error that is not
 // an Error is reported as internal, without its text.
 func ErrorStatus(err error) (int, string) {

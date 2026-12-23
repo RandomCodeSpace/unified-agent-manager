@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -605,9 +606,7 @@ func TestChangedOrAddedIgnoredFilesKeepTheWorktree(t *testing.T) {
 			setTerminal(t, ts.m, true)
 			go func() {
 				waitUntil(t, "the setup", func() bool { return !mustSummary(t, ts.m, sum.ID).SetupStartedAt.IsZero() })
-				if run, err := ts.m.startCommandRun(context.Background(), sum.ProjectID, sum.ID, "", ""); err == nil {
-					ts.m.finishCommandRun(run)
-				}
+				ts.do(http.MethodPost, "/api/projects/"+sum.ProjectID+"/terminal/run", `{"command":"true","task_id":"`+sum.ID+`"}`, withCookie(ts))
 				writeRepoFile(t, sum.Worktree.Path, "node_modules/go", "")
 			}()
 		}, kept: 1},

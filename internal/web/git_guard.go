@@ -14,6 +14,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const gitGuardLead = "uam git guard: "
@@ -26,7 +27,7 @@ const elsewhere = "git -C <its full path> switch <branch>"
 // guards read that command.
 var (
 	shellWrappers = []string{"env", "command", "builtin", "exec", "nice", "ionice", "nohup", "setsid", "stdbuf", "sudo", "doas", "time", "timeout", "xargs", "flock", "taskset", "prlimit", "chrt", "unbuffer"}
-	shellNames    = []string{"sh", "bash", "rbash", "dash", "zsh", "ksh"}
+	shellNames    = feature.ShellNames
 	findRuns      = []string{"-exec", "-execdir", "-ok", "-okdir"}
 )
 

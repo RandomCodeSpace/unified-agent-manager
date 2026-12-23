@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -311,16 +310,8 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	sum, project := worktreeThread(t, ts, repo, "")
 	path := sum.Worktree.Path
 	setTerminal(t, ts.m, true)
-	run, err := ts.m.startCommandRun(context.Background(), project, sum.ID, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := false
-	t.Cleanup(func() {
-		if !closed {
-			ts.m.finishCommandRun(run) // Shutdown waits for every running command
-		}
-	})
+	live := startLiveCommand(t, ts, project, map[string]string{"command": jobCommand, "task_id": sum.ID})
+	live.pids(t)
 	assertRemovalBusy(t, ts.m, path)
 	if _, err := ts.m.Settle(sum.ID); err != nil {
 		t.Fatal(err)
@@ -331,13 +322,52 @@ func TestWorktreeWithAnOpenTerminalIsInUse(t *testing.T) {
 	if !inUse {
 		t.Fatal("a worktree with a Terminal command running would be removed")
 	}
-	ts.m.finishCommandRun(run)
-	closed = true
-	ts.m.mu.Lock()
-	inUse = ts.m.worktreeInUseLocked(path)
-	ts.m.mu.Unlock()
-	if inUse {
-		t.Fatal("a settled worktree is in use after its Terminal closed")
+	cancelCommand(t, ts, project, live.start.RunID, "the command does not run")
+	waitUntil(t, "the worktree to be free after its Terminal closed", func() bool {
+		ts.m.mu.Lock()
+		defer ts.m.mu.Unlock()
+		return !ts.m.worktreeInUseLocked(path)
+	})
+	if held := len(ts.m.worktrees.held); held != 0 {
+		t.Fatalf("%d folders are held without a command", held)
+	}
+}
+
+// A folder is checked and held in one step for a removal, without mu, and is
+// free again once each hold on it ended. A failed check holds nothing.
+func TestHoldFolder(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	dir := t.TempDir()
+	reserved := func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.worktreeReservedLocked(dir)
+	}
+	hold := func(fail error) (func(), error) {
+		return core{m}.HoldFolder(func() (string, error) {
+			if m.worktrees.ops.TryLock() {
+				t.Error("a removal could run during the check")
+				m.worktrees.ops.Unlock()
+			}
+			_ = m.Settings() // takes mu
+			return filepath.Join(dir, "below"), fail
+		})
+	}
+	if release, err := hold(errProjectNotFound); err != errProjectNotFound || release != nil || reserved() {
+		t.Fatalf("a failed check = %v, reserved %v", err, reserved())
+	}
+	first, err := hold(nil)
+	noErr(t, err)
+	second, err := hold(nil)
+	noErr(t, err)
+	first()
+	if !reserved() {
+		t.Fatal("the end of one command freed the folder of another")
+	}
+	second()
+	if reserved() || len(m.worktrees.held) != 0 {
+		t.Fatal("the folder is held after the last command")
 	}
 }
 
