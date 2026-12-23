@@ -48,7 +48,8 @@ test('lifting the finger that long-pressed a row runs nothing under it; a new ta
   fireEvent.touchStart(row, { touches: [{ clientX: 20, clientY: 20 }] });
   await wait(600);
   const item = within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Settle' });
-  fireEvent.touchEnd(row, { touches: [] });
+  // The row under the finger gets no click: it would open its thread. A lift later on is an ordinary one again.
+  expect(fireEvent.touchEnd(row, { touches: [] })).toBe(false);
   // The click a browser may send for the lifted finger lands on the item the menu placed under it.
   fireEvent.click(item);
   await wait(50);
@@ -57,6 +58,9 @@ test('lifting the finger that long-pressed a row runs nothing under it; a new ta
   fireEvent.pointerDown(item, { pointerType: 'touch' });
   fireEvent.click(item);
   await waitFor(() => expect(settle).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  fireEvent.touchStart(row, { touches: [{ clientX: 20, clientY: 20 }] });
+  expect(fireEvent.touchEnd(row, { touches: [] })).toBe(true);
 });
 
 test('a right-click menu runs an item on click, and on a right-click, drag and release', async () => {

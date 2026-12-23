@@ -118,7 +118,7 @@ test('on a phone the sidebar is a drawer: Esc closes it every time and a tap ope
   }
 });
 
-test('on a phone, lifting the finger that long-pressed a Thread row runs no menu item under it; a new tap does', async ({
+test('on a phone, lifting the finger that long-pressed a Thread row neither opens it nor runs a menu item under it; a new tap does', async ({
   browser,
   page: desktop,
   uam,
@@ -126,7 +126,6 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
   model,
 }) => {
   model.reply('long press prompt', 'Long press reply.').title('long press prompt', 'Long press');
-  // At this height the row menu has room on neither side of the finger, so it is drawn over it.
   const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 390, height: 700 }, hasTouch: true });
   try {
     expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
@@ -143,7 +142,8 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
     // The drawer slides in: measure the row once it stops moving.
     await row.tap({ trial: true });
     const box = (await row.boundingBox())!;
-    const finger = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    // Near the row's end the window's edge moves the menu in, so that it can sit under the finger.
+    const finger = { x: Math.round(box.x + box.width - 40), y: Math.round(box.y + box.height / 2) };
     const cdp = await context.newCDPSession(page);
     const menu = page.getByRole('menu');
     const pin = menu.getByRole('menuitem', { name: 'Pin', exact: true });
@@ -153,12 +153,23 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
       return (await pin.boundingBox())!;
     };
     const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    // The menu stands on the window's foot: in a window this much higher or lower, Pin, its first item, is under the finger.
+    // Beside the finger: the lift is no press of the row, so nothing opens and no rename starts, and the menu has the keys.
+    expect((await press()).y).toBeGreaterThan(finger.y);
+    await lift();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(row).toBeVisible();
+    await expect(page).not.toHaveURL(/#task=/);
+
+    // A window this low has room for the menu on neither side of the finger, so it is drawn over it, on the window's
+    // foot. In one this much higher or lower, Pin, its first item, is under the finger.
+    const low = 340;
+    await page.setViewportSize({ width: 390, height: low });
     const first = await press();
     await lift();
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
-    await page.setViewportSize({ width: 390, height: Math.round(700 + finger.y - first.y - first.height / 2) });
+    await page.setViewportSize({ width: 390, height: Math.round(low + finger.y - first.y - first.height / 2) });
     await press();
     await expect
       .poll(() =>

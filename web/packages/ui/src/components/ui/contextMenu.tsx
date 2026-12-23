@@ -97,9 +97,9 @@ export function useLazyContextMenu(onOpenChange?: (open: boolean) => void) {
   const onLost = useCodeLost();
   const [ready, setReady] = useState(false);
   const handlers = useRef<MenuEvents | null>(null);
-  // Whether a finger is on the shell, and whether the open menu came from that finger. Such a menu may sit under the
-  // finger, so it ignores clicks until a new press and lifting the finger runs no item. A right-click menu takes
-  // clicks at once.
+  // Whether a finger is on the shell, and whether the open menu came from that finger. Lifting it is no press: not of
+  // the row it is on, and not of an item where the menu sits under it, so such a menu ignores clicks until a new press.
+  // A right-click menu takes clicks at once.
   const touching = useRef(false);
   const held = useRef(false);
   const events = (event: SyntheticEvent<HTMLElement>) => {
@@ -122,7 +122,13 @@ export function useLazyContextMenu(onOpenChange?: (open: boolean) => void) {
     onContextMenu: (event) => events(event)?.onContextMenu?.(event),
     onTouchStart: (event) => finger(event, true)?.onTouchStart?.(event),
     onTouchMove: ready ? (event) => events(event)?.onTouchMove?.(event) : undefined,
-    onTouchEnd: ready ? (event) => finger(event, false)?.onTouchEnd?.(event) : undefined,
+    onTouchEnd: ready
+      ? (event) => {
+          // The browser then sends no click for the lifted finger.
+          if (held.current && event.cancelable) event.preventDefault();
+          finger(event, false)?.onTouchEnd?.(event);
+        }
+      : undefined,
     onTouchCancel: ready ? (event) => finger(event, false)?.onTouchCancel?.(event) : undefined,
   } satisfies MenuEvents & Pick<ComponentProps<'div'>, 'style'>;
   const release = () => {
