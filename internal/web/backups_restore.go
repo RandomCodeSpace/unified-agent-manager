@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -275,7 +276,8 @@ func (m *Manager) StartRestore(ctx context.Context, id string, req RestoreReques
 }
 
 // checkRemap returns each Project's folder here, by ID: the one req names,
-// "skip", or its own folder when that exists here.
+// "skip", or its own folder when that exists here. Links are resolved, as
+// AddProject does, so no two Projects share a folder under two names.
 func checkRemap(man backup.Manifest, remap map[string]string) (map[string]string, error) {
 	dirs := map[string]string{}
 	known := map[string]backup.Project{}
@@ -288,18 +290,16 @@ func checkRemap(man backup.Manifest, remap map[string]string) (map[string]string
 		}
 	}
 	for _, p := range man.Projects {
-		dir, ok := remap[p.ID]
-		switch {
-		case !ok || dir == "":
-			if !isDir(p.Dir) {
+		dir := remap[p.ID]
+		if dir != remapSkip {
+			resolved, err := canonicalWorkdir("dir", cmp.Or(dir, p.Dir))
+			switch {
+			case err != nil && dir == "":
 				return nil, newError(http.StatusBadRequest, "choose a folder for Project %s, or skip it", p.Name)
+			case err != nil:
+				return nil, newError(http.StatusBadRequest, "the folder for Project %s must be an existing absolute folder", p.Name)
 			}
-			dir = p.Dir
-		case dir == remapSkip:
-		case !filepath.IsAbs(dir) || !isDir(dir):
-			return nil, newError(http.StatusBadRequest, "the folder for Project %s must be an existing absolute folder", p.Name)
-		default:
-			dir = filepath.Clean(dir)
+			dir = resolved
 		}
 		for other, used := range dirs {
 			if dir != remapSkip && used == dir {
