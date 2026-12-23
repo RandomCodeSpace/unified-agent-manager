@@ -350,9 +350,11 @@ func TestAFullDiskLosesNothing(t *testing.T) {
 	if got, err := os.ReadFile(st.Path()); err != nil || string(got) != string(good) {
 		t.Fatalf("the state file changed on a full disk (%v)", err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(st.Path()), "*.tmp*")); len(left) != 0 {
-		t.Fatalf("temporary files left: %q", left)
-	}
+	// A save that is tried again at this moment has one until it failed.
+	waitUntil(t, "no temporary file left", func() bool {
+		left, _ := filepath.Glob(filepath.Join(filepath.Dir(st.Path()), "*.tmp*"))
+		return len(left) == 0
+	})
 	// A crash now loses only what came after the last good save.
 	copied := crashCopy(t, st)
 

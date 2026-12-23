@@ -1150,7 +1150,7 @@ func TestShipNeedsYou(t *testing.T) {
 		}
 		h.want(shipNeedsYou, "the request could not be read")
 		gitIn(t, h.wt, "switch", "-q", "-c", "elsewhere")
-		h.later(shipHoldMax)
+		h.later(gitLabRefusedFor)
 		h.want(shipNeedsYou, "this folder is on elsewhere, not on "+h.branch)
 	})
 }
