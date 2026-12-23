@@ -465,7 +465,8 @@ it: a Ship, failed pipelines, investigations, review comments or **Merge when gr
 | The pipeline runs, or a Ship waits | After 30 seconds, one minute and two minutes, then every five minutes |
 | The pipeline ended, or waits for a person | Once more after five minutes, then not again |
 | Nothing changed for 24 hours | Nothing more. The Thread says so. A Ship is looked at each hour for seven days, so that it still merges after a late approval |
-| Review comments go back to the Thread, or **Merge when green** | Every six minutes, one question for all Threads of a Project. A merge request that changed is read, and once more after five minutes |
+| Review comments go back to the Thread, or **Merge when green** | Every six minutes, one question for all Threads of a Project. A merge request that changed is read, and once more after five minutes. With **Merge when green**, one with an open review thread is read each 15 minutes |
+| GitLab refuses the answer, as after a Project was deleted | Once an hour |
 | GitLab does not show the Project | Again after 1, 5 and 30 minutes, then not until you select **Refresh**, check access or change the GitLab settings. If the host is not a GitLab, once |
 | Merged branches | Each hour, one question for all Threads of a Project, and one for each branch whose request changed |
 | [[guide/agents-and-automation#Routines|Routines]] that wait for GitLab | Every five minutes, one question for each kind of event of a Project |

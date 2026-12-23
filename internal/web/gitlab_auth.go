@@ -99,6 +99,8 @@ type gitLabClient struct {
 	cache map[string]*gitLabToken
 	sites map[string]glabSite
 	known map[string]gitLabKnown
+	// refused is what GitLab refused last.
+	refused map[string]gitLabRefused
 	// reading are the ones that are asked for now, closed at the answer.
 	reading map[string]chan struct{}
 	// uses is what uam asked each GitLab, by the host of its API, and count
@@ -201,6 +203,7 @@ func (c *gitLabClient) forget() {
 	clear(c.cache)
 	clear(c.sites)
 	clear(c.known)
+	clear(c.refused)
 	for _, use := range c.uses {
 		use.fails, use.rest = 0, time.Time{}
 	}

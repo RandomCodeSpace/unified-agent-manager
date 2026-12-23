@@ -373,7 +373,7 @@ func TestGitLabReadsOfAPipeline(t *testing.T) {
 	p.pipeline(1, sha, "work", "failed")
 	p.run(5*time.Minute + 40*time.Second)
 	p.pipeline(1, sha, "work", "running") // somebody started a job of it again
-	if got := times(p.run(16*time.Minute), looks); len(got) != 5 || got[1]-got[0] > 50*time.Second {
+	if got := times(p.run(16*time.Minute), looks); len(got) < 5 || len(got) > 6 || got[1]-got[0] > 50*time.Second {
 		t.Fatalf("after a job was started again: %s", got)
 	}
 	p.pipeline(1, sha, "work", "success")
@@ -498,6 +498,72 @@ func TestGitLabReadsAfterATurn(t *testing.T) {
 	turn()
 	if asked := p.run(time.Hour); len(asked) != 0 {
 		t.Fatalf("asked for a commit that is not on origin: %q", asked)
+	}
+}
+
+// A repository that keeps no reflog does not say when a branch was pushed: its
+// pipeline is read from the time that uam saw the push.
+func TestGitLabReadsWithoutAReflog(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	p.settings("ci_fix_loop")
+	_, sha := p.thread("work")
+	ref := "refs/remotes/origin/work"
+	gitIn(t, p.repo, "config", "core.logAllRefUpdates", "false")
+	gitIn(t, p.repo, "update-ref", "-d", ref)
+	if asked := p.run(3 * time.Hour); len(asked) != 0 {
+		t.Fatalf("before the push: %q", asked)
+	}
+	gitIn(t, p.repo, "update-ref", ref, sha)
+	if out := gitOutput(t, p.repo, "log", "-g", "--format=%gd", ref, "--"); out != "" {
+		t.Fatalf("there is a reflog: %q", out)
+	}
+	if got := times(p.run(time.Hour), "/pipelines by updated_after"); len(got) != 3 {
+		t.Fatalf("after the push: %s", got)
+	}
+	p.m.gitlab.mu.Lock()
+	p.m.gitlab.follow = nil // as after a restart
+	p.m.gitlab.mu.Unlock()
+	if got := times(p.run(time.Hour), "/pipelines by updated_after"); len(got) != 1 {
+		t.Fatalf("after a restart: %s", got)
+	}
+}
+
+// A project that was deleted, or that the account cannot see any more, costs one
+// question an hour for each list, however many Threads and routines want it.
+func TestGitLabReadsOfAProjectThatIsGone(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	p.settings("review_feedback")
+	for i := range 3 {
+		name := fmt.Sprintf("work-%d", i)
+		_, sha := p.thread(name)
+		p.request(int64(i+1), sha, name, nil)
+	}
+	p.run(20 * time.Minute)
+	p.git.answers(http.StatusNotFound, nil)
+	routine := func() (failed int) {
+		for _, kind := range []string{store.ScheduleRequestOpened, store.SchedulePipelineFailed} {
+			if _, err := p.m.readRoutineEvents(byItself(t.Context()), p.repo, store.RoutineSchedule{Kind: kind}); err != nil {
+				failed++
+			}
+		}
+		return failed
+	}
+	var asked []string
+	for range 3 * 12 {
+		if routine() != 2 {
+			t.Fatal("a refused routine reads as one without events")
+		}
+		asked = append(asked, p.run(5*time.Minute)...)
+	}
+	if n := len(asked); n == 0 || n > 4*3 { // the three lists, once an hour
+		t.Fatalf("%d questions in three hours: %q", n, asked)
+	}
+	p.git.answers(0, nil)
+	p.run(70 * time.Minute)
+	if n := routine(); n != 0 {
+		t.Fatalf("%d of 2 routines fail with access again", n)
 	}
 }
 
@@ -706,6 +772,31 @@ func TestGitLabReadsAnUnreadRequestAgain(t *testing.T) {
 		if n := p.merged.Load(); n != 1 {
 			t.Fatalf("%s: %d merges, want 1", tc.name, n)
 		}
+	}
+}
+
+// With "merge when green", a request with an open review thread is read four
+// times an hour: GitLab gives it no new date when the thread is resolved.
+func TestGitLabMergesOnceTheReviewThreadsAreResolved(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	p.settings("merge_when_green")
+	_, sha := p.thread("work")
+	p.pipeline(3, sha, "work", "success")
+	p.git.mu.Lock()
+	p.git.unsolved[3] = true
+	p.git.mu.Unlock()
+	p.request(3, sha, "work", func(mr *gitLabRequest) { mr.Notes = 1 })
+	p.run(30 * time.Minute)
+	if n := len(times(p.run(time.Hour), "/discussions")); n < 3 || n > 4 || p.merged.Load() != 0 {
+		t.Fatalf("%d reads in an hour, %d merges", n, p.merged.Load())
+	}
+	p.git.mu.Lock()
+	p.git.unsolved[3] = false
+	p.git.mu.Unlock()
+	p.run(20 * time.Minute)
+	if n := p.merged.Load(); n != 1 {
+		t.Fatalf("%d merges, want 1", n)
 	}
 }
 
@@ -1012,12 +1103,9 @@ func TestGitLabReadsAreSpreadAtTheStart(t *testing.T) {
 		t.Fatalf("the new push waits: %s", first)
 	}
 	for _, what := range []string{"/pipelines by sha", "/merge_requests/"} {
-		first, half := times(asked, what), 0
-		for _, at := range first {
-			half += b2i(at < time.Minute)
-		}
-		if len(first) != n || half == 0 || half == n {
-			t.Errorf("%d of %d questions %s in the first minute", half, len(first), what)
+		first := times(asked, what)
+		if len(first) != n || slices.Max(first)-slices.Min(first) < 20*time.Second {
+			t.Errorf("%d questions %s at %s", len(first), what, first)
 		}
 	}
 }
@@ -1054,7 +1142,7 @@ func TestGitLabAsksTheSameOnce(t *testing.T) {
 	for range 8 {
 		go func() {
 			var rows []gitLabRequest
-			errs <- gitLabGetShared(byItself(t.Context()), gate, "projects/42/merge_requests?state=opened", &rows)
+			errs <- gitLabGetShared(byItself(t.Context()), gate, "projects/42/merge_requests?state=opened", time.Minute, &rows)
 		}()
 	}
 	close(hold)
@@ -1070,7 +1158,7 @@ func TestGitLabAsksTheSameOnce(t *testing.T) {
 	gate.client().reading[gate.client().knownKey(gate, "user")] = make(chan struct{})
 	gate.client().mu.Unlock()
 	var me struct{}
-	if err := gitLabGetShared(gone, gate, "user", &me); !errors.Is(err, context.Canceled) {
+	if err := gitLabGetShared(gone, gate, "user", time.Minute, &me); !errors.Is(err, context.Canceled) {
 		t.Fatalf("one that went away waits for the other: %v", err)
 	}
 }

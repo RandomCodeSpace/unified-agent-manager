@@ -50,6 +50,9 @@ var (
 	// which sees a job that somebody started again.
 	gitLabAfterPush = []time.Duration{5 * time.Second, time.Minute, 5 * time.Minute}
 	gitLabAfterEnd  = 5 * time.Minute
+	// gitLabThreads is how often a request that "merge when green" waits for is
+	// read while review threads of it are open.
+	gitLabThreads = 15 * time.Minute
 )
 
 // gitLabEnded reports whether nothing changes a pipeline of this status until
@@ -221,6 +224,11 @@ func (m *Manager) followGitLab(ctx context.Context, id, key string, gate glabGat
 	defer m.gitlab.mu.Unlock()
 	f := m.gitlab.follow[id]
 	if f == nil || f.key != key {
+		if sha != "" && at.IsZero() { // this repository keeps no reflog
+			if at = now; f == nil {
+				at = state.Commit.CreatedAt
+			}
+		}
 		next := &gitLabFollow{key: key, at: at, pushed: sha != ""}
 		if f != nil {
 			next.opened = f.opened

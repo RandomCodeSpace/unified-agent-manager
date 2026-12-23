@@ -285,7 +285,11 @@ func (r *gitLabReviewed) read(ctx context.Context, gate glabGate, merges bool, n
 		return nil, nil
 	case merges && mr.settles():
 		r.moves("settles", found, now)
-	case last.over && last.due(now):
+	case merges && req.unresolved > 0:
+		// GitLab gives the request no new date when a thread of it is resolved.
+		r.gitLabWatch = gitLabWatch{what: "threads"}
+		r.after(gitLabThreads, now)
+	case last.over && last.due(now) && r.dated.Equal(last.dated):
 		r.gitLabWatch = gitLabWatch{}
 	default:
 		// A change within a minute of the last one can leave the date as it is.
@@ -310,7 +314,7 @@ func (mr gitLabRequest) settles() bool {
 // changed first. One answer is for all who ask within some minutes. When there
 // are more than one page, those that changed before from are left out.
 func gitLabOpenRequests(ctx context.Context, gate glabGate) (mrs []gitLabRequest, from time.Time, err error) {
-	err = gitLabGetKept(ctx, gate, gitLabProject(gate)+"/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page="+strconv.Itoa(gitLabPageSize), routineEventPoll, &mrs)
+	err = gitLabGetShared(ctx, gate, gitLabProject(gate)+"/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page="+strconv.Itoa(gitLabPageSize), routineEventPoll, &mrs)
 	if len(mrs) >= gitLabPageSize {
 		from = mrs[len(mrs)-1].UpdatedAt.Add(gitLabRoom)
 	}

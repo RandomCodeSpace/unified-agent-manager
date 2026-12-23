@@ -734,7 +734,8 @@ func (m *Manager) shipUnsureLocked(s *webSession) {
 
 // shipRead notes a read of the request at the time at. One that failed holds
 // the next for 1, 2, 4 and so on up to shipHoldMax, or for as long as the
-// host said; after shipReadTries in a row the owner is told why nothing moves.
+// host said; after shipReadTries in a row the owner is told why nothing moves,
+// and what GitLab refuses is then read each hour.
 func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err error) {
 	m.mu.Lock()
 	s := m.sessions[id]
@@ -757,6 +758,9 @@ func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err err
 				hold = refused.RetryAfter
 			}
 			s.shipErrs++
+			if s.shipErrs >= shipReadTries && refused != nil && !passingError(err) {
+				hold = gitLabRefusedFor
+			}
 			s.shipHoldUntil = at.Add(hold)
 		}
 		failed = s.shipErrs

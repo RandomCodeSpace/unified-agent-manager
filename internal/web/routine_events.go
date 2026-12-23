@@ -347,17 +347,17 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 	noun, key, sigil, branch := "issue", "issue:", "#", ""
 	switch s.Kind {
 	case store.ScheduleIssueLabel:
-		err = gitLabGetShared(ctx, gate, project+"/issues?state=opened&order_by=created_at&sort=desc&labels="+url.QueryEscape(s.Label)+page, &items)
+		err = gitLabGetShared(ctx, gate, project+"/issues?state=opened&order_by=created_at&sort=desc&labels="+url.QueryEscape(s.Label)+page, routineEventPoll-time.Minute, &items)
 	case store.ScheduleRequestOpened:
 		noun, key, sigil = "merge request", "mr:", "!"
-		err = gitLabGetShared(ctx, gate, project+"/merge_requests?state=opened&order_by=created_at&sort=desc"+page, &items)
+		err = gitLabGetShared(ctx, gate, project+"/merge_requests?state=opened&order_by=created_at&sort=desc"+page, routineEventPoll-time.Minute, &items)
 	default:
 		p, unread := readGitLabOrigin(ctx, gate)
 		if unread != nil || p.DefaultBranch == "" {
 			return nil, fmt.Errorf("default branch not read: %w", cmp.Or(unread, errGitLabOther))
 		}
 		noun, key, branch = "pipeline", "pipeline:", p.DefaultBranch
-		err = gitLabGetShared(ctx, gate, project+"/pipelines?status=failed&order_by=id&sort=desc&ref="+url.QueryEscape(branch)+page, &items)
+		err = gitLabGetShared(ctx, gate, project+"/pipelines?status=failed&order_by=id&sort=desc&ref="+url.QueryEscape(branch)+page, routineEventPoll-time.Minute, &items)
 	}
 	if err != nil {
 		return nil, err

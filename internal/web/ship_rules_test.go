@@ -1330,8 +1330,8 @@ func TestShipReadsAreSpacedOut(t *testing.T) {
 
 // On GitLab it is read after 30 seconds, one minute, two and then every five,
 // also while it waits for a person; each step of the Ship starts that anew.
-// Nothing for a day needs the owner. A failed read holds the next for longer
-// each time, or for as long as GitLab says.
+// A failed read holds the next for longer each time, for an hour once GitLab
+// refused some in a row, or for as long as GitLab says.
 func TestShipReadsOnGitLab(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, false)
@@ -1343,7 +1343,7 @@ func TestShipReadsOnGitLab(t *testing.T) {
 		status, after string
 		want          []int
 	}{
-		{"403", "", []int{1, 2, 4, 8, 15, 15}},
+		{"403", "", []int{1, 2, 4, 8, 60}},
 		// uam rests a little longer than the minutes, and asks at the next one.
 		{"502", "", []int{2, 3, 5}},
 		{"429", "600", []int{11, 11}},
@@ -1393,6 +1393,27 @@ func TestShipOnGitLabWaitsForDays(t *testing.T) {
 		t.Fatalf("%d reads in 5 hours, ship = %+v", n, h.view())
 	}
 	h.set(func(h *shipHost) { h.status = "mergeable" })
+	h.minutes(70)
+	if v := h.view(); h.merges() != 1 || v.State != shipMerged {
+		t.Fatalf("%d merges, ship = %+v", h.merges(), v)
+	}
+}
+
+// A Ship whose request GitLab refuses to show is read each hour, and goes on once
+// it can be read again.
+func TestShipOnGitLabWithoutAccess(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.refuse = "404" })
+	h.minutes(60)
+	if v := h.view(); v.State != shipNeedsYou || !strings.Contains(v.Reason, "could not be read") {
+		t.Fatalf("ship = %+v", v)
+	}
+	if n := h.minutes(180); n == 0 || n > 3 {
+		t.Fatalf("%d reads in 3 hours", n)
+	}
+	h.set(func(h *shipHost) { h.refuse, h.checks, h.status = "", "success", "mergeable" })
 	h.minutes(70)
 	if v := h.view(); h.merges() != 1 || v.State != shipMerged {
 		t.Fatalf("%d merges, ship = %+v", h.merges(), v)

@@ -203,7 +203,7 @@ type gitLabOwn struct {
 
 func readGitLabOrigin(ctx context.Context, gate glabGate) (gitLabOwn, error) {
 	var project gitLabOwn
-	if err := gitLabGetKnown(ctx, gate, gitLabProject(gate), &project); err != nil {
+	if err := gitLabGetShared(ctx, gate, gitLabProject(gate), gitLabKeep(ctx), &project); err != nil {
 		return project, err
 	}
 	if project.ID <= 0 || !strings.EqualFold(project.PathWithNamespace, gate.Path) {
@@ -377,6 +377,9 @@ const (
 	gitLabKnownFor = 24 * time.Hour
 	gitLabKnownNow = 10 * time.Minute
 	gitLabRoom     = time.Minute
+	// gitLabRefusedFor is how long uam goes by a refusal: it stays so until
+	// somebody changes it.
+	gitLabRefusedFor = time.Hour
 )
 
 type gitLabKnown struct {
@@ -384,19 +387,50 @@ type gitLabKnown struct {
 	at   time.Time
 }
 
+// gitLabRefused is what GitLab answered with err at at (gitLabGetShared).
+type gitLabRefused struct {
+	err error
+	at  time.Time
+}
+
 // gitLabGetKnown is gitLabGetJSON for what each pass asks and what hardly
 // changes: the project of an origin, and the account.
 func gitLabGetKnown(ctx context.Context, gate glabGate, endpoint string, into any) error {
-	keep := gitLabKnownNow
-	if isByItself(ctx) {
-		keep = gitLabKnownFor
-	}
-	return gitLabGetKept(ctx, gate, endpoint, keep, into)
+	return gitLabGetKept(ctx, gate, endpoint, gitLabKeep(ctx), into)
 }
 
-// gitLabGetShared is gitLabGetJSON for what several routines ask in one round.
-func gitLabGetShared(ctx context.Context, gate glabGate, endpoint string, into any) error {
-	return gitLabGetKept(ctx, gate, endpoint, routineEventPoll-time.Minute, into)
+func gitLabKeep(ctx context.Context) time.Duration {
+	if isByItself(ctx) {
+		return gitLabKnownFor
+	}
+	return gitLabKnownNow
+}
+
+// gitLabGetShared is gitLabGetKept for what uam asks again and again, for several
+// Threads or routines. What GitLab refused, as of a project that was deleted, uam
+// asks again by itself only after gitLabRefusedFor.
+func gitLabGetShared(ctx context.Context, gate glabGate, endpoint string, keep time.Duration, into any) error {
+	c, key := gate.client(), gate.client().knownKey(gate, endpoint)
+	c.mu.Lock()
+	refused := c.refused[key]
+	c.mu.Unlock()
+	if refused.err != nil && isByItself(ctx) && c.now().Sub(refused.at) < gitLabRefusedFor {
+		return refused.err
+	}
+	at := c.now()
+	err := gitLabGetKept(ctx, gate, endpoint, keep, into)
+	var answer *gitLabAPIError
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !errors.As(err, &answer) || passingError(err) {
+		delete(c.refused, key)
+		return err
+	}
+	if c.refused == nil || len(c.refused) > 1000 {
+		c.refused = make(map[string]gitLabRefused)
+	}
+	c.refused[key] = gitLabRefused{err: err, at: at}
+	return err
 }
 
 func gitLabGetKept(ctx context.Context, gate glabGate, endpoint string, keep time.Duration, into any) error {
