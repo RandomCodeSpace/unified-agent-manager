@@ -188,6 +188,33 @@ test('a jump reads toward a newer message also after the reader scrolled back pa
   expect(read.mock.calls.map((call) => call[3])).toEqual(['newer', 'newer']);
 });
 
+test.each([
+  ['Home', () => fireEvent.keyDown(screen.getByTestId('reader'), { key: 'Home' })],
+  ['Locate', () => fireEvent.click(screen.getByText('Locate'))],
+])('a jump to a message made while %s reads a page lands, and last', async (_, first) => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const page = Promise.withResolvers<HistoryPage>();
+  const read = vi.spyOn(api, 'history').mockReturnValueOnce(page.promise);
+  onTestFinished(() => read.mockRestore());
+  render(<Reader items={[message('here')]} />);
+  first();
+  await pass(0);
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('Go to the loaded one'));
+  const landed: string[] = [];
+  const flashes = new MutationObserver((changes) => {
+    for (const { target } of changes)
+      if (target instanceof Element && target.matches('.animate-flash')) landed.push(target.textContent!);
+  });
+  flashes.observe(document.body, { subtree: true, attributeFilter: ['class'] });
+  onTestFinished(() => flashes.disconnect());
+  await act(async () => page.resolve({ seq: 1, items: [message('target')], before: '', after: 'cursor' }));
+  await pass(600);
+  expect(landed).toEqual(['here']);
+});
+
 test('a second jump ends the first at the page it reads, and only the second lands', async () => {
   const first = Promise.withResolvers<HistoryPage>();
   const read = vi

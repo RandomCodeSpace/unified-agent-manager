@@ -193,7 +193,7 @@ export function useTaskHistory({
   // Resume with the committed window and cursors, never the handler that saw a busy read.
   const waiting = useRef<((resume?: typeof bring) => void) | null>(null);
   const [, wake] = useState(0);
-  /** The jumps to a message so far: a newer one ends the one under way. */
+  /** The jumps to a message or an item so far: a newer one ends the one under way. */
   const jumps = useRef(0);
   const historyRetryAt = useRef(0);
   /** The page before the last one that landed, read as it landed: scrolling on finds it here instead of waiting for the network. */
@@ -348,6 +348,8 @@ export function useTaskHistory({
     } finally {
       window.clearTimeout(timeout);
       if (historyAbort.current === controller) historyAbort.current = null;
+      // A page that landed at once rendered before this: nothing else would let the one that waits go on.
+      if (waiting.current) wake((n) => n + 1);
     }
   }
 
@@ -459,11 +461,7 @@ export function useTaskHistory({
       visited.add(cursor);
       const page = await loadEarlier(cursor, true, direction);
       if (!page) return undefined;
-      if (!wanted()) {
-        // The one that waits goes on from the page that just landed.
-        wake((n) => n + 1);
-        return undefined;
-      }
+      if (!wanted()) return undefined;
       current = latestSession.current;
       index = at(current);
     }
@@ -545,7 +543,9 @@ export function useTaskHistory({
     const subagents = latestSession.current.subagents;
     const spawned = parentMap(subagents).get(toolCallId);
     const call = (spawned && mainCall(spawned, subagents)) ?? toolCallId;
-    const found = await bring(call);
+    const mine = ++jumps.current;
+    const wanted = () => jumps.current === mine;
+    const found = await bring(call, wanted);
     if (found === undefined) return;
     if (!found) {
       setLocateError(
@@ -584,7 +584,7 @@ export function useTaskHistory({
     // The folds open over EXIT_MS; the row lands where it ends up.
     await settle(EXIT_MS);
     const el = own() ?? (fold?.isConnected ? fold : null);
-    if (!el) return;
+    if (!el || !wanted()) return;
     // A quarter of the view down, so the rows above it (the one that spawned it) stay in sight.
     land(el, Math.max(LAND_MARGIN, Math.round((scrollerRef.current?.clientHeight ?? 0) / 4)));
     // A message or activity row takes focus outside the tab order so a keyboard can read on from there.
@@ -648,8 +648,6 @@ export function useTaskHistory({
       if (!historyAbort.current) return;
       turnPage(session.id, towards);
       const page = await read;
-      // A jump that came meanwhile goes on from the page that just landed.
-      if (waiting.current) wake((n) => n + 1);
       if (page || !current() || historyAbort.current) return;
     }
     takeTurnTarget(session.id);
