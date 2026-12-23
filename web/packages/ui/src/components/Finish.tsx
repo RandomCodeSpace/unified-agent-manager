@@ -97,8 +97,8 @@ export function checksResult(
   const rank: EvidenceCheck['outcome'][] = ['fail', 'unclear', 'running', 'pass'];
   const outcome = rank.find((o) => checks.some((c) => c.outcome === o))!;
   const what = checks.every((c) => c.kinds.every((k) => k === 'test')) ? 'Tests' : 'Checks';
-  const word = { pass: 'passed', fail: 'failed', unclear: 'unclear', running: 'running' }[outcome];
-  return { outcome, words: `${what} ${word}` };
+  const word = { pass: 'passed', fail: 'failed', unclear: 'result unknown', running: 'running' }[outcome];
+  return { outcome, words: `${what}${outcome === 'unclear' ? ':' : ''} ${word}` };
 }
 
 /** What else a turn's evidence holds when it has no checks: a failed read, claims, or its files; null with none. */

@@ -31,12 +31,10 @@ test('a finished turn says Finished once, muted, and the menu explains where Set
   // The sidebar row and the composer already say a reply is welcome.
   expect(bar().textContent).not.toContain('You can reply');
   const menu = await openMenu(user, 'Thread actions');
-  expect(
-    menu.getByRole('menuitem', { name: /^Settle…?$/, description: /sidebar, read-only until reopened/ }),
-  ).toBeTruthy();
-  expect(
-    menu.getByRole('menuitem', { name: 'Archive', description: /Settings → Archived until unarchived/ }),
-  ).toBeTruthy();
+  expect(menu.getByRole('menuitem', { name: /^Settle…?$/, description: /under Settled in the sidebar/ })).toBeTruthy();
+  expect(menu.getByRole('menuitem', { name: 'Archive', description: /Find it in Settings → Archived/ })).toBeTruthy();
+  // No changes: the menu names the view and does not count to zero.
+  expect(menu.getByRole('menuitem', { name: 'Changes' })).toBeTruthy();
 });
 
 test('a Thread held at its budget says Budget reached in the header, its sidebar row and the page title', async () => {

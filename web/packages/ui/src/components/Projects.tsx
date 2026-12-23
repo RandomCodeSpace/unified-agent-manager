@@ -166,7 +166,7 @@ export function AddProjectDialog({
           aria-current={!review ? 'step' : undefined}
           className={cn('flex items-center gap-2', review ? 'text-muted' : 'text-ink')}
         >
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-fill text-on-accent-fill">
             {review ? <Check aria-hidden="true" className="size-3.5" /> : '1'}
           </span>
           Choose folder
@@ -179,7 +179,7 @@ export function AddProjectDialog({
           <span
             className={cn(
               'flex size-6 shrink-0 items-center justify-center rounded-full',
-              review ? 'bg-primary text-on-primary' : 'bg-sunken',
+              review ? 'bg-accent-fill text-on-accent-fill' : 'bg-sunken',
             )}
           >
             2

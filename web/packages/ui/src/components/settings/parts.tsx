@@ -35,6 +35,7 @@ export function Section({
   children?: ReactNode;
 }>) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const pageTitle = SETTINGS_PAGES.some((p) => p.label === title);
   return (
     // Plain `flex`: `not-hidden:flex` never applied (the cards stayed display block and lost their gaps); preflight keeps `[hidden]` at display none.
     <section
@@ -42,13 +43,11 @@ export function Section({
       aria-labelledby={`${id}-title`}
       className="flex flex-col gap-4 px-1 [&_button[role=combobox]]:w-fit [&_button[role=combobox]]:min-w-40 [&_button[role=combobox]]:max-w-80"
     >
-      <div className="flex items-start gap-3">
+      {/* On a phone, the head goes with its title: an empty line would leave a gap (Settings.tsx). */}
+      <div data-page-head={(pageTitle && !subtitle && !help) || undefined} className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* A page's own title: a phone shows it in the sheet's head already (`data-page-title`, hidden there). */}
-          <div
-            data-page-title={SETTINGS_PAGES.some((p) => p.label === title) || undefined}
-            className="flex items-center gap-1"
-          >
+          <div data-page-title={pageTitle || undefined} className="flex items-center gap-1">
             <h2
               id={`${id}-title`}
               tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
@@ -62,6 +61,12 @@ export function Section({
               </HelpTip>
             )}
           </div>
+          {/* What the help tip of the hidden title says, which a phone would else not have. */}
+          {pageTitle && help && (
+            <p data-page-help className="hidden text-caption text-muted">
+              {help}
+            </p>
+          )}
           {subtitle && <p className="text-caption text-muted">{subtitle}</p>}
         </div>
         <div ref={setSlot} className="flex shrink-0 items-center gap-2 empty:hidden" />

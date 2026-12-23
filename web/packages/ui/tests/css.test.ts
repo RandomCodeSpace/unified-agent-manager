@@ -674,6 +674,53 @@ const LOOKS = [
     /className="mx-3 mb-2 self-start whitespace-nowrap /,
     "the file filter's labels never wrap to a second line",
   ],
+  ...['files', 'openFile'].map((part) => [
+    `components/changes/${part}.tsx`,
+    /\btext-warning" title=\{risk\.detail\}/,
+    'a file to look at with care is amber: red is for what is lost',
+  ]),
+  [
+    'components/Projects.tsx',
+    /\bbg-primary\b/,
+    "the steps of Add project wear the main button's ink blue, not black",
+    false,
+  ],
+  [
+    'components/common/status.tsx',
+    /success: 'bg-positive',/,
+    'the dot of a good state is a green that a person sees as green',
+  ],
+  [
+    'components/Attachments.tsx',
+    /className=\{cn\(cls, 'opacity-/,
+    'an attachment without a stored copy keeps the contrast of its words',
+    false,
+  ],
+  [
+    'components/ui/menu.tsx',
+    /it\.detail && 'items-start \[&>svg\]:mt-0\.5'/,
+    'the icon of a menu item with two lines stands beside the first',
+  ],
+  [
+    'components/workColumn/parts.tsx',
+    /px-2 text-caption font-semibold pointer-coarse:h-11'/,
+    'a head of the work column that opens something is 44px high on touch, as the rows under it',
+  ],
+  [
+    'components/ProjectPicker.tsx',
+    /const ROW_ICON = 'text-muted pointer-coarse:w-11';/,
+    "a Project row's icon buttons in Search are 44px wide on touch: their hit areas do not overlap",
+  ],
+  [
+    'components/FolderPicker.tsx',
+    /'max-w-full px-1 font-normal pointer-coarse:min-w-11'/,
+    'a short folder of the path is 44px wide on touch',
+  ],
+  [
+    'components/StartPicker.tsx',
+    /after && 'min-w-0 shrink'/,
+    '"Start now" is never cut; only the name of a Thread to wait for gives way',
+  ],
 ];
 
 test('no control hides its focus ring for good and then asks for it on the keyboard: outline-hidden wins, and the ring never shows', () => {

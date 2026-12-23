@@ -140,7 +140,13 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
     <div key={it.key} className="contents">
       {it.separator && <parts.Separator className={separatorClass} />}
       <parts.Item
-        className={cn(itemClass, it.danger && dangerItemClass, it.warning && warningItemClass)}
+        className={cn(
+          itemClass,
+          // Two lines: the icon stands beside the first one, the label.
+          it.detail && 'items-start [&>svg]:mt-0.5',
+          it.danger && dangerItemClass,
+          it.warning && warningItemClass,
+        )}
         disabled={it.disabled}
         aria-label={it.detail ? it.label : undefined}
         aria-describedby={reason(it) ? shownUnder(i) : it.detail ? `${id}-detail-${i}` : undefined}

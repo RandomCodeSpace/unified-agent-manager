@@ -160,7 +160,7 @@ describe('evidence inside Changes', () => {
     wide();
     await openTask('t20');
     const row = await checks();
-    expect(row.getAttribute('aria-label')).toBe('Checks unclear. Show the evidence');
+    expect(row.getAttribute('aria-label')).toBe('Checks: result unknown. Show the evidence');
     expect(screen.queryByRole('heading', { name: 'Finished — check the evidence' })).toBeNull();
     expect(log().queryByText('Ran the tests')).toBeNull();
     await user.click(row);
@@ -343,7 +343,7 @@ describe('evidence inside Changes', () => {
     await user.click(await screen.findByRole('button', { name: /^Open changes/ }));
     const folded = (await evidence()).querySelector('details')!;
     expect(folded.open).toBe(false);
-    expect(folded.querySelector('summary')!.textContent).toBe('EvidenceChecks unclear');
+    expect(folded.querySelector('summary')!.textContent).toBe('EvidenceChecks: result unknown');
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
     await user.click(row.isConnected ? row : await checks());

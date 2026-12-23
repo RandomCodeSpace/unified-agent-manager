@@ -1,4 +1,13 @@
-import { createContext, isValidElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Children,
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   assistedUnavailable,
@@ -53,14 +62,15 @@ export function Row({
   children: ReactNode;
 }>) {
   const Label = htmlFor ? 'label' : 'span';
+  const control = Children.toArray(children)[0];
   return (
     // A switch sits at the end of its label's line on a phone too, not on a line of its own.
     <div
       data-setting={id}
       className={cn(
         ROW_GRID,
-        isValidElement(children) &&
-          children.type === Switch &&
+        isValidElement(control) &&
+          control.type === Switch &&
           'max-sm:flex-nowrap max-sm:[&>:first-child]:basis-0 max-sm:[&>:last-child]:grow-0',
       )}
     >

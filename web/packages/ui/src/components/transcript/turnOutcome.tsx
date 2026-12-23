@@ -145,7 +145,7 @@ export function useTurnOutcome({
           : []),
         // The chip opens the captured changes; the files the turn's calls named stay one step away in Changes.
         ...(changes && openEdits
-          ? [{ key: 'turn-files', label: "This turn's files in Changes", icon: <FileDiff />, onSelect: openEdits }]
+          ? [{ key: 'turn-files', label: 'Show these files in Changes', icon: <FileDiff />, onSelect: openEdits }]
           : []),
         ...(end.userItemId && replyActions?.branch
           ? [

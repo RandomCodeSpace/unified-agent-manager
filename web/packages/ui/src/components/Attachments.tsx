@@ -400,7 +400,7 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
   const body: ReactNode = (
     <>
       <KindIcon kind={kind} name={a.name} className="size-4 shrink-0 text-muted" />
-      <span className="min-w-0 truncate" title={a.name}>
+      <span className={cn('min-w-0 truncate', !a.id && 'text-muted')} title={a.name}>
         {a.name}
       </span>
       <span className="shrink-0 text-caption tabular-nums text-muted">
@@ -411,7 +411,7 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
   const cls = 'relative inline-flex h-8 max-w-full items-center gap-1.5 rounded-sm bg-tint-well px-2 text-ui text-ink';
   if (!a.id) {
     return (
-      <span className={cn(cls, 'opacity-80')} title="No stored copy of this file">
+      <span className={cls} title="No stored copy of this file">
         {body}
       </span>
     );

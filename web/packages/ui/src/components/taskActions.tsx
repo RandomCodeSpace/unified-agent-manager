@@ -227,7 +227,7 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       key: 'settle',
       label: putAwayWork(s) ? 'Settle…' : 'Settle',
       icon: <CheckCheck />,
-      detail: blocked ? undefined : 'Keep in the sidebar, read-only until reopened.',
+      detail: blocked ? undefined : 'Moves it under Settled in the sidebar. Reopen it to write again.',
       disabled: busy || blocked,
       reason: blocked ? STAGE_REASON : undefined,
       onSelect: () => a.settle(s.id),
@@ -255,7 +255,8 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
     items.push({
       key: 'archive',
       label: 'Archive',
-      detail: stage === 'active' && blocked ? undefined : 'Move to Settings → Archived until unarchived.',
+      detail:
+        stage === 'active' && blocked ? undefined : 'Takes it out of the sidebar. Find it in Settings → Archived.',
       icon: <Archive />,
       disabled: busy || (stage === 'active' && blocked),
       reason: stage === 'active' && blocked ? STAGE_REASON : undefined,
@@ -279,8 +280,8 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       label: s.no_settle_suggestion ? 'Suggest settling' : 'Never suggest settling',
       icon: s.no_settle_suggestion ? <CheckCheck /> : <EyeOff />,
       detail: s.no_settle_suggestion
-        ? 'Check this thread for Can settle again.'
-        : 'Skip this thread in the settle check.',
+        ? 'UAM checks again if this thread is finished.'
+        : 'UAM no longer checks if this thread is finished.',
       disabled: busy,
       onSelect: () => settleSuggestions(s.id, !!s.no_settle_suggestion),
       separator: !(checkSettle && s.state === 'completed' && !s.no_settle_suggestion),
