@@ -210,7 +210,7 @@ describe('routines', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New routine' })).toBeNull());
     const card = within(await screen.findByRole('region', { name: 'Nightly smoke' }));
     expect(card.getByText('Allow all with autopilot')).toBeTruthy();
-    expect(card.getByText(/ · Allow all with autopilot$/)).toBeTruthy();
+    expect(card.getAllByText(/Allow all with autopilot/)).toHaveLength(1);
     expect(card.getByText(/Every weekday at 09:00/)).toBeTruthy();
   });
 

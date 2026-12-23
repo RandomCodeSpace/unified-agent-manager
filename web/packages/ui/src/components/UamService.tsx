@@ -561,9 +561,10 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
           </div>
           {status.restart === 'pending' && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
+              {/* It stops the busy Threads at once: this button is the confirm step. */}
               <Button
                 size="sm"
-                variant="secondary"
+                variant="danger"
                 loading={action === 'now'}
                 disabled={!!action}
                 onClick={() => void runRestart(true, 'now')}

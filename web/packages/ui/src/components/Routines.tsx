@@ -352,6 +352,8 @@ function RoutineRow({
   const skip = r.runs[0] !== last ? r.runs[0] : undefined;
   const lastState = last?.task_id ? sessions.find((s) => s.id === last.task_id)?.state : undefined;
   const model = modelCatalog(meta, r.provider).find((m) => m.id === r.model)?.name ?? r.model;
+  // A mode that asks for attention is a mark beside the name, and is not said again after the model.
+  const marked = r.mode === 'yolo' || r.autopilot;
   const titleId = `routine-${r.id}-title`;
   const detailsId = `routine-${r.id}-details`;
   // Closed, a line is cut to keep every row two lines high; open, it shows whole.
@@ -428,7 +430,7 @@ function RoutineRow({
               </button>
             </Heading>
             {!r.enabled && <Chip fill="outline">Paused</Chip>}
-            {(r.mode === 'yolo' || r.autopilot) && (
+            {marked && (
               <Chip tone="warning" fill="well">
                 <Zap className="size-3" />
                 {routineModeLabel(r)}
@@ -455,9 +457,7 @@ function RoutineRow({
               'Not run yet'
             )}
           </p>
-          <p className={cn('text-caption text-muted', line)}>
-            {model} · {routineModeLabel(r)}
-          </p>
+          <p className={cn('text-caption text-muted', line)}>{marked ? model : `${model} · ${routineModeLabel(r)}`}</p>
         </div>
         <div className="flex items-center gap-1 self-center @max-2xl:self-start @max-2xl:pl-6">
           <Button
