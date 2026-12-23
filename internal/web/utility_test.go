@@ -98,7 +98,7 @@ func TestUtilityCallsAreLoggedAndCapped(t *testing.T) {
 	if l := again.UtilityLog(0, 1); !l.Today.Paused || l.Today.Limit != 0 {
 		t.Fatalf("today with the limit at 0 = %+v", l.Today)
 	}
-	_, err := again.runUtility(context.Background(), UtilityCall{Purpose: purposeSuggestReplies}, "p", nil)
+	_, err := again.runUtilityChecked(context.Background(), UtilityCall{Purpose: purposeSuggestReplies}, "p", nil, nil)
 	if e, ok := errors.AsType[*Error](err); !ok || e.Code != codeUtilityPaused || !strings.Contains(e.Message, "Background AI is off") || utilityFailed("the triage", err) != e {
 		t.Fatalf("call with the limit at 0 = %v", err)
 	}
@@ -115,12 +115,15 @@ func TestUtilityPromptSizeIsSystemAndPrompt(t *testing.T) {
 	t.Parallel()
 	prov := newAssistProvider()
 	m, _ := assistManager(t, openTestStore(t), prov)
-	prov.SetUtilityHook(func(context.Context, agentapi.UtilityRequest) (string, error) { return "ok", nil })
-	req := agentapi.UtilityRequest{Model: "a", Purpose: "probe", System: "Règle: answer briefly.", Prompt: "état"}
-	if _, err := m.runUtilityRequest(context.Background(), UtilityCall{Purpose: req.Purpose, Provider: "fake", Model: req.Model}, prov, req); err != nil {
+	var req agentapi.UtilityRequest
+	prov.SetUtilityHook(func(_ context.Context, sent agentapi.UtilityRequest) (string, error) {
+		req = sent
+		return `{"reply":"Oui."}`, nil
+	})
+	if _, err := m.suggestReply(t.Context(), prov, UtilityCall{Purpose: purposeSuggestReplies, Provider: "fake", Model: "a"}, "état"); err != nil {
 		t.Fatal(err)
 	}
-	if c := m.UtilityLog(0, utilityPage).Calls[0]; c.Purpose != "probe" || c.PromptChars != utf8.RuneCountInString(req.System+req.Prompt) {
+	if c := m.UtilityLog(0, utilityPage).Calls[0]; c.Purpose != purposeSuggestReplies || req.System == "" || req.Prompt != "état" || c.PromptChars != utf8.RuneCountInString(req.System+req.Prompt) {
 		t.Fatalf("logged call = %+v", c)
 	}
 }
@@ -245,7 +248,7 @@ func TestUtilityUnlimitedAndRebuild(t *testing.T) {
 	m = startManager(t, st)
 	run := func(context.Context, func(agentapi.UtilityUsage)) (string, error) { return "A title", nil }
 	for i := 0; i < 2; i++ {
-		if _, err := m.runUtility(context.Background(), UtilityCall{Purpose: purposeTitle}, "prompt", run); err != nil {
+		if _, err := m.runUtilityChecked(context.Background(), UtilityCall{Purpose: purposeTitle}, "prompt", run, nil); err != nil {
 			t.Fatalf("call %d past the lifted limit: %v", i, err)
 		}
 	}
@@ -304,10 +307,10 @@ func TestUtilityInvalidPauseShownAndLoggedOnce(t *testing.T) {
 	}
 	run := func(m *Manager) {
 		t.Helper()
-		_, err := m.runUtility(context.Background(), UtilityCall{Purpose: purposeSuggestReplies}, "p", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
+		_, err := m.runUtilityChecked(context.Background(), UtilityCall{Purpose: purposeSuggestReplies}, "p", func(context.Context, func(agentapi.UtilityUsage)) (string, error) {
 			t.Fatal("a paused purpose ran")
 			return "", nil
-		})
+		}, nil)
 		if e, ok := errors.AsType[*Error](err); !ok || e.Code != codeUtilityPaused {
 			t.Fatalf("err=%v", err)
 		}

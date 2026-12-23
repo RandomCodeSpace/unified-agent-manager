@@ -55,6 +55,8 @@ type shipHost struct {
 	run    int    // the pipeline of the head, a new one for each push
 	job    string // the failed job's name; unit when empty
 	going  bool   // GitHub's list still has a run that has not finished
+	late   bool   // GitHub lists no run of the head yet
+	merged bool   // the GitLab pipeline is one of the merged result
 	slow   bool   // a merge the host took is not finished
 	down   bool   // git cannot reach the host: a read is meant to fail
 	lists  int    // how often a Ship read GitLab's list of requests
@@ -271,6 +273,8 @@ func (h *shipHost) gh(args []string) (string, error) {
 	case line == "api --method PUT repos/o/r/pulls/12/update-branch -f expected_head_sha="+h.head():
 		h.update()
 		return `{"message":"Updating pull request branch."}`, nil
+	case strings.HasPrefix(line, "run list") && h.late:
+		return "[]", nil
 	case strings.HasPrefix(line, "run list") && h.going:
 		return `[{"databaseId":77,"attempt":2,"status":"in_progress"}]`, nil
 	case strings.HasPrefix(line, "run list"):
@@ -329,7 +333,11 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pipeline := func() map[string]any {
-		return map[string]any{"web_url": "https://gitlab.example.com/o/r/-/pipelines/91", "id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.head()), "ref": "refs/merge-requests/5/head"}
+		ref := "refs/merge-requests/5/head"
+		if h.merged {
+			ref = "refs/merge-requests/5/merge"
+		}
+		return map[string]any{"web_url": "https://gitlab.example.com/o/r/-/pipelines/91", "id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.head()), "ref": ref}
 	}
 	switch {
 	case endpoint == project:
@@ -617,6 +625,108 @@ func TestShipFixesChecksForTwoRounds(t *testing.T) {
 		h.want(shipChecks, "")
 		if stuck, finished := told(); len(stuck) != 0 || finished != 0 {
 			t.Fatalf("notices = %+v, %d finished", stuck, finished)
+		}
+	})
+}
+
+// A pass of the failed-pipeline loop that found no run for the head does not
+// keep a Ship from its rounds once the host says that a check failed.
+func TestShipFixesChecksListedLate(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	_, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}})
+	noErr(t, err)
+	h.set(func(h *shipHost) { h.checks, h.late = "failed", true })
+	h.ship(true)
+	h.openRequest()
+	h.m.gitHubCIPass(t.Context())
+	h.later(shipGrace)
+	h.m.gitHubCIPass(t.Context())
+	h.set(func(h *shipHost) { h.late = false })
+	h.pass()
+	if v := h.view(); v.State != shipFixing || v.Round != 1 {
+		t.Fatalf("ship = %+v", v)
+	}
+	if text := h.turn(2, nil); !strings.Contains(text, "FAIL: TestWork") {
+		t.Fatalf("round = %s", text)
+	}
+}
+
+// A failed GitLab pipeline of the merged result, whose commit is on no branch,
+// is sent to the agent as the head's own is, and the message says where it ran.
+func TestShipFixesAMergedResultPipeline(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.set(func(h *shipHost) { h.checks, h.merged, h.other = "failed", true, strings.Repeat("ab", 20) })
+	h.ship(true)
+	h.openRequest()
+	h.pass()
+	if v := h.view(); v.State != shipFixing || v.Round != 1 {
+		t.Fatalf("ship = %+v", v)
+	}
+	text := h.turn(2, func() { h.push("work.txt", "fixed\n") })
+	if !strings.Contains(text, "Failed jobs:\n> unit\n") || !strings.Contains(text, "FAIL: TestWork") || !strings.Contains(text, "merged with main") {
+		t.Fatalf("round = %s", text)
+	}
+	// GitLab still names the pipeline of the head before: nobody is needed.
+	h.set(func(h *shipHost) { h.run-- })
+	h.want(shipChecks, "")
+	h.set(func(h *shipHost) { h.run++ })
+	h.pass()
+	if v := h.view(); v.State != shipFixing || v.Round != 2 {
+		t.Fatalf("after the second pipeline = %+v", v)
+	}
+	h.turn(3, nil)
+	h.later(shipOpenWait)
+	h.want(shipNeedsYou, "still failing after 2 rounds: unit")
+	h.set(func(h *shipHost) { h.checks = "success" })
+	h.later(shipGrace)
+	h.pass()
+	if v := h.view(); v.State != shipMerged {
+		t.Fatalf("ship = %+v", v)
+	}
+}
+
+// A base that moves on again and again gets maxShipUpdates updates of one
+// Ship, then the owner is told; a new click goes on.
+func TestShipStopsUpdatingABusyBase(t *testing.T) {
+	t.Parallel()
+	bothHosts(t, func(t *testing.T, h *shipHost) {
+		h.ship(true)
+		h.set(func(h *shipHost) { h.checks = "running" })
+		h.openRequest()
+		h.want(shipChecks, "")
+		moves, updates := 0, func() int { return h.ran("mr rebase") + h.ran("api --method PUT") }
+		moveOn := func() {
+			moves++
+			h.set(func(h *shipHost) {
+				h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", fmt.Sprintf("other %d\n", moves)) })
+				h.status = "need_rebase"
+			})
+		}
+		moveOn()
+		h.want(shipChecks, "")
+		setSession(h.m, h.id, func(s *webSession) {
+			if s.ship.Updates != 1 {
+				t.Errorf("updates = %d", s.ship.Updates)
+			}
+			s.ship.Updates = maxShipUpdates - 1
+		})
+		moveOn()
+		h.want(shipChecks, "")
+		if updates() != 2 {
+			t.Fatalf("%d updates in %q", updates(), h.calls)
+		}
+		moveOn()
+		h.want(shipNeedsYou, "main moved on 20 times before ")
+		h.pass()
+		if updates() != 2 {
+			t.Fatalf("%d updates in %q", updates(), h.calls)
+		}
+		h.ship(true)
+		h.want(shipChecks, "")
+		if updates() != 3 {
+			t.Fatalf("after a new click: %d updates in %q", updates(), h.calls)
 		}
 	})
 }
@@ -1355,7 +1465,7 @@ func TestReadGitLabShipStates(t *testing.T) {
 		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{"projects/group%2Fsub%2Frepo/merge_requests/5": {body: body}})
 		got, err := readGitLabShip(t.Context(), gate, "5")
 		noErr(t, err)
-		if got.state != want.state || got.hold != want.hold || got.late != want.late || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && got.pipeline.SHA != got.head {
+		if got.state != want.state || got.hold != want.hold || got.late != want.late || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && !got.merged && got.pipeline.SHA != got.head {
 			t.Errorf("%s = %+v, want %+v", body, got, want)
 		}
 	}

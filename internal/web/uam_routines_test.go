@@ -108,6 +108,46 @@ func TestAgentManagesItsProjectsRoutinesInAllowAll(t *testing.T) {
 	}
 }
 
+// Routines follow the rule for starting Threads: in Allow all the owner is
+// asked when "Start threads without confirmation" is off, and in a turn another
+// Thread started or joined. Pausing and deleting need no card.
+func TestAgentRoutineAsksInAllowAllAsALaunchDoes(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(*Manager, *webSession){
+		"another Thread's turn": func(_ *Manager, s *webSession) { s.peerLed = true },
+		"the switch is off":     func(m *Manager, _ *webSession) { m.settings.AllowAllLaunch = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _, _ := newRoutineManager(t)
+			caller, conv := createTask(t, m, prov, "yolo")
+			setSession(m, caller.ID, func(s *webSession) { set(m, s) })
+			if res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, confirmCancel); !res.Failed || card == "" || len(m.listRoutines(caller.ProjectID)) != 0 {
+				t.Fatalf("declined = %+v, card %q", res, card)
+			}
+			res, card := routineCall(t, m, conv, `{"do":"create",`+nightlyRoutine+`}`, "Create routine")
+			id := routineRow(t, res)["id"].(string)
+			if !strings.Contains(card, "in Allow all") || routine(t, m, caller.ProjectID, id).Mode != string(store.ModeYolo) {
+				t.Fatalf("made = %+v, card %q", res, card)
+			}
+			for _, step := range []struct {
+				args, yes string
+				card      bool
+			}{
+				{`"do":"change","prompt":"Run them twice"`, "Change routine", true},
+				{`"do":"change","enabled":false`, "", false},
+				{`"do":"change","enabled":true`, "Resume routine", true},
+				{`"do":"run"`, "Start routine", true},
+				{`"do":"delete"`, "", false},
+			} {
+				if res, card := routineCall(t, m, conv, fmt.Sprintf(`{%s,"id":%q}`, step.args, id), step.yes); res.Failed || (card != "") != step.card {
+					t.Fatalf("%s = %+v, card %q", step.args, res, card)
+				}
+			}
+		})
+	}
+}
+
 // Safe and Assisted ask once, and the routine is never above the Thread's
 // mode: asking for more is refused without a card.
 func TestAgentRoutineAsksOnceOutsideAllowAll(t *testing.T) {
@@ -309,9 +349,11 @@ func (c readCtx) Err() error {
 // budget since: the owner was not asked.
 func TestAgentRoutineWithoutACardNeedsAllowAllToTheEnd(t *testing.T) {
 	t.Parallel()
-	left := func(s *webSession) { s.mode, s.leftYolo = store.ModeSafe, s.leftYolo+1 }
-	back := func(s *webSession) { s.leftYolo++ }
-	budget := func(s *webSession) { s.budget = store.Budget{Credits: 5} }
+	left := func(_ *Manager, s *webSession) { s.mode, s.leftYolo = store.ModeSafe, s.leftYolo+1 }
+	back := func(_ *Manager, s *webSession) { s.leftYolo++ }
+	budget := func(_ *Manager, s *webSession) { s.budget = store.Budget{Credits: 5} }
+	peer := func(_ *Manager, s *webSession) { s.peerLed = true }
+	off := func(m *Manager, _ *webSession) { m.settings.AllowAllLaunch = false }
 	const (
 		create = `{"do":"create",` + nightlyRoutine + `,"mode":"safe"}`
 		change = `{"do":"change","id":%q,"name":"Renamed","mode":"safe"}`
@@ -321,15 +363,18 @@ func TestAgentRoutineWithoutACardNeedsAllowAllToTheEnd(t *testing.T) {
 	)
 	for name, tc := range map[string]struct {
 		args  string
-		since func(*webSession)
+		since func(*Manager, *webSession)
 		ok    bool
 	}{
 		"create, left": {create, left, false}, "create, budget": {create, budget, false}, "create, back": {create, back, false},
 		"change, left": {change, left, false}, "change, budget": {change, budget, false},
 		"run, left": {run, left, false}, "run, budget": {run, budget, false},
 		"delete, left": {remove, left, false}, "pause, left": {pause, left, false},
-		// A budget is no reason to keep a routine going.
+		"create, joined": {create, peer, false}, "change, joined": {change, peer, false}, "run, joined": {run, peer, false},
+		"create, off": {create, off, false}, "change, off": {change, off, false}, "run, off": {run, off, false},
+		// None of these is a reason to keep a routine going.
 		"delete, budget": {remove, budget, true}, "pause, budget": {pause, budget, true},
+		"delete, joined": {remove, peer, true}, "pause, off": {pause, off, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -350,7 +395,7 @@ func TestAgentRoutineWithoutACardNeedsAllowAllToTheEnd(t *testing.T) {
 				done <- err
 			}()
 			<-read
-			setSession(m, caller.ID, tc.since)
+			setSession(m, caller.ID, func(s *webSession) { tc.since(m, s) })
 			m.routines.mu.Unlock()
 			err = <-done
 			list := m.listRoutines(caller.ProjectID)

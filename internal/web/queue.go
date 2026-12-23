@@ -104,7 +104,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 	}
 	before := m.summaryLocked(s)
 	// The owner's new message replaces a pending continuation.
-	m.cancelRetryLocked(s, reqID)
+	m.cancelRetryLocked(s, in.fromOwner(reqID))
 	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark, step: in.step, Waits: waits, Launch: in.launch, Routine: in.routine}
 	at := len(s.queue)
 	if waits {
@@ -223,7 +223,7 @@ func (m *Manager) drain(s *webSession) {
 		m.mu.Unlock()
 		return
 	}
-	if strings.HasPrefix(s.queue[0].RequestID, wakeRequestPrefix) && !hasWakeNote(s) {
+	if s.queue[0].wakes() && !hasWakeNote(s) {
 		// An earlier turn delivered the notes this wake turn was for.
 		s.queue = slices.Delete(s.queue, 0, 1)
 		s.queueChanged = true
@@ -281,7 +281,7 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	var woke []store.TurnWoke
-	if strings.HasPrefix(head.RequestID, wakeRequestPrefix) {
+	if head.wakes() {
 		woke = m.wokeLocked(s)
 	}
 	s.queueSending = &head
@@ -388,8 +388,9 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	if err != nil {
-		// Nothing was sent. Keep the head unless its pair was revoked.
-		if head.From != nil && !m.peerExchangeCurrentLocked(head.From) {
+		// Nothing was sent. Keep the head unless its pair was revoked, or it is
+		// a wake and the budget was reached meanwhile (dropWakeLocked).
+		if head.From != nil && !m.peerExchangeCurrentLocked(head.From) || head.wakes() && s.budget.Reached {
 			m.kickDrainLocked(s)
 			return
 		}
@@ -636,7 +637,7 @@ func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore 
 				s.resumeTurn, s.stoppedWork, s.resuming = resume.turn, resume.work, resume.of
 			case q.From != nil:
 				m.peerWaitsAgainLocked(q.From, pairs[q.From.Pair])
-			case strings.HasPrefix(q.RequestID, wakeRequestPrefix):
+			case q.wakes():
 				for n := range s.childNotes {
 					note := &s.childNotes[n]
 					note.Wake = note.Wake || slices.ContainsFunc(notes, func(k store.WebChildNote) bool { return k.Wake && k.Key == note.Key })

@@ -14,7 +14,8 @@ import (
 
 // The uam tool's routine op: the main agent of a Thread the owner started
 // creates, changes, starts and deletes routines of its own Project. Allow
-// all needs no card, unless the runs would spend outside the Thread's
+// all needs no card where it may start Threads without one
+// (launchesFreeLocked), unless the runs would spend outside the Thread's
 // budget; Safe and Assisted show the owner one. An agent never writes a
 // routine with a higher mode than its Thread has.
 
@@ -112,6 +113,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 	}
 	project, across, leftYolo := caller.projectID, caller.allowAllOwnerThread(), caller.leftYolo
 	budgeted := caller.budget.Credits != 0 || caller.budget.QuotaPercent != 0
+	free := m.launchesFreeLocked(caller)
 	scratch := m.projects[project] != nil && m.projects[project].Scratch
 	m.mu.Unlock()
 	if args.Do == "create" && in.Mode == nil && !across {
@@ -121,10 +123,10 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 	pausing := args.Do == "change" && in == RoutineInput{Enabled: in.Enabled} && !*in.Enabled
 	lowers := pausing || args.Do == "delete"
 	resuming := args.Do == "change" && in == RoutineInput{Enabled: in.Enabled} && !pausing
-	card := !across || budgeted && !lowers
+	card := !across || (budgeted || !free) && !lowers
 	// check runs under routines.mu where the routine is about to change: the
-	// Thread may have left Allow all or got a budget since, also while a card
-	// waited.
+	// Thread may have left Allow all, got a budget or another Thread's message
+	// since, also while a card waited.
 	check := func(next *store.WebRoutine) error {
 		if args.Do == "create" {
 			if n := m.routinesOfLocked(project); n >= maxAgentRoutines {
@@ -139,8 +141,8 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 			return err
 		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == store.ModeYolo && !caller.allowAllOwnerThread():
 			return errRoutineAboveMode
-		case !card && (!caller.allowAllOwnerThread() || caller.leftYolo != leftYolo || !lowers && (caller.budget.Credits != 0 || caller.budget.QuotaPercent != 0)):
-			return errors.New("this thread's mode or budget changed, and the owner was not asked: try again")
+		case !card && (!caller.allowAllOwnerThread() || caller.leftYolo != leftYolo || !lowers && (caller.budget.Credits != 0 || caller.budget.QuotaPercent != 0 || !m.launchesFreeLocked(caller))):
+			return errors.New("what this thread may do without asking changed, and the owner was not asked: try again")
 		}
 		return nil
 	}

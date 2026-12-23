@@ -64,10 +64,12 @@ The main agent can also change these things in UAM. Subagents can only read.
   budget or make it smaller. Only you can raise or remove one. In an Allow all Thread
   that you started, it can ask you for more before the limit. You decide on the card.
 - **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
-  change, pause, start and delete them. In Allow all this needs no card, unless the
-  Thread has a budget, because the runs spend outside it. In Safe and Assisted, one
-  card shows the time, the mode, the model and the message. A routine never gets a
-  higher mode than the Thread that writes it.
+  change, pause, start and delete them. In Allow all this needs no card, except where
+  [[guide/approvals-and-safety#Launch confirmations|a new Thread needs one]], for
+  example when the Thread has a budget, because the runs spend outside it. To pause or
+  delete never needs one there. In Safe and Assisted, one card shows the time, the mode,
+  the model and the message. A routine never gets a higher mode than the Thread that
+  writes it.
 - **The Threads that it started:** settle and archive them. If unsaved Git work blocks
   this, look at the changes yourself. See
   [[guide/threads#Settle, archive, and delete]].

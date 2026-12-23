@@ -43,11 +43,12 @@ func toolPaths(use agentapi.ToolUse) []string {
 // trailContextLocked reads sibling edits under the Manager lock. An agent
 // gets the note on its first read of the file too: a hook's context reaches
 // the model after the call it rides on, so on a read it comes before an
-// edit that follows. No mode refuses or holds a call for the note.
+// edit that follows. No mode refuses or holds a call for the note. A read shows
+// the file as it is now, so only an edit is told to read it again.
 func (m *Manager) trailContextLocked(s *webSession, use agentapi.ToolUse) string {
-	paths := trailPaths(use)
+	paths, next := trailPaths(use), " Re-read it first."
 	if path, _ := use.Args["path"].(string); permissionToolKind(use.Tool) == "read" && path != "" {
-		paths = []string{editPath(use.Workdir, path)}
+		paths, next = []string{editPath(use.Workdir, path)}, ""
 	}
 	if len(paths) == 0 {
 		return ""
@@ -75,7 +76,7 @@ func (m *Manager) trailContextLocked(s *webSession, use agentapi.ToolUse) string
 			if relative, err := filepath.Rel(s.workdir, path); err == nil {
 				display = relative
 			}
-			notes = append(notes, fmt.Sprintf("uam trail: Thread %q (%s) edited %s %d min ago and is still running. Re-read it first.", firstNonEmpty(sibling.name, sibling.title, "New thread"), sibling.id, display, int(now.Sub(edit.At)/time.Minute)))
+			notes = append(notes, fmt.Sprintf("uam trail: Thread %q (%s) edited %s %d min ago and is still running.%s", firstNonEmpty(sibling.name, sibling.title, "New thread"), sibling.id, display, int(now.Sub(edit.At)/time.Minute), next))
 			n++
 			if n == 3 {
 				break

@@ -460,10 +460,11 @@ type WebShip struct {
 	MergeAt    time.Time `json:"merge_at,omitzero"`
 	// UpdateOf is the head uam last asked the host to bring up to date with
 	// Base, at UpdatedAt; Updated are the ones it did (the newest
-	// MaxShipUpdated).
+	// MaxShipUpdated), and Updates how often uam asked since the owner's click.
 	UpdateOf  string    `json:"update_of,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
 	Updated   []string  `json:"updated,omitempty"`
+	Updates   int       `json:"updates,omitempty"`
 	// TheirHead is the request's head while it has Theirs commits that are not
 	// the Thread's, which the owner was told; Accepted is the one a new click
 	// took.
@@ -691,8 +692,13 @@ type WebState struct {
 	ChildNotes   []WebChildNote   `json:"child_notes,omitempty"`
 	ChildThreads []WebChildThread `json:"child_threads,omitempty"`
 	CILoop       *WebCILoop       `json:"ci_loop,omitempty"`
-	Review       *WebReviewLoop   `json:"review,omitempty"`
-	Ship         *WebShip         `json:"ship,omitempty"`
+	// GateRounds counts the failed checks sent back since the owner's last
+	// message, and Retries the continuations of a failed turn sent in a row, so
+	// a restart starts neither again.
+	GateRounds int            `json:"gate_rounds,omitempty"`
+	Retries    int            `json:"retries,omitempty"`
+	Review     *WebReviewLoop `json:"review,omitempty"`
+	Ship       *WebShip       `json:"ship,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`

@@ -399,7 +399,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", err
 	}
 	// An Add project confirmation promises a separate launch decision.
-	skipCard := m.settings.AllowAllLaunch && !dest.asked && !budgeted && !caller.peerLed && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
+	skipCard := m.launchesFreeLocked(caller) && !dest.asked && !budgeted && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
 	modeText := "Safe mode"
@@ -451,7 +451,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 			return err
 		case late && !budgeted:
 			return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
-		case skipCard && (!m.settings.AllowAllLaunch || current.peerLed),
+		case skipCard && !m.launchesFreeLocked(current),
 			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.leftYolo != req.creatorLeftYolo):
 			return errors.New("what this thread may start changed meanwhile. If the thread is still needed, call uam_create_task again: the owner is asked then")
 		}
@@ -1395,6 +1395,25 @@ func hasWakeNote(s *webSession) bool {
 	return slices.ContainsFunc(s.childNotes, func(n store.WebChildNote) bool { return n.Wake })
 }
 
+// wakes reports whether q is a creator's wake turn.
+func (q QueuedPrompt) wakes() bool { return strings.HasPrefix(q.RequestID, wakeRequestPrefix) }
+
+// dropWakeLocked takes a wake out of the queue of s, which reached its budget.
+// The note it was for keeps waiting. The caller holds mu and publishes the
+// change.
+func (m *Manager) dropWakeLocked(s *webSession) {
+	i := slices.IndexFunc(s.queue, QueuedPrompt.wakes)
+	if i < 0 {
+		return
+	}
+	s.queue = slices.Delete(s.queue, i, i+1)
+	s.queueChanged = true
+	s.queuePaused = s.queuePaused && len(s.queue) > 0
+	if i == 0 {
+		m.forgetStartLocked(s)
+	}
+}
+
 // wakeCreatorLocked queues a turn in s when an end note of a Thread started
 // with wake waits for it and s is not running; a running s gets the note with
 // its next tool call, or this check again when its turn ends. The drain drops
@@ -1404,8 +1423,10 @@ func (m *Manager) wakeCreatorLocked(s *webSession) {
 	// stop reason (a limit, a remote command, an MCP server): its notes wait
 	// for the owner's next message. A turn cancelled with no reason, as one
 	// that stalled twice, was not stopped by anyone and does not hold them.
-	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled && s.stopCode != "" || s.ownerStop != 0 || !hasWakeNote(s) || len(s.queue) >= maxQueue ||
-		slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return strings.HasPrefix(q.RequestID, wakeRequestPrefix) }) {
+	// At its budget no turn can start, and a prompt that only waits would keep
+	// it from being settled: setBudget looks here again.
+	if s == nil || s.removed || s.stage != StageActive || busy(s.state()) || s.state() == StateCancelled && s.stopCode != "" || s.ownerStop != 0 || s.budget.Reached || !hasWakeNote(s) || len(s.queue) >= maxQueue ||
+		slices.ContainsFunc(s.queue, QueuedPrompt.wakes) {
 		return
 	}
 	id, err := newUUID()

@@ -367,3 +367,86 @@ func TestResumeTurnsByMode(t *testing.T) {
 		})
 	}
 }
+
+// useRounds has the Thread id use up what uam sends by itself since the
+// owner's last message.
+func useRounds(m *Manager, id string) {
+	setSession(m, id, func(s *webSession) {
+		s.ciLoop = &store.WebCILoop{Rounds: maxCIRounds}
+		s.gateRounds, s.retries = checkGateRounds, 1
+		m.persistLocked(s)
+	})
+}
+
+func usedRounds(m *Manager, id string) (ci, gate, retries int) {
+	setSession(m, id, func(s *webSession) {
+		if s.ciLoop != nil {
+			ci = s.ciLoop.Rounds
+		}
+		gate, retries = s.gateRounds, s.retries
+	})
+	return ci, gate, retries
+}
+
+// The rounds uam sends are counted since the owner's last message: a restart
+// and the continuation after it start none of them again. The owner's own
+// message, sent again because the stop kept it from the agent, does.
+func TestOnlyTheOwnersMessageStartsTheRoundsAgain(t *testing.T) {
+	t.Parallel()
+	t.Run("a continuation", func(t *testing.T) {
+		t.Parallel()
+		m, prov, st := newTestManager(t)
+		_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
+		noErr(t, err)
+		sum, _ := busySession(t, m, prov)
+		useRounds(m, sum.ID)
+		noErr(t, m.Shutdown(context.Background()))
+		p := agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(sum.ConversationID, nil)
+		next := startManager(t, st, p)
+		if sent := recovered(t, next, p, sum.ID); len(sent) != 1 || !strings.Contains(sent[0], "UAM restarted") {
+			t.Fatalf("continuation = %q", sent)
+		}
+		if ci, gate, retries := usedRounds(next, sum.ID); ci != maxCIRounds || gate != checkGateRounds || retries != 1 {
+			t.Fatalf("after the continuation: %d pipeline rounds, %d check rounds, %d retries", ci, gate, retries)
+		}
+		p.Last().EmitTurn(agentapi.TurnWorking, "")
+		p.Last().EmitTurn(agentapi.TurnCompleted, "")
+		mustSubmit(t, next, sum.ID, "go on", mustUUID(t), ModeSend, SubmissionAccepted)
+		if ci, gate, retries := usedRounds(next, sum.ID); ci != 0 || gate != 0 || retries != 0 {
+			t.Fatalf("after the owner's message: %d pipeline rounds, %d check rounds, %d retries", ci, gate, retries)
+		}
+	})
+	t.Run("the owner's message sent again", func(t *testing.T) {
+		t.Parallel()
+		sum, _, st := cutSend(t, "direct", "planned", true)
+		noErr(t, st.Update(func(cfg *store.Config) error {
+			for _, rec := range cfg.Sessions {
+				rec.Web.CILoop = &store.WebCILoop{Rounds: maxCIRounds}
+			}
+			return nil
+		}))
+		p := agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(sum.ConversationID, journal(false))
+		m := startManager(t, st, p)
+		if sent := recovered(t, m, p, sum.ID); !slices.Equal(sent, []string{"B"}) {
+			t.Fatalf("sent = %q", sent)
+		}
+		if ci, _, _ := usedRounds(m, sum.ID); ci != 0 {
+			t.Fatalf("%d pipeline rounds after the owner's message", ci)
+		}
+	})
+	t.Run("the wrap-up at a budget", func(t *testing.T) {
+		t.Parallel()
+		m, prov := startUsageManager(t, nil, nil)
+		sum, conv := budgetThread(t, m, prov, t.TempDir())
+		reply(conv, "r1", "Here is the result.")
+		useRounds(m, sum.ID)
+		reportUnits(conv, 7.5)
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		waitUntil(t, "the wrap-up prompt", func() bool { return len(conv.Sends()) == 2 })
+		if ci, gate, _ := usedRounds(m, sum.ID); ci != maxCIRounds || gate != checkGateRounds {
+			t.Fatalf("after the wrap-up prompt: %d pipeline rounds, %d check rounds", ci, gate)
+		}
+	})
+}

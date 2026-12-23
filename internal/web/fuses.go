@@ -121,6 +121,9 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		}
 		m.mu.Unlock()
 	}
+	if out.Deny == "" {
+		out.Context = strings.TrimSpace(out.Context + "\n" + m.repeatHint(s, use))
+	}
 	if out.Deny != "" {
 		m.count("tool_refusals")
 	} else if use.Tool == "write_bash" {

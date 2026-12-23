@@ -39,7 +39,7 @@ func (s *webSession) takesPlace() bool {
 // Thread (the reply to a message, the end of a Thread it started) or was
 // started by the owner's Start now: the limit does not hold it.
 func (q *QueuedPrompt) continues() bool {
-	return q.now || strings.HasPrefix(q.RequestID, replyRequestPrefix) || strings.HasPrefix(q.RequestID, wakeRequestPrefix)
+	return q.now || strings.HasPrefix(q.RequestID, replyRequestPrefix) || q.wakes()
 }
 
 // goesOn reports whether the limit does not hold q, a prompt of s: it

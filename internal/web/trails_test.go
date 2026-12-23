@@ -84,12 +84,13 @@ func TestTrailNoteOnFirstRead(t *testing.T) {
 	caller := &webSession{id: "caller", projectID: "project", workdir: "/repo", turnStart: now, mode: store.ModeYolo}
 	sibling := &webSession{id: "sibling", name: "Fix login", projectID: "project", workdir: "/repo", stage: StageActive, base: StateWorking, edits: map[string]time.Time{"auth.go": now.Add(-time.Minute)}}
 	m := &Manager{now: func() time.Time { return now }, sessions: map[string]*webSession{caller.id: caller, sibling.id: sibling}}
-	want := `uam trail: Thread "Fix login" (sibling) edited auth.go 1 min ago and is still running. Re-read it first.`
+	wantRead := `uam trail: Thread "Fix login" (sibling) edited auth.go 1 min ago and is still running.`
+	want := wantRead + " Re-read it first."
 	read := agentapi.ToolUse{Tool: "view", Workdir: "/repo", Args: map[string]any{"path": "/repo/auth.go"}}
 	edit := agentapi.ToolUse{Tool: "edit", Workdir: "/repo", Args: map[string]any{"path": "auth.go"}}
 	for _, mode := range []store.Mode{store.ModeYolo, store.ModeSafe} {
 		caller.mode, caller.trailPaths = mode, nil
-		if got := m.preToolUse(t.Context(), caller, read); got.Context != want || got.Deny != "" || got.Ask {
+		if got := m.preToolUse(t.Context(), caller, read); got.Context != wantRead || got.Deny != "" || got.Ask {
 			t.Fatalf("%s read=%+v", mode, got)
 		}
 		if got := m.preToolUse(t.Context(), caller, edit); got.Context != "" || got.Deny != "" || got.Ask {
@@ -98,7 +99,7 @@ func TestTrailNoteOnFirstRead(t *testing.T) {
 		// A subagent gets its own note on its own first read.
 		sub := read
 		sub.AgentID = "agent-1"
-		if got := m.preToolUse(t.Context(), caller, sub).Context; got != want {
+		if got := m.preToolUse(t.Context(), caller, sub).Context; got != wantRead {
 			t.Fatalf("%s subagent read=%q", mode, got)
 		}
 		if got := m.preToolUse(t.Context(), caller, sub).Context; got != "" {

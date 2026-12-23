@@ -73,6 +73,9 @@ type GitLabPipelineState struct {
 	// pipelineID is set only when this view is a registered investigation.
 	// It pins the original event and prevents creating another investigation.
 	pipelineID int64
+	// into is the base a Ship's pipeline of the merged result ran with
+	// (ciFailure.into).
+	into string
 }
 
 type GitLabOrigin struct {

@@ -280,7 +280,8 @@ type Settings struct {
 	// store.ResumeAlways; omitted for those of Threads in Allow all.
 	ResumeTurns string `json:"resume_turns,omitempty"`
 	// AllowAllLaunch starts the Threads an unbudgeted Allow all Thread asks
-	// for without a card. Send false to confirm every launch.
+	// for, and makes and starts its routines, without a card. Send false to
+	// confirm each.
 	AllowAllLaunch bool `json:"allow_all_launch"`
 	// GitLabMRPrompt is the owner's instructions for pull and merge requests
 	// (git_rules.go); omitted while the default is used.

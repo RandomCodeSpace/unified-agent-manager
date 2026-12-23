@@ -112,7 +112,7 @@ func (m *Manager) forgetLocked(s *webSession) agentapi.Conversation {
 	s.conv = nil
 	s.gen++
 	s.removed = true
-	m.endCheckGateLocked(s, "")
+	m.endCheckGateLocked(s, true)
 	m.cancelHistoryLocked(s)
 	s.stopPreviews()
 	s.textBuffers = nil
