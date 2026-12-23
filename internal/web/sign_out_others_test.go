@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -291,7 +294,7 @@ func TestSignOutOthersEndsTheirNotifications(t *testing.T) {
 	noErr(t, err)
 	browser := newPushReceiver(t)
 	for _, name := range []string{"mine", "phone"} {
-		noErr(t, ts.m.push.subscribe(pushSubscription{Subscription: browser.subscription("https://push.example/" + name)}))
+		noErr(t, ts.m.push.subscribe(t.Context(), pushSubscription{Subscription: browser.subscription("https://push.example/" + name)}))
 	}
 	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, `{"push_endpoint":"https://push.example/mine"}`, mine)
 	ts.m.push.mu.Lock()
@@ -302,4 +305,158 @@ func TestSignOutOthersEndsTheirNotifications(t *testing.T) {
 	}
 	ts.want(t, http.StatusBadRequest, http.MethodPost, signOutOthersPath, `[]`, mine)
 	ts.want(t, http.StatusBadRequest, http.MethodPost, newAccessTokenPath, `[]`, mine)
+}
+
+// deadlineWriter counts the deadlines set on its connection, each of which
+// waits for free first.
+type deadlineWriter struct {
+	*httptest.ResponseRecorder
+	free chan struct{}
+	set  atomic.Int32
+}
+
+func (w *deadlineWriter) SetReadDeadline(time.Time) error  { return w.SetWriteDeadline(time.Time{}) }
+func (w *deadlineWriter) SetWriteDeadline(time.Time) error { w.set.Add(1); <-w.free; return nil }
+
+// openAs is an open request for target under session; done ends it.
+func (ts *testServer) openAs(target string, session reqOpt) (w *deadlineWriter, held *http.Request, done func()) {
+	r := httptest.NewRequest(http.MethodGet, target, nil)
+	r.Host = testHost
+	session(r)
+	w = &deadlineWriter{ResponseRecorder: httptest.NewRecorder(), free: make(chan struct{})}
+	held, done = ts.srv.holdOpen(w, r)
+	return w, held, done
+}
+
+// A connection that is slow to end holds up no other request and no other
+// ending.
+func TestAConnectionThatIsSlowToEndHoldsUpNoOther(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	mine, other := ts.login(t, testHost), ts.login(t, testHost)
+	var writers []*deadlineWriter
+	var held []*http.Request
+	for range 3 {
+		w, r, _ := ts.openAs("/api/events", other)
+		writers, held = append(writers, w), append(held, r)
+	}
+	signedOut := make(chan int, 1)
+	go func() { signedOut <- ts.do(http.MethodPost, signOutOthersPath, "{}", mine).Code }()
+	waitUntil(t, "every request of the other browser to end", func() bool {
+		return !slices.ContainsFunc(held, func(r *http.Request) bool { return r.Context().Err() == nil })
+	})
+	answered := make(chan int, 1)
+	go func() { answered <- ts.do(http.MethodGet, "/api/sessions", "", mine).Code }()
+	select {
+	case code := <-answered:
+		if code != http.StatusOK {
+			t.Errorf("another request = %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a slow connection stops every API request")
+	}
+	for _, w := range writers {
+		close(w.free)
+	}
+	if code := <-signedOut; code != http.StatusNoContent {
+		t.Fatalf("sign-out = %d", code)
+	}
+}
+
+// Only the connection of a request that is still open is ended: a socket's is
+// not the server's any more, and a finished request's can serve another one.
+func TestOnlyAnOpenRequestsConnectionIsEnded(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	mine, other := ts.login(t, testHost), ts.login(t, testHost)
+	finished, _, done := ts.openAs("/api/events", other)
+	var late *openRequest // as a sign-out that is under way holds it
+	for late = range ts.srv.open.by {
+	}
+	socket, held, _ := ts.openAs(eventSocketPath+"?path=/api/events", other)
+	stream, _, _ := ts.openAs("/api/events", other)
+	for _, w := range []*deadlineWriter{socket, stream, finished} {
+		close(w.free)
+	}
+	done()
+	late.close()
+	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+	if held.Context().Err() == nil || socket.set.Load() != 0 {
+		t.Errorf("the socket ended = %v with %d deadlines, want ended with none", held.Context().Err() != nil, socket.set.Load())
+	}
+	if stream.set.Load() != 2 || finished.set.Load() != 0 {
+		t.Errorf("deadlines: open request %d, want 2; finished request %d, want 0", stream.set.Load(), finished.set.Load())
+	}
+}
+
+// A subscription that another browser asked for before the sign-out, and
+// sends the rest of after it, is not added.
+func TestASubscriptionUnderWayIsNotAddedAfterTheSignOut(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	mine, other := ts.login(t, testHost), ts.login(t, testHost)
+	_, err := ts.m.push.publicKey()
+	noErr(t, err)
+	sub, err := json.Marshal(newPushReceiver(t).subscription("https://push.example/phone"))
+	noErr(t, err)
+	body, send := io.Pipe()
+	r := httptest.NewRequest(http.MethodPost, "/api/push/subscribe", body)
+	r.Host = testHost
+	r.Header.Set("Content-Type", "application/json")
+	other(r)
+	answered := make(chan struct{})
+	w := httptest.NewRecorder()
+	go func() { ts.srv.ServeHTTP(w, r); close(answered) }()
+	_, err = send.Write(sub[:1]) // read by the handler, past the sign-in check
+	noErr(t, err)
+	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+	_, _ = send.Write(sub[1:])
+	_ = send.Close()
+	<-answered
+	ts.m.push.mu.Lock()
+	n := len(ts.m.push.file.Subscriptions)
+	ts.m.push.mu.Unlock()
+	if n != 0 || w.Code != http.StatusUnauthorized {
+		t.Fatalf("subscriptions = %d, answer %d, want none and 401", n, w.Code)
+	}
+}
+
+// uam that ends between the two writes of a change, or cannot put the first
+// one back, starts with every browser as it was: the one that was kept too.
+func TestAChangeThatEndsHalfwayKeepsEveryBrowser(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{signOutOthersPath, newAccessTokenPath} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestServer(t, ServerConfig{})
+			mine := ts.login(t, testHost)
+			ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+			other := ts.login(t, testHost)
+			kept := filepath.Join(ts.m.configDir(), keptSignInFileName)
+			var halfway []byte
+			ts.srv.saveKey = func(string, string) error {
+				var err error
+				halfway, err = os.ReadFile(kept)
+				return errors.Join(err, errors.New("no space left on device"))
+			}
+			ts.want(t, http.StatusInternalServerError, http.MethodPost, path, "{}", other)
+			noErr(t, os.WriteFile(kept, halfway, 0o600))
+			again := ts.restarted(t, testToken)
+			for name, session := range map[string]reqOpt{"kept": mine, "asked": other} {
+				if w := again.do(http.MethodGet, "/api/sessions", "", session); w.Code != http.StatusOK {
+					t.Errorf("the browser that %s = %d after a restart, want 200", name, w.Code)
+				}
+			}
+			// The change made for real then keeps the browser that asks for it.
+			token := testToken
+			if path == newAccessTokenPath {
+				token = again.newToken(t, other)
+			} else {
+				again.want(t, http.StatusNoContent, http.MethodPost, path, "{}", other)
+			}
+			again = again.restarted(t, token)
+			again.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", other)
+			again.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", mine)
+		})
+	}
 }

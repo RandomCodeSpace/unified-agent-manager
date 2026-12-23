@@ -42,25 +42,27 @@ func keyName(key []byte) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// readKeptSignIn is the sign-in kept beside key. Without a readable record
-// for that key no browser is kept: it has to sign in again.
+// readKeptSignIn is the sign-in that the file at path has beside key. Without
+// a readable one no browser is kept: it has to sign in again.
 func readKeptSignIn(path string, key []byte) keptSignIn {
 	data, err := os.ReadFile(path) // #nosec G304 -- UAM's own file next to its config.
 	if errors.Is(err, fs.ErrNotExist) {
 		return keptSignIn{}
 	}
-	var kept keptSignIn
+	var entries []keptSignIn
 	if err == nil {
-		err = json.Unmarshal(data, &kept)
+		err = json.Unmarshal(data, &entries)
 	}
 	if err != nil {
 		log.Warn("the browser kept at the last sign-out of all others has to sign in again", "error", err)
 		return keptSignIn{}
 	}
-	if kept.With != keyName(key) {
-		return keptSignIn{}
+	for _, kept := range entries {
+		if kept.With == keyName(key) {
+			return kept
+		}
 	}
-	return kept
+	return keptSignIn{}
 }
 
 // keyFor is the key that session (fileSession) signs its cookie and its file
@@ -108,14 +110,12 @@ func (s *Server) signOutOthers(r *http.Request, newToken bool, pushEndpoint stri
 	}
 	key := signingKey(secret, token)
 	kept := keptSignIn{Session: session, Key: s.keyFor(session), With: keyName(key)}
-	// The record names the key to come, so until that key is in place a
-	// restart reads no kept sign-in, and every browser is still signed in.
-	keptFile := filepath.Join(dir, keptSignInFileName)
-	err = writeKeptSignIn(keptFile, kept)
+	// The file has the present entry and the coming one, each for its own
+	// key. So whichever key is in place at the next start, the browser that
+	// belongs to it is kept, also when uam ends between these two writes.
+	err = writeKeptSignIns(filepath.Join(dir, keptSignInFileName), s.kept, kept)
 	if err == nil {
-		if err = SetToken(file, fresh); err != nil {
-			err = errors.Join(err, writeKeptSignIn(keptFile, s.kept))
-		}
+		err = s.saveKey(file, fresh)
 	}
 	if err != nil {
 		log.Error("web sign-out of all other browsers failed", "error", err)
@@ -132,8 +132,8 @@ func (s *Server) signOutOthers(r *http.Request, newToken bool, pushEndpoint stri
 	return token, nil
 }
 
-func writeKeptSignIn(path string, kept keptSignIn) error {
-	data, err := json.Marshal(kept)
+func writeKeptSignIns(path string, entries ...keptSignIn) error {
+	data, err := json.Marshal(entries)
 	if err != nil {
 		return err
 	}
@@ -157,17 +157,42 @@ type openRequests struct {
 
 type openRequest struct {
 	session string
-	end     func()
+	cancel  context.CancelFunc
+	// conn is the request's own connection, nil when the server does not own
+	// it: an event socket took it over, and closes it when its context ends.
+	conn *http.ResponseController
+	// mu keeps close off a connection that is done with this request and
+	// may carry the next one.
+	mu   sync.Mutex
+	done bool
 }
 
-// endOthers ends every open request of another sign-in than session.
-func (o *openRequests) endOthers(session string) {
+// close ends the connection of a request that is still open.
+func (o *openRequest) close() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if !o.done && o.conn != nil {
+		_, _ = o.conn.SetReadDeadline(time.Unix(1, 0)), o.conn.SetWriteDeadline(time.Unix(1, 0))
+	}
+}
+
+// endOthers ends every open request of another sign-in than session. None is
+// waited for with mu held, which every API request takes, and all contexts
+// end before the first connection does.
+func (o *openRequests) endOthers(session string) {
+	o.mu.Lock()
+	var others []*openRequest
 	for r := range o.by {
 		if r.session != session {
-			r.end()
+			others = append(others, r)
 		}
+	}
+	o.mu.Unlock()
+	for _, r := range others {
+		r.cancel()
+	}
+	for _, r := range others {
+		r.close()
 	}
 }
 
@@ -180,14 +205,10 @@ func (s *Server) holdOpen(w http.ResponseWriter, r *http.Request) (held *http.Re
 		return r, func() {}
 	}
 	ctx, cancel := context.WithCancel(r.Context())
-	open := &openRequest{session: session, end: func() {
-		cancel()
-		// A stream inside an event socket ends with the socket's own request.
-		if _, ok := w.(*socketStream); !ok {
-			rc := http.NewResponseController(w)
-			_, _ = rc.SetReadDeadline(time.Unix(1, 0)), rc.SetWriteDeadline(time.Unix(1, 0))
-		}
-	}}
+	open := &openRequest{session: session, cancel: cancel}
+	if _, inSocket := w.(*socketStream); !inSocket && r.URL.Path != eventSocketPath {
+		open.conn = http.NewResponseController(w)
+	}
 	s.open.mu.Lock()
 	if s.open.by == nil {
 		s.open.by = map[*openRequest]struct{}{}
@@ -198,6 +219,9 @@ func (s *Server) holdOpen(w http.ResponseWriter, r *http.Request) (held *http.Re
 		s.open.mu.Lock()
 		delete(s.open.by, open)
 		s.open.mu.Unlock()
+		open.mu.Lock()
+		open.done = true
+		open.mu.Unlock()
 		cancel()
 	}
 }

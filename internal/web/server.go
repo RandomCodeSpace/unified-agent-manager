@@ -132,6 +132,8 @@ type Server struct {
 	kept       keptSignIn
 	// signOutMu admits one signOutOthers at a time.
 	signOutMu sync.Mutex
+	// saveKey is SetToken; tests replace it.
+	saveKey func(path, token string) error
 	// open are the API requests being answered, for signOutOthers to end.
 	open      openRequests
 	headerLog bool
@@ -171,7 +173,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	s := &Server{
 		m: cfg.Manager, token: cfg.Token, headerLog: cfg.LogHeaders,
 		csrf: http.NewCrossOriginProtection(), assets: cfg.Assets, version: cfg.Version, heartbeat: heartbeatInterval,
-		signIns: newSignInLimiter(), started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes,
+		signIns: newSignInLimiter(), saveKey: SetToken, started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes,
 	}
 	for _, origin := range cfg.PublicOrigins {
 		normalized, err := NormalizePublicOrigin(origin)

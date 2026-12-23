@@ -448,10 +448,15 @@ func (p *pushStore) publicKey() (string, error) {
 	return public, nil
 }
 
-// subscribe stores sub, replacing the browser's earlier subscription.
-func (p *pushStore) subscribe(sub pushSubscription) error {
+// subscribe stores sub, replacing the browser's earlier subscription. ctx is
+// the request's: signOutOthers ends it before keepOnly, so a browser signed
+// out while it asked is not added behind that.
+func (p *pushStore) subscribe(ctx context.Context, sub pushSubscription) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if ctx.Err() != nil {
+		return newError(http.StatusUnauthorized, "authentication required")
+	}
 	if err := p.loadLocked(); err != nil {
 		return err
 	}
@@ -623,7 +628,7 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 	if origin := r.Header.Get("Origin"); strings.HasPrefix(origin, "https://") {
 		sub.Subscriber = origin
 	}
-	writeNoContent(w, s.m.push.subscribe(sub))
+	writeNoContent(w, s.m.push.subscribe(r.Context(), sub))
 }
 
 // handlePushUnsubscribe is POST /api/push/unsubscribe with {"endpoint"}.
