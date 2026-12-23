@@ -581,6 +581,12 @@ func TestDaemonStopsForARestart(t *testing.T) {
 	if _, running := ReadRunning(dir); running || !lockFree(dir) {
 		t.Fatal("a service stopped for a restart still looks running or holds the lock")
 	}
+	setFolderLockWait(t, 0)
+	folder, err := lockFolder(filepath.Dir(TokenPath()))
+	if err != nil {
+		t.Fatalf("the restarted service could not take the settings folder: %v", err)
+	}
+	noErr(t, folder.Close())
 	if _, err := os.Stat(statePath(dir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("web.json after the stop: %v", err)
 	}

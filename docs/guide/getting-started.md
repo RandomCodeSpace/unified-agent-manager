@@ -58,9 +58,11 @@ leaves it as is. `uam web` does not rewrite or enable it, `uam web status`
 says so, and `uam web service remove` refuses to remove it.
 
 The boot service has a limited environment. When starting manually,
-set any `UAM_BYOM_*` variables your models need. UAM refreshes the
-owner-only `boot-service.env` beside the token from that environment.
-Omitted keys disappear and those models can fail at boot.
+set any `UAM_BYOM_*` variables your models need, and the proxy and
+certificate variables your network needs. UAM refreshes the owner-only
+`boot-service.env` beside the token from that environment. Omitted ones
+disappear and what needs them can fail at boot. See
+[[guide/running-the-service#Proxy and certificates]].
 
 `uam web service remove` disables and removes UAM's unit and key file.
 It leaves the running service and lingering alone. To allow installation

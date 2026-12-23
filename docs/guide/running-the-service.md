@@ -1,7 +1,7 @@
 ---
 id: guide/running-the-service
 kind: guide
-summary: Browser notifications, reconnecting, stopping/restarting uam web, listening beyond loopback, and reverse proxy setup.
+summary: Browser notifications, reconnecting, stopping/restarting uam web, network settings, listening beyond loopback, and reverse proxy setup.
 status: current
 topics: [service, notifications, reconnect, reverse-proxy, loopback, daemon]
 covers:
@@ -143,6 +143,43 @@ offer **Reload** when you have unsaved work) and **UAM and access** reports
 the restarted version and any Threads stopped by **Restart now**. If the
 installed binary fails to start, check the log, fix the installation and run
 `uam web` again.
+
+## Proxy and certificates
+
+UAM and the programs it starts use the proxy and certificate variables of
+the shell you ran `uam web` in. UAM also keeps them for the
+[[guide/getting-started#Boot service|boot service]], so they are there after
+a reboot:
+
+- `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `ALL_PROXY`, and the same
+  names in lower case
+- `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `SSL_CERT_DIR`
+
+They go into the owner-only `boot-service.env` beside the token, because a
+proxy address can hold a password. `uam web status` names, without its
+value, each one that the running service has and that file lacks, for
+example after an update from a version that did not keep them. To save or
+change them, run `uam web stop`, then `uam web` in a shell that has them
+set.
+
+## When memory runs out
+
+When the host runs out of memory, the Linux kernel ends one process, often
+a large test run or build that an agent started. The
+[[guide/getting-started#Boot service|boot service]] keeps UAM and the other
+Threads running. Only the command that was ended fails, and the agent sees
+that failure. If the kernel ends UAM itself, the boot service starts it
+again after ten seconds. A boot service from an earlier version gets this
+the next time you run `uam web stop`, then `uam web`. Until then, one ended
+command stops UAM and interrupts every Thread.
+
+## One service per settings folder
+
+One UAM service at a time can use a settings folder. A second one, for
+example from a shell with another temp folder, does not start and changes
+nothing. The error names the process that uses the folder. Stop that
+process, or set `UAM_CONFIG_DIR` to another folder for the second service.
+A crash or a power loss does not block the next start.
 
 ## Listen beyond loopback
 

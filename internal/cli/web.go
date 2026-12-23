@@ -236,7 +236,7 @@ func runWebStatus(args []string) error {
 	}
 	if !running {
 		fmt.Println("uam web is not running")
-		printBootService()
+		printBootService(nil)
 		return nil
 	}
 	fmt.Printf("uam web is running (pid %d)\n", st.PID)
@@ -254,12 +254,12 @@ func runWebStatus(args []string) error {
 	printExposure(st)
 	fmt.Printf("  Version:  %s\n", st.Version)
 	fmt.Printf("  Started:  %s\n", st.StartedAt.Local().Format(time.RFC3339))
-	printBootService()
+	printBootService(st.NetworkEnv)
 	return nil
 }
 
-func printBootService() {
-	for _, line := range bootServiceStatus() {
+func printBootService(network []string) {
+	for _, line := range bootServiceStatus(network) {
 		fmt.Printf("  %s\n", line)
 	}
 }

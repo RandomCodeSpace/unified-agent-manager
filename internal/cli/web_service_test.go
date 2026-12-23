@@ -376,3 +376,41 @@ func TestWebTokenSetHelpAndUnreadableInput(t *testing.T) {
 		t.Fatalf("token set without input created a token: %v", err)
 	}
 }
+
+// Two services never share a settings folder, also from shells with different
+// temp folders: the second start is refused with the next step, status still
+// works, and a service that was killed does not hold the next one back.
+func TestWebStartRefusesASettingsFolderInUse(t *testing.T) {
+	first, second := secureSessionDir(t), secureSessionDir(t)
+	t.Setenv("UAM_CONFIG_DIR", t.TempDir())
+	t.Setenv("UAM_TEST_WEB_SERVICE", "")
+	t.Cleanup(func() { killWebService(first); killWebService(second) })
+	ctx := context.Background()
+	start := func(sessionDir string) (out string, err error) {
+		t.Setenv("UAM_SESSION_DIR", sessionDir)
+		out = captureCLIStdout(t, func() { err = Run(ctx, []string{"web", "--listen", "127.0.0.1:0"}) })
+		return out, err
+	}
+	_, err := start(first)
+	must(t, err)
+	st, running := web.ReadRunning(first)
+	if !running {
+		t.Fatal("the first service is not running")
+	}
+	out, err := start(second)
+	if want := fmt.Sprintf("another UAM service (process %d) uses the settings folder", st.PID); err == nil || !strings.Contains(err.Error(), want) || out != "" {
+		t.Fatalf("second start = %q, %v; want %q", out, err, want)
+	}
+	if status := captureCLIStdout(t, func() { must(t, Run(ctx, []string{"web", "status"})) }); !strings.HasPrefix(status, "uam web is not running\n") {
+		t.Fatalf("status with the refused service's runtime folder = %q", status)
+	}
+	if again, running := web.ReadRunning(first); !running || again.PID != st.PID {
+		t.Fatalf("the refused start changed the running service: %+v, %v", again, running)
+	}
+
+	must(t, syscall.Kill(st.PID, syscall.SIGKILL))
+	if _, err := start(second); err != nil {
+		t.Fatalf("start after a crash = %v", err)
+	}
+	captureCLIStdout(t, func() { must(t, Run(ctx, []string{"web", "stop"})) })
+}

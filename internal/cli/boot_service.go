@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
@@ -53,24 +54,26 @@ func bootRemovedPath() string {
 }
 
 // bootEnvPath is the owner-only file that gives the boot service the API
-// keys custom models read from the environment.
+// keys custom models read from the environment, and the network settings.
 func bootEnvPath() string {
 	return filepath.Join(filepath.Dir(web.TokenPath()), bootEnvName)
 }
 
 // writeBootEnv writes, atomically and owner-only, the variables custom
-// models read their API key from, as this start has them; unset ones are
-// left out. With nothing to write the file is removed.
+// models read their API key from and the proxy and certificate variables, as
+// this start has them; unset ones are left out. With nothing to write the
+// file is removed.
 func writeBootEnv() error {
 	path := bootEnvPath()
 	var b strings.Builder
-	for _, name := range byomKeyEnvs() {
+	for _, name := range append(byomKeyEnvs(), daemonruntime.NetworkEnv...) {
 		v := os.Getenv(name)
-		// Single quotes keep the value literal; one that needs more is left out.
-		if v == "" || strings.ContainsAny(v, "'\r\n") {
+		// A line break would need more than quotes, and one value that is not
+		// UTF-8 makes systemd refuse the whole file: both are left out.
+		if v == "" || strings.ContainsAny(v, "\r\n\ufeff") || !utf8.ValidString(v) {
 			continue
 		}
-		b.WriteString(name + "='" + v + "'\n")
+		b.WriteString(name + "=" + envFileQuote(v) + "\n")
 	}
 	if b.Len() == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -93,7 +96,17 @@ func writeBootEnv() error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// bootEnvNames lists the variable names in the boot service's key file.
+// envFileQuote quotes v for a systemd environment file: in single quotes,
+// which keep it literal, or in double quotes with escapes when it has one.
+func envFileQuote(v string) string {
+	if !strings.Contains(v, "'") {
+		return "'" + v + "'"
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(v) + `"`
+}
+
+// bootEnvNames lists the variable names in the boot service's environment
+// file.
 func bootEnvNames() []string {
 	data, err := os.ReadFile(bootEnvPath())
 	if err != nil {
@@ -143,7 +156,9 @@ func bootUnit(exe string, opts webOptions) (string, error) {
 	var b strings.Builder
 	// A crashed service comes back; one that keeps failing (another service
 	// holds the lock, say) stops after five starts in two minutes.
-	b.WriteString(bootUnitMarker + "[Unit]\nDescription=uam web\nStartLimitIntervalSec=120\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=10\n")
+	// OOMPolicy: systemd's default, stop, ends the service when the kernel
+	// kills one of its children, such as an agent's test run, for memory.
+	b.WriteString(bootUnitMarker + "[Unit]\nDescription=uam web\nStartLimitIntervalSec=120\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=10\nOOMPolicy=continue\n")
 	for _, name := range append([]string{"HOME", "PATH"}, daemonruntime.PathEnv...) {
 		i := slices.IndexFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
 		if i < 0 || env[i] == name+"=" {
@@ -222,7 +237,7 @@ func refreshBootService(exe string, opts webOptions) error {
 		return err
 	}
 	if err := writeBootEnv(); err != nil {
-		log.Warn("boot service key file", "err", err)
+		log.Warn("boot service environment file", "err", err)
 	}
 	if string(old) != unit {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- systemd's standard user unit directory.
@@ -246,8 +261,9 @@ func refreshBootService(exe string, opts webOptions) error {
 	return nil
 }
 
-// bootServiceStatus describes the boot service for uam web status.
-func bootServiceStatus() []string {
+// bootServiceStatus describes the boot service for uam web status. network
+// names the proxy and certificate variables the running service has.
+func bootServiceStatus(network []string) []string {
 	if !systemdUser() {
 		return []string{"Boot service: " + bootUnavailable}
 	}
@@ -278,10 +294,17 @@ func bootServiceStatus() []string {
 		}
 	}
 	lines := []string{"Boot service: " + line}
-	carried := bootEnvNames()
-	missing := slices.DeleteFunc(byomKeyEnvs(), func(n string) bool { return slices.Contains(carried, n) })
-	if readErr == nil && isBootUnit(data) && len(missing) > 0 {
-		lines = append(lines, "Warning: the boot service has no "+strings.Join(missing, ", ")+": unset when uam web last started; custom models that read their API key from it fail after a start at boot until uam web starts with it set")
+	if readErr == nil && isBootUnit(data) {
+		carried := bootEnvNames()
+		lacks := func(names []string) string {
+			return strings.Join(slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(carried, n) }), ", ")
+		}
+		if missing := lacks(byomKeyEnvs()); missing != "" {
+			lines = append(lines, "Warning: the boot service has no "+missing+": unset when uam web last started; custom models that read their API key from it fail after a start at boot until uam web starts with it set")
+		}
+		if missing := lacks(network); missing != "" {
+			lines = append(lines, "Warning: "+bootEnvPath()+" has no "+missing+", which the running service has; after a start at boot, connections that need it can fail. To save it, run uam web stop, then uam web in a shell that has it set")
+		}
 	}
 	if kill, _ := bootRun("busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "KillUserProcesses"); kill == "b true" {
 		lines = append(lines, "Warning: logind ends a user's processes at logout (KillUserProcesses=yes), so a uam web started from a login shell stops then")

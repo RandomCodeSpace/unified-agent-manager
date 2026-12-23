@@ -1,19 +1,24 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
+	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web"
 )
 
 // fakeSystemd puts fake systemctl, loginctl and busctl in place for one test,
-// with a temporary home and config directory. systemctl answers
+// with a temporary home and config directory and no network variables of the
+// host. systemctl answers
 // is-system-running with state; every call is appended to the returned log.
 func fakeSystemd(t *testing.T, state string) (calls func() string, home string) {
 	t.Helper()
@@ -44,6 +49,9 @@ esac
 	t.Setenv("HOME", home)
 	t.Setenv("UAM_CONFIG_DIR", t.TempDir())
 	t.Setenv("PATH", "/usr/bin:/bin")
+	for _, name := range daemonruntime.NetworkEnv {
+		t.Setenv(name, "")
+	}
 	return func() string {
 		data, _ := os.ReadFile(logPath)
 		return string(data)
@@ -109,9 +117,38 @@ func TestBootServiceInstallsAndRefreshes(t *testing.T) {
 		t.Fatalf("changed flags did not refresh the unit:\n%s", calls())
 	}
 
-	lines := strings.Join(bootServiceStatus(), "\n")
+	lines := strings.Join(bootServiceStatus(nil), "\n")
 	if !strings.Contains(lines, "enabled; starts at login") || !strings.Contains(lines, "KillUserProcesses=yes") || strings.Contains(lines, "UAM_BYOM_") {
 		t.Fatalf("status = %q", lines)
+	}
+}
+
+// The kernel killing one child for memory does not end the service, and a unit
+// an earlier uam wrote gets that at the next start. A drop-in of the owner
+// stays as it is.
+func TestBootUnitKeepsRunningWhenAChildRunsOutOfMemory(t *testing.T) {
+	calls, home := fakeSystemd(t, "running")
+	opts := webOptions{listen: "127.0.0.1:8260"}
+	install := func() { captureCLIStdout(t, func() { installBootService("/usr/bin/uam", opts) }) }
+	install()
+	unit := readUnit(t, home)
+	_, service, _ := strings.Cut(unit, "[Service]\n")
+	service, _, _ = strings.Cut(service, "\n[")
+	if !strings.Contains(service, "OOMPolicy=continue\n") {
+		t.Fatalf("the service section has no OOMPolicy=continue:\n%s", unit)
+	}
+
+	path := filepath.Join(home, ".config", "systemd", "user", bootUnitName)
+	must(t, os.WriteFile(path, []byte(strings.Replace(unit, "OOMPolicy=continue\n", "", 1)), 0o644))
+	dropIn := filepath.Join(path+".d", "own.conf")
+	must(t, os.MkdirAll(filepath.Dir(dropIn), 0o755))
+	must(t, os.WriteFile(dropIn, []byte("[Service]\nOOMPolicy=stop\n"), 0o644))
+	install()
+	if readUnit(t, home) != unit || strings.Count(calls(), "daemon-reload") != 2 {
+		t.Fatalf("an earlier unit was not brought up to date:\n%s\n%s", readUnit(t, home), calls())
+	}
+	if data, err := os.ReadFile(dropIn); err != nil || string(data) != "[Service]\nOOMPolicy=stop\n" {
+		t.Fatalf("the owner's drop-in changed: %q, %v", data, err)
 	}
 }
 
@@ -183,7 +220,7 @@ func TestBootServiceKeyFile(t *testing.T) {
 	if !strings.Contains(unit, "EnvironmentFile=-"+bootEnvPath()+"\n") || strings.Contains(unit, "lab-key-value") || strings.Contains(unit, "UAM_BYOM_") {
 		t.Fatalf("unit:\n%s", unit)
 	}
-	lines := strings.Join(bootServiceStatus(), "\n")
+	lines := strings.Join(bootServiceStatus(nil), "\n")
 	if !strings.Contains(lines, "has no UAM_BYOM_GONE:") || strings.Contains(lines, "UAM_BYOM_LAB") || strings.Contains(lines, "lab-key-value") || strings.Contains(lines, "sealed") {
 		t.Fatalf("status = %q", lines)
 	}
@@ -211,6 +248,90 @@ func TestBootServiceKeyFile(t *testing.T) {
 	}
 }
 
+// The boot service keeps the proxy and certificate variables uam web started
+// with, in the same owner-only file. A proxy address can hold a password, so
+// neither the unit nor status shows a value.
+func TestBootServiceKeepsNetworkSettings(t *testing.T) {
+	_, home := fakeSystemd(t, "running")
+	t.Setenv("HTTPS_PROXY", "http://user:p%40ss@proxy.example:3128")
+	t.Setenv("https_proxy", `http://user:it's"$HOME`+"`\\"+`@proxy.example:3128`)
+	t.Setenv("no_proxy", "localhost,.example")
+	t.Setenv("NODE_EXTRA_CA_CERTS", "/etc/ssl/corp ca.pem")
+	t.Setenv("SSL_CERT_DIR", "/etc/ssl/certs\n/other")
+	t.Setenv("SSL_CERT_FILE", "/etc/ssl/\xff.pem")
+	var logged bytes.Buffer
+	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { uamlog.SetLogger(previous) })
+	out := captureCLIStdout(t, func() { installBootService("/usr/bin/uam", webOptions{listen: "127.0.0.1:8260"}) })
+	if strings.Contains(logged.String()+out, "proxy.example") {
+		t.Fatalf("a start shows the proxy: %q %q", logged.String(), out)
+	}
+	info, err := os.Stat(bootEnvPath())
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("environment file %v, mode %v; want 0600", err, info)
+	}
+	data, err := os.ReadFile(bootEnvPath())
+	must(t, err)
+	want := `HTTPS_PROXY='http://user:p%40ss@proxy.example:3128'
+https_proxy="http://user:it's\"\$HOME` + "\\`" + `\\@proxy.example:3128"
+no_proxy='localhost,.example'
+NODE_EXTRA_CA_CERTS='/etc/ssl/corp ca.pem'
+`
+	if string(data) != want {
+		t.Fatalf("environment file:\n%s\nwant:\n%s", data, want)
+	}
+	unit := readUnit(t, home)
+	for _, secret := range []string{"proxy.example", "PROXY", "_proxy", "NODE_EXTRA"} {
+		if strings.Contains(unit, secret) {
+			t.Fatalf("the unit carries %q:\n%s", secret, unit)
+		}
+	}
+
+	// The running service has two the file lacks: status names them only.
+	status := strings.Join(bootServiceStatus([]string{"HTTPS_PROXY", "ALL_PROXY", "SSL_CERT_DIR"}), "\n")
+	if !strings.Contains(status, "no ALL_PROXY, SSL_CERT_DIR, which the running service has") || strings.Contains(status, "HTTPS_PROXY") || strings.Contains(status, "example") {
+		t.Fatalf("status = %q", status)
+	}
+	if status := strings.Join(bootServiceStatus([]string{"HTTPS_PROXY", "no_proxy"}), "\n"); strings.Contains(status, "running service has") {
+		t.Fatalf("status with nothing missing = %q", status)
+	}
+}
+
+// The service records the names, never the values, of the network variables
+// it runs with, and uam web status compares them with the boot service's file.
+func TestWebStatusNamesNetworkSettingsBootLacks(t *testing.T) {
+	_, home := fakeSystemd(t, "running")
+	sessionDir := secureSessionDir(t)
+	t.Setenv("UAM_SESSION_DIR", sessionDir)
+	t.Setenv("UAM_TEST_WEB_SERVICE", "")
+	t.Cleanup(func() { killWebService(sessionDir) })
+	t.Setenv("ALL_PROXY", "http://user:secret@proxy.example:3128")
+	ctx := context.Background()
+	captureCLIStdout(t, func() { must(t, Run(ctx, []string{"web", "--listen", "127.0.0.1:0"})) })
+	readUnit(t, home)
+	status := func(args ...string) string {
+		return captureCLIStdout(t, func() { must(t, Run(ctx, append([]string{"web", "status"}, args...))) })
+	}
+	if got := status(); strings.Contains(got, "ALL_PROXY") {
+		t.Fatalf("status right after the start = %q", got)
+	}
+	// As a unit written before uam kept these variables.
+	must(t, os.Remove(bootEnvPath()))
+	state, err := os.ReadFile(filepath.Join(sessionDir, "web.json"))
+	must(t, err)
+	got := status()
+	if !strings.Contains(got, "no ALL_PROXY, which the running service has") {
+		t.Fatalf("status = %q", got)
+	}
+	if all := got + status("--json") + string(state); strings.Contains(all, "secret") || strings.Contains(all, "proxy.example") {
+		t.Fatal("status or web.json shows a value")
+	}
+	captureCLIStdout(t, func() { must(t, Run(ctx, []string{"web", "stop"})) })
+	if got := status(); strings.Contains(got, "ALL_PROXY") {
+		t.Fatalf("status of a stopped service = %q", got)
+	}
+}
+
 // Nothing is written or run where no systemd user manager answers, inside the
 // unit's own service, or over a uam-web.service uam did not write.
 func TestBootServiceSkips(t *testing.T) {
@@ -226,7 +347,7 @@ func TestBootServiceSkips(t *testing.T) {
 		if strings.TrimSpace(calls()) != "systemctl --user is-system-running" {
 			t.Fatalf("calls = %q", calls())
 		}
-		if got := bootServiceStatus(); len(got) != 1 || got[0] != "Boot service: "+bootUnavailable {
+		if got := bootServiceStatus(nil); len(got) != 1 || got[0] != "Boot service: "+bootUnavailable {
 			t.Fatalf("status = %q", got)
 		}
 	})
@@ -293,7 +414,7 @@ func TestWebServiceRemove(t *testing.T) {
 	if _, err := os.Stat(unitPath); !os.IsNotExist(err) {
 		t.Fatal("uam web installed the unit again after remove")
 	}
-	if got := strings.Join(bootServiceStatus(), "\n"); !strings.Contains(got, "removed with uam web service remove") {
+	if got := strings.Join(bootServiceStatus(nil), "\n"); !strings.Contains(got, "removed with uam web service remove") {
 		t.Fatalf("status = %q", got)
 	}
 	if err := Run(context.Background(), []string{"web", "service"}); err == nil {
@@ -305,7 +426,7 @@ func TestWebServiceRemove(t *testing.T) {
 // specifiers and expansion and refuses line breaks.
 func TestBootServiceStatusAndQuoting(t *testing.T) {
 	_, home := fakeSystemd(t, "running")
-	status := func() string { return strings.Join(bootServiceStatus(), "\n") }
+	status := func() string { return strings.Join(bootServiceStatus(nil), "\n") }
 	if got := status(); !strings.Contains(got, "not installed") {
 		t.Fatalf("status = %q", got)
 	}

@@ -6,7 +6,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
+	"maps"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,8 +25,10 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // lockedBuffer collects log records written from the service's goroutines.
@@ -344,5 +349,129 @@ func TestStopReturnsWhenTheCallerGivesUp(t *testing.T) {
 	}
 	if _, running := ReadRunning(dir); !running {
 		t.Fatal("an unfinished stop removed the service's state")
+	}
+}
+
+// folderFiles reads every file under dir, so a test can prove none changed.
+func folderFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	noErr(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		files[path] = info.ModTime().String() + " " + string(data)
+		return err
+	}))
+	return files
+}
+
+// A second service with another runtime folder is refused while the first one
+// uses the settings folder: it names the problem and the next step and changes
+// no file.
+func TestDaemonRefusesASettingsFolderInUse(t *testing.T) {
+	setFolderLockWait(t, 100*time.Millisecond)
+	dir, done, _ := serveDaemon(t, DaemonConfig{Listen: "127.0.0.1:0", Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}})
+	config := filepath.Dir(TokenPath())
+	before := folderFiles(t, config)
+
+	second := ownerOnlyDir(t)
+	t.Setenv("UAM_SESSION_DIR", second)
+	prov := agenttest.NewProvider("fake", allCaps)
+	err := runDaemon(DaemonConfig{Listen: "127.0.0.1:0", Providers: []agentapi.Provider{prov}}, nil)
+	pid := strconv.Itoa(os.Getpid())
+	for _, want := range []string{"another UAM service (process " + pid + ")", "settings folder " + config, "kill " + pid, "UAM_CONFIG_DIR"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("second service = %v, want it to say %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "\n") {
+		t.Fatalf("the readiness report takes one line, got %q", err)
+	}
+	if after := folderFiles(t, config); !maps.Equal(after, before) {
+		t.Fatalf("a refused service changed the settings folder:\n%v\n%v", before, after)
+	}
+	if _, running := ReadRunning(second); running || !lockFree(second) || prov.ShutdownCalls() != 0 {
+		t.Fatal("a refused service left running state behind or used its providers")
+	}
+	noErr(t, stopDaemon(t, dir, done))
+}
+
+// The settings folder's lock is the kernel's: a lock file a crashed service
+// left does not hold the next one back, and a start waits for a service that
+// is ending.
+func TestDaemonTakesTheSettingsFolderOver(t *testing.T) {
+	config := t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(config, folderLockName), []byte("4242\n"), 0o600))
+	setFolderLockWait(t, 0)
+	first, err := lockFolder(config)
+	if err != nil {
+		t.Fatalf("a lock file nobody holds refused the start: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(config, folderLockName)); err != nil || string(data) != strconv.Itoa(os.Getpid())+"\n" {
+		t.Fatalf("lock file = %q, %v; want this process", data, err)
+	}
+	setFolderLockWait(t, 30*time.Second)
+	go func() { time.Sleep(150 * time.Millisecond); _ = first.Close() }()
+	second, err := lockFolder(config)
+	if err != nil {
+		t.Fatalf("a start did not wait for the ending service: %v", err)
+	}
+	// Held by a service that has not named itself yet.
+	noErr(t, second.Truncate(0))
+	setFolderLockWait(t, 0)
+	if _, err := lockFolder(config); err == nil || !strings.Contains(err.Error(), "another UAM service uses the settings folder "+config) {
+		t.Fatalf("held, unnamed lock = %v", err)
+	}
+	noErr(t, second.Close())
+	noErr(t, os.Remove(filepath.Join(config, folderLockName)))
+	noErr(t, os.Mkdir(filepath.Join(config, folderLockName), 0o700))
+	if _, err := lockFolder(config); err == nil || !strings.Contains(err.Error(), "lock the settings folder") {
+		t.Fatalf("unusable lock file = %v", err)
+	}
+}
+
+func setFolderLockWait(t *testing.T, d time.Duration) {
+	t.Helper()
+	previous := folderLockWait
+	folderLockWait = d
+	t.Cleanup(func() { folderLockWait = previous })
+}
+
+// The port is taken before anything is written: a start on a taken port
+// leaves the saved Threads and a restore waiting to be applied as they are.
+func TestDaemonTakesThePortBeforeItWrites(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("UAM_SESSION_DIR", ownerOnlyDir(t))
+	t.Setenv("UAM_CONFIG_DIR", config)
+	_, err := LoadOrCreateToken(TokenPath())
+	noErr(t, err)
+	st, err := store.Open(store.DefaultPath())
+	noErr(t, err)
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.PutSession("fake:t1", store.SessionRecord{ID: "t1", Agent: "fake", Workdir: t.TempDir(), Surface: store.SurfaceWeb, Web: &store.WebState{Turn: StateWorking}})
+		return nil
+	}))
+	staged := filepath.Join(config, backup.DirName, backup.StagingName)
+	noErr(t, os.MkdirAll(filepath.Join(staged, "uam"), 0o700))
+	noErr(t, os.WriteFile(filepath.Join(staged, "uam", "sessions.json"), []byte(`{"schema_version":4}`), 0o600))
+	noErr(t, backup.WritePlan(staged, backup.Plan{Replace: []string{"sessions.json"}, Included: []string{"sessions.json"}}))
+	before := folderFiles(t, config)
+
+	busyPort, err := net.Listen("tcp4", "127.0.0.1:0")
+	noErr(t, err)
+	defer func() { _ = busyPort.Close() }()
+	if err := runDaemon(DaemonConfig{Listen: busyPort.Addr().String(), Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}}, nil); err == nil || !strings.Contains(err.Error(), "listen on") {
+		t.Fatalf("start on a taken port = %v", err)
+	}
+	after := folderFiles(t, config)
+	delete(after, filepath.Join(config, folderLockName))
+	if !maps.Equal(after, before) {
+		t.Fatalf("a start on a taken port changed the settings folder:\n%v\n%v", before, after)
 	}
 }
