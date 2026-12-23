@@ -5,7 +5,7 @@ import { cn } from '../../lib/cn';
 import { formatCredits, lineCountsText } from '../../lib/cost';
 import { MARKS } from '../../lib/modelMarks';
 import { brandUses, type BrandUse } from '../../lib/models';
-import { BUDGET_REACHED, needsYouNow, putAwayWork, taskStatus } from '../../lib/tasks';
+import { BUDGET_REACHED, needsYouNow, putAwayWork, taskStatus, WAITING } from '../../lib/tasks';
 import {
   InlineName,
   ProjectBadge,
@@ -200,7 +200,8 @@ function RowState({ session, unread }: Readonly<{ session: SessionSummary; unrea
   const when = relTime(session.updated_at);
   const live = label === 'Working' || label === 'Starting';
   // A queue that waits for the owner's Resume says so in place of the resting state. After a retry it goes on by itself.
-  const paused = !live && !SHORT[label] && label !== 'Error' && label !== 'Retrying' && !!session.queue_paused;
+  const paused =
+    !live && !SHORT[label] && !['Error', 'Retrying', WAITING].includes(label) && !!session.queue_paused;
   // A Thread held at its budget says so in place of Finished.
   const held = label === 'Finished' && !paused && !!session.budget?.reached;
   const rested = !paused && !held && (label === 'Finished' || label === 'Idle');

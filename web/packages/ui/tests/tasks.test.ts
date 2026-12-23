@@ -683,3 +683,56 @@ test('a missing, inactive or child parent cannot hide active threads or create a
   );
   assert.deepEqual(threadTree([child]).others, [{ thread: child, children: [] }]);
 });
+
+test('a Thread that waits to start says why, and neither needs the owner nor is ready for them', async () => {
+  const { needsYouNow, startsAfter, taskStatus, waitingWhy } = await import('../src/lib/tasks.ts');
+  const thread = (ended?) => waitingWhy({ reason: 'thread', thread: 'a', title: 'Fix the build', ended });
+  assert.deepEqual(
+    [
+      waitingWhy({ reason: 'limit', limit: 4 }),
+      waitingWhy({ reason: 'limit', limit: 1 }),
+      waitingWhy({ reason: 'account' }),
+      thread(),
+      ...['failed', 'stopped', 'interrupted', 'archived', 'deleted'].map(thread),
+      waitingWhy({ reason: 'thread', thread: 'a', ended: 'deleted' }),
+    ],
+    [
+      '4 of 4 threads work',
+      '1 of 1 thread works',
+      'Its account is signed out',
+      'Starts after Fix the build',
+      'Waits for Fix the build, which failed',
+      'Waits for Fix the build, which was stopped',
+      'Waits for Fix the build, which was interrupted',
+      'Waits for Fix the build, which was archived',
+      'Waits for Fix the build, which was deleted',
+      'Waits for another thread, which was deleted',
+    ],
+  );
+  const at = '2026-09-21T00:00:00Z';
+  const waiting = { reason: 'limit', limit: 4 };
+  const cut = s('cut', 'p1', at, { state: 'interrupted', unread: true });
+  assert.deepEqual([needsYouNow(cut), needsYouNow({ ...cut, waiting })], [true, false]);
+  const done = s('done', 'p1', at, { unread: true });
+  assert.deepEqual([endedUnread(done), endedUnread({ ...done, waiting })], [true, false]);
+  assert.equal(taskStatus({ ...cut, waiting }, true).label, 'Waiting to start');
+
+  // What a new Thread can start after: unfinished ones of its Project, the newest activity first, and the one chosen before.
+  const list = [
+    s('finished', 'p1', at),
+    s('works', 'p1', at, { state: 'working' }),
+    s('asks', 'p1', '2026-09-22T00:00:00Z', { state: 'awaiting_answer' }),
+    s('waits', 'p1', '2026-09-23T00:00:00Z', { state: 'idle', waiting }),
+    s('serves', 'p1', '2026-09-20T00:00:00Z', { background_tasks_running: 1 }),
+    s('elsewhere', 'p2', at, { state: 'working' }),
+    s('away', 'p1', at, { stage: 'archived', queued: 1 }),
+  ];
+  assert.deepEqual(
+    startsAfter(list, 'p1').map((t) => t.id),
+    ['waits', 'asks', 'works', 'serves'],
+  );
+  assert.deepEqual(
+    startsAfter(list, 'p1', 'finished').map((t) => t.id),
+    ['waits', 'asks', 'finished', 'works', 'serves'],
+  );
+});

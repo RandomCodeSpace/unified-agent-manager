@@ -133,6 +133,8 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       autopilot?: boolean;
       /** The issue the Thread starts from; refused while another open Thread of the Project has it. */
       issue?: SpecIssueRef;
+      /** The Thread of this Project whose work ends before this one's first turn starts. */
+      start_after?: string;
     }) => slow<SessionSummary>('/api/sessions', body),
 
     rename: (id: string, name: string) => call<SessionSummary>('PATCH', `/api/sessions/${enc(id)}`, { name }),
