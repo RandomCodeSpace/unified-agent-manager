@@ -59,12 +59,15 @@ test('the menu has the same rows in the same order in every state, and its subme
   expect(await rows(menus(page).last())).toEqual(['With the same model', 'With another model…']);
   await menus(page).last().getByRole('menuitem', { name: 'With another model…' }).click();
   await expect(menus(page)).toHaveCount(0);
+  // The dialog has the focus, and gives it back to the menu's button.
   const again = page.getByRole('dialog');
   await expect(again).toBeVisible();
+  await expect(again.locator(':focus')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(again).toBeHidden();
+  await expect(actions(page)).toBeFocused();
 
-  // The arrow keys: right opens it on its first entry, left goes back to its row, Esc closes all.
+  // The arrow keys: right opens it on its first entry, left goes back to its row. Esc closes one menu at a time.
   await actions(page).focus();
   await page.keyboard.press('Enter');
   const web = menu.getByRole('menuitem', { name: 'Open on the web' });
