@@ -17,7 +17,7 @@ import (
 func enableHandoffEvidence(t *testing.T, m *Manager) {
 	t.Helper()
 	on := true
-	_, err := m.UpdateSettings(SettingsPatch{HandoffEvidence: &on})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"handoff_evidence": on}})
 	noErr(t, err)
 }
 

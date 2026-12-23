@@ -221,6 +221,9 @@ func (p *Provider) Name() string                        { return p.name }
 func (p *Provider) DisplayName() string                 { return p.display }
 func (p *Provider) Capabilities() agentapi.Capabilities { return p.caps }
 
+// Configure takes no setting; a test that needs one wraps the Provider.
+func (p *Provider) Configure(agentapi.ProviderSettings) {}
+
 // SetCheckError makes Check fail with err (nil restores success).
 func (p *Provider) SetCheckError(err error) {
 	p.mu.Lock()

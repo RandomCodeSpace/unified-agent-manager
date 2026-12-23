@@ -74,44 +74,29 @@ func customModelsView(list []store.WebCustomModel) []CustomModel {
 	return out
 }
 
-// setCustomModels gives list to every provider that offers custom models.
-func (m *Manager) setCustomModels(list []store.WebCustomModel) {
-	models := make([]agentapi.CustomModel, 0, len(list))
-	for _, c := range list {
+// providerSettings are the saved settings that the providers apply.
+func providerSettings(saved store.WebSettings) agentapi.ProviderSettings {
+	models := make([]agentapi.CustomModel, 0, len(saved.CustomModels))
+	for _, c := range saved.CustomModels {
 		if !customChat(c.Role) {
 			continue
 		}
 		models = append(models, agentapi.CustomModel{Name: c.Name, DisplayName: c.DisplayName, BaseURL: c.BaseURL, ModelID: c.ModelID, Vision: c.Vision, Efforts: slices.Clone(c.Efforts), WireAPI: c.WireAPI, APIKeyEnv: c.APIKeyEnv, APIKey: c.APIKey, KeyError: c.KeyError})
 	}
+	rules, providerCoAuthor := Settings{CommitPrompt: saved.CommitPrompt, GitLabMRPrompt: saved.GitLabMRPrompt, CoAuthor: saved.CoAuthor}.gitRules()
+	return agentapi.ProviderSettings{CustomModels: models, AutoModeRecovery: saved.AutoModeRecovery, GitRules: rules, ProviderCoAuthor: providerCoAuthor}
+}
+
+// configureProviders gives every provider the saved settings.
+func (m *Manager) configureProviders(saved store.WebSettings) {
+	settings := providerSettings(saved)
 	for _, name := range m.order {
-		if u, ok := m.providers[name].(agentapi.CustomModelUser); ok {
-			u.SetCustomModels(models)
-		}
+		m.providers[name].Configure(settings)
 	}
 }
 
-// setGitRules gives s's git rules to each provider whose agents commit.
-func (m *Manager) setGitRules(s Settings) {
-	rules, providerCoAuthor := s.gitRules()
-	for _, name := range m.order {
-		if u, ok := m.providers[name].(agentapi.GitRulesUser); ok {
-			u.SetGitRules(rules, providerCoAuthor)
-		}
-	}
-}
-
-// setAutoModeRecovery tells each provider that can offer to finish a
-// rate-limited request on Fusion whether to.
-func (m *Manager) setAutoModeRecovery(on bool) {
-	for _, name := range m.order {
-		if u, ok := m.providers[name].(agentapi.AutoModeRecoveryUser); ok {
-			u.SetAutoModeRecovery(on)
-		}
-	}
-}
-
-// reloadCustomCatalogs reloads the catalog of each available provider that
-// offers custom models, so a change is selectable at once. A failed load
+// reloadCustomCatalogs reloads the catalog of each available provider, so a
+// change of the custom models is selectable at once. A failed load
 // keeps the old catalog and marks it stale for the next /api/meta.
 func (m *Manager) reloadCustomCatalogs() {
 	for _, name := range m.order {
@@ -119,7 +104,7 @@ func (m *Manager) reloadCustomCatalogs() {
 		m.mu.Lock()
 		available := m.infos[name].Available || m.infos[name].SignedOut
 		m.mu.Unlock()
-		if _, ok := p.(agentapi.CustomModelUser); !ok || !available {
+		if !available {
 			continue
 		}
 		models, err := loadModels(m.ctx, p)

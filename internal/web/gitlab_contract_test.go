@@ -3,12 +3,14 @@ package web
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 func TestGitLabSettingsJSON(t *testing.T) {
 	t.Parallel()
 	for _, enabled := range []bool{false, true} {
-		data, err := json.Marshal(Settings{GitLabAutoInvestigate: enabled})
+		data, err := json.Marshal(Settings{WebSwitches: store.WebSwitches{GitLabAutoInvestigate: enabled}})
 		if err != nil {
 			t.Fatal(err)
 		}

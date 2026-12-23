@@ -181,9 +181,10 @@ func knownKeys[T any](retired ...string) map[string]struct{} {
 	for _, key := range retired {
 		keys[key] = struct{}{}
 	}
-	t := reflect.TypeFor[T]()
-	for i := range t.NumField() {
-		field := t.Field(i)
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[T]()) {
+		if field.Anonymous {
+			continue // its own fields follow
+		}
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "" && field.IsExported() {
 			name = field.Name
@@ -1135,6 +1136,9 @@ func (p *WebProject) UnmarshalJSON(data []byte) error {
 // WebSettings are the web interface's settings. The zero value writes no
 // web_settings key.
 type WebSettings struct {
+	// WebSwitches are the settings that are off when absent.
+	WebSwitches
+
 	TokenPrices map[string]map[string]WebTokenPrice `json:"token_prices,omitempty"`
 	// SendDefault is what Enter does while a turn runs: WebSendSteer or
 	// WebSendQueue. Empty or unrecognised values mean steer at runtime.
@@ -1165,9 +1169,6 @@ type WebSettings struct {
 	// UtilityDailyLimit is how many Utility model calls UAM makes a day, 0
 	// to make none; nil means DefaultUtilityDailyLimit.
 	UtilityDailyLimit *int `json:"utility_daily_limit,omitempty"`
-	// UtilityUnlimited lifts the daily limit: Utility calls are not counted
-	// against UtilityDailyLimit, which is kept for when it is turned off.
-	UtilityUnlimited bool `json:"utility_unlimited,omitempty"`
 	// SuggestReplies, when false, stops suggesting replies after a turn;
 	// absent means on.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`
@@ -1183,56 +1184,9 @@ type WebSettings struct {
 	// MaxCompactionThreshold; nil means the provider default
 	// (DefaultCompactionThreshold).
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
-	// CheckGate runs a Project's check command after a turn that edited
-	// files and sends a failure back to the agent. Off when absent.
-	CheckGate bool `json:"check_gate,omitempty"`
-	// FailureRetry continues a turn that failed on a rate limit or a full
-	// context by itself. Off when absent.
-	FailureRetry bool `json:"failure_retry,omitempty"`
-	// RetitleThreads has the Decision model check a Thread's title every
-	// third turn that ends with a reply. Off when absent.
-	RetitleThreads bool `json:"retitle_threads,omitempty"`
-	// AutoModeRecovery lets the provider offer to finish a rate-limited
-	// request on Fusion, after the owner agrees. Off when absent.
-	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
-	// ResumeInterrupted asks agents to continue turns interrupted by the last service stop.
-	ResumeInterrupted bool `json:"resume_interrupted,omitempty"`
-	// SecretInput sends password prompts of agents' commands to the owner and
-	// gives Threads the uam_run_with_secret tool. Off when absent.
-	SecretInput bool `json:"secret_input,omitempty"`
-	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
-	// (ci_loop.go). Off when absent.
-	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
-	// ReviewFeedback sends new review comments on a Thread's pull or merge
-	// request back to it, and MergeWhenGreen merges it once green
-	// (review_loop.go). Off when absent.
-	ReviewFeedback bool `json:"review_feedback,omitempty"`
-	MergeWhenGreen bool `json:"merge_when_green,omitempty"`
-	// RoutineEvents lets routines fire on repository events
-	// (routine_events.go). Off when absent.
-	RoutineEvents bool `json:"routine_events,omitempty"`
-	// Backups turns on making and restoring backups of UAM's data
-	// (internal/backup). Off when absent.
-	Backups bool `json:"backups,omitempty"`
-	// ThreadMessages lets Threads message each other (uam_send). Off when
-	// absent.
-	ThreadMessages bool `json:"thread_messages,omitempty"`
-	// HandoffEvidence adds a child Thread's outcome, failed or unverified
-	// checks, commits ahead and merge check to its creator's end notes. Off
-	// when absent.
-	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
-	// ProviderIcons shows on each Thread's sidebar row the brands of the
-	// models it used. Off when absent.
-	ProviderIcons bool `json:"provider_icons,omitempty"`
-	// Autopilot lets the owner turn autopilot on in a Thread. Off when
-	// absent; a routine's own choice does not depend on it.
-	Autopilot bool `json:"autopilot,omitempty"`
 	// AllowAllLaunch lets a direct owner request skip one launch card in
 	// an unbudgeted Allow all Thread. An explicit false keeps confirmations.
 	AllowAllLaunch *bool `json:"allow_all_launch,omitempty"`
-	// GitLabAutoInvestigate starts an investigation when a Task's own
-	// GitLab pipeline fails. Off when absent.
-	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`
 	// GitLabMRPrompt is the instructions for pull and merge requests, which
 	// also write GitLab merge request descriptions; the built-in ones when
 	// empty.
@@ -1269,28 +1223,13 @@ type WebSettings struct {
 	// absent, as in a store from before them.
 	SpecKitOff  bool `json:"speckit_off,omitempty"`
 	OpenSpecOff bool `json:"openspec_off,omitempty"`
-	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
-	// with Spec Kit set up. Off when absent.
-	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`
-	// SDDStepAgents sends guided steps to the agents SDDStepAgentMap names,
-	// by step key ("speckit.analyze", "speckit.implement.test",
-	// "openspec.apply"). Off when absent; a step not listed is Copilot
-	// decides.
-	SDDStepAgents   bool              `json:"sdd_step_agents,omitempty"`
+	// SDDStepAgentMap names the agent of a guided step by step key
+	// ("speckit.analyze", "speckit.implement.test", "openspec.apply"), while
+	// SDDStepAgents is on; a step not listed is Copilot decides.
 	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
-	// SDDGitLabIssues lets a Thread's first Spec Kit or OpenSpec step start
-	// from an issue of the Project's GitLab project, read with glab. Off
-	// when absent.
-	SDDGitLabIssues bool `json:"sdd_gitlab_issues,omitempty"`
-	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
-	// Threads. Off when absent.
-	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
 	// SpecAutoRun has uam start the next guided spec step by itself. Off
 	// when absent.
 	SpecAutoRun bool `json:"spec_auto_run,omitempty"`
-	// SDDSpecsRepo lets a Project keep its specs in a separate git checkout
-	// (WebProject.SpecsRepo). Off when absent.
-	SDDSpecsRepo bool `json:"sdd_specs_repo,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a Spec Kit or OpenSpec setup adds to a Project: an
 	// absolute path, a path starting with ~/ or an https address. None when

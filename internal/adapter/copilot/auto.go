@@ -15,7 +15,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
-// SetAutoModeRecovery implements agentapi.AutoModeRecoveryUser.
+// SetAutoModeRecovery turns the offer to recover a rate-limited request on or
+// off (agentapi.ProviderSettings.AutoModeRecovery).
 func (p *webProvider) SetAutoModeRecovery(on bool) { p.autoRecovery.Store(on) }
 
 // autoModeRecoveryFlag is the CLI experiment that offers active-request

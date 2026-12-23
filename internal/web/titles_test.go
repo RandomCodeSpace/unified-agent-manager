@@ -1033,7 +1033,7 @@ func TestAutopilotLaunchTitlesItsFirstMessage(t *testing.T) {
 	prov.SetCommands([]agentapi.Command{{Name: "autopilot", AllowDuringTurn: true}}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	on := true
-	_, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "a"}, Autopilot: &on})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"autopilot": on}, TitleModel: map[string]string{"fake": "a"}})
 	noErr(t, err)
 	project := addProject(t, m, t.TempDir())
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Probe the release checks", nil })
@@ -1058,7 +1058,7 @@ func TestAutopilotDraftTitlesItsFirstSend(t *testing.T) {
 	prov.SetCommands([]agentapi.Command{{Name: "autopilot", AllowDuringTurn: true}}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	on := true
-	_, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "a"}, Autopilot: &on})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"autopilot": on}, TitleModel: map[string]string{"fake": "a"}})
 	noErr(t, err)
 	project := addProject(t, m, t.TempDir())
 	prov.SetTitleHook(func(context.Context, agentapi.TitleRequest) (string, error) { return "Probe the release checks", nil })

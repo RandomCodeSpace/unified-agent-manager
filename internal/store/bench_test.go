@@ -21,7 +21,7 @@ func benchConfig(n int) Config {
 		id := fmt.Sprintf("project%02d", p)
 		cfg.WebProjects[id] = WebProject{ID: id, Name: "Project " + id, Dir: "/home/dev/projects/" + id, CreatedAt: base, Badge: WebBadge{Text: "P" + fmt.Sprint(p), Color: "indigo"}}
 	}
-	cfg.WebSettings = WebSettings{SendDefault: WebSendQueue, ThreadMessages: true, TaskDefaults: WebTaskDefaults{Provider: "copilot", Model: "gpt-6-luna", Effort: "high", ContextSize: "default", Mode: "safe"}}
+	cfg.WebSettings = WebSettings{SendDefault: WebSendQueue, WebSwitches: WebSwitches{ThreadMessages: true}, TaskDefaults: WebTaskDefaults{Provider: "copilot", Model: "gpt-6-luna", Effort: "high", ContextSize: "default", Mode: "safe"}}
 	for i := range n {
 		id := fmt.Sprintf("%08x-0000-4000-8000-%012x", i, i)
 		started := base.Add(time.Duration(i) * time.Hour)

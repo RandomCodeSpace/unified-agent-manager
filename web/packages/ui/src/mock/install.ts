@@ -73,6 +73,39 @@ import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
 /** The SDD first-step texts' Settings keys. */
 const FIRST_KEYS = Object.values(FIRST_KEY);
+/** The settings PATCH takes that are not switches: a value, on by default, or always in the answer. */
+const VALUE_SETTINGS: ReadonlySet<string> = new Set([
+  'default_project_dir',
+  'token_prices',
+  'send_default',
+  'custom_models',
+  'decision_model',
+  'task_defaults',
+  'terminal',
+  'utility_daily_limit',
+  'suggest_replies',
+  'suggest_settle',
+  'compact_threshold',
+  'spec_tools',
+  'speckit_enabled',
+  'openspec_enabled',
+  'sdd_step_agent_map',
+  'spec_auto_run',
+  'allow_all_launch',
+  'gitlab_hosts',
+  'gitlab_mr_prompt',
+  'commit_prompt',
+  'output_style',
+  'output_styles',
+  'coauthor',
+  'branch_prefix',
+  'trusted_domains',
+  'sdd_speckit_constitution',
+  'sdd_speckit_catalogs',
+  'sdd_openspec_config',
+  'sdd_first_reset',
+  ...FIRST_KEYS,
+]);
 
 /** The Project agents every mock Project offers a Task. */
 const MOCK_AGENTS = [
@@ -1500,61 +1533,14 @@ export function install(): {
       });
     }
     if (path === '/api/settings' && method === 'PATCH') {
-      for (const key of Object.keys(body))
-        if (
-          key !== 'default_project_dir' &&
-          key !== 'token_prices' &&
-          key !== 'send_default' &&
-          key !== 'custom_models' &&
-          key !== 'decision_model' &&
-          key !== 'task_defaults' &&
-          key !== 'terminal' &&
-          key !== 'utility_daily_limit' &&
-          key !== 'utility_unlimited' &&
-          key !== 'suggest_replies' &&
-          key !== 'suggest_settle' &&
-          key !== 'compact_threshold' &&
-          key !== 'check_gate' &&
-          key !== 'spec_tools' &&
-          key !== 'speckit_enabled' &&
-          key !== 'openspec_enabled' &&
-          key !== 'sdd_suggest_extensions' &&
-          key !== 'sdd_step_agents' &&
-          key !== 'sdd_step_agent_map' &&
-          key !== 'sdd_gitlab_issues' &&
-          key !== 'sdd_extension_steps' &&
-          key !== 'spec_auto_run' &&
-          key !== 'failure_retry' &&
-          key !== 'retitle_threads' &&
-          key !== 'auto_mode_recovery' &&
-          key !== 'resume_interrupted' &&
-          key !== 'secret_input' &&
-          key !== 'ci_fix_loop' &&
-          key !== 'review_feedback' &&
-          key !== 'merge_when_green' &&
-          key !== 'routine_events' &&
-          key !== 'backups' &&
-          key !== 'thread_messages' &&
-          key !== 'handoff_evidence' &&
-          key !== 'provider_icons' &&
-          key !== 'autopilot' &&
-          key !== 'allow_all_launch' &&
-          key !== 'gitlab_auto_investigate' &&
-          key !== 'gitlab_hosts' &&
-          key !== 'gitlab_mr_prompt' &&
-          key !== 'commit_prompt' &&
-          key !== 'output_style' &&
-          key !== 'output_styles' &&
-          key !== 'coauthor' &&
-          key !== 'branch_prefix' &&
-          key !== 'trusted_domains' &&
-          key !== 'sdd_speckit_constitution' &&
-          key !== 'sdd_speckit_catalogs' &&
-          key !== 'sdd_openspec_config' &&
-          !FIRST_KEYS.includes(key as (typeof FIRST_KEYS)[number]) &&
-          key !== 'sdd_first_reset'
-        )
-          return fail(400, `unknown setting "${key}"`);
+      for (const [key, value] of Object.entries(body)) {
+        if (VALUE_SETTINGS.has(key)) continue;
+        // The others are switches (store.WebSwitches): left out while they are off.
+        if (typeof value !== 'boolean') return fail(400, `unknown setting "${key}"`);
+        const { [key as keyof Settings]: _, ...rest } = st.settings;
+        st.settings = (value ? { ...rest, [key]: true } : rest) as Settings;
+        broadcast('settings', { settings: st.settings });
+      }
       if (typeof body.decision_model === 'string') {
         st.settings = { ...st.settings, decision_model: body.decision_model };
         broadcast('settings', { settings: st.settings });
@@ -1593,12 +1579,6 @@ export function install(): {
         st.settings = { ...st.settings, suggest_settle: body.suggest_settle };
         broadcast('settings', { settings: st.settings });
       }
-      if (body.utility_unlimited !== undefined) {
-        if (typeof body.utility_unlimited !== 'boolean') return fail(400, 'utility_unlimited must be true or false');
-        const { utility_unlimited: _, ...rest } = st.settings;
-        st.settings = body.utility_unlimited ? { ...rest, utility_unlimited: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
       if (body.utility_daily_limit !== undefined) {
         const limit = body.utility_daily_limit;
         if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0)
@@ -1619,35 +1599,9 @@ export function install(): {
         st.settings = { ...st.settings, terminal: body.terminal };
         broadcast('settings', { settings: st.settings });
       }
-      if (body.thread_messages !== undefined) {
-        if (typeof body.thread_messages !== 'boolean') return fail(400, 'thread_messages must be true or false');
-        st.settings = { ...st.settings, thread_messages: body.thread_messages };
-      }
-      if (body.handoff_evidence !== undefined) {
-        if (typeof body.handoff_evidence !== 'boolean') return fail(400, 'handoff_evidence must be true or false');
-        const { handoff_evidence: _, ...rest } = st.settings;
-        st.settings = body.handoff_evidence ? { ...rest, handoff_evidence: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.provider_icons !== undefined) {
-        if (typeof body.provider_icons !== 'boolean') return fail(400, 'provider_icons must be true or false');
-        const { provider_icons: _, ...rest } = st.settings;
-        st.settings = body.provider_icons ? { ...rest, provider_icons: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.autopilot !== undefined) {
-        if (typeof body.autopilot !== 'boolean') return fail(400, 'autopilot must be true or false');
-        st.settings = { ...st.settings, autopilot: body.autopilot };
-      }
       if (body.allow_all_launch !== undefined) {
         if (typeof body.allow_all_launch !== 'boolean') return fail(400, 'allow_all_launch must be true or false');
         st.settings = { ...st.settings, allow_all_launch: body.allow_all_launch };
-      }
-      if (body.check_gate !== undefined) {
-        if (typeof body.check_gate !== 'boolean') return fail(400, 'check_gate must be true or false');
-        const { check_gate: _, ...rest } = st.settings;
-        st.settings = body.check_gate ? { ...rest, check_gate: true } : rest;
-        broadcast('settings', { settings: st.settings });
       }
       for (const key of ['sdd_speckit_constitution', 'sdd_speckit_catalogs', 'sdd_openspec_config'] as const) {
         if (body[key] === undefined) continue;
@@ -1699,27 +1653,9 @@ export function install(): {
         st.settings = next;
         broadcast('settings', { settings: st.settings });
       }
-      if (body.sdd_extension_steps !== undefined) {
-        if (typeof body.sdd_extension_steps !== 'boolean')
-          return fail(400, 'sdd_extension_steps must be true or false');
-        const { sdd_extension_steps: _, ...rest } = st.settings;
-        st.settings = body.sdd_extension_steps ? { ...rest, sdd_extension_steps: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
       if (body.spec_auto_run !== undefined) {
         if (typeof body.spec_auto_run !== 'boolean') return fail(400, 'spec_auto_run must be true or false');
         st.settings = { ...st.settings, spec_auto_run: body.spec_auto_run };
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.resume_interrupted !== undefined) {
-        if (typeof body.resume_interrupted !== 'boolean') return fail(400, 'resume_interrupted must be true or false');
-        const { resume_interrupted: _, ...rest } = st.settings;
-        st.settings = body.resume_interrupted ? { ...rest, resume_interrupted: true } : rest;
-      }
-      if (body.sdd_step_agents !== undefined) {
-        if (typeof body.sdd_step_agents !== 'boolean') return fail(400, 'sdd_step_agents must be true or false');
-        const { sdd_step_agents: _, ...rest } = st.settings;
-        st.settings = body.sdd_step_agents ? { ...rest, sdd_step_agents: true } : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.sdd_step_agent_map !== undefined) {
@@ -1727,73 +1663,6 @@ export function install(): {
           Object.entries((body.sdd_step_agent_map ?? {}) as Record<string, string>).filter(([, v]) => v),
         );
         st.settings = { ...st.settings, sdd_step_agent_map: map };
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.sdd_suggest_extensions !== undefined) {
-        if (typeof body.sdd_suggest_extensions !== 'boolean')
-          return fail(400, 'sdd_suggest_extensions must be true or false');
-        const { sdd_suggest_extensions: _, ...rest } = st.settings;
-        st.settings = body.sdd_suggest_extensions ? { ...rest, sdd_suggest_extensions: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.sdd_gitlab_issues !== undefined) {
-        if (typeof body.sdd_gitlab_issues !== 'boolean') return fail(400, 'sdd_gitlab_issues must be true or false');
-        const { sdd_gitlab_issues: _, ...rest } = st.settings;
-        st.settings = body.sdd_gitlab_issues ? { ...rest, sdd_gitlab_issues: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.retitle_threads !== undefined) {
-        if (typeof body.retitle_threads !== 'boolean') return fail(400, 'retitle_threads must be true or false');
-        const { retitle_threads: _, ...rest } = st.settings;
-        st.settings = body.retitle_threads ? { ...rest, retitle_threads: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.failure_retry !== undefined) {
-        if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
-        const { failure_retry: _, ...rest } = st.settings;
-        st.settings = body.failure_retry ? { ...rest, failure_retry: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.auto_mode_recovery !== undefined) {
-        if (typeof body.auto_mode_recovery !== 'boolean') return fail(400, 'auto_mode_recovery must be true or false');
-        const { auto_mode_recovery: _, ...rest } = st.settings;
-        st.settings = body.auto_mode_recovery ? { ...rest, auto_mode_recovery: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      for (const key of ['review_feedback', 'merge_when_green'] as const) {
-        if (body[key] === undefined) continue;
-        if (typeof body[key] !== 'boolean') return fail(400, `${key} must be true or false`);
-        const { [key]: _, ...rest } = st.settings;
-        st.settings = body[key] ? { ...rest, [key]: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.ci_fix_loop !== undefined) {
-        if (typeof body.ci_fix_loop !== 'boolean') return fail(400, 'ci_fix_loop must be true or false');
-        const { ci_fix_loop: _, ...rest } = st.settings;
-        st.settings = body.ci_fix_loop ? { ...rest, ci_fix_loop: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.backups !== undefined) {
-        if (typeof body.backups !== 'boolean') return fail(400, 'backups must be true or false');
-        const { backups: _, ...rest } = st.settings;
-        st.settings = body.backups ? { ...rest, backups: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.routine_events !== undefined) {
-        if (typeof body.routine_events !== 'boolean') return fail(400, 'routine_events must be true or false');
-        const { routine_events: _, ...rest } = st.settings;
-        st.settings = body.routine_events ? { ...rest, routine_events: true } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.secret_input !== undefined) {
-        if (typeof body.secret_input !== 'boolean') return fail(400, 'secret_input must be true or false');
-        const { secret_input: _, ...rest } = st.settings;
-        st.settings = body.secret_input ? { ...rest, secret_input: true } : rest;
-      }
-      if (body.gitlab_auto_investigate !== undefined) {
-        if (typeof body.gitlab_auto_investigate !== 'boolean')
-          return fail(400, 'gitlab_auto_investigate must be true or false');
-        st.settings = { ...st.settings, gitlab_auto_investigate: body.gitlab_auto_investigate };
         broadcast('settings', { settings: st.settings });
       }
       if (Array.isArray(body.gitlab_hosts)) {

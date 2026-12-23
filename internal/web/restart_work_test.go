@@ -152,8 +152,7 @@ func TestResumeTellsTheAgentWhichBackgroundWorkStopped(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m, prov, st := newTestManager(t)
-			on := true
-			_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on})
+			_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": true}})
 			noErr(t, err)
 			sum, _ := backgroundSession(t, m, prov)
 			st = end(t, m, st)
@@ -203,8 +202,7 @@ func TestRestartNamesSubagentsOfAnInterruptedTurn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			m, prov, st := newTestManager(t)
-			on := true
-			_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on})
+			_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": true}})
 			noErr(t, err)
 			sum, conv := busySession(t, m, prov)
 			conv.EmitSubagent(agentapi.Subagent{ID: "w", Name: "writer", Status: agentapi.SubagentRunning})
@@ -302,8 +300,7 @@ func TestWorkAndMessageSavedBeforeAnOlderVersionRanAreIgnored(t *testing.T) {
 					id, conv, st = sum.ID, sum.ConversationID, saved
 				} else {
 					m, prov, saved := newTestManager(t)
-					on := true
-					_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on})
+					_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": true}})
 					noErr(t, err)
 					sum, _ := backgroundSession(t, m, prov)
 					end := restartEnds["crash"]

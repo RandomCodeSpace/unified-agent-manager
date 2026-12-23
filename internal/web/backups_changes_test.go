@@ -374,7 +374,7 @@ func TestAnEventRoutineFiresAfterTheBackup(t *testing.T) {
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
 	m, prov, gh, project := githubRoutineManager(t, openTestStore(t), repo)
-	_, err := m.UpdateSettings(SettingsPatch{RoutineEvents: new(true)})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}})
 	noErr(t, err)
 	r := mustRoutine(t, m, project, labelRoutine("Triage"))
 	pollNow(m, r.ID)
@@ -397,7 +397,7 @@ func TestAnEventRoutineFiresAfterTheBackup(t *testing.T) {
 func TestAGitLabInvestigationWaitsForTheBackup(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
-	_, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: new(true)})
+	_, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": true}})
 	noErr(t, err)
 	startJob(t, f.m, backup.KindExport)
 	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)

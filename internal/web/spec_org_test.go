@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 )
@@ -287,15 +288,15 @@ func TestSetupProjectSpecFailedInitKeepsItsFiles(t *testing.T) {
 	}
 }
 
-// gitRulesHook calls hook when the settings reach the provider, which
+// settingsHook calls hook when the settings reach the provider, which
 // UpdateSettings does between reading the settings and storing the new
 // ones.
-type gitRulesHook struct {
+type settingsHook struct {
 	*agenttest.Provider
 	hook func()
 }
 
-func (p gitRulesHook) SetGitRules(string, bool) {
+func (p settingsHook) Configure(agentapi.ProviderSettings) {
 	if p.hook != nil {
 		p.hook()
 	}
@@ -304,7 +305,7 @@ func (p gitRulesHook) SetGitRules(string, bool) {
 // A CLI lookup that lands while a settings change is saved is kept.
 func TestSDDFoundSurvivesConcurrentUpdate(t *testing.T) {
 	bin := noSpecCLIs(t)
-	prov := gitRulesHook{Provider: agenttest.NewProvider("fake", allCaps)}
+	prov := settingsHook{Provider: agenttest.NewProvider("fake", allCaps)}
 	m := startManager(t, openTestStore(t), prov)
 	addCLI(t, bin, "specify")
 	prov.hook = func() { m.lookSettingsSDD() }

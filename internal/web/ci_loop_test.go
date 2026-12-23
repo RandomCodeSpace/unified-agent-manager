@@ -42,7 +42,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	if got := sentTexts(conv); len(got) != 0 {
 		t.Fatalf("switch off sent %q", got)
 	}
-	if _, err := f.m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
@@ -101,7 +101,7 @@ func TestCIFixLoopGitLabOwnCommitOnly(t *testing.T) {
 	if state.head {
 		t.Fatal("a recorded UAM commit read as a followed HEAD")
 	}
-	if _, err := f.m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
 		t.Fatal(err)
 	}
 	state.head = true
@@ -191,7 +191,7 @@ func TestCIFixLoopGitHubRoundsAndOff(t *testing.T) {
 	if gh.count() != 0 || len(sentTexts(conv)) != 0 {
 		t.Fatalf("switch off: %d gh calls, prompts %q", gh.count(), sentTexts(conv))
 	}
-	if _, err := m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
 		t.Fatal(err)
 	}
 	// Runs still going send nothing yet.
@@ -249,7 +249,7 @@ func TestCIFixLoopGitHubRoundsAndOff(t *testing.T) {
 // every minute.
 func TestCIFixLoopGitHubOwnCommitOnly(t *testing.T) {
 	m, conv, _, repo, gh := githubThread(t)
-	if _, err := m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
 		t.Fatal(err)
 	}
 	// HEAD ahead of the upstream: the failed commit is not what HEAD holds.
@@ -281,7 +281,7 @@ func TestCIFixLoopGitHubOwnCommitOnly(t *testing.T) {
 // prompts of the owner hold it.
 func TestCIFixLoopGitHubStopAndQueue(t *testing.T) {
 	m, conv, sum, repo, gh := githubThread(t)
-	if _, err := m.UpdateSettings(SettingsPatch{CIFixLoop: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()

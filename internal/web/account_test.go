@@ -619,11 +619,11 @@ func newBYOMAccountProvider(signedIn bool) *byomAccountProvider {
 	return &byomAccountProvider{accountProvider: p}
 }
 
-func (p *byomAccountProvider) SetCustomModels(models []agentapi.CustomModel) {
+func (p *byomAccountProvider) Configure(s agentapi.ProviderSettings) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.custom = nil
-	for _, m := range models {
+	for _, m := range s.CustomModels {
 		p.custom = append(p.custom, agentapi.Model{ID: m.SelectionID()})
 	}
 }

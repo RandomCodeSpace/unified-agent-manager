@@ -102,9 +102,10 @@ func (s *Server) Report(ctx context.Context) string {
 func settingLines(set Settings) []string {
 	var out []string
 	v := reflect.ValueOf(set)
-	for i := range v.NumField() {
-		name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
-		f, kind := v.Field(i), v.Field(i).Kind()
+	for _, field := range reflect.VisibleFields(v.Type()) {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		f := v.FieldByIndex(field.Index)
+		kind := f.Kind()
 		if kind == reflect.Pointer {
 			kind = f.Type().Elem().Kind()
 		}

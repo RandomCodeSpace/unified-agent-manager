@@ -37,14 +37,13 @@ func (m *Manager) Settings() Settings {
 // with; they are checked as a Task's selection is. Turning Terminal off
 // closes every open terminal.
 // UtilityLimit sets the daily limit of Utility calls, 0 or more; pointing at
-// nil puts the default back. UtilityUnlimited lifts the limit without
-// forgetting it.
+// nil puts the default back.
 // CompactionThreshold works the same way, store.MinCompactionThreshold to
 // store.MaxCompactionThreshold; the default itself is stored as nil.
 // SettleCheckMinutes too, one of store.SettleCheckMinutes.
-// AutoModeRecovery reaches the providers at once
-// (agentapi.AutoModeRecoveryUser).
 type SettingsPatch struct {
+	// Switches turns settings of store.WebSwitches on or off, by JSON key.
+	Switches          map[string]bool
 	TokenPrices       *map[string]map[string]store.WebTokenPrice
 	SendDefault       *string
 	DefaultProjectDir *string
@@ -55,30 +54,13 @@ type SettingsPatch struct {
 	CustomModels      *[]store.WebCustomModel
 	TaskDefaults      *TaskDefaults
 	UtilityLimit      **int
-	UtilityUnlimited  *bool
 	// SuggestReplies turns suggested replies on or off.
 	SuggestReplies *bool
 	// SuggestSettle turns the "can be settled" suggestion on or off.
-	SuggestSettle         *bool
-	CompactionThreshold   **int
-	SettleCheckMinutes    **int
-	CheckGate             *bool
-	FailureRetry          *bool
-	RetitleThreads        *bool
-	AutoModeRecovery      *bool
-	ResumeInterrupted     *bool
-	SecretInput           *bool
-	CIFixLoop             *bool
-	MergeWhenGreen        *bool
-	ReviewFeedback        *bool
-	RoutineEvents         *bool
-	Backups               *bool
-	ThreadMessages        *bool
-	HandoffEvidence       *bool
-	ProviderIcons         *bool
-	Autopilot             *bool
-	AllowAllLaunch        *bool
-	GitLabAutoInvestigate *bool
+	SuggestSettle       *bool
+	CompactionThreshold **int
+	SettleCheckMinutes  **int
+	AllowAllLaunch      *bool
 	// GitLabMRPrompt sets the merge request description prompt; "" or the
 	// default itself puts the default back.
 	GitLabMRPrompt *string
@@ -106,21 +88,11 @@ type SettingsPatch struct {
 	SpecTools       *bool
 	SpecKitEnabled  *bool
 	OpenSpecEnabled *bool
-	// SDDSuggestExtensions turns Spec Kit extension suggestions on or off.
-	SDDSuggestExtensions *bool
-	// SDDStepAgents turns sending steps to agents on or off;
 	// SDDStepAgentMap replaces the step agents (cleanStepAgents).
-	SDDStepAgents   *bool
 	SDDStepAgentMap *map[string]string
-	// SDDGitLabIssues turns starting a spec step from a GitLab issue on or off.
-	SDDGitLabIssues *bool
-	// SDDExtensionSteps turns showing Spec Kit extension steps on or off.
-	SDDExtensionSteps *bool
 	// SpecAutoRun turns starting the next guided spec step by itself on or
 	// off.
 	SpecAutoRun *bool
-	// SDDSpecsRepo turns a Project's choice of a specs repo on or off.
-	SDDSpecsRepo *bool
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig set
 	// an org file's default source (spectools.CleanOrgSource); "" clears it.
 	SDDSpecKitConstitution *string
@@ -407,6 +379,12 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	next := current
 	next.DecisionModel = decision
+	_, investigate := p.Switches["gitlab_auto_investigate"]
+	for key, on := range p.Switches {
+		if !next.Set(key, on) {
+			return Settings{}, newError(http.StatusBadRequest, "unknown setting %q", key)
+		}
+	}
 	if p.TokenPrices != nil {
 		next.TokenPrices = *p.TokenPrices
 	}
@@ -438,26 +416,11 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if next.SpecTools && !next.SpecKitEnabled && !next.OpenSpecEnabled {
 		return Settings{}, newError(http.StatusBadRequest, "spec_tools needs speckit_enabled or openspec_enabled on")
 	}
-	if p.SDDSuggestExtensions != nil {
-		next.SDDSuggestExtensions = *p.SDDSuggestExtensions
-	}
-	if p.SDDStepAgents != nil {
-		next.SDDStepAgents = *p.SDDStepAgents
-	}
 	if p.SDDStepAgentMap != nil {
 		next.SDDStepAgentMap = stepAgents
 	}
-	if p.SDDGitLabIssues != nil {
-		next.SDDGitLabIssues = *p.SDDGitLabIssues
-	}
-	if p.SDDExtensionSteps != nil {
-		next.SDDExtensionSteps = *p.SDDExtensionSteps
-	}
 	if p.SpecAutoRun != nil {
 		next.SpecAutoRun = *p.SpecAutoRun
-	}
-	if p.SDDSpecsRepo != nil {
-		next.SDDSpecsRepo = *p.SDDSpecsRepo
 	}
 	if p.SDDSpecKitConstitution != nil {
 		next.SDDSpecKitConstitution = *p.SDDSpecKitConstitution
@@ -469,9 +432,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		next.SDDOpenSpecConfig = *p.SDDOpenSpecConfig
 	}
 	p.applyFirstSteps(&next)
-	if p.GitLabAutoInvestigate != nil {
-		next.GitLabAutoInvestigate = *p.GitLabAutoInvestigate
-	}
 	if p.GitLabMRPrompt != nil {
 		next.GitLabMRPrompt = mrPrompt
 	}
@@ -493,51 +453,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	if p.CoAuthor != nil {
 		next.CoAuthor = coauthor
-	}
-	if p.CheckGate != nil {
-		next.CheckGate = *p.CheckGate
-	}
-	if p.FailureRetry != nil {
-		next.FailureRetry = *p.FailureRetry
-	}
-	if p.RetitleThreads != nil {
-		next.RetitleThreads = *p.RetitleThreads
-	}
-	if p.AutoModeRecovery != nil {
-		next.AutoModeRecovery = *p.AutoModeRecovery
-	}
-	if p.ResumeInterrupted != nil {
-		next.ResumeInterrupted = *p.ResumeInterrupted
-	}
-	if p.SecretInput != nil {
-		next.SecretInput = *p.SecretInput
-	}
-	if p.CIFixLoop != nil {
-		next.CIFixLoop = *p.CIFixLoop
-	}
-	if p.MergeWhenGreen != nil {
-		next.MergeWhenGreen = *p.MergeWhenGreen
-	}
-	if p.ReviewFeedback != nil {
-		next.ReviewFeedback = *p.ReviewFeedback
-	}
-	if p.RoutineEvents != nil {
-		next.RoutineEvents = *p.RoutineEvents
-	}
-	if p.Backups != nil {
-		next.Backups = *p.Backups
-	}
-	if p.ThreadMessages != nil {
-		next.ThreadMessages = *p.ThreadMessages
-	}
-	if p.HandoffEvidence != nil {
-		next.HandoffEvidence = *p.HandoffEvidence
-	}
-	if p.ProviderIcons != nil {
-		next.ProviderIcons = *p.ProviderIcons
-	}
-	if p.Autopilot != nil {
-		next.Autopilot = *p.Autopilot
 	}
 	if p.AllowAllLaunch != nil {
 		next.AllowAllLaunch = *p.AllowAllLaunch
@@ -563,9 +478,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	if p.SuggestSettle != nil {
 		next.SuggestSettle = suggestSetting(*p.SuggestSettle)
 	}
-	if p.UtilityUnlimited != nil {
-		next.UtilityUnlimited = *p.UtilityUnlimited
-	}
 	if p.UtilityLimit != nil {
 		next.UtilityDailyLimit = *p.UtilityLimit
 	}
@@ -584,10 +496,10 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	customChanged := customKeysChanged || !reflect.DeepEqual(next.CustomModels, current.CustomModels)
 	limitChanged := (next.UtilityDailyLimit == nil) != (current.UtilityDailyLimit == nil) || next.UtilityDailyLimit != nil && *next.UtilityDailyLimit != *current.UtilityDailyLimit
 	thresholdChanged := next.compactionThreshold() != current.compactionThreshold()
-	if decision == current.DecisionModel && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.RoutineEvents == current.RoutineEvents && next.Backups == current.Backups && next.CIFixLoop == current.CIFixLoop && next.MergeWhenGreen == current.MergeWhenGreen && next.ReviewFeedback == current.ReviewFeedback && next.SecretInput == current.SecretInput && next.CheckGate == current.CheckGate && next.FailureRetry == current.FailureRetry && next.RetitleThreads == current.RetitleThreads && next.AutoModeRecovery == current.AutoModeRecovery && next.ResumeInterrupted == current.ResumeInterrupted && next.ThreadMessages == current.ThreadMessages && next.HandoffEvidence == current.HandoffEvidence && next.ProviderIcons == current.ProviderIcons && next.Autopilot == current.Autopilot && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && next.SDDExtensionSteps == current.SDDExtensionSteps && next.SDDSpecsRepo == current.SDDSpecsRepo && next.SDDSuggestExtensions == current.SDDSuggestExtensions && next.SDDGitLabIssues == current.SDDGitLabIssues && next.SDDStepAgents == current.SDDStepAgents && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabAutoInvestigate == current.GitLabAutoInvestigate && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.UtilityUnlimited == current.UtilityUnlimited && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
+	if decision == current.DecisionModel && next.WebSwitches == current.WebSwitches && p.TokenPrices == nil && next.SendDefault == current.SendDefault && next.DefaultProjectDir == current.DefaultProjectDir && next.Terminal == current.Terminal && next.AllowAllLaunch == current.AllowAllLaunch && next.branchPrefix() == current.branchPrefix() && slices.Equal(next.TrustedDomains, current.TrustedDomains) && next.SpecTools == current.SpecTools && next.SpecKitEnabled == current.SpecKitEnabled && next.OpenSpecEnabled == current.OpenSpecEnabled && next.SpecAutoRun == current.SpecAutoRun && maps.Equal(next.SDDStepAgentMap, current.SDDStepAgentMap) && next.SDDSpecKitConstitution == current.SDDSpecKitConstitution && next.SDDSpecKitCatalogs == current.SDDSpecKitCatalogs && next.SDDOpenSpecConfig == current.SDDOpenSpecConfig && sameFirstSteps(next, current) && next.GitLabMRPrompt == current.GitLabMRPrompt && next.CommitPrompt == current.CommitPrompt && next.OutputStyle == current.OutputStyle && slices.Equal(next.OutputStyles, current.OutputStyles) && next.CoAuthor == current.CoAuthor && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !limitChanged && next.suggestReplies() == current.suggestReplies() && next.suggestSettle() == current.suggestSettle() && !thresholdChanged && next.settleCheckMinutes() == current.settleCheckMinutes() && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
 			m.glab.forget()
-		} else if p.GitLabAutoInvestigate != nil {
+		} else if investigate {
 			m.glab.clearNoAuth("")
 		}
 		return current, nil
@@ -621,10 +533,12 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			}
 		}()
 	}
+	var saved store.WebSettings
 	if err := m.store.Update(func(cfg *store.Config) error {
 		if p.TokenPrices != nil {
 			cfg.WebSettings.TokenPrices = next.TokenPrices
 		}
+		cfg.WebSettings.WebSwitches = next.WebSwitches
 		cfg.WebSettings.SendDefault = next.SendDefault
 		cfg.WebSettings.DefaultProjectDir = next.DefaultProjectDir
 		cfg.WebSettings.BranchPrefix = next.BranchPrefix
@@ -632,35 +546,14 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.SpecToolsOff = !next.SpecTools
 		cfg.WebSettings.SpecKitOff = !next.SpecKitEnabled
 		cfg.WebSettings.OpenSpecOff = !next.OpenSpecEnabled
-		cfg.WebSettings.SDDSuggestExtensions = next.SDDSuggestExtensions
-		cfg.WebSettings.SDDStepAgents = next.SDDStepAgents
 		cfg.WebSettings.SDDStepAgentMap = maps.Clone(next.SDDStepAgentMap)
-		cfg.WebSettings.SDDGitLabIssues = next.SDDGitLabIssues
-		cfg.WebSettings.SDDExtensionSteps = next.SDDExtensionSteps
 		cfg.WebSettings.SpecAutoRun = next.SpecAutoRun
-		cfg.WebSettings.SDDSpecsRepo = next.SDDSpecsRepo
 		cfg.WebSettings.SDDSpecKitConstitution = next.SDDSpecKitConstitution
 		cfg.WebSettings.SDDSpecKitCatalogs = next.SDDSpecKitCatalogs
 		cfg.WebSettings.SDDOpenSpecConfig = next.SDDOpenSpecConfig
 		next.saveFirstSteps(&cfg.WebSettings)
 		cfg.WebSettings.Terminal = next.Terminal
-		cfg.WebSettings.CheckGate = next.CheckGate
-		cfg.WebSettings.FailureRetry = next.FailureRetry
-		cfg.WebSettings.RetitleThreads = next.RetitleThreads
-		cfg.WebSettings.AutoModeRecovery = next.AutoModeRecovery
-		cfg.WebSettings.ResumeInterrupted = next.ResumeInterrupted
-		cfg.WebSettings.SecretInput = next.SecretInput
-		cfg.WebSettings.CIFixLoop = next.CIFixLoop
-		cfg.WebSettings.MergeWhenGreen = next.MergeWhenGreen
-		cfg.WebSettings.ReviewFeedback = next.ReviewFeedback
-		cfg.WebSettings.RoutineEvents = next.RoutineEvents
-		cfg.WebSettings.Backups = next.Backups
-		cfg.WebSettings.ThreadMessages = next.ThreadMessages
-		cfg.WebSettings.HandoffEvidence = next.HandoffEvidence
-		cfg.WebSettings.ProviderIcons = next.ProviderIcons
-		cfg.WebSettings.Autopilot = next.Autopilot
 		cfg.WebSettings.AllowAllLaunch = suggestSetting(next.AllowAllLaunch)
-		cfg.WebSettings.GitLabAutoInvestigate = next.GitLabAutoInvestigate
 		cfg.WebSettings.GitLabMRPrompt = next.GitLabMRPrompt
 		cfg.WebSettings.CommitPrompt = next.CommitPrompt
 		cfg.WebSettings.OutputStyles = next.OutputStyles
@@ -668,7 +561,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.CoAuthor = next.CoAuthor
 		cfg.WebSettings.TaskDefaults = store.WebTaskDefaults(next.TaskDefaults)
 		cfg.WebSettings.UtilityDailyLimit = next.UtilityDailyLimit
-		cfg.WebSettings.UtilityUnlimited = next.UtilityUnlimited
 		cfg.WebSettings.SuggestReplies = next.SuggestReplies
 		cfg.WebSettings.SuggestSettle = next.SuggestSettle
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold
@@ -682,23 +574,20 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		if p.GitLabHosts != nil {
 			cfg.WebSettings.GitLabHosts = gitLabHosts
 		}
+		saved = cfg.WebSettings
 		return nil
 	}); err != nil {
 		return Settings{}, fmt.Errorf("save web settings: %w", err)
 	}
+	m.configureProviders(saved)
 	if customChanged {
-		m.setCustomModels(*p.CustomModels)
 		m.reloadCustomCatalogs()
 	}
 	if gitLabHostsChanged || p.GitLabHosts != nil {
 		m.glab.forget()
-	} else if p.GitLabAutoInvestigate != nil {
+	} else if investigate {
 		m.glab.clearNoAuth("")
 	}
-	if next.AutoModeRecovery != current.AutoModeRecovery {
-		m.setAutoModeRecovery(next.AutoModeRecovery)
-	}
-	m.setGitRules(next)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// The settle suggestion in each summary follows the switch: Threads whose

@@ -27,12 +27,12 @@ type customProvider struct {
 	got [][]agentapi.CustomModel
 }
 
-func (p *customProvider) SetCustomModels(models []agentapi.CustomModel) {
+func (p *customProvider) Configure(s agentapi.ProviderSettings) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.got = append(p.got, models)
+	p.got = append(p.got, s.CustomModels)
 	list := []agentapi.Model{{ID: "own"}}
-	for _, m := range models {
+	for _, m := range s.CustomModels {
 		list = append(list, agentapi.Model{ID: m.SelectionID(), Name: m.DisplayName, Efforts: m.Efforts, Media: &agentapi.Media{Images: m.Vision}})
 	}
 	p.SetModels(list, nil)
