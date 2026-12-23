@@ -17,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 type taskForkProvider struct {
@@ -594,7 +595,7 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 	m.appendTurnTodos(keptTodos{s: s, live: TodoView{Known: true}})
 	branch, err := m.Fork(source.ID, ForkRequest{UserItemID: "u-original", Model: "a", RequestID: mustUUID(t)})
 	noErr(t, err)
-	if _, err := m.TaskSurface(branch.ID, "c1"); err != nil {
+	if _, err := m.features.cards.Surface(branch.ID, "c1"); err != nil {
 		t.Errorf("branch surface: %v", err)
 	}
 	if _, err := m.TaskChart(branch.ID, "chart-1"); err != nil {
@@ -611,7 +612,7 @@ func TestForkCarriesTheThreadFiles(t *testing.T) {
 	if got, _ := m.Asides(branch.ID); len(got) != 1 {
 		t.Errorf("branch asides after the source's next = %+v", got)
 	}
-	if info, err := os.Stat(filepath.Join(m.taskUploadDir(branch.ID), surfacesFile)); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(filepath.Join(m.taskUploadDir(branch.ID), cards.File)); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("branch surfaces file: %v", err)
 	}
 }

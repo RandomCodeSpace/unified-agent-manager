@@ -1,4 +1,4 @@
-package web
+package cards
 
 import (
 	"encoding/json"
@@ -33,14 +33,14 @@ var a2uiBasicCatalogIDs = map[string]bool{
 // divergences, and empirical spec findings marked "FINDING:".
 var a2uiValidatorKnownExceptions = map[string]string{
 	// Findings: spec behavior that differs from UAM's validator.
-	"test_validator_1_0":                                               "FINDING: spec v1.0 allows createSurface.sendDataModel, optional catalogId, and createSurface without inline components; UAM rejects unknown field sendDataModel (internal/web/surface.go:133-140,208), requires catalogId urn:uam:catalog:v1 (internal/web/surface.go:286), and requires a root component immediately (internal/web/surface_validate.go:465)",
-	"test_v10_topology_orphaned_component_error":                       "FINDING: spec v1.0 strict mode rejects unreachable orphaned components; UAM accepts them because checkSurface checks root presence, dangling refs, and cycles but not reachability from root (internal/web/surface_validate.go:465-505)",
-	"test_v10_topology_plain_string_property_not_treated_as_child_ref": "FINDING: spec v1.0 strict mode rejects orphan_id when only referenced by a plain string prop; UAM accepts it because checkSurface does not reject unreachable orphaned components (internal/web/surface_validate.go:465-505)",
-	"test_v10_uax31_invalid_identifier_error":                          "FINDING: spec v1.0 requires UAX #31 component IDs and rejects leading-digit ID 123invalid_id; UAM accepts ^[A-Za-z0-9_.-]{1,64}$ (broader than hyphens alone) in surfaceIDRE (internal/web/surface_validate.go:68,96,207)",
-	"test_v10_component_nesting_depth_limit_exceeded_error":            "FINDING: spec v1.0 rejects component chains deeper than 50 (here 56); UAM accepts them because checkSurface bounds per-component jsonDepth (32) and renderedCount (2000) but not component-tree depth (internal/web/surface_validate.go:458-505; client truncates at MAX_DEPTH=24 in web/packages/ui/src/lib/surface.ts:243,261)",
-	"test_v10_component_nesting_depth_one_past_limit_error":            "FINDING: spec v1.0 rejects a component chain of depth 51 (>50) with RecursionError; UAM accepts it because checkSurface does not enforce a component-tree depth limit (internal/web/surface_validate.go:458-505)",
-	"test_v10_multi_surface_independent_roots":                         "FINDING: spec v1.0 allows multiple createSurface messages in one payload; UAM intentionally restricts each uam_surface call to one createSurface (internal/web/surface.go:277-279)",
-	"test_v10_validate_at_prefixed_component_envelope_mixins":          "FINDING: spec v1.0 accepts @accessibility and @metadata mixins on components; UAM rejects them as unknown component properties because checkComponent only allows id, component, weight, and surfaceCatalog props (internal/web/surface_validate.go:32-53,228-241)",
+	"test_validator_1_0":                                               "FINDING: spec v1.0 allows createSurface.sendDataModel, optional catalogId, and createSurface without inline components; UAM rejects unknown field sendDataModel (internal/web/cards/cards.go:186-193,261), requires catalogId urn:uam:catalog:v1 (internal/web/cards/cards.go:339), and requires a root component immediately (internal/web/cards/validate.go:487)",
+	"test_v10_topology_orphaned_component_error":                       "FINDING: spec v1.0 strict mode rejects unreachable orphaned components; UAM accepts them because checkSurface checks root presence, dangling refs, and cycles but not reachability from root (internal/web/cards/validate.go:487-527)",
+	"test_v10_topology_plain_string_property_not_treated_as_child_ref": "FINDING: spec v1.0 strict mode rejects orphan_id when only referenced by a plain string prop; UAM accepts it because checkSurface does not reject unreachable orphaned components (internal/web/cards/validate.go:487-527)",
+	"test_v10_uax31_invalid_identifier_error":                          "FINDING: spec v1.0 requires UAX #31 component IDs and rejects leading-digit ID 123invalid_id; UAM accepts ^[A-Za-z0-9_.-]{1,64}$ (broader than hyphens alone) in surfaceIDRE (internal/web/cards/validate.go:69,118,229)",
+	"test_v10_component_nesting_depth_limit_exceeded_error":            "FINDING: spec v1.0 rejects component chains deeper than 50 (here 56); UAM accepts them because checkSurface bounds per-component jsonDepth (32) and renderedCount (2000) but not component-tree depth (internal/web/cards/validate.go:480-527; client truncates at MAX_DEPTH=24 in web/packages/ui/src/lib/surface.ts:243,261)",
+	"test_v10_component_nesting_depth_one_past_limit_error":            "FINDING: spec v1.0 rejects a component chain of depth 51 (>50) with RecursionError; UAM accepts it because checkSurface does not enforce a component-tree depth limit (internal/web/cards/validate.go:480-527)",
+	"test_v10_multi_surface_independent_roots":                         "FINDING: spec v1.0 allows multiple createSurface messages in one payload; UAM intentionally restricts each uam_surface call to one createSurface (internal/web/cards/cards.go:330-332)",
+	"test_v10_validate_at_prefixed_component_envelope_mixins":          "FINDING: spec v1.0 accepts @accessibility and @metadata mixins on components; UAM rejects them as unknown component properties because checkComponent only allows id, component, weight, and surfaceCatalog props (internal/web/cards/validate.go:33-54,250-263)",
 
 	// Deliberate omissions: custom catalogs and external catalog files.
 	"test_custom_catalog_1_0": "UAM uses fixed catalog urn:uam:catalog:v1 and does not load custom catalogs",
@@ -51,14 +51,14 @@ var a2uiValidatorKnownExceptions = map[string]string{
 	"test_v10_uax31_astral_plane_identifier_accepted":                       "UAM uses fixed catalog urn:uam:catalog:v1 and does not load custom catalogs",
 
 	// Deliberate omissions: action.functionCall and @call functions (UAM refuses both).
-	"test_v10_unknown_nested_function":                            "UAM deliberately refuses action.functionCall (internal/web/surface_validate.go:355)",
-	"test_v10_function_argument_schema_mismatch_error":            "UAM deliberately refuses @call functions in dynamic bindings (internal/web/surface_validate.go:124-127)",
-	"test_v10_nested_function_calls_within_global_depth":          "UAM deliberately refuses @call functions in dynamic bindings (internal/web/surface_validate.go:124-127)",
-	"test_v10_nested_function_calls_at_global_depth_limit":        "UAM deliberately refuses @call functions in dynamic bindings (internal/web/surface_validate.go:124-127)",
-	"test_v10_nested_function_calls_past_global_depth_error":      "UAM deliberately refuses @call functions in dynamic bindings (internal/web/surface_validate.go:124-127)",
-	"test_v10_agent_only_function_in_binding_error":               "UAM does not load custom catalogs or support @call functions (internal/web/surface_validate.go:124-127)",
-	"test_v10_agent_only_function_in_action_error":                "UAM does not load custom catalogs or support action.functionCall (internal/web/surface_validate.go:355)",
-	"test_v10_agent_only_function_cross_catalog_and_nested_error": "UAM does not load external catalog files or support @call functions (internal/web/surface_validate.go:124-127)",
+	"test_v10_unknown_nested_function":                            "UAM deliberately refuses action.functionCall (internal/web/cards/validate.go:377)",
+	"test_v10_function_argument_schema_mismatch_error":            "UAM deliberately refuses @call functions in dynamic bindings (internal/web/cards/validate.go:146-149)",
+	"test_v10_nested_function_calls_within_global_depth":          "UAM deliberately refuses @call functions in dynamic bindings (internal/web/cards/validate.go:146-149)",
+	"test_v10_nested_function_calls_at_global_depth_limit":        "UAM deliberately refuses @call functions in dynamic bindings (internal/web/cards/validate.go:146-149)",
+	"test_v10_nested_function_calls_past_global_depth_error":      "UAM deliberately refuses @call functions in dynamic bindings (internal/web/cards/validate.go:146-149)",
+	"test_v10_agent_only_function_in_binding_error":               "UAM does not load custom catalogs or support @call functions (internal/web/cards/validate.go:146-149)",
+	"test_v10_agent_only_function_in_action_error":                "UAM does not load custom catalogs or support action.functionCall (internal/web/cards/validate.go:377)",
+	"test_v10_agent_only_function_cross_catalog_and_nested_error": "UAM does not load external catalog files or support @call functions (internal/web/cards/validate.go:146-149)",
 }
 
 func substituteA2UIBasicCatalogID(t *testing.T, raw json.RawMessage) json.RawMessage {
@@ -172,7 +172,7 @@ func TestA2UIConformanceValidator(t *testing.T) {
 // (web/packages/ui/tests/dom/surface-conformance.test.tsx): the server applies
 // an agent's updateDataModel with setPointer, the browser applies the user's
 // own edits with lib/surface.ts, so the suite runs against both.
-var a2uiDataModelFixture = filepath.Join("..", "..", "web", "packages", "ui", "tests", "dom", "fixtures", "a2ui-conformance", "data_model.json")
+var a2uiDataModelFixture = filepath.Join("..", "..", "..", "web", "packages", "ui", "tests", "dom", "fixtures", "a2ui-conformance", "data_model.json")
 
 type a2uiDataModelCase struct {
 	Name    string              `json:"name"`
@@ -196,15 +196,15 @@ type a2uiDataModelStep struct {
 // against the server's getPointer and setPointer.
 var a2uiServerDataModelKnownExceptions = map[string]string{
 	// Findings: spec behavior that differs from the server's pointer code.
-	"test_data_model_list_set_and_get":                       "FINDING: spec creates a list for a numeric token under a missing parent (/list/0). The server creates an object {\"0\": ...} (setPointer's nil case, surface_validate.go:766-770); lib/surface.ts creates a list, so server and browser disagree",
-	"test_data_model_list_append":                            "FINDING: spec creates a list for /list/0 then appends /list/1. The server creates an object {\"0\", \"1\"} (surface_validate.go:766-770)",
-	"test_data_model_creates_nested_structures":              "FINDING: spec creates a list for a numeric token in a new nested path (/a/b/0/c). The server creates an object (surface_validate.go:766-770)",
-	"test_data_model_sparse_list_write_pads_with_null":       "FINDING: spec creates a list and pads a sparse write with null. The server creates an object {\"1\": ...} under a missing parent (surface_validate.go:766-770) and refuses an index past an existing list's length (surface_validate.go:728)",
-	"test_data_model_rejects_excessive_list_index":           "FINDING: spec allows list indexes up to 10000 (padding) and errors past it. The server errors on any index past the list's length (pointerIndex, surface_validate.go:664-673, 728)",
-	"test_data_model_delete_out_of_range_list_index_is_noop": "FINDING: spec treats deleting an index past a list's end as a no-op. The server returns an error (surface_validate.go:728)",
-	"test_data_model_normalizes_trailing_slash":              "FINDING: spec normalizes /foo/ to /foo. The server keeps the empty last token and writes key \"\" under foo (pointerTokens, surface_validate.go:677-687)",
-	"test_data_model_normalizes_empty_path_segments":         "FINDING: spec collapses empty segments (//a///b// is /a/b). The server keeps them as \"\" keys (pointerTokens, surface_validate.go:677-687)",
-	"test_data_model_rejects_forbidden_path_segments":        "FINDING: spec errors on __proto__, constructor and prototype segments. The server stores them as plain keys (Go maps have no prototype; setPointer, surface_validate.go:713); the browser's lib/surface.ts ignores them",
+	"test_data_model_list_set_and_get":                       "FINDING: spec creates a list for a numeric token under a missing parent (/list/0). The server creates an object {\"0\": ...} (setPointer's nil case, validate.go:788-792); lib/surface.ts creates a list, so server and browser disagree",
+	"test_data_model_list_append":                            "FINDING: spec creates a list for /list/0 then appends /list/1. The server creates an object {\"0\", \"1\"} (validate.go:788-792)",
+	"test_data_model_creates_nested_structures":              "FINDING: spec creates a list for a numeric token in a new nested path (/a/b/0/c). The server creates an object (validate.go:788-792)",
+	"test_data_model_sparse_list_write_pads_with_null":       "FINDING: spec creates a list and pads a sparse write with null. The server creates an object {\"1\": ...} under a missing parent (validate.go:788-792) and refuses an index past an existing list's length (validate.go:750)",
+	"test_data_model_rejects_excessive_list_index":           "FINDING: spec allows list indexes up to 10000 (padding) and errors past it. The server errors on any index past the list's length (pointerIndex, validate.go:686-695, 750)",
+	"test_data_model_delete_out_of_range_list_index_is_noop": "FINDING: spec treats deleting an index past a list's end as a no-op. The server returns an error (validate.go:750)",
+	"test_data_model_normalizes_trailing_slash":              "FINDING: spec normalizes /foo/ to /foo. The server keeps the empty last token and writes key \"\" under foo (pointerTokens, validate.go:699-709)",
+	"test_data_model_normalizes_empty_path_segments":         "FINDING: spec collapses empty segments (//a///b// is /a/b). The server keeps them as \"\" keys (pointerTokens, validate.go:699-709)",
+	"test_data_model_rejects_forbidden_path_segments":        "FINDING: spec errors on __proto__, constructor and prototype segments. The server stores them as plain keys (Go maps have no prototype; setPointer, validate.go:735); the browser's lib/surface.ts ignores them",
 
 	// The server keeps no observers: the page re-reads the surface it is sent.
 	"test_data_model_notifies_exact_path":                                 "the server data model has no observers",

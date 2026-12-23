@@ -8,8 +8,8 @@ These fixtures are JSON conversions of the official A2UI conformance YAML suites
 
 ## Included files
 
-- `internal/web/testdata/a2ui-conformance/validator_v1_0.json` from `conformance/core/validator_v1_0.yaml`
-- `web/packages/ui/tests/dom/fixtures/a2ui-conformance/data_model.json` from `conformance/core/data_model.yaml`. Both the server test (`surface_conformance_test.go`, against `setPointer` and `getPointer`) and the web test (against `lib/surface.ts`) read it.
+- `internal/web/cards/testdata/a2ui-conformance/validator_v1_0.json` from `conformance/core/validator_v1_0.yaml`
+- `web/packages/ui/tests/dom/fixtures/a2ui-conformance/data_model.json` from `conformance/core/data_model.yaml`. Both the server test (`internal/web/cards/conformance_test.go`, against `setPointer` and `getPointer`) and the web test (against `lib/surface.ts`) read it.
 - `web/packages/ui/tests/dom/fixtures/a2ui-conformance/data_model_pointers.json` from `conformance/core/data_model_pointers.yaml`
 
 ## Refreshing fixtures
@@ -27,7 +27,7 @@ fetch_json() {
   rm -f "$tmp"
 }
 
-fetch_json conformance/core/validator_v1_0.yaml internal/web/testdata/a2ui-conformance/validator_v1_0.json
+fetch_json conformance/core/validator_v1_0.yaml internal/web/cards/testdata/a2ui-conformance/validator_v1_0.json
 fetch_json conformance/core/data_model.yaml web/packages/ui/tests/dom/fixtures/a2ui-conformance/data_model.json
 fetch_json conformance/core/data_model_pointers.yaml web/packages/ui/tests/dom/fixtures/a2ui-conformance/data_model_pointers.json
 

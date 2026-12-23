@@ -1,4 +1,6 @@
-package web
+// Package cards keeps the interactive cards that agents draw with uam_surface
+// and takes the owner's presses of their Buttons.
+package cards
 
 import (
 	"bytes"
@@ -13,19 +15,22 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 const (
-	surfaceToolName  = "uam_surface"
+	// ToolName is the tool that draws and updates a card.
+	ToolName         = "uam_surface"
 	surfaceCatalogID = "urn:uam:catalog:v1"
-	// surfacesFile keeps a Thread's surfaces in its upload directory, so it
-	// goes with the Thread.
-	surfacesFile             = "surfaces.json"
+	// File keeps a Thread's surfaces in its upload directory, so it goes with
+	// the Thread.
+	File                     = "surfaces.json"
 	maxSurfaceCall           = 32 << 10
 	maxSurfaceData           = 64 << 10
 	maxSurfaceComponentBytes = 64 << 10
@@ -53,28 +58,75 @@ const (
 	// is the same format.
 	surfacesFileVersion = 1
 	// surfaceCreatedLine starts the result's first line when the call
-	// created a surface; the transcript marks the call by it (createdSurface).
+	// created a surface; the transcript marks the call by it (CreatedBy).
 	surfaceCreatedLine = "created surface "
 	// surfaceActionPrefix starts the prompt a Button press queues.
 	surfaceActionPrefix = "[uam_surface action] "
 )
 
-var surfaceTool = agentapi.HostTool{
-	Name: surfaceToolName,
+// Tool is uam_surface as a Thread's conversation registers it.
+var Tool = agentapi.HostTool{
+	Name: ToolName,
 	Description: "Draw or update an interactive card in this conversation from A2UI v1.0 messages (catalog " + surfaceCatalogID + "); it returns at once. " +
 		"Use it for changing data or owner input, such as CI results, review queues or choices. Keep Markdown for prose. " +
 		"Do not track your own work in a card. Use the session's `todos` table with the sql tool. UAM displays it automatically. " +
 		"Read the uam skill's references/surfaces.md before the first call. A Button press comes back later as a prompt starting " + strings.TrimSpace(surfaceActionPrefix) + ". " +
 		"Once drawn, change values with updateDataModel at a path rather than redrawing.",
-	Parameters: toolSchema([]string{"messages"}, map[string]any{
+	Parameters: feature.ToolSchema([]string{"messages"}, map[string]any{
 		"messages": feature.ListProp(fmt.Sprintf("A2UI messages applied in order, all or none; each has version \"1.0\" and one of createSurface, updateComponents, updateDataModel, deleteSurface. One createSurface per call; at most %d KiB in all.", maxSurfaceCall>>10),
 			map[string]any{"type": "object"}),
 	}),
 }
 
-// surface is one card a Thread drew, as GET /api/sessions/{id}/surface sends
+// Core is what cards need of the service.
+type Core interface {
+	Now() time.Time
+	// ThreadDir is the folder that holds what uam keeps for a Thread.
+	ThreadDir(id string) string
+	// Thread is a Thread uam has; any other is not found.
+	Thread(id string) (feature.Thread, error)
+	// StartCall ties a tool call to its Thread, which must be active: the
+	// context ends when the Thread is settled or archived. end must run when
+	// the call returns.
+	StartCall(ctx context.Context, id string) (call context.Context, end func(), err error)
+	// ThreadWritten ends a write to ThreadDir: it sends frames to the
+	// Thread's pages. If the Thread was deleted meanwhile, it removes the
+	// folder again and answers not found.
+	ThreadWritten(id string, frames ...feature.Frame) error
+	// Submission is the outcome of a Thread's request, if it had that one.
+	Submission(threadID, requestID string) (feature.Submission, bool)
+	// QueuePrompt sends text to a Thread, after the turn that runs.
+	QueuePrompt(threadID, requestID, text string) (feature.Submission, error)
+}
+
+// Feature draws the Threads' cards.
+type Feature struct {
+	core Core
+	// mu serializes the calls' and presses' changes to the surfaces files. It
+	// can be held across a call of core.
+	mu sync.Mutex
+}
+
+// New builds the cards over core.
+func New(core Core) *Feature { return &Feature{core: core} }
+
+// Routes registers the cards' HTTP routes.
+func (f *Feature) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/sessions/{id}/surface", func(w http.ResponseWriter, r *http.Request) {
+		feature.Respond(w, http.StatusOK)(f.Surface(r.PathValue("id"), r.URL.Query().Get("call")))
+	})
+	mux.HandleFunc("POST /api/sessions/{id}/surface/action", func(w http.ResponseWriter, r *http.Request) {
+		var body SurfaceAction
+		if !feature.DecodeBody(w, r, &body) {
+			return
+		}
+		feature.Respond(w, http.StatusAccepted)(f.press(r.PathValue("id"), body))
+	})
+}
+
+// Surface is one card a Thread drew, as GET /api/sessions/{id}/surface sends
 // it and the Thread's surfaces file keeps it.
-type surface struct {
+type Surface struct {
 	SurfaceID string `json:"surface_id"`
 	// CallID is the uam_surface call that created it.
 	CallID     string           `json:"call_id"`
@@ -91,12 +143,12 @@ type threadSurfaces struct {
 	// Surfaces are the live and deleted surfaces, oldest first, at most
 	// maxSurfaces; a deleted one stays for the Thread's life, so its call
 	// still reads as deleted and its id is never reused.
-	Surfaces []*surface `json:"surfaces"`
+	Surfaces []*Surface `json:"surfaces"`
 }
 
 // byID is the newest surface of id; only a file of an earlier build has
 // older, deleted ones of the same id.
-func (t *threadSurfaces) byID(id string) *surface {
+func (t *threadSurfaces) byID(id string) *Surface {
 	for _, s := range slices.Backward(t.Surfaces) {
 		if s.SurfaceID == id {
 			return s
@@ -106,7 +158,7 @@ func (t *threadSurfaces) byID(id string) *surface {
 }
 
 // byCall is the surface callID created, live or deleted.
-func (t *threadSurfaces) byCall(callID string) *surface {
+func (t *threadSurfaces) byCall(callID string) *Surface {
 	for _, s := range t.Surfaces {
 		if s.CallID == callID {
 			return s
@@ -149,7 +201,7 @@ func surfaceMessages(raw json.RawMessage) ([]json.RawMessage, error) {
 	var args struct {
 		Messages []json.RawMessage `json:"messages"`
 	}
-	if err := decodeToolArgs(raw, &args); err != nil {
+	if err := feature.DecodeToolArgs(raw, &args); err != nil {
 		return nil, err
 	}
 	if len(args.Messages) == 0 {
@@ -175,11 +227,11 @@ func decodeStrict(raw json.RawMessage, v any) error {
 // place; media paths must lie in workdir. It returns the changed surfaces
 // and one line per message, the created surface's first, or the errors; on
 // error t is part-changed and the caller drops it.
-func applySurfaceCall(t *threadSurfaces, callID, workdir string, msgs []json.RawMessage) ([]*surface, []string, error) {
+func applySurfaceCall(t *threadSurfaces, callID, workdir string, msgs []json.RawMessage) ([]*Surface, []string, error) {
 	var errs surfaceErrs
 	var lines []string
 	created := ""
-	var changed []*surface
+	var changed []*Surface
 	for i, msgRaw := range msgs {
 		where := fmt.Sprintf("message %d", i+1)
 		var msg surfaceMessage
@@ -272,7 +324,7 @@ func applySurfaceCall(t *threadSurfaces, callID, workdir string, msgs []json.Raw
 // createSurface adds the surface a createSurface message makes to t. It
 // returns nil after adding an error. created is the surface the call
 // already created.
-func createSurface(errs *surfaceErrs, t *threadSurfaces, where, callID, created string, body surfaceBody) *surface {
+func createSurface(errs *surfaceErrs, t *threadSurfaces, where, callID, created string, body surfaceBody) *Surface {
 	old := t.byID(body.SurfaceID)
 	switch {
 	case created != "":
@@ -298,7 +350,7 @@ func createSurface(errs *surfaceErrs, t *threadSurfaces, where, callID, created 
 			return nil
 		}
 	}
-	s := &surface{SurfaceID: body.SurfaceID, CallID: callID, CatalogID: surfaceCatalogID, Components: []map[string]any{}, DataModel: cmpMap(data)}
+	s := &Surface{SurfaceID: body.SurfaceID, CallID: callID, CatalogID: surfaceCatalogID, Components: []map[string]any{}, DataModel: cmpMap(data)}
 	t.Surfaces = append(t.Surfaces, s)
 	return s
 }
@@ -313,7 +365,7 @@ func cmpMap(m map[string]any) map[string]any {
 
 // upsertComponents checks components and puts each in s, replacing the one
 // of its id whole or adding it at the end.
-func upsertComponents(errs *surfaceErrs, s *surface, where string, components []map[string]any, workdir string) {
+func upsertComponents(errs *surfaceErrs, s *Surface, where string, components []map[string]any, workdir string) {
 	seen := map[string]bool{}
 	for j, c := range components {
 		id := checkComponent(errs, fmt.Sprintf("%s component %d", where, j+1), c, workdir)
@@ -334,7 +386,7 @@ func upsertComponents(errs *surfaceErrs, s *surface, where string, components []
 
 // updateDataModel applies an updateDataModel message to s and returns its
 // line, or "" after adding an error.
-func updateDataModel(errs *surfaceErrs, s *surface, where string, body surfaceBody) string {
+func updateDataModel(errs *surfaceErrs, s *Surface, where string, body surfaceBody) string {
 	if body.Value == nil {
 		errs.add(`%s updateDataModel: "value" is required (null deletes)`, where)
 		return ""
@@ -366,10 +418,10 @@ func updateDataModel(errs *surfaceErrs, s *surface, where string, body surfaceBo
 	return fmt.Sprintf("updated data model of %s at %q", s.SurfaceID, path)
 }
 
-// createdSurface is the id of the surface a completed uam_surface call
-// created, from its result's first line; "" for any other call.
-func createdSurface(tool *agentapi.ToolCall) string {
-	if tool.Name != surfaceToolName || tool.Status != agentapi.ToolCompleted {
+// CreatedBy is the id of the surface a completed uam_surface call created,
+// from its result's first line; "" for any other call.
+func CreatedBy(tool *agentapi.ToolCall) string {
+	if tool.Name != ToolName || tool.Status != agentapi.ToolCompleted {
 		return ""
 	}
 	line, _, _ := strings.Cut(tool.Output, "\n")
@@ -379,38 +431,39 @@ func createdSurface(tool *agentapi.ToolCall) string {
 	return ""
 }
 
-func (m *Manager) surfacesPath(taskID string) string {
-	return filepath.Join(m.taskUploadDir(taskID), surfacesFile)
+func (f *Feature) path(threadID string) string {
+	return filepath.Join(f.core.ThreadDir(threadID), File)
 }
 
-// readSurfaces reads the Thread taskID's surfaces file; none is no surfaces.
-// A file it cannot read, one over maxSurfacesFile, or one loadSurfaces
-// refuses is an error, never an empty set a write would then put in its place.
-func (m *Manager) readSurfaces(taskID string) (*threadSurfaces, error) {
+// write replaces the Thread threadID's surfaces file.
+func (f *Feature) write(threadID string, t *threadSurfaces) error {
+	path := f.path(threadID)
+	return feature.WritePrivateJSON(filepath.Dir(filepath.Dir(path)), path, t)
+}
+
+// read reads the Thread threadID's surfaces file; none is no surfaces. A file
+// it cannot read, one over maxSurfacesFile, or one loadSurfaces refuses is an
+// error, never an empty set a write would then put in its place.
+func (f *Feature) read(threadID string) (*threadSurfaces, error) {
 	var t *threadSurfaces
-	f, err := os.Open(m.surfacesPath(taskID))
+	file, err := os.Open(f.path(threadID))
 	if errors.Is(err, fs.ErrNotExist) {
 		return &threadSurfaces{Version: surfacesFileVersion}, nil
 	}
 	var data []byte
 	if err == nil {
-		data, err = io.ReadAll(io.LimitReader(f, maxSurfacesFile+1))
-		_ = f.Close()
+		data, err = io.ReadAll(io.LimitReader(file, maxSurfacesFile+1))
+		_ = file.Close()
 	}
 	if err == nil && len(data) > maxSurfacesFile {
 		err = fmt.Errorf("the file is over %d bytes", maxSurfacesFile)
 	}
 	if err == nil {
-		m.mu.Lock()
-		var workdir string
-		if s := m.sessions[taskID]; s != nil {
-			workdir = s.workdir
-		}
-		m.mu.Unlock()
-		t, err = loadSurfaces(data, workdir)
+		thread, _ := f.core.Thread(threadID)
+		t, err = loadSurfaces(data, thread.Workdir)
 	}
 	if err != nil {
-		log.Warn("read the thread's surfaces failed", "session", taskID, "error", err)
+		log.Warn("read the thread's surfaces failed", "session", threadID, "error", err)
 		return nil, errors.New("uam could not read this thread's cards; try again")
 	}
 	return t, nil
@@ -422,7 +475,7 @@ func (m *Manager) readSurfaces(taskID string) (*threadSurfaces, error) {
 func loadSurfaces(data []byte, workdir string) (*threadSurfaces, error) {
 	var file *struct {
 		threadSurfaces
-		Retired []*surface `json:"retired"`
+		Retired []*Surface `json:"retired"`
 	}
 	if err := decodeStrict(data, &file); err != nil {
 		return nil, err
@@ -446,13 +499,13 @@ func loadSurfaces(data []byte, workdir string) (*threadSurfaces, error) {
 		}
 	}
 	t := &threadSurfaces{Version: surfacesFileVersion, Surfaces: slices.Concat(file.Retired, file.Surfaces)}
-	ids, calls := map[string]*surface{}, map[string]bool{}
+	ids, calls := map[string]*Surface{}, map[string]bool{}
 	for i, s := range t.Surfaces {
 		if s == nil {
 			return nil, fmt.Errorf("surface %d is null", i+1)
 		}
 		where := fmt.Sprintf("surface %d (%q)", i+1, s.SurfaceID)
-		if !validSurfaceID(s.SurfaceID) || s.CallID == "" || len(s.CallID) > maxToolCallID || s.CatalogID != surfaceCatalogID || s.Version < 1 {
+		if !validSurfaceID(s.SurfaceID) || s.CallID == "" || len(s.CallID) > feature.MaxCallID || s.CatalogID != surfaceCatalogID || s.Version < 1 {
 			errs.add("%s: bad id, call id, catalog id or version", where)
 		}
 		// Only an earlier build's file repeats an id, after deleting it.
@@ -488,93 +541,81 @@ func cmpSlice(l []map[string]any) []map[string]any {
 	return l
 }
 
-// surfaceCall runs a uam_surface call of the Task taskID.
-func (m *Manager) surfaceCall(ctx context.Context, taskID string, call agentapi.HostToolCall) agentapi.HostToolResult {
-	text, err := m.drawSurface(ctx, taskID, call)
+// Call runs a uam_surface call of the Thread threadID.
+func (f *Feature) Call(ctx context.Context, threadID string, call agentapi.HostToolCall) agentapi.HostToolResult {
+	text, err := f.draw(ctx, threadID, call)
 	if err != nil {
 		return agentapi.HostToolResult{Text: err.Error(), Failed: true}
 	}
 	return agentapi.HostToolResult{Text: text}
 }
 
-func (m *Manager) drawSurface(ctx context.Context, taskID string, call agentapi.HostToolCall) (string, error) {
-	if call.TaskID != taskID {
+func (f *Feature) draw(ctx context.Context, threadID string, call agentapi.HostToolCall) (string, error) {
+	if call.TaskID != threadID {
 		return "", errors.New("the call does not belong to this thread")
 	}
-	if call.CallID == "" || len(call.CallID) > maxToolCallID {
+	if call.CallID == "" || len(call.CallID) > feature.MaxCallID {
 		return "", errors.New("the call has no usable ID")
 	}
 	msgs, err := surfaceMessages(call.Arguments)
 	if err != nil {
 		return "", err
 	}
-	_, end, err := m.startCall(ctx, taskID)
+	_, end, err := f.core.StartCall(ctx, threadID)
 	if err != nil {
 		return "", err
 	}
 	defer end()
-	m.mu.Lock()
-	s := m.sessions[taskID]
-	var workdir string
-	if s != nil {
-		workdir = s.workdir
-	}
-	m.mu.Unlock()
-	if s == nil {
-		return "", newError(http.StatusNotFound, msgSessionNotFound)
-	}
-	// surfaceMu makes each call's read, change and write of the file one step.
-	m.surfaceMu.Lock()
-	t, err := m.readSurfaces(taskID)
-	var changed []*surface
-	var lines []string
-	if err == nil {
-		changed, lines, err = applySurfaceCall(t, call.CallID, workdir, msgs)
-	}
-	if err == nil {
-		if werr := writePrivateJSON(m.uploadRoot(), m.surfacesPath(taskID), t); werr != nil {
-			log.Warn("store the thread's surfaces failed", "session", taskID, "error", werr)
-			err = errors.New("uam could not store the card; try again")
-		}
-	}
-	m.surfaceMu.Unlock()
+	thread, err := f.core.Thread(threadID)
 	if err != nil {
 		return "", err
 	}
-	m.mu.Lock()
-	removed := s.removed
-	if !removed {
-		for _, c := range changed {
-			ev := surfaceEvent{SessionID: taskID, CallID: c.CallID, SurfaceID: c.SurfaceID, Version: c.Version}
-			m.broadcastLocked("surface", taskID, func(seq uint64) any { ev.Seq = seq; return ev })
+	// mu makes each call's read, change and write of the file one step.
+	f.mu.Lock()
+	t, err := f.read(threadID)
+	var changed []*Surface
+	var lines []string
+	if err == nil {
+		changed, lines, err = applySurfaceCall(t, call.CallID, thread.Workdir, msgs)
+	}
+	if err == nil {
+		if werr := f.write(threadID, t); werr != nil {
+			log.Warn("store the thread's surfaces failed", "session", threadID, "error", werr)
+			err = errors.New("uam could not store the card; try again")
 		}
 	}
-	m.mu.Unlock()
-	if removed {
-		// The Thread was deleted meanwhile; take the file written after its removal.
-		removeUploads(m.taskUploadDir(taskID))
-		return "", newError(http.StatusNotFound, msgSessionNotFound)
+	f.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	frames := make([]feature.Frame, 0, len(changed))
+	for _, c := range changed {
+		ev := &surfaceEvent{SessionID: threadID, CallID: c.CallID, SurfaceID: c.SurfaceID, Version: c.Version}
+		frames = append(frames, feature.Frame{Event: "surface", Seq: &ev.Seq, Data: ev})
+	}
+	if err := f.core.ThreadWritten(threadID, frames...); err != nil {
+		return "", err
 	}
 	return strings.Join(lines, "\n"), nil
 }
 
-// TaskSurface returns the surface the Task id's call callID created, live
-// or deleted; 404 when that call created none.
-func (m *Manager) TaskSurface(id, callID string) (*surface, error) {
-	if _, err := m.lookup(id); err != nil {
+// Surface returns the surface the Thread id's call callID created, live or
+// deleted; 404 when that call created none.
+func (f *Feature) Surface(id, callID string) (*Surface, error) {
+	if _, err := f.core.Thread(id); err != nil {
 		return nil, err
 	}
-	if callID == "" || len(callID) > maxToolCallID {
-		return nil, newError(http.StatusNotFound, "surface not found")
+	if callID == "" || len(callID) > feature.MaxCallID {
+		return nil, feature.Errorf(http.StatusNotFound, "surface not found")
 	}
-	t, err := m.readSurfaces(id)
+	t, err := f.read(id)
 	if err != nil {
 		return nil, err
 	}
 	if s := t.byCall(callID); s != nil {
 		return s, nil
 	}
-	return nil, newError(http.StatusNotFound, "surface not found")
+	return nil, feature.Errorf(http.StatusNotFound, "surface not found")
 }
 
 // SurfaceAction is the POST /api/sessions/{id}/surface/action body: a
@@ -594,58 +635,54 @@ type SurfaceAction struct {
 	Version int `json:"version"`
 }
 
-// surfaceAction queues a Button press to the Thread as a one-line prompt.
+// press queues a Button press to the Thread as a one-line prompt.
 // The Button must be on a live surface of that Thread and carry an action
 // of that name, and the context may only fill the keys its action names.
 // A request ID the Thread already has returns that press's outcome; a
 // version other than the card's is a conflict.
-func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, error) {
+func (f *Feature) press(threadID string, a SurfaceAction) (feature.Submission, error) {
 	if !validSurfaceID(a.SurfaceID) || !validSurfaceID(a.Name) || !validSurfaceID(a.SourceComponentID) {
-		return Submission{}, newError(http.StatusBadRequest, "surface_id, name and source_component_id are required")
+		return feature.Submission{}, feature.Errorf(http.StatusBadRequest, "surface_id, name and source_component_id are required")
 	}
 	if a.Version < 1 {
-		return Submission{}, newError(http.StatusBadRequest, "version must be the card's version, a positive integer")
+		return feature.Submission{}, feature.Errorf(http.StatusBadRequest, "version must be the card's version, a positive integer")
 	}
 	if a.BasePath != "" && (len(a.BasePath) > 512 || !validPointer(a.BasePath, false)) {
-		return Submission{}, newError(http.StatusBadRequest, "base_path must be a JSON Pointer")
+		return feature.Submission{}, feature.Errorf(http.StatusBadRequest, "base_path must be a JSON Pointer")
 	}
-	if a.RequestID != "" && !validRequestID(a.RequestID) {
-		return Submission{}, newError(http.StatusBadRequest, msgRequestIDNotUUID)
+	if a.RequestID != "" && !feature.ValidUUID(a.RequestID) {
+		return feature.Submission{}, feature.Errorf(http.StatusBadRequest, "request_id must be a UUID")
 	}
 	if len(a.Context) > maxSurfaceContext {
-		return Submission{}, newError(http.StatusRequestEntityTooLarge, "the action context is over %d bytes", maxSurfaceContext)
+		return feature.Submission{}, feature.Errorf(http.StatusRequestEntityTooLarge, "the action context is over %d bytes", maxSurfaceContext)
 	}
 	ctx := map[string]any{}
 	if len(a.Context) > 0 && string(a.Context) != "null" {
 		if err := json.Unmarshal(a.Context, &ctx); err != nil {
-			return Submission{}, newError(http.StatusBadRequest, "context must be an object")
+			return feature.Submission{}, feature.Errorf(http.StatusBadRequest, "context must be an object")
 		}
 	}
-	ws, err := m.lookup(taskID)
-	if err != nil {
-		return Submission{}, err
+	if _, err := f.core.Thread(threadID); err != nil {
+		return feature.Submission{}, err
 	}
 	if a.RequestID != "" {
 		// Answered before the card is checked, so a retry after the agent
 		// changed the card still gets the first press's outcome.
-		m.mu.Lock()
-		sub, ok := ws.findRequest(a.RequestID)
-		m.mu.Unlock()
-		if ok {
+		if sub, ok := f.core.Submission(threadID, a.RequestID); ok {
 			return sub, nil
 		}
 	}
-	t, err := m.readSurfaces(taskID)
+	t, err := f.read(threadID)
 	if err != nil {
-		return Submission{}, err
+		return feature.Submission{}, err
 	}
 	s := t.byID(a.SurfaceID)
 	if s == nil || s.Deleted {
-		return Submission{}, newError(http.StatusNotFound, "the card is gone")
+		return feature.Submission{}, feature.Errorf(http.StatusNotFound, "the card is gone")
 	}
 	// The label and title below are then those of the version the owner saw.
 	if s.Version != a.Version {
-		return Submission{}, newError(http.StatusConflict, "the card changed; review it and press again")
+		return feature.Submission{}, feature.Errorf(http.StatusConflict, "the card changed; review it and press again")
 	}
 	i := slices.IndexFunc(s.Components, func(c map[string]any) bool { return c["id"] == a.SourceComponentID })
 	var event map[string]any
@@ -654,12 +691,12 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 		event, _ = action["event"].(map[string]any)
 	}
 	if event == nil || event["name"] != a.Name {
-		return Submission{}, newError(http.StatusBadRequest, "the component is not a Button with that action")
+		return feature.Submission{}, feature.Errorf(http.StatusBadRequest, "the component is not a Button with that action")
 	}
 	declared, _ := event["context"].(map[string]any)
 	for k := range ctx {
 		if _, ok := declared[k]; !ok {
-			return Submission{}, newError(http.StatusBadRequest, "the action has no context key %q", k)
+			return feature.Submission{}, feature.Errorf(http.StatusBadRequest, "the action has no context key %q", k)
 		}
 	}
 	type actionLine struct {
@@ -714,7 +751,7 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 				if fields == nil {
 					fields = map[string]string{}
 				}
-				fields[k] = clipRunes(l, maxSurfaceLabel-1)
+				fields[k] = displaytext.Clip(l, maxSurfaceLabel-1)
 			}
 			break
 		}
@@ -722,39 +759,39 @@ func (m *Manager) surfaceAction(taskID string, a SurfaceAction) (Submission, err
 	line, err := json.Marshal(struct {
 		Version string     `json:"version"`
 		Action  actionLine `json:"action"`
-	}{"1.0", actionLine{a.Name, a.SurfaceID, a.SourceComponentID, m.now().UTC().Format(time.RFC3339), ctx,
-		clipRunes(surfaceText(parts, s.DataModel, child, a.BasePath, ""), maxSurfaceLabel-1), clipRunes(title, maxSurfaceTitle-1), fields}})
+	}{"1.0", actionLine{a.Name, a.SurfaceID, a.SourceComponentID, f.core.Now().UTC().Format(time.RFC3339), ctx,
+		displaytext.Clip(surfaceText(parts, s.DataModel, child, a.BasePath, ""), maxSurfaceLabel-1), displaytext.Clip(title, maxSurfaceTitle-1), fields}})
 	if err != nil {
-		return Submission{}, err
+		return feature.Submission{}, err
 	}
 	reqID := a.RequestID
 	if reqID == "" {
-		if reqID, err = newUUID(); err != nil {
-			return Submission{}, err
+		if reqID, err = feature.NewUUID(); err != nil {
+			return feature.Submission{}, err
 		}
 	}
-	sub, err := m.Submit(taskID, PromptRequest{Text: surfaceActionPrefix + string(line), RequestID: reqID, Mode: ModeQueue})
-	if err == nil && len(keep) > 0 && (sub.Status == SubmissionAccepted || sub.Status == SubmissionQueued) {
-		m.keepSurfaceValues(taskID, a, keep)
+	sub, err := f.core.QueuePrompt(threadID, reqID, surfaceActionPrefix+string(line))
+	if err == nil && len(keep) > 0 && (sub.Status == feature.SubmissionAccepted || sub.Status == feature.SubmissionQueued) {
+		f.keepValues(threadID, a, keep)
 	}
 	return sub, err
 }
 
-// keepSurfaceValues writes the input values a taken press sent into its
+// keepValues writes the input values a taken press sent into its
 // card's data model at their paths, so the card shows them after a reload.
 // The version stays: the page that pressed already shows these values, and a
 // bump would refuse its next press until it refetched. A card the agent
 // changed since the press keeps the agent's values; a failure is logged, as
 // the press itself is already queued.
-func (m *Manager) keepSurfaceValues(taskID string, a SurfaceAction, keep map[string]any) {
-	m.surfaceMu.Lock()
-	t, err := m.readSurfaces(taskID)
-	var s *surface
+func (f *Feature) keepValues(threadID string, a SurfaceAction, keep map[string]any) {
+	f.mu.Lock()
+	t, err := f.read(threadID)
+	var s *Surface
 	if err == nil {
 		s = t.byID(a.SurfaceID)
 	}
 	if s == nil || s.Deleted || s.Version != a.Version {
-		m.surfaceMu.Unlock()
+		f.mu.Unlock()
 		return
 	}
 	var errs surfaceErrs
@@ -769,25 +806,57 @@ func (m *Manager) keepSurfaceValues(taskID string, a SurfaceAction, keep map[str
 	}
 	checkSurface(&errs, s)
 	if len(errs) == 0 {
-		err = writePrivateJSON(m.uploadRoot(), m.surfacesPath(taskID), t)
+		err = f.write(threadID, t)
 	} else {
 		err = errors.New(strings.Join(errs, "; "))
 	}
-	m.surfaceMu.Unlock()
+	f.mu.Unlock()
 	if err != nil {
-		log.Warn("keep the card's sent values failed", "session", taskID, "surface", a.SurfaceID, "error", err)
+		log.Warn("keep the card's sent values failed", "session", threadID, "surface", a.SurfaceID, "error", err)
 	}
 }
 
-func (s *Server) surfaceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/sessions/{id}/surface", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, http.StatusOK)(s.m.TaskSurface(r.PathValue("id"), r.URL.Query().Get("call")))
-	})
-	mux.HandleFunc("POST /api/sessions/{id}/surface/action", func(w http.ResponseWriter, r *http.Request) {
-		var body SurfaceAction
-		if !decodeBody(w, r, &body) {
-			return
+// CopyToWorktree gives the Thread branch, which has a worktree of its own, a
+// copy of the Thread source's cards. Media in a copied card belongs to the new
+// worktree. read checks that each absolute media path lies under sourceDir,
+// the source's working directory.
+func (f *Feature) CopyToWorktree(source, branch, sourceDir string) error {
+	info, err := os.Lstat(f.path(source))
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	t, err := f.read(source)
+	if err != nil {
+		return err
+	}
+	for _, card := range t.Surfaces {
+		for _, component := range card.Components {
+			if err := makeMediaRelative(component, sourceDir); err != nil {
+				return err
+			}
 		}
-		respond(w, http.StatusAccepted)(s.m.surfaceAction(r.PathValue("id"), body))
-	})
+	}
+	return f.write(branch, t)
+}
+
+func makeMediaRelative(component map[string]any, sourceDir string) error {
+	for key := range surfaceMediaExts {
+		kind, prop, _ := strings.Cut(key, ".")
+		p, _ := component[prop].(string)
+		if component["component"] != kind || !filepath.IsAbs(p) {
+			continue
+		}
+		rel, err := filepath.Rel(sourceDir, p)
+		if err != nil {
+			return err
+		}
+		if urlSchemeRE.MatchString(rel) {
+			rel = "./" + rel
+		}
+		component[prop] = filepath.ToSlash(rel)
+	}
+	return nil
 }

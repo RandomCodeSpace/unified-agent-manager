@@ -8,6 +8,7 @@ covers:
   - internal/web/features.go
   - internal/web/feature/
   - internal/web/search/
+  - internal/web/cards/
 ---
 
 # ADR 0008: Feature packages and one declaration per setting
@@ -65,7 +66,7 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 | Stop | `Stop(ctx context.Context)`, called in `shutdown` before the providers stop (`manager.go:712`) | Terminal |
 | Settings | `SettingsChanged(on bool)`, called after the save, without `m.mu` | Terminal |
 | Folder claim | `Core.HoldFolder(dir string) (release func(), err error)` | Terminal |
-| Browser event | `Core.Broadcast(name string, frame feature.Frame)`; the core sets the number | Backups |
+| Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages, `Core.Broadcast(frame feature.Frame)` for all; the core sets the number | Cards, Backups |
 | Saved state | `Core.ChangePins(project string, change func(*[]store.WebChart) error) error`: one part of the file, never the file; `change` runs without `m.mu` | Charts |
 
 ### The lock
@@ -220,7 +221,7 @@ released. "Lines" is code plus tests.
 | 9 | Check of TypeScript fields | one Go test | 150 | the test | - |
 | 10 | Charts | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
 | 11 | Spec set-up | `specsetup/` | 2,092 + 1,603 | spec set-up, extension, issue and suggestion tests | 1 |
-| 12 | Agent cards | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
+| 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 5, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single

@@ -54,6 +54,10 @@ expect 'web/packages/ui/src/components/Composer.tsx' \
   full=false go=false web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' web_files=packages/ui/src/components/Composer.tsx
 expect 'internal/web/server.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
 expect 'internal/web/server_test.go' full=false go=true web=false e2e=false
+# A feature package below internal/web is part of the web server.
+expect 'internal/web/cards/cards.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
+has internal/web/cards/cards.go go_packages "$mod/internal/web"
+expect 'internal/web/cards/cards_test.go' full=false go=true web=false e2e=false
 expect 'web/packages/ui/tests/dom/app.test.tsx' full=false go=false web=true e2e=false
 expect $'web/e2e/composer-layout.spec.ts\nweb/e2e/deleted-long-ago.spec.ts' \
   full=false go=false web=true e2e=true e2e_specs=e2e/composer-layout.spec.ts 'ui_shards=[1]'

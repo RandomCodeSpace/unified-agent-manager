@@ -118,10 +118,6 @@ type Manager struct {
 	// referenceScans bounds concurrent reference scans (references.go).
 	referenceScans chan struct{}
 
-	// surfaceMu serializes uam_surface calls' changes to the Threads'
-	// surfaces files (surface.go).
-	surfaceMu sync.Mutex
-
 	// timeSplits caches each journal's model/local time split.
 	timeSplits timeSplitCache
 	// projectMu serializes Project changes, Task creation's final write and

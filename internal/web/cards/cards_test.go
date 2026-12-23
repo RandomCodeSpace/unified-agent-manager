@@ -1,4 +1,4 @@
-package web
+package cards
 
 import (
 	"bytes"
@@ -7,16 +7,100 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
+
+// fakeCore is a service whose Threads keep their files below dir and all work
+// in workdir. It keeps the frames and prompts it gets.
+type fakeCore struct {
+	dir, workdir string
+	threads      []string
+	// gone is the Thread that was deleted while a call wrote its cards.
+	gone string
+	// refuse is why the service takes no prompt; queued runs once it took one.
+	refuse  error
+	queued  func()
+	frames  []feature.Frame
+	prompts []string
+	taken   map[string]feature.Submission
+}
+
+func (c *fakeCore) Now() time.Time             { return time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC) }
+func (c *fakeCore) ThreadDir(id string) string { return filepath.Join(c.dir, id) }
+
+func (c *fakeCore) Thread(id string) (feature.Thread, error) {
+	if !slices.Contains(c.threads, id) {
+		return feature.Thread{}, feature.Errorf(http.StatusNotFound, "session not found")
+	}
+	return feature.Thread{ID: id, Workdir: c.workdir}, nil
+}
+
+func (c *fakeCore) StartCall(ctx context.Context, id string) (context.Context, func(), error) {
+	_, err := c.Thread(id)
+	return ctx, func() {}, err
+}
+
+func (c *fakeCore) ThreadWritten(id string, frames ...feature.Frame) error {
+	if id == c.gone {
+		return feature.Errorf(http.StatusNotFound, "session not found")
+	}
+	c.frames = append(c.frames, frames...)
+	return nil
+}
+
+func (c *fakeCore) Submission(_, requestID string) (feature.Submission, bool) {
+	sub, ok := c.taken[requestID]
+	return sub, ok
+}
+
+func (c *fakeCore) QueuePrompt(_, requestID, text string) (feature.Submission, error) {
+	if c.refuse != nil {
+		return feature.Submission{}, c.refuse
+	}
+	if c.taken == nil {
+		c.taken = map[string]feature.Submission{}
+	}
+	c.prompts = append(c.prompts, text)
+	c.taken[requestID] = feature.Submission{RequestID: requestID, Status: feature.SubmissionQueued}
+	if c.queued != nil {
+		c.queued()
+	}
+	return c.taken[requestID], nil
+}
+
+// newCards are the cards of a service with the Threads "t1" and "t2".
+func newCards(t *testing.T) (*Feature, *fakeCore) {
+	t.Helper()
+	c := &fakeCore{dir: filepath.Join(t.TempDir(), "uploads"), workdir: t.TempDir(), threads: []string{"t1", "t2"}}
+	return New(c), c
+}
+
+// callSurface calls uam_surface in the Thread "t1" with args.
+func callSurface(t *testing.T, f *Feature, callID, args string) agentapi.HostToolResult {
+	t.Helper()
+	return f.Call(t.Context(), "t1", agentapi.HostToolCall{TaskID: "t1", Name: ToolName, CallID: callID, Arguments: json.RawMessage(args)})
+}
+
+func noErr(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func statusOf(err error) int {
+	status, _ := feature.ErrorStatus(err)
+	return status
+}
 
 func surfaceArgs(msgs ...string) json.RawMessage {
 	return json.RawMessage(`{"messages":[` + strings.Join(msgs, ",") + `]}`)
@@ -27,7 +111,7 @@ func surfaceCreate(id, components string) string {
 }
 
 // applySurfaceArgs applies a call's raw arguments to t as a uam_surface call does.
-func applySurfaceArgs(t *threadSurfaces, callID string, raw json.RawMessage) ([]*surface, []string, error) {
+func applySurfaceArgs(t *threadSurfaces, callID string, raw json.RawMessage) ([]*Surface, []string, error) {
 	msgs, err := surfaceMessages(raw)
 	if err != nil {
 		return nil, nil, err
@@ -67,7 +151,7 @@ const surfaceModalExample = `{"version":"1.0","createSurface":{"surfaceId":"m","
 
 func surfaceDoc(t *testing.T) json.RawMessage {
 	t.Helper()
-	doc, err := builtinSkills.ReadFile("skills/uam/references/surfaces.md")
+	doc, err := os.ReadFile("../skills/uam/references/surfaces.md")
 	noErr(t, err)
 	example := regexp.MustCompile("(?s)```json\n(.*?)```").FindSubmatch(doc)
 	if example == nil {
@@ -234,7 +318,7 @@ func TestSurfaceRefuses(t *testing.T) {
 	// surfaces too.
 	state := &threadSurfaces{}
 	for i := range maxSurfaces - 1 {
-		state.Surfaces = append(state.Surfaces, &surface{SurfaceID: string(rune('a' + i)), Deleted: i == 0})
+		state.Surfaces = append(state.Surfaces, &Surface{SurfaceID: string(rune('a' + i)), Deleted: i == 0})
 	}
 	if _, _, err := applySurfaceArgs(state, "c", surfaceArgs(surfaceCreate("a", root))); err == nil || !strings.Contains(err.Error(), "choose a new id") {
 		t.Errorf("reusing a deleted id: err = %v", err)
@@ -319,7 +403,7 @@ func TestSurfaceRenderedCount(t *testing.T) {
 // allocates for the components it counts, not for every item of every list.
 func TestSurfaceTemplateChainBounded(t *testing.T) {
 	const levels, items = maxSurfaceParts - 1, 15000
-	s := &surface{SurfaceID: "s"}
+	s := &Surface{SurfaceID: "s"}
 	for i := range levels {
 		id, next := fmt.Sprintf("t%d", i), fmt.Sprintf("t%d", i+1)
 		if i == 0 {
@@ -363,197 +447,12 @@ func TestSurfaceDataModelWrites(t *testing.T) {
 	}
 }
 
-// callSurface calls uam_surface in conv's Task with args.
-func callSurface(t *testing.T, conv *agenttest.Conversation, callID, args string) agentapi.HostToolResult {
-	t.Helper()
-	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: surfaceToolName, CallID: callID, Arguments: json.RawMessage(args)})
-	noErr(t, err)
-	return res
-}
-
-// A Thread's surfaces are kept in its surfaces file: a new manager reads
-// them, a deleted surface still answers for its calls, and deleting the
-// Thread removes the file.
-func TestSurfacesPersistPerThread(t *testing.T) {
-	t.Parallel()
-	m, prov, st := newTestManager(t)
-	sum, conv := createSession(t, m, prov)
-	root := `{"id":"root","component":"Text","text":{"@path":"/t"}}`
-	steps := []struct{ call, args string }{
-		{"c1", string(surfaceArgs(surfaceCreate("a", root)))},
-		{"c2", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"a","path":"/t","value":"hi"}}`))},
-		{"c3", string(surfaceArgs(surfaceCreate("b", root), `{"version":"1.0","deleteSurface":{"surfaceId":"b"}}`))},
-		{"c4", string(surfaceArgs(`{"version":"1.0","deleteSurface":{"surfaceId":"a"}}`))},
-		{"c5", string(surfaceArgs(surfaceCreate("a2", root)))},
-	}
-	for _, s := range steps {
-		if res := callSurface(t, conv, s.call, s.args); res.Failed {
-			t.Fatalf("%s: %s", s.call, res.Text)
-		}
-	}
-	path := filepath.Join(m.taskUploadDir(sum.ID), surfacesFile)
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("surfaces file: %v", err)
-	}
-	noErr(t, m.Shutdown(context.Background()))
-	prov2 := agenttest.NewProvider("fake", allCaps)
-	prov2.AddConversation(sum.ConversationID, nil)
-	m = startManager(t, st, prov2)
-	for call, want := range map[string]string{
-		"c1": `"surface_id":"a","call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":3,"deleted":true,"components":[],"data_model":{}`,
-		"c3": `"surface_id":"b","call_id":"c3","catalog_id":"urn:uam:catalog:v1","version":2,"deleted":true`,
-		"c5": `"surface_id":"a2","call_id":"c5","catalog_id":"urn:uam:catalog:v1","version":1,"deleted":false,"components":[{"component":"Text","id":"root"`,
-	} {
-		s, err := m.TaskSurface(sum.ID, call)
-		b, _ := json.Marshal(s)
-		if err != nil || !strings.Contains(string(b), want) {
-			t.Errorf("%s = %s, %v", call, b, err)
-		}
-	}
-	for _, call := range []string{"c2", "c4", "nope", ""} {
-		if _, err := m.TaskSurface(sum.ID, call); statusOf(err) != http.StatusNotFound {
-			t.Errorf("%s: %v, want 404", call, err)
-		}
-	}
-	if _, err := m.Archive(sum.ID); err != nil {
-		t.Fatal(err)
-	}
-	noErr(t, m.Delete(sum.ID))
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("surfaces file after delete: %v", err)
-	}
-}
-
-// The compact transcript marks the call that created a surface, from its
-// own result, so the mark outlives the surface and a restart.
-func TestCompactToolMarksCreatedSurface(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		tool agentapi.ToolCall
-		want string
-	}{
-		"created": {agentapi.ToolCall{Name: surfaceToolName, Status: agentapi.ToolCompleted, Output: "created surface build-board\nupdated data model of build-board at \"/a\""}, "build-board"},
-		"update":  {agentapi.ToolCall{Name: surfaceToolName, Status: agentapi.ToolCompleted, Output: "updated data model of build-board at \"\""}, ""},
-		"failed":  {agentapi.ToolCall{Name: surfaceToolName, Status: agentapi.ToolFailed, Output: "created surface x"}, ""},
-		"other":   {agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Output: "created surface x"}, ""},
-		"bad id":  {agentapi.ToolCall{Name: surfaceToolName, Status: agentapi.ToolCompleted, Output: "created surface a b"}, ""},
-	} {
-		tool := tc.tool
-		it := projectItem(agentapi.Item{ID: "i", Kind: agentapi.ItemTool, Tool: &tool})
-		b, _ := json.Marshal(it)
-		if it.Tool.SurfaceID != tc.want || tc.want == "" && strings.Contains(string(b), "surface_id") {
-			t.Errorf("%s: surface_id %q in %s", name, it.Tool.SurfaceID, b)
-		}
-	}
-}
-
-// Over HTTP: the surface reads by its call, and a Button press queues the
-// one-line action prompt; presses that do not match the card are refused,
-// and a Thread never reaches another Thread's surfaces.
-func TestSurfaceActionOverHTTP(t *testing.T) {
-	t.Parallel()
-	ts := newTestServer(t, ServerConfig{})
-	sum, conv := busySession(t, ts.m, ts.prov)
-	other, _ := createSession(t, ts.m, ts.prov)
-	if res := callSurface(t, conv, "c1", string(surfaceDoc(t))); res.Failed {
-		t.Fatal(res.Text)
-	}
-	w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/surface?call=c1", "", withCookie(ts))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"surface_id":"ci","call_id":"c1"`) {
-		t.Fatalf("GET surface = %d %s", w.Code, w.Body.String())
-	}
-	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/sessions/"+other.ID+"/surface?call=c1", "", withCookie(ts))
-	var drawn surface
-	if err := json.Unmarshal(w.Body.Bytes(), &drawn); err != nil || drawn.Version < 1 {
-		t.Fatalf("surface version: %v %d", err, drawn.Version)
-	}
-	// post sends body with the version the page shows, unless body has one.
-	post := func(id, body string) *httptest.ResponseRecorder {
-		if !strings.Contains(body, `"version"`) {
-			body = fmt.Sprintf(`{"version":%d,%s`, drawn.Version, body[1:])
-		}
-		return ts.do(http.MethodPost, "/api/sessions/"+id+"/surface/action", body, withCookie(ts))
-	}
-	press := `{"surface_id":"ci","name":"retry","source_component_id":"retry","context":{"job":"test"},"base_path":"/jobs/1","request_id":"0f8fd0b2-6a8e-4f53-9d3c-3b1c1f1e2a10"}`
-	for name, tc := range map[string]struct {
-		id, body string
-		code     int
-	}{
-		"other thread":  {other.ID, press, http.StatusNotFound},
-		"no surface":    {sum.ID, `{"surface_id":"x","name":"retry","source_component_id":"retry"}`, http.StatusNotFound},
-		"not a button":  {sum.ID, `{"surface_id":"ci","name":"retry","source_component_id":"rl"}`, http.StatusBadRequest},
-		"wrong name":    {sum.ID, `{"surface_id":"ci","name":"other","source_component_id":"retry"}`, http.StatusBadRequest},
-		"undeclared":    {sum.ID, `{"surface_id":"ci","name":"retry","source_component_id":"retry","context":{"cmd":"rm"}}`, http.StatusBadRequest},
-		"array context": {sum.ID, `{"surface_id":"ci","name":"retry","source_component_id":"retry","context":[1]}`, http.StatusBadRequest},
-		"bad id":        {sum.ID, `{"surface_id":"../x","name":"retry","source_component_id":"retry"}`, http.StatusBadRequest},
-		"big context":   {sum.ID, `{"surface_id":"ci","name":"retry","source_component_id":"retry","context":{"job":"` + strings.Repeat("x", maxSurfaceContext) + `"}}`, http.StatusRequestEntityTooLarge},
-		"request id":    {sum.ID, `{"surface_id":"ci","name":"retry","source_component_id":"retry","request_id":"press-1"}`, http.StatusBadRequest},
-		"base path":     {sum.ID, `{"surface_id":"ci","name":"retry","source_component_id":"retry","base_path":"jobs/1"}`, http.StatusBadRequest},
-		"no version":    {sum.ID, `{"version":0,"surface_id":"ci","name":"retry","source_component_id":"retry"}`, http.StatusBadRequest},
-		"text version":  {sum.ID, `{"version":"1","surface_id":"ci","name":"retry","source_component_id":"retry"}`, http.StatusBadRequest},
-		"newer version": {sum.ID, `{"version":99,"surface_id":"ci","name":"retry","source_component_id":"retry"}`, http.StatusConflict},
-	} {
-		if w := post(tc.id, tc.body); w.Code != tc.code {
-			t.Errorf("%s: %d %s, want %d", name, w.Code, w.Body.String(), tc.code)
-		}
-	}
-	// A retried press with the same request ID queues nothing new.
-	for range 2 {
-		if w := post(sum.ID, press); w.Code != http.StatusAccepted {
-			t.Fatalf("press = %d %s", w.Code, w.Body.String())
-		}
-	}
-	queue := detail(t, ts.m, sum.ID).Queue
-	line := regexp.MustCompile(`^\[uam_surface action\] \{"version":"1\.0","action":\{"name":"retry","surfaceId":"ci","sourceComponentId":"retry","timestamp":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ","context":\{"job":"test"\},"label":"Retry","title":"CI on main"\}\}$`)
-	if len(queue) != 1 || !line.MatchString(queue[0].Text) {
-		t.Fatalf("queued = %+v", queue)
-	}
-	// The agent changes the card between render and press: the press is
-	// refused and queues nothing; one on the new version names the new text.
-	if res := callSurface(t, conv, "c3", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"ci","path":"/x","value":1}}`,
-		`{"version":"1.0","updateComponents":{"surfaceId":"ci","components":[{"id":"rl","component":"Text","text":"Approve deployment"}]}}`))); res.Failed {
-		t.Fatal(res.Text)
-	}
-	stale := strings.Replace(press, "0f8fd0b2", "2f8fd0b2", 1)
-	if w := post(sum.ID, stale); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error":"the card changed; review it and press again"`) {
-		t.Fatalf("stale press = %d %s", w.Code, w.Body.String())
-	}
-	if queue := detail(t, ts.m, sum.ID).Queue; len(queue) != 1 {
-		t.Fatalf("a stale press queued: %+v", queue)
-	}
-	// The page retries its first press under the same request ID: that
-	// press's outcome, not a conflict, and nothing new queued.
-	if w := post(sum.ID, press); w.Code != http.StatusAccepted {
-		t.Fatalf("retried press = %d %s", w.Code, w.Body.String())
-	}
-	if queue := detail(t, ts.m, sum.ID).Queue; len(queue) != 1 {
-		t.Fatalf("a retried press queued again: %+v", queue)
-	}
-	drawn.Version += 2
-	if w := post(sum.ID, stale); w.Code != http.StatusAccepted {
-		t.Fatalf("current press = %d %s", w.Code, w.Body.String())
-	}
-	if queue := detail(t, ts.m, sum.ID).Queue; len(queue) != 2 || !strings.Contains(queue[1].Text, `"label":"Approve deployment"`) {
-		t.Fatalf("queued = %+v", queue)
-	}
-	if res := callSurface(t, conv, "c2", string(surfaceArgs(`{"version":"1.0","deleteSurface":{"surfaceId":"ci"}}`))); res.Failed {
-		t.Fatal(res.Text)
-	}
-	if w := post(sum.ID, strings.Replace(press, "0f8fd0b2", "1f8fd0b2", 1)); w.Code != http.StatusNotFound {
-		t.Fatalf("press on a deleted card = %d", w.Code)
-	}
-	if w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/surface?call=c1", "", withCookie(ts)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"deleted":true`) {
-		t.Fatalf("GET deleted surface = %d %s", w.Code, w.Body.String())
-	}
-}
-
 // A press names each sent value by the label of the input it reads, so the
 // transcript can show what was asked beside the answer; a literal or an
 // unlabelled input adds no name.
 func TestSurfaceActionFieldLabels(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, conv := busySession(t, m, prov)
+	f, core := newCards(t)
 	card := surfaceCreate("load", `{"id":"root","component":"Column","children":["users","traces","bare","run"]},
  {"id":"users","component":"TextField","label":"Concurrent users","value":{"@path":"/users"},"variant":"number"},
  {"id":"traces","component":"CheckBox","label":{"@path":"/tracesLabel"},"value":{"@path":"/traces"}},
@@ -561,18 +460,17 @@ func TestSurfaceActionFieldLabels(t *testing.T) {
  {"id":"run","component":"Button","child":"run_label","action":{"event":{"name":"run","context":{"users":{"@path":"/users"},"traces":{"@path":"/traces"},"bare":{"@path":"/bare"},"env":"staging"}}}},
  {"id":"run_label","component":"Text","text":"Run"}`)
 	data := `{"version":"1.0","updateDataModel":{"surfaceId":"load","value":{"tracesLabel":"Record traces"}}}`
-	if res := callSurface(t, conv, "c1", string(surfaceArgs(card, data))); res.Failed {
+	if res := callSurface(t, f, "c1", string(surfaceArgs(card, data))); res.Failed {
 		t.Fatal(res.Text)
 	}
-	s, err := m.TaskSurface(sum.ID, "c1")
+	s, err := f.Surface("t1", "c1")
 	noErr(t, err)
-	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: s.Version,
+	if _, err := f.press("t1", SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: s.Version,
 		Context: json.RawMessage(`{"users":250,"traces":true,"bare":"x","env":"staging"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	queue := detail(t, m, sum.ID).Queue
-	if len(queue) != 1 || !strings.Contains(queue[0].Text, `"fields":{"traces":"Record traces","users":"Concurrent users"}`) {
-		t.Fatalf("queued = %+v", queue)
+	if len(core.prompts) != 1 || !strings.Contains(core.prompts[0], `"fields":{"traces":"Record traces","users":"Concurrent users"}`) {
+		t.Fatalf("queued = %q", core.prompts)
 	}
 }
 
@@ -581,8 +479,7 @@ func TestSurfaceActionFieldLabels(t *testing.T) {
 // shows them; a literal or a value not bound to an input is not written.
 func TestSurfaceActionKeepsSentValues(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, conv := busySession(t, m, prov)
+	f, core := newCards(t)
 	card := surfaceCreate("load", `{"id":"root","component":"Column","children":["users","traces","done","run"]},
  {"id":"users","component":"TextField","label":"Concurrent users","value":{"@path":"/form/users"}},
  {"id":"traces","component":"CheckBox","label":"Record traces","value":{"@path":"/traces"}},
@@ -590,22 +487,17 @@ func TestSurfaceActionKeepsSentValues(t *testing.T) {
  {"id":"run","component":"Button","child":"run_label","action":{"event":{"name":"run","context":{"users":{"@path":"/form/users"},"traces":{"@path":"/traces"},"done":{"@path":"/done"},"env":"staging"}}}},
  {"id":"run_label","component":"Text","text":"Run"}`)
 	data := `{"version":"1.0","updateDataModel":{"surfaceId":"load","value":{"traces":false,"done":10}}}`
-	if res := callSurface(t, conv, "c1", string(surfaceArgs(card, data))); res.Failed {
+	if res := callSurface(t, f, "c1", string(surfaceArgs(card, data))); res.Failed {
 		t.Fatal(res.Text)
 	}
-	before, err := m.TaskSurface(sum.ID, "c1")
+	before, err := f.Surface("t1", "c1")
 	noErr(t, err)
-	sub, _, err := m.Subscribe(sum.ID)
-	noErr(t, err)
-	defer m.Unsubscribe(sub)
-	for len(sub.ch) > 0 {
-		<-sub.ch
-	}
-	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
+	core.frames = nil
+	if _, err := f.press("t1", SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
 		Context: json.RawMessage(`{"users":"250","traces":true,"done":99,"env":"staging"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	after, err := m.TaskSurface(sum.ID, "c1")
+	after, err := f.Surface("t1", "c1")
 	noErr(t, err)
 	got, _ := json.Marshal(after.DataModel)
 	if after.Version != before.Version || string(got) != `{"done":10,"form":{"users":"250"},"traces":true}` {
@@ -613,16 +505,14 @@ func TestSurfaceActionKeepsSentValues(t *testing.T) {
 	}
 	// The page that pressed already shows the values: no surface event, and
 	// its next press on the same version is still taken.
-	for len(sub.ch) > 0 {
-		if f := nextFrame(t, sub); f.event == "surface" {
-			t.Fatalf("a press sent a surface event: %+v", f.data)
-		}
+	if len(core.frames) != 0 {
+		t.Fatalf("a press sent an event: %+v", core.frames)
 	}
-	if _, err := m.surfaceAction(sum.ID, SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
+	if _, err := f.press("t1", SurfaceAction{SurfaceID: "load", Name: "run", SourceComponentID: "run", Version: before.Version,
 		Context: json.RawMessage(`{"users":"1"}`)}); err != nil {
 		t.Fatalf("a second press on the same version: %v", err)
 	}
-	if again, _ := m.TaskSurface(sum.ID, "c1"); again.Version != before.Version || again.DataModel["form"].(map[string]any)["users"] != "1" {
+	if again, _ := f.Surface("t1", "c1"); again.Version != before.Version || again.DataModel["form"].(map[string]any)["users"] != "1" {
 		t.Fatalf("second press stored v%d %v", again.Version, again.DataModel)
 	}
 }
@@ -631,41 +521,11 @@ func TestSurfaceActionKeepsSentValues(t *testing.T) {
 // icon, modal and date components, so the validator and the React mock agree.
 func releaseCard(t *testing.T) json.RawMessage {
 	t.Helper()
-	b, err := os.ReadFile("../../web/packages/ui/src/mock/surfaces/release.json")
+	b, err := os.ReadFile("../../../web/packages/ui/src/mock/surfaces/release.json")
 	noErr(t, err)
 	var card struct{ Create json.RawMessage }
 	noErr(t, json.Unmarshal(b, &card))
 	return card.Create
-}
-
-// The raw file route serves surface audio and video by extension, with
-// Range, from the working folder only; images are still sniffed.
-func TestSurfaceMediaServed(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	for name, body := range map[string]string{"clip.mp4": "0123456789", "fake.png": "not a png"} {
-		noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600))
-	}
-	outside := filepath.Join(t.TempDir(), "secret.mp4")
-	noErr(t, os.WriteFile(outside, []byte("secret"), 0o600))
-	noErr(t, os.Symlink(outside, filepath.Join(dir, "link.mp4")))
-	f, err := openImage(dir, "clip.mp4")
-	if err != nil || f.MIME != "video/mp4" {
-		t.Fatalf("clip.mp4: %v", err)
-	}
-	defer func() { _ = f.File.Close() }()
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	r.Header.Set("Range", "bytes=2-4")
-	w := httptest.NewRecorder()
-	http.ServeContent(w, r, "", f.Info.ModTime(), f.File)
-	if w.Code != http.StatusPartialContent || w.Body.String() != "234" {
-		t.Errorf("range: %d %q", w.Code, w.Body.String())
-	}
-	for _, p := range []string{"../clip.mp4", "fake.png", "clip.mov", "link.mp4", outside} {
-		if _, err := openImage(dir, p); err == nil {
-			t.Errorf("%s was served", p)
-		}
-	}
 }
 
 // An action line names the press: the Button's text in the pressed
@@ -704,13 +564,12 @@ func TestSurfaceActionNames(t *testing.T) {
 // and kept, never replaced by an empty set.
 func TestSurfacesUnreadableFileKept(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, conv := createSession(t, m, prov)
+	f, _ := newCards(t)
 	root := `{"id":"root","component":"Text","text":"hi"}`
-	if res := callSurface(t, conv, "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
+	if res := callSurface(t, f, "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
 		t.Fatal(res.Text)
 	}
-	path := m.surfacesPath(sum.ID)
+	path := f.path("t1")
 	live := `{"surface_id":"a","call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":1,"deleted":false,"components":[` + root + `],"data_model":{}}`
 	for name, body := range map[string][]byte{
 		"corrupt":       []byte(`{"surfaces":[`),
@@ -725,11 +584,11 @@ func TestSurfacesUnreadableFileKept(t *testing.T) {
 		"zero version":  []byte(`{"surfaces":[` + strings.Replace(live, `"version":1`, `"version":0`, 1) + `]}`),
 	} {
 		noErr(t, os.WriteFile(path, body, 0o600))
-		res := callSurface(t, conv, "c2", string(surfaceArgs(surfaceCreate("b", root))))
+		res := callSurface(t, f, "c2", string(surfaceArgs(surfaceCreate("b", root))))
 		if got, err := os.ReadFile(path); !res.Failed || err != nil || !bytes.Equal(got, body) {
 			t.Errorf("%s: call failed %v (%s); file kept %v", name, res.Failed, res.Text, bytes.Equal(got, body))
 		}
-		if _, err := m.TaskSurface(sum.ID, "c1"); err == nil || statusOf(err) == http.StatusNotFound {
+		if _, err := f.Surface("t1", "c1"); err == nil || statusOf(err) == http.StatusNotFound {
 			t.Errorf("%s: read = %v, want an error", name, err)
 		}
 	}
@@ -741,34 +600,33 @@ func TestSurfacesUnreadableFileKept(t *testing.T) {
 // the list.
 func TestSurfacesReadRetired(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, conv := createSession(t, m, prov)
+	f, _ := newCards(t)
 	root := `{"id":"root","component":"Text","text":"hi"}`
-	if res := callSurface(t, conv, "c0", string(surfaceArgs(surfaceCreate("b", root)))); res.Failed {
+	if res := callSurface(t, f, "c0", string(surfaceArgs(surfaceCreate("b", root)))); res.Failed {
 		t.Fatal(res.Text)
 	}
 	old := `{"surface_id":"a","call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":2,"deleted":true,"components":[],"data_model":{}}`
 	cur := `{"surface_id":"a","call_id":"c2","catalog_id":"urn:uam:catalog:v1","version":3,"deleted":false,"components":[` + root + `],"data_model":{}}`
-	noErr(t, os.WriteFile(m.surfacesPath(sum.ID), []byte(`{"surfaces":[`+cur+`],"retired":[`+old+`]}`), 0o600))
-	if s, err := m.TaskSurface(sum.ID, "c1"); err != nil || !s.Deleted {
+	noErr(t, os.WriteFile(f.path("t1"), []byte(`{"surfaces":[`+cur+`],"retired":[`+old+`]}`), 0o600))
+	if s, err := f.Surface("t1", "c1"); err != nil || !s.Deleted {
 		t.Fatalf("retired call = %+v, %v", s, err)
 	}
-	if res := callSurface(t, conv, "c3", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"a","path":"/x","value":1}}`))); res.Failed {
+	if res := callSurface(t, f, "c3", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"a","path":"/x","value":1}}`))); res.Failed {
 		t.Fatal(res.Text)
 	}
-	if res := callSurface(t, conv, "c4", string(surfaceArgs(surfaceCreate("a", root)))); !res.Failed || !strings.Contains(res.Text, "already exists") {
+	if res := callSurface(t, f, "c4", string(surfaceArgs(surfaceCreate("a", root)))); !res.Failed || !strings.Contains(res.Text, "already exists") {
 		t.Fatalf("reusing a: %+v", res)
 	}
-	got, err := os.ReadFile(m.surfacesPath(sum.ID))
+	got, err := os.ReadFile(f.path("t1"))
 	if err != nil || bytes.Contains(got, []byte("retired")) {
 		t.Fatalf("rewritten file: %v %s", err, got)
 	}
 	for call, deleted := range map[string]bool{"c1": true, "c2": false} {
-		if s, err := m.TaskSurface(sum.ID, call); err != nil || s.Deleted != deleted || s.Version < 2 {
+		if s, err := f.Surface("t1", call); err != nil || s.Deleted != deleted || s.Version < 2 {
 			t.Errorf("%s = %+v, %v", call, s, err)
 		}
 	}
-	if s, _ := m.TaskSurface(sum.ID, "c2"); s == nil || s.Version != 4 || s.DataModel["x"] != 1.0 {
+	if s, _ := f.Surface("t1", "c2"); s == nil || s.Version != 4 || s.DataModel["x"] != 1.0 {
 		t.Errorf("c2 after update = %+v", s)
 	}
 }
@@ -777,10 +635,9 @@ func TestSurfacesReadRetired(t *testing.T) {
 // survives a rewrite past the card limit, and still refuses a new card.
 func TestSurfacesReadRetiredPastLimit(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, conv := createSession(t, m, prov)
+	f, _ := newCards(t)
 	root := `{"id":"root","component":"Text","text":"hi"}`
-	if res := callSurface(t, conv, "c0", string(surfaceArgs(surfaceCreate("seed", root)))); res.Failed {
+	if res := callSurface(t, f, "c0", string(surfaceArgs(surfaceCreate("seed", root)))); res.Failed {
 		t.Fatal(res.Text)
 	}
 	live := make([]string, 0, maxSurfaces)
@@ -789,14 +646,14 @@ func TestSurfacesReadRetiredPastLimit(t *testing.T) {
 	}
 	old := `{"surface_id":"gone","call_id":"c1","catalog_id":"urn:uam:catalog:v1","version":2,"deleted":true,"components":[],"data_model":{}}`
 	file := `{"surfaces":[` + strings.Join(live, ",") + `],"retired":[` + old + `]}`
-	noErr(t, os.WriteFile(m.surfacesPath(sum.ID), []byte(file), 0o600))
-	if res := callSurface(t, conv, "c2", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"s0","path":"/x","value":1}}`))); res.Failed {
+	noErr(t, os.WriteFile(f.path("t1"), []byte(file), 0o600))
+	if res := callSurface(t, f, "c2", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"s0","path":"/x","value":1}}`))); res.Failed {
 		t.Fatal(res.Text)
 	}
-	if s, err := m.TaskSurface(sum.ID, "c1"); err != nil || !s.Deleted {
+	if s, err := f.Surface("t1", "c1"); err != nil || !s.Deleted {
 		t.Fatalf("retired call after rewrite = %+v, %v", s, err)
 	}
-	if res := callSurface(t, conv, "c3", string(surfaceArgs(surfaceCreate("new", root)))); !res.Failed || !strings.Contains(res.Text, "card limit") {
+	if res := callSurface(t, f, "c3", string(surfaceArgs(surfaceCreate("new", root)))); !res.Failed || !strings.Contains(res.Text, "card limit") {
 		t.Fatalf("new card past the limit: %+v", res)
 	}
 }
@@ -815,7 +672,7 @@ func TestSurfacesFileTrailingData(t *testing.T) {
 // takes every call, keeps the data model's uam_view as plain data, and counts
 // one version per message.
 func TestCIPipelineFixtureApplies(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "packages", "ui", "src", "mock", "surfaces", "ci-pipeline.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "web", "packages", "ui", "src", "mock", "surfaces", "ci-pipeline.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -844,6 +701,249 @@ func TestCIPipelineFixtureApplies(t *testing.T) {
 		view, _ := s.DataModel["uam_view"].(map[string]any)
 		if view["list"] != "stage_list" {
 			t.Fatalf("uam_view = %v", s.DataModel["uam_view"])
+		}
+	}
+}
+
+func TestForkWorktreeSurfaceCopyErrors(t *testing.T) {
+	t.Parallel()
+	f, core := newCards(t)
+	noErr(t, f.CopyToWorktree("t1", "t2", core.workdir))
+	video := filepath.ToSlash(filepath.Join(core.workdir, "clip.mp4"))
+	root := `{"id":"root","component":"Video","url":"` + video + `"}`
+	if res := callSurface(t, f, "c1", string(surfaceArgs(surfaceCreate("a", root)))); res.Failed {
+		t.Fatal(res.Text)
+	}
+	// A relative base cannot rebase an absolute media path.
+	if err := f.CopyToWorktree("t1", "t2", "."); err == nil {
+		t.Fatal("copied a card without rebasing its media")
+	}
+	noErr(t, os.WriteFile(f.path("t1"), []byte("{"), 0o600))
+	if err := f.CopyToWorktree("t1", "t2", core.workdir); err == nil {
+		t.Fatal("copied unreadable cards")
+	}
+	if _, err := os.Stat(f.path("t2")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected destination after missing or invalid cards: %v", err)
+	}
+}
+
+func TestForkWorktreeSurfaceSchemeLikeName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	image := map[string]any{"component": "Image", "url": filepath.Join(dir, "chart:daily.png")}
+	noErr(t, makeMediaRelative(image, dir))
+	if image["url"] != "./chart:daily.png" {
+		t.Fatalf("media path looks like a URL: %v", image["url"])
+	}
+}
+
+// A call draws a card for its own Thread only: it tells the Thread's pages
+// about each changed card, and answers not found when the Thread was deleted
+// while it wrote.
+func TestSurfaceCall(t *testing.T) {
+	t.Parallel()
+	f, core := newCards(t)
+	args := string(surfaceArgs(surfaceCreate("a", `{"id":"root","component":"Text","text":"hi"}`)))
+	for name, call := range map[string]agentapi.HostToolCall{
+		"another thread's call": {TaskID: "t2", CallID: "c1", Arguments: json.RawMessage(args)},
+		"no id":                 {TaskID: "t1", Arguments: json.RawMessage(args)},
+		"long id":               {TaskID: "t1", CallID: strings.Repeat("c", feature.MaxCallID+1), Arguments: json.RawMessage(args)},
+		"no messages":           {TaskID: "t1", CallID: "c1", Arguments: json.RawMessage(`{"messages":[]}`)},
+		"unknown argument":      {TaskID: "t1", CallID: "c1", Arguments: json.RawMessage(`{"cards":[]}`)},
+	} {
+		if res := f.Call(t.Context(), "t1", call); !res.Failed || res.Text == "" {
+			t.Errorf("%s = %+v", name, res)
+		}
+	}
+	if res := f.Call(t.Context(), "gone", agentapi.HostToolCall{TaskID: "gone", CallID: "c1", Arguments: json.RawMessage(args)}); !res.Failed || res.Text != "session not found" {
+		t.Errorf("a missing Thread's call = %+v", res)
+	}
+	if len(core.frames) != 0 {
+		t.Fatalf("refused calls sent %+v", core.frames)
+	}
+	if res := callSurface(t, f, "c1", args); res.Failed || res.Text != "created surface a" {
+		t.Fatalf("call = %+v", res)
+	}
+	if len(core.frames) != 1 || core.frames[0].Event != "surface" {
+		t.Fatalf("frames = %+v", core.frames)
+	}
+	*core.frames[0].Seq = 7
+	if b, err := json.Marshal(core.frames[0].Data); err != nil || string(b) != `{"seq":7,"session_id":"t1","call_id":"c1","surface_id":"a","version":1}` {
+		t.Fatalf("frame = %s, %v", b, err)
+	}
+	core.gone = "t1"
+	if res := callSurface(t, f, "c2", string(surfaceArgs(`{"version":"1.0","deleteSurface":{"surfaceId":"a"}}`))); !res.Failed || res.Text != "session not found" {
+		t.Fatalf("a call of a deleted Thread = %+v", res)
+	}
+}
+
+// A press that the service refuses leaves the card as it was, and one without
+// a request ID gets one.
+func TestSurfacePressRefused(t *testing.T) {
+	t.Parallel()
+	f, core := newCards(t)
+	card := surfaceCreate("a", `{"id":"root","component":"Column","children":["in","go"]},
+ {"id":"in","component":"TextField","label":"Name","value":{"@path":"/name"}},
+ {"id":"go","component":"Button","child":"l","action":{"event":{"name":"go","context":{"name":{"@path":"/name"}}}}},
+ {"id":"l","component":"Text","text":"Go"}`)
+	if res := callSurface(t, f, "c1", string(surfaceArgs(card))); res.Failed {
+		t.Fatal(res.Text)
+	}
+	press := SurfaceAction{SurfaceID: "a", Name: "go", SourceComponentID: "go", Version: 1, Context: json.RawMessage(`{"name":"x"}`)}
+	if _, err := f.press("gone", press); statusOf(err) != http.StatusNotFound {
+		t.Errorf("a press in a missing Thread = %v", err)
+	}
+	core.refuse = feature.Errorf(http.StatusConflict, "the thread is archived")
+	if _, err := f.press("t1", press); statusOf(err) != http.StatusConflict {
+		t.Fatalf("refused press = %v", err)
+	}
+	if s, err := f.Surface("t1", "c1"); err != nil || len(s.DataModel) != 0 {
+		t.Fatalf("card after a refused press = %+v, %v", s, err)
+	}
+	core.refuse = nil
+	sub, err := f.press("t1", press)
+	if err != nil || !feature.ValidUUID(sub.RequestID) {
+		t.Fatalf("press = %+v, %v", sub, err)
+	}
+	if s, _ := f.Surface("t1", "c1"); s.DataModel["name"] != "x" {
+		t.Fatalf("card after the press = %+v", s)
+	}
+	// A card that the agent changed since the press keeps the agent's values.
+	core.queued = func() {
+		if res := callSurface(t, f, "c2", string(surfaceArgs(`{"version":"1.0","updateDataModel":{"surfaceId":"a","path":"/name","value":"agent"}}`))); res.Failed {
+			t.Error(res.Text)
+		}
+	}
+	press.Context = json.RawMessage(`{"name":"y"}`)
+	if _, err := f.press("t1", press); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := f.Surface("t1", "c1"); s.DataModel["name"] != "agent" || s.Version != 2 {
+		t.Fatalf("card after a late press = %+v", s)
+	}
+}
+
+// Each property takes only values of its kind, and the refusal says which.
+func TestSurfaceRefusesValues(t *testing.T) {
+	t.Parallel()
+	for component, want := range map[string]string{
+		`{"id":"root","component":"Text","text":{"x":1}}`:                                                                 `"text": expected a string or {"@path": ...}, got an object`,
+		`{"id":"root","component":"Progress","value":"x"}`:                                                                `"value": expected a number`,
+		`{"id":"root","component":"Progress","value":1,"max":"x"}`:                                                        `"max": expected a number`,
+		`{"id":"root","component":"Slider","value":1,"max":"x"}`:                                                          `"max" must be a number`,
+		`{"id":"root","component":"CheckBox","label":"","value":1}`:                                                       `"value": expected a boolean`,
+		`{"id":"root","component":"ChoicePicker","value":["a",1],"options":[{"label":"A","value":"a"}]}`:                  `"value": expected a list`,
+		`{"id":"root","component":"ChoicePicker","value":["a"],"options":[]}`:                                             `must be a non-empty list of {"label", "value"}`,
+		`{"id":"root","component":"ChoicePicker","value":["a"],"options":[{"label":"A"}]}`:                                `[0] must be {"label": text, "value": string}`,
+		`{"id":"a b","component":"Text","text":"x"}`:                                                                      `"id" must be 1 to 64 letters`,
+		`{"id":"root","component":"DateTimeInput","value":"","enableDate":"yes"}`:                                         `"enableDate" must be true or false`,
+		`{"id":"root","component":"Card","child":1}`:                                                                      `"child" must be a component id`,
+		`{"id":"root","component":"Row","children":[1]}`:                                                                  `"children"[0] must be a component id`,
+		`{"id":"root","component":"Row","children":"a"}`:                                                                  `must be a list of component ids or a template`,
+		`{"id":"root","component":"Row","children":{"componentId":"a"}}`:                                                  `a template is {"componentId": id`,
+		`{"id":"root","component":"Button","child":"root","action":{"event":{"name":"a b"}}}`:                             `.event.name must be 1 to 64 letters`,
+		`{"id":"root","component":"Button","child":"root","action":{"event":{"name":"a","context":1}}}`:                   `.event.context must be an object`,
+		`{"id":"root","component":"Button","child":"root","action":{"event":{"name":"a","wait":1}}}`:                      `.event.wait is not supported`,
+		`{"id":"root","component":"TextField","label":"","value":"","@checks":1}`:                                         `"@checks" must be a list`,
+		`{"id":"root","component":"TextField","label":"","value":"","@checks":[{"condition":{"@call":"regex"}}]}`:         `"@checks"[0]: only {"condition"`,
+		strings.Repeat(`{"id":"root","component":"Text","text":"x"},`, maxSurfaceErrors+1) + `{"id":"b","component":"T"}`: `component id "root" appears twice`,
+	} {
+		if _, _, err := applySurfaceArgs(&threadSurfaces{}, "c", surfaceArgs(surfaceCreate("s", component))); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", component, err, want)
+		}
+	}
+	many := []string{`{"id":"root","component":"Text","text":"x"}`}
+	for i := range maxSurfaceParts {
+		many = append(many, fmt.Sprintf(`{"id":"c%d","component":"Text","text":"x"}`, i))
+	}
+	for name, tc := range map[string]struct{ msg, want string }{
+		"too many":    {surfaceCreate("s", strings.Join(many, ",")), "has 201 components; the limit is 200"},
+		"other kind":  {`{"version":"1.0","deleteSurface":{"surfaceId":"s","path":"/a"}}`, "has fields of another message kind"},
+		"surface id":  {surfaceCreate("a b", many[0]), `"surfaceId" must be 1 to 64 letters`},
+		"no parts":    {surfaceCreate("s", many[0]) + `,{"version":"1.0","updateComponents":{"surfaceId":"s","components":[]}}`, `"components" is empty`},
+		"no value":    {surfaceCreate("s", many[0]) + `,{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a"}}`, `"value" is required`},
+		"not a kind":  {`{"version":"1.0"}`, "must have exactly one of"},
+		"not a model": {surfaceCreate("s", many[0]) + `,{"version":"1.0","updateDataModel":{"surfaceId":"s","value":"x"}}`, "must be an object (the whole model)"},
+	} {
+		if _, _, err := applySurfaceArgs(&threadSurfaces{}, "c", surfaceArgs(tc.msg)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+	form := surfaceCreate("s", `{"id":"root","component":"Column","children":["p","f"]},
+ {"id":"p","component":"ChoicePicker","value":["a"],"options":[{"label":"A","value":"a"}]},
+ {"id":"f","component":"TextField","label":"Name","value":{"@path":"/n"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/n"}}},"message":"Name it"}]}`)
+	if _, _, err := applySurfaceArgs(&threadSurfaces{}, "c", surfaceArgs(form)); err != nil {
+		t.Fatalf("a form with a check: %v", err)
+	}
+}
+
+// A surfaces file is checked as a call's changes are.
+func TestSurfacesFileRefused(t *testing.T) {
+	t.Parallel()
+	card := func(id, call, deleted, components string) string {
+		return `{"surface_id":"` + id + `","call_id":"` + call + `","catalog_id":"urn:uam:catalog:v1","version":1,"deleted":` + deleted + `,"components":[` + components + `]}`
+	}
+	root := `{"id":"root","component":"Text","text":"x"}`
+	list := func(n int) string {
+		all := make([]string, n)
+		for i := range all {
+			all[i] = card(fmt.Sprintf("s%d", i), fmt.Sprintf("c%d", i), "true", "")
+		}
+		return strings.Join(all, ",")
+	}
+	for file, want := range map[string]string{
+		`{"surfaces":[` + card("a", "c1", "false", root) + `,` + card("b", "c1", "false", root) + `]}`: `call "c1" appears twice`,
+		`{"surfaces":[` + card("a", "c1", "false", root+","+root) + `]}`:                               `component id "root" appears twice`,
+		`{"retired":[` + card("a", "c1", "false", root) + `]}`:                                         `retired surface "a" is not deleted`,
+		`{"retired":[` + list(maxLegacyRetired+1) + `]}`:                                               "65 retired surfaces",
+		`{"surfaces":[` + list(maxSurfaces+maxLegacyRetired+1) + `]}`:                                  "73 surfaces; the limit is 8",
+	} {
+		if _, err := loadSurfaces([]byte(file), "/w"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%.80s: err = %v, want %q", file, err, want)
+		}
+	}
+	got, err := loadSurfaces([]byte(`{"surfaces":[`+strings.Replace(card("a", "c1", "true", ""), `[]`, `null`, 1)+`]}`), "/w")
+	if err != nil || got.Surfaces[0].Components == nil || got.Surfaces[0].DataModel == nil {
+		t.Fatalf("a card without parts = %+v, %v", got, err)
+	}
+}
+
+// A card that cannot be stored is not drawn.
+func TestSurfaceNotStored(t *testing.T) {
+	t.Parallel()
+	f, core := newCards(t)
+	noErr(t, os.MkdirAll(core.dir, 0o700))
+	noErr(t, os.WriteFile(core.ThreadDir("t1"), nil, 0o600))
+	res := callSurface(t, f, "c1", string(surfaceArgs(surfaceCreate("a", `{"id":"root","component":"Text","text":"x"}`))))
+	if !res.Failed || !strings.Contains(res.Text, "try again") || len(core.frames) != 0 {
+		t.Fatalf("call = %+v, frames %+v", res, core.frames)
+	}
+	if _, err := f.Surface("t1", "c1"); err == nil {
+		t.Fatal("an unreadable folder has a card")
+	}
+}
+
+func TestComponentHelp(t *testing.T) {
+	t.Parallel()
+	help := "\n" + ComponentHelp()
+	for name, spec := range surfaceCatalog {
+		_, line, found := strings.Cut(help, "\n- "+name+" ")
+		if !found {
+			t.Errorf("missing component %s", name)
+			continue
+		}
+		line, _, _ = strings.Cut(line, "\n")
+		for i, prop := range spec.props {
+			key := prop
+			if i >= spec.req {
+				key += "?"
+			}
+			if values := surfaceEnums[name+"."+prop]; len(values) > 0 {
+				key += "=" + strings.Join(values, "|")
+			}
+			if !slices.Contains(strings.Fields(line), key) {
+				t.Errorf("missing %s.%s", name, key)
+			}
 		}
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 const maxPendingForks = 64
@@ -450,8 +451,8 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 	}
 	for _, name := range threadFiles {
 		var err error
-		if name == surfacesFile && sourceDir != branchDir {
-			err = m.copyWorktreeSurfaces(source.id, branch.id, sourceDir)
+		if name == cards.File && sourceDir != branchDir {
+			err = m.features.cards.CopyToWorktree(source.id, branch.id, sourceDir)
 		} else {
 			err = copyThreadFile(filepath.Join(from, name), filepath.Join(to, name))
 		}
@@ -478,49 +479,6 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 	if removed {
 		removeUploads(to)
 	}
-}
-
-// Media in a copied card belongs to the new worktree. readSurfaces checks
-// that each absolute media path lies under the source working directory.
-func (m *Manager) copyWorktreeSurfaces(source, branch, sourceDir string) error {
-	info, err := os.Lstat(m.surfacesPath(source))
-	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	cards, err := m.readSurfaces(source)
-	if err != nil {
-		return err
-	}
-	for _, card := range cards.Surfaces {
-		for _, component := range card.Components {
-			if err := makeMediaRelative(component, sourceDir); err != nil {
-				return err
-			}
-		}
-	}
-	return writePrivateJSON(m.uploadRoot(), m.surfacesPath(branch), cards)
-}
-
-func makeMediaRelative(component map[string]any, sourceDir string) error {
-	for key := range surfaceMediaExts {
-		kind, prop, _ := strings.Cut(key, ".")
-		p, _ := component[prop].(string)
-		if component["component"] != kind || !filepath.IsAbs(p) {
-			continue
-		}
-		rel, err := filepath.Rel(sourceDir, p)
-		if err != nil {
-			return err
-		}
-		if urlSchemeRE.MatchString(rel) {
-			rel = "./" + rel
-		}
-		component[prop] = filepath.ToSlash(rel)
-	}
-	return nil
 }
 
 // copyArtifacts copies the versions the metadata under from lists to to,

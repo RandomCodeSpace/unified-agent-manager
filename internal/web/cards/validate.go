@@ -1,9 +1,10 @@
-package web
+package cards
 
 import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -91,6 +92,27 @@ var surfaceEnums = map[string][]string{
 		"payment", "person", "phone", "photo", "play", "print", "refresh", "rewind", "search", "send", "settings", "share",
 		"shoppingCart", "skipNext", "skipPrevious", "star", "starHalf", "starOff", "stop", "upload", "visibility", "visibilityOff",
 		"volumeDown", "volumeMute", "volumeOff", "volumeUp", "warning"},
+}
+
+// ComponentHelp lists the components and their properties for the installed
+// skill, from the same catalog that validates cards.
+func ComponentHelp() string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(surfaceCatalog)) {
+		spec := surfaceCatalog[name]
+		b.WriteString("- " + name)
+		for i, prop := range spec.props {
+			b.WriteString(" " + prop)
+			if i >= spec.req {
+				b.WriteByte('?')
+			}
+			if values := surfaceEnums[name+"."+prop]; len(values) > 0 {
+				b.WriteString("=" + strings.Join(values, "|"))
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func validSurfaceID(id string) bool { return surfaceIDRE.MatchString(id) }
@@ -428,7 +450,7 @@ func surfaceRefs(c map[string]any) []string {
 // checkSurface checks a surface after a call: size limits, a root,
 // references that resolve, no cycles, and an action on every Button but a
 // Modal's trigger.
-func checkSurface(errs *surfaceErrs, s *surface) {
+func checkSurface(errs *surfaceErrs, s *Surface) {
 	if s.Deleted {
 		return
 	}

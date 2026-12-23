@@ -399,7 +399,6 @@ func (s *Server) routes() {
 	s.m.features.routes(mux)
 	s.chartRoutes(mux)
 	s.artifactRoutes(mux)
-	s.surfaceRoutes(mux)
 	s.messageRoutes(mux)
 	s.routineRoutes(mux)
 	s.assistRoutes(mux)

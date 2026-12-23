@@ -21,6 +21,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 // Upload limits, checked before anything reaches a provider.
@@ -109,7 +110,7 @@ func (m *Manager) taskUploadDir(taskID string) string {
 // threadFiles are the files and folders a Thread keeps in its upload
 // directory beside its uploads; a branch gets a copy of each, so a new one
 // belongs here. Delete and a failed import remove the whole directory.
-var threadFiles = []string{surfacesFile, chartsDir, asidesFile, todosFile, turnTodosFile, turnChangesFile, planReviewsFile}
+var threadFiles = []string{cards.File, chartsDir, asidesFile, todosFile, turnTodosFile, turnChangesFile, planReviewsFile}
 
 // sniff returns the MIME type UAM stores and sends for data, from the bytes
 // alone: png, jpeg, gif, webp, PDF, or UTF-8 text without a NUL byte, sent

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 // uamRouteOps maps each owner write route an agent can also take to the uam
@@ -258,7 +259,7 @@ func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}
-	for _, tool := range []agentapi.HostTool{createTaskTool, addProjectTool, approvalTool, sendTool, chartTool, publishTool, surfaceTool, uamTool} {
+	for _, tool := range []agentapi.HostTool{createTaskTool, addProjectTool, approvalTool, sendTool, chartTool, publishTool, cards.Tool, uamTool} {
 		tools[tool.Name] = true
 	}
 	seen := map[string]bool{}
