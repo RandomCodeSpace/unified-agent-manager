@@ -1,6 +1,6 @@
 // Token usage: the Usage popover in the sidebar and a Thread's Tools → Usage tab, with the scripted token counts.
 import { type Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
+import { conversation, expect, newThread, opened, openHome, send, startThread, test, threadState } from './harness';
 import { openTool } from './composer-helpers';
 import { addMockModels, keepSettings, quietBackground, readSettings, threadId, withUsage } from './settings-helpers';
 
@@ -10,8 +10,8 @@ const usageButton = (page: Page) => page.getByRole('complementary').getByRole('b
 /** The popover's box lies inside the window, its body needs no scrolling of its own, and the page does not scroll sideways (#619). */
 async function expectFits(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Usage' });
-  // Measured once its opening animation (a sheet slides up on a phone) has ended.
-  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  // A sheet slides up on a phone.
+  await opened(dialog);
   const box = (await dialog.boundingBox())!;
   const view = page.viewportSize()!;
   expect(box.x).toBeGreaterThanOrEqual(0);

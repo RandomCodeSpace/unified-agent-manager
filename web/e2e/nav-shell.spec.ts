@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   conversation,
   expect,
+  pressMenuKey,
   type Project,
   send,
   startThread,
@@ -102,7 +103,7 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
   const rail = page.getByRole('navigation', { name: 'Sidebar' });
   await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeVisible();
 
-  await page.keyboard.press('Control+b');
+  await page.keyboard.press('ControlOrMeta+b');
   await expect(rail).toBeVisible();
   await expect(threads(page).getByRole('button', { name: 'Search threads' })).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`#task=${id}$`));
@@ -176,7 +177,7 @@ test('Close conversation asks first, closes the CLI session, and the next messag
   await threads(page)
     .getByRole('button', { name: rowName({ project: project.name }) })
     .focus();
-  await page.keyboard.press('Shift+F10');
+  await pressMenuKey(page);
   await page.getByRole('menu').getByRole('menuitem', { name: 'Close conversation' }).click();
   await confirm.getByRole('button', { name: 'Close conversation' }).click();
   await expect(confirm).toBeHidden();

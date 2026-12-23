@@ -11,6 +11,7 @@ import {
   openHome,
   openNewThread,
   openSearch,
+  pressMenuKey,
   send,
   startThread,
   test,
@@ -173,7 +174,7 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
   const nameBox = threads(page).getByRole('textbox', { name: 'Thread name' });
   // The row menu, from the keyboard.
   await a.focus();
-  await page.keyboard.press('Shift+F10');
+  await pressMenuKey(page);
   await page.getByRole('menu').getByRole('menuitem', { name: 'Rename' }).click();
   await nameBox.fill('Kbd alpha menu');
   await page.keyboard.press('Enter');

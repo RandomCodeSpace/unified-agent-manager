@@ -1,7 +1,7 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
-import { askArgs, conversation, expect, openHome, openSearch, send, startThread, test } from './harness';
+import { askArgs, conversation, expect, opened, openHome, openSearch, send, startThread, test } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
@@ -227,7 +227,7 @@ test('the Usage footer controls are 24px tall to a pointer at 1024x600', async (
   await openHome(page);
   await page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Usage' });
-  await expect(dialog).toBeVisible();
+  await opened(dialog);
   const estimates = dialog.getByRole('button', { name: 'Estimates' });
   expect((await hitSpan(estimates)).height).toBeGreaterThanOrEqual(24);
   const add = dialog.getByRole('link', { name: 'Add prices' });
