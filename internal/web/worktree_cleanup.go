@@ -107,7 +107,7 @@ type Worktrees struct {
 	Disk        *DiskInfo         `json:"disk,omitempty"`
 	Worktrees   []WorktreeEntry   `json:"worktrees"`
 	Branches    []KeptBranch      `json:"branches,omitempty"`
-	Remote      RemoteBranches    `json:"remote"`
+	Remote      RemoteBranches    `json:"remote,omitzero"`
 	Removed     []RemovedWorktree `json:"removed"`
 }
 

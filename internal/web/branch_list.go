@@ -169,13 +169,13 @@ func (m *Manager) describeBranch(projects []string, e *KeptBranch) {
 // branches and their worktrees. Their copies on origin follow in the
 // background. The work goes on when the browser leaves.
 func (m *Manager) CleanMerged() CleanResult {
-	trees, branches := m.allWorktreeDirs(m.ctx), m.branchNames()
+	trees, branches, gone := m.allWorktreeDirs(m.ctx), m.branchNames(), m.counted("remote_removed")
 	m.fetchMerged(true)
 	m.settleLanded()
 	// Waits for the removals the settling started, and finds what they left.
 	m.removeLandedBranches()
 	m.tellRemoteNow()
-	out := CleanResult{Remote: m.retryRemoteBranches()}
+	out := CleanResult{Remote: m.retryRemoteBranches(gone)}
 	m.kickRemoteBranches()
 	left := m.allWorktreeDirs(m.ctx)
 	for _, path := range trees {

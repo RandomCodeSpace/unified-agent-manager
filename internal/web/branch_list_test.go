@@ -107,7 +107,7 @@ func TestListSaysWhyABranchStays(t *testing.T) {
 			h.away()
 			gitIn(t, h.repo, "switch", "-q", h.branch)
 			gitIn(t, h.repo, "-c", "sequence.editor=sed -i 1s/pick/edit/", "rebase", "-q", "-i", "HEAD~2")
-		}, kept: "a rebase or a bisect in a worktree goes back to it", commits: 1, held: true},
+		}, kept: "a rebase or a bisect in a worktree goes back to it", commits: 2, held: true},
 		"in a bisect": {setup: func(t *testing.T, h *shipHost) {
 			commitFile(t, h.wt, "work.txt", "work\n")
 			commitFile(t, h.wt, "more.txt", "more\n")
@@ -239,7 +239,11 @@ func TestCleanMerged(t *testing.T) {
 	if !worktreeGone(h.wt) || branchExists(t, h.repo, h.branch) || !branchExists(t, h.repo, "uam/unfinished") || summaryOf(t, h.m, h.id).Stage != StageSettled {
 		t.Fatalf("worktree gone %v, branch %v", worktreeGone(h.wt), branchExists(t, h.repo, h.branch))
 	}
-	waitUntil(t, "the branch on origin to go", func() bool { return !h.onRemote(h.branch) })
+	waitUntil(t, "the branch on origin to go", func() bool { return !h.onRemote(h.branch) && len(h.remotes()) == 0 })
+	// One that went before the count was read is in it too.
+	if n := h.m.retryRemoteBranches(0); n != 1 {
+		t.Fatalf("deleted on origin meanwhile: counted %d", n)
+	}
 }
 
 // One branch that is not merged goes on the owner's word, at the commit they

@@ -155,8 +155,6 @@ func (m *Manager) deleteRemoteBranches() {
 		down[r.Repo] = result == remoteFails || errors.Is(err, errNoAccess)
 		drop := result == remoteGone || result == remoteStays || now.Sub(r.At) > remoteKeep
 		switch {
-		case result == remoteGone:
-			m.count("remote_removed")
 		case drop:
 		case result == remoteWaits:
 			r.Tries, r.Next = 0, now.Add(remoteWait)
@@ -171,6 +169,9 @@ func (m *Manager) deleteRemoteBranches() {
 		switch {
 		case i < 0:
 		case drop:
+			if result == remoteGone {
+				m.count("remote_removed") // with madeMu, for retryRemoteBranches
+			}
 			m.remotes = slices.Delete(m.remotes, i, i+1)
 		default:
 			m.remotes[i] = r
@@ -299,14 +300,15 @@ func pushRefused(out string) string {
 }
 
 // retryRemoteBranches has the copies that stay for a refusal tried once more, as
-// the owner asks for it. It counts the copies whose turn it is now.
-func (m *Manager) retryRemoteBranches() int {
+// the owner asks for it. It counts the copies whose turn it is now, and those
+// that went since gone was counted.
+func (m *Manager) retryRemoteBranches(gone int) int {
 	if !m.remoteBranchesGo() {
 		return 0
 	}
-	now, due := m.now(), 0
 	m.madeMu.Lock()
 	defer m.madeMu.Unlock()
+	now, due := m.now(), m.counted("remote_removed")-gone
 	for i, r := range m.remotes {
 		if r.Refused != "" {
 			m.remotes[i].Refused, m.remotes[i].Tries, m.remotes[i].Next = "", 0, time.Time{}

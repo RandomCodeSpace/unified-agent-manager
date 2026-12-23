@@ -805,7 +805,7 @@ export interface Worktrees {
   worktrees: WorktreeEntry[];
   /** Absent without one, and from older servers. */
   branches?: KeptBranch[];
-  /** Absent from older servers. */
+  /** Absent when there is nothing to say, and from older servers. */
   remote?: RemoteBranches;
   removed: RemovedWorktree[];
 }
@@ -1065,7 +1065,7 @@ export interface Settings {
 /** A first-step text in SDD, as `sdd_first_reset` names it. */
 export type SddFirstField = 'speckit_existing' | 'speckit_new' | 'openspec_existing' | 'openspec_new';
 
-export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts' | 'sdd_found'>> & {
+export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts' | 'sdd_found' | 'remote_notice'>> & {
   gitlab_hosts?: GitLabHostPatch[];
   /** Puts these first-step texts back to their defaults. */
   sdd_first_reset?: SddFirstField[];

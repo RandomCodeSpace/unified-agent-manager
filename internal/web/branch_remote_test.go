@@ -104,7 +104,7 @@ func TestBranchStaysOnOrigin(t *testing.T) {
 				if tc.undo != nil {
 					tc.undo(t, h)
 				}
-				h.m.retryRemoteBranches()
+				h.m.retryRemoteBranches(0)
 				h.passes(remoteWait)
 				if h.onRemote(h.branch) != (tc.undo == nil) {
 					t.Fatalf("later: on origin %v, still to do %+v", h.onRemote(h.branch), h.remotes())
@@ -229,7 +229,7 @@ func TestRemoteDeletionIsTriedAgain(t *testing.T) {
 	if left := h.remotes(); len(left) != 1 || !strings.Contains(left[0].Refused, "git ls-remote failed") || !h.onRemote(h.branch) {
 		t.Fatalf("given up = %+v, on origin %v", left, h.onRemote(h.branch))
 	}
-	if got := h.clean(); got.Remote != 1 {
+	if got := h.m.CleanMerged(); got.Remote != 1 {
 		t.Fatalf("the owner's clean-up = %+v", got)
 	}
 	waitUntil(t, "the branch on origin to go", func() bool { return !h.onRemote(h.branch) })
