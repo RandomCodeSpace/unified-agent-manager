@@ -307,7 +307,8 @@ export const TodosSection = memo(
     names: ReadonlyMap<string, string>;
   }>) {
     const turns = (timings ?? []).filter((t) => t.todo?.total);
-    const earlier = turns.slice(0, -1);
+    // Between turns the current list is the last turn's; while a turn runs, every turn that ended is an earlier one.
+    const earlier = working ? turns : turns.slice(0, -1);
     const [reader, setReader] = useState<TodoReaderState | null>(null);
     const messages = useScope((d) => d.messages);
     const readerId = useId();

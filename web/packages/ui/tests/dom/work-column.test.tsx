@@ -275,6 +275,27 @@ test('a closed Thread shows the last list uam kept; the earlier turns fold opens
   expect(document.activeElement).toBe(turn);
 });
 
+test('while a turn runs, Earlier turns lists every finished turn that changed the list, the last one too', async () => {
+  const user = userEvent.setup();
+  const ended = (id: string, m: number) =>
+    ({
+      id,
+      user_item_id: `u-${id}`,
+      state: 'completed',
+      started_at: at(m),
+      ended_at: at(m - 5),
+      todo: { done: 1, total: 1 },
+    }) as TurnTiming;
+  render(draw(withTodos(listOf(rows()), { turn_timings: [ended('turn-1', 40), ended('turn-2', 30), timing] })));
+  const fold = screen.getByRole('button', { name: /^Earlier turns/ });
+  expect(fold.textContent).toBe('Earlier turns2 lists');
+  await user.click(fold);
+  expect(screen.getAllByRole('button', { name: /^Turn at / }).map((b) => b.textContent)).toEqual([
+    `${clock(at(30))}1 of 1`,
+    `${clock(at(40))}1 of 1`,
+  ]);
+});
+
 test('with the kept records a row opens the reader grouped by the turn that added each, its own turn unfolded', async () => {
   const user = userEvent.setup();
   const first = {
