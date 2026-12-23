@@ -116,11 +116,19 @@ hour for the branches that stayed. The work is merged when one of these is true:
 - The default branch of origin has all the changes. A squash or a rebase counts.
 - GitHub or GitLab says that the pull or merge request of the branch is merged,
   with the last commit of the branch. A merge that somebody took back counts too.
+  If the request was merged into a branch that is gone now, the default branch must
+  have the work.
 
-The branch on origin goes too, after GitHub or GitLab answers that no open request
-is from it or merges into it. It stays when somebody pushed to it after the merge,
-or when UAM did not make it. To keep all of them, set **Delete merged branches on the remote too** to off in
-**Projects & worktrees**.
+UAM keeps a list of the branches that it made. A branch of a colleague stays, also
+when its name starts with `uam/`.
+
+**The branch on origin** goes too, after GitHub or GitLab answers that no open request
+is from it or merges into it. It stays when somebody pushed to it after the merge.
+Before the first one, a line at the top of the page tells you about it, and UAM waits
+at least 10 minutes. To keep all of them, set **Delete merged branches on the remote
+too** to off in **Projects & worktrees**. If the server refuses, for example for a
+protected branch, the page shows its reason. UAM tries again only when you choose
+**Clean up merged**.
 
 **Branches that stay.** The list **Worktrees and branches** in **Settings →
 Threads → Projects & worktrees** says for each one why it is still there:
@@ -131,6 +139,9 @@ Threads → Projects & worktrees** says for each one why it is still there:
 | A request is open | Merge or close the request. |
 | Moved after the merge | It has commits that the request did not have. Look at them first. |
 | Files not committed | Commit them, or remove the worktree. |
+| Ignored files would be lost | Look at them, for example `.env`. Then remove the worktree. |
+| GitLab gives UAM no access to the project | Give it access, then choose **Clean up merged**. See [[#GitLab authentication and settings]]. |
+| UAM has no record that it made this branch | Delete it if it is yours and you do not need it. |
 | It had commits that are on no branch now | Such commits can be lost. Look with `git reflog`. |
 | A stash was made on it | Use or drop the stash. |
 | The default branch of origin is not known here | Run `git remote set-head origin --auto` in the Project folder. Until then, new Threads also start in that folder. |
@@ -397,6 +408,18 @@ your hosts need different tokens, choose a source for each.
 
 **Check access** tests the first host of the list. It shows the account, the
 rights of the token and its end date. It does not test a Project.
+
+**The address of your GitLab.** UAM reads it from `origin`. Groups in groups, a port
+and a GitLab in a subfolder, such as `https://example.com/gitlab/`, need no setting
+with an `https` origin. An `ssh` origin does not have all of this:
+
+- If `ssh` uses another host than the web page, add the web host here. UAM uses it when
+  GitLab says that the project has this `ssh` address.
+- If the web page has a port or a subfolder, tell `glab`: `glab config set --global
+  api_host example.com:8443 --host example.com`, and `subfolder` in the same way.
+
+This is so for merge requests and merged branches. Pipelines and issues use the address
+of `origin` as it is.
 
 ## GitLab links and pipelines
 

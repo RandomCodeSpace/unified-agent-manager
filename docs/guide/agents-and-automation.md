@@ -264,8 +264,9 @@ more. A routine can use it also when Autopilot is off in Settings.
 **Runs in** decides the folder.
 
 - **Project folder** uses the branch and the local changes that are there.
-- **New worktree** gives each run its own branch, from the branch that you select, and
-  [[guide/git-and-gitlab#Worktree setup|prepares it]]. When ten earlier
+- **New worktree** gives each run its own branch, from the default branch of origin, and
+  [[guide/git-and-gitlab#Worktree setup|prepares it]]. You cannot select another
+  branch. When ten earlier
   worktrees are still there, UAM skips the run. Settle old Threads to free them.
 - In **No Project**, each run gets an empty folder.
 
