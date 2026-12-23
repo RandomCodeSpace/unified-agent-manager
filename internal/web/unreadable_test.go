@@ -1,13 +1,16 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
@@ -22,6 +25,10 @@ func addUnreadable(t *testing.T, path string) {
 	var file map[string]any
 	noErr(t, json.Unmarshal(data, &file))
 	settings, _ := file["web_settings"].(map[string]any)
+	if settings == nil {
+		settings = map[string]any{}
+		file["web_settings"] = settings
+	}
 	models, _ := settings["custom_models"].([]any)
 	settings["custom_models"] = append(models, map[string]any{
 		"name": "far", "base_url": "https://far.example.invalid", "model_id": "x", "wire_api": "streams", "api_key": "enc1:c3ludGhldGlj", "region": "eu",
@@ -104,5 +111,44 @@ func TestSweepPinsKeepsTheRowsOfAnUnreadableProject(t *testing.T) {
 	e.m.sweepPins(cfg)
 	if _, err := os.Stat(rows); err != nil {
 		t.Fatalf("the rows went: %v", err)
+	}
+}
+
+// A Thread of a Project this version cannot use keeps that Project, so the
+// version that can use it finds the Thread where it was. One whose Project is
+// really gone still gets the Project of its folder.
+func TestAThreadKeepsAProjectThisVersionCannotUse(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	dir := t.TempDir()
+	far, orphan := mustUUID(t), mustUUID(t)
+	now := time.Now().UTC()
+	seedLegacyWebRecord(t, st, far, dir, &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: "remote"})
+	seedLegacyWebRecord(t, st, orphan, dir, &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: "gone"})
+	addUnreadable(t, st.Path())
+	for range 2 { // the second start reads what the first one saved
+		m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+		sum := summaryOf(t, m, far)
+		if sum.ProjectID != "remote" {
+			t.Fatalf("the thread moved to project %q", sum.ProjectID)
+		}
+		if got := summaryOf(t, m, orphan).ProjectID; got == "gone" || got == "remote" {
+			t.Fatalf("a thread without a project = %q", got)
+		}
+		if _, err := m.Settle(far); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Reopen(far); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Create(CreateRequest{ProjectID: "remote", Provider: "fake"}); statusOf(err) != http.StatusBadRequest {
+			t.Fatalf("a new thread in the project = %v", err)
+		}
+		noErr(t, m.Shutdown(context.Background()))
+		cfg, err := st.Load()
+		noErr(t, err)
+		if got := cfg.Sessions[store.Key("fake", far)].Web.ProjectID; got != "remote" {
+			t.Fatalf("saved project = %q", got)
+		}
 	}
 }

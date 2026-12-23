@@ -82,6 +82,8 @@ custom model with a new option. The same goes for Projects, trusted domains
 and the other saved lists. UAM keeps these entries in `sessions.json`
 unchanged and works without them. A notice says once how many there are,
 and the log names each one with the reason. Update UAM to use them again.
+The Threads of such a Project keep their place in it. They are not in the
+lists until you update.
 
 ## Stop
 
