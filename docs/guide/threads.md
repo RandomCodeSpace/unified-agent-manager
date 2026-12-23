@@ -95,41 +95,36 @@ defaults before sending.
 
 ## Threads that wait to start
 
-Threads that work at the same time compete for memory, processor time and
-the provider's rate limit. Turn on **Settings → Threads → Conversation →
-Threads that work at the same time** and choose a number from 1 to 20. It
-is off by default and starts with 4.
+Many Threads at once compete for memory, for processor time and for the rate limit
+of your account. To limit them, turn on **Settings → Threads → Conversation →
+Threads that work at the same time** and choose a number from 1 to 20. It is off by
+default and starts with 4.
 
-While that many Threads work, further turns wait: the first message of a
-new Thread, your message to a quiet Thread, a queued message, a routine
-and work that an agent starts. The Thread shows **Waiting to start** and
-begins by itself when there is room. What you typed goes first, then the
-oldest. **Start now** beside the waiting message starts it at once, above
-the limit. A command, such as `/compact`, does not wait.
+When that many Threads work, the next turns wait: your messages, queued messages,
+routines and work that an agent starts. The Thread shows **Waiting to start** and
+starts by itself. What you typed goes first, then the oldest.
 
-A Thread that waits for your answer, or for a Thread it started or wrote
-to, leaves its place to another one. It goes on at once when the answer
-comes, so more Threads than the limit can work for a while. UAM never
-stops work that has begun. Subagents and background commands do not count,
-but the [[guide/git-and-gitlab#Worktree setup|setup of a new worktree]] does.
-A Thread that is stopped, over its budget or signed out, or whose queue is
-paused, is skipped. For one that is signed out, **Sign in** takes the place
-of **Start now**.
+- **Start now** beside the waiting message starts it at once, above the limit.
+- A Thread that waits for your answer or for another Thread gives its place away. It
+  goes on at once when the answer comes. So more Threads than the limit can work for
+  a while. UAM never stops work that has begun.
+- Subagents, background commands and commands such as `/compact` do not count. The
+  [[guide/git-and-gitlab#Worktree setup|setup of a new worktree]] counts.
+- UAM passes over a Thread that is stopped or over its budget, or whose queue is
+  paused. If the account is signed out, **Sign in** is there in place of **Start now**.
 
-To start a Thread after another one, choose **Start now → After** below
-the composer of the new Thread. UAM lists the Threads of the same Project
-that have not finished. The new Thread begins once the other one has ended
-its turn, with nothing queued and no background work. If the other Thread
-fails or you stop, archive or delete it, the new one keeps waiting and
-says so. Choose **Start now**, or continue the other Thread. If you remove
-the waiting message, your next one no longer waits for the other Thread.
+**Start a Thread after another one.** Below the message box of a new Thread, open
+**Start now** and choose a Thread under **After**. You see this only while another
+Thread of the Project has not finished. The new Thread starts when that one has ended
+its turn and has no queued message and no background work. If that one fails, or if
+you stop, archive or delete it, the new one keeps waiting and says so. Choose **Start
+now**, or continue the other Thread. If you remove the waiting message, your next one
+does not wait for the other Thread.
 
-A restart of UAM keeps the waiting Threads and their order. While a
-[[guide/running-the-service#Restart UAM|planned restart]] is pending, no
-waiting Thread starts by itself: the restart comes when the running turns
-have ended, and the waiting ones go on after it. With
-[[guide/running-the-service#Resume interrupted turns]] on, the turns it
-cut wait with them.
+**A restart of UAM** keeps the waiting Threads and their order. While a
+[[guide/running-the-service#Restart UAM|restart when idle]] is planned, they start
+after it. Turns that UAM
+[[guide/running-the-service#Resume interrupted turns|resumes]] wait with them.
 
 ## Names and titles
 
@@ -157,6 +152,8 @@ is one line: the badge of its Project, its title and its state.
 |---|---|
 | **Answer** or **Permission** | The Thread waits for you. |
 | A ring | It works. |
+| **Waiting to start** | It starts by itself when there is [[#Threads that wait to start|room]]. |
+| **Retrying** | The turn failed. UAM [[guide/conversation#Failure recovery|tries again]] by itself. |
 | **Error**, **Stopped** or **Interrupted** | It ended this way. |
 | A time | It finished. The time is its last activity. |
 
@@ -174,6 +171,8 @@ to see the full title, the Project, the branch and the changed files.
   the pin.
 - **Needs you** opens [[#Home]]. Alt+J and Alt+K go to the next and the
   previous Thread that needs you.
+- **3 can settle**, above **Settled**, counts the Threads that you can put away. See
+  [[#Settle suggestion]].
 - **Settled** shows the ten Threads settled last. **Show all** shows the rest.
 - **Keyboard.** The arrow keys move in the list and Enter opens a Thread.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
@@ -213,10 +212,11 @@ credit limit stopped is listed.
 | State | What to do |
 |---|---|
 | Starting, Working or Compacting | Follow the turn. Compaction makes room in the conversation. |
-| Waiting to start | Nothing, or choose **Start now**. The row's tip and the waiting message say what it waits for. See [[#Threads that wait to start]]. |
+| Waiting to start | Nothing, or choose **Start now**. The waiting message tells what it waits for. See [[#Threads that wait to start]]. |
 | Needs answer or Needs permission (**Answer** or **Permission** in the sidebar) | Open the request and respond. |
 | Finished | Review the reply and check for background work. |
 | Stopped | Check the reason. You, Copilot or a routine limit may have stopped the turn. |
+| Retrying | Nothing. UAM [[guide/conversation#Failure recovery|tries again]] by itself. To go on at once, send a message. |
 | Error | Read the failure and check what ran before retrying. |
 | Interrupted | UAM stopped mid-turn. Check for partial work before continuing. See [[guide/running-the-service#Resume interrupted turns|automatic recovery]]. |
 | Idle or closed | Send a message to continue. An imported session starts closed. |
@@ -304,18 +304,23 @@ keep it active.
 
 ## Settle suggestion
 
-**Can settle** is a recommendation. Open the list to review suggested
-Threads and settle them individually. UAM asks a model to assess the
-last completed exchange, outstanding work and todo counts. A Thread with
-unsaved work is not assessed until the work is saved, and unsaved work
-hides a suggestion. A new turn or rewind clears it.
+UAM can suggest which finished Threads you can settle. A suggestion never settles a
+Thread.
 
-Under **Settings → Threads → Conversation → Suggest settling**, change the
-interval (default 15 minutes) or disable suggestions. This leaves
-automatic settlement in effect. Right-click or long-press the UAM logo and
-choose **Suggest auto settle** to check outstanding turns now. **Check if
-it can settle** on a Thread requests a fresh assessment even for a checked
-turn. Calls count toward [[guide/usage-and-budgets#Background AI]] limits.
+1. Select **3 can settle** above **Settled** in the sidebar.
+2. Look at the Threads and settle them one by one.
+
+The [[guide/copilot#Decision model|Decision model]] looks once at each finished turn:
+the last exchange, the open work and the todos. UAM does this every 15 minutes. A
+Thread with unsaved work waits until you save that work. A new turn or a rewind removes
+the suggestion.
+
+- Change the interval or turn this off with **Settings → Threads → Conversation →
+  Suggest settling**. The automatic settlement above stays.
+- To check all finished Threads now, right-click or long-press the UAM logo and choose
+  **Suggest auto settle**. For one Thread, also one that was checked, choose **Check
+  if it can settle** in its menu.
+- These calls count for the [[guide/usage-and-budgets#Background AI|daily limit]].
 
 Choose **Never suggest settling** in a Thread's menu to keep it out of the
 settle check. Choose **Suggest settling** to check it again.

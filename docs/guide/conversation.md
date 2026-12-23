@@ -46,19 +46,35 @@ message** opens a shortened one.
 
 ## Composer layout
 
-The row under the text has the same controls in each Thread: attach a file, the
-model, and one settings chip such as **High · Safe**. At the right are the
-branch, **Stop** while a turn runs, and Send.
+Enter sends when idle. Shift+Enter adds a line. Prompt text can be up to
+256 KiB. On the first line, press Up to recall earlier prompts. Down past
+the newest prompt or Escape returns to your draft. Editing recalled text
+makes it your draft. Review the selected files and uploads separately,
+since recalling a prompt changes only the text.
 
-The settings chip opens one menu for the effort, the permissions, the execution
-mode, if Autopilot is on in Settings, and the context size. Its last rows open
-the **Tools** panel: context, usage, agent, style, skills and folders. The chip
-warns you: it shows **Allow all** and **Autopilot** in the attention colour,
-and **Context 91%** when the context is at least 80% full.
+The row under the text has the same controls in every Thread: attach,
+the model, and one settings chip such as **High · Safe**. At the right
+are the branch, **Stop** while a turn runs, and Send. An unknown price
+means UAM has no price for that model.
 
-A message can have 256 KiB. On the first line, Up brings back earlier messages,
-without their files. Escape returns to your draft. UAM keeps the draft of a
-Thread, with uploaded files, when you reload the page.
+The settings chip opens one menu for effort, permissions, execution mode
+(when Autopilot is on in Settings) and context size. Its last rows open
+the **Tools** panel: **Context 42% used**, **Usage**, **Agent** and the
+other tabs the Thread has. The chip shows **Allow all** and **Autopilot**
+in the attention colour. When the context is 80% full or more, it also
+shows the share, for example **Context 91%**. On a phone the chip shows
+only these warnings, or **…**. Model and agent usage can describe the
+same requests, so avoid adding those totals together. See
+[[guide/usage-and-budgets]].
+
+In a new Thread, also choose
+[[guide/git-and-gitlab#Branches and worktrees|where the work runs]].
+In an existing Thread, a draft and uploaded files can survive a reload.
+Before the first send, only the new draft's text is kept.
+
+You can type as soon as you choose a Thread. The text goes to that
+Thread, after the draft it holds, also while the Thread still loads. Send
+waits until it has loaded.
 
 ## Work column
 
@@ -95,9 +111,9 @@ for all Threads.
 Copilot plans longer work with a todo list. **Todos** in the work column shows
 the current one: the item in work first, then the open and the blocked items. A
 blocked item says why. **N done** opens the finished ones. Select an
-item to see what it waits on, its history and the agent that wrote it.
-UAM adds an item for each subagent: in progress while it works, done when
-it finishes, blocked with the reason when it fails or is stopped.
+item to see what it waits on, its history and the agent that wrote it. UAM adds
+an item for each subagent. If the subagent fails or is stopped, its item is
+blocked and tells the reason.
 
 **Earlier turns** shows the list as each earlier turn left it. When a turn
 changed only a part of the list, it says **Changed in this turn**. **History**
@@ -105,13 +121,12 @@ lists all changes and removed items.
 
 ## Diagrams and code
 
-Ask for a fenced Mermaid diagram to explore a flow. A flowchart opens as
-a **Diagram** whose nodes you can move; **Reset layout** undoes those
-moves. Mermaid draws every other type, such as state, class, ER, C4, block
-and mindmap diagrams, as a **Static** picture. A flowchart with more than 60
-nodes, or one that UAM cannot read, is also **Static**. No diagram uses a
-model. If drawing fails, use the **Source** and any parse error to request a
-correction.
+Ask for a fenced Mermaid diagram to explore a flow. A flowchart opens as a
+**Diagram** whose nodes you can move. **Reset layout** puts them back. All other
+types, such as state, class, ER, C4, block and mindmap diagrams, are a **Static**
+picture. A flowchart with more than 60 nodes, or one that UAM cannot read, is
+also **Static**. No diagram uses a model. If drawing fails, copy the error and the
+**Source**, and ask for a correction.
 
 A reply shows raw HTML as text. For an interactive page, ask the agent to save
 an HTML file or to [[guide/agents-and-automation#Published pages|publish it]].
@@ -221,14 +236,14 @@ You can write while Copilot works. Choose when the agent gets the message.
 - **Send now** gives it to the running turn, for example "Stop editing the
   tests". You cannot take it back. If the turn ends first, the message can start
   a new turn, or it shows **Not delivered** after a stop or a failure.
-- **After this turn** queues a separate prompt for the next turn. Up to
-  20 messages run one at a time, oldest first. Each keeps its model,
-  effort, context size, files and attachments. One line above the
-  composer shows the first waiting message and the count, for example
-  **2 waiting**. Select the count to open the queue. Edit the text of
-  your own waiting prompt and choose **Save** to keep its place, or
-  cancel it before dispatch. With a limit of working Threads, the line
-  also says [[guide/threads#Threads that wait to start|why the message waits]].
+- **After this turn** puts it into the queue. Up to 20 messages wait. They go one
+  at a time, the oldest first. Each keeps its model, effort, context size and
+  files.
+
+The line above the message box shows the first waiting message and the count, such
+as **2 waiting**. Select the count to open the queue. You can edit the text of a
+message or cancel it there. With a limit of working Threads, the line also tells
+[[guide/threads#Threads that wait to start|why the message waits]].
 
 **Settings → Threads → Conversation → Enter while a thread is running** sets
 what Enter and Send do. The default is **Send now**. Ctrl+Enter (Cmd+Enter on a
@@ -236,13 +251,15 @@ Mac) does the other. The arrow beside Send opens a menu with both.
 
 ## Paused queue
 
-A stop, failure, closed conversation, problem saving or delivering a
-message, or a service restart whose
-[[guide/running-the-service#Resume interrupted turns|turn is not continued]]
-can pause the queue. Review what already ran and
-check the first waiting prompt. Fix any account, model or session conflict.
-Remove unwanted prompts or clear the queue. **Resume** can send the next
-prompt immediately if idle.
+UAM pauses the queue after a stop, a failure, a closed conversation or a problem
+with saving or sending a message. After a restart of UAM, the queue is paused only
+when the turn is [[guide/running-the-service#Resume interrupted turns|not
+continued]].
+
+1. Look at what already ran, and at the first waiting message.
+2. Correct the problem with the account, the model or the session. Remove the
+   messages that you do not want.
+3. Choose **Resume**. This can send the next message at once.
 
 If you sent with [[guide/usage-and-budgets#Compact first]] and stopped during
 compaction, look for your message in the paused queue before retyping it.
@@ -272,41 +289,40 @@ First read the failure and look at what the turn already changed. **Resend last
 prompt** puts the last message back into the message box. Nothing is sent until
 you do it.
 
-**Settings → Threads → Conversation → Retry failed turns** is on by
-default. After a rate limit or a full context, UAM asks the agent to
-continue before queued follow-ups. It never sends your message again.
+**UAM continues some turns by itself.** This is on by default. To turn it off, use
+**Settings → Threads → Conversation → Retry failed turns**. UAM asks the agent to
+continue. It never sends your message again.
 
-- **Rate limit.** UAM waits until the limit lifts when Copilot reports the
-  time, plus up to 30 seconds so that Threads do not return together. It
-  does not wait for a reset more than 24 hours away. Without a reported
-  time it waits 30 seconds, then two minutes, then five minutes, and it
-  does not retry a weekly limit. After three failures in a row it stops.
-- **Full context.** UAM compacts the conversation and continues once.
+| The turn failed because of | What UAM does |
+|---|---|
+| A rate limit, and Copilot tells when it ends | Waits until then, and up to 30 seconds more, so that Threads do not all start together. It does not wait more than 24 hours. |
+| A rate limit without a time | Waits 30 seconds, then two minutes, then five minutes. It does not do this for a weekly limit. |
+| A full context | Compacts the conversation and continues once. |
 
-While it waits, the Thread is **Retrying** instead of **Error**, and the last
-turn's line shows when the next try is due. With a limit of working Threads, a
-due try can [[guide/threads#Threads that wait to start|wait for a place]], and
-the line says why. To go on at once, send a message; when no place is free,
-choose **Start now**.
+After three failures one after the other, UAM stops.
 
-The Thread does not alert you, count under **Needs you** or offer **Resend
-last prompt** while it waits. A parent Thread or a routine's run waits with
-it. The wait survives a restart of UAM. Stop, a new message, settlement,
-archiving or reaching the budget ends it. The time limit of a routine comes
-first: UAM sends no retry after it.
+While UAM waits, the Thread shows **Retrying**, and the line of the last turn shows
+the time of the next try.
 
-When a retry cannot be sent, UAM waits again while tries are left. It gives
-up when none is left, when you are signed out, when the compaction fails or
-when the agent may already have the retry. Then the Thread shows **Error**,
-UAM alerts you, and the queue stays paused.
+- To continue at once, send a message.
+- **Stop**, a new message, settling, archiving and a reached budget end the wait. A
+  restart of UAM does not end it.
+- The Thread does not count under **Needs you** and sends no notification. Its
+  creator, or the routine that started it, waits too. The time limit of a routine
+  still applies.
+- With a limit of working Threads, the try can also
+  [[guide/threads#Threads that wait to start|wait for a place]]. **Start now** starts
+  it above the limit.
 
-**Settings → Threads → Conversation → Offer Fusion when a model is
-rate-limited** is off by default. When it is on and a model hits its rate
-limit during a turn, Copilot offers to finish that request on Fusion. UAM
-shows the offer as a **Fusion fallback** question and waits for your
-answer. Usage and cost on Fusion may differ. The switch uses a Copilot
-preview feature and applies to conversations opened or reopened after the
-change.
+When UAM gives up, the Thread shows **Error**, you get the notification, and the
+queue stays paused. UAM gives up after the last try, when you are signed out, when
+compacting fails, or when the agent possibly has the retry already.
+
+**Fusion for a rate limit.** With **Settings → Threads → Conversation → Offer
+Fusion when a model is rate-limited**, Copilot asks you if Fusion may finish the
+request. It is off by default. The question is a **Fusion fallback** card. The cost
+on Fusion can be different. This is a preview feature of Copilot. Open Threads get
+it when they reopen.
 
 If the model does not answer for three minutes and nothing else runs, UAM asks
 again once in the same turn. After a second silence, it stops the turn.
@@ -378,18 +394,17 @@ calls. **Look for passwords and private data in the file before you share it.**
 
 ## Receipts
 
-When a turn ends, the service compares recognized claims about edits,
-commands and tests with the turn's recorded calls, including available
-subagent records. The same rules judge the [[#Finish evidence]]. A result
-note from a Thread the agent started also counts when the note reached
-this turn: a claim that the started Thread's last reply makes has a
-record. A note from an earlier turn does not count. The turn's end line
-says **1 claim contradicted** in red. Open the details to see each
-contradiction and inspect its call, subagent or reason. Expand **claims
-have no record in this turn** there for unsupported statements. They may
-describe earlier work. When a subagent of the turn has calls that UAM can
-no longer read, as in a very long Thread, a claim without a record gets no
-mark. Silence alone does not verify a reply.
+When a turn ends, UAM compares what the reply says about edits, commands and tests
+with what the agent and its subagents did in this turn. It also uses the result of a
+child Thread that reported in this turn.
+
+- **1 claim contradicted**, in red in the turn's line, means that the record shows
+  something else. Open the details to see the claim and the call.
+- **2 claims have no record in this turn**, in the details, means that UAM did not
+  find them. They can be about earlier work.
+
+**No mark does not mean that the reply is correct.** For example, UAM gives no mark
+when it cannot read all calls of a subagent, as in a very long Thread.
 
 ## Finish evidence
 

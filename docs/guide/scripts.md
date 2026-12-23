@@ -44,13 +44,15 @@ first.
 ## Exit codes
 
 `start --wait` and `wait` end when the Thread does not work any more. Subagents,
-background commands and queued messages count as work.
+background commands and queued messages count as work. So does a Thread that UAM
+[[guide/conversation#Failure recovery|retries]], or that
+[[guide/threads#Threads that wait to start|waits to start]].
 
 | Code | Meaning |
 |---|---|
 | 0 | Finished |
 | 1 | Failed or stopped |
-| 2 | Needs a person: a question, a permission, a sign-in or a paused queue |
+| 2 | Needs a person: a question, a permission, a sign-in, a paused queue, or the Thread to start after did not finish |
 | 3 | The time of `--timeout` is over. The Thread continues |
 | 4 | UAM does not run, or the call is wrong |
 

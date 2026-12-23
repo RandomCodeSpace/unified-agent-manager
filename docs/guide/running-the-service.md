@@ -59,7 +59,9 @@ They cover UAM, the Copilot CLI and its sign-in, Git, the GitHub CLI, each GitLa
 host, [[#Proxy and certificates|proxy variables]], the boot service, the disk,
 [[#Alerts to a web address|alerts]], the last backup and the last error in the log.
 
-The Settings icon has a red mark when Copilot is signed out or its CLI is too old.
+The Settings icon has a red mark when Copilot is signed out or its CLI is missing or
+too old. An amber mark tells about a restart that is due or a nearly full disk. Point at
+the icon to read it.
 
 ### Copilot is slow to start
 
@@ -79,7 +81,7 @@ keys. You see the whole text before you save it.
 Your browser can tell you when a Thread needs an answer or a permission, failed or
 finished.
 
-1. Open **Settings → This browser → Appearance & alerts**.
+1. Open **Settings → This browser → Appearance & notifications**.
 2. Turn on **Notify me when a thread needs me or finishes**.
 3. Allow notifications when the browser asks.
 
@@ -100,13 +102,15 @@ UAM can also send its notices to one web address: an ntfy topic, a Slack or Team
 webhook, or a script. Use this when browser notifications do not reach you. It is
 off by default and applies to the whole server.
 
-1. Open **Settings → Server → Alerts**. Enter the **Address** and choose **Save**.
+1. Open **Settings → Server → Alerts to a web address**. Enter the **Address** and
+   choose **Save**.
    It must start with `https://`. `http://` works only for the machine of UAM, such
    as `http://localhost:9000/`.
 2. Choose the **Format**: **Plain JSON**, **Slack/Teams text** (JSON with one field,
    `text`) or **ntfy**.
 3. Choose **Send a test**. The page tells if the address took it.
-4. Turn on **Send alerts to a web address** and choose the notices.
+4. Turn on **Send alerts to a web address**. Under **Send when**, choose the notices.
+   All are on at first.
 
 UAM sends an alert also while a page shows the Thread. An alert has the Thread's title,
 its state and its address. It has no text from the conversation. **The title can repeat
@@ -114,7 +118,8 @@ words of your first message.** [[guide/threads#Names and titles|Rename the Threa
 that is a problem.
 
 **Plain JSON** looks like this. `kind` is `question`, `permission`, `failed`,
-`finished` or `test`. When UAM sends a notice again, `key` is the same.
+`finished`, `disk` for a [[#When the disk is nearly full|nearly full disk]], or `test`.
+When UAM sends a notice again, `key` is the same.
 
 ```json
 {
@@ -140,26 +145,27 @@ sends nothing by itself.
 
 When the connection is lost, a line at the top says so, and the page connects again
 by itself. If the page stays behind, look for a proxy that holds back the data. See
-[[#Same-host HTTPS reverse proxy]]. One sign-in can have about 30 pages open. HTTPS uses event
-streams. Plain HTTP tries WebSockets first and falls back to event
-streams, which can exhaust the browser's connection limit across tabs.
+[[#Same-host HTTPS reverse proxy]].
+
+One sign-in can have about 30 pages open. Over plain HTTP, a proxy that blocks
+WebSockets can make this number much smaller.
 
 ## When the disk is nearly full
 
-UAM reads the free space of its settings folder and of the worktrees
-folders every five minutes. With less than 10% and less than 10 GB free, a
-line at the top of every page says how much is left, for example "The disk
-of the worktrees has 1.8 GB left". **Remove old worktrees** opens
-**Settings → Threads → Projects & worktrees**. Below 100 MB the line turns
-red, and browsers with [[#Notifications]] on get one alert for this disk
-until it has space again. While a UAM page is visible on any of your
-devices, its line is enough and no browser gets one. The
-[[#Alerts to a web address|web address for alerts]] gets one each time. UAM stops and holds nothing.
+UAM looks at the free space of its settings folder and of the worktrees every five
+minutes.
 
-The line goes from 12% or 12 GB free. If you close it, it comes back in this
-browser only when less than 100 MB is left, or after there was space again.
-A disk that cannot be read keeps its line. [[#Health]] looks at the share
-alone, so it can ask for a look earlier.
+| Free space | What happens |
+|---|---|
+| Less than 10% and less than 10 GB | A line at the top of each page tells which disk it is and how much is left. **Remove old worktrees** opens **Settings → Threads → Projects & worktrees**. |
+| Less than 100 MB | The line is red. You get one [[#Notifications|notification]], if no page of UAM is open on a screen of yours. The [[#Alerts to a web address|web address for alerts]] gets one also while a page is open. |
+
+There is no second notice until the disk has space again. UAM does not stop anything by
+itself.
+
+The line goes when 12% or 12 GB is free. A disk that UAM cannot read keeps its line. If
+you close the line, it comes back in this browser only below 100 MB, or after there was
+space again. [[#Health]] looks at the percentage only, so it can warn you earlier.
 
 ## When Threads cannot be saved
 
@@ -189,75 +195,61 @@ many there are. They work again after an update.
 uam web stop
 ```
 
-This interrupts active turns and stops the provider processes UAM
-started. After `uam web` starts again, your queued messages return
-paused, unless UAM [[#Resume interrupted turns|continues the turn]] they
-wait for. Review, remove or resume them. Messages from another Thread
-are interrupted and do not return to the queue.
+This interrupts the turns and ends Copilot, its commands and
+[[guide/approvals-and-safety#Terminal|Terminal]] commands. A crash or a reboot has the
+same result. After the next `uam web`:
 
-A Thread is also **Interrupted** when its turn had ended but its
-subagents or background commands still ran. The last turn's line names
-them. A crash or a reboot has the same result as a stop.
+- A Thread that worked is **Interrupted**, also when only its subagents or background
+  commands still ran. The line of the last turn names them. Threads in Allow all
+  [[#Resume interrupted turns|continue by themselves]]. The others wait for you.
+- Your queued messages wait. They go when the turn continues. If not, the queue is
+  paused: review the messages, then resume or remove them. Messages from other Threads
+  do not come back.
+- UAM looks in Copilot's record if your last message arrived. If it did not, it is
+  first in the queue. If UAM cannot tell, the message has the note **UAM could not check
+  if this message arrived**. Remove it if the agent has it, or choose **Resume** to send
+  it again. New messages wait behind it.
 
-If UAM stops while it hands a message to the agent, the next start looks
-for the message in the saved Copilot conversation. A message that arrived
-counts as sent. One that did not is first in the paused queue, or goes by
-itself (see below). When UAM cannot tell, for example because the
-conversation cannot be read, the message is also first in the paused
-queue, with the note **UAM could not check if this message arrived**.
-Resume sends it again. Remove it if the agent already has it. Until then,
-new messages wait behind it.
-
-Your next prompt reopens the saved Copilot conversation. If UAM cannot
-restore the recorded model, effort and context size, it reports the
-problem and withholds the prompt. Check [[guide/limitations]] before
-retrying interrupted work.
+Your next message opens the conversation again, with its model, effort and context size.
+If this does not work, UAM keeps the message and tells why. Before you repeat work,
+read [[guide/limitations]].
 
 ## Resume interrupted turns
 
-**Settings → Threads → Conversation → Resume interrupted turns** says
-whose unfinished work continues when the web service starts:
+After a start, UAM can continue the work that a stop, a crash or a reboot cut. Choose
+in **Settings → Threads → Conversation → Resume interrupted turns** for which Threads:
 
-- **Never** continues nothing.
-- **In Allow all**, the default, continues Threads in Allow all.
-- **Always** continues Threads in every permission mode.
+| Choice | Which Threads continue |
+|---|---|
+| **Never** | None |
+| **In Allow all** | Threads in Allow all. This is the default. |
+| **Always** | Threads in each mode |
 
-An earlier version had a switch here. If it was on, the setting is now
-**Always**. If it was off, the setting is now **In Allow all**: choose
-**Never** to keep it off. If your shell runs `uam web` in `.bashrc`, the
-first shell that starts UAM after a reboot triggers recovery. Opening
-another shell while the service is running does nothing to your turns.
+An earlier version had a switch here. On is now **Always**. Off is now **In Allow
+all**, so choose **Never** if you do not want this.
 
-After a stop or crash, UAM sends one new continuation to each eligible
-active Thread in its saved conversation. It asks the agent to check
-what finished and to ask unanswered questions or request permission
-again. It names the subagents and background commands that ran, also when
-the turn itself had ended, so that the agent can start them again. The
-agent does an action that the restart cut again when that is safe. It asks
-you first only when a second time could do harm, such as sending,
-publishing, paying or deleting. It uses the Thread's existing permissions
-and can spend tokens or repeat side effects. Review any uncertain results.
+What happens to a Thread that continues:
 
-UAM continues one Thread after the other. If it stops again before it
-continued all of them, the next start continues the rest.
+- UAM asks the agent to check what is done and to continue. It names the subagents and
+  commands that ran. The agent works with the permissions of the Thread. When the restart
+  cut an action, the agent does it again if that is safe. It asks you first only when a
+  second time could do harm, such as sending, publishing, paying or deleting. **It can do
+  an action two times, and it spends credits.** Look at the result.
+- If your last message did not arrive before the stop, UAM sends this message in place
+  of its own.
+- The queued messages go after the turn, in their order. If the queue was paused before
+  the stop, it stays paused.
+- The agent asks for an open permission again. It also asks an open question again, but
+  only once: if UAM restarts again before you answer, type your answer in the message
+  box.
 
-When your last message did not reach the agent before the stop, UAM sends
-that message instead of a continuation. It tells the agent what the
-restart cut. A message UAM could not check waits for you.
+UAM does not continue turns that you stopped, turns that an earlier stop cut, runs of
+routines, Threads that reached their budget, and messages that it could not check. A
+Thread that [[guide/threads#Threads that wait to start|waited to start]] keeps its
+place. If Copilot cannot open a conversation, look at its state and continue yourself.
 
-A question is asked again once. If UAM restarts again before you answer
-it, the Thread stays interrupted and asks nothing. Type your answer in the
-composer to continue. Once you answer or send a message, a new question
-cut off by a later restart is asked again once.
-
-Messages that waited behind a turn go after it once UAM continues it, in
-their order. They stay paused when the turn is not continued, or when the
-queue was already paused before the restart. A Thread that
-[[guide/threads#Threads that wait to start|waited to start]] keeps waiting
-and begins by itself. Stopped turns, older
-interruptions, routine runs, exhausted budgets and unconfirmed submissions
-are skipped. If the provider cannot reopen a conversation, check its
-status and continue manually.
+If your shell starts `uam web` in `.bashrc`, the first shell after a reboot starts this.
+Later shells change nothing.
 
 ## Restart UAM
 
@@ -268,10 +260,12 @@ new version.
    of the UAM logo (right-click or long-press). After an update, the button reads
    **Restart onto \<version\>**.
 2. If Threads work, choose how to continue:
-   - **Restart now** stops them. They are **Interrupted**. Send a message to
-     continue them.
+   - **Restart now** stops them. They are **Interrupted** and
+     [[#Resume interrupted turns|continue by themselves]], or wait for your message.
    - **Restart when idle** waits until no Thread works, waits for you or has a
-     message in the queue. **Cancel restart** ends the wait.
+     message in the queue. A Thread that only
+     [[guide/threads#Threads that wait to start|waits to start]] does not hold it back.
+     UAM lists the others. **Cancel restart** ends the wait.
 
 Open pages connect again or reload by themselves. If you have unsaved work, they
 offer **Reload**. If the new version does not start, read the log, correct the

@@ -18,20 +18,20 @@ What UAM cannot do, and what to check yourself.
   lingering is on. To see the setting, run
   `systemd-analyze cat-config systemd/logind.conf | grep KillUserProcesses`.
   A commented setting leaves the distribution default in effect.
-- **Restart, crash or reboot.** With [[guide/running-the-service#Resume interrupted turns|automatic recovery]],
-  by default for Threads in Allow all, UAM asks agents to continue from
-  their saved conversations. Other interrupted turns wait for you.
-  An agent may repeat actions even when asked to check first.
-  Without a boot service, run `uam web` again. A conversation with no
-  first message may have no saved Copilot session to reopen.
+- **Restart, crash or reboot.** UAM continues the interrupted turns of
+  Threads in Allow all. Others wait for you. You can
+  [[guide/running-the-service#Resume interrupted turns|change this]]. An agent can
+  do an action two times, also when UAM tells it to check first. Without a boot
+  service, run `uam web` again. Copilot possibly has no record of a
+  conversation without a first message.
 - **Before you retry, check what ran.** An **Interrupted** call can have
   changed files or finished. After a crash of Copilot, its shell command
   can continue outside the control of UAM. **Run again** and **Ask again**
   send the request at once. A call that waited for a permission never ran.
 - **Detached shells.** After you stop a turn, a detached shell can
-  continue. Check the machine. **Status unavailable** means that UAM could
-  not read the list of tasks: it can show old entries, and messages that
-  wait for a shell can stay in the queue.
+  continue. Check the machine. When UAM cannot read Copilot's list of tasks,
+  it can show old entries, and messages that wait for a shell can stay in the
+  queue.
 - **File changes.** For a closed Thread, **Changes** shows the last saved
   state. Later writes of a shell can be missing there, and Settle and
   Archive do not see them. Before you remove a worktree, run `git status`
