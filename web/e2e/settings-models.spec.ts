@@ -199,7 +199,10 @@ test('Token costs: an unpriced model says so and has no cost; saved input and ou
     const usage = page.getByRole('dialog', { name: 'Usage' });
     // The model's line in the popover's All models view: its cost, tokens and cache hit in full.
     const costLine = async (cost: string) => {
-      await page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true }).click();
+      await page
+        .getByRole('complementary')
+        .getByRole('button', { name: /^Usage/ })
+        .click();
       await usage
         .getByRole('group', { name: 'Usage view' })
         .getByRole('button', { name: /^All models/ })

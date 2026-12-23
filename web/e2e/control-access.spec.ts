@@ -193,6 +193,29 @@ test.describe('to a finger', () => {
   });
 });
 
+test('at 200% zoom the list of Changes keeps its place over the open file', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  await threadWithChanges(page, model, project, workdir);
+  // What a window of 1280x800 leaves at 200%.
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.getByRole('button', { name: 'Thread actions' }).click();
+  await page.getByRole('menuitem', { name: /^Changes/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Changes' });
+  const file = sheet.getByRole('region', { name: 'README.md' });
+  await expect(file).toBeVisible();
+  const list = sheet.getByRole('navigation', { name: 'Changed files' }).locator('xpath=..');
+  await expect
+    .poll(async () => {
+      const box = (await list.boundingBox())!;
+      return Math.round((await file.boundingBox())!.y - (box.y + box.height));
+    })
+    .toBeGreaterThanOrEqual(0);
+});
+
 test('in forced colours a control shows whether it is on, chosen, highlighted, disabled or focused', async ({
   page,
   uam,

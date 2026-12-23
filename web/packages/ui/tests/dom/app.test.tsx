@@ -513,13 +513,13 @@ describe('collapsed sidebar rail', () => {
   test('the seven rail controls include Search, which opens a thread without expanding', async () => {
     const { user, nav } = await rail();
     const search = nav.getByRole('button', { name: 'Search threads' });
-    expect(nav.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+    expect(nav.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
       'Show sidebar',
       'New thread',
       'Search threads',
       'Needs you, 7',
       'All threads',
-      'Usage',
+      'Usage96%AI 7Local 1',
       'Settings',
     ]);
     await user.click(search);

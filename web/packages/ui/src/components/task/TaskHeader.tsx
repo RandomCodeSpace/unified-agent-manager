@@ -29,6 +29,7 @@ import {
   type SpecTool,
 } from '../../api';
 import { cn } from '../../lib/cn';
+import { THREAD_ACTIONS } from '../../lib/overlays';
 import { failureWords } from '../../lib/failure';
 import { SHIP_STUCK, shipStuck } from '../../lib/ship';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
@@ -499,7 +500,9 @@ export const TaskHeader = memo(
             </Tip>
           )}
           <Menu.Root modal={false}>
-            <Menu.Trigger render={<Button size="icon-md" aria-label="Thread actions" className="text-muted" />}>
+            <Menu.Trigger
+              render={<Button id={THREAD_ACTIONS} size="icon-md" aria-label="Thread actions" className="text-muted" />}
+            >
               <Ellipsis />
             </Menu.Trigger>
             <Menu.Content align="end">

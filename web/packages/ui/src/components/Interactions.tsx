@@ -254,7 +254,7 @@ export function InteractionCard({
       onKeyDownCapture={guard}
       onKeyUpCapture={guard}
     >
-      <h3 id={titleId} className="flex items-start gap-2 text-title text-ink">
+      <h2 id={titleId} className="flex items-start gap-2 text-title text-ink">
         {interaction.kind === 'question' &&
         (interaction.id.startsWith('uam-confirm-') || interaction.id.startsWith('uam-approval-')) ? (
           <UamMark className="mt-0.5 size-4" />
@@ -264,7 +264,7 @@ export function InteractionCard({
         <span>
           {interaction.kind === 'permission' ? <ToolText text={interaction.title} /> : uamText(interaction.title)}
         </span>
-      </h3>
+      </h2>
       {!permission && interaction.agent_id && <AskedBy agentId={interaction.agent_id} className="mt-1" />}
       {interaction.kind === 'question' && interaction.id.startsWith('uam-approval-') ? (
         <ApprovalDetails detail={interaction.detail} />

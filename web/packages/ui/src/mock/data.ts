@@ -3138,7 +3138,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     p1: [
       {
         path: 'internal/vterm/redraw.go',
-        status: 'M',
+        status: 'modified',
         additions: 3,
         deletions: 0,
         patch: EDIT_DIFF,
@@ -3147,7 +3147,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       {
         path: '.github/workflows/ci.yml',
-        status: 'M',
+        status: 'modified',
         additions: 2,
         deletions: 1,
         by: ['t1'],
@@ -3165,7 +3165,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       {
         path: 'internal/vterm/redraw_test.go',
-        status: 'M',
+        status: 'modified',
         additions: 12,
         deletions: 0,
         by: ['t1', 't20'],
@@ -3191,7 +3191,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
       {
         path: 'docs/terminal.md',
-        status: 'A',
+        status: 'added',
         additions: 3,
         deletions: 0,
         patch: `--- /dev/null
@@ -3205,7 +3205,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
     p2: [
       {
         path: '.zshrc',
-        status: 'M',
+        status: 'modified',
         additions: 1,
         deletions: 3,
         patch: `--- a/.zshrc
@@ -3218,10 +3218,10 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       },
     ],
     p3: [
-      { path: 'templates/post.html', status: 'M', additions: 1, deletions: 1, patch: TEMPLATE_DIFF, by: ['t8'] },
+      { path: 'templates/post.html', status: 'modified', additions: 1, deletions: 1, patch: TEMPLATE_DIFF, by: ['t8'] },
       {
         path: 'assets/theme.css',
-        status: 'M',
+        status: 'modified',
         additions: 1,
         deletions: 1,
         by: ['t8'],

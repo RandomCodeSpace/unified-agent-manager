@@ -599,8 +599,8 @@ const LOOKS = [
   ],
   [
     'components/SettingsNav.tsx',
-    /on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected'/,
-    'the open Settings page is marked in the warm selection tone',
+    /on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected forced-chosen'/,
+    'the open Settings page is marked in the warm selection tone, and by an edge in forced colours',
   ],
   [
     'components/FilePreview.tsx',
@@ -716,6 +716,11 @@ const LOOKS = [
     'components/task/TaskHeader.tsx',
     /return <StateLabel status=\{settled \? 'Settled' : 'Archived'\} className="ml-1 max-sm:hidden" \/>/,
     "a phone says Settled or Archived once, in the composer's row, and the title has the room",
+  ],
+  [
+    'components/changes/filesPane.tsx',
+    /'max-h-\[40%\] shrink-0 overflow-y-auto [^']*'[\s\S]*openFile \? 'min-h-20' : 'min-h-40'/,
+    'in a low window (a page at 200%) the list of Changes stays in its place, not over the open file',
   ],
   [
     'components/StartPicker.tsx',

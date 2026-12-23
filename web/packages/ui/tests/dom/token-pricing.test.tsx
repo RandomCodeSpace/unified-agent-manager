@@ -43,7 +43,7 @@ describe('model token prices', () => {
     expect(section.queryByRole('button', { name: 'Save token prices' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
     const nav = await sidebar();
-    await user.click(nav.getByRole('button', { name: 'Usage', exact: true }));
+    await user.click(nav.getByRole('button', { name: /^Usage/ }));
     const popover = within(await screen.findByRole('dialog', { name: 'Usage' }));
     await popover.findByText('$0.08');
     expect(popover.queryByText(/^Prices missing for/)).toBeNull();

@@ -225,7 +225,10 @@ test('a phone gives Home its title a row of its own, each line whole', async ({ 
 test('the Usage footer controls are 24px tall to a pointer at 1024x600', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await openHome(page);
-  await page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true }).click();
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: /^Usage/ })
+    .click();
   const dialog = page.getByRole('dialog', { name: 'Usage' });
   await expect(dialog).toBeVisible();
   const estimates = dialog.getByRole('button', { name: 'Estimates' });
@@ -240,7 +243,10 @@ test('the open Usage reader adds no page height on a short window, where its own
   await openHome(page);
   for (const height of [600, 400]) {
     await page.setViewportSize({ width: 1024, height });
-    await page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true }).click();
+    await page
+      .getByRole('complementary')
+      .getByRole('button', { name: /^Usage/ })
+      .click();
     const dialog = page.getByRole('dialog', { name: 'Usage' });
     await expect(dialog).toBeVisible();
     await expect

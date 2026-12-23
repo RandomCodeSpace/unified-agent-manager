@@ -59,7 +59,7 @@ export function Section({
               {title}
             </h2>
             {pageTitle && typeof help === 'string' && (
-              <p data-page-help className="hidden text-caption text-muted">
+              <p data-page-help aria-hidden="true" className="hidden text-caption text-muted">
                 {firstSentence(help)}
               </p>
             )}

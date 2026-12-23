@@ -5,7 +5,7 @@ import { openTool } from './composer-helpers';
 import { addMockModels, keepSettings, quietBackground, readSettings, threadId, withUsage } from './settings-helpers';
 
 /** The Usage popover's opener in the sidebar. */
-const usageButton = (page: Page) => page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true });
+const usageButton = (page: Page) => page.getByRole('complementary').getByRole('button', { name: /^Usage/ });
 
 /** The popover's box lies inside the window, its body needs no scrolling of its own, and the page does not scroll sideways (#619). */
 async function expectFits(page: Page) {
@@ -128,7 +128,10 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await expect(threadState(page, 'Finished')).toBeVisible();
     // On a phone the sidebar is a drawer.
     await page.getByRole('button', { name: 'Show sidebar' }).click();
-    await page.getByRole('dialog', { name: 'Threads' }).getByRole('button', { name: 'Usage', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Threads' })
+      .getByRole('button', { name: /^Usage/ })
+      .click();
     await expect(dialog.getByText('Total tokens')).toBeVisible();
     await expectFits(page);
   } finally {

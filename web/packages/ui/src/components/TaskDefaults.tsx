@@ -89,7 +89,12 @@ export function Row({
             </HelpTip>
           )}
         </div>
-        {helpVisible && <Note id={tip ? undefined : `${id}-help`}>{brief}</Note>}
+        {/* With a tip, a screen reader has the whole help there already. */}
+        {helpVisible && (
+          <Note id={tip ? undefined : `${id}-help`} quiet={tip}>
+            {brief}
+          </Note>
+        )}
         {note && <Note id={`${id}-note`}>{note}</Note>}
       </div>
       <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-2">{children}</div>

@@ -156,7 +156,6 @@ export function UsageButton({
           size="sm"
           data-account-usage=""
           data-tone={pace.tone}
-          aria-label="Usage"
           aria-describedby={descriptionId}
           className={cn(
             'aria-expanded:bg-tint-selected tabular-nums',
@@ -165,6 +164,8 @@ export function UsageButton({
               : 'h-8 gap-2 px-1.5 text-caption',
           )}
         >
+          {/* The name starts with what it opens and goes on with the words in sight, which a voice command says. */}
+          <span className="sr-only">Usage</span>
           <span className={cn('flex items-center', QUOTA_TONES[pace.tone], rail ? 'flex-col gap-0.5' : 'gap-1.5')}>
             <Gauge aria-hidden="true" />
             <span>

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../../lib/cn';
+import { THREAD_ACTIONS } from '../../lib/overlays';
 import { useResizable } from '../../lib/useResizable';
 import { useApp } from '../common';
 import { EXIT_MS } from './collapse';
@@ -24,6 +25,16 @@ const WidthControl = createContext<ReactNode>(null);
 export const CONVERSATION_MIN = 380;
 /** The narrowest inline panel. */
 const PANEL_MIN = 320;
+
+/** Whether the keyboard has no place: nothing is focused, or what is cannot be seen or used. */
+const focusLost = (at: Element | null) => !at?.isConnected || at === document.body || !!at.closest('[hidden], [inert]');
+
+/** Gives a closed panel's focus back to what opened it, else to the Thread's actions menu; one that went elsewhere stays. */
+function focusBack(opener: Element | null) {
+  if (!focusLost(document.activeElement)) return;
+  const back = focusLost(opener) ? document.getElementById(THREAD_ACTIONS) : opener;
+  if (back instanceof HTMLElement) back.focus({ preventScroll: true });
+}
 
 // A panel's default width: about half of the pane, the conversation keeping its least room.
 function panelWidth(room: number) {
@@ -104,6 +115,8 @@ export function SidePanel({
   }, [inline, open]);
   const sheet = useRef<HTMLDivElement>(null);
   const closed = useEffectEvent(onClosed);
+  const opener = useRef<Element | null>(null);
+  const inside = useRef<HTMLDivElement>(null);
   const wasInline = useRef(inline);
   useEffect(() => {
     const leftInline = wasInline.current && !inline;
@@ -115,6 +128,25 @@ export function SidePanel({
     const timer = window.setTimeout(closed, EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [inline, open]);
+  // What opened an inline panel is often in the work column, which leaves with it, or in a menu: the focus would fall to
+  // the page, so the panel takes it.
+  useLayoutEffect(() => {
+    if (!inline || !open) return;
+    const at = document.activeElement;
+    opener.current = at;
+    if (!focusLost(at)) return;
+    const frame = requestAnimationFrame(() => {
+      if (focusLost(document.activeElement))
+        inside.current?.querySelector<HTMLElement>('button[aria-label^="Close"]')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [inline, open]);
+  // Once it is gone the work column is back, with what opened the panel.
+  const leave = useEffectEvent(() => {
+    const from = opener.current;
+    if (inline) requestAnimationFrame(() => focusBack(from));
+  });
+  useEffect(() => () => leave(), []);
   if (!inline) {
     return (
       <Sheet
@@ -150,6 +182,7 @@ export function SidePanel({
       className={cn('relative flex w-[var(--panel-w,var(--details-slot))] shrink-0 flex-col bg-canvas', className)}
     >
       <div
+        ref={inside}
         className={cn(
           'flex min-h-0 flex-1 flex-col transition-transform',
           // Keep the panel's slot and the underlying panes at their old widths, including their scroll positions.

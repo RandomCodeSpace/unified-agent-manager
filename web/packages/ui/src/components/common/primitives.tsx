@@ -323,16 +323,20 @@ export function Note({
   children,
   role,
   id,
+  quiet,
 }: Readonly<{
   tone?: 'muted' | 'error' | 'warn' | 'info';
   className?: string;
   children: ReactNode;
   role?: 'alert' | 'status';
   id?: string;
+  /** For the eye alone: the same words are read elsewhere. */
+  quiet?: boolean;
 }>) {
   return (
     <p
       id={id}
+      aria-hidden={quiet || undefined}
       role={role}
       className={cn(
         'text-caption animate-fade-in',

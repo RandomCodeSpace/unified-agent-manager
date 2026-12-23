@@ -66,7 +66,7 @@ test('the sidebar and the live line tell the model phase from a local tool, and 
     { latency: 3000, chunkSize: 100_000 },
   );
   await startThread(page, project, 'phase check');
-  const usage = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: 'Usage', exact: true });
+  const usage = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: /^Usage/ });
   // The model at work: the live line says Thinking (with no step yet it opens nothing, so it is no button).
   const live = conversation(page).locator('[data-live-line]');
   await expect(live).toContainText('Thinking');

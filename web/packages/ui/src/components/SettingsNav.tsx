@@ -408,7 +408,7 @@ export function SettingsRail({
                     className={cn(
                       rowClass,
                       'min-h-8 rounded-xs py-0 pointer-coarse:min-h-11',
-                      on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected',
+                      on && 'bg-tint-selected font-semibold text-ink hover:bg-tint-selected forced-chosen',
                     )}
                   >
                     {lead && <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />}
