@@ -642,6 +642,11 @@ const LOOKS = [
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
   ],
   [
+    'components/settings/models.tsx',
+    /<Note tone="warn">\s*\{p\.custom\.api_key_env/,
+    'a missing key is amber on Models as on Custom providers: nothing is lost, so it is not red',
+  ],
+  [
     'components/WorkColumn.tsx',
     /aria-label="Work"\s+hidden=\{hidden\}\s+data-work-column=""\s+className="relative w-78 shrink-0 [^"]*\bborder-l border-hairline\b/,
     'the work column is 312px wide, parted from the conversation by one hairline and no box',

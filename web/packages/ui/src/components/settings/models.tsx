@@ -89,7 +89,7 @@ export function ModelsPage({
                   {p.usage && <span className="text-meta font-normal text-muted">Prices in {MODEL_PRICE_UNIT}</span>}
                 </h3>
                 {p.custom?.key_present === false && (
-                  <Note tone="error">
+                  <Note tone="warn">
                     {p.custom.api_key_env
                       ? `${p.custom.api_key_env} is not set in the service's environment.`
                       : p.custom.key_error
