@@ -160,7 +160,13 @@ test('one click ships a Thread: the agent pushes and opens the request, its row 
     await expect(row('checks running')).toHaveAttribute('href', `${gitlab.web}/-/merge_requests/1`);
     expect(git(tree.path, 'rev-parse', '@{upstream}')).toBe(git(tree.path, 'rev-parse', 'HEAD'));
     const refresh = () => page.request.post(`/api/sessions/${id}/gitlab/refresh`, { data: {} });
-    Object.assign(gitlab.mr, { pipeline: 'success', status: 'not_approved' });
+    Object.assign(gitlab.mr, { pipeline: 'success', status: 'discussions_not_resolved' });
+    await refresh();
+    const long = row('waiting for open discussions');
+    await expect(long).toBeVisible();
+    // A long state goes below the name and does not cut it.
+    expect(await long.getByText('Merge request !1').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    gitlab.mr.status = 'not_approved';
     await refresh();
     await expect(row('waiting for approval')).toBeVisible();
     await page.getByRole('button', { name: 'Thread actions' }).click();
