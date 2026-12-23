@@ -13,7 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, isStatus, type BackupItem, type BackupPreview, type BackupRun, type Backups } from '../../api';
 import {
@@ -192,16 +192,21 @@ export function BackupsSettings({
     }, 2000);
     return () => clearInterval(timer);
   }, [restoring, gaveUp, refresh]);
-  // Once it has gone, the catalogs (Copilot's sign-in) are read again.
+  // Once it has gone, the wait is over and the catalogs (Copilot's sign-in) are read again.
   const [wasRestoring, setWasRestoring] = useState(false);
   if (restoring !== wasRestoring) {
     setWasRestoring(restoring);
     if (!restoring) {
       setStalled(false);
       setGaveUp(false);
-      refreshMeta();
     }
   }
+  const readCatalogs = useEffectEvent(refreshMeta);
+  const ran = useRef(false);
+  useEffect(() => {
+    if (ran.current && !restoring) readCatalogs();
+    ran.current = restoring;
+  }, [restoring]);
 
   useEffect(() => {
     if (preview || !returnTo.current) return;
