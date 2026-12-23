@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
 import { useApi } from '../ApiContext';
-import { Dot } from './common';
+import { Dot } from './common/status';
 import { Button } from './ui/button';
 
 /**
