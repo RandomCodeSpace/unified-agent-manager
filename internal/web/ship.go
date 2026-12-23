@@ -79,9 +79,10 @@ const (
 	shipMergeTries = 2
 	shipMergeWait  = 30 * time.Minute
 	// shipOpenWait is how long after its turn the host may take to list the
-	// request the agent opened, and how long GitLab may take to start a pipeline
-	// for a new head.
-	shipOpenWait = 30 * time.Second
+	// request the agent opened, and how long a busy GitLab may take to start a
+	// pipeline for a new head. To be told too early costs the owner more than
+	// the wait.
+	shipOpenWait = 3 * time.Minute
 	// shipReadTries is how many reads in a row may fail before the owner is
 	// told, and shipHoldMax the longest wait between them.
 	shipReadTries = 5
@@ -157,8 +158,10 @@ func (s *webSession) shipViewLocked() ShipView {
 		return ShipView{}
 	}
 	v := ShipView{State: w.State, Reason: w.Reason, Ref: w.Ref, URL: w.URL, Base: w.Base, Merge: w.Merge}
-	if w.State == shipNeedsYou && (busy(s.state()) || s.retry != nil) {
-		// A turn of the owner's works on it, or uam tries one again.
+	inLine := len(s.queue) > 0 && s.queue[0].Waits
+	if w.State == shipNeedsYou && (busy(s.state()) || s.retry != nil || inLine) {
+		// A turn of the owner's works on it or waits to start, or uam tries
+		// one again.
 		v.State, v.Reason = shipFixing, ""
 	} else if (w.State == shipFixing || w.State == shipConflict) && s.ciLoop != nil {
 		v.Round, v.Of = s.ciLoop.Rounds, maxCIRounds
@@ -172,7 +175,7 @@ func (s *webSession) shipViewLocked() ShipView {
 		v.Held = "budget"
 	case s.state() == StateCancelled || s.ownerStop != 0:
 		v.Held = "stopped"
-	case s.queuePaused && len(s.queue) > 0:
+	case s.queuePaused && len(s.queue) > 0 && !inLine:
 		v.Held = "queue"
 	}
 	return v
@@ -427,11 +430,14 @@ func (m *Manager) dropShipLocked(s *webSession) {
 		if q := s.queueSending; q != nil && s.ships(q.RequestID) {
 			s.shipDropped = q.RequestID
 		}
-		n := len(s.queue)
+		n, leads := len(s.queue), len(s.queue) > 0 && s.ships(s.queue[0].RequestID)
 		s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool { return s.ships(q.RequestID) })
 		if len(s.queue) != n {
 			s.queueChanged = true
 			s.queuePaused = s.queuePaused && len(s.queue) > 0
+		}
+		if leads {
+			m.forgetStartLocked(s)
 		}
 	}
 	s.ship = nil

@@ -307,8 +307,10 @@ func TestShipWaitsForTheHeadsOwnChecks(t *testing.T) {
 	lab.ship(true)
 	lab.openRequest()
 	lab.want(shipChecks, "")
+	lab.later(shipGrace)
+	lab.want(shipChecks, "") // a busy GitLab takes longer than GitHub
 	for range 2 {
-		lab.later(shipGrace)
+		lab.later(shipOpenWait)
 		lab.want(shipNeedsYou, "no pipeline ran for the newest commit")
 	}
 	if lab.merges() != 0 {
@@ -679,6 +681,138 @@ func TestShipNeedsNobodyDuringARetry(t *testing.T) {
 	s.retry = &FailureRetry{Attempt: 1, Of: 3}
 	if v := s.shipViewLocked(); v.needsYou() || v.State != shipFixing || v.Reason != "" {
 		t.Fatalf("during the wait = %+v", v)
+	}
+}
+
+// With as many Threads at work as the owner allows, a Ship's message waits in
+// the line like any other, and so does the owner's answer to a stuck one: the
+// Ship is neither stuck nor on hold meanwhile, and its turn has the click's
+// permission when it comes.
+func TestShipWaitsInTheLine(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	setLimit(t, h.m, 1)
+	if _, err := h.m.SetMode(h.id, string(store.ModeSafe)); err != nil {
+		t.Fatal(err)
+	}
+	project := summaryOf(t, h.m, h.id).ProjectID
+	atWork := func(name string) func() {
+		sum := launchNamed(t, h.m, project, name, nil)
+		waitWorks(t, h.m, sum)
+		return func() { convOf(t, h.ts.prov, sum).EmitTurn(agentapi.TurnCompleted, "") }
+	}
+	allowed := func(id string) {
+		t.Helper()
+		if !h.ask(id, "git push -u origin "+h.branch, h.wt) {
+			t.Error("not allowed in " + id)
+		}
+	}
+	end := atWork("other")
+	h.ship(true)
+	h.waits(shipOpening)
+	end()
+	h.turn(1, func() {
+		allowed("the opening turn")
+		h.push("work.txt", "work\n")
+		h.set(func(h *shipHost) { h.state, h.status = "opened", "conflict" })
+	})
+	end = atWork("another")
+	h.pass()
+	h.waits(shipConflict)
+	end()
+	h.turn(2, func() { allowed("a round") })
+	h.want(shipNeedsYou, "the conflict with main is still there")
+	end = atWork("one more")
+	mustSubmit(t, h.m, h.id, "solve it like this", mustUUID(t), ModeSend, SubmissionQueued)
+	h.waits(shipFixing)
+	h.m.mu.Lock()
+	needs := h.m.needsYouLocked()
+	h.m.mu.Unlock()
+	if needs != 0 {
+		t.Errorf("needs you = %d", needs)
+	}
+	end()
+	h.turn(3, nil)
+
+	// A pause holds what the owner queued, not what waits to start before it.
+	s := &webSession{base: StateIdle, activeTiming: -1, queuePaused: true, ship: &store.WebShip{State: shipOpening}, queue: []QueuedPrompt{{Waits: true}, {}}}
+	if v := s.shipViewLocked(); v.Held != "" {
+		t.Errorf("held by a pause that does not hold it: %+v", v)
+	}
+}
+
+// waits checks that h's Thread waits for a place in the line with its Ship in
+// state, which is neither stuck nor on hold.
+func (h *shipHost) waits(state string) {
+	h.t.Helper()
+	waitUntil(h.t, "the Thread to wait", func() bool { return summaryOf(h.t, h.m, h.id).Waiting.Reason == "limit" })
+	if v := h.view(); v.State != state || v.Held != "" || v.needsYou() {
+		h.t.Fatalf("while it waits = %+v, want %s", v, state)
+	}
+}
+
+// A Ship's turn that a restart cut waits in the line too, and is still the
+// Ship's when it goes on.
+func TestShipsCutTurnWaitsInTheLine(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	setLimit(t, h.m, 2)
+	_, err := h.m.UpdateSettings(SettingsPatch{ResumeTurns: ptr(store.ResumeAlways)})
+	noErr(t, err)
+	mine := summaryOf(t, h.m, h.id)
+	other := launchNamed(t, h.m, mine.ProjectID, "other", nil)
+	waitWorks(t, h.m, other)
+	convOf(t, h.ts.prov, other).EmitTurn(agentapi.TurnWorking, "")
+	h.ship(true)
+	waitUntil(t, "the message", func() bool { return len(sentTexts(h.conv)) == 1 })
+	h.conv.EmitTurn(agentapi.TurnWorking, "")
+	h.m.mu.Lock()
+	h.m.sessions[h.id].mode = store.ModeSafe
+	h.m.mu.Unlock()
+	st := h.m.store
+	noErr(t, h.m.Shutdown(context.Background()))
+	noErr(t, st.Update(func(cfg *store.Config) error { cfg.WebSettings.ThreadLimit = 1; return nil }))
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.AddConversation(mine.ConversationID, nil)
+	prov.AddConversation(other.ConversationID, nil)
+	h.start(st, prov)
+	h.ts.prov = prov
+	waitWorks(t, h.m, other) // its turn began first
+	h.waits(shipOpening)
+	convOf(t, prov, other).EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the turn to go on", func() bool { return len(sentIn(prov, mine)) == 1 })
+	h.conv = convOf(t, prov, mine)
+	text := h.turn(1, func() {
+		if !h.ask("push", "git push -u origin "+h.branch, h.wt) {
+			t.Error("the turn that goes on is the Ship's no more")
+		}
+	})
+	if !strings.Contains(text, "UAM restarted during your last turn") {
+		t.Fatalf("message = %s", text)
+	}
+}
+
+// Stop shipping gives back the place that a worktree's setup kept for the
+// Ship's message.
+func TestStopShipGivesBackThePlace(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	setLimit(t, h.m, 1)
+	other := launchNamed(t, h.m, summaryOf(t, h.m, h.id).ProjectID, "other", nil)
+	waitWorks(t, h.m, other)
+	h.ship(true)
+	h.waits(shipOpening)
+	h.m.mu.Lock()
+	s := h.m.sessions[h.id]
+	s.placed = true
+	h.m.mu.Unlock()
+	if _, err := h.m.StopShip(h.id); err != nil {
+		t.Fatal(err)
+	}
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	if s.placed || len(s.queue) != 0 {
+		t.Fatalf("placed %v, queue %+v", s.placed, s.queue)
 	}
 }
 
