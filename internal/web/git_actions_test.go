@@ -144,6 +144,30 @@ func TestGitInitOnlyOutsideARepository(t *testing.T) {
 	}
 }
 
+// A set-up git cannot do, or one while a Task works in the folder, is refused
+// and says why.
+func TestGitInitRefusals(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	g := newGitTask(t, dir)
+	if err := g.m.GitInit(t.Context(), "missing"); statusOf(err) != http.StatusNotFound {
+		t.Fatalf("missing thread = %v", err)
+	}
+	setSession(g.m, g.id, func(s *webSession) { s.base = StateWorking })
+	if reply := g.init(http.StatusConflict); reply["code"] != codeGitBusy {
+		t.Fatalf("init while busy = %v", reply)
+	}
+	setSession(g.m, g.id, func(s *webSession) { s.base = StateIdle })
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a read-only folder")
+	}
+	noErr(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if reply := g.init(http.StatusConflict); !strings.Contains(fmt.Sprint(reply["error"]), "git init failed") {
+		t.Fatalf("init in a read-only folder = %v", reply)
+	}
+}
+
 // setEdits records paths as the Task's edits, as its edit tools would.
 func setEdits(m *Manager, id string, known bool, paths ...string) {
 	setSession(m, id, func(s *webSession) {

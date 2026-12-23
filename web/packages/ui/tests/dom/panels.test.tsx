@@ -91,16 +91,20 @@ describe('changes', () => {
 
   test('Set up git here reads Changes again at once, without waiting for a poll', async () => {
     const { user } = await openTask('t6');
-    // The mock refuses while p2's Threads work; the service's answer is not what this checks.
-    const init = vi.spyOn(api, 'gitInit').mockResolvedValue(undefined);
-    onTestFinished(() => init.mockRestore());
-    const fetch = vi.spyOn(window, 'fetch');
+    // The mock refuses while p2's Threads work, so the service's answer is given here.
+    const real = window.fetch;
+    const inits: string[] = [];
+    const fetch = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/git/init')) return real(input, init);
+      inits.push(`${init?.method} ${String(input)}`);
+      return new Response(null, { status: 204 });
+    });
     onTestFinished(() => fetch.mockRestore());
     const reads = () =>
       fetch.mock.calls.filter(([input]) => String(input).includes('/api/sessions/t6/changes?scope=task')).length;
     await user.click(await screen.findByRole('button', { name: 'Not a Git repository' }));
     await user.click(await screen.findByRole('button', { name: 'Set up git here' }));
-    expect(init).toHaveBeenCalledWith('t6');
+    expect(inits).toEqual(['POST /api/sessions/t6/git/init']);
     await waitFor(() => expect(reads()).toBe(1));
   });
 
