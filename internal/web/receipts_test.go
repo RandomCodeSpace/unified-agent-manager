@@ -171,17 +171,6 @@ func TestReplyClaims(t *testing.T) {
 			t.Errorf("%q\n got %q\nwant %q", text, got, want)
 		}
 	}
-	// A reply full of open quote marks or of the words the rules look for is read in linear time.
-	for _, text := range []string{
-		strings.Repeat("“", 50_000), strings.Repeat("“ \"x ", 10_000) + "I updated `a.go`.", strings.Repeat("`", 50_001),
-		strings.Repeat("it says ", 6_000) + "x", strings.Repeat("someone else ", 4_000) + "x",
-	} {
-		started := time.Now()
-		replyClaims(text)
-		if took := time.Since(started); took > 2*time.Second {
-			t.Errorf("%.12s… took %v", text, took)
-		}
-	}
 }
 
 // What the record says of a tests claim, by the turn's last test run.
@@ -503,6 +492,12 @@ func TestLongRepliesAreReadInLinearTime(t *testing.T) {
 		"dots that end no sentence":      fill("a.b.c. d. ", 400_000),
 		"abbreviations":                  fill("e.g. x ", 200_000),
 		"semicolons":                     fill("a;", 200_000),
+		// Open quote marks and the words the rules look for.
+		"open marks":          strings.Repeat("“", 50_000),
+		"open marks and text": strings.Repeat("“ \"x ", 10_000) + "I updated `a.go`.",
+		"open code marks":     strings.Repeat("`", 50_001),
+		"it says":             strings.Repeat("it says ", 6_000) + "x",
+		"someone else":        strings.Repeat("someone else ", 4_000) + "x",
 	} {
 		// The quickest of a few readings: a busy machine slows one, not each.
 		quickest := time.Hour
