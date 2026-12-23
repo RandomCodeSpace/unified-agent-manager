@@ -1841,7 +1841,8 @@ type Interaction struct {
 	// Detail is display text: command, paths, patterns, or tool arguments.
 	Detail string `json:"detail,omitempty"`
 	// Intention is the agent's own one-line reason for a permission request,
-	// when the provider sends one.
+	// when the provider sends one, else the provider's summary of what the
+	// request's command does.
 	Intention string      `json:"intention,omitempty"`
 	Plan      *PlanReview `json:"plan,omitempty"`
 	// Options lists permission decisions the provider accepts. Answer.Decision

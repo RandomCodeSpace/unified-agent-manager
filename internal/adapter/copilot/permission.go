@@ -88,7 +88,7 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	}
 	title, detail := describePermission(d)
 	in := &interaction{
-		Interaction: agentapi.Interaction{ID: d.RequestID, Kind: agentapi.InteractionPermission, Title: title, Detail: clip(detail, maxToolText), Intention: permissionIntention(d.PromptRequest), State: agentapi.InteractionPending, Time: at, AgentID: agentID, ToolCallID: permissionToolCallID(d.PermissionRequest), Assisted: assistedReview(d, c.assistedModel), LeavesSandbox: leavesSandbox(d)},
+		Interaction: agentapi.Interaction{ID: d.RequestID, Kind: agentapi.InteractionPermission, Title: title, Detail: clip(detail, maxToolText), Intention: permissionIntention(d), State: agentapi.InteractionPending, Time: at, AgentID: agentID, ToolCallID: permissionToolCallID(d.PermissionRequest), Assisted: assistedReview(d, c.assistedModel), LeavesSandbox: leavesSandbox(d)},
 		decisions:   map[string]rpc.PermissionDecision{},
 		accepts:     d.ApprovalPolicy != nil && d.ApprovalPolicy.CanAcceptAssistedApproval,
 	}
@@ -335,10 +335,36 @@ func readPermissionFields(request any) (f permissionFields) {
 	return f
 }
 
+// noIntention is the CLI's intention for a shell command the model gave no
+// reason for (CLI 1.0.129).
+const noIntention = "Running command"
+
 // permissionIntention is the model's stated reason for a shell, write, read
-// or URL request, bounded for one line in the permission card.
-func permissionIntention(pr rpc.PermissionPromptRequest) string {
-	return clip(strings.TrimSpace(displaytext.Sanitize(readPermissionFields(pr).Intention)), maxIntention)
+// or URL request, bounded for one line in the permission card. Without one
+// it is the CLI's own summary of what a shell command does, which the CLI has
+// a model write for a command its Assisted reviewer did not approve.
+func permissionIntention(d *rpc.PermissionRequestedData) string {
+	intention := strings.TrimSpace(displaytext.Sanitize(readPermissionFields(d.PromptRequest).Intention))
+	if intention == "" || intention == noIntention {
+		intention = cmp.Or(commandSummary(deref(d.CommandSummary)), intention)
+	}
+	return clip(intention, maxIntention)
+}
+
+// commandSummary puts the CLI's command summary, a sentence or a few bullet
+// lines, on one line.
+func commandSummary(summary string) string {
+	var parts []string
+	for line := range strings.Lines(displaytext.SanitizeText(summary)) {
+		if line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")); line == "" {
+			continue
+		}
+		if n := len(parts); n > 0 && !strings.ContainsAny(parts[n-1][len(parts[n-1])-1:], ".:;!?") {
+			parts[n-1] += "."
+		}
+		parts = append(parts, line)
+	}
+	return strings.Join(parts, " ")
 }
 
 // permissionToolCallID returns the tool call a permission request is for,

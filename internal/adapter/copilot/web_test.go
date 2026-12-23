@@ -1312,6 +1312,32 @@ func TestWebAllowOnceMarkerFollowsApprovalPolicy(t *testing.T) {
 	}
 }
 
+// The CLI's summary of a shell command stands in for a reason the model did
+// not give; the CLI words that as "Running command". Bullet lines read as one
+// line, and a stated reason or no summary changes nothing.
+func TestWebPermissionShowsCommandSummaryWithoutAReason(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	const bullets = "- Deletes the \x1b[31mbuild folder\n- Pushes main to origin\n"
+	for i, tc := range []struct{ intention, summary, want string }{
+		{"", "Deletes the build folder.", "Deletes the build folder."},
+		{"Running command", bullets, "Deletes the build folder. Pushes main to origin"},
+		{"Clean and push", bullets, "Clean and push"},
+		{"Running command", " ", "Running command"},
+		{"", "", ""},
+	} {
+		d := shellRequest(fmt.Sprint("p", i))
+		d.PromptRequest.(*rpc.PermissionPromptRequestCommands).Intention = tc.intention
+		if tc.summary != "" {
+			d.CommandSummary = &tc.summary
+		}
+		h.fs.onEvent(ev(fmt.Sprint("e", i), d))
+		if got := h.sink.interaction(d.RequestID).Intention; got != tc.want {
+			t.Errorf("intention %q with summary %q shows %q, want %q", tc.intention, tc.summary, got, tc.want)
+		}
+	}
+}
+
 // The model's stated reason reaches the interaction, sanitized and bounded;
 // a kind without one carries none.
 func TestWebPermissionCarriesIntention(t *testing.T) {

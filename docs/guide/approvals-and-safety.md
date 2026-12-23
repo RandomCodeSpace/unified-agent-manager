@@ -26,7 +26,9 @@ provider rules can also refuse an action before you see a card.
 
 Open the Thread marked as needing input. Choose **Show** if the request
 is out of view. Review the command, path, proposed changes or URL and
-any reason the agent supplied. Choose **Allow once** or **Deny**.
+any reason the agent supplied. In Assisted, a command without a reason
+can show Copilot's summary of what it does. A model writes that summary,
+so check the command itself. Choose **Allow once** or **Deny**.
 When Copilot offers **Allow for this session**, read its scope first.
 It can cover later actions without another prompt.
 

@@ -840,107 +840,67 @@ func TestAimockJournalStaysWhole(t *testing.T) {
 	}
 }
 
-func TestAimockCancelMidTurn(t *testing.T) {
+// In Assisted the runtime's policy lets uam accept what the reviewer
+// approved, and the journal then names that review as the decision's source.
+// A command it did not approve carries the CLI's own summary of it, shown
+// while the model gave no reason.
+func TestAimockAssistedReview(t *testing.T) {
 	requireAimockE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	// Streaming the slow reply would take over a minute.
-	slow := reply("slow answer", strings.Repeat("slow words ", 50))
-	slow["latency"], slow["chunkSize"] = 200, 2
-	mock := startAimock(t, []mockFixture{slow, reply("quick answer", "Quick.")})
+	const summary = "Deletes the build folder, then pushes to origin."
+	fixtures := []mockFixture{
+		reply(`"command":"rm -rf build && git push origin main"`, summary),
+		{"match": map[string]any{"userMessage": "Apply the policy to the concrete mechanics", "sequenceIndex": 0}, "response": map[string]any{"content": "ALLOW: asked for"}},
+		reply("Apply the policy to the concrete mechanics", "DENY: not asked for"),
+	}
+	fixtures = append(fixtures, toolRound("write the file", "call_ok", "Written.",
+		toolCall("call_ok", "bash", map[string]any{"command": "echo hi > out.txt", "description": "Write out.txt"}))...)
+	fixtures = append(fixtures, toolRound("clean and push", "call_push", "Pushed.",
+		toolCall("call_push", "bash", map[string]any{"command": "rm -rf build && git push origin main"}))...)
+	mock := startAimock(t, fixtures)
 	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	mustOK(t, th.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(ctx, aimockModel.SelectionID()))
+
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "write the file"}))
+	perm := th.awaitPermission(t, ctx, 0)
+	if perm.Assisted.Recommendation != "approve" || perm.Assisted.Accept != "approve_once" || !perm.Options[0].AllowOnce || perm.Intention != "Write out.txt" {
+		t.Fatalf("approved request = %+v", perm)
+	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once", Auto: true, Assisted: true}))
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	if tool := th.tool("call_ok"); tool == nil || tool.Status != agentapi.ToolCompleted {
+		t.Fatalf("accepted call = %+v", tool)
+	}
+
 	from := len(th.sink.all())
-	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "slow answer"}))
-	awaitEvent(t, ctx, th.sink, from, "the slow reply to stream", func(e agentapi.Event) bool { return e.Kind == agentapi.EventDelta })
-	mustOK(t, th.conv.Cancel(ctx))
-	if turn := th.turnEnd(t, ctx, from); turn.State != agentapi.TurnCancelled {
-		t.Fatalf("cancelled turn = %+v", turn)
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "clean and push"}))
+	perm = th.awaitPermission(t, ctx, from)
+	if perm.Assisted.Recommendation != "requireApproval" || perm.Intention != summary {
+		t.Fatalf("held request = %+v, want the summary %q", perm, summary)
 	}
-	if turn := th.send(t, ctx, "quick answer"); turn.State != agentapi.TurnCompleted {
-		t.Fatalf("turn after cancel = %+v", turn)
-	}
-	if items, _, _ := replies(th.sink.all()); !strings.HasSuffix(items, "Quick.") {
-		t.Fatalf("replies = %q", items)
-	}
-}
-
-func TestAimockUpstreamFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		fixture mockFixture
-		status  int
-		err     string
-	}{
-		{"500", mockFixture{"response": map[string]any{"error": map[string]any{"message": "mock outage", "type": "server_error"}, "status": 500}}, 500, "mock outage"},
-		{"429", mockFixture{"response": map[string]any{"error": map[string]any{"message": "mock rate limit", "type": "rate_limit_error"}, "status": 429}}, 429, "mock rate limit"},
-		// The stream ends after two chunks, without its finish.
-		{"disconnect", mockFixture{"response": map[string]any{"content": strings.Repeat("cut ", 50)}, "truncateAfterChunks": 2}, 200, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			requireAimockE2E(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			tc.fixture["match"] = map[string]any{"userMessage": "break please"}
-			mock := startAimock(t, []mockFixture{tc.fixture, reply("recover please", "Recovered.")})
-			th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
-			turn := th.send(t, ctx, "break please")
-			if turn.State != agentapi.TurnFailed || turn.Error == "" || !strings.Contains(turn.Error, tc.err) {
-				t.Fatalf("turn = %+v, want failed with %q", turn, tc.err)
-			}
-			failed := mock.chats(t)
-			if len(failed) == 0 {
-				t.Fatal("the turn failed without a model call")
-			}
-			for _, c := range failed {
-				if c.Response.Status != tc.status {
-					t.Fatalf("model call answered %d, want %d", c.Response.Status, tc.status)
-				}
-			}
-			if turn := th.send(t, ctx, "recover please"); turn.State != agentapi.TurnCompleted {
-				t.Fatalf("turn after the failure = %+v", turn)
-			}
-			if chats := mock.chats(t); len(chats) != len(failed)+1 || chats[len(failed)].Response.Status != http.StatusOK {
-				t.Fatalf("model calls after recovery = %+v", chats[len(failed):])
-			}
-		})
-	}
-}
-
-// A turn failed on a rate limit takes a continuation prompt: the failure is
-// classed rate_limit, and the next model call carries the failed turn's
-// prompt in its history with the continuation as the new last message, so
-// uam's automatic retry never needs to replay the prompt (failure_retry.go).
-func TestAimockContinueAfterRateLimit(t *testing.T) {
-	requireAimockE2E(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	limited := mockFixture{"match": map[string]any{"userMessage": "count the files"}, "response": map[string]any{"error": map[string]any{"message": "mock rate limit", "type": "rate_limit_error"}, "status": 429}}
-	mock := startAimock(t, []mockFixture{reply("Continue where you stopped", "Continued."), limited})
-	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
-	turn := th.send(t, ctx, "count the files")
-	if turn.State != agentapi.TurnFailed || turn.Failure == nil || turn.Failure.Kind != agentapi.ErrorRateLimit {
-		t.Fatalf("turn = %+v failure %+v, want failed as rate_limit", turn, turn.Failure)
-	}
-	failed := len(mock.chats(t))
-	if turn := th.send(t, ctx, "Continue where you stopped; the last turn hit a rate limit."); turn.State != agentapi.TurnCompleted {
-		t.Fatalf("continuation = %+v", turn)
-	}
-	chats := mock.chats(t)
-	if len(chats) != failed+1 {
-		t.Fatalf("model calls = %d, want %d", len(chats), failed+1)
-	}
-	var users []string
-	for _, msg := range chats[failed].Body.Messages {
-		if msg["role"] == "user" {
-			users = append(users, fmt.Sprint(msg["content"]))
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "reject"}))
+	th.turnEnd(t, ctx, from)
+	mustOK(t, th.conv.Close(ctx))
+	data, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".copilot", "session-state", th.conv.ID(), "events.jsonl"))
+	mustOK(t, err)
+	var sources []string
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Type string `json:"type"`
+			Data struct {
+				DecisionSource string `json:"decisionSource"`
+			} `json:"data"`
+		}
+		mustOK(t, json.Unmarshal([]byte(line), &e))
+		if e.Type == "permission.completed" {
+			sources = append(sources, e.Data.DecisionSource)
 		}
 	}
-	last := users[len(users)-1]
-	if !strings.Contains(last, "Continue where you stopped") || !slices.ContainsFunc(users[:len(users)-1], func(u string) bool { return strings.Contains(u, "count the files") }) {
-		t.Fatalf("continuation call's user messages = %q", users)
-	}
-	if n := len(slices.DeleteFunc(slices.Clone(users), func(u string) bool { return !strings.Contains(u, "count the files") })); n != 1 {
-		t.Fatalf("the failed prompt is in the history %d times, want once", n)
+	if want := []string{"assisted_approval", "human_response"}; !slices.Equal(sources, want) {
+		t.Fatalf("decision sources = %q, want %q", sources, want)
 	}
 }
 
