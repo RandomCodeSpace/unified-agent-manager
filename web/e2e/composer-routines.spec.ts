@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MOCK_MODEL, conversation, expect, newThread, openHome, openRoutines, send, test } from './harness';
+import { MOCK_MODEL, conversation, expect, newThread, openHome, openRoutines, send, test, toPhone } from './harness';
 import { script } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -263,7 +263,7 @@ test('a Project is one card with a two-line row per routine: a press anywhere on
     // The chip took no room of the row's.
     expect(await height(first)).toBeLessThanOrEqual(70);
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await toPhone(page);
     const top = async (text: string | RegExp) => (await first.getByText(text).boundingBox())!;
     const parts = [await top('Every weekday at'), await top('Not run yet'), await top('Run now')];
     for (const part of parts) expect(part.x + part.width).toBeLessThanOrEqual(390);
@@ -423,7 +423,7 @@ test('one-time routines whose time came while UAM was off: one runs at the start
     expect(await saved('r1')).toMatchObject({ enabled: false, done_run: expect.any(String) });
 
     // On a phone the date and the time are inside the sheet. A rename alone keeps it done.
-    await page.setViewportSize({ width: 390, height: 844 });
+    await toPhone(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await choose(page, ran, 'Edit');
     const dialog = page.getByRole('dialog');

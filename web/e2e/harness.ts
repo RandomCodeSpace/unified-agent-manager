@@ -451,12 +451,21 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
   ],
 });
 
+/** The expanded sidebar, or the collapsed rail. */
+const sidebar = (page: Page) =>
+  page.getByRole('navigation', { name: 'Threads' }).or(page.getByRole('navigation', { name: 'Sidebar' }));
+
 /** The expanded sidebar and the collapsed rail offer the same actions. */
-function sidebarButton(page: Page, name: string) {
-  return page
-    .getByRole('navigation', { name: 'Threads' })
-    .or(page.getByRole('navigation', { name: 'Sidebar' }))
-    .getByRole('button', { name, exact: true });
+const sidebarButton = (page: Page, name: string) => sidebar(page).getByRole('button', { name, exact: true });
+
+/**
+ * Makes the open page a phone's. Its styles follow the window at once, but the sidebar leaves its column, and a press
+ * opens a sheet in place of a menu, only once a script has seen the new size: until then a measure is of neither.
+ */
+export async function toPhone(page: Page, size = { width: 390, height: 844 }) {
+  await page.setViewportSize(size);
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
 }
 
 export async function openNewThread(page: Page) {

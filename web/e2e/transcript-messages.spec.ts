@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState } from './harness';
+import { conversation, expect, send, startThread, test, threadState, toPhone } from './harness';
 import { yolo } from './transcript-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
@@ -437,7 +437,7 @@ test('plain code in my message stays still under the pointer, a phone table give
   await page.emulateMedia({ colorScheme: 'light' });
 
   // On a phone the figure columns take their content's width and cells keep a narrower gutter, so each path keeps one line.
-  await page.setViewportSize({ width: 390, height: 844 });
+  await toPhone(page);
   const table = conv.getByRole('region', { name: 'Table: File, Added, Removed' });
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(2);

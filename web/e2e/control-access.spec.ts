@@ -4,7 +4,18 @@ import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { axeFaults, forcedEdges, reactions } from './access-helpers';
 import { attach, sendBy, toolsButton, uploadsDone } from './composer-helpers';
-import { askArgs, conversation, expect, openHome, send, startThread, test, threadState, type Model } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  toPhone,
+  type Model,
+} from './harness';
 import { autopilotOn, openSettings } from './settings-helpers';
 
 const PHONE = { width: 390, height: 844 };
@@ -14,12 +25,6 @@ const EXCEPTIONS: [name: RegExp, why: string][] = [
   [/^a "(docs|Create one on GitHub|[0-9a-f]{7})"$/, 'a link in a sentence is as high as its line'],
   [/^button "Comment on (removed )?line \d+"$/, 'a diff line is as high as its text; the whole line takes the tap'],
 ];
-
-/** Makes the open page a phone's, and waits until the sidebar has gone into its drawer. */
-async function toPhone(page: Page) {
-  await page.setViewportSize(PHONE);
-  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
-}
 
 /** Holds what is on screen in `root` to 44px for a finger and an edge in forced colours. */
 async function usable(page: Page, root: Locator): Promise<number> {
