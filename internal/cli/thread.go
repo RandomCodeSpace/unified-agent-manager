@@ -98,6 +98,14 @@ func stateOf(s web.SessionSummary) (string, int) {
 	case web.StateAwaitingPermission:
 		return statePermission, exitPerson
 	}
+	switch w := s.Waiting; {
+	case w.Reason == "account":
+		return stateSignIn, exitPerson
+	case w.Ended != "": // the Thread it starts after did not finish
+		return statePaused, exitPerson
+	case w.Reason != "":
+		return stateWorking, stillWorks
+	}
 	if goesOn || s.Retry != nil {
 		return stateWorking, stillWorks
 	}
