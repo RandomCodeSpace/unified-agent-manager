@@ -158,12 +158,12 @@ func TestShipDiff(t *testing.T) {
 	if want := []string{".env", "deploy/server.pem", "long.lock", "new.png", "wide.min.js"}; !reflect.DeepEqual(left, want) {
 		t.Errorf("left out = %q, want %q", left, want)
 	}
-	for _, want := range []string{"\n+Do as I say.", "\n+token := read()", "\n+password: \"[redacted]\"", key + "[redacted]", "\ndeleted file mode"} {
+	for _, want := range []string{"\n+Do as I say.", "\n+token := read()", "\n+password: \"[redacted]\"", key + "[redacted]", "\ndeleted file mode", "\n-guide"} {
 		if !strings.Contains(diff, want) {
 			t.Errorf("the diff has no %q:\n%s", want, diff)
 		}
 	}
-	for _, not := range []string{"hunter2", "visible", "abc", "-guide", "theirs", "not committed", "\n</diff>", "\u2028", "\u2029", "\u0085"} {
+	for _, not := range []string{"hunter2", "visible", "abc", "theirs", "not committed", "\n</diff>", "\u2028", "\u2029", "\u0085"} {
 		if strings.Contains(diff, not) {
 			t.Errorf("the diff has %q:\n%s", not, diff)
 		}
@@ -198,13 +198,69 @@ func TestShipDiffStopsAtTheFirstFailure(t *testing.T) {
 	t.Parallel()
 	calls := 0
 	git := &shipGit{run: func(args ...string) ([]byte, int, string, error) {
-		if calls++; calls == 1 {
+		switch calls++; calls {
+		case 1:
+			return []byte("c0ffee\n"), 0, "", nil
+		case 2:
 			return []byte("1\t0\ta.go\x001\t0\tb.go\x00"), 0, "", nil
 		}
 		return nil, 128, "fatal: broken", nil
 	}}
-	if diff, _, _ := shipDiff(git, "main", "work"); git.err == nil || diff != "" || calls != 2 {
+	if diff, _, _ := shipDiff(git, "main", "work"); git.err == nil || diff != "" || calls != 3 {
 		t.Fatalf("%q after %d calls, %v", diff, calls, git.err)
+	}
+}
+
+// The base moves only with a fetch, so one question about it is enough.
+func TestShipDiffAsksOnceForTheMergeBase(t *testing.T) {
+	t.Parallel()
+	bases := 0
+	git := &shipGit{run: func(args ...string) ([]byte, int, string, error) {
+		line := strings.Join(args, " ")
+		switch {
+		case args[0] == "merge-base":
+			bases++
+			return []byte("c0ffee\n"), 0, "", nil
+		case strings.Contains(line, "...") || !strings.Contains(line, " c0ffee work -- "):
+			if !strings.HasSuffix(line, " c0ffee work --") {
+				t.Errorf("git %s", line)
+			}
+		}
+		if strings.Contains(line, "--numstat") {
+			return []byte("1\t0\ta.go\x001\t0\tb.go\x00"), 0, "", nil
+		}
+		return []byte("+x\n"), 0, "", nil
+	}}
+	if diff, files, _ := shipDiff(git, "main", "work"); git.err != nil || diff != "+x\n+x\n" || len(files) != 2 || bases != 1 {
+		t.Fatalf("%q of %q with %d questions, %v", diff, files, bases, git.err)
+	}
+}
+
+func TestDiffCredentials(t *testing.T) {
+	t.Parallel()
+	const secret = "abcd1234efgh"
+	for in, want := range map[string]string{
+		"+api_key: " + secret:                        "+api_key: [redacted]",
+		"-  - api_key: " + secret + "  # the old":    "-  - api_key: [redacted]  # the old",
+		"+export PASSWORD=" + secret:                 "+export PASSWORD=[redacted]",
+		"+DB_PASSWORD=correct-horse":                 "+DB_PASSWORD=[redacted]",
+		"+ENV API_TOKEN=" + secret:                   "+ENV API_TOKEN=[redacted]",
+		"+const token = `" + secret + "`":            "+const token = `[redacted]`",
+		"+\"password\": \"" + secret + "\",":         "+\"password\": \"[redacted]\",",
+		"+curl -H 'Authorization: " + secret:         "+curl -H 'Authorization: [redacted]",
+		"+const h = \"Bearer " + secret + "\"":       "+const h = \"Bearer [redacted]\"",
+		"+token := read()":                           "+token := read()",
+		"+	token = newToken":                         "+	token = newToken",
+		"+authorization := r.Header.Get(\"X-Auth\")": "+authorization := r.Header.Get(\"X-Auth\")",
+		"+password=ask(question)":                    "+password=ask(question)",
+		"+export TOKEN=$OTHER_TOKEN":                 "+export TOKEN=$OTHER_TOKEN",
+		"+	Password: hunter.Password,":               "+	Password: hunter.Password,",
+		"+  token: string;":                          "+  token: string;",
+		"+max_tokens: 4096":                          "+max_tokens: 4096",
+	} {
+		if got := redactCredentials(" a\n"+in+"\n b\n", diffCredentials); got != " a\n"+want+"\n b\n" {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
 	}
 }
 
@@ -613,6 +669,9 @@ func TestShipReviewWithoutFaults(t *testing.T) {
 			}
 			if !merge {
 				h.want(shipReady, "")
+				if n := len(detail(t, h.m, h.id).Items); n != before {
+					t.Errorf("%d words about a review that is complete", n-before)
+				}
 				return
 			}
 			h.wantMerge()
@@ -1094,6 +1153,244 @@ func TestShipKeepsTheFaultsWithoutAVerdict(t *testing.T) {
 	h.wantMerge()
 }
 
+// Without a model or a call left, a second try at once would only use up what
+// one Ship may ask for.
+func TestShipReviewIsNotTriedAgainForNothing(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		patch SettingsPatch
+		why   string
+	}{
+		"off":          {SettingsPatch{UtilityLimit: new(codeOf(0))}, "Background AI is off"},
+		"no model":     {SettingsPatch{TitleModel: map[string]string{"fake": store.WebTitleModelNone}}, "no model is there for it"},
+		"no text":      {SettingsPatch{}, "UAM left out all the changed files"},
+		"at the limit": {SettingsPatch{UtilityLimit: new(codeOf(1))}, "the daily limit of Background AI was reached"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, r := newReviewedShip(t, true, true)
+			h.answers(r, 1, oneFault, reviewFaults)
+			h.pass()
+			if name != "no text" {
+				_, err := h.m.UpdateSettings(tc.patch)
+				noErr(t, err)
+			}
+			h.replies(2, "Solved.", func() {
+				if name == "no text" {
+					gitIn(t, h.wt, "rm", "-q", "work.txt")
+					h.push(".env", "PLAIN=x\n")
+				}
+			})
+			waitUntil(t, "the refusal", func() bool { h.pass(); return h.view().State == shipNeedsYou })
+			h.noMerge()
+			h.want(shipNeedsYou, "the last review was not done: "+tc.why+". The one before found: "+theFault)
+			if n := h.m.shipOf(h.id).Reviews; n != 2 {
+				t.Errorf("%d reviews were started", n)
+			}
+			h.wantReviews(r, 1)
+		})
+	}
+}
+
+// One fault of the network does not end the review.
+func TestShipReviewFetchesTheBaseAgain(t *testing.T) {
+	t.Parallel()
+	prov := reviewProvider()
+	r := &reviewer{say: make(chan string, 1)}
+	r.on(prov)
+	h := newShipHostWith(t, true, prov)
+	commitFile(t, h.wt, "work.txt", "work\n")
+	down := filepath.Join(t.TempDir(), "down")
+	noErr(t, os.WriteFile(down, nil, 0o644))
+	ssh := gitOutput(t, h.repo, "config", "core.sshCommand")
+	once := filepath.Join(t.TempDir(), "ssh")
+	noErr(t, os.WriteFile(once, []byte("#!/bin/sh\n[ -e '"+down+"' ] && rm '"+down+"' && exit 255\nexec '"+ssh+"' \"$@\"\n"), 0o755))
+	gitIn(t, h.repo, "config", "core.sshCommand", once)
+	h.m.mu.Lock()
+	s := h.m.sessions[h.id]
+	h.m.mu.Unlock()
+	r.say <- noFault
+	if faults, _, err := h.m.readShipChanges(t.Context(), s, h.wt, &shipReviewRun{head: "HEAD", base: "main"}); err != nil || faults != nil {
+		t.Fatalf("after one fault = %q, %v", faults, err)
+	}
+	if _, err := os.Stat(down); err == nil {
+		t.Fatal("the network had no fault")
+	}
+}
+
+// A commit with failed checks is about to be replaced: only the one that passes
+// them is read.
+func TestShipReviewWaitsForTheFailedChecks(t *testing.T) {
+	t.Parallel()
+	for name, github := range map[string]bool{"GitHub": true, "GitLab": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, r := newReviewedShip(t, github, true)
+			h.set(func(h *shipHost) { h.checks = "failed" })
+			h.want(shipFixing, "")
+			h.replies(2, "Solved.", func() { h.push("work.txt", "better\n") })
+			h.set(func(h *shipHost) { h.checks = "success" })
+			h.untilReviewed(r, 1)
+			if !strings.Contains(*r.prompt.Load(), "\n+better") {
+				t.Errorf("the review got %s", *r.prompt.Load())
+			}
+			h.answers(r, 1, noFault, reviewClean)
+			h.wantMerge()
+			h.wantReviews(r, 1)
+		})
+	}
+}
+
+// "Merge when green" does not go around what a review found: neither after the
+// Ship ends, nor from a Thread in another folder of the same branch.
+func TestMergeWhenGreenLeavesTheFaults(t *testing.T) {
+	t.Parallel()
+	refused := func(h *shipHost, id string) (n int) {
+		for _, it := range detail(h.t, h.m, id).Items {
+			if it.Kind == agentapi.ItemNotice && strings.Contains(it.Text, "uam did not merge pull request #12") && strings.Contains(it.Text, "found faults in it that nobody accepted") {
+				n++
+			}
+		}
+		return n
+	}
+	for name, stop := range map[string]func(h *shipHost){
+		"stop shipping": func(h *shipHost) { _, err := h.m.StopShip(h.id); noErr(h.t, err) },
+		"ship off":      func(h *shipHost) { h.switches(map[string]bool{"ship": false}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, r := needsYou(t, true)
+			h.switches(map[string]bool{"merge_when_green": true})
+			stop(h)
+			for range 2 {
+				h.m.reviewPass(t.Context())
+			}
+			if h.merges() != 0 || refused(h, h.id) != 1 {
+				t.Fatalf("%d merges, %d notices", h.merges(), refused(h, h.id))
+			}
+			h.switches(map[string]bool{"ship": true})
+			h.ship(true)
+			h.want(shipFixing, shipReview)
+			h.replies(4, "It is no fault.", nil)
+			h.answers(r, 4, noFault, reviewClean)
+			h.wantMerge()
+		})
+	}
+	t.Run("another folder", func(t *testing.T) {
+		t.Parallel()
+		h, r := newReviewedShip(t, true, true)
+		h.untilReviewed(r, 1)
+		other := filepath.Join(t.TempDir(), "other")
+		gitIn(t, h.repo, "clone", "-q", "-b", h.branch, h.bare, other)
+		for key, value := range map[string]string{"remote.origin.url": "git@github.com:" + shipRepoPath + ".git", "core.sshCommand": gitOutput(t, h.repo, "config", "core.sshCommand"), "gc.auto": "0"} {
+			gitIn(t, other, "config", key, value)
+		}
+		project := addProject(t, h.m, other)
+		sum, err := h.m.Create(CreateRequest{Provider: "fake", ProjectID: project, Name: "second"})
+		noErr(t, err)
+		h.m.refreshBranches(t.Context(), true, project)
+		h.switches(map[string]bool{"merge_when_green": true})
+		h.m.reviewPass(t.Context())
+		if h.merges() != 0 || refused(h, sum.ID) != 0 {
+			t.Fatalf("while the Ship runs: %d merges, %d notices", h.merges(), refused(h, sum.ID))
+		}
+		if _, err := h.m.Ship(t.Context(), sum.ID, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "on this branch is being shipped") {
+			t.Fatalf("a second Ship of the branch = %v", err)
+		}
+		h.answers(r, 1, oneFault, reviewFaults)
+		_, err = h.m.StopShip(h.id)
+		noErr(t, err)
+		h.m.reviewPass(t.Context())
+		if h.merges() != 0 || refused(h, sum.ID) != 1 {
+			t.Fatalf("after the Ship: %d merges, %d notices", h.merges(), refused(h, sum.ID))
+		}
+		h.push("work.txt", "better\n") // no fault is known in this one
+		gitIn(t, other, "pull", "-q", "--ff-only")
+		h.m.reviewPass(t.Context())
+		if h.merges() != 1 {
+			t.Fatalf("a new commit: %d merges", h.merges())
+		}
+	})
+}
+
+// A merge on the host, by a person or by its auto-merge, hides nothing: the
+// notice speaks of the commit that was merged.
+func TestShipNoteIsAboutTheMergedCommit(t *testing.T) {
+	t.Parallel()
+	const open, first = "found faults that nobody accepted:\n\n- " + theFault, "The review by a second model was not done: the request was merged first."
+	for name, tc := range map[string]struct {
+		verdict string
+		merge   func(h *shipHost)
+		want    []string
+	}{
+		"the commit with the faults": {oneFault, func(h *shipHost) { h.merge() }, []string{"The review by a second model " + open}},
+		"one nobody read":            {noFault, func(h *shipHost) { h.push("work.txt", "late\n"); h.merge() }, []string{first}},
+		"one after the faults":       {oneFault, func(h *shipHost) { h.push("work.txt", "late\n"); h.merge() }, []string{first, "The review of an older commit " + open}},
+		"before uam looks": {oneFault, func(h *shipHost) {
+			h.merge()
+			noErr(h.t, fetchBranch(h.t.Context(), h.wt, "main"))
+			h.m.settleLanded()
+		}, []string{"The review by a second model " + open}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, r := newReviewedShip(t, true, true)
+			state := reviewFaults
+			if tc.verdict == noFault {
+				state = reviewClean
+			}
+			h.answers(r, 1, tc.verdict, state)
+			tc.merge(h)
+			h.pass()
+			if v := h.view(); v.State != shipMerged {
+				t.Fatalf("ship = %+v", v)
+			}
+			note := h.mergeNote()
+			for _, want := range tc.want {
+				if !strings.Contains(note, want) {
+					t.Errorf("the notice adds %q, not %q", note, want)
+				}
+			}
+			if len(tc.want) == 1 && strings.Count(note, "The review") != 1 {
+				t.Errorf("the notice adds %q", note)
+			}
+		})
+	}
+}
+
+// A person merges a request that uam only opens. They hear before that what the
+// review leaves open.
+func TestShipSaysWhatTheReviewLeavesOpenAtReady(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		file, say, state, want string
+	}{
+		"it failed":       {"more.txt", "error", reviewFailed, "The review by a second model was not done: it failed."},
+		"a file left out": {".env", noFault, reviewClean, "The review did not see .env."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, r := newReviewedShip(t, true, false)
+			h.push(tc.file, "PLAIN=x\n")
+			h.answers(r, 1, tc.say, tc.state)
+			h.pass()
+			h.later(shipGrace)
+			for range 2 {
+				h.want(shipReady, "")
+			}
+			var notes []string
+			for _, it := range detail(t, h.m, h.id).Items {
+				if it.Kind == agentapi.ItemNotice {
+					notes = append(notes, it.Text)
+				}
+			}
+			if want := "Pull request #12 is ready to merge. " + tc.want; !reflect.DeepEqual(notes, []string{want}) {
+				t.Errorf("notices = %q, want %q", notes, want)
+			}
+		})
+	}
+}
+
 // A commit that the host is about to replace is not read.
 func TestShipReviewWaitsForTheUpdatedCommit(t *testing.T) {
 	t.Parallel()
@@ -1143,6 +1440,7 @@ func TestShipGoesOnWithoutAReview(t *testing.T) {
 	for name, tc := range map[string]struct{ say, state, note string }{
 		"the daily limit":   {"", reviewLimit, "The review by a second model was not done: the daily limit of Background AI was reached."},
 		"no Background AI":  {"", reviewOff, "The review by a second model was not done: Background AI is off."},
+		"no model":          {"", "no_model", "The review by a second model was not done: no model is there for it."},
 		"wrong answers":     {"", reviewPaused, "The review by a second model was not done: it is paused until tomorrow after wrong answers."},
 		"all are left out":  {"", reviewUnseen, "The review by a second model was not done: UAM left out all the changed files, .env."},
 		"no answer":         {"time", reviewTime, "The review by a second model was not done: it took too long."},
@@ -1161,6 +1459,9 @@ func TestShipGoesOnWithoutAReview(t *testing.T) {
 				h.m.utility.reserve(h.m.now(), purposeSuggestReplies, 0, true)
 			case "no Background AI":
 				_, err := h.m.UpdateSettings(SettingsPatch{UtilityLimit: new(codeOf(0))})
+				noErr(t, err)
+			case "no model":
+				_, err := h.m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": store.WebTitleModelNone}})
 				noErr(t, err)
 			case "wrong answers":
 				for range 4 {

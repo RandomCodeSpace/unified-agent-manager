@@ -482,9 +482,29 @@ func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
 		return errReviewStale
 	}
 	for _, o := range m.sessions {
-		if o != s && !o.removed && (o.shipClick != nil || o.shipping()) && o.workdir == s.workdir {
-			return newError(http.StatusConflict, "“%s” in this folder is being shipped; stop that first", clipRunes(displaytext.Sanitize(firstNonEmpty(o.name, o.title, "A thread")), maxNameRunes))
+		w, where := o.runningShip(), "in this folder"
+		if o == s || o.removed || w == nil {
+			continue
 		}
+		if o.workdir != s.workdir {
+			if w.Repo != ship.Repo || w.Branch != ship.Branch {
+				continue
+			}
+			where = "on this branch"
+		}
+		return newError(http.StatusConflict, "“%s” %s is being shipped; stop that first", clipRunes(displaytext.Sanitize(firstNonEmpty(o.name, o.title, "A thread")), maxNameRunes), where)
+	}
+	return nil
+}
+
+// runningShip is s's Ship while it runs or its click is saved, or nil. The
+// caller holds mu.
+func (s *webSession) runningShip() *store.WebShip {
+	switch {
+	case s.shipClick != nil:
+		return s.shipClick.ship
+	case s.shipping():
+		return s.ship
 	}
 	return nil
 }
@@ -911,7 +931,7 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 	if m.queueReviewRound(id, ship.Branch, req) {
 		return nil
 	}
-	moving := v.hold == holdConflict || v.hold == holdBehind && ship.Merge
+	moving := v.hold == holdConflict || v.hold == holdBehind && ship.Merge || v.checks == checksFailed
 	reviewing, held := m.shipReviewStep(id, ship, at, stale, moving)
 	if held {
 		return nil
@@ -942,7 +962,7 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 	case reviewing != "":
 		m.shipTo(id, ship, shipChecks, reviewing)
 	case !ship.Merge:
-		m.shipTo(id, ship, shipReady, "")
+		m.shipIsReady(id, ship)
 	default:
 		if ship.State != shipMerging {
 			if asked, err := m.shipAskFiles(ctx, id, ship, at, stale); asked || err != nil {
@@ -1526,19 +1546,25 @@ func (m *Manager) shipEnded(ctx context.Context, id string, ship *store.WebShip,
 	}
 	before := m.summaryLocked(s)
 	if merged {
-		text += m.shipReviewNoteLocked(s)
+		m.noteShipLocked(s, "", text+m.shipReviewNoteLocked(s, v.head, v.base))
 		m.setShipLocked(s, shipMerged, "")
 		m.persistLocked(s)
 	} else {
+		m.noteShipLocked(s, "", text)
 		m.dropShipLocked(s)
 	}
-	m.upsertItemLocked(s, agentapi.Item{ID: "uam-ship-" + strconv.FormatInt(ship.StartedAt.UnixNano(), 36), Kind: agentapi.ItemNotice, Text: text, Time: m.now()}, true)
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	log.Info("ship ended", "session", id, "request", ship.Ref, "state", v.state)
 	if merged {
 		m.settleLanded()
 	}
+}
+
+// noteShipLocked puts text about s's Ship into the Thread, once for each about.
+// The caller holds mu.
+func (m *Manager) noteShipLocked(s *webSession, about, text string) {
+	m.upsertItemLocked(s, agentapi.Item{ID: "uam-ship-" + strconv.FormatInt(s.ship.StartedAt.UnixNano(), 36) + about, Kind: agentapi.ItemNotice, Text: text, Time: m.now()}, true)
 }
 
 func upperFirst(s string) string {

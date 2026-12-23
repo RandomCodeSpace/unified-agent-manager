@@ -37,24 +37,26 @@ import (
 // The states of a review (store.WebShipReview); all but the first two say why
 // there is no verdict.
 const (
-	reviewClean  = "clean"
-	reviewFaults = "faults"
-	reviewUnseen = "unseen"
-	reviewOff    = "off"
-	reviewLimit  = "limit"
-	reviewPaused = "paused"
-	reviewTime   = "time"
-	reviewFailed = "failed"
+	reviewClean   = "clean"
+	reviewFaults  = "faults"
+	reviewUnseen  = "unseen"
+	reviewNoModel = "no_model"
+	reviewOff     = "off"
+	reviewLimit   = "limit"
+	reviewPaused  = "paused"
+	reviewTime    = "time"
+	reviewFailed  = "failed"
 )
 
 // reviewMissed tells the owner why there is no verdict.
 var reviewMissed = map[string]string{
-	reviewUnseen: "UAM left out all the changed files", // and names them
-	reviewOff:    "Background AI is off",
-	reviewLimit:  "the daily limit of Background AI was reached",
-	reviewPaused: "it is paused until tomorrow after wrong answers",
-	reviewTime:   "it took too long",
-	reviewFailed: "it failed",
+	reviewUnseen:  "UAM left out all the changed files", // and names them
+	reviewNoModel: "no model is there for it",
+	reviewOff:     "Background AI is off",
+	reviewLimit:   "the daily limit of Background AI was reached",
+	reviewPaused:  "it is paused until tomorrow after wrong answers",
+	reviewTime:    "it took too long",
+	reviewFailed:  "it failed",
 }
 
 // reviewSkipped is the state of a review Background AI did not make.
@@ -69,6 +71,8 @@ const (
 	// without it a model reports what it would drop after a second look.
 	shipReviewEffort  = "medium"
 	shipReviewTimeout = 5 * time.Minute
+	// shipFetchPause is the wait before a fetch that failed is made again, once.
+	shipFetchPause = 2 * time.Second
 	// maxReviewBytes bounds the diff a review reads, about 25,000 tokens, and
 	// maxReviewFiles its files.
 	maxReviewBytes  = 100_000
@@ -196,9 +200,9 @@ func (m *Manager) shipReviewStep(id string, ship *store.WebShip, at shipPlace, s
 	}
 	here := r.Head == ship.Head && r.Base == ship.Base
 	open := here && len(r.Faults) > 0
-	// A read that gave no verdict is made again for a fault that is known, or
-	// after a new click.
-	again := r.Sent || reviewMissed[r.State] != "" && (open || ship.Reviews == 0)
+	// A read that gave no verdict is made again after a new click, and for a
+	// fault that is known when it can end better at once.
+	again := r.Sent || reviewMissed[r.State] != "" && ship.Reviews == 0 || open && (r.State == reviewTime || r.State == reviewFailed)
 	read := m.settings.ShipReview && (!here || again)
 	left := m.settings.ShipReview && ship.Reviews < maxShipReviews
 	switch {
@@ -209,7 +213,7 @@ func (m *Manager) shipReviewStep(id string, ship *store.WebShip, at shipPlace, s
 		m.startShipReviewLocked(s, at.dir)
 		m.mu.Unlock()
 		return shipReview, false
-	case open && !read && left && m.ciBlockedLocked(s) == "":
+	case r.State == reviewFaults && !read && left && m.ciBlockedLocked(s) == "":
 		round := shipFaultsRound(r, stale)
 		m.mu.Unlock()
 		m.shipRound(id, ship, round)
@@ -252,9 +256,26 @@ func (m *Manager) shipFaultsNeedYou(id string, ship *store.WebShip, faults bool)
 		w.State, w.Reason = shipNeedsYou, clipRunes(displaytext.Sanitize(found+strings.Join(s.shipReview.Faults, " ")), maxDetailRunes)
 		if w.FaultyHead != w.Head {
 			w.FaultyHead = w.Head
-			m.upsertItemLocked(s, agentapi.Item{ID: fmt.Sprintf("uam-ship-review-%d-%s", w.StartedAt.UnixNano(), w.Head), Kind: agentapi.ItemNotice, Text: upperFirst(found) + "\n\n- " + strings.Join(s.shipReview.Faults, "\n- "), Time: m.now()}, true)
+			m.noteShipLocked(s, "-review-"+w.Head, upperFirst(found)+faultList(s.shipReview))
 		}
 	})
+}
+
+func faultList(r *store.WebShipReview) string { return "\n\n- " + strings.Join(r.Faults, "\n- ") }
+
+// errFaultsOpen is why "merge when green" leaves a request alone.
+var errFaultsOpen = errors.New("a review by a second model found faults in it that nobody accepted. Ship the thread to decide, or merge it on the host")
+
+// shipHoldsMergeLocked reports why no other than a Ship may merge req, of repo's
+// branch: a Ship of that branch runs, in whatever folder, or a review found
+// faults in this commit on its way into this base. The caller holds mu.
+func (m *Manager) shipHoldsMergeLocked(repo, branch string, req *reviewRequest) (ships, faults bool) {
+	for _, s := range m.sessions {
+		w, r := s.runningShip(), s.shipReview
+		ships = ships || w != nil && w.Repo == repo && w.Branch == branch
+		faults = faults || r != nil && r.Head == req.head && r.Base == req.base && len(r.Faults) > 0
+	}
+	return ships, faults
 }
 
 // startShipReviewLocked has the newest commit of s's Ship, whose folder is dir,
@@ -295,6 +316,13 @@ func (m *Manager) readShipChanges(ctx context.Context, s *webSession, dir string
 		return nil, nil, cmp.Or(err, errNoShipRepo)
 	}
 	base, err := fetchCommit(ctx, repo.top, run.base)
+	if err != nil { // the network, perhaps
+		select {
+		case <-ctx.Done():
+		case <-time.After(shipFetchPause):
+			base, err = fetchCommit(ctx, repo.top, run.base)
+		}
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -393,6 +421,8 @@ func (m *Manager) shipReviewed(ctx context.Context, s *webSession, run *shipRevi
 		r.State = reviewFaults
 	case errors.Is(err, errReviewUnseen):
 		r.State = reviewUnseen
+	case errors.Is(err, errUtilityUnavailable):
+		r.State = reviewNoModel
 	case errors.As(err, &skipped):
 		r.State = reviewSkipped[skipped]
 	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
@@ -406,30 +436,51 @@ func (m *Manager) shipReviewed(ctx context.Context, s *webSession, run *shipRevi
 	m.wakeShips()
 }
 
-// shipReviewNoteLocked is what the notice of the merge says about the review of
-// s's Ship: why the merged commit has no verdict, or what the review did not
-// see. The caller holds mu.
-func (m *Manager) shipReviewNoteLocked(s *webSession) string {
-	r := s.shipReview
-	switch {
-	case !m.settings.ShipReview:
-		return ""
-	case r == nil || r.Head != s.ship.Head || r.Base != s.ship.Base || s.shipReviewRun != nil:
-		return " The review by a second model was not done: the request was merged first."
-	}
+// shipReviewNoteLocked is what a notice says about the review of head, the
+// commit that is or can be merged into base: why there is no verdict, or what
+// the review did not see, and the faults that nobody accepted. The caller holds
+// mu.
+func (m *Manager) shipReviewNoteLocked(s *webSession, head, base string) (note string) {
+	r := cmp.Or(s.shipReview, &store.WebShipReview{})
+	here := r.Head == head && r.Base == base
 	names := strings.Join(r.Left[:min(len(r.Left), 3)], ", ")
 	if len(r.Left) > 3 {
 		names += " and others"
 	}
-	switch why := reviewMissed[r.State]; {
+	why := reviewMissed[r.State]
+	switch {
+	case !here || s.shipReviewRun != nil:
+		why = "the request was merged first"
 	case r.State == reviewUnseen:
-		return " The review by a second model was not done: " + why + ", " + names + "."
-	case why != "":
-		return " The review by a second model was not done: " + why + "."
-	case names != "":
-		return " The review did not see " + names + "."
+		why += ", " + names
 	}
-	return ""
+	switch {
+	case !m.settings.ShipReview:
+	case why != "":
+		note = " The review by a second model was not done: " + why + "."
+	case names != "":
+		note = " The review did not see " + names + "."
+	}
+	switch {
+	case len(r.Faults) == 0 || r.Base != base || s.ship.AcceptedReview == r.Head:
+	case here:
+		note += " The review by a second model found faults that nobody accepted:" + faultList(r)
+	case m.settings.ShipReview:
+		note += " The review of an older commit found faults that nobody accepted:" + faultList(r)
+	}
+	return note
+}
+
+// shipIsReady has a Ship that only opens the request wait for a person's merge,
+// and tells them what the review leaves open.
+func (m *Manager) shipIsReady(id string, ship *store.WebShip) {
+	m.updateShip(id, ship, func(w *store.WebShip) {
+		s := m.sessions[id]
+		if note := m.shipReviewNoteLocked(s, w.Head, w.Base); note != "" && w.State != shipReady {
+			m.noteShipLocked(s, "-ready-"+w.Head, upperFirst(w.Ref)+" is ready to merge."+note)
+		}
+		w.State, w.Reason = shipReady, ""
+	})
 }
 
 // parseShipFaults reads a review's answer. A fault in a file the model did not
@@ -513,14 +564,21 @@ func (m *Manager) shipReviewerLocked(s *webSession) (agentapi.UtilityRunner, Uti
 }
 
 // diffCredentials are credentials in code: those that look like nothing else,
-// and a text given to a name for one.
+// and a text given to a name for one. Without quotes it is one only as a whole
+// line of NAME=text or name: text, as in a script or YAML; the rest, as
+// "token := read()" and "token = other", is code.
 var diffCredentials = []*regexp.Regexp{
 	privateKeyPattern,
+	authorizationPattern,
+	bearerPattern,
 	gitLabTokenPattern,
 	regexp.MustCompile(`()\b(?:gh[oprsu]_|github_pat_|xox[abp]-|AKIA)[0-9A-Za-z_-]{16,}`),
-	regexp.MustCompile(`(?i)((?:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credential)[A-Za-z0-9_.-]*["']?[ \t]*(?:=>|:=|[:=])[ \t]*["'])[^"'\s]{8,}(["'])`),
+	regexp.MustCompile(`(?i)(` + credentialKey + `[A-Za-z0-9_.-]*["']?[ \t]*(?:=>|:=|[:=])[ \t]*["'\x60])[^"'\x60\s]{8,}(["'\x60])`),
+	regexp.MustCompile(`(?im)^([+ -][ \t]*(?:-[ \t]+)?(?:(?:export|ENV|ARG)[ \t]+)?["']?[A-Za-z0-9_.-]*` + credentialKey + `[A-Za-z0-9_.-]*["']?(?:=|[ \t]*:[ \t]+))[^"'\x60\s$&*(){}\[\]<>,;]{8,}([ \t]*|[ \t]+#.*)$`),
 	urlPasswordPattern,
 }
+
+const credentialKey = `(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credential)`
 
 // diffBreaks takes the line separators out of a diff that git does not end a
 // line at (lineBreaks). Each line of a diff starts with git's mark, so no text
@@ -533,13 +591,13 @@ var diffBreaks = strings.NewReplacer("\r", "", "\u2028", "", "\u2029", "", "\u00
 // runs no program a repository names for its diffs.
 func shipDiff(git *shipGit, base, head string) (diff string, files, left []string) {
 	args := []string{literalPathspecs, "diff", noExtDiff, noTextconv, noColor, "--no-renames", "--submodule=short"}
-	span := base + "..." + head
+	from := git.out("merge-base", base, head)
 	type change struct {
 		name  string
 		lines int
 	}
 	var changes []change
-	for record := range strings.SplitSeq(git.out(append(args, "--numstat", "-z", span, "--")...), "\x00") {
+	for record := range strings.SplitSeq(git.out(append(args, "--numstat", "-z", from, head, "--")...), "\x00") {
 		f := strings.SplitN(record, "\t", 3)
 		if len(f) != 3 {
 			continue
@@ -563,8 +621,7 @@ func shipDiff(git *shipGit, base, head string) (diff string, files, left []strin
 			left = append(left, c.name)
 			continue
 		}
-		// A deleted file's text says nothing about the result.
-		out, code, stderr, err := git.run(append(args, "--unified=8", "--irreversible-delete", span, "--", c.name)...)
+		out, code, stderr, err := git.run(append(args, "--unified=8", from, head, "--", c.name)...)
 		if err != nil || code != 0 {
 			git.err = cmp.Or(err, fmt.Errorf("git diff ended with %d: %s", code, gitMessage(stderr)))
 			return "", nil, nil
