@@ -432,8 +432,11 @@ export default function App() {
       setRoutinesFor(null);
     });
   }, [noteOpener, setDrawerOpen]);
-  // Providers whose runtime is signed out: a banner over the pane says so until one signs in.
-  const signedOut = useMemo(() => (meta?.providers ?? []).filter((p) => p.signed_out), [meta]);
+  // Providers that cannot work (signed out, or a CLI that is missing or too old): a banner over the pane says why until they can.
+  const unavailable = useMemo(
+    () => (meta?.providers ?? []).filter((p) => p.signed_out || (!p.available && !p.account_mismatch && p.reason)),
+    [meta],
+  );
   // A provider signed in as another account than the one this server is linked to blocks the app: only Settings stays open.
   const mismatched = useMemo(() => (meta?.providers ?? []).find((p) => p.account_mismatch) ?? null, [meta]);
   /** Settings on the provider's account section, its title focused. */
@@ -1214,7 +1217,7 @@ export default function App() {
                           <ConnectionWords connection={connection} />
                         </output>
                       )}
-                      {signedOut.map((p) => (
+                      {unavailable.map((p) => (
                         <output
                           key={p.name}
                           className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in"

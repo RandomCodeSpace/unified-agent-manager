@@ -70,6 +70,22 @@ describe('GitHub Copilot sign-in', () => {
     await waitFor(() => expect(screen.queryByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeNull());
   });
 
+  test('without a Copilot CLI: a banner names what is missing and leads to Settings, also before the first Project', async () => {
+    const reason =
+      'GitHub Copilot CLI (copilot) is not installed or not on PATH. On the server, run the install command';
+    const real = api.meta.bind(api);
+    vi.spyOn(api, 'meta').mockImplementation(async () => {
+      const meta = await real();
+      return { ...meta, providers: meta.providers.map((p) => ({ ...p, available: false, reason, models: [] })) };
+    });
+    const { user } = renderApp();
+    const banner = (await screen.findByText(reason)).closest('output')!;
+    await user.click(within(banner).getByRole('button', { name: 'Open Settings' }));
+    expect(await screen.findByRole('region', { name: 'GitHub Copilot' })).toBeTruthy();
+    // One line, also in Settings.
+    expect(screen.getAllByText(reason)).toHaveLength(1);
+  });
+
   test('signed out, a new thread on an account model is refused with the sign-in reason, and one on a custom model starts', async () => {
     const { user } = renderApp('?copilot=out');
     expect(await screen.findByText('GitHub Copilot is signed out. Sign in in Settings.')).toBeTruthy();
