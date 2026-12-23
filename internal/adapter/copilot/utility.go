@@ -118,7 +118,7 @@ func (p *webProvider) RunUtility(ctx context.Context, req agentapi.UtilityReques
 		Inference: copilot.SessionInferenceOptions{
 			Providers:        providers,
 			Models:           models,
-			ReasoningEffort:  titleEffort(ctx, client, model),
+			ReasoningEffort:  titleEffort(ctx, client, model, req.Effort),
 			ReasoningSummary: copilot.ReasoningSummaryNone,
 		},
 		Model:                 model,
@@ -263,10 +263,11 @@ func (u *utilityUsage) report(fn func(agentapi.UtilityUsage)) {
 	}
 }
 
-// titleEffort is the lowest reasoning effort model supports, or "" for its
-// default when it lists none or the catalog cannot be read. Fusion takes a
+// titleEffort is want when model supports that reasoning effort, else the
+// lowest it supports, or "" for its default when it lists none or the catalog
+// cannot be read. Fusion takes a
 // level, not a reasoning effort, and rejects one.
-func titleEffort(ctx context.Context, client sdkClient, model string) string {
+func titleEffort(ctx context.Context, client sdkClient, model, want string) string {
 	if model == fusionModel {
 		return ""
 	}
@@ -278,7 +279,7 @@ func titleEffort(ctx context.Context, client sdkClient, model string) string {
 		if m.ID != model {
 			continue
 		}
-		for _, effort := range []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"} {
+		for _, effort := range []string{want, "none", "minimal", "low", "medium", "high", "xhigh", "max"} {
 			if slices.Contains(m.SupportedReasoningEfforts, effort) {
 				return effort
 			}

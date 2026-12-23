@@ -212,6 +212,17 @@ func TestUtilityUsesLowestSupportedEffort(t *testing.T) {
 			if got := fc.create[0].Inference.ReasoningEffort; got != tc.want {
 				t.Fatalf("Utility effort = %q, want %q", got, tc.want)
 			}
+			// A call that asks for one gets it only of a model that has it.
+			if _, err := p.RunUtility(context.Background(), agentapi.UtilityRequest{Model: "utility-model", Purpose: "review", Prompt: "Review", Effort: "medium"}); err != nil {
+				t.Fatal(err)
+			}
+			want := tc.want
+			if slices.Contains(tc.efforts, "medium") {
+				want = "medium"
+			}
+			if got := fc.create[1].Inference.ReasoningEffort; got != want {
+				t.Fatalf("Utility effort with medium asked for = %q, want %q", got, want)
+			}
 		})
 	}
 }
