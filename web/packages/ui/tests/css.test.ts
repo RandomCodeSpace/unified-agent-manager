@@ -604,8 +604,8 @@ const LOOKS = [
   ],
   [
     'components/FilePreview.tsx',
-    /title=\{`Preview \$\{target\.name\}`\}[^>]*?className=\{cn\('min-h-64 flex-1 bg-\[#fff\]/,
-    'an HTML preview sits on white in either theme, so a page with no colours of its own stays readable',
+    /title=\{`Preview \$\{target\.name\}`\}[^>]*?className=\{cn\('min-h-64 flex-1', published \? 'bg-canvas' : 'bg-\[#fff\]'/,
+    'an HTML preview sits on white in either theme, so a page with no colours of its own stays readable; a published page gets those of the theme',
   ],
   [
     'components/PlacePicker.tsx',

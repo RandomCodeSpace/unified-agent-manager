@@ -418,7 +418,8 @@ export function FilePreview({
     const read = source?.key === sourceKey ? source : null;
     let shown: ReactNode;
     if (view !== 'source') {
-      // White in either theme, as a browser tab shows a page: one that sets no colours stays readable when the theme changes.
+      // White in either theme, as a browser tab shows a page: one that sets no colours stays readable when the theme
+      // changes. A published page gets the colours of the theme.
       shown = (
         <PageFrame
           key={`${target.url}#${selection.revision ?? 0}`}
@@ -427,7 +428,8 @@ export function FilePreview({
           title={`Preview ${target.name}`}
           sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
           className={cn(
-            'min-h-64 flex-1 bg-[#fff]',
+            'min-h-64 flex-1',
+            published ? 'bg-canvas' : 'bg-[#fff]',
             inline && !published ? 'rounded-sm' : 'rounded-none',
             inline && viewport === 'phone' ? 'w-phone max-w-full self-center' : 'w-full',
           )}

@@ -50,6 +50,27 @@ test('every colour token has a dark value', () => {
   assert.deepEqual(Object.keys(dark).sort(), Object.keys(light).sort());
 });
 
+test('a published page gets the colours of the app', () => {
+  const page = readFileSync(new URL('../../../../internal/web/artifact_theme.css', import.meta.url), 'utf8');
+  const names = {
+    bg: 'canvas',
+    surface: 'raised',
+    ink: 'ink',
+    muted: 'muted',
+    border: 'hairline',
+    accent: 'accent',
+    // The app's success is the dark text on its own wash; its green is positive.
+    success: 'positive',
+    warning: 'warning',
+    error: 'error',
+  };
+  const given = [...page.matchAll(/--uam-([a-z]+): light-dark\((#\w+), (#\w+)\);/g)].map((m) => m.slice(1));
+  assert.deepEqual(
+    given,
+    Object.entries(names).map(([name, token]) => [name, light[token], dark[token]]),
+  );
+});
+
 const sources = () => {
   const src = new URL('../src/', import.meta.url);
   return readdirSync(src, { recursive: true })
