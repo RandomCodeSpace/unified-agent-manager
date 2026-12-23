@@ -59,7 +59,9 @@ import { CountLine, statusLine, type WorkCounts, type WorkSection } from './Stat
 import { SubagentScope } from './Subagents';
 import { WaitingLine } from './WaitingLine';
 import { AgentsSection, hasAgents } from './workColumn/agents';
-import { TodosSection, WorkColumn, showSection, useCurrentTodos, useSame, useWorkColumnOpen } from './WorkColumn';
+import { TodosSection } from './workColumn/todos';
+import { WorkColumn, showSection, useWorkColumnOpen } from './WorkColumn';
+import { useCurrentTodos, useSame } from './workColumn/useTodos';
 import { ChangesSection, changeTotals } from './workColumn/changes';
 import { LinksSection, hasLinks, type WorkActions, type WorkLinks } from './workColumn/links';
 import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp } from './common';

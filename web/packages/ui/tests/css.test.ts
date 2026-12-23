@@ -652,7 +652,7 @@ const LOOKS = [
     'the work column is 312px wide, parted from the conversation by one hairline and no box',
   ],
   [
-    'components/WorkColumn.tsx',
+    'components/workColumn/todos.tsx',
     /current \? 'font-semibold text-ink' : t\.status === 'done' \? 'text-muted' : 'text-body'/,
     'the todo the work is at is in ink at weight 600; done rows are muted',
   ],
