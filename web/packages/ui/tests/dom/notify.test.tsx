@@ -198,12 +198,20 @@ describe('notifications', () => {
     localStorage.setItem(NOTIFY_KEY, 'page');
     const { user } = renderApp('#task=t3');
     const side = await sidebar();
+    // The notice comes the moment Routines is drawn, before anything else runs.
+    const told = new Promise<void>((resolve, reject) => {
+      new MutationObserver((_, drawn) => {
+        if (![...document.querySelectorAll('h1')].some((h) => h.textContent === 'Routines')) return;
+        drawn.disconnect();
+        handleNotice(notice({ session_id: 't3', seq: 8 })).then(resolve, reject);
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
     await user.click(side.getByRole('button', { name: 'Search threads' }));
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Routines of unified-agent-manager' }),
     );
     await screen.findByRole('heading', { level: 1, name: 'Routines' });
-    await handleNotice(notice({ session_id: 't3', seq: 8 }));
+    await told;
     expect(shown.map((n) => n.title)).toEqual(['Fix it: Needs answer']);
   });
   test('the service hears what the tab shows once its stream is open, and again only when that changes', async () => {

@@ -577,8 +577,9 @@ export default function App() {
   useEffect(() => {
     if (auth === 'in') return startNotifications();
   }, [auth]);
-  // The Task on screen is not announced while this page is visible; Settings and Routines cover it.
-  useEffect(() => {
+  // The Task on screen is not announced while this page is visible; Settings and Routines cover it. It changes together
+  // with the screen: a notice in between would count as seen, and no tab would tell it.
+  useLayoutEffect(() => {
     if (auth === 'in') setViewing(settingsOpen || routinesFor || mismatched ? null : state.selectedId);
   }, [auth, state.selectedId, settingsOpen, routinesFor, mismatched]);
 
