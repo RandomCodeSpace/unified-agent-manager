@@ -4,6 +4,7 @@ import { Popover as BasePopover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
 import { useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
+import { useBackCloses } from '../../lib/sheetHistory';
 import { Button, corner } from './button';
 import { floatClass, popupClass as floatingClass } from './menu';
 import { PanelHead } from './panel';
@@ -72,6 +73,7 @@ export function Dialog({
   footer,
   className,
 }: Readonly<DialogProps>) {
+  useBackCloses(open, () => onOpenChange(false));
   // The head fades into the body once the body scrolls beneath it (DESIGN.md Floating panels).
   const [scrolled, setScrolled] = useState(false);
   return (
@@ -135,6 +137,7 @@ export function ViewerDialog({
   children,
   footer,
 }: Readonly<Omit<DialogProps, 'initialFocus' | 'className'>>) {
+  useBackCloses(open, () => onOpenChange(false));
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
@@ -173,7 +176,8 @@ export function ViewerDialog({
 /**
  * A command palette: the modal surface near the top of the screen, without the title row
  * or padding, so the body lays out its own search row, list and footer. `label` names it.
- * `finalFocus` follows Base UI: `false` leaves focus where the chosen action put it.
+ * `finalFocus` follows Base UI: `false` leaves focus where the chosen action put it. `routed`: a view with an address of
+ * its own, which Back leaves by that.
  */
 export function CommandDialog({
   open,
@@ -182,14 +186,17 @@ export function CommandDialog({
   initialFocus,
   finalFocus,
   centered,
+  routed,
   label,
   className,
   children,
 }: Omit<DialogProps, 'title' | 'description' | 'footer'> & {
   label: string;
   centered?: boolean;
+  routed?: boolean;
   finalFocus?: ComponentProps<typeof BaseDialog.Popup>['finalFocus'];
 }) {
+  useBackCloses(open && !routed, () => onOpenChange(false));
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
@@ -293,6 +300,7 @@ export function AlertDialog(props: Readonly<AlertDialogProps>) {
   const [anchor, setAnchor] = useState<Element | null | undefined>(undefined);
   // The anchor is read as the dialog opens (state adjusted during render, so the first paint is in place).
   const [wasOpen, setWasOpen] = useState(false);
+  useBackCloses(props.open, () => props.onOpenChange(false));
   if (props.open !== wasOpen) {
     setWasOpen(props.open);
     if (props.open && props.anchor === undefined) setAnchor(confirmAnchor());
@@ -455,6 +463,7 @@ export function Sheet({
   backdropClassName?: string;
   /** Keep the closed sheet's content in the page, skipped but laid out, so opening it only slides it in. */ keepMounted?: boolean;
 }) {
+  useBackCloses(open, () => onOpenChange(false));
   // On screen, or on its way out: it counts as an open popup (`popupOpen`) until its exit has run.
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);

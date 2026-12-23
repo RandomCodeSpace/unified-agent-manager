@@ -47,6 +47,7 @@ export {
 } from './common/primitives';
 export {
   CodeBlock,
+  DRAWN_BLOCK,
   Highlighted,
   MdBaseContext,
   SessionContext,

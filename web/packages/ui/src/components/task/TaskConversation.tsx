@@ -21,6 +21,7 @@ import {
   type SessionDetail,
   type SessionSummary,
 } from '../../api';
+import { cn } from '../../lib/cn';
 import { UNKNOWN_FAILURE_SENTENCE, type FailureWords } from '../../lib/failure';
 import { SurfaceScope } from '../../lib/surface';
 import { rerunRequest, type InterruptedCall } from '../../lib/transcript';
@@ -33,7 +34,7 @@ import { HistoryStatus } from '../PreviousSessions';
 import { RewindHold, RewindPanel } from '../Rewind';
 import { Transcript } from '../Transcript';
 import { Contained } from '../VisualBoundary';
-import { INTERRUPTED_TEXT, Note, Spinner, TranscriptSkeleton } from '../common';
+import { INTERRUPTED_TEXT, Loading, Note, Spinner, TranscriptSkeleton } from '../common';
 import { LiveLine, LiveNowContext, liveNow, sameLiveNow, type LiveNow } from '../transcript/liveLine';
 import type { TurnEnding } from '../transcript/shared';
 import { useTaskActions } from '../taskActions';
@@ -113,6 +114,7 @@ export function TaskConversation({
   onConversationPointerDown,
   onConversationClick,
   scrollHandlers,
+  seeking,
   historyLoading,
   historyRequest,
   historyGeneration,
@@ -173,6 +175,8 @@ export function TaskConversation({
     onTouchCancel: (e: TouchEvent<HTMLElement>) => void;
     onTouchMove: (e: TouchEvent<HTMLElement>) => void;
   };
+  /** The pages that hold the reader's place are on their way: nothing of the conversation shows until it is there. */
+  seeking: boolean;
   historyLoading: boolean;
   historyRequest: HistoryRequest | null;
   historyGeneration: number;
@@ -279,10 +283,18 @@ export function TaskConversation({
       {...scrollHandlers}
     >
       {/* The foot's extra padding is the dock's overlap plus a gap, so the last row can still scroll clear of the composer. */}
+      {seeking && (
+        <div className="sticky top-0 h-0 px-3 sm:px-4 md:px-6">
+          <Loading label="Loading earlier messages…" className="pt-4" />
+        </div>
+      )}
       {historyLoading && <TranscriptSkeleton label="Loading recorded history…" />}
       <div
         ref={logRef}
-        className="transcript @container flex w-full flex-col gap-4 px-3 pt-4 pb-16 sm:px-4 md:px-6"
+        className={cn(
+          'transcript @container flex w-full flex-col gap-4 px-3 pt-4 pb-16 sm:px-4 md:px-6',
+          seeking && 'invisible',
+        )}
         role="log"
         aria-live="off"
         aria-busy={historyLoading || undefined}

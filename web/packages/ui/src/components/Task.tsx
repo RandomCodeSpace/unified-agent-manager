@@ -657,6 +657,7 @@ export const Task = memo(
                                     onConversationPointerDown={panels.onConversationPointerDown}
                                     onConversationClick={panels.onConversationClick}
                                     scrollHandlers={history.scrollHandlers}
+                                    seeking={history.seeking}
                                     historyLoading={historyLoading}
                                     historyRequest={historyRequest}
                                     historyGeneration={historyGeneration}

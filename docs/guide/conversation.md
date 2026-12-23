@@ -54,7 +54,11 @@ launch decisions and any reasoning the provider shared. Linked Threads
 have separate expandable [[guide/agents-and-automation#Messages between Threads|message entries]].
 
 Scroll up without interrupting the agent. **Jump to bottom** resumes
-following the reply. A streaming reply grows a few times a second, so a
+following the reply. Go to another Thread and come back: the
+conversation is where you left it, until you reload the page. A Thread
+left at its end opens at its end.
+
+A streaming reply grows a few times a second, so a
 remote display repaints less. **Show full message** opens long messages
 and **Copy message** copies the original text. On your own message, point
 at it or focus it for **Edit** and **Copy**; on a touch screen, press and
@@ -157,6 +161,8 @@ where available to move nodes and **Reset layout** to undo those moves.
 Switch to **Static** or **Source** to check the original. Some diagrams
 use the Utility model for conversion, which can miss details. If drawing
 fails, use the source and any parse error to request a correction.
+A diagram seen before takes its height at once, so the text under it
+stays in place.
 
 Copy a code block to get its text. Raw HTML in replies stays inert. For
 an interactive HTML report, ask the agent to save it as a file.
@@ -509,3 +515,7 @@ interactive preview open, use **Close preview**. The Thread menu also
 opens Changes, the branch, the merge request, pinned charts, published
 pages and the spec, so they stay one click away with the column closed.
 On a phone, the menu also holds Terminal.
+
+On a phone or a touch screen, Back (the browser's button or the edge
+swipe) closes the top sheet or the sidebar first. The next Back leaves
+the Thread.

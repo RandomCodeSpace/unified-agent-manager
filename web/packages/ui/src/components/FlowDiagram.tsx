@@ -49,6 +49,10 @@ export interface FlowDiagramProps {
   graph?: FlowGraph;
   /** Called if `source` cannot be drawn in React Flow. Optional when `graph` is provided. */
   onUnavailable?: (why: FlowMiss) => void;
+  /** The height to stand at until the layout is in (default: the card's least). */
+  reserve?: number;
+  /** Told the height the card takes once it is laid out, and again when it changes. */
+  onHeight?: (height: number) => void;
   /** Optional model conversion callback for non-flowchart Mermaid sources. */
   convert?: () => Promise<FlowGraph>;
   /** Layout framing: `'flow'` (dot grid, bordered nodes, controls) or `'inline'` (compact, canvas-integrated). */
@@ -693,6 +697,13 @@ async function layoutForWidth(
   return { layout, height: cardHeight(layout, width, variant) };
 }
 
+/** How tall the card draws `source` at `width`, found without drawing it; undefined for one this view cannot read itself. */
+export async function flowHeight(source: string, width: number, variant: FlowVariant): Promise<number | undefined> {
+  const graph = flowGraph(source);
+  if (!graph || graph === 'too-big') return undefined;
+  return (await layoutForWidth(graph, width, variant, false)).height;
+}
+
 /**
  * The diagram in `source` or structured `graph`, laid out for the card: a chart that would shrink
  * too far to read is laid out in the other direction when that draws it larger. A Mermaid source
@@ -703,6 +714,8 @@ export function FlowDiagram({
   source,
   graph: directGraph,
   onUnavailable,
+  reserve,
+  onHeight,
   convert,
   variant = 'flow',
   interactive = variant !== 'inline',
@@ -727,7 +740,11 @@ export function FlowDiagram({
   const fallback = !directGraph && read === null ? convert : undefined;
   const detailed = !directGraph && read === null;
   const converting = !!fallback && !laid && !layoutError;
-  const minHeight = variant === 'inline' ? INLINE_MIN_HEIGHT : MIN_HEIGHT;
+  const minHeight = reserve ?? (variant === 'inline' ? INLINE_MIN_HEIGHT : MIN_HEIGHT);
+  const height = laid?.height;
+  useEffect(() => {
+    if (height) onHeight?.(height);
+  }, [height, onHeight]);
 
   useEffect(() => {
     if (read === 'too-big' || (read === null && !fallback)) {
@@ -836,7 +853,7 @@ export function FlowDiagram({
       aria-busy={!laid && !layoutError}
       data-variant={variant}
       className={className}
-      style={{ height: laid?.height ?? minHeight }}
+      style={{ height: height ?? minHeight }}
     >
       {laid && (
         <Flow
