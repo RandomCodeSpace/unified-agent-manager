@@ -19,6 +19,7 @@ import {
   type Project,
   rowName,
 } from './harness';
+import { stopThreads } from './settings-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
 const MOCK_MODEL_ID = 'mock/mock-1';
@@ -688,6 +689,8 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
   uam,
   project,
 }) => {
+  // While a Thread works, the toggle opens a list of those that do, and Esc closes that first.
+  await stopThreads(uam);
   await idleThread(uam.api, project, 'Band thread');
   const saved = () => page.evaluate(() => localStorage.getItem('uam.sidebar'));
   const width = async () => (await page.locator('main').boundingBox())!.width;
@@ -749,7 +752,10 @@ test('below 960px the rail stays: from 760px the sidebar opens into a column, be
 
 test('opening and closing the sidebar over the content shows no tip on the toggle focus moves to; Tab still does', async ({
   page,
+  uam,
 }) => {
+  // While a Thread works, the toggle opens a list of those that do in place of its tip.
+  await stopThreads(uam);
   const tip = page.getByRole('tooltip');
   // Waits past the 400 ms hover delay for a tip that must not show.
   const noTip = async () =>

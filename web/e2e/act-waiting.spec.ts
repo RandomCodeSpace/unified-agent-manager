@@ -1,7 +1,7 @@
 // A request that waits on the owner: it stays in sight in every view, and a key already on its way cannot answer it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askArgs, conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
+import { askArgs, conversation, expect, rowName, send, startThread, test, threadState, toolResult } from './harness';
 import { agentRow, delegate, script, subagentAsked } from './activity-helpers';
 import { lines } from './transcript-helpers';
 
@@ -55,7 +55,9 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   await expect(line).toHaveCount(0);
   // The sidebar row says it too, whatever the open view shows.
   await expect(
-    page.getByRole('list', { name: 'Unsettled threads' }).getByRole('button').filter({ hasText: 'Needs permission' }),
+    page
+      .getByRole('list', { name: 'Unsettled threads' })
+      .getByRole('button', { name: rowName({ project: project.name, state: 'Needs permission' }) }),
   ).toBeVisible();
 
   // Scrolled away from the foot, the card is out of view: the line names the request, and Show brings it back.
