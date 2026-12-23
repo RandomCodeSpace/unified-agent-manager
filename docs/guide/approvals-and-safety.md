@@ -102,8 +102,9 @@ outside the Project and open web pages without asking.
 - In a Thread that you started, the main agent can also work in other Projects,
   add Projects and make folders. Child Threads and routines stay in their own
   Project.
-- When you switch to Allow all, UAM can approve a waiting request at once. When
-  you switch back, that approval stays.
+- **When you switch to Allow all, UAM can approve waiting requests at once**, also
+  those under [[#Never automatic]] and [[#Leaving the sandbox]]. Answer or deny
+  them first. If you switch back, these approvals stay.
 - UAM still asks you when the policy of your organization wants a person, and
   when it cannot read a request.
 - The [[#Git guard]] still works.
@@ -160,8 +161,12 @@ does.
 ## Leaving the sandbox
 
 Copilot can run commands in a sandbox of its own. UAM does not turn it on. If it
-is on, an agent can ask to work outside it. Safe and Assisted leave this to you.
-Allow all approves it, unless the policy of your organization wants a person.
+is on, an agent can ask to work outside it.
+
+- **Safe** leaves this to you.
+- **Assisted** also leaves it to you, even if the reviewer approves. UAM uses the
+  review only if Copilot's policy permits this.
+- **Allow all** approves it, unless the policy of your organization wants a person.
 
 ## Execution mode
 
@@ -189,9 +194,9 @@ choice.
 ## Git guard
 
 UAM refuses Git commands that often lose work: `git add .`, hard resets, wide
-restores, a stash without paths, force pushes, deleting a remote branch,
-`--no-verify` and an empty `core.hooksPath`. The refusal names a safer command.
-This applies in every mode.
+restores, a stash without paths, `git push --force`, `-f` or `+branch`, deleting a
+remote branch, `--no-verify` and an empty `core.hooksPath`. The refusal names a
+safer command. This applies in every mode. `--force-with-lease` is allowed.
 
 **One time approval.** In an Allow all Thread that you started, the main agent
 can ask you to allow one of these:
@@ -253,8 +258,12 @@ that.
 Each command runs in a new shell. The folder stays, but variables do not.
 Commands that ask for input do not work.
 
+**When you open another Thread, the panel stays in the earlier folder.** Press the
+Terminal button of the new Thread to change to its folder.
+
 **Stop** or Ctrl+C ends a command. It also ends when you close the panel, reload
-the page, lose the connection or sign out. You cannot get it back.
+the page, lose the connection, sign out, turn Terminal off or stop UAM. You cannot
+get it back.
 
 A command does not see the `UAM_*` variables of the service, because they can
 hold model keys. Set the variable in the command if it needs one.
