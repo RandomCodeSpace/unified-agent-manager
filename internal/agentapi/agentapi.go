@@ -923,6 +923,10 @@ type AssistedReview struct {
 	Recommendation string `json:"recommendation"`
 	Model          string `json:"model,omitempty"`
 	Reason         string `json:"reason,omitempty"`
+	// Accept is the decision that acts on an approval without asking a
+	// person, "" when the provider's policy or the request itself leaves it to
+	// one. It is apart from Option.AllowOnce: a policy can permit either alone.
+	Accept string `json:"-"`
 }
 
 // MaxHostToolArguments bounds the JSON arguments of one host tool call;
@@ -1890,6 +1894,9 @@ type Interaction struct {
 	Files     []string `json:"-"`
 	FileWrite bool     `json:"-"`
 	URLs      []string `json:"-"`
+	// LeavesSandbox is set on a request to run outside the provider's
+	// sandbox, so that one Assisted leaves to a person can say so.
+	LeavesSandbox bool `json:"-"`
 }
 
 // Secret request inputs: how the owner answers.
@@ -1962,6 +1969,9 @@ type Answer struct {
 	// Auto marks an answer UAM gave on its own (yolo), not one a person chose.
 	// It is internal: a client can never set it.
 	Auto bool `json:"-"`
+	// Assisted marks an Auto answer that accepts the provider's assisted
+	// review of the request. It is internal too.
+	Assisted bool `json:"-"`
 	// Attachments are upload IDs of images that go with a question's answer,
 	// for a question whose Images allow them.
 	Attachments []string `json:"attachments,omitempty"`

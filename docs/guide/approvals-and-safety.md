@@ -128,8 +128,9 @@ runs keep their own Project restrictions, even in Allow all.
 
 Switching to **Allow all** (`/yolo`) can immediately approve a waiting
 request. UAM chooses **Allow once** for each eligible request, including
-those in [[#Never automatic]]. The conversation marks automatic approvals.
-Switching back to Safe affects future requests and cannot undo approvals.
+those in [[#Never automatic]] and [[#Leaving the sandbox]]. The
+conversation marks automatic approvals. Switching back to Safe affects
+future requests and cannot undo approvals.
 
 Requests requiring human approval under organisation policy and requests
 the integration cannot interpret still wait for you. The [[#Git guard]]
@@ -209,6 +210,18 @@ shell attempts in that Thread. Check the rules before retrying.
 
 These checks inspect command text. They cannot predict everything a
 shell will do or isolate it from your account.
+
+## Leaving the sandbox
+
+Copilot can run commands in its own sandbox. UAM doesn't turn it on. When
+it is on, an agent can ask to run a command or fetch a URL outside it, and
+the request says so.
+
+- **Safe:** the request waits for you.
+- **Assisted:** the request waits for you, even if the reviewer approves
+  it, unless Copilot's policy lets UAM act on that review.
+- **Allow all:** UAM chooses **Allow once**. If organisation policy
+  requires human approval, the request waits for you.
 
 ## Execution mode
 

@@ -202,5 +202,8 @@ func assistedReview(d *rpc.PermissionRequestedData, model string) agentapi.Assis
 		return agentapi.AssistedReview{}
 	}
 	r.Reason = clip(strings.TrimSpace(displaytext.Sanitize(r.Reason)), maxAssistedReason)
+	if r.Recommendation == string(rpc.AssistedApprovalCompletedRecommendationApprove) && mayAcceptReview(d) {
+		r.Accept = approveOnce
+	}
 	return r
 }

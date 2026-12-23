@@ -83,8 +83,8 @@ func TestYoloAllowsPermissionsOnceButNeverQuestionsOrPolicyRequests(t *testing.T
 	conv.EmitInteraction(onceRequest("p2", "agent-1")) // a subagent's request arrives on the Task
 	waitAllowed(t, m, sum.ID, "p1")
 	waitAllowed(t, m, sum.ID, "p2")
-	if got := responded(conv); got != "p1=once,p2=once" {
-		t.Fatalf("responds = %s", got)
+	if got := responded(conv); got != "p1=once,p2=once" || conv.Responds()[0].Answer.Assisted {
+		t.Fatalf("responds = %s %+v", got, conv.Responds())
 	}
 
 	conv.EmitInteraction(question("q1"))

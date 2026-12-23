@@ -26,6 +26,10 @@ const (
 // configuration without it is refused, never left to the runtime default.
 const assistedApprovalModel = "gpt-6-luna"
 
+// sandboxHold is the Hold of a request to leave the provider's sandbox that
+// Assisted does not allow.
+const sandboxHold = "It asks to run outside Copilot's sandbox, so Assisted leaves it to you."
+
 // Only the main agent in an owner-started Thread can manage Projects or
 // start Threads. A child can inherit Allow all, but never this authority.
 func (s *webSession) ownerAgent(agentID string) bool {
@@ -111,25 +115,32 @@ func (m *Manager) syncAssisted(provider string) {
 // any request of a yolo Task, and a request of an assisted Task that
 // assistedApprovalModel reviewed and approved. Questions and requests without
 // that option (the provider's policy says a person must decide) stay with
-// the user. Assisted also holds sensitive requests and calls preToolUse
-// made ask. It reports whether it claimed ix.
+// the user. Assisted answers with the decision its review carries, none when
+// the provider's policy or the request (one to leave the sandbox) leaves it to
+// a person, and also holds sensitive requests and calls preToolUse made ask.
+// It reports whether it claimed ix.
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	ix.Hold = ""
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
 	if s.mode != store.ModeYolo && !assisted || !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
+	decision := allowOnceDecision(ix)
 	if s.mode != store.ModeYolo {
+		decision = ix.Assisted.Accept
 		// The request the CLI raises for a call preToolUse made ask says
 		// why in its own text; another held one tells the owner here.
 		if s.askedLocked(ix) {
 			return false
 		}
-		if ix.Hold = m.neverAutoWhyLocked(s, ix); ix.Hold != "" {
+		if ix.Hold = m.neverAutoWhyLocked(s, ix); ix.Hold == "" && ix.LeavesSandbox && decision == "" {
+			ix.Hold = sandboxHold
+		}
+		if ix.Hold != "" {
 			return false
 		}
 	}
-	return m.allowOnceLocked(s, ix, assisted)
+	return m.allowOnceLocked(s, ix, decision, assisted)
 }
 
 // autoAnswerableLocked reports whether uam may answer ix on its own at all:
@@ -146,21 +157,25 @@ func (s *webSession) askedLocked(ix *interaction) bool {
 	return ix.ToolCallID != "" && slices.Contains(s.askedCalls, ix.ToolCallID)
 }
 
-// allowOnceOption is the index of ix's single-use allow option, -1 without
-// one: the provider's policy then says a person must decide.
-func allowOnceOption(ix *interaction) int {
-	return slices.IndexFunc(ix.Options, func(o agentapi.Option) bool { return o.AllowOnce && !o.Reject })
+// allowOnceDecision is ix's single-use allow option, "" without one: the
+// provider's policy then says a person must decide.
+func allowOnceDecision(ix *interaction) string {
+	for _, o := range ix.Options {
+		if o.AllowOnce && !o.Reject {
+			return o.ID
+		}
+	}
+	return ""
 }
 
-// allowOnceLocked claims ix and answers it with its single-use allow
-// option, recorded as allowed by an assisted review or yolo. It reports
-// whether ix had that option. The caller holds m.mu.
-func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, assisted bool) bool {
-	i := allowOnceOption(ix)
-	if i < 0 {
+// allowOnceLocked claims ix and answers it with decision, a single-use
+// allow, recorded as allowed by an assisted review or yolo. It reports whether
+// there was one. The caller holds m.mu.
+func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision string, assisted bool) bool {
+	if decision == "" {
 		return false
 	}
-	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: ix.Options[i].ID, Auto: true}
+	conv, id, answer := s.conv, ix.ID, agentapi.Answer{Decision: decision, Auto: true, Assisted: assisted}
 	mode, stopSeq, retried := s.mode, s.stopSeq, ix.autoRetried
 	ix.answering, ix.yolo, ix.assisted = true, true, assisted
 	m.wg.Add(1)

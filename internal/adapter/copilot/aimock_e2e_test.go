@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
@@ -939,5 +941,72 @@ func TestAimockContinueAfterRateLimit(t *testing.T) {
 	}
 	if n := len(slices.DeleteFunc(slices.Clone(users), func(u string) bool { return !strings.Contains(u, "count the files") })); n != 1 {
 		t.Fatalf("the failed prompt is in the history %d times, want once", n)
+	}
+}
+
+// The runtime's policy refuses the host's own answer to a request to leave
+// the sandbox, and takes the answer of Allow all all the same: the command
+// runs. In Assisted its reviewer does not judge such a request. A detached
+// command cannot run in the sandbox, so it asks on every host.
+func TestAimockSandboxRequest(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	fixtures := []mockFixture{reply("Apply the policy to the concrete mechanics", "ALLOW: asked for")}
+	for _, name := range []string{"yolo", "assisted"} {
+		fixtures = append(fixtures, toolRound("write "+name, "call_"+name, "Written.",
+			toolCall("call_"+name, "bash", map[string]any{"command": "echo hi > " + name + ".txt", "description": "Write", "mode": "async", "detach": true}))...)
+	}
+	mock := startAimock(t, fixtures)
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	_, err := th.conv.(*conversation).sess.(sdkSessionAdapter).s.RPC.Options.Update(ctx, &rpc.SessionUpdateOptionsParams{Permissions: &rpc.SessionUpdatePermissionOptions{Sandbox: &rpc.SandboxConfig{Enabled: true, AllowBypass: copilot.Bool(true)}}})
+	mustOK(t, err)
+
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "write yolo"}))
+	perm := th.awaitPermission(t, ctx, 0)
+	if !perm.LeavesSandbox || !perm.Options[0].AllowOnce {
+		t.Fatalf("sandbox request = %+v, want one Allow all answers", perm)
+	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once", Auto: true}))
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	written := filepath.Join(th.dir, "yolo.txt")
+	waitFor(t, "the detached command to write "+written, func() bool { data, _ := os.ReadFile(written); return string(data) == "hi\n" })
+
+	mustOK(t, th.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(ctx, aimockModel.SelectionID()))
+	from := len(th.sink.all())
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "write assisted"}))
+	perm = th.awaitPermission(t, ctx, from)
+	if !perm.LeavesSandbox || perm.Assisted.Recommendation != "excluded" || perm.Assisted.Accept != "" {
+		t.Fatalf("sandbox request in Assisted = %+v, want one left to the owner", perm)
+	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "reject"}))
+	th.turnEnd(t, ctx, from)
+	mustOK(t, th.conv.Close(ctx))
+
+	data, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".copilot", "session-state", th.conv.ID(), "events.jsonl"))
+	mustOK(t, err)
+	var seen []string
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Type string `json:"type"`
+			Data struct {
+				ApprovalPolicy *rpc.PermissionApprovalPolicy `json:"approvalPolicy"`
+				Result         struct {
+					Kind string `json:"kind"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		mustOK(t, json.Unmarshal([]byte(line), &e))
+		switch {
+		case e.Type == "permission.requested" && e.Data.ApprovalPolicy != nil:
+			seen = append(seen, fmt.Sprint("host may answer ", e.Data.ApprovalPolicy.HostAutoApprovalAllowed))
+		case e.Type == "permission.completed":
+			seen = append(seen, e.Data.Result.Kind)
+		}
+	}
+	if want := []string{"host may answer false", "approved", "host may answer false", "denied-interactively-by-user"}; !slices.Equal(seen, want) {
+		t.Fatalf("journal = %q, want %q", seen, want)
 	}
 }
