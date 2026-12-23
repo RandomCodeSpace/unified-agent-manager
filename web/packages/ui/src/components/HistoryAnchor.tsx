@@ -67,6 +67,80 @@ function anchorNode(el: HTMLElement, anchor: Anchor): HTMLElement | null {
   return null;
 }
 
+/** The row that stands for `id` in `root`: its own, else the collapsed activity row that holds it with others at one position. */
+export function historyRow(root: HTMLElement, id: string): HTMLElement | null {
+  const itemId = CSS.escape(`item-${id}`);
+  const exact = root.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(id)}"], #${itemId}`);
+  return exact && !exact.closest('[inert]') ? exact : groupRow(root, id);
+}
+
+function groupRow(root: HTMLElement, id: string): HTMLElement | null {
+  return (
+    [...root.querySelectorAll<HTMLElement>('[data-history-items]')].find(
+      (node) => !node.closest('[inert]') && groupIds(node).includes(id),
+    ) ?? null
+  );
+}
+
+/** The reader's place: the item of the first row in view and how far below the view's top that row starts. */
+export interface Place {
+  id: string;
+  offset: number;
+}
+
+/** The place `view` is at; the last row above it when no row starts or ends below its top, none without rows. */
+export function placeOf(view: HTMLElement): Place | undefined {
+  const { top } = view.getBoundingClientRect();
+  let place: Place | undefined;
+  for (const node of view.querySelectorAll<HTMLElement>('[data-history-anchor], [data-history-items], [id^="item-"]')) {
+    const rect = node.getBoundingClientRect();
+    const id =
+      node.dataset.historyItems === undefined ? (node.dataset.historyAnchor ?? node.id.slice(5)) : groupIds(node)[0];
+    if (!id || !rect.height || node.closest('[inert]')) continue;
+    place = { id, offset: rect.top - top };
+    if (rect.bottom > top) break;
+  }
+  return place;
+}
+
+/** Scrolls `view` once so `row` starts `offset` below its top, and holds it there while the rows around it settle. */
+export function showPlace(view: HTMLElement, content: HTMLElement, row: HTMLElement, offset: number) {
+  const top = offset + view.getBoundingClientRect().top;
+  // A turn out of view stands at a guessed height (index.css, content-visibility): the row's turn and those below it
+  // that fill the view take their own, or the view ends short of the place.
+  const end = row.getBoundingClientRect().top - offset + view.clientHeight;
+  let turn = row.closest<HTMLElement>('[data-reply]');
+  while (turn && turn.getBoundingClientRect().top < end) {
+    turn.style.contentVisibility = 'visible';
+    turn = turn.nextElementSibling as HTMLElement | null;
+  }
+  view.scrollTop += row.getBoundingClientRect().top - top;
+  if (!NATIVE_ANCHORING) holdRow(view, content, row, top);
+}
+
+/** The row each scroller holds in place: holding another lets it go. */
+const held = new WeakMap<HTMLElement, () => void>();
+
+/** Keeps `node` at `offset` from the window's top while the rows of `content` settle, until the reader scrolls or a second passes; returns how to stop. */
+function holdRow(el: HTMLElement, content: HTMLElement, node: HTMLElement, offset: number): () => void {
+  held.get(el)?.();
+  const input = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const observer = new ResizeObserver(() => {
+    const delta = node.isConnected ? node.getBoundingClientRect().top - offset : 0;
+    if (Math.abs(delta) >= 1) el.scrollTop += delta;
+  });
+  const release = () => {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    for (const type of input) el.removeEventListener(type, release);
+  };
+  const timer = window.setTimeout(release, SETTLE_MS);
+  for (const type of input) el.addEventListener(type, release, { passive: true });
+  observer.observe(content);
+  held.set(el, release);
+  return release;
+}
+
 /** Capture at React's pre-commit boundary, so history rendering can yield. */
 export class HistoryAnchor extends Component<Props, Record<string, never>, Anchor | null> {
   private readonly content = createRef<HTMLDivElement>();
@@ -77,21 +151,11 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
   private release?: () => void;
 
   private row(id: string): HTMLElement | null {
-    const content = this.content.current;
-    if (!content) return null;
-    const itemId = CSS.escape(`item-${id}`);
-    const exact = content.querySelector<HTMLElement>(`[data-history-anchor="${CSS.escape(id)}"], #${itemId}`);
-    if (exact && !exact.closest('[inert]')) return exact;
-    return this.group(id);
+    return this.content.current && historyRow(this.content.current, id);
   }
 
   private group(id: string): HTMLElement | null {
-    // A collapsed activity row represents several items at the same position.
-    return (
-      [...(this.content.current?.querySelectorAll<HTMLElement>('[data-history-items]') ?? [])].find(
-        (node) => !node.closest('[inert]') && groupIds(node).includes(id),
-      ) ?? null
-    );
+    return this.content.current && groupRow(this.content.current, id);
   }
 
   getSnapshotBeforeUpdate(previous: Props): Anchor | null {
@@ -243,26 +307,9 @@ export class HistoryAnchor extends Component<Props, Record<string, never>, Ancho
     this.release?.();
   }
 
-  /** Keeps the anchor row in place while the new rows settle, until the reader scrolls or a second passes. */
+  /** Keeps the anchor row in place while the new rows settle. */
   private hold(el: HTMLElement, node: HTMLElement, offset: number) {
-    this.release?.();
-    const content = this.content.current;
-    if (!content) return;
-    const input = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
-    const observer = new ResizeObserver(() => {
-      const delta = node.isConnected ? node.getBoundingClientRect().top - offset : 0;
-      if (Math.abs(delta) >= 1) el.scrollTop += delta;
-    });
-    const release = () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-      for (const type of input) el.removeEventListener(type, release);
-      if (this.release === release) this.release = undefined;
-    };
-    const timer = window.setTimeout(release, SETTLE_MS);
-    for (const type of input) el.addEventListener(type, release, { passive: true });
-    observer.observe(content);
-    this.release = release;
+    if (this.content.current) this.release = holdRow(el, this.content.current, node, offset);
   }
 
   render() {

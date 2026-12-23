@@ -54,7 +54,11 @@ launch decisions and any reasoning the provider shared. Linked Threads
 have separate expandable [[guide/agents-and-automation#Messages between Threads|message entries]].
 
 Scroll up without interrupting the agent. **Jump to bottom** resumes
-following the reply. A streaming reply grows a few times a second, so a
+following the reply. Go to another Thread and come back: the
+conversation is where you left it, until you reload the page. A Thread
+left at its end opens at its end.
+
+A streaming reply grows a few times a second, so a
 remote display repaints less. **Show full message** opens long messages
 and **Copy message** copies the original text. On your own message, point
 at it or focus it for **Edit** and **Copy**; on a touch screen, press and

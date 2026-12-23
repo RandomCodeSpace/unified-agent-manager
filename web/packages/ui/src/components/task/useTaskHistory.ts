@@ -2,6 +2,7 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -22,6 +23,7 @@ import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
 import { type Action, type HistoryRequest } from '../../state';
+import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
 import { EXIT_MS, FLASH_MS } from '../ui/collapse';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
@@ -53,6 +55,9 @@ function initialTailStart(items: Item[], floor: number, compactWindow: boolean):
 const TOUCH_WEBKIT = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none');
 /** The gap left above a row the view lands on. */
 const LAND_MARGIN = 16;
+
+/** The place each Thread was left at, for the life of the page. One left at its end has none: it opens at its end. */
+const places = new Map<string, Place>();
 
 /** A pinned view's scroll to its foot, only when the foot moved: setting the same offset still costs a scroll pass. */
 function follow(el: HTMLElement) {
@@ -103,7 +108,12 @@ export function useTaskHistory({
     if (locateError) locateNote.current?.focus({ preventScroll: true });
   }, [locateError]);
 
-  const atBottom = useRef(true);
+  // The place to come back to, until the view is there. `seeking` hides the conversation while the pages that hold it are read.
+  const returning = useRef(places.get(session.id));
+  const [seeking, setSeeking] = useState(false);
+  /** Whether the reader has moved this view: a scroll of its own (rows taking their height) is not a new place. */
+  const moved = useRef(false);
+  const atBottom = useRef(!places.has(session.id));
   const log = useRef<HTMLDivElement>(null);
   const lastScrollTop = useRef(0);
   const lastScrollHeight = useRef(0);
@@ -114,6 +124,7 @@ export function useTaskHistory({
   // turning back: scrolling loads nothing in the opposite direction until the reader moves that way.
   const landed = useRef<'older' | 'newer' | null>(null);
   const toward = (direction: 'older' | 'newer' | null) => {
+    moved.current = true;
     if (landed.current !== direction) landed.current = null;
   };
 
@@ -130,8 +141,9 @@ export function useTaskHistory({
   if (compactWindow) visibleStart = 0;
   const [hydrated, setHydrated] = useState(
     () =>
+      places.has(session.id) ||
       initialTailStart(session.items, compactWindow ? 0 : visibleStart, compactWindow) <=
-      (compactWindow ? 0 : visibleStart),
+        (compactWindow ? 0 : visibleStart),
   );
   useEffect(() => {
     if (hydrated) return;
@@ -318,6 +330,7 @@ export function useTaskHistory({
   const scrollToBottom = useCallback(() => {
     const el = scrollerRef.current;
     if (!el) return;
+    returning.current = undefined;
     historyAbort.current?.abort();
     historyAbort.current = null;
     if (session.history_after)
@@ -457,6 +470,46 @@ export function useTaskHistory({
     return true;
   }
 
+  // Back in a Thread left above its end: the view returns to that place in one write, after layout. The cached copy shows
+  // it first where it holds it; the fresh one drops all but the newest page, so the pages up to the place are read again.
+  const returnToPlace = useEffectEvent(async (current: () => boolean) => {
+    const place = returning.current;
+    const el = scrollerRef.current,
+      content = log.current;
+    if (!place || !el || !content || session.history === 'loading') return;
+    let row = historyRow(content, place.id);
+    if (!row) {
+      setSeeking(true);
+      if (!active) return;
+      const found = await bring(place.id);
+      if (!current()) return;
+      row = found ? historyRow(content, place.id) : null;
+    }
+    // Not when a press moved the view meanwhile.
+    if (returning.current === place) {
+      if (row) showPlace(el, content, row, place.offset);
+      else scrollToBottom();
+      if (active) returning.current = undefined;
+    }
+    setSeeking(false);
+  });
+  useLayoutEffect(() => {
+    let current = true;
+    void returnToPlace(() => current);
+    return () => {
+      current = false;
+    };
+  }, [active, snapshotSeq, historyGeneration, session.history]);
+  useLayoutEffect(() => {
+    const el = scrollerRef.current,
+      id = session.id;
+    return () => {
+      const place = returning.current ?? (el && !atBottom.current ? placeOf(el) : undefined);
+      if (place) places.set(id, place);
+      else places.delete(id);
+    };
+  }, [session.id, scrollerRef]);
+
   /** Resolves after `wait` ms (a fold opening) and, on iOS WebKit, once no finger is down and the view has stopped moving: a scroll write then cannot make it jump. */
   async function settle(wait: number) {
     if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
@@ -465,6 +518,7 @@ export function useTaskHistory({
 
   /** Scroll the conversation only (scrollIntoView also scrolls clipped ancestors, sliding the app) so `el` starts just under its top, and flash it. */
   function land(el: HTMLElement, margin = LAND_MARGIN) {
+    returning.current = undefined;
     atBottom.current = false;
     const view = scrollerRef.current;
     if (view)
@@ -611,6 +665,8 @@ export function useTaskHistory({
       jumpShown.current = !atBottom.current;
       setJump(!atBottom.current);
     }
+    // The reader scrolled the cached copy before the fresh one is here: that is the place now.
+    if (returning.current && moved.current && !seeking) returning.current = atBottom.current ? undefined : placeOf(el);
     if (upwards && landed.current !== 'newer' && nearEarlier(el)) void loadEarlier();
     else if (!upwards && landed.current !== 'older' && nearEdge(el, 'newer')) void loadNewer();
   }
@@ -678,6 +734,7 @@ export function useTaskHistory({
 
   return {
     jump,
+    seeking,
     windowReset,
     locateError,
     setLocateError,
