@@ -756,7 +756,7 @@ export const SubagentRow = memo(function SubagentRow({
           >
             {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running ')} /> : uamText(text)}
           </span>
-        )}
+        )}{' '}
         {runs && <Blocks items={[{ key: 'runs', tone: 'none', label: runs, title: runs }]} />}{' '}
         <Took subagent={s} className="w-14 text-right" />{' '}
         <span className="w-10 shrink-0 text-right text-meta tabular-nums text-muted">
@@ -806,7 +806,7 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
       <SubagentTag id={f.subagent.id} name={name} still className="font-medium text-link" />{' '}
       {from && <span className="shrink-0 whitespace-nowrap">· {from}</span>}
       <span className="flex-1" />
-      {f.run.status === 'running' && <StepDots className="text-activity" />}
+      {f.run.status === 'running' && <StepDots className="text-activity" />}{' '}
       <Took subagent={f.run} className="w-14 text-right" />
       <span aria-hidden="true" className="w-10 shrink-0" />
       <span className="sr-only">, {STATUS_WORD[f.run.status]}. Show where it started</span>
@@ -933,7 +933,7 @@ export function FusionPhaseRow({
         <Took subagent={{ status: mark, started_at: p.started_at, ended_at: p.ended_at }} className="w-14 text-right" />
       ) : (
         <span className="w-14 shrink-0" />
-      )}
+      )}{' '}
       <span className="w-10 shrink-0 text-right text-meta tabular-nums text-muted">
         {p.tokens ? <Num value={p.tokens} /> : ''}
       </span>

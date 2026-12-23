@@ -15,6 +15,7 @@ import {
   wide,
   type User,
 } from './render';
+import { joinedWords } from './look';
 
 describe('changes', () => {
   type Sheet = ReturnType<typeof within>;
@@ -464,6 +465,8 @@ describe('changes', () => {
     await openChanges(user, /^Changes .*Show them$/);
     const sheet = within(await screen.findByRole('dialog', { name: 'Changes' }));
     const send = await sheet.findByRole('button', { name: 'Send 1 comment to the thread' });
+    const commented = sheet.getByRole('button', { name: /^ci\.yml .* 1 comment / });
+    expect(joinedWords(commented)).toEqual([]);
     const box = (await sheet.findAllByRole('checkbox', { name: /^Viewed / }))[0];
     fireEvent.click(send);
     fireEvent.click(box); // while the send is in flight

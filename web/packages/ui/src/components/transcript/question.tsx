@@ -154,8 +154,7 @@ function SettledQuestion({ id, asked, agentId }: Readonly<{ id: string; asked: A
       >
         {agentId && (
           <span className="flex shrink-0 items-baseline gap-1 text-caption text-muted">
-            <SubagentTag id={agentId} name={asker} still />
-            asked
+            <SubagentTag id={agentId} name={asker} still /> asked
           </span>
         )}{' '}
         {open ? (

@@ -4,6 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
+import { joinedWords } from './look';
 import { openSubagentIndex, openTask } from './render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -74,6 +75,9 @@ test('the list shows Fusion phases and commands with the subagents, filters them
 
   await user.click(kinds.getByRole('button', { name: 'Fusion 3' }));
   expect(list.queryByRole('button', { name: /Show its output$/ })).toBeNull();
+  const phases = list.getAllByRole('button', { name: /, Fusion step, / });
+  expect(phases).toHaveLength(3);
+  expect(phases.flatMap(joinedWords)).toEqual([]);
   expect(
     list.getByRole('button', { name: /^Revision Runs only if the review asks for changes .*, Fusion step, planned$/ }),
   ).toBeTruthy();

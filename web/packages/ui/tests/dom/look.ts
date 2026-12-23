@@ -15,3 +15,21 @@ export const weightOf = (el: Element) =>
     : el.className.includes('bg-warning-wash')
       ? 'warning'
       : 'neutral';
+
+/** The words of two elements that meet without a space in the name `el` takes from its contents: "Stopped|3". */
+export function joinedWords(el: Element): string[] {
+  const texts: string[] = [];
+  const read = (node: Node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) texts.push(child.textContent ?? '');
+      else if (child instanceof Element && child.getAttribute('aria-hidden') !== 'true') read(child);
+    }
+  };
+  read(el);
+  const words = texts.filter(Boolean);
+  return words.flatMap((text, i) =>
+    i && /[\p{L}\p{N}]$/u.test(words[i - 1]) && /^[\p{L}\p{N}]/u.test(text)
+      ? [`${words[i - 1].trim().split(' ').at(-1)}|${text.trim().split(' ')[0]}`]
+      : [],
+  );
+}

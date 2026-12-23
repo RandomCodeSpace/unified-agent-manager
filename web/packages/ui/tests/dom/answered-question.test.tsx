@@ -22,6 +22,12 @@ const nameOf = (el: HTMLElement) => el.textContent.replaceAll(/\s+/g, ' ').trim(
 const toggle = () => card().getByRole('button', { expanded: false });
 
 describe('a settled question', () => {
+  test('of a subagent, it names who asked, each word apart', () => {
+    const settled = ask('Which port?', ['8000', '8080'], { output: 'User selected: 8000' });
+    render(<QuestionBlock id="q" agentId="sa" asked={questionOf(settled, undefined, false)!} />);
+    expect(nameOf(toggle())).toBe('A subagent asked Which port? You chose: 8000');
+  });
+
   test('waiting, it shows the question and every choice in full, with nothing to open', () => {
     draw(ask('Which port?', ['8000', '8080'], { status: 'running' }), undefined, true);
     expect(card().getByText('Waiting for your answer')).toBeTruthy();

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as mockData from '../../src/mock/data';
+import { joinedWords } from './look';
 import { log, openSubagentIndex, openTask, openTool, wide, type User } from './render';
 
 describe('subagents', () => {
@@ -458,7 +459,7 @@ describe('subagents', () => {
     for (const turn of [/^“Yes, run the rest/, /^“Retry the failed ones/]) {
       expect(
         within(index.getByRole('region', { name: turn })).getByRole('button', {
-          name: /^Follow-up to Audit package internal\/store · from turn 1/,
+          name: /^Follow-up to Audit package internal\/store · from turn 1( \d+\w+)* ?, (finished|running)\. Show where it started$/,
         }),
       ).toBeTruthy();
     }
@@ -468,6 +469,10 @@ describe('subagents', () => {
     expect(flashed()).toBe(original.closest('[data-subagent-row]'));
     expect(document.activeElement).toBe(original);
     expect(screen.getByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
+    // Each row's name has its words apart: what the agent does, its runs and its time.
+    const rows = screen.getByRole('dialog', { name: 'Agents and commands' }).querySelectorAll('[data-index-row]');
+    expect(rows.length).toBeGreaterThan(3);
+    expect([...rows].flatMap(joinedWords)).toEqual([]);
   });
 
   test("a long reply's list takes a search by name or result; no subagent takes a follow-up", async () => {

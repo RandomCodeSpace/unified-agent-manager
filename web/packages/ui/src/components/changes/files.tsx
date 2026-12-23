@@ -74,7 +74,7 @@ export function FileRow({
           <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-file-link tabular-nums">
             <MessageSquare aria-hidden="true" className="size-3" />
             {comments}
-            <span className="sr-only">{comments === 1 ? 'comment' : 'comments'}</span>
+            <span className="sr-only"> {comments === 1 ? 'comment' : 'comments'}</span>
           </span>
         )}{' '}
         <Counts file={f} />
