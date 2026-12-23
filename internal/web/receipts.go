@@ -553,12 +553,11 @@ func (m *Manager) claimTurn(s *webSession, held []agentapi.Item, whole bool, rep
 		return t, true
 	}
 	m.mu.Lock()
-	w, _ := m.archive.find(nil, archiveKey(s.id, s.convID, ""), reply, func(w *archiveWindow, _ int) bool {
-		_, ok := cutTurn(w.items, reply, w.start)
-		return ok
-	})
 	read := m.windowReadLocked(s, "", reply, receiptWindow, historyPageItems)
 	m.mu.Unlock()
+	w, _ := m.archive.find(nil, read.key(), reply, func(w *archiveWindow, at int) bool {
+		return w.start || slices.ContainsFunc(w.items[:at+1], startsTurn)
+	})
 	if w == nil {
 		var err error
 		if w, err = m.readArchive(read); err != nil {

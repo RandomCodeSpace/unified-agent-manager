@@ -273,6 +273,42 @@ func TestReceiptsReadOlderTurnsFromTheRecord(t *testing.T) {
 	}
 }
 
+// The search of the cached record windows has its own lock: a long one must
+// not stop the other Threads.
+func TestReceiptsSearchTheRecordOutsideTheServiceLock(t *testing.T) {
+	t.Parallel()
+	history := archiveRecord(maxItems + 50)
+	history.Items = append([]agentapi.Item{
+		{ID: "u1", Kind: agentapi.ItemUser, Text: "do it"},
+		{ID: "r1", Kind: agentapi.ItemAssistant, Text: "I updated `a.go`."},
+		{ID: "u2", Kind: agentapi.ItemUser, Text: "go on"},
+	}, history.Items...)
+	m, _, _, sum := archivedTask(t, history, true)
+	m.archive.mu.Lock()
+	done := make(chan map[string]Receipts)
+	go func() {
+		got, _ := m.Receipts(t.Context(), sum.ID, []string{"r1"})
+		done <- got
+	}()
+	// Long enough for the request to come to the search and wait there.
+	time.Sleep(200 * time.Millisecond)
+	free := m.mu.TryLock()
+	for range 20 {
+		if free {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+		free = m.mu.TryLock()
+	}
+	if free {
+		m.mu.Unlock()
+	}
+	m.archive.mu.Unlock()
+	if got := <-done; !free || len(got["r1"].Unrecorded) != 1 {
+		t.Fatalf("service lock free = %v, receipts = %+v", free, got)
+	}
+}
+
 func TestCutTurn(t *testing.T) {
 	t.Parallel()
 	failed := shellRun("make lint", 2, "")
