@@ -145,7 +145,7 @@ func TestStoppedWorkIsUnreadWithOneNoticeAtMost(t *testing.T) {
 }
 
 // With Resume interrupted turns on, the agent is told by name what stopped,
-// once. A forced restart resumes nothing, as with an interrupted turn.
+// once, also after a forced restart.
 func TestResumeTellsTheAgentWhichBackgroundWorkStopped(t *testing.T) {
 	t.Parallel()
 	for name, end := range restartEnds {
@@ -159,12 +159,6 @@ func TestResumeTellsTheAgentWhichBackgroundWorkStopped(t *testing.T) {
 			p := agenttest.NewProvider("fake", allCaps)
 			p.AddConversation(sum.ConversationID, nil)
 			next := startManager(t, st, p)
-			if name == "forced" {
-				if got := summaryOf(t, next, sum.ID); got.State != StateInterrupted || len(p.Opens()) != 0 {
-					t.Fatalf("state %s, %d opens after a forced restart", got.State, len(p.Opens()))
-				}
-				return
-			}
 			waitUntil(t, "continuation", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
 			sent := p.Last().Sends()
 			if len(sent) != 1 {
@@ -199,10 +193,10 @@ func TestResumeTellsTheAgentWhichBackgroundWorkStopped(t *testing.T) {
 func TestRestartNamesSubagentsOfAnInterruptedTurn(t *testing.T) {
 	t.Parallel()
 	for name, end := range restartEnds {
-		t.Run(name, func(t *testing.T) {
+		start := func(t *testing.T, resume string) (*Manager, *agenttest.Provider, string) {
 			t.Parallel()
 			m, prov, st := newTestManager(t)
-			_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
+			_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(resume)})
 			noErr(t, err)
 			sum, conv := busySession(t, m, prov)
 			conv.EmitSubagent(agentapi.Subagent{ID: "w", Name: "writer", Description: "write the docs", Status: agentapi.SubagentRunning})
@@ -210,12 +204,16 @@ func TestRestartNamesSubagentsOfAnInterruptedTurn(t *testing.T) {
 			p := agenttest.NewProvider("fake", allCaps)
 			p.AddConversation(sum.ConversationID, nil)
 			next := startManager(t, st, p)
-			if name == "forced" {
-				if got := summaryOf(t, next, sum.ID); got.State != StateInterrupted || !strings.Contains(got.StateDetail, "1 subagent also ran: Write the docs.") {
-					t.Fatalf("after a forced restart: %s, %q", got.State, got.StateDetail)
-				}
-				return
+			return next, p, sum.ID
+		}
+		t.Run(name+"/to the owner", func(t *testing.T) {
+			next, _, id := start(t, store.ResumeNever)
+			if got := summaryOf(t, next, id); got.State != StateInterrupted || !strings.Contains(got.StateDetail, "1 subagent also ran: Write the docs.") {
+				t.Fatalf("after the restart: %s, %q", got.State, got.StateDetail)
 			}
+		})
+		t.Run(name+"/to the agent", func(t *testing.T) {
+			_, p, _ := start(t, store.ResumeAlways)
 			waitUntil(t, "continuation", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
 			if sent := p.Last().Sends(); len(sent) != 1 || !strings.Contains(sent[0], "during your last turn") || !strings.Contains(sent[0], "writer") {
 				t.Fatalf("continuation = %q", sent)
