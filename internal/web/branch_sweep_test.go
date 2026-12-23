@@ -235,7 +235,7 @@ func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
 			"a worktree of no Thread is removed": func(t *testing.T, h *shipHost) {
 				gitIn(t, h.repo, "merge", "-q", h.branch)
 				need(t, h)
-				setSession(h.m, h.id, func(s *webSession) { s.place = nil })
+				setSession(h.m, h.id, func(s *webSession) { s.place, s.workdir = nil, h.repo })
 				noErr(t, h.m.RemoveWorktree(t.Context(), h.wt, false))
 			},
 			"a branch request is dismissed": func(t *testing.T, h *shipHost) {
@@ -315,7 +315,7 @@ func TestDeleteBranchAtTheCheckedCommit(t *testing.T) {
 	refused("not read", "stacked", "")
 	gitIn(t, dir, "bisect", "start", "-q", "HEAD", "HEAD~2")
 	refused("in a bisect", "topic", tip)
-	gitIn(t, dir, "bisect", "reset", "-q")
+	gitIn(t, dir, "bisect", "reset")
 	wt := filepath.Join(t.TempDir(), "wt")
 	gitIn(t, dir, "switch", "-q", "main")
 	gitIn(t, dir, "worktree", "add", "-q", wt, "topic")
