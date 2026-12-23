@@ -115,7 +115,9 @@ of the Project. UAM does not edit them. Reopen a Thread after a change.
 before you use a Project of somebody else.
 
 **Settings → Threads → Commits & pull requests** has your rules for commit
-messages and pull requests, for all Projects. **Co-author** adds a line for the AI
+messages and pull requests, for all Projects. By default a commit message is one
+line in the Conventional Commits pattern, and a pull request description explains
+the problem, the result and the checks. **Co-author** adds a line for the AI
 to commits. It is off by default.
 
 ## Copilot notices

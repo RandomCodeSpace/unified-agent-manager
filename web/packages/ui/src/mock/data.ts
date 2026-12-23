@@ -774,7 +774,7 @@ export function seed(): MockState {
     output_styles: [
       {
         name: 'Simplified Technical English',
-        text: 'Write in ASD-STE100 Simplified Technical English. Be brief.\n\nGive the answer first. One topic in each sentence. Use the active voice.',
+        text: 'Follow ASD-STE100 Simplified Technical English.',
       },
     ],
     recent_workdirs: [

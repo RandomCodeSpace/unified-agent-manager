@@ -10,7 +10,7 @@ const maxCoAuthorRunes = 200
 
 // defaultCommitPrompt is the commit message instructions when Settings
 // leaves them empty.
-const defaultCommitPrompt = `Follow Conventional Commits: a subject line "type(scope): summary", where type is feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert and the scope is optional. Write the summary in the imperative, in plain words, at most 72 characters, with no trailing period. Add a body only when the reason is not obvious: a blank line, then a few short lines on why. Mark a breaking change with "!" after the type and a "BREAKING CHANGE:" footer.`
+const defaultCommitPrompt = `Write one line only: "type(scope): summary" (Conventional Commits). Type is feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert. The scope is optional, and "!" after it marks a breaking change. Write the summary in the imperative, in plain words, at most 72 characters, with no period at the end. Add no body.`
 
 // gitRules are the instructions agents get for commits and pull or merge
 // requests (agentapi.ProviderSettings), and whether the provider adds its own
@@ -30,7 +30,7 @@ func (s Settings) gitRules() (string, bool) {
 // defaultMRPrompt is the pull and merge request instructions when Settings
 // leaves them empty. Agents get them.
 const defaultMRPrompt = `- Title: one short line in plain, professional words that names the outcome, in the style of the repository's commits (Conventional Commits when it uses them).
-- Description: two or three short lines in plain words on what changes and why. No headings, no list of every change, no filler.`
+- Description: explain the change to a reader who has not seen the work: the problem or need, what is different now, why it is solved this way, and how it was checked. Use short paragraphs or bullets in plain words, as long as the change needs. Do not go through the files and what changed in each: the diff shows that.`
 
 // mrPrompt is the prompt in force.
 func (s Settings) mrPrompt() string {
