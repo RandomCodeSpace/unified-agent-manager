@@ -65,6 +65,7 @@ const ENDED = {
 /** Why a Thread waits to start: "4 of 4 threads work", "Starts after Fix the build", "Waits for Fix the build, which failed". */
 export function waitingWhy({ reason, limit = 1, title, ended }: WaitingToStart): string {
   if (reason === 'account') return 'Its account is signed out';
+  if (reason === 'restart') return 'Starts after the restart of UAM';
   if (reason === 'limit') return limit === 1 ? '1 of 1 thread works' : `${limit} of ${limit} threads work`;
   const name = title || 'another thread';
   return ended ? `Waits for ${name}, which ${ENDED[ended]}` : `Starts after ${name}`;

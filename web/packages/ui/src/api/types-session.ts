@@ -39,10 +39,11 @@ export interface ModelUsage {
 
 /**
  * Why a Thread waits to start: `limit` Threads work, as many as Settings allows; it starts after another Thread
- * (`thread`, with its `title` and how it `ended` when that cannot let it start); or its provider is signed out.
+ * (`thread`, with its `title` and how it `ended` when that cannot let it start); its provider is signed out
+ * (`account`); or a planned restart of UAM comes first.
  */
 export interface WaitingToStart {
-  reason: 'limit' | 'thread' | 'account';
+  reason: 'limit' | 'thread' | 'account' | 'restart';
   limit?: number;
   thread?: string;
   title?: string;
