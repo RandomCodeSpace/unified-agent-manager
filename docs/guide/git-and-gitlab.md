@@ -138,7 +138,8 @@ may be missing. Check **Also changed in this folder** and Git status
 before assuming the list is complete.
 
 Mark files **Viewed** as you go. Changing a file clears its mark. Select
-diff lines to comment, then **Send N comments to the thread** to submit
+diff lines to comment (a phone shows one number a line: the new one, or
+the old one on a removed line), then **Send N comments to the thread** to submit
 one message, queued if busy. Unsent comments and marks survive reloads
 in this browser.
 

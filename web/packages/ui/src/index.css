@@ -1602,7 +1602,8 @@
     vertical-align: top;
   }
   /* Both number columns are as wide as the longest number (`--num`, set by the table); the second also
-     holds the comment glyph (12px + 6px gap). */
+     holds the comment glyph (12px + 6px gap). Below `sm` the second is the only one (Changes.tsx renderHunk),
+     without the glyph, which a finger never sees. */
   .diff td.num {
     box-sizing: content-box;
     width: var(--num, 4ch);
@@ -1614,9 +1615,11 @@
     font-variant-numeric: tabular-nums;
     user-select: none;
   }
-  .diff td.num + td.num {
-    width: calc(var(--num, 4ch) + 18px);
-    min-width: calc(var(--num, 4ch) + 18px);
+  @media (width >= 481px) {
+    .diff td.num + td.num {
+      width: calc(var(--num, 4ch) + 18px);
+      min-width: calc(var(--num, 4ch) + 18px);
+    }
   }
   /* Code wraps at word boundaries first without expanding the table, and continuation lines keep a hanging indent past the +/- sign column. */
   .diff td.code-cell {

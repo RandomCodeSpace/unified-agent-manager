@@ -1579,6 +1579,8 @@ function renderHunk(
           ? { side: 'old', line: left, code: text }
           : null;
     const open = anchor && notes?.open;
+    // A phone has room for one number column: the new number, and on a removed line its old one.
+    const number = right === '' && left !== '' ? <span className="sm:hidden">{left}</span> : right;
     const label = anchor && `Comment on ${anchor.side === 'old' ? 'removed line' : 'line'} ${anchor.line}`;
     rows.push(
       <tr
@@ -1586,7 +1588,7 @@ function renderHunk(
         className={cn(cls, open && 'group/row cursor-pointer')}
         onClick={open ? () => open(anchor) : undefined}
       >
-        <td className="num">{left}</td>
+        <td className="num max-sm:hidden">{left}</td>
         <td className="num">
           {open ? (
             <button
@@ -1601,14 +1603,14 @@ function renderHunk(
               <svg
                 aria-hidden="true"
                 viewBox="0 0 24 24"
-                className="size-3 text-file-link opacity-0 group-hover/row:opacity-100 group-focus-visible/line:opacity-100"
+                className="size-3 text-file-link opacity-0 max-sm:hidden group-hover/row:opacity-100 group-focus-visible/line:opacity-100"
               >
                 <use href={`#${notes.glyph}`} />
               </svg>
-              {right}
+              {number}
             </button>
           ) : (
-            right
+            number
           )}
         </td>
         <td className="code-cell">
