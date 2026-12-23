@@ -6,7 +6,6 @@ import {
   FileStack,
   FolderOpen,
   ListChecks,
-  LogOut,
   MessagesSquare,
   Repeat2,
   SquareTerminal,
@@ -39,6 +38,7 @@ import {
   type Settings,
   type SettingsPatch,
 } from '../api';
+import { AccessSettings } from './AccessSettings';
 import { ArchivedTasks } from './ArchivedTasks';
 import { BackgroundAI } from './BackgroundAI';
 import { BACKUPS_SUBTITLE, BackupsSettings } from './BackupsSettings';
@@ -2004,6 +2004,10 @@ export function SettingsView({
         ? `${settings.trusted_domains.length} ${settings.trusted_domains.length === 1 ? 'domain' : 'domains'}`
         : 'None',
     );
+    if (onLogout) {
+      add('uam', 'logout-others', 'Sign out all other browsers', 'log out lost device phone session revoke');
+      add('uam', 'access-token', 'Make a new access token', 'rotate replace leaked sign in');
+    }
     add('browser', 'notify', 'Notify me when a thread needs me or finishes', 'notifications push alerts');
     add('browser', 'theme', 'Theme', 'appearance', { light: 'Light', dark: 'Dark', system: 'Match system' }[theme], [
       'Light',
@@ -2913,14 +2917,7 @@ export function SettingsView({
         {loaded && (
           <>
             <Section id="access" title="Access">
-              {onLogout && (
-                <Row id="logout" label="This browser" help="Log out ends this browser's sign-in to UAM.">
-                  <Button variant="secondary" onClick={onLogout}>
-                    <LogOut aria-hidden="true" />
-                    Log out
-                  </Button>
-                </Row>
-              )}
+              {onLogout && <AccessSettings onLogout={onLogout} />}
             </Section>
             <Section
               id="trusted-domains"

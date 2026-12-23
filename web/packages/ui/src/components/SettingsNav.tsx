@@ -142,7 +142,7 @@ export const SETTINGS_GROUPS = [
         label: 'UAM and access',
         blurb: 'The version, restarting UAM, trusted domains, and signing out.',
         keywords:
-          'version restart update binary access log out logout sign out session domain domains trusted allow list csp intranet',
+          'version restart update binary access log out logout sign out session browsers lost device token domain domains trusted allow list csp intranet',
       },
       {
         id: 'backups',
