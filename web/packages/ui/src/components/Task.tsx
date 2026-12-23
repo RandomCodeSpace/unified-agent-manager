@@ -60,20 +60,16 @@ import { SubagentScope } from './Subagents';
 import { WaitingLine } from './WaitingLine';
 import {
   AgentsSection,
-  ChangesSection,
-  LinksSection,
   TodosSection,
   WorkColumn,
-  changeTotals,
   hasAgents,
-  hasLinks,
   showSection,
   useCurrentTodos,
   useSame,
   useWorkColumnOpen,
-  type WorkActions,
-  type WorkLinks,
 } from './WorkColumn';
+import { ChangesSection, changeTotals } from './workColumn/changes';
+import { LinksSection, hasLinks, type WorkActions, type WorkLinks } from './workColumn/links';
 import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp } from './common';
 import { NewTaskIntro, TaskConversation } from './task/TaskConversation';
 import { TaskHeader } from './task/TaskHeader';

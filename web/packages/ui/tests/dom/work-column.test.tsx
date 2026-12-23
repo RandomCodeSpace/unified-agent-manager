@@ -17,7 +17,8 @@ import {
   type TurnTiming,
   type TurnEvidence,
 } from '../../src/api';
-import { ChangesSection, TodosSection, WorkColumn, openTodos, useCurrentTodos } from '../../src/components/WorkColumn';
+import { ChangesSection } from '../../src/components/workColumn/changes';
+import { TodosSection, WorkColumn, openTodos, useCurrentTodos } from '../../src/components/WorkColumn';
 import { openChanges, openMenu, openTask, openWork, wide, withUam } from './render';
 
 const start = Date.parse('2026-09-28T12:00:00Z');

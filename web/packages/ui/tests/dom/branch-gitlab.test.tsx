@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type GitLabPipelineState } from '../../src/api';
 import { GitLabItemsContext, useGitLabOrigin } from '../../src/components/GitLabStrip';
-import { LinksSection } from '../../src/components/WorkColumn';
+import { LinksSection } from '../../src/components/workColumn/links';
 import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
 import { withUam, openMenu, openTask, wide } from './render';
 

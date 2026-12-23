@@ -7,24 +7,7 @@
 // a command's output, a file's change. Flat: sections are parted by space alone, and one hairline parts the
 // column from the conversation. Each section renders on its own; only the clocks of running agents tick.
 
-import {
-  AppWindow,
-  ArrowUpRight,
-  Ban,
-  ChartLine,
-  Check,
-  CheckCircle2,
-  ChevronRight,
-  Circle,
-  CircleDashed,
-  CircleDot,
-  CircleX,
-  FileText,
-  History,
-  MessagesSquare,
-  Square,
-  X,
-} from 'lucide-react';
+import { ArrowUpRight, Ban, Check, Circle, CircleDot, CircleX, History, Square, X } from 'lucide-react';
 import {
   memo,
   useCallback,
@@ -40,12 +23,7 @@ import { useApi } from '../ApiContext';
 import {
   describeError,
   modelName,
-  type Changes as ChangesData,
-  type EvidenceCheck,
   type SessionDetail,
-  type SpecFeature,
-  type SpecIssueRef,
-  type SpecTool,
   type Subagent,
   type Todo,
   type TodoHistory,
@@ -54,8 +32,6 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
-import { issueHost } from '../lib/issues';
-import { SPEC_TOOL_LABEL, headerWords } from '../lib/spec';
 import { formatMs, uamCallText } from '../lib/transcript';
 import { readJSON, writeJSON } from '../lib/storage';
 import { backgroundCommands, commandRunning, subagentName, type BackgroundCommand } from '../lib/subagents';
@@ -75,36 +51,15 @@ import {
   type TodoTurn,
 } from '../lib/todos';
 import { clockTime, useApp, useOffScreen, useSecond } from './common';
-import {
-  GitLabItemsContext,
-  KindGlyph,
-  PipelineNote,
-  PipelineView,
-  hasGitLab,
-  pipelineNote,
-  statusLabel,
-} from './GitLabStrip';
-import { useDisclosure } from './Details';
-import { LinkedReader, useLinks } from './Messages';
 import { rowSummary, useActions, useScope } from './Subagents';
 import { plural } from './TimeSplit';
 import { Reader, type ReaderParts } from './Todos';
-import { Button, rowClass } from './ui/button';
+import { Button } from './ui/button';
 import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
-import { Popover } from './ui/popover';
 import { CoveredContext } from './ui/reader';
 import { Tip } from './ui/tooltip';
 import type { WorkSection } from './StatusLine';
-
-/** `next` while `key` changes, else the value kept with the last key: a list rebuilt on every frame stays one reference. */
-export function useSame<T>(next: T, key: string): T {
-  const [kept, setKept] = useState({ key, value: next });
-  if (kept.key !== key) {
-    setKept({ key, value: next });
-    return next;
-  }
-  return kept.value;
-}
+import { SECTION, ROW, RIGHT, GLYPH, Head, Fold, KeptFold, showRow } from './workColumn/parts';
 
 const COLUMN_KEY = 'uam.workColumn';
 
@@ -116,6 +71,16 @@ export function useWorkColumnOpen(): [boolean, (open: boolean) => void] {
     writeJSON(COLUMN_KEY, next);
   }, []);
   return [open, set];
+}
+
+/** `next` while `key` changes, else the value kept with the last key: a list rebuilt on every frame stays one reference. */
+export function useSame<T>(next: T, key: string): T {
+  const [kept, setKept] = useState({ key, value: next });
+  if (kept.key !== key) {
+    setKept({ key, value: next });
+    return next;
+  }
+  return kept.value;
 }
 
 /** The todo lists uam kept for a Thread (`todoHistory`): read when `want` changes to a non-empty key, and on `read()`; `reading` until those of `want` are here. */
@@ -199,127 +164,6 @@ export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activi
     earlierOpen,
     onEarlierOpen,
   };
-}
-
-/** The rows of the checks and links section, each only when the Thread has it. */
-export interface WorkLinks {
-  checks?: { outcome: EvidenceCheck['outcome']; words: string; at?: string };
-  pages: number;
-  charts: number;
-  spec?: { tool: SpecTool; feature: SpecFeature } | null;
-  issue?: SpecIssueRef;
-}
-
-/** What opens from the column: Changes (on a file, or the first), the evidence, published pages, pinned charts, the spec feature. */
-export interface WorkActions {
-  openChanges: (path?: string) => void;
-  openEvidence: () => void;
-  toggleArtifacts: () => void;
-  toggleCharts: () => void;
-  toggleSpec: () => void;
-}
-
-const SECTION = 'flex min-w-0 flex-col pb-4';
-const HEAD = 'flex h-7 min-w-0 items-center gap-2 rounded-sm text-caption font-semibold text-ink';
-const ROW = cn(
-  rowClass,
-  '-mx-2 w-[calc(100%+--spacing(4))] items-start py-1 text-ui pointer-coarse:py-3 pointer-coarse:has-[.text-meta]:py-1',
-);
-const RIGHT = 'ml-auto shrink-0 pl-2 text-caption font-normal tabular-nums text-muted';
-const GLYPH = 'mt-[3px] size-3.5 shrink-0';
-
-/** A section's head: its name in ink, its count quiet at the right; a button when it opens something. */
-function Head({
-  label,
-  right,
-  onOpen,
-  title,
-  popup,
-  name,
-}: Readonly<{
-  label: string;
-  right?: ReactNode;
-  onOpen?: (e: HTMLElement) => void;
-  title?: string;
-  /** The head opens a dialog (the agents sheet) rather than a panel. */
-  popup?: 'dialog';
-  /** The head button's name, when its words alone do not say what it opens. */
-  name?: string;
-}>) {
-  const inner = (
-    <>
-      <span className="min-w-0 truncate">{label}</span>
-      {right !== undefined && <span className="ml-auto shrink-0 font-normal tabular-nums text-muted">{right}</span>}
-    </>
-  );
-  if (!onOpen) return <h3 className={cn(HEAD, 'mb-0.5')}>{inner}</h3>;
-  return (
-    <h3 className="mb-0.5">
-      <button
-        type="button"
-        data-work-head=""
-        aria-haspopup={popup}
-        aria-label={name}
-        title={title}
-        className={cn(HEAD, rowClass, '-mx-2 w-[calc(100%+--spacing(4))] px-2 text-caption font-semibold')}
-        onClick={(e) => onOpen(e.currentTarget)}
-      >
-        {inner}
-      </button>
-    </h3>
-  );
-}
-
-/** A fold: its chevron, its words, and what it holds under it while `open`. */
-function Fold({
-  label,
-  right,
-  children,
-  name,
-  open,
-  onOpen,
-  className,
-}: Readonly<{
-  label: string;
-  right?: ReactNode;
-  children: ReactNode;
-  /** The button's name, when its words alone do not say what it unfolds. */
-  name?: string;
-  open: boolean;
-  onOpen: (open: boolean) => void;
-  className?: string;
-}>) {
-  const id = useId();
-  return (
-    <>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        aria-label={name}
-        className={cn(ROW, 'items-center text-muted', className)}
-        onClick={() => onOpen(!open)}
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0 text-faint transition-transform duration-100', open && 'rotate-90')}
-        />
-        <span className="min-w-0 truncate">{label}</span>
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-      </button>
-      {open && (
-        <div id={id} className="flex flex-col">
-          {children}
-        </div>
-      )}
-    </>
-  );
-}
-
-/** A fold closed at first, kept for the page while the column closes and opens again. */
-function KeptFold({ storageKey, ...fold }: Readonly<{ label: string; children: ReactNode; storageKey: string }>) {
-  const [open, setOpen] = useDisclosure(`work:${storageKey}`);
-  return <Fold {...fold} open={open} onOpen={setOpen} />;
 }
 
 /* ---------- Todos ---------- */
@@ -968,295 +812,6 @@ export function hasAgents(
   );
 }
 
-/* ---------- Changes ---------- */
-
-/** "+31 −6", a side only when it has lines: green added, red removed. */
-export function Diff({ additions, deletions }: Readonly<{ additions: number; deletions: number }>) {
-  return (
-    <>
-      {additions > 0 && <span className="text-diff-add-text">+{additions}</span>}
-      {additions > 0 && deletions > 0 && ' '}
-      {deletions > 0 && <span className="text-diff-del-text">−{deletions}</span>}
-    </>
-  );
-}
-
-/** The most file rows Changes shows before "N more files". */
-export const CHANGE_ROWS = 8;
-
-/** The Thread's changed files with their line counts, when there are any; null otherwise. */
-export function changeTotals(changes: ChangesData | null) {
-  const files = changes?.supported ? changes.files : [];
-  if (!files.length) return null;
-  const known = files.every((f) => !f.counts_unknown);
-  return {
-    files: files.length,
-    additions: files.reduce((n, f) => n + f.additions, 0),
-    deletions: files.reduce((n, f) => n + f.deletions, 0),
-    known,
-  };
-}
-
-/** Changes: the total +/- in the head, which opens Changes on its first file; then up to eight files, each opening its change. */
-export const ChangesSection = memo(function ChangesSection({
-  changes,
-  onOpen,
-}: Readonly<{ changes: ChangesData | null; onOpen: (path?: string) => void }>) {
-  const totals = changeTotals(changes);
-  if (!totals || !changes) return null;
-  const files = changes.files;
-  const shown = files.slice(0, CHANGE_ROWS);
-  const more = files.length - shown.length;
-  return (
-    <section data-work-section="changes" aria-label="Changes" className={SECTION}>
-      <Head
-        label="Changes"
-        right={
-          totals.known ? (
-            <Diff additions={totals.additions} deletions={totals.deletions} />
-          ) : (
-            plural(totals.files, 'file')
-          )
-        }
-        name={`Open changes, ${plural(totals.files, 'file')}`}
-        onOpen={() => onOpen()}
-      />
-      <ul className="flex flex-col">
-        {shown.map((f) => (
-          <li key={f.path}>
-            <button type="button" className={cn(ROW, 'items-center')} title={f.path} onClick={() => onOpen(f.path)}>
-              <span translate="no" className="min-w-0 flex-1 truncate text-body">
-                {f.path}
-              </span>
-              {!f.counts_unknown && (
-                <span className={RIGHT}>
-                  <Diff additions={f.additions} deletions={f.deletions} />
-                </span>
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {more > 0 && (
-        <button type="button" className={cn(ROW, 'items-center text-muted')} onClick={() => onOpen()}>
-          {`${plural(more, 'more file')}`}
-        </button>
-      )}
-    </section>
-  );
-});
-
-/* ---------- Checks and links ---------- */
-
-const CHECK_MARK = {
-  pass: <CheckCircle2 aria-hidden="true" className={cn(GLYPH, 'text-success')} />,
-  fail: <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />,
-  unclear: <CircleDashed aria-hidden="true" className={cn(GLYPH, 'text-warning')} />,
-  running: <CircleDashed aria-hidden="true" className={cn(GLYPH, 'text-muted')} />,
-};
-
-/** Whether the checks and links section has something of this Thread's own: the Project's pinned charts alone open no column. */
-export function hasLinks(links: WorkLinks, gitlab: boolean, linked: boolean) {
-  return !!(links.checks || links.pages || links.spec || links.issue || gitlab || linked);
-}
-
-/**
- * The checks and links, without a head: the finished turn's checks with their time (they open Changes, where the
- * evidence is), the branch's merge requests and pipeline, the issue the Thread started from, published pages, pinned charts, the spec feature, and the linked threads. Rows only for what exists.
- */
-export const LinksSection = memo(function LinksSection({
-  session,
-  links,
-  actions,
-}: Readonly<{
-  /** The Thread, kept while what the linked threads read of it is unchanged. */
-  session: SessionDetail;
-  links: WorkLinks;
-  actions: WorkActions;
-}>) {
-  const gl = useContext(GitLabItemsContext);
-  const linked = useLinks(session.id);
-  const [linkedReader, setLinkedReader] = useState<{ open: boolean; phone: boolean; anchor: HTMLElement } | null>(null);
-  if (linkedReader && !linked.available) setLinkedReader(null);
-  const readerId = useId();
-  const mrs = [...(gl?.state.merge_requests ?? [])].sort(
-    (a, b) => Number(b.state === 'opened') - Number(a.state === 'opened') || b.iid - a.iid,
-  );
-  const pipeline = gl?.state.pipeline;
-  if (!links.charts && !hasLinks(links, hasGitLab(gl?.state), linked.available)) return null;
-  const { checks, pages, charts, spec, issue } = links;
-  const linkRow = (
-    key: string,
-    href: string,
-    glyph: ReactNode,
-    text: ReactNode,
-    right?: ReactNode,
-    label?: string,
-    title?: string,
-  ) => (
-    <li key={key}>
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={label}
-        title={title}
-        className={cn(ROW, 'items-center')}
-      >
-        <span
-          aria-hidden="true"
-          className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
-        >
-          {glyph}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-      </a>
-    </li>
-  );
-  const buttonRow = (key: string, glyph: ReactNode, text: string, onClick: () => void, right?: number) => (
-    <li key={key}>
-      <button
-        type="button"
-        aria-label={right === undefined ? text : `${text}, ${right}`}
-        className={cn(ROW, 'items-center')}
-        onClick={onClick}
-      >
-        <span
-          aria-hidden="true"
-          className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
-        >
-          {glyph}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>
-        {right !== undefined && <span className={RIGHT}>{right}</span>}
-      </button>
-    </li>
-  );
-  return (
-    <section data-work-section="links" aria-label="Checks and links" className={SECTION}>
-      <ul className="flex flex-col">
-        {checks && (
-          <li>
-            <button
-              type="button"
-              className={cn(ROW, 'items-center')}
-              aria-label={`${checks.words}. Show the evidence`}
-              onClick={actions.openEvidence}
-            >
-              {CHECK_MARK[checks.outcome]}
-              <span className="min-w-0 flex-1 truncate text-body">{checks.words}</span>
-              {checks.at && <span className={RIGHT}>{clockTime(checks.at)}</span>}
-            </button>
-          </li>
-        )}
-        {mrs
-          .slice(0, 3)
-          .map((mr) =>
-            linkRow(
-              `mr:${mr.iid}`,
-              mr.web_url,
-              <KindGlyph r={{ kind: 'mr', id: mr.iid }} draft={mr.draft} className="size-3.5" />,
-              `Merge request !${mr.iid}`,
-              mr.draft && mr.state === 'opened' ? 'Draft' : statusLabel(mr.state),
-              `Merge request !${mr.iid}: ${mr.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr.state).toLowerCase()}`,
-              mr.title,
-            ),
-          )}
-        {pipeline && gl && (
-          <li>
-            <Popover.Root>
-              <Popover.Trigger
-                render={
-                  <button
-                    id="branch-pipeline"
-                    type="button"
-                    className={cn(ROW, 'items-center')}
-                    aria-label={`Pipeline #${pipeline.id}: ${statusLabel(pipeline.status).toLowerCase()}`}
-                  />
-                }
-              >
-                <span className="flex size-3.5 shrink-0 items-center justify-center">
-                  <KindGlyph r={{ kind: 'pipeline', id: pipeline.id }} state={pipeline.status} className="size-3.5" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-body">{`Pipeline #${pipeline.id}`}</span>
-                <span className={RIGHT}>{statusLabel(pipeline.status)}</span>
-              </Popover.Trigger>
-              <Popover.Content
-                aria-label={`Pipeline #${pipeline.id}`}
-                side="left"
-                align="start"
-                sideOffset={8}
-                className="max-h-(--available-height) w-md gap-3 overflow-y-auto p-3"
-              >
-                <PipelineView gl={gl} />
-              </Popover.Content>
-            </Popover.Root>
-          </li>
-        )}
-        {pipelineNote(gl?.state) && (
-          <li>
-            <PipelineNote className={cn(ROW, 'items-center')} />
-          </li>
-        )}
-        {issue &&
-          linkRow(
-            'issue',
-            issue.url,
-            <CircleDot aria-hidden="true" />,
-            `Issue #${issue.iid}`,
-            undefined,
-            `From ${issueHost(issue.url)} issue #${issue.iid}, opens on ${issueHost(issue.url)}`,
-          )}
-        {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
-        {charts > 0 && buttonRow('charts', <ChartLine />, 'Pinned charts', actions.toggleCharts, charts)}
-        {spec &&
-          buttonRow(
-            'spec',
-            <FileText />,
-            `${SPEC_TOOL_LABEL[spec.tool]}: ${headerWords(spec.feature)}`,
-            actions.toggleSpec,
-          )}
-        {linked.available && (
-          <li>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={linkedReader?.open === true}
-              aria-label={`Linked threads, ${linked.count}${linked.waiting ? `, ${linked.waiting} waiting` : ''}`}
-              className={cn(ROW, 'items-center')}
-              onClick={(e) =>
-                setLinkedReader({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget })
-              }
-            >
-              <MessagesSquare
-                aria-hidden="true"
-                className={cn('size-3.5 shrink-0', linked.waiting ? 'text-attention' : 'text-faint')}
-              />
-              <span className="min-w-0 flex-1 truncate text-body">Linked threads</span>
-              <span className={cn(RIGHT, linked.waiting > 0 && 'text-attention')}>
-                {linked.count}
-                {linked.waiting > 0 && ` · ${linked.waiting} waiting`}
-              </span>
-            </button>
-          </li>
-        )}
-      </ul>
-      {linkedReader && (
-        <LinkedReader
-          id={readerId}
-          open={linkedReader.open}
-          phone={linkedReader.phone}
-          anchor={linkedReader.anchor}
-          session={session}
-          onClose={() => setLinkedReader((r) => r && { ...r, open: false })}
-          onClosed={() => setLinkedReader(null)}
-        />
-      )}
-    </section>
-  );
-});
-
 /**
  * The column's frame: inline, an aside at the conversation's right with one hairline between them; in a sheet (a
  * narrow pane, a phone), the same sections under a head with a close button. `children` are the sections.
@@ -1323,9 +878,4 @@ export function WorkColumn({
 /** Brings a section of the column into view and moves the focus to its head (or its first row). */
 export function showSection(root: ParentNode | null, section: WorkSection) {
   showRow(root?.querySelector<HTMLElement>(`[data-work-section="${section}"]`));
-}
-
-function showRow(el?: HTMLElement | null) {
-  el?.scrollIntoView?.({ block: 'nearest' });
-  el?.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true });
 }

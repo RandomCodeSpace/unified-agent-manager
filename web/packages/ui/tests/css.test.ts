@@ -656,12 +656,14 @@ const LOOKS = [
     /current \? 'font-semibold text-ink' : t\.status === 'done' \? 'text-muted' : 'text-body'/,
     'the todo the work is at is in ink at weight 600; done rows are muted',
   ],
-  [
-    'components/WorkColumn.tsx',
-    /\b(?:shadow-|bg-raised|rounded-lg)/,
-    'the work column is flat: no card, raised surface or shadow',
-    false,
-  ],
+  ...['WorkColumn.tsx', ...readdirSync(`${base}/components/workColumn`).map((file) => `workColumn/${file}`)].map(
+    (file) => [
+      `components/${file}`,
+      /\b(?:shadow-|bg-raised|rounded-lg)/,
+      'the work column is flat: no card, raised surface or shadow',
+      false,
+    ],
+  ),
   [
     'components/changes/head.tsx',
     /<span className="min-w-0 flex-1 truncate text-caption tabular-nums text-muted">\s*\{files\.length\}/,
