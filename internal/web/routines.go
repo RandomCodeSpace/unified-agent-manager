@@ -985,12 +985,22 @@ func (m *Manager) editedRoutine(held *store.WebRoutine, in RoutineInput) (store.
 
 // DeleteRoutine removes a routine and its run history. Tasks its runs
 // started stay, a running one included.
-func (m *Manager) DeleteRoutine(id string) error {
+func (m *Manager) DeleteRoutine(id string) error { return m.deleteRoutine(id, nil) }
+
+// deleteRoutine is DeleteRoutine with a last check of the routine, when not
+// nil, before it goes.
+func (m *Manager) deleteRoutine(id string, check func(*store.WebRoutine) error) error {
 	rs := &m.routines
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	if rs.list[id] == nil {
+	held := rs.list[id]
+	if held == nil {
 		return errRoutineNotFound
+	}
+	if check != nil {
+		if err := check(held); err != nil {
+			return err
+		}
 	}
 	delete(rs.list, id)
 	delete(rs.active, id)
@@ -1002,7 +1012,11 @@ func (m *Manager) DeleteRoutine(id string) error {
 // RunRoutine fires a routine now, paused or not, under the same rules as its
 // schedule (fireLocked): a firing that may not start is recorded as skipped.
 // Its next scheduled run does not move.
-func (m *Manager) RunRoutine(id string) (Routine, error) {
+func (m *Manager) RunRoutine(id string) (Routine, error) { return m.runRoutine(id, nil) }
+
+// runRoutine is RunRoutine with a last check of the routine, when not nil,
+// before it fires.
+func (m *Manager) runRoutine(id string, check func(*store.WebRoutine) error) (Routine, error) {
 	done, err := m.beginChange()
 	if err != nil {
 		return Routine{}, err
@@ -1010,10 +1024,15 @@ func (m *Manager) RunRoutine(id string) (Routine, error) {
 	defer done()
 	rs := &m.routines
 	rs.mu.Lock()
+	defer rs.mu.Unlock()
 	held := rs.list[id]
 	if held == nil {
-		rs.mu.Unlock()
 		return Routine{}, errRoutineNotFound
+	}
+	if check != nil {
+		if err := check(held); err != nil {
+			return Routine{}, err
+		}
 	}
 	start, ok := m.fireLocked(held, TriggerManual, m.now())
 	m.saveRoutinesLocked(id)
@@ -1021,7 +1040,6 @@ func (m *Manager) RunRoutine(id string) (Routine, error) {
 	if ok {
 		m.goRun(start)
 	}
-	rs.mu.Unlock()
 	return view, nil
 }
 

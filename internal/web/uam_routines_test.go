@@ -1,9 +1,12 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -247,6 +250,141 @@ func TestAgentRoutineRefusals(t *testing.T) {
 		noErr(t, err)
 	}
 	refused(`{"do":"create",`+nightlyRoutine+`}`, fmt.Sprintf("already has %d routines", maxAgentRoutines))
+}
+
+// The limit holds where the routine is added: two calls that both found room
+// add one.
+func TestAgentRoutineLimitHoldsForCallsAtOnce(t *testing.T) {
+	t.Parallel()
+	m, prov, _, _ := newRoutineManager(t)
+	caller, conv := createSession(t, m, prov)
+	in := RoutineInput{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}}
+	for range maxAgentRoutines - 1 {
+		_, err := m.CreateRoutine(caller.ProjectID, in)
+		noErr(t, err)
+	}
+	done := make(chan agentapi.HostToolResult, 2)
+	for _, id := range []string{"one", "two"} {
+		go func() {
+			res, _ := conv.CallTool(t.Context(), agentapi.HostToolCall{Name: uamToolName, CallID: id, Arguments: json.RawMessage(`{"op":"routine","args":{"do":"create",` + nightlyRoutine + `}}`)})
+			done <- res
+		}()
+	}
+	var cards []agentapi.Interaction
+	waitUntil(t, "both cards", func() bool {
+		cards = detail(t, m, caller.ID).Interactions
+		return len(cards) == 2
+	})
+	for _, card := range cards {
+		_, err := m.Answer(caller.ID, card.ID, agentapi.Answer{Answers: [][]string{{"Create routine"}}})
+		noErr(t, err)
+	}
+	refused := 0
+	for range cards {
+		if res := <-done; res.Failed {
+			refused++
+			if !strings.Contains(res.Text, "already has 20 routines") {
+				t.Errorf("refused with %q", res.Text)
+			}
+		}
+	}
+	if n := len(m.listRoutines(caller.ProjectID)); n != maxAgentRoutines || refused != 1 {
+		t.Fatalf("%d routines, %d refused", n, refused)
+	}
+}
+
+// readCtx tells when the code under test first looks at it.
+type readCtx struct {
+	context.Context
+	read func()
+}
+
+func (c readCtx) Err() error {
+	c.read()
+	return c.Context.Err()
+}
+
+// What needed no card is refused when the Thread left Allow all or got a
+// budget since: the owner was not asked.
+func TestAgentRoutineWithoutACardNeedsAllowAllToTheEnd(t *testing.T) {
+	t.Parallel()
+	left := func(s *webSession) { s.mode, s.leftYolo = store.ModeSafe, s.leftYolo+1 }
+	back := func(s *webSession) { s.leftYolo++ }
+	budget := func(s *webSession) { s.budget = store.Budget{Credits: 5} }
+	const (
+		create = `{"do":"create",` + nightlyRoutine + `,"mode":"safe"}`
+		change = `{"do":"change","id":%q,"name":"Renamed","mode":"safe"}`
+		pause  = `{"do":"change","id":%q,"enabled":false}`
+		run    = `{"do":"run","id":%q}`
+		remove = `{"do":"delete","id":%q}`
+	)
+	for name, tc := range map[string]struct {
+		args  string
+		since func(*webSession)
+		ok    bool
+	}{
+		"create, left": {create, left, false}, "create, budget": {create, budget, false}, "create, back": {create, back, false},
+		"change, left": {change, left, false}, "change, budget": {change, budget, false},
+		"run, left": {run, left, false}, "run, budget": {run, budget, false},
+		"delete, left": {remove, left, false}, "pause, left": {pause, left, false},
+		// A budget is no reason to keep a routine going.
+		"delete, budget": {remove, budget, true}, "pause, budget": {pause, budget, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _, _ := newRoutineManager(t)
+			caller, _ := createTask(t, m, prov, "yolo")
+			held, err := m.CreateRoutine(caller.ProjectID, RoutineInput{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}})
+			noErr(t, err)
+			args := tc.args
+			if strings.Contains(args, "%q") {
+				args = fmt.Sprintf(args, held.ID)
+			}
+			// The call reads the Thread, then waits here for the routines.
+			m.routines.mu.Lock()
+			read, done := make(chan struct{}), make(chan error, 1)
+			ctx := readCtx{t.Context(), sync.OnceFunc(func() { close(read) })}
+			go func() {
+				_, err := m.uamRoutine(ctx, agentapi.HostToolCall{TaskID: caller.ID, CallID: "call"}, json.RawMessage(args))
+				done <- err
+			}()
+			<-read
+			setSession(m, caller.ID, tc.since)
+			m.routines.mu.Unlock()
+			err = <-done
+			list := m.listRoutines(caller.ProjectID)
+			if tc.ok {
+				noErr(t, err)
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "changed") {
+				t.Errorf("err = %v", err)
+			}
+			if len(list) != 1 || list[0].Name != "Mine" || !list[0].Enabled || len(list[0].Runs) != 0 {
+				t.Errorf("routines = %+v", list)
+			}
+		})
+	}
+}
+
+// The last check stands where the routine starts or goes: refused there,
+// nothing happened.
+func TestARoutineCheckedLastStaysAsItWas(t *testing.T) {
+	t.Parallel()
+	m, prov, _, _ := newRoutineManager(t)
+	caller, _ := createTask(t, m, prov, "yolo")
+	held, err := m.CreateRoutine(caller.ProjectID, RoutineInput{Name: new("Mine"), Prompt: new("p"), Model: new("m1"), Schedule: &store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "09:00"}})
+	noErr(t, err)
+	refuse := func(*store.WebRoutine) error { return errRoutineAboveMode }
+	if _, err := m.runRoutine(held.ID, refuse); !errors.Is(err, errRoutineAboveMode) {
+		t.Errorf("run = %v", err)
+	}
+	if err := m.deleteRoutine(held.ID, refuse); !errors.Is(err, errRoutineAboveMode) {
+		t.Errorf("delete = %v", err)
+	}
+	if list := m.listRoutines(caller.ProjectID); len(list) != 1 || len(list[0].Runs) != 0 {
+		t.Fatalf("routines = %+v", list)
+	}
 }
 
 func TestScheduleText(t *testing.T) {

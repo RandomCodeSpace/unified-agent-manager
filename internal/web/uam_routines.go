@@ -110,7 +110,7 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		m.mu.Unlock()
 		return "", err
 	}
-	project, across := caller.projectID, caller.allowAllOwnerThread()
+	project, across, leftYolo := caller.projectID, caller.allowAllOwnerThread(), caller.leftYolo
 	budgeted := caller.budget.Credits != 0 || caller.budget.QuotaPercent != 0
 	scratch := m.projects[project] != nil && m.projects[project].Scratch
 	m.mu.Unlock()
@@ -121,22 +121,34 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 	pausing := args.Do == "change" && in == RoutineInput{Enabled: in.Enabled} && !*in.Enabled
 	lowers := pausing || args.Do == "delete"
 	resuming := args.Do == "change" && in == RoutineInput{Enabled: in.Enabled} && !pausing
-	// check runs where the routine is about to change: the Thread may have
-	// left Allow all while the card waited.
+	card := !across || budgeted && !lowers
+	// check runs under routines.mu where the routine is about to change: the
+	// Thread may have left Allow all or got a budget since, also while a card
+	// waited.
 	check := func(next *store.WebRoutine) error {
+		if args.Do == "create" {
+			if n := m.routinesOfLocked(project); n >= maxAgentRoutines {
+				return fmt.Errorf("this project already has %d routines; change or delete one, or leave it to the owner", n)
+			}
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		caller, err := callerLocked()
-		if err == nil && (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == store.ModeYolo && !caller.allowAllOwnerThread() {
-			err = errRoutineAboveMode
+		switch {
+		case err != nil:
+			return err
+		case (args.Do == "create" || args.Do == "change" && !pausing && !resuming) && next.Mode == store.ModeYolo && !caller.allowAllOwnerThread():
+			return errRoutineAboveMode
+		case !card && (!caller.allowAllOwnerThread() || caller.leftYolo != leftYolo || !lowers && (caller.budget.Credits != 0 || caller.budget.QuotaPercent != 0)):
+			return errors.New("this thread's mode or budget changed, and the owner was not asked: try again")
 		}
-		return err
+		return nil
 	}
 	next, err := m.previewRoutine(project, args.ID, in, check)
 	if err != nil {
 		return "", err
 	}
-	if !across || budgeted && !lowers {
+	if card {
 		verb := map[string]string{"create": "Create", "change": "Change", "run": "Start", "delete": "Delete"}[args.Do]
 		switch {
 		case pausing:
@@ -158,16 +170,10 @@ func (m *Manager) uamRoutine(ctx context.Context, call agentapi.HostToolCall, ra
 		out, err = m.createRoutine(project, in, check)
 	case "change":
 		out, err = m.updateRoutine(args.ID, in, check)
+	case "run":
+		out, err = m.runRoutine(args.ID, check)
 	default:
-		// The card may have waited: look again.
-		if _, err = m.previewRoutine(project, args.ID, in, check); err != nil {
-			return "", err
-		}
-		if args.Do == "run" {
-			out, err = m.RunRoutine(args.ID)
-		} else {
-			out, err = next, m.DeleteRoutine(args.ID)
-		}
+		out, err = next, m.deleteRoutine(args.ID, check)
 	}
 	if err != nil {
 		return "", err
@@ -186,15 +192,6 @@ func (m *Manager) previewRoutine(project, id string, in RoutineInput, check func
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	if id == "" {
-		n := 0
-		for _, r := range rs.list {
-			if r.ProjectID == project {
-				n++
-			}
-		}
-		if n >= maxAgentRoutines {
-			return Routine{}, fmt.Errorf("this project already has %d routines; change or delete one, or leave it to the owner", n)
-		}
 		next, err := m.newRoutine(project, in)
 		if err == nil {
 			err = check(&next)
@@ -210,6 +207,18 @@ func (m *Manager) previewRoutine(project, id string, in RoutineInput, check func
 		err = check(&next)
 	}
 	return routineView(&next), err
+}
+
+// routinesOfLocked is how many routines project has. The caller holds
+// routines.mu.
+func (m *Manager) routinesOfLocked(project string) int {
+	n := 0
+	for _, r := range m.routines.list {
+		if r.ProjectID == project {
+			n++
+		}
+	}
+	return n
 }
 
 // routineCard is the question the owner answers: what happens to r and, for
