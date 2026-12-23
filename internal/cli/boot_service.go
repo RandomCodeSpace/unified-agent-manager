@@ -154,7 +154,9 @@ func bootUnit(exe string, opts webOptions) (string, error) {
 	var b strings.Builder
 	// A crashed service comes back; one that keeps failing (another service
 	// holds the lock, say) stops after five starts in two minutes.
-	b.WriteString(bootUnitMarker + "[Unit]\nDescription=uam web\nStartLimitIntervalSec=120\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=10\n")
+	// OOMPolicy: systemd's default, stop, ends the service when the kernel
+	// kills one of its children, such as an agent's test run, for memory.
+	b.WriteString(bootUnitMarker + "[Unit]\nDescription=uam web\nStartLimitIntervalSec=120\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=10\nOOMPolicy=continue\n")
 	for _, name := range append([]string{"HOME", "PATH"}, daemonruntime.PathEnv...) {
 		i := slices.IndexFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
 		if i < 0 || env[i] == name+"=" {

@@ -123,6 +123,35 @@ func TestBootServiceInstallsAndRefreshes(t *testing.T) {
 	}
 }
 
+// The kernel killing one child for memory does not end the service, and a unit
+// an earlier uam wrote gets that at the next start. A drop-in of the owner
+// stays as it is.
+func TestBootUnitKeepsRunningWhenAChildRunsOutOfMemory(t *testing.T) {
+	calls, home := fakeSystemd(t, "running")
+	opts := webOptions{listen: "127.0.0.1:8260"}
+	install := func() { captureCLIStdout(t, func() { installBootService("/usr/bin/uam", opts) }) }
+	install()
+	unit := readUnit(t, home)
+	_, service, _ := strings.Cut(unit, "[Service]\n")
+	service, _, _ = strings.Cut(service, "\n[")
+	if !strings.Contains(service, "OOMPolicy=continue\n") {
+		t.Fatalf("the service section has no OOMPolicy=continue:\n%s", unit)
+	}
+
+	path := filepath.Join(home, ".config", "systemd", "user", bootUnitName)
+	must(t, os.WriteFile(path, []byte(strings.Replace(unit, "OOMPolicy=continue\n", "", 1)), 0o644))
+	dropIn := filepath.Join(path+".d", "own.conf")
+	must(t, os.MkdirAll(filepath.Dir(dropIn), 0o755))
+	must(t, os.WriteFile(dropIn, []byte("[Service]\nOOMPolicy=stop\n"), 0o644))
+	install()
+	if readUnit(t, home) != unit || strings.Count(calls(), "daemon-reload") != 2 {
+		t.Fatalf("an earlier unit was not brought up to date:\n%s\n%s", readUnit(t, home), calls())
+	}
+	if data, err := os.ReadFile(dropIn); err != nil || string(data) != "[Service]\nOOMPolicy=stop\n" {
+		t.Fatalf("the owner's drop-in changed: %q, %v", data, err)
+	}
+}
+
 func TestBootUnitMissingWorkingDirectory(t *testing.T) {
 	// Without a home, the config path falls back to a relative .uam directory.
 	for _, name := range []string{"HOME", "UAM_CONFIG_DIR", "XDG_CONFIG_HOME", "UAM_SESSION_DIR", "UAM_CACHE_DIR", "XDG_CACHE_HOME"} {

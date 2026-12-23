@@ -160,6 +160,17 @@ example after an update from a version that did not keep them. To save or
 change them, run `uam web stop`, then `uam web` in a shell that has them
 set.
 
+## When memory runs out
+
+When the host runs out of memory, the Linux kernel ends one process, often
+a large test run or build that an agent started. The
+[[guide/getting-started#Boot service|boot service]] keeps UAM and the other
+Threads running. Only the command that was ended fails, and the agent sees
+that failure. If the kernel ends UAM itself, the boot service starts it
+again after ten seconds. A boot service from an earlier version gets this
+the next time you run `uam web stop`, then `uam web`. Until then, one ended
+command stops UAM and interrupts every Thread.
+
 ## One service per settings folder
 
 One UAM service at a time can use a settings folder. A second one, for
