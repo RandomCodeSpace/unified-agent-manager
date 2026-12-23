@@ -29,6 +29,9 @@ test('a draft round-trips through storage; an empty one serializes to nothing', 
   assert.equal(draftKey('t1'), `${DRAFT_PREFIX}t1`);
   assert.deepEqual(parseDraft(serializeDraft(full)), full);
   assert.equal(serializeDraft({ text: '  \n', files: [], attachments: [] }), null);
+  const failed = { ...full, specKit: 'plan', sentAs: 'r-1' } as const;
+  assert.deepEqual(parseDraft(serializeDraft(failed)), failed);
+  assert.deepEqual(parseDraft(JSON.stringify({ ...full, specKit: 'some', sentAs: 3 })), full);
   assert.ok(serializeDraft({ text: '', files: ['a.go'], attachments: [] }));
   assert.ok(serializeDraft({ text: '', files: [], attachments: full.attachments }));
 });

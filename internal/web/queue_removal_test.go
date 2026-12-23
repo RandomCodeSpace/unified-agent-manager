@@ -13,7 +13,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // removing takes reqID out of the queue of the Thread id and returns while
@@ -64,11 +63,11 @@ func TestAQueueIsNotEmptyBeforeItsRemovalIsSaved(t *testing.T) {
 			}
 			saved := removing(t, m, first.ID, a)
 			pause()
-			blocked, open, waiting := "", false, mustSummary(t, m, after.ID).Waiting
-			setSession(m, first.ID, func(s *webSession) { blocked, open = m.idleBlockedLocked(s), m.specAutoOpenLocked(s) })
+			blocked, waiting := "", mustSummary(t, m, after.ID).Waiting
+			setSession(m, first.ID, func(s *webSession) { blocked = m.idleBlockedLocked(s) })
 			err := saved()
-			if blocked != "prompts queued" || open || waiting.Thread != first.ID {
-				t.Errorf("while it was saved: blocked %q, open for a step %t, the thread after it waits %+v", blocked, open, waiting)
+			if blocked != "prompts queued" || waiting.Thread != first.ID {
+				t.Errorf("while it was saved: blocked %q, the thread after it waits %+v", blocked, waiting)
 			}
 			if full {
 				wantNoSpace(t, "Remove", err)
@@ -79,33 +78,11 @@ func TestAQueueIsNotEmptyBeforeItsRemovalIsSaved(t *testing.T) {
 			}
 			noErr(t, err)
 			waitUntil(t, "the thread after it", func() bool { return strings.Join(sentIn(prov, after), ",") == "after" })
-			setSession(m, first.ID, func(s *webSession) { blocked, open = m.idleBlockedLocked(s), m.specAutoOpenLocked(s) })
-			if blocked != "" || !open {
-				t.Fatalf("once saved: blocked %q, open for a step %t", blocked, open)
+			setSession(m, first.ID, func(s *webSession) { blocked = m.idleBlockedLocked(s) })
+			if blocked != "" {
+				t.Fatalf("once saved: blocked %q", blocked)
 			}
 		})
-	}
-}
-
-// The step that is due goes once the removal of the owner's message is saved,
-// not before.
-func TestASpecStepWaitsForARemovalToBeSaved(t *testing.T) {
-	m, _, sum, conv, _ := autoThread(t, store.ModeYolo)
-	if sub, err := m.Submit(sum.ID, PromptRequest{Text: "/speckit-specify", RequestID: mustUUID(t)}); err != nil || sub.Status != SubmissionAccepted {
-		t.Fatalf("prompt = %+v, %v", sub, err)
-	}
-	a := pausedWith(t, m, sum.ID)
-	stepTurn(conv, "/speckit-specify", "speckit-specify", "Spec written.")
-	waitSpec(t, m, sum.ID, "the step that is due", func(s *store.WebSpec) bool { return s.Pending != nil })
-	saved := removing(t, m, sum.ID, a)
-	pause()
-	got := mustSummary(t, m, sum.ID)
-	noErr(t, saved())
-	if got.Queued != 0 || got.Sending || busy(got.State) {
-		t.Fatalf("while the removal was saved = %+v", got)
-	}
-	if sends := waitLongSends(t, conv, 2); sends[1] != "/speckit-clarify" {
-		t.Fatalf("sends = %q", sends)
 	}
 }
 

@@ -118,7 +118,7 @@ export async function openChanges(user: User, name: RegExp = /^Open changes/) {
   await user.click(await screen.findByRole('button', { name }));
 }
 
-/** Picks `item` in the Thread's actions menu, which also reaches Changes, and the charts, pages and spec that no work column holds. */
+/** Picks `item` in the Thread's actions menu, which also reaches Changes, and the charts and pages that no work column holds. */
 export async function openFromMenu(user: User, item: string | RegExp) {
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: item }));
 }
@@ -127,12 +127,6 @@ export async function openFromMenu(user: User, item: string | RegExp) {
 export async function openWork(user: User, section: RegExp = /^(Todos|Agents|Changes|Checks and links)\b.*Show them$/) {
   await user.click((await screen.findAllByRole('button', { name: section }))[0]);
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
-}
-
-/** Opens the spec feature's panel from its row in the work column (`openWork`). */
-export async function openFeature(user: User, row: string | RegExp) {
-  const column = await openWork(user, /^Checks and links\b.*Show them$/);
-  await user.click(await column.findByRole('button', { name: row }));
 }
 
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */

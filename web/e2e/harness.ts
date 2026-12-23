@@ -232,7 +232,8 @@ export async function startService(
   const out = fs.openSync(path.join(root, 'stdout.log'), 'a');
   // No GH_*, GITHUB_*, COPILOT_* or XDG_* variable: the CLI stays signed out and touches nothing of the developer's.
   const env = {
-    PATH: process.env.PATH ?? '',
+    // A test's own stand-in for a program is found before the developer's.
+    PATH: `${path.join(dirs.home, '.local/bin')}:${process.env.PATH ?? ''}`,
     HOME: dirs.home,
     LANG: 'C.UTF-8',
     UAM_CONFIG_DIR: dirs.config,

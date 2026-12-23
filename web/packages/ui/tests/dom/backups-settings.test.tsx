@@ -106,9 +106,7 @@ describe('Settings → Backups', () => {
     await user.click(await features.findByRole('button', { name: 'Manage backups' }));
     expect(await screen.findByRole('button', { name: 'Make backup' })).toBeTruthy();
     expect(await screen.findByText(OLD)).toBeTruthy();
-    expect(
-      screen.getByText('14 projects, 398 threads, 6 routines, settings, daily usage totals and SDD org files.'),
-    ).toBeTruthy();
+    expect(screen.getByText('14 projects, 398 threads, 6 routines, settings and daily usage totals.')).toBeTruthy();
     expect(
       screen.getByText(/Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted/),
     ).toBeTruthy();

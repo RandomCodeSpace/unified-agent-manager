@@ -162,11 +162,9 @@ describe('Background AI', () => {
     );
     const [decides, sends] = described('Decision model');
     expect(decides.textContent).toBe(
-      'Checks titles and finished threads, names what failed in a GitLab pipeline and picks Project icons. In Assisted, it also checks whether a spec step left a question for you.',
+      'Checks titles and finished threads, names what failed in a GitLab pipeline and picks Project icons.',
     );
-    expect(sends.textContent).toMatch(
-      /a summary of the thread for a title.*the agent's last reply after a spec step.*the end of the log of a failed job/,
-    );
+    expect(sends.textContent).toMatch(/a summary of the thread for a title.*the end of the log of a failed job/);
     expect(card.getByRole('status').textContent).toMatch(
       /^Background AI is paused until tomorrow \(midnight on the server, .+ here\)\. Until then new threads keep their first message as the title, and other background AI calls are skipped\. Raise the limit to resume now\.$/,
     );

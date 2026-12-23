@@ -9,8 +9,7 @@ import * as chart from '../src/lib/chart.ts';
 import * as transcript from '../src/lib/transcript.ts';
 import * as surfaceLib from '../src/lib/surface.ts';
 import * as presentationAsk from '../src/lib/presentationAsk.ts';
-import * as specLib from '../src/lib/spec.ts';
-import * as specHooksLib from '../src/lib/specHooks.ts';
+import * as specKitLib from '../src/lib/specKit.ts';
 import * as history from '../src/lib/historyState.ts';
 import * as subagentsLib from '../src/lib/subagents.ts';
 import * as filePathsLib from '../src/lib/filePaths.ts';
@@ -56,10 +55,8 @@ const modules = {
   '../lib/chart': chart,
   '../lib/surface': surfaceLib,
   '../lib/presentationAsk': presentationAsk,
-  '../lib/spec': specLib,
-  '../lib/specHooks': specHooksLib,
-  './spec/useSpec': { SpecContext: React.createContext(null), SpecHookCommandsContext: React.createContext(null) },
-  './spec/SpecMessages': { SpecMessageBadge: () => null },
+  '../lib/specKit': specKitLib,
+  './SpecKit': { SpecKitNote: () => null },
   './Chart': { ChartCard: () => null },
   './SurfaceActionChip': { SurfaceActionChip: () => null },
   '../lib/clipboard': { useCopied: () => [false, () => {}] },

@@ -14,7 +14,7 @@ test('no Settings page draws the mark in its name, its labels or its help', asyn
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   const dialog = screen.getByRole('dialog', { name: 'Settings' });
   for (const page of SETTINGS_PAGES) {
-    // SDD and Backups have a page only while their feature is on.
+    // Backups has a page only while its feature is on.
     const open = screen.queryByRole('button', { name: page.label, exact: true });
     if (!open) continue;
     await user.click(open);

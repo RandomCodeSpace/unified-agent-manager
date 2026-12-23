@@ -227,13 +227,13 @@ func TestTurnBesideTheSetupLeavesItsOutputUnrecorded(t *testing.T) {
 
 // What UAM sends by itself waits for the setup of the worktree as well, and
 // stays in the queue meanwhile.
-func TestQueuedStepWaitsForAnotherThreadsSetup(t *testing.T) {
+func TestUAMsOwnPromptWaitsForAnotherThreadsSetup(t *testing.T) {
 	t.Parallel()
 	ts, a, b := sharedWorktree(t, blockedSetup)
 	submitText(t, ts.m, a.ID, "from a", SubmissionQueued)
 	ts.m.mu.Lock()
 	s := ts.m.sessions[b.ID]
-	s.queue = []QueuedPrompt{{RequestID: specRequestPrefix + "1", Text: "/speckit.plan", spec: &specQueued{}}}
+	s.queue = []QueuedPrompt{{RequestID: ciRequestPrefix + "1", Text: "The pipeline failed."}}
 	ts.m.mu.Unlock()
 	ts.m.drain(s)
 	if got := mustSummary(t, ts.m, b.ID); got.SetupStartedAt.IsZero() || got.Queued != 1 {

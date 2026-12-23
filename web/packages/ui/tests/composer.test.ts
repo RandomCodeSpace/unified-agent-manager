@@ -83,18 +83,20 @@ test('the active composer permits draft settings and retains settings in prompt 
     t: 'follow up',
     files: ['notes.md'],
     attachmentIds: ['image-id'],
-    asCommand: null,
+    cmd: null,
     selection: current,
     compacts: false,
+    specKit: null,
   };
   const key = init('key', input);
   // Compact first is another request: the same words sent with it are not a repeat of the plain send.
   assert.notEqual(init('key', { ...input, compacts: true }), key);
+  assert.notEqual(init('key', { ...input, specKit: 'all' }), key);
   assert.equal(init('key', { ...input, selection: { ...current } }), key);
   for (const change of [{ model: 'b' }, { effort: 'high' }, { context_size: 'long_context' }])
     assert.notEqual(init('key', { ...input, selection: { ...current, ...change } }), key);
   let sent;
-  const call = (compacts, step, locked = false) =>
+  const call = (compacts, specKit = null, locked = false) =>
     evaluate(promptCall, {
       api: {
         prompt: (...args) => {
@@ -108,7 +110,7 @@ test('the active composer permits draft settings and retains settings in prompt 
       extras: { files: input.files, attachments: input.attachmentIds },
       selection: current,
       compacts,
-      step,
+      specKit,
       locked,
     });
   const payload = { files: ['notes.md'], attachments: ['image-id'], settings: current };
@@ -116,11 +118,10 @@ test('the active composer permits draft settings and retains settings in prompt 
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), ['task', 'follow up', 'same-request', 'queue', payload]);
   call(true);
   assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, compact_first: true });
-  // A spec step's Run asks the service for the step's agent lines.
-  call(false, '/speckit-plan');
-  assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, spec_step: true });
+  call(false, 'plan');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, spec_kit: 'plan' });
   // From a settled thread, whose settings are locked, the message opens it again.
-  call(false, undefined, true);
+  call(false, null, true);
   assert.deepEqual(JSON.parse(JSON.stringify(sent)).at(-1), { ...payload, reopen: true });
 });
 

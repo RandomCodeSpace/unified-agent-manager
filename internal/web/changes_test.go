@@ -861,9 +861,10 @@ func TestTaskChangesKeepCommittedEdits(t *testing.T) {
 	conv := prov.Last()
 	conv.EmitItem(toolEdit("e1", "edit", "tracked.txt", agentapi.ToolCompleted, time.Now()))
 	conv.EmitItem(toolEdit("e2", "create", filepath.Join(dir, "sub/new file.txt"), agentapi.ToolCompleted, time.Now()))
-	// The Thread commits its edit, dated after it started.
+	// The Thread commits its edit in the second in which it started, which is
+	// all that Git keeps of the time.
 	commit := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-am", "agent")
-	commit.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_COMMITTER_DATE=@"+strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10))
+	commit.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_COMMITTER_DATE=@"+strconv.FormatInt(sum.CreatedAt.Unix(), 10))
 	if out, err := commit.CombinedOutput(); err != nil {
 		t.Fatalf("commit: %v\n%s", err, out)
 	}

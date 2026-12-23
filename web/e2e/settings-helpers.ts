@@ -26,6 +26,7 @@ const UNSET: Record<string, unknown> = {
   thread_messages: false,
   terminal: false,
   autopilot: false,
+  spec_kit: false,
   secret_input: false,
   check_gate: false,
   routine_events: false,

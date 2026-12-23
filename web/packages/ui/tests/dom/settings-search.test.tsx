@@ -32,11 +32,6 @@ test('Find a setting finds every switch and field that Settings shows', async ()
   Object.assign(state.settings, {
     backups: true,
     open_issues: true,
-    sdd_found: { speckit: '1.2.0', openspec: '2.4.1' },
-    sdd_speckit_first_existing: 'a',
-    sdd_speckit_first_new: 'b',
-    sdd_openspec_first_existing: 'c',
-    sdd_openspec_first_new: 'd',
     thread_limit: 4,
   });
   const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
