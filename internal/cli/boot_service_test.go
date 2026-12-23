@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ case "$*" in
   "--user is-system-running") echo "` + state + `" ;;
   "--user is-enabled uam-web.service") echo "${FAKE_ENABLED:-enabled}" ;;
   show-user*) echo "${FAKE_LINGER:-no}" ;;
+  "--no-ask-password enable-linger") exit "${FAKE_LINGER_REFUSED:-0}" ;;
   get-property*) echo "b true" ;;
   "--user show-environment") printf '%s\n' "$FAKE_MANAGER_ENV" ;;
   "--user cat uam-web.service") printf '%s\n' "$FAKE_UNIT_TEXT" ;;
@@ -128,6 +130,28 @@ func TestBootServiceInstallsAndRefreshes(t *testing.T) {
 	lines := strings.Join(bootServiceStatus(nil), "\n")
 	if !strings.Contains(lines, "enabled; starts at login") || !strings.Contains(lines, "KillUserProcesses=yes") || strings.Contains(lines, "UAM_BYOM_") {
 		t.Fatalf("status = %q", lines)
+	}
+}
+
+// uam web says when the boot service starts. Where the system refuses
+// lingering, that is at login, and an administrator has the command for boot.
+func TestBootServiceSaysWhenItStarts(t *testing.T) {
+	admin := "an administrator runs: sudo loginctl enable-linger " + strconv.Itoa(os.Getuid())
+	for _, tc := range []struct{ name, refused, want string }{
+		{"lingering", "0", "starts uam web at boot; "},
+		{"refused", "1", "starts uam web at your next login, not at boot; "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeSystemd(t, "running")
+			t.Setenv("FAKE_LINGER_REFUSED", tc.refused)
+			out := captureCLIStdout(t, func() { installBootService("/usr/bin/uam", webOptions{listen: "127.0.0.1:8260"}) })
+			if !strings.Contains(out, tc.want) || strings.Contains(out, admin) != (tc.refused == "1") {
+				t.Fatalf("start output = %q", out)
+			}
+			if status := strings.Join(bootServiceStatus(nil), "\n"); !strings.Contains(status, admin) {
+				t.Fatalf("status without lingering = %q", status)
+			}
+		})
 	}
 }
 

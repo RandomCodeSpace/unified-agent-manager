@@ -256,7 +256,8 @@ func refreshBootService(exe string, opts webOptions) error {
 	if err := writeBootEnv(); err != nil {
 		log.Warn("boot service environment file", "err", err)
 	}
-	if string(old) != unit {
+	changed := string(old) != unit
+	if changed {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- systemd's standard user unit directory.
 			return err
 		}
@@ -266,14 +267,18 @@ func refreshBootService(exe string, opts webOptions) error {
 		if _, err := bootRun(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
 			log.Warn("boot service daemon-reload", "err", err)
 		}
-		fmt.Printf("Boot service: %s starts uam web at boot; uam web service remove takes it out.\n", path)
 	}
 	if _, err := bootRun(ctx, "systemctl", "--user", "enable", bootUnitName); err != nil {
 		return fmt.Errorf("systemctl --user enable: %w", err)
 	}
 	// Without lingering the manager, and the unit with it, starts at login.
+	when, atBoot := "at boot", ""
 	if _, err := bootRun(ctx, "loginctl", "--no-ask-password", "enable-linger"); err != nil {
 		log.Info("boot service: loginctl enable-linger refused; it starts at login", "err", err)
+		when, atBoot = "at your next login, not at boot", "To start it at boot, an administrator runs: "+lingerCommand()+"\n"
+	}
+	if changed {
+		fmt.Printf("Boot service: %s starts uam web %s; uam web service remove takes it out.\n%s", path, when, atBoot)
 	}
 	return nil
 }
@@ -339,6 +344,10 @@ func bootServiceWithEnv(ctx context.Context) web.BootService {
 	return b
 }
 
+// lingerCommand lets an administrator turn on lingering for this user where
+// the system refuses it to the user.
+func lingerCommand() string { return "sudo loginctl enable-linger " + strconv.Itoa(os.Getuid()) }
+
 // bootServiceStatus describes the boot service for uam web status. network
 // names the proxy and certificate variables the running service has.
 func bootServiceStatus(network []string) []string {
@@ -364,7 +373,7 @@ func bootServiceStatus(network []string) []string {
 	case b.Lingering:
 		line = "enabled; starts at boot"
 	default:
-		line = "enabled; starts at login, not at boot, and stops at logout (lingering is off: loginctl enable-linger was refused)"
+		line = "enabled; starts at login, not at boot, and stops at logout (lingering is off). To start it at boot, an administrator runs: " + lingerCommand()
 	}
 	lines := []string{"Boot service: " + line}
 	if b.Installed && !b.Foreign {
