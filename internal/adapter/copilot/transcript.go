@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"maps"
@@ -66,6 +67,24 @@ type transcript struct {
 	// (agentModelNotices).
 	agentModel   *string
 	agentNotices []agentapi.Item
+	// lastText is each subagent's last message, until the news of its end.
+	lastText map[string]string
+}
+
+// subagentEnd is the end a system notification tells, nil for any other
+// news. An agent that can be written to again goes idle at its end.
+func subagentEnd(kind rpc.SystemNotification) *agentapi.SubagentEnd {
+	switch k := kind.(type) {
+	case *rpc.SystemNotificationAgentCompleted:
+		return &agentapi.SubagentEnd{ID: k.AgentID, Name: agentName(k.DisplayName, k.Description, k.AgentType), Failed: k.Status == rpc.SystemNotificationAgentCompletedStatusFailed}
+	case *rpc.SystemNotificationAgentIdle:
+		return &agentapi.SubagentEnd{ID: k.AgentID, Name: agentName(k.DisplayName, k.Description, k.AgentType)}
+	}
+	return nil
+}
+
+func agentName(display, description *string, kind string) string {
+	return clip(displaytext.Sanitize(cmp.Or(deref(display), deref(description), kind)), maxErrorText)
 }
 
 func (t *transcript) isHidden(id string) bool {
@@ -82,6 +101,10 @@ func (t *transcript) clip(s string, n int) (string, bool) {
 	return out, len(out) < len(s)
 }
 
+// maxNewsText bounds the subagent's last message in the news of its end: its
+// own transcript has the rest.
+const maxNewsText = 8 << 10
+
 // maxEndedTools bounds transcript.ended. Forgetting older IDs only lets
 // shell output that arrives very late reopen its tool call.
 const maxEndedTools = 1024
@@ -91,7 +114,7 @@ const maxEndedTools = 1024
 const maxAssets = 64
 
 func newTranscript() *transcript {
-	return &transcript{tools: map[string]*agentapi.ToolCall{}, toolAgents: map[string]string{}, ended: map[string]struct{}{}, shells: map[string]*shellOutput{}, assets: map[string]*rpc.SessionBinaryAssetData{}, reasoned: map[string]bool{}, stepStart: map[string]time.Time{}, clippedInput: map[string]bool{}, hidden: map[string]string{}, live: map[string]time.Time{}}
+	return &transcript{tools: map[string]*agentapi.ToolCall{}, toolAgents: map[string]string{}, ended: map[string]struct{}{}, shells: map[string]*shellOutput{}, assets: map[string]*rpc.SessionBinaryAssetData{}, reasoned: map[string]bool{}, stepStart: map[string]time.Time{}, clippedInput: map[string]bool{}, hidden: map[string]string{}, live: map[string]time.Time{}, lastText: map[string]string{}}
 }
 
 // items maps one event to its transcript items. An assistant message whose
@@ -327,6 +350,9 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 			return it, false
 		}
 		it.ID, it.Kind, it.Text = d.MessageID, agentapi.ItemAssistant, d.Content
+		if it.AgentID != "" {
+			t.lastText[it.AgentID] = clip(d.Content, maxNewsText)
+		}
 	case *rpc.AssistantReasoningData:
 		t.streamedReasoning(it.AgentID)
 		it.ID, it.Kind, it.Text = reasoningItemID(d.ReasoningID), agentapi.ItemReasoning, d.Content
@@ -351,6 +377,14 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 			return it, false
 		}
 		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemNotice, completionNotice(it.Completion)
+	case *rpc.SystemNotificationData:
+		// Recorded where the agent takes the news, and only for what came by
+		// itself: a result it waited for is its call's.
+		if it.SubagentEnd = subagentEnd(d.Kind); it.SubagentEnd == nil {
+			return it, false
+		}
+		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemNotice, t.lastText[it.SubagentEnd.ID]
+		delete(t.lastText, it.SubagentEnd.ID)
 	case *rpc.SessionErrorData:
 		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemNotice, "Error: "+displaytext.Sanitize(d.Message)
 	case *rpc.ToolExecutionStartData:

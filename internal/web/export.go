@@ -269,7 +269,11 @@ func renderExport(t exportTask, note string, now time.Time) []byte {
 			writeBlock(&b, "text", it.Text)
 			b.WriteString("</details>\n\n")
 		case agentapi.ItemNotice:
-			fmt.Fprintf(&b, "> %s\n\n", oneLine(it.Text, 2000))
+			text := oneLine(it.Text, 2000)
+			if e := it.SubagentEnd; e != nil {
+				text = strings.TrimSuffix(fmt.Sprintf("Subagent %s ended: %s", oneLine(e.Name, 200), text), ": ")
+			}
+			fmt.Fprintf(&b, "> %s\n\n", text)
 			if c := it.Completion; c != nil && c.Summary != "" {
 				// A quote, not a <details>: raw HTML in the summary has no wrapper to close.
 				b.WriteString("> **Summary**\n>\n")
