@@ -370,10 +370,10 @@ type autoRecoveryProvider struct {
 	switches []bool
 }
 
-func (p *autoRecoveryProvider) SetAutoModeRecovery(on bool) {
+func (p *autoRecoveryProvider) Configure(s agentapi.ProviderSettings) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.switches = append(p.switches, on)
+	p.switches = append(p.switches, s.AutoModeRecovery)
 }
 
 func (p *autoRecoveryProvider) given() []bool {

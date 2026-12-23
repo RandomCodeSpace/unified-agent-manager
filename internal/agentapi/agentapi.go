@@ -149,6 +149,10 @@ type Provider interface {
 	// DisplayName returns a human label, e.g. "GitHub Copilot".
 	DisplayName() string
 	Capabilities() Capabilities
+	// Configure gives the provider all settings, before the first Check and
+	// after each change, a repeated one included. Conversations opened,
+	// reopened or switched afterwards use them.
+	Configure(ProviderSettings)
 	// Check reports whether the installed runtime is present and compatible,
 	// without starting a conversation. The error text is shown to the user.
 	Check(ctx context.Context) error
@@ -359,28 +363,20 @@ type UsageSessionRecorder interface {
 	SetUsageSessionRecorder(func(sessionID string, active bool) error)
 }
 
-// CustomModelUser is implemented by a provider that can offer custom
-// models next to its own. SetCustomModels replaces them: Models lists them,
-// and conversations opened or switched afterwards can select them.
-type CustomModelUser interface {
-	SetCustomModels([]CustomModel)
-}
-
-// AutoModeRecoveryUser is implemented by a provider whose runtime can offer
-// to finish a rate-limited request on its automatic model choice. The offer
-// is a question the user answers. SetAutoModeRecovery turns it on or off for
-// every conversation opened or reopened afterwards. It is off until the
-// first call.
-type AutoModeRecoveryUser interface {
-	SetAutoModeRecovery(on bool)
-}
-
-// GitRulesUser is implemented by a provider whose agents commit and open
-// pull or merge requests. SetGitRules gives conversations opened or reopened
-// afterwards, and the subagents they start, the owner's rules for them;
-// providerCoAuthor lets the runtime add its own co-author trailer instead.
-type GitRulesUser interface {
-	SetGitRules(rules string, providerCoAuthor bool)
+// ProviderSettings are the owner's settings that a provider applies.
+type ProviderSettings struct {
+	// CustomModels are the models the owner brought. Provider.Models lists
+	// them next to the provider's own.
+	CustomModels []CustomModel
+	// AutoModeRecovery lets the runtime offer to finish a rate-limited
+	// request on its automatic model choice. The offer is a question the
+	// user answers.
+	AutoModeRecovery bool
+	// GitRules are the owner's rules for commits and pull or merge requests,
+	// for the agents and the subagents they start. ProviderCoAuthor lets the
+	// runtime add its own co-author trailer.
+	GitRules         string
+	ProviderCoAuthor bool
 }
 
 // CustomModel is an OpenAI-compatible model the owner brought. Its model ID

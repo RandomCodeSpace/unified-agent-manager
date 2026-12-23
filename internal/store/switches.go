@@ -25,7 +25,7 @@ type WebSwitches struct {
 	// when it is out of date (titles.go).
 	RetitleThreads bool `json:"retitle_threads,omitempty"`
 	// AutoModeRecovery lets the provider offer to finish a rate-limited
-	// request on Fusion, after the owner agrees (agentapi.AutoModeRecoveryUser).
+	// request on Fusion, after the owner agrees (agentapi.ProviderSettings).
 	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
 	// ResumeInterrupted asks agents to continue turns interrupted by the last
 	// service stop.

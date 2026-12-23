@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,14 +27,15 @@ func TestEverySwitchIsInTheBrowserAndTheAPI(t *testing.T) {
 	if !ok || !end {
 		t.Fatal("no Settings interface in types-platform.ts")
 	}
-	components, err := filepath.Glob(filepath.Join(ui, "components", "*.tsx"))
-	noErr(t, err)
 	var controls strings.Builder
-	for _, path := range components {
+	noErr(t, filepath.WalkDir(filepath.Join(ui, "components"), func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || filepath.Ext(path) != ".tsx" {
+			return err
+		}
 		src, err := os.ReadFile(path)
-		noErr(t, err)
 		controls.Write(src)
-	}
+		return err
+	}))
 	ts := newTestServer(t, ServerConfig{})
 	shown := func() map[string]any {
 		t.Helper()
@@ -49,7 +51,7 @@ func TestEverySwitchIsInTheBrowserAndTheAPI(t *testing.T) {
 		}
 		// onCheckedChange={(key) => void save({ key })}, or save({ key: next }).
 		if !regexp.MustCompile(`[sS]ave\(\{ ` + key + `\b`).MatchString(controls.String()) {
-			t.Errorf("%s: no control in components/*.tsx saves %s", f.Name, key)
+			t.Errorf("%s: no control in components saves %s", f.Name, key)
 		}
 		for _, on := range []bool{true, false} {
 			body, err := json.Marshal(map[string]bool{key: on})

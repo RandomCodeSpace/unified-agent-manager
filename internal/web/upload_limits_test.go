@@ -16,8 +16,7 @@ func TestStalledUploadsEnd(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	ts.srv.uploadWait = time.Second
-	on := true
-	_, err := ts.m.UpdateSettings(SettingsPatch{Backups: &on})
+	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"backups": true}})
 	noErr(t, err)
 	sum, _ := createSession(t, ts.m, ts.prov)
 	httpSrv := httptest.NewServer(ts.srv)
@@ -145,8 +144,7 @@ func (b heldBody) Read([]byte) (int, error) {
 func TestUploadsAtOnceAreCapped(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
-	on := true
-	_, err := ts.m.UpdateSettings(SettingsPatch{Backups: &on})
+	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"backups": true}})
 	noErr(t, err)
 	sum, _ := createSession(t, ts.m, ts.prov)
 	for _, tc := range []struct {

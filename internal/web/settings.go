@@ -533,6 +533,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 			}
 		}()
 	}
+	var saved store.WebSettings
 	if err := m.store.Update(func(cfg *store.Config) error {
 		if p.TokenPrices != nil {
 			cfg.WebSettings.TokenPrices = next.TokenPrices
@@ -573,12 +574,13 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		if p.GitLabHosts != nil {
 			cfg.WebSettings.GitLabHosts = gitLabHosts
 		}
+		saved = cfg.WebSettings
 		return nil
 	}); err != nil {
 		return Settings{}, fmt.Errorf("save web settings: %w", err)
 	}
+	m.configureProviders(saved)
 	if customChanged {
-		m.setCustomModels(*p.CustomModels)
 		m.reloadCustomCatalogs()
 	}
 	if gitLabHostsChanged || p.GitLabHosts != nil {
@@ -586,10 +588,6 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	} else if investigate {
 		m.glab.clearNoAuth("")
 	}
-	if next.AutoModeRecovery != current.AutoModeRecovery {
-		m.setAutoModeRecovery(next.AutoModeRecovery)
-	}
-	m.setGitRules(next)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// The settle suggestion in each summary follows the switch: Threads whose

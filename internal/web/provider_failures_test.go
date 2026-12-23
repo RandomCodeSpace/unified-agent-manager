@@ -189,17 +189,11 @@ func TestProviderWithTooOldCLIIsFlaggedUntilUpdated(t *testing.T) {
 	}
 }
 
-// catalogProvider offers custom models; its catalog is whatever the fake's
-// Models returns.
-type catalogProvider struct{ *agenttest.Provider }
-
-func (catalogProvider) SetCustomModels([]agentapi.CustomModel) {}
-
 // A catalog that fails to reload after a custom model change keeps the old
 // models and is read again on the next refresh.
 func TestFailedCustomCatalogReloadIsRetriedOnTheNextRefresh(t *testing.T) {
 	t.Parallel()
-	prov := catalogProvider{agenttest.NewProvider("fake", allCaps)}
+	prov := agenttest.NewProvider("fake", allCaps)
 	prov.SetModels([]agentapi.Model{{ID: "own"}}, nil)
 	m := startManager(t, openTestStore(t), prov)
 	prov.SetModels(nil, errors.New("catalog service down"))

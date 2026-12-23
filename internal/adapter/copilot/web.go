@@ -165,6 +165,12 @@ func (p *webProvider) Capabilities() agentapi.Capabilities {
 	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, DirectoryGrants: true, Questions: true, Plan: true, History: true, Fork: true, Rewind: true, SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: true, HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
 }
 
+func (p *webProvider) Configure(s agentapi.ProviderSettings) {
+	p.SetCustomModels(s.CustomModels)
+	p.SetAutoModeRecovery(s.AutoModeRecovery)
+	p.SetGitRules(s.GitRules, s.ProviderCoAuthor)
+}
+
 func (p *webProvider) Check(ctx context.Context) error {
 	path, err := resolveCopilot()
 	if err != nil {

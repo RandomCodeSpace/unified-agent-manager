@@ -431,8 +431,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}()
 	// The catalogs include the custom models, so providers get them first.
-	m.setCustomModels(cfg.WebSettings.CustomModels)
-	m.setAutoModeRecovery(cfg.WebSettings.AutoModeRecovery)
+	m.configureProviders(cfg.WebSettings)
 	m.mu.Lock()
 	maps.Copy(m.links, cfg.WebAccountLinks)
 	m.mu.Unlock()
@@ -541,7 +540,6 @@ func (m *Manager) Start(ctx context.Context) error {
 	if dir := cfg.WebSettings.WorktreesDir; dir != "" {
 		m.oldWorktreeRoots = append(m.oldWorktreeRoots, dir)
 	}
-	m.setGitRules(m.settings)
 	if m.settings.SendDefault != store.WebSendQueue {
 		m.settings.SendDefault = store.WebSendSteer
 	}
