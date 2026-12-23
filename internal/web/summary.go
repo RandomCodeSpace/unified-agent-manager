@@ -54,6 +54,7 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		MergeRequest:      s.mergeRequest,
 		Artifacts:         s.artifacts,
 		ArtifactsRevision: s.artifactsRevision,
+		Waiting:           m.waitingLocked(s),
 	}
 	out.BranchLinkURL, out.BranchLinkBranch = m.branchLinkLocked(s)
 	if s.setup != nil {

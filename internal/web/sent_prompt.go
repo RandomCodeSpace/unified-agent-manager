@@ -220,7 +220,12 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 		s.last = nil
 	}
 	p.back = true
-	s.queue = slices.Insert(s.queue, 0, p.QueuedPrompt)
+	// The continuation of what the restart stopped goes before it.
+	at := 0
+	if len(s.queue) > 0 && s.queue[0].resume != nil {
+		at = 1
+	}
+	s.queue = slices.Insert(s.queue, at, p.QueuedPrompt)
 	s.queuePaused, s.queueChanged = true, true
 	if !p.Steer && s.base == StateInterrupted {
 		// It began no turn, or none uam knows of. The state stays: a

@@ -1,0 +1,349 @@
+package web
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// Threads that wait to start (docs/guide/threads.md "Threads that wait to
+// start"). While as many Threads work as the owner's limit allows, a turn
+// that would start waits at the head of its Thread's queue, marked Waits, and
+// so does the first turn of a Thread that starts after another one. The mark
+// is not a pause: a paused queue does not hold a marked prompt, and a pause
+// takes the marks off (pauseQueueLocked).
+//
+// Nothing counts the places: takesPlace reads each Thread's state, so a place
+// is free as soon as its Thread no longer works. Every change of a Thread
+// (changedLocked) and every other thing that may free a place calls
+// startWaitingLocked, which only kicks drains; a drain asks mayStartLocked
+// under the lock before it takes the prompt, so two never take one place.
+
+// takesPlace reports whether s takes one of the limit's places: its turn
+// runs or is being started, also while its worktree is set up for it. A
+// Thread that waits for the owner takes none.
+// Neither does one that waits for a message's answer or a Thread it started:
+// its own turn has ended. The caller holds mu.
+func (s *webSession) takesPlace() bool {
+	return s.starting || s.queueSending != nil || s.setup != nil || s.state() == StateWorking
+}
+
+// continues reports whether q goes on with work that waited for another
+// Thread (the reply to a message, the end of a Thread it started) or was
+// started by the owner's Start now: the limit does not hold it.
+func (q *QueuedPrompt) continues() bool {
+	return q.now || strings.HasPrefix(q.RequestID, replyRequestPrefix) || strings.HasPrefix(q.RequestID, wakeRequestPrefix)
+}
+
+// goesOn reports whether the limit does not hold q, a prompt of s: it
+// continues work, or its worktree was set up for it.
+func (s *webSession) goesOn(q *QueuedPrompt) bool {
+	return q.continues() || s.placed && len(s.queue) > 0 && q == &s.queue[0]
+}
+
+// typed reports whether the owner typed q, a prompt of s: not another
+// Thread, uam, or what started the Thread for an agent or a routine. A
+// message a stop kept from the agent goes with the continuation before it.
+func (s *webSession) typed(q *QueuedPrompt) bool {
+	if q.resume != nil {
+		return q.resume.sentLeads()
+	}
+	started := q.Launch && (s.spawnedBy != "" || s.routineID != "" || s.autoInvestigation)
+	return q.From == nil && !isPeerRequest(q.RequestID) && !started
+}
+
+// lineOrder orders two waiting Threads by their next prompts: first what the
+// limit does not hold, so it takes a free place when there is one, then what
+// the owner typed, then the oldest.
+func lineOrder(a *webSession, p *QueuedPrompt, b *webSession, q *QueuedPrompt) int {
+	first := func(x, y bool) int {
+		switch {
+		case x == y:
+			return 0
+		case x:
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(first(a.goesOn(p), b.goesOn(q)), first(a.typed(p), b.typed(q)), p.QueuedAt.Compare(q.QueuedAt), a.createdAt.Compare(b.createdAt), cmp.Compare(a.id, b.id))
+}
+
+// inLineLocked reports whether s has a prompt that nothing but a place, the
+// Thread it starts after or its provider's sign-in holds. What anything else
+// holds (a pause, a Stop, a budget, a compaction, a backup) is not in the
+// line, and the next Thread starts. The caller holds mu.
+func (m *Manager) inLineLocked(s *webSession) bool {
+	return !m.closed && m.backups.hold == nil && !s.removed && s.stage == StageActive && len(s.queue) > 0 &&
+		(!s.queuePaused || s.queue[0].Waits) && !s.takesPlace() && !busy(s.state()) && (!s.compacting || s.conv == nil) &&
+		s.unconfirmed == nil && (!s.refused || s.conv == nil) && !s.budget.Reached && s.ownerStop <= s.queue[0].stopMark
+}
+
+// waitsLocked reports whether s waits to start. The caller holds mu.
+func (m *Manager) waitsLocked(s *webSession) bool {
+	return len(s.queue) > 0 && s.queue[0].Waits && m.inLineLocked(s)
+}
+
+// canRunLocked reports whether s's provider can run its next prompt: it is
+// not signed out. The caller holds mu.
+func (m *Manager) canRunLocked(s *webSession) bool {
+	model := s.model
+	if q := &s.queue[0]; q.From == nil {
+		model = q.Settings.Model
+	}
+	return m.runsLocked(s.provider, model)
+}
+
+// waitingLocked is why s waits to start, for its summary. The caller holds
+// mu.
+func (m *Manager) waitingLocked(s *webSession) WaitingToStart {
+	switch a := s.startAfter; {
+	case !m.waitsLocked(s):
+		return WaitingToStart{}
+	case a != nil:
+		return WaitingToStart{Reason: "thread", Thread: a.Thread, Title: a.Title, Ended: a.Ended}
+	case !m.canRunLocked(s):
+		return WaitingToStart{Reason: "account"}
+	}
+	return WaitingToStart{Reason: "limit", Limit: m.settings.ThreadLimit}
+}
+
+// mayStartLocked reports whether a turn of s may start with q now: the
+// Thread it starts after is done, and a place is left once every working
+// Thread and every Thread before it in the line has one. The caller holds mu.
+func (m *Manager) mayStartLocked(s *webSession, q *QueuedPrompt) bool {
+	if s.goesOn(q) {
+		return true
+	}
+	if s.startAfter != nil {
+		return false
+	}
+	free := m.settings.ThreadLimit
+	if free == 0 {
+		return true
+	}
+	for _, o := range m.sessions {
+		if o != s && (o.takesPlace() || m.nextLocked(o) && lineOrder(o, &o.queue[0], s, q) < 0) {
+			free--
+		}
+	}
+	return free > 0
+}
+
+// newWaitsLocked reports whether in, sent to the quiet s as reqID, waits to
+// start: it goes behind what already waits there, or may not start now. The
+// first message of a Thread stopped while it opened does not wait: its send
+// records the stop. The caller holds mu.
+func (m *Manager) newWaitsLocked(s *webSession, in turnInput, reqID string) bool {
+	if spawn := m.spawns[s.id]; spawn != nil && spawn.stopped {
+		return false
+	}
+	return m.waitsLocked(s) || !m.mayStartLocked(s, &QueuedPrompt{RequestID: reqID, QueuedAt: m.now(), Launch: in.launch})
+}
+
+// nextLocked reports whether only a place holds s's next prompt. The caller
+// holds mu.
+func (m *Manager) nextLocked(s *webSession) bool {
+	return m.inLineLocked(s) && s.startAfter == nil && m.canRunLocked(s)
+}
+
+// startWaitingLocked starts the Threads that wait and now may start, in
+// their order. A spare call is harmless. The caller holds mu.
+func (m *Manager) startWaitingLocked() {
+	if !m.lineOpen || m.closed {
+		return
+	}
+	var line []*webSession
+	limit, taken := m.settings.ThreadLimit, 0
+	for _, s := range m.sessions {
+		if s.startAfter != nil {
+			m.checkAfterLocked(s)
+		}
+		m.dropStaleResumeLocked(s)
+		if m.waitingLocked(s) != s.shownWaiting {
+			before := m.summaryLocked(s)
+			before.Waiting = s.shownWaiting
+			m.changedLocked(s, before)
+		}
+		switch {
+		case limit > 0 && s.takesPlace():
+			taken++
+		case len(s.queue) > 0 && (limit > 0 || s.queue[0].Waits) && m.nextLocked(s):
+			line = append(line, s)
+		}
+	}
+	slices.SortFunc(line, func(a, b *webSession) int { return lineOrder(a, &a.queue[0], b, &b.queue[0]) })
+	for i, s := range line {
+		if limit == 0 || taken+i < limit || s.goesOn(&s.queue[0]) {
+			m.kickDrainLocked(s)
+		}
+	}
+}
+
+// holdHeadLocked marks the prompts of s that wait to start, unless its head
+// has the mark: those of a paused queue keep waiting for the owner. The
+// caller holds mu.
+func (m *Manager) holdHeadLocked(s *webSession) {
+	if s.queue[0].Waits {
+		return
+	}
+	before := m.summaryLocked(s)
+	for i := range s.queue {
+		s.queue[i].Waits = true
+	}
+	s.queueChanged = true
+	m.changedLocked(s, before)
+}
+
+// releasePlace ends s's hold on the place it started a turn with: from now
+// on its state says whether it takes one.
+func (m *Manager) releasePlace(s *webSession) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s.starting = false
+	m.startWaitingLocked()
+}
+
+// checkAfterLocked looks at the Thread s starts after: once that finished,
+// with nothing queued and nothing left running, s waits for it no longer. One
+// that ended in another way keeps s waiting, and says how, until it works
+// again or the owner chooses Start now. The caller holds mu.
+func (m *Manager) checkAfterLocked(s *webSession) {
+	next := *s.startAfter
+	done := false
+	o := m.sessions[next.Thread]
+	if o != nil {
+		next.Title = firstNonEmpty(o.name, o.title, next.Title)
+	}
+	switch {
+	case o == nil:
+		next.Ended = "deleted"
+	case o.stage == StageArchived:
+		next.Ended = StageArchived
+	case o.takesPlace() || busy(o.state()) || threadWorking(o) || o.compacting && o.conv != nil || o.retry != nil || o.gate != nil || o.resuming || o.unconfirmed != nil || m.waitsLocked(o):
+		next.Ended = ""
+	case o.base == StateFailed || o.base == StateIdle && o.last != nil && o.last.Status == SubmissionRejected:
+		next.Ended = "failed"
+	case o.base == StateCancelled:
+		next.Ended = "stopped"
+	case o.base == StateInterrupted:
+		next.Ended = "interrupted"
+	default:
+		done = next.Ended == "" && len(o.queue) == 0
+	}
+	if !done && next == *s.startAfter {
+		return
+	}
+	before := m.summaryLocked(s)
+	if s.startAfter = &next; done {
+		s.startAfter = nil
+	}
+	m.persistLocked(s)
+	m.changedLocked(s, before)
+}
+
+// startAfterOf checks the Thread a new one of project is to start after; nil
+// for none.
+func (m *Manager) startAfterOf(id, project string) (*store.WebStartAfter, error) {
+	if id == "" {
+		return nil, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o := m.sessions[id]
+	if o == nil || o.projectID != project || o.stage == StageArchived {
+		return nil, newError(http.StatusConflict, "the thread to start after is not in this project, or is archived")
+	}
+	return &store.WebStartAfter{Thread: id, Title: firstNonEmpty(o.name, o.title)}, nil
+}
+
+// startNow has the prompt reqID, which waits to start in s, sent at once,
+// above the limit. It reports false when no such prompt waits.
+func (m *Manager) startNow(s *webSession, reqID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.waitsLocked(s) || s.queue[0].RequestID != reqID {
+		return false
+	}
+	before := m.summaryLocked(s)
+	s.queue[0].now, s.startAfter = true, nil
+	m.persistLocked(s)
+	m.changedLocked(s, before)
+	m.kickDrainLocked(s)
+	return true
+}
+
+// resumeRequestPrefix marks a continuation that waits to start (resume.go).
+const resumeRequestPrefix = "uam-resume-"
+
+// queueResumeLocked puts r's continuation in the line, before what its
+// Thread's queue holds. Its marker is saved until it is sent, so another
+// restart finds it again. The caller holds mu.
+func (m *Manager) queueResumeLocked(r *interruptedTurn) {
+	s := r.s
+	id, err := newUUID()
+	if err != nil {
+		log.Warn("resume: generate request id", "session", s.id, "error", err)
+		s.resuming = false
+		return
+	}
+	at := s.createdAt
+	if n := len(s.turnTimings); n > 0 {
+		at = s.turnTimings[n-1].StartedAt
+	}
+	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: at, Waits: true, resume: r,
+		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
+	s.resumeTurn = r.state
+	if r.work != nil {
+		work := *r.work
+		work.Stopped = true
+		s.stoppedWork = &work
+	}
+	m.dirty[s.id] = struct{}{}
+}
+
+// waitingResume is the continuation that waits to start at the head of s's
+// queue, nil for none. The caller holds mu.
+func (s *webSession) waitingResume() *interruptedTurn {
+	if len(s.queue) == 0 {
+		return nil
+	}
+	return s.queue[0].resume
+}
+
+// opensLater reports whether s's paused queue follows a continuation that
+// waits to start, which the next start has to know too. The caller holds mu.
+func (s *webSession) opensLater() bool {
+	r := s.waitingResume()
+	return r != nil && r.queueOpen
+}
+
+// dropStaleResumeLocked drops a continuation that waits in s and is no longer
+// due: the owner went on with the Thread, or turned the setting off. The
+// caller holds mu.
+func (m *Manager) dropStaleResumeLocked(s *webSession) bool {
+	if r := s.waitingResume(); r == nil || s.unconfirmed != nil || busy(s.state()) || m.resumableLocked(r) {
+		return false
+	}
+	before := m.summaryLocked(s)
+	m.dropResumeLocked(s)
+	m.changedLocked(s, before)
+	return true
+}
+
+// dropResumeLocked takes a continuation that waits out of s's queue: it is
+// sent, or something took its place. The caller holds mu and publishes the
+// change.
+func (m *Manager) dropResumeLocked(s *webSession) {
+	n := len(s.queue)
+	if s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool { return q.resume != nil }); len(s.queue) == n {
+		return
+	}
+	s.queueChanged = true
+	s.queuePaused = s.queuePaused && len(s.queue) > 0
+	s.resumeTurn, s.stoppedWork, s.resuming = "", nil, false
+	m.persistLocked(s)
+}

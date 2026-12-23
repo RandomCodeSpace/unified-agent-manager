@@ -47,6 +47,9 @@ type CreateRequest struct {
 	// Issue is the open issue of the Project's repository the Thread starts
 	// from (open_issues.go). Only one open Thread of a Project has it.
 	Issue *store.WebSpecIssue `json:"issue,omitempty"`
+	// StartAfter is the ID of a Thread of the same Project: the first turn
+	// waits until that one is done (thread_limit.go). "" starts it now.
+	StartAfter string `json:"start_after,omitempty"`
 	// spawnedBy is the Task whose uam_create_task call creates this one, and
 	// id the new Task's ID that call chose. Only that call sets them.
 	id, spawnedBy string
@@ -219,6 +222,10 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 		}
 		defer release()
 	}
+	startAfter, err := m.startAfterOf(req.StartAfter, req.ProjectID)
+	if err != nil {
+		return SessionSummary{}, err
+	}
 	id := req.id
 	if id == "" {
 		if id, err = newUUID(); err != nil {
@@ -285,7 +292,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	s.routineID = req.routineID
 	s.autoInvestigation = req.autoInvestigation
 	s.budget = store.Budget{Credits: req.budget.Credits, QuotaPercent: req.budget.QuotaPercent, QuotaFromPending: req.budget.QuotaPercent > 0}
-	s.rerunOf, s.issue = req.rerunOf, issue
+	s.rerunOf, s.issue, s.startAfter = req.rerunOf, issue, startAfter
 	s.nativeChanges = prov.Capabilities().SessionDiffNeedsTracking
 	// A new conversation has no earlier record: everything streams in.
 	s.history = HistoryLoaded
@@ -341,7 +348,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	rec := store.SessionRecord{
 		ID: id, Agent: prov.Name(), Name: name, Mode: mode, Workdir: workdir,
 		CreatedAt: now, LastSeenAt: now, Status: store.StatusActive, Surface: store.SurfaceWeb,
-		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Issue: issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skillChoice, CreateRequest: s.createReq, SpawnedBy: req.spawnedBy, ModeInherited: s.modeInherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(s.budget)},
+		ProviderSessionID: convID, Web: &store.WebState{Turn: StateIdle, UpdatedAt: now, ProjectID: req.ProjectID, Issue: issue, Model: req.Model, Effort: req.Effort, ContextSize: req.ContextSize, Agent: req.Agent, OutputStyle: s.style, Skills: s.skillChoice, CreateRequest: s.createReq, SpawnedBy: req.spawnedBy, ModeInherited: s.modeInherited, WakeCreator: req.wakeCreator, RoutineID: req.routineID, AutoInvestigation: req.autoInvestigation, RerunOf: req.rerunOf, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(s.budget), StartAfter: s.startAfter},
 	}
 	check := req.gitlabRegister
 	if req.spawnedBy != "" {

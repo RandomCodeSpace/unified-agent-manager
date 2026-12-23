@@ -200,7 +200,8 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// once does. It waits in the queue, saved, while the drain compacts.
 	in.compactFirst = in.compactFirst && !busy(state) && (!s.compacting || s.conv == nil) && s.queueSending == nil && len(s.queue) == 0
 	settingUp := s.setup != nil && in.command == ""
-	willQueue := held || in.compactFirst || behind || settingUp || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
+	waits := in.command == "" && !held && !behind && !busy(state) && s.queueSending == nil && m.newWaitsLocked(s, in, reqID)
+	willQueue := held || in.compactFirst || behind || settingUp || waits || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
 	if in.command == "" {
@@ -253,7 +254,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 			m.count("prompt_queued")
 		}
 		m.countLargeText(in.text, uploads)
-		return m.queuePromptLocked(s, in, uploads, reqID, settingUp)
+		return m.queuePromptLocked(s, in, uploads, reqID, settingUp, waits)
 	case mode == ModeSteer && turnRunning(state):
 		m.mu.Unlock()
 		m.count("prompt_steered")
@@ -263,7 +264,9 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
 	}
+	s.starting = true
 	m.mu.Unlock()
+	defer m.releasePlace(s)
 	if selection == current {
 		// Let checkedPrompt/openLocked retain their saved-model and holder
 		// checks. A queued snapshot keeps settings for dispatch validation.
@@ -275,17 +278,17 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		// The first prompt in a new worktree waits in the queue for its setup.
 		in.settings = &selection
 		m.mu.Lock()
-		return m.queuePromptLocked(s, in, uploads, reqID, true)
+		return m.queuePromptLocked(s, in, uploads, reqID, true, false)
 	}
 	return sub, err
 }
 
 // queuePromptLocked queues in and saves the queue. resume ends a pause of the
 // queue: in would have been sent at once but for its worktree's setup, and must
-// not wait behind a prompt a restart left paused. The caller holds s.op and mu,
-// which it releases.
-func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*upload, reqID string, resume bool) (Submission, error) {
-	sub, err := m.enqueueLocked(s, in, uploads, reqID)
+// not wait behind a prompt a restart left paused. waits is enqueueLocked's. The
+// caller holds s.op and mu, which it releases.
+func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*upload, reqID string, resume, waits bool) (Submission, error) {
+	sub, err := m.enqueueLocked(s, in, uploads, reqID, waits)
 	if err == nil && resume {
 		m.resumeQueueLocked(s)
 	}
@@ -787,6 +790,13 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt) e
 		return m.saveState()
 	}
 	if isPeerRequest(reqID) {
+		m.mu.Lock()
+		waited := s.queueSending != nil && s.queueSending.Waits
+		m.mu.Unlock()
+		if waited {
+			// It is saved while it waits to start (savedQueue): not after this.
+			return m.saveState()
+		}
 		return nil
 	}
 	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "prompt outcome has not been confirmed; it will not be repeated", Time: m.now()}

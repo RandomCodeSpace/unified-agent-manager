@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,6 +167,22 @@ func (m *Manager) withHostToolsLocked(req agentapi.OpenRequest, s *webSession) a
 	return req
 }
 
+// waitsUnusedLocked reports whether s waits to start its first turn and
+// nothing was ever sent in it: its provider may have no record of the
+// conversation, and none is lost. The command a launch runs to turn autopilot
+// on is no message. The caller holds mu.
+func (s *webSession) waitsUnusedLocked() bool {
+	head := s.queueSending
+	if head == nil && len(s.queue) > 0 {
+		head = &s.queue[0]
+	}
+	reached := func(sub Submission) bool {
+		return (sub.Status == SubmissionAccepted || sub.Status == SubmissionUncertain) && !strings.HasPrefix(sub.RequestID, launchRequestPrefix)
+	}
+	return head != nil && head.Waits && s.base == StateIdle && len(s.turnTimings) == 0 && len(s.items) == 0 && !s.imported && s.terminalID == "" && s.fork == nil && s.sent == nil && s.unconfirmed == nil &&
+		!slices.ContainsFunc(s.submissions, reached) && !slices.ContainsFunc(s.commandSubmissions, reached)
+}
+
 // openLocked reopens s's exact conversation. The caller holds s.op. explicit
 // is true for user actions (sending a prompt); a viewer only opens sessions
 // autoOpenableLocked allows.
@@ -234,7 +251,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	if s.branchNote == req.Instructions || req.Instructions == noBranchNote {
 		s.branchNote, s.branchNoteFor = "", "" // the new instructions already say it, or say where the folder is better
 	}
-	withHistory := m.infos[s.provider].Capabilities.History
+	withHistory, unused := m.infos[s.provider].Capabilities.History, s.waitsUnusedLocked()
 	model, effort, contextSize := s.model, s.effort, cmp.Or(s.contextSize, "default")
 	req.Model, req.Effort, req.ContextSize = model, effort, contextSize
 	s.compacting, s.compactingBackground = false, false
@@ -271,6 +288,17 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	if err == nil {
 		req.AdditionalDirectories = validDirectories(req.AdditionalDirectories)
 		conv, err = prov.Open(ctx, req)
+	}
+	if unused && errors.Is(err, agentapi.ErrConversationNotFound) {
+		// Copilot keeps no record of a conversation without a message, so a
+		// Thread that waited to start over a restart gets a new one.
+		req.ConversationID = ""
+		if conv, err = prov.Open(ctx, req); err == nil && !store.ValidProviderSessionID(conv.ID()) {
+			m.closeConversation(conv)
+			err = errors.New("the provider returned an unusable conversation id")
+		} else if err == nil {
+			req.ConversationID = conv.ID()
+		}
 	}
 	if err == nil && conv.ID() != req.ConversationID {
 		// Exactness is the contract: a different conversation is a failure,
@@ -311,7 +339,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	stale := s.gen != gen || m.closed
 	switch {
 	case err == nil && !stale:
-		s.conv = conv
+		s.conv, s.convID = conv, req.ConversationID
 		s.modeUnknown = false // the open applied the recorded mode
 		if req.LeaveAutopilot && s.leaveAutopilot {
 			s.leaveAutopilot = false // the open left autopilot

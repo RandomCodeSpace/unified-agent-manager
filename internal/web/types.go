@@ -263,6 +263,10 @@ type Settings struct {
 	// store.SettleCheckMinutes; omitted for the default,
 	// store.DefaultSettleCheckMinutes.
 	SettleCheckMinutes *int `json:"settle_check_minutes,omitempty"`
+	// ThreadLimit is how many Threads work at the same time, 1 to
+	// store.MaxThreadLimit (thread_limit.go); omitted for no limit, the
+	// default.
+	ThreadLimit int `json:"thread_limit,omitempty"`
 	// CompactionThreshold is the share of the context, in percent, at which
 	// a Task's conversation starts compacting; omitted for the provider
 	// default, store.DefaultCompactionThreshold.
@@ -656,6 +660,22 @@ type SessionSummary struct {
 	// Retry is the continuation uam will send to the failed turn
 	// (failure_retry.go); omitted when none is pending.
 	Retry *FailureRetry `json:"retry,omitempty"`
+	// Waiting says why the Thread waits to start its next turn
+	// (thread_limit.go); omitted while it does not.
+	Waiting WaitingToStart `json:"waiting,omitzero"`
+}
+
+// WaitingToStart is why a Thread waits to start: Reason is "limit" while as
+// many Threads work as Settings allows, "thread" while it starts after
+// another Thread, or "account" while its provider cannot run a turn. Limit is
+// that many; Thread, Title and Ended are that other Thread's
+// (store.WebStartAfter).
+type WaitingToStart struct {
+	Reason string `json:"reason"`
+	Limit  int    `json:"limit,omitempty"`
+	Thread string `json:"thread,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Ended  string `json:"ended,omitempty"`
 }
 
 // MergeRequestState is a merge request in the Thread list: State is
@@ -889,6 +909,17 @@ type QueuedPrompt struct {
 	// Unchecked is set when uam stopped while it sent the prompt and could
 	// not check if it arrived (sent_prompt.go): the owner decides.
 	Unchecked bool `json:"unchecked,omitempty"`
+	// Waits is set while the prompt is in the line of turns that wait to
+	// start (thread_limit.go): a paused queue does not hold it.
+	Waits bool `json:"waits,omitempty"`
+	// Launch marks a new Thread's first message, and Routine one that keeps
+	// the autopilot its launch turned on (turnInput.launch and routine).
+	Launch  bool `json:"launch,omitempty"`
+	Routine bool `json:"routine,omitempty"`
+	// now is set once the owner chose Start now: no limit holds the prompt.
+	now bool
+	// resume is the interrupted turn the prompt continues (resume.go).
+	resume *interruptedTurn
 	// stopMark is the owner prompt's turnInput.stopMark; not saved, so after
 	// a restart a Thread the owner stopped holds its whole queue.
 	stopMark uint64
@@ -898,8 +929,6 @@ type QueuedPrompt struct {
 	step *specStep
 	// spec is the spec step uam sends by itself (spec_auto.go).
 	spec *specQueued
-	// routine is turnInput.routine; not saved.
-	routine bool
 }
 
 // PromptRequest is the POST /api/sessions/{id}/prompt body.
@@ -933,10 +962,8 @@ type CommandRequest struct {
 	Files       []string `json:"files"`
 	Attachments []string `json:"attachments"`
 	// routine marks a routine run turning on the autopilot its routine
-	// chose, which Settings → Autopilot does not gate; only a run sets it,
-	// with the stopMark its launch took (turnInput.stopMark).
-	routine  bool
-	stopMark uint64
+	// chose, which Settings → Autopilot does not gate; only a run sets it.
+	routine bool
 }
 
 // SubagentDetail is one subagent and its retained transcript.

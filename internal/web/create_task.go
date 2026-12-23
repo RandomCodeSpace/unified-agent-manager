@@ -649,6 +649,11 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		if err != nil {
 			return "", fmt.Errorf("the thread was not created: %w", err)
 		}
+		m.mu.Lock()
+		if s := m.sessions[req.id]; s != nil && m.waitsLocked(s) {
+			tail = "It waits to start until fewer threads work. " + tail
+		}
+		m.mu.Unlock()
 		return fmt.Sprintf("Started %s in project %q (%s), with your prompt as its first message. %s", task, projectName, req.ProjectID, tail), nil
 	case <-timer.C:
 	case <-ctx.Done():

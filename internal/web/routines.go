@@ -443,6 +443,11 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 	if s == nil {
 		return RunFailed, "the thread was deleted", false
 	}
+	if m.waitsLocked(s) {
+		// Its time runs from the start of its turn.
+		run.started = now
+		return "", "", false
+	}
 	if !s.routineBusyLocked(run.limited) {
 		switch state := s.state(); state {
 		case StateCompleted:
@@ -679,6 +684,13 @@ const launchRequestPrefix = "uam-launch-"
 // provider without typed commands would take the command as a prompt: it is
 // refused. stopMark is the launch's: the owner's Stop since refuses it too.
 func (m *Manager) startAutopilot(s *webSession, stopMark uint64) error {
+	s.op.Lock()
+	defer s.op.Unlock()
+	return m.startAutopilotLocked(s, stopMark)
+}
+
+// startAutopilotLocked is startAutopilot for a caller that holds s.op.
+func (m *Manager) startAutopilotLocked(s *webSession, stopMark uint64) error {
 	m.mu.Lock()
 	_, typed := s.conv.(agentapi.CommandExecutor)
 	m.mu.Unlock()
@@ -689,7 +701,7 @@ func (m *Manager) startAutopilot(s *webSession, stopMark uint64) error {
 	if err != nil {
 		return err
 	}
-	sub, err := m.executeCommand(s, CommandRequest{RequestID: launchRequestPrefix + reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true, stopMark: stopMark})
+	sub, err := m.executeCommandLocked(s, CommandRequest{RequestID: launchRequestPrefix + reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true}, stopMark)
 	if err == nil && sub.Status != SubmissionAccepted {
 		err = errors.New(sub.Error)
 	}
