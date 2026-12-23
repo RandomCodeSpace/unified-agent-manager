@@ -9,7 +9,7 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
  * "/" or a `.ext` ending) loses it, so `tel:123` stays an address; a ref with its own `?` or
  * `#` keeps everything.
  */
-function splitLine(ref: string): { ref: string; hash: string } {
+export function splitLine(ref: string): { ref: string; hash: string } {
   const m = /[?#]/.test(ref) ? null : /:(?:(\d+)(?:-(\d+)|:\d+)?:?)?$/.exec(ref);
   const rest = m ? ref.slice(0, m.index) : ref;
   return m && (rest.includes('/') || /\.[A-Za-z0-9]{1,10}$/.test(rest))

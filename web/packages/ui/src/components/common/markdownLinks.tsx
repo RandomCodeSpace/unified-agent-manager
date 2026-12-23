@@ -3,7 +3,7 @@ import { type ExtraProps } from 'react-markdown';
 import { cn } from '../../lib/cn';
 import { gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl } from '../../lib/gitlabRefs';
 import { codeFile, decodePath, localPath, looksLikePath, outsideFile, taskFile, hintPath } from '../../lib/filePaths';
-import { certainFile, tempFile } from '../../lib/preview';
+import { certainFile, tempCode, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { useFileDemand, useFileReference } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
@@ -79,7 +79,8 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   const base = useContext(MdBaseContext);
   const { streaming } = useContext(MdContext);
   const gitlab = useContext(GitLabItemsContext);
-  const temporary = sessionId && preview ? tempFile(href, workdir, tempRoots) : null;
+  // A temporary file is asked for by a click alone.
+  const temporary = sessionId ? tempFile(href, workdir, tempRoots) : null;
   const named = temporary ? null : (taskFile(href, workdir, base) ?? outsideFile(href, workdir));
   const { eligible, waiting, answer } = useFileReference(named?.path, undefined, !streaming);
   // A subagent's name inside a link stays text: a button inside a link is not valid.
@@ -94,7 +95,7 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
     ) : (
       link
     );
-  if (temporary)
+  if (temporary && preview)
     return beside(
       <FileLink
         kind="temp"
@@ -159,20 +160,20 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   const sessionId = useContext(SessionContext);
   const workdir = useContext(WorkdirContext);
   const inTable = useContext(InTableContext);
-  // The owner's own words are looked up as nothing, and a mention that is still arriving is not asked for yet.
-  const { streaming, plain } = useContext(MdContext);
+  const inLink = useContext(InLinkContext);
+  // The owner's own words and those of a web link are looked up as nothing, and a mention that is still arriving is not
+  // asked for yet.
+  const { streaming, plain: typed } = useContext(MdContext);
+  const plain = typed || inLink;
   const hintedPath = sessionId && !plain && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
-  const temporary =
-    !plain && sessionId && preview && text.startsWith('/')
-      ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots)
-      : null;
+  const temporary = !plain && sessionId ? tempCode(text, workdir, tempRoots) : null;
   let file: ReturnType<typeof codeFile> = null;
   if (sessionId && !plain && !temporary)
     file = codeFile(text, workdir, true) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
   const { eligible, waiting, answer } = useFileReference(file?.path, text, !streaming);
   const subagent = useContext(SubagentLinkContext)?.(text, true);
   if (subagent && !plain) return subagent;
-  if (temporary) return <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />;
+  if (temporary && preview) return <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />;
   // In a table a path that does not link (a deleted file) breaks only after a "/", its folder muted.
   const code = (
     <code className={className}>
@@ -204,14 +205,19 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   );
 }
 
-/** A path in the reply's prose (`remarkPlainPaths`): the words as written until that exact file is known to exist, then its link. */
+/** A path in the reply's prose (`remarkPlainPaths`): the words as written until that exact file is known to exist, then its link. A temporary file is its link at once, as in code. */
 export function PathText({ children }: Readonly<{ children?: ReactNode }>) {
   const text = textOf(children) ?? '';
+  const preview = usePreview();
+  const tempRoots = useContext(TempRootContext);
   const workdir = useContext(WorkdirContext);
+  const inLink = useContext(InLinkContext);
   // In a table on a phone, a path that does not link wraps as the plain text of the other cells does.
   const words = useContext(InTableContext) ? breakPaths(text) : text;
-  const file = codeFile(text, workdir, true);
+  const temporary = inLink ? null : tempCode(text, workdir, tempRoots);
+  const file = inLink || temporary ? null : codeFile(text, workdir, true);
   const { eligible, answer } = useFileReference(file?.path, text, true, true);
+  if (temporary && preview) return <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />;
   if (!file) return words;
   return (
     <span key={file.path} data-file-reference={eligible ? file.path : undefined} data-exact="">

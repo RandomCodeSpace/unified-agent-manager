@@ -1,5 +1,5 @@
 import type { FromProject } from '../api';
-import { localPath, taskFile } from './filePaths.ts';
+import { localPath, splitLine, taskFile } from './filePaths.ts';
 
 /** Both the response prefix and its decoded UTF-8 text stay within this budget. */
 export const PREVIEW_BYTES = 64 * 1024;
@@ -96,7 +96,8 @@ export function tempFile(
   meta: { temp_root?: string; temp_root_aliases?: readonly string[] } | null,
 ): { path: string; hash: string } | null {
   if (!href || !meta?.temp_root || taskFile(href, workdir)) return null;
-  const path = localPath(href.replace(/[?#].*/s, ''));
+  const line = splitLine(href);
+  const path = localPath(line.ref.replace(/[?#].*/s, ''));
   if (!path?.startsWith('/') || /\p{Cc}/u.test(path) || new TextEncoder().encode(path).length > 4096) return null;
   if (
     path
@@ -119,7 +120,15 @@ export function tempFile(
     if (!relativeProject || relativePath === relativeProject || relativePath.startsWith(`${relativeProject}/`))
       return null;
   }
-  return { path, hash: /#.*/s.exec(href)?.[0] ?? '' };
+  return { path, hash: /#.*/s.exec(href)?.[0] ?? line.hash };
+}
+
+/** The temporary file that a path in code or plain text names, as `tempFile` has it for a link: a `%` or `#` there is part of the name. */
+export function tempCode(text: string, ...of: [workdir: string | undefined, meta: Parameters<typeof tempFile>[2]]) {
+  if (!text.startsWith('/')) return null;
+  const { ref, hash } = splitLine(text);
+  const file = tempFile(ref.split('/').map(encodeURIComponent).join('/'), ...of);
+  return file && { ...file, hash };
 }
 
 /** One active preview request and any exact-file grant acquired by that request. */
