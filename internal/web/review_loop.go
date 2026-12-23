@@ -70,6 +70,9 @@ type reviewRequest struct {
 	// oldest first, but the reader's own.
 	unresolved int
 	comments   []reviewNote
+	// changes: a writer's latest review asks for changes (GitHub, which
+	// decides nothing about reviews without branch protection).
+	changes bool
 	// green: mergeable with every required check passed and no change
 	// requested (read only for a merge).
 	green bool
@@ -405,12 +408,11 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 	}
 	// A collaborator's Request changes blocks the merge even where branch
 	// protection requires no review, and its summary is sent like a comment.
-	changes := false
 	for _, r := range reviews.latest {
 		if r.State != "CHANGES_REQUESTED" || !writer(r.Author.Login, r.Association) {
 			continue
 		}
-		changes = true
+		req.changes = true
 		if strings.TrimSpace(r.Body) != "" && r.Author.Login != reviews.viewer {
 			req.comments = append(req.comments, reviewNote{id: "gh:" + r.ID, author: "@" + r.Author.Login, body: r.Body})
 		}
@@ -419,7 +421,7 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 		// Never act on a round whose authors could not all be checked.
 		return nil, fmt.Errorf("reviewer access not read: %v", roleErr)
 	}
-	if merge && req.unresolved == 0 && !req.draft && !changes {
+	if merge && req.unresolved == 0 && !req.draft && !req.changes {
 		out, err := m.runGH(ctx, dir, "pr", "view", req.number, "--repo", repoPath, "--json", "mergeStateStatus,headRefOid")
 		var view struct {
 			State string `json:"mergeStateStatus"`

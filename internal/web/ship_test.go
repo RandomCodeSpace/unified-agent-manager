@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,6 +45,9 @@ type shipHost struct {
 	checks string // success, failed, running or "" for none
 	review string // GitHub's reviewDecision
 	open   bool   // an unresolved discussion by a member
+	asks   string // the state of a member's latest review on GitHub
+	other  string // a GitLab pipeline's commit when it is not the head
+	lose   bool   // an update of the branch drops the last commit
 	run    int    // the pipeline of the head, a new one for each push
 	going  bool   // GitHub's list still has a run that has not finished
 	slow   bool   // a merge the host took is not finished
@@ -158,9 +162,12 @@ func (h *shipHost) update() {
 	h.onHost(h.branch, func(dir string) {
 		if h.github {
 			gitIn(h.t, dir, "merge", "-q", "--no-ff", "-m", "update", "origin/"+h.base)
-		} else {
-			gitIn(h.t, dir, "rebase", "-q", "origin/"+h.base)
+			return
 		}
+		if h.lose {
+			gitIn(h.t, dir, "reset", "-q", "--hard", "HEAD~1")
+		}
+		gitIn(h.t, dir, "rebase", "-q", "origin/"+h.base)
 	})
 	h.status = "mergeable"
 }
@@ -192,9 +199,13 @@ func (h *shipHost) gh(args []string) (string, error) {
 		if h.open {
 			threads = append(threads, map[string]any{"path": "work.txt", "line": 1, "comments": map[string]any{"nodes": []any{map[string]any{"id": "c1", "author": map[string]string{"login": "alice"}, "authorAssociation": "MEMBER", "body": "Say why."}}}})
 		}
+		reviews := []any{}
+		if h.asks != "" {
+			reviews = append(reviews, map[string]any{"id": "r1", "author": map[string]string{"login": "alice"}, "authorAssociation": "MEMBER", "state": h.asks})
+		}
 		page := map[string]bool{"hasNextPage": false}
 		return js(map[string]any{"data": map[string]any{"viewer": map[string]string{"login": "me"}, "repository": map[string]any{"pullRequest": map[string]any{
-			"reviewThreads": map[string]any{"nodes": threads, "pageInfo": page}, "latestReviews": map[string]any{"nodes": []any{}, "pageInfo": page}}}}})
+			"reviewThreads": map[string]any{"nodes": threads, "pageInfo": page}, "latestReviews": map[string]any{"nodes": reviews, "pageInfo": page}}}}})
 	case strings.HasSuffix(line, "/permission"):
 		return `{"permission":"write","role_name":"write"}`, nil
 	case strings.HasPrefix(line, "pr view 12"):
@@ -203,8 +214,12 @@ func (h *shipHost) gh(args []string) (string, error) {
 			merge = "BLOCKED"
 		}
 		checks := []any{map[string]any{"name": "unit", "workflowName": "CI", "startedAt": "2026-01-01T00:00:00Z", "status": "COMPLETED", "conclusion": "CANCELLED"}, check}
-		if h.checks == "" {
+		switch h.checks {
+		case "":
 			checks = nil
+		case "running":
+			// It has not started: gh gives it no time and no conclusion.
+			check["status"], check["startedAt"] = "QUEUED", "0001-01-01T00:00:00Z"
 		}
 		return js(map[string]any{"state": map[string]string{"opened": "OPEN", "merged": "MERGED", "closed": "CLOSED"}[h.state], "headRefOid": h.head(), "baseRefName": h.base,
 			"isDraft": h.status == "draft_status", "mergeStateStatus": merge, "reviewDecision": h.review, "statusCheckRollup": checks})
@@ -261,7 +276,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pipeline := func() map[string]any {
-		return map[string]any{"id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": h.head(), "ref": "refs/merge-requests/5/head"}
+		return map[string]any{"id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.head()), "ref": "refs/merge-requests/5/head"}
 	}
 	switch {
 	case endpoint == project:
@@ -395,6 +410,7 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 			t.Fatalf("the request is not named: %+v", v)
 		}
 		h.set(func(h *shipHost) { h.checks = "success" })
+		h.later(shipGrace)
 		h.m.shipPass(t.Context())
 		got := summaryOf(t, h.m, h.id)
 		if got.Ship.State != shipMerged || got.Stage != StageSettled || got.SettledBy != settledByMerged || got.ShipBase != "" {
@@ -425,6 +441,9 @@ func TestShipOpenOnlyAndWithoutAMessage(t *testing.T) {
 		h.push("work.txt", "work\n")
 		h.set(func(h *shipHost) { h.state = "opened" })
 		h.ship(false)
+		h.later(shipGrace)
+		h.m.shipPass(t.Context())
+		h.later(shipGrace)
 		h.want(shipReady, "")
 		if len(sentTexts(h.conv)) != 0 || h.ran("pr merge")+h.ran("mr merge") != 0 {
 			t.Fatalf("messages %q, calls %q", sentTexts(h.conv), h.calls)
@@ -534,6 +553,7 @@ func TestShipBringsTheBranchUpToDate(t *testing.T) {
 			t.Fatalf("the worktree is at %s, was at %s", after, before)
 		}
 		h.set(func(h *shipHost) { h.checks = "success" })
+		h.later(shipGrace)
 		h.m.shipPass(t.Context())
 		if v := h.view(); v.State != shipMerged {
 			t.Fatalf("ship = %+v", v)
@@ -565,14 +585,11 @@ func TestShipNeverMovesOverLocalWork(t *testing.T) {
 		if gitOutput(t, h.wt, "rev-parse", "HEAD") != before {
 			t.Fatal("moved a worktree with a file that is not committed")
 		}
-		// Someone pushes on top, and the agent committed without a push.
-		h.set(func(h *shipHost) {
-			h.onHost(h.branch, func(dir string) { commitFile(t, dir, "theirs.txt", "theirs\n") })
-		})
+		// The agent committed without a push.
 		commitFile(t, h.wt, "notes.txt", "mine\n")
 		local := gitOutput(t, h.wt, "rev-parse", "HEAD")
 		h.m.shipPass(t.Context())
-		if v := h.view(); v.State != shipConflict || v.Round != 1 {
+		if v := h.view(); v.State != shipFixing || v.Reason != shipCommits || v.Round != 1 {
 			t.Fatalf("ship = %+v", v)
 		}
 		text := h.turn(2, nil)
@@ -834,6 +851,7 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 		t.Fatalf("after a restart = %+v, want %+v", v, was)
 	}
 	h.set(func(h *shipHost) { h.checks = "success" })
+	h.later(shipGrace)
 	h.m.shipPass(t.Context())
 	if v := h.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
@@ -1122,6 +1140,7 @@ func TestShipClickOnAHeldThread(t *testing.T) {
 		t.Fatalf("ship = %+v, messages %q", v, sentTexts(h.conv))
 	}
 	h.set(func(h *shipHost) { h.checks = "success" })
+	h.later(shipGrace)
 	h.m.shipPass(t.Context())
 	if v := h.view(); v.State != shipMerged {
 		t.Fatalf("ship = %+v", v)
@@ -1129,8 +1148,7 @@ func TestShipClickOnAHeldThread(t *testing.T) {
 }
 
 // The request can be merged before uam reads it once. A merge the host took
-// and does not finish, runs that go again, and commits someone pushed on top
-// need no message.
+// and does not finish, and runs that go again, need no message.
 func TestShipFollowsTheHost(t *testing.T) {
 	t.Parallel()
 	bothHosts(t, func(t *testing.T, h *shipHost) {
@@ -1142,14 +1160,9 @@ func TestShipFollowsTheHost(t *testing.T) {
 		})
 		h.turn(1, func() { h.push("work.txt", "work\n"); h.set(func(h *shipHost) { h.state = "opened" }) })
 		h.want(shipChecks, "")
-		h.set(func(h *shipHost) {
-			h.onHost(h.branch, func(dir string) { commitFile(t, dir, "theirs.txt", "theirs\n") })
-			h.checks, h.slow = "success", true
-		})
+		h.set(func(h *shipHost) { h.checks, h.slow = "success", true })
+		h.later(shipGrace)
 		h.m.shipPass(t.Context())
-		if got := gitOutput(t, h.wt, "rev-parse", "HEAD"); got != h.rev("refs/heads/"+h.branch) {
-			t.Fatal("the clean worktree did not follow a push on top")
-		}
 		h.want(shipMerging, "")
 		h.want(shipMerging, "")
 		if n := h.ran("pr merge") + h.ran("mr merge"); n != 1 {
@@ -1189,8 +1202,10 @@ func TestShipFollowsTheHost(t *testing.T) {
 		h.ship(true)
 		h.want(shipChecks, "")
 		h.set(func(h *shipHost) {
-			h.onHost(h.branch, func(dir string) { commitFile(t, dir, "theirs.txt", "theirs\n") })
+			h.onHost("main", func(dir string) { commitFile(t, dir, "other.txt", "other\n") })
+			h.status = "need_rebase"
 		})
+		h.m.shipPass(t.Context())
 		gitIn(t, h.repo, "config", "core.sshCommand", "false")
 		for range shipReadTries {
 			h.m.shipPass(t.Context())
@@ -1208,11 +1223,17 @@ func TestReadGitHubShipStates(t *testing.T) {
 	t.Parallel()
 	m := &Manager{}
 	for body, want := range map[string]shipState{
-		`{"state":"OPEN","mergeStateStatus":"BLOCKED","reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"context":"ci/x","state":"SUCCESS"},{"name":"lint","conclusion":"SKIPPED"}]}`: {state: "open", hold: shipDiscussions, checks: checksPassed},
-		`{"state":"OPEN","mergeStateStatus":"UNSTABLE","statusCheckRollup":[{"context":"ci/x","state":"ERROR"},{"name":"lint","status":"COMPLETED","conclusion":"TIMED_OUT"}]}`:                {state: "open", hold: holdChecking, checks: checksFailed, failed: []string{"ci/x", "lint"}},
-		`{"state":"OPEN","mergeStateStatus":"HAS_HOOKS","statusCheckRollup":[{"context":"ci/x","state":"PENDING"},{"name":"lint","conclusion":"FAILURE"}]}`:                                    {state: "open", checks: checksRunning, failed: []string{"lint"}},
+		`{"state":"OPEN","mergeStateStatus":"BLOCKED","reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"context":"ci/x","state":"SUCCESS",AT},{"name":"lint","status":"COMPLETED","conclusion":"SKIPPED",AT}]}`: {state: "open", hold: shipDiscussions, checks: checksPassed},
+		`{"state":"OPEN","mergeStateStatus":"UNSTABLE","statusCheckRollup":[{"context":"ci/x","state":"ERROR",AT},{"name":"lint","status":"COMPLETED","conclusion":"TIMED_OUT",AT}]}`:                                     {state: "open", hold: holdChecking, checks: checksFailed, failed: []string{"ci/x", "lint"}},
+		`{"state":"OPEN","mergeStateStatus":"HAS_HOOKS","statusCheckRollup":[{"context":"ci/x","state":"PENDING",AT},{"name":"lint","status":"COMPLETED","conclusion":"FAILURE",AT}]}`:                                    {state: "open", checks: checksRunning, failed: []string{"lint"}},
 		`{"state":"MERGED","mergeStateStatus":"UNKNOWN"}`: {state: "merged", hold: holdChecking},
+		// A run that is queued again has no start time yet: the pass before it
+		// does not count. Neither does a commit status without one.
+		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"name":"unit","status":"COMPLETED","conclusion":"SUCCESS",AT},{"name":"unit","status":"QUEUED","startedAt":"0001-01-01T00:00:00Z"}]}`: {state: "open", checks: checksRunning},
+		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"name":"unit","status":"IN_PROGRESS",AT}]}`:                                                                                           {state: "open", checks: checksRunning},
+		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"context":"ci/x","state":"SUCCESS"}]}`:                                                                                                {state: "open", checks: checksRunning},
 	} {
+		body = strings.ReplaceAll(body, "AT}", `"startedAt":"2026-01-01T00:00:00Z"}`)
 		m.useGH(func(context.Context, string, ...string) (string, error) { return body, nil })
 		got, err := m.readGitHubShip(t.Context(), shipPlace{repo: "o/r", github: true}, "12")
 		noErr(t, err)
@@ -1229,6 +1250,11 @@ func TestReadGitHubShipStates(t *testing.T) {
 func TestReadGitLabShipStates(t *testing.T) {
 	t.Parallel()
 	for body, want := range map[string]shipState{
+		// Another commit's pipeline says nothing, one of the merged result only
+		// that it has not passed.
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b"}}`:                                     {state: "open"},
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"success","sha":"b","ref":"refs/merge-requests/5/merge"}}`: {state: "open"},
+		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"failed","sha":"b","ref":"refs/merge-requests/5/merge"}}`:  {state: "open", checks: checksFailed, failed: []string{"pipeline #9 failed"}},
 		`{"state":"locked","detailed_merge_status":"mergeable"}`:                                                                      {state: "open"},
 		`{"state":"opened","detailed_merge_status":"requested_changes","head_pipeline":{"id":9,"status":"manual"}}`:                   {state: "open", hold: shipDiscussions, checks: checksFailed, failed: []string{"pipeline #9 waits for a manual job"}},
 		`{"state":"opened","detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}}`:                   {state: "open", hold: holdChecking, checks: checksRunning},
@@ -1238,7 +1264,7 @@ func TestReadGitLabShipStates(t *testing.T) {
 		gate := gitLabClientFake(t, map[string]gitLabFixtureResponse{"projects/group%2Fsub%2Frepo/merge_requests/5": {body: body}})
 		got, err := readGitLabShip(t.Context(), gate, "5")
 		noErr(t, err)
-		if got.state != want.state || got.hold != want.hold || got.checks != want.checks || !slices.Equal(got.failed, want.failed) {
+		if got.state != want.state || got.hold != want.hold || got.checks != want.checks || !slices.Equal(got.failed, want.failed) || got.pipeline.ID != 0 && got.pipeline.SHA != got.head {
 			t.Errorf("%s = %+v, want %+v", body, got, want)
 		}
 	}

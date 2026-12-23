@@ -454,13 +454,23 @@ type WebShip struct {
 	HeadAt     time.Time `json:"head_at,omitzero"`
 	MergeTries int       `json:"merge_tries,omitempty"`
 	MergeAt    time.Time `json:"merge_at,omitzero"`
-	// Updated are the heads uam asked the host to bring up to date with
-	// Base (the newest MaxShipUpdated), the last one at UpdatedAt.
-	Updated   []string  `json:"updated,omitempty"`
+	// UpdateOf is the head uam last asked the host to bring up to date with
+	// Base, at UpdatedAt; Updated are the ones it did (the newest
+	// MaxShipUpdated).
+	UpdateOf  string    `json:"update_of,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
+	Updated   []string  `json:"updated,omitempty"`
+	// TheirHead is the request's head while it has Theirs commits that are not
+	// the Thread's, which the owner was told; Accepted is the one a new click
+	// took.
+	TheirHead string `json:"their_head,omitempty"`
+	Theirs    int    `json:"theirs,omitempty"`
+	Accepted  string `json:"accepted,omitempty"`
+	// Files are the changed files the agent was asked about once.
+	Files []string `json:"files,omitempty"`
 }
 
-// MaxShipUpdated bounds the heads a Ship remembers.
+// MaxShipUpdated bounds the updated heads a Ship remembers.
 const MaxShipUpdated = 50
 
 // TurnWoke names a started Thread whose end note a uam wake turn delivered.
