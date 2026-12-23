@@ -38,6 +38,7 @@ const stopUnconfirmed = "Copilot did not confirm the stop"
 
 // stopWatch is a Stop's check that the running turn ended. Guarded by mu.
 type stopWatch struct {
+	timer *time.Timer
 	at    time.Time
 	idles int
 	// ping and call are the ping's and a late abort's bounds.
@@ -77,7 +78,7 @@ func (c *conversation) watchStopLocked() *stopWatch {
 	}
 	w := &stopWatch{at: time.Now(), idles: c.idles, ping: webStopPingWait, call: webStopRPCWait, send: !c.turnRunning, abort: "pending"}
 	c.stopping = w
-	time.AfterFunc(webStopGrace, func() { c.stopUnconfirmed(w) })
+	w.timer = time.AfterFunc(webStopGrace, func() { c.stopUnconfirmed(w) })
 	return w
 }
 
@@ -262,10 +263,7 @@ func (c *conversation) detach(w *stopWatch) {
 	c.stopNote = stopUnconfirmed
 	c.finishTurnLocked(&aborted, time.Now())
 	c.stopNote = ""
-	c.endLocked(agentapi.Event{Kind: agentapi.EventExit, Error: stopUnconfirmed, Detached: true})
-	if c.aside != nil {
-		c.aside()
-	}
+	c.endLocked(&agentapi.Event{Kind: agentapi.EventExit, Error: stopUnconfirmed, Detached: true})
 	c.mu.Unlock()
 	if err := c.release(context.Background(), perms, detached); err != nil {
 		log.Warn("copilot stop: detaching the session failed", "conversation", c.id, "error", err)

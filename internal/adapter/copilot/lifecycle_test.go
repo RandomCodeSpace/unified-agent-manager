@@ -216,3 +216,122 @@ func TestWebRequestThatEndedDuringAFailedAnswerIsGone(t *testing.T) {
 		})
 	}
 }
+
+// However a conversation ends, nothing of it runs on: no timer, no tool call
+// and no aside question.
+func TestWebNothingOutlivesAConversation(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(webHarness){
+		"close":   func(h webHarness) { _ = h.conv.Close(context.Background()) },
+		"restart": func(h webHarness) { _ = h.p.RestartRuntime(context.Background(), "restarted") },
+		"fail":    func(h webHarness) { h.p.fail(h.fc, "the CLI stopped") },
+		"shut down": func(h webHarness) {
+			h.fs.onEvent(ev("shutdown", &rpc.SessionShutdownData{ShutdownType: rpc.ShutdownTypeError}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := openWeb(t)
+			c := h.conv.(*conversation)
+			asked, cancelled := context.WithCancel(context.Background())
+			defer cancelled()
+			c.mu.Lock()
+			c.tools = newToolGate()
+			c.aside = cancelled
+			c.mu.Unlock()
+			startTurn(t, h)
+			h.fs.onEvent(ev("ts", &rpc.AssistantTurnStartData{TurnID: "0"}))
+			h.fs.onEvent(ev("todos", &rpc.SessionTodosChangedData{}))
+			c.mu.Lock()
+			c.wake = time.AfterFunc(time.Hour, func() {})
+			c.retryTasks = time.AfterFunc(time.Hour, func() {})
+			stall, todos, wake, retry := c.stall.timer, c.todos.timer, c.wake, c.retryTasks
+			c.mu.Unlock()
+			if stall == nil || todos == nil {
+				t.Fatalf("stall timer %v, todos timer %v", stall, todos)
+			}
+			end(h)
+			for what, timer := range map[string]*time.Timer{"stall": stall, "todos": todos, "wake": wake, "task list": retry} {
+				if timer.Stop() {
+					t.Errorf("the %s timer still runs", what)
+				}
+			}
+			c.mu.Lock()
+			if c.stall.timer != nil || c.todos.timer != nil {
+				t.Error("a timer was armed as the conversation ended")
+			}
+			c.mu.Unlock()
+			if asked.Err() == nil {
+				t.Error("the aside question still waits")
+			}
+			if c.tools.stopCtx.Err() == nil {
+				t.Error("the tools still run")
+			}
+			h.p.journals.mu.Lock()
+			defer h.p.journals.mu.Unlock()
+			if len(h.p.journals.live) != 0 {
+				t.Errorf("live journals = %v", h.p.journals.live)
+			}
+		})
+	}
+}
+
+// slowSendSession's Send uses up its whole context, and its Abort keeps what
+// its own context had left.
+type slowSendSession struct {
+	*fakeSession
+	sendErr error
+	aborted chan error
+	sending chan struct{}
+}
+
+func (s *slowSendSession) Send(ctx context.Context, _ copilot.MessageOptions) (string, error) {
+	close(s.sending)
+	<-ctx.Done()
+	return "m", s.sendErr
+}
+
+func (s *slowSendSession) Abort(ctx context.Context) error {
+	s.aborted <- ctx.Err()
+	return nil
+}
+
+// A continuation that took its whole time and met a Stop is aborted with time
+// of its own. One refused after the conversation closed arms no timer again.
+func TestWebStallContinuationAfterItsTimeOrTheConversation(t *testing.T) {
+	shortStop(t)
+	for _, end := range []string{"stop", "close"} {
+		h := openWeb(t)
+		c := h.conv.(*conversation)
+		s := &slowSendSession{fakeSession: h.fs, aborted: make(chan error, 1), sending: make(chan struct{})}
+		startTurn(t, h)
+		startAgent(h, "a", "", true)
+		h.fs.onEvent(agentEv("a-ts", "a", &rpc.AssistantTurnStartData{TurnID: "0"}))
+		if end == "close" {
+			s.sendErr = errors.New("the session is gone")
+		}
+		c.mu.Lock()
+		c.stall.aborting, c.stall.sending = true, true
+		c.mu.Unlock()
+		done := make(chan struct{})
+		go func() { defer close(done); c.sendContinuation(s, time.Minute) }()
+		<-s.sending
+		if end == "stop" {
+			c.mu.Lock()
+			c.watchStopLocked()
+			c.mu.Unlock()
+			if err := <-s.aborted; err != nil {
+				t.Fatalf("the abort had no time left: %v", err)
+			}
+			<-done
+			continue
+		}
+		mustOK(t, h.conv.Close(context.Background()))
+		<-done
+		c.mu.Lock()
+		if c.stall.timer != nil {
+			t.Error("the closed conversation watches for stalls again")
+		}
+		c.mu.Unlock()
+	}
+}

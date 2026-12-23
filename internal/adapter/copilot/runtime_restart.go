@@ -58,5 +58,5 @@ func (c *conversation) interrupt(reason string) {
 		c.finishTurnLocked(&aborted, time.Now())
 		c.stopNote = ""
 	}
-	c.endLocked(agentapi.Event{Kind: agentapi.EventExit, Error: reason, Detached: running})
+	c.endLocked(&agentapi.Event{Kind: agentapi.EventExit, Error: reason, Detached: running})
 }
