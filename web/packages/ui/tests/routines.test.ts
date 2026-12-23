@@ -5,6 +5,8 @@ import {
   autopilotHint,
   clockText,
   describeSchedule,
+  doneRun,
+  doneText,
   outcomeLabel,
   outcomeTone,
   placeLabel,
@@ -26,6 +28,31 @@ test('a schedule reads in plain words', () => {
   assert.equal(describeSchedule({ kind: 'hours', hours: 6 }), 'Every 6 hours');
   assert.equal(describeSchedule({ kind: 'issue_label', label: 'bug' }), 'When an issue gets the label bug');
   assert.equal(describeSchedule({ kind: 'pipeline_failed' }), 'When a pipeline fails on the default branch');
+  const year = new Date().getFullYear();
+  assert.equal(
+    describeSchedule({ kind: 'once', date: `${year}-12-24`, time: '02:00' }, 'en-GB'),
+    'Once on 24 Dec at 02:00',
+  );
+  assert.equal(
+    describeSchedule({ kind: 'once', date: `${year + 1}-01-02`, time: '02:00' }, 'en-GB'),
+    `Once on 2 Jan ${year + 1} at 02:00`,
+  );
+});
+
+test('a one-time routine that is done says how it went, with the time', () => {
+  const at = new Date(2026, 11, 24, 2, 0).toISOString();
+  const run = { id: 'a', at, trigger: 'schedule', outcome: 'finished' } as const;
+  const later = { ...run, id: 'b', trigger: 'manual' } as const;
+  assert.equal(doneText({ done_run: 'a', runs: [later, run] }, 'en-GB'), 'Ran 24 Dec, 02:00');
+  assert.equal(doneRun({ done_run: 'a', runs: [later, run] })?.id, 'a');
+  assert.equal(
+    doneText({ done_run: 'a', runs: [{ ...run, trigger: 'missed', outcome: 'skipped' }] }, 'en-GB'),
+    'Missed 24 Dec, 02:00',
+  );
+  assert.equal(doneText({ done_run: 'a', runs: [{ ...run, outcome: 'skipped' }] }, 'en-GB'), 'Skipped 24 Dec, 02:00');
+  // Before its time, and once its run left the history, there is nothing to say.
+  assert.equal(doneText({ runs: [run] }), undefined);
+  assert.equal(doneText({ done_run: 'gone', runs: [run] }), undefined);
 });
 
 test('the form sends only the fields its kind takes', () => {
@@ -34,6 +61,11 @@ test('the form sends only the fields its kind takes', () => {
   assert.deepEqual(scheduleOf('weekdays', '07:15', 3, 6), { kind: 'weekdays', time: '07:15' });
   assert.deepEqual(scheduleOf('issue_label', '07:15', 3, 6, ' bug '), { kind: 'issue_label', label: 'bug' });
   assert.deepEqual(scheduleOf('request_opened', '07:15', 3, 6, 'bug'), { kind: 'request_opened' });
+  assert.deepEqual(scheduleOf('once', '07:15', 3, 6, 'bug', '2026-12-24'), {
+    kind: 'once',
+    date: '2026-12-24',
+    time: '07:15',
+  });
 });
 
 test('a routine’s mode and its autopilot choice read together; the form offers the mode alone', () => {

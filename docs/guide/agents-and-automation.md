@@ -333,6 +333,12 @@ flaky tests every weekday and report any new failures. Daily, weekday and
 weekly schedules use the **server's local time**. Hourly intervals range
 from 1 to 24 hours.
 
+Choose **Once, on a date** for work that starts one time, such as tonight
+at 02:00, or on Monday morning when the quota is new. The time must be in
+the future. After it the routine stays in the list as done, for example
+"Ran 24 Dec, 02:00" with the result, and doesn't run again. **Edit** it with
+a new date or time to set it again.
+
 **New routines default to Allow all.** UAM approves eligible requests
 without you. Choose **Safe** if you want to review them. Waiting for your
 answer still uses the run's time allowance.
@@ -375,7 +381,9 @@ Thread exists. UAM skips a run while the
 previous Thread is busy, including on a follow-up you sent. Skips don't
 count toward the daily limit, which resets at midnight on the server.
 
-After downtime UAM catches up once for missed scheduled runs. An interrupted
+After downtime UAM catches up once for missed scheduled runs. A one-time
+routine still runs up to 12 hours after its time. Later it shows as
+**Missed**, and you can use **Run now**. An interrupted
 run is marked failed and isn't replayed. Deleting a routine removes its
 history but leaves its Threads. Removing a Project removes its routines.
 

@@ -1,8 +1,8 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { api, type Routine } from '../../src/api';
 import { AppContext, type AppContextValue } from '../../src/components/common';
 import { RoutinesView } from '../../src/components/Routines';
 import { seed } from '../../src/mock/data';
@@ -440,6 +440,75 @@ describe('routines', () => {
     await user.click(dialog.getByRole('combobox', { name: 'When' }));
     expect(screen.getByRole('option', { name: 'Every few hours' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: /When an issue gets a label/ })).toBeNull();
+  });
+
+  test('Once takes a date and a time, tomorrow at first, and says what happens when UAM is off then', async () => {
+    const { user } = renderRoutines('p1');
+    await screen.findByRole('region', { name: 'Dependency check' });
+    await user.click(screen.getByRole('button', { name: 'New routine' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New routine' }));
+    expect(dialog.queryByLabelText('Date')).toBeNull();
+    await user.click(dialog.getByRole('combobox', { name: 'When' }));
+    await user.click(screen.getByRole('option', { name: 'Once, on a date' }));
+    expect(dialog.getByText(/If UAM is off then, it runs at the next start, up to 12 hours later\./)).toBeTruthy();
+    const date = dialog.getByLabelText<HTMLInputElement>('Date');
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    expect(date.value.slice(-2)).toBe(String(tomorrow.getDate()).padStart(2, '0'));
+    fireEvent.change(date, { target: { value: '2099-12-24' } });
+    fireEvent.change(dialog.getByLabelText('At'), { target: { value: '02:00' } });
+    await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Tonight');
+    await user.type(dialog.getByRole('textbox', { name: 'What the agent should do' }), 'Run the long tests.');
+    const create = vi.spyOn(api, 'createRoutine');
+    await user.click(dialog.getByRole('button', { name: 'Create routine' }));
+    const row = within(await screen.findByRole('region', { name: 'Tonight' }));
+    expect(create.mock.calls[0][1].schedule).toEqual({ kind: 'once', date: '2099-12-24', time: '02:00' });
+    expect(row.getByText(/^Once on .*2099/)).toBeTruthy();
+    create.mockRestore();
+  });
+
+  test('a one-time routine that is done says how it went, is not Paused, and Edit with a new time sets it again', async () => {
+    const ended = (over: Partial<Routine['runs'][0]>): Partial<Routine> => ({
+      schedule: { kind: 'once', date: '2026-12-24', time: '02:00' },
+      enabled: false,
+      next_run: undefined,
+      done_run: 'once',
+      runs: [
+        { id: 'once', at: new Date(2026, 11, 24, 2).toISOString(), trigger: 'schedule', outcome: 'finished', ...over },
+      ],
+    });
+    install();
+    const list = (await api.allRoutines()).routines;
+    Object.assign(list[0], ended({}));
+    Object.assign(list[1], ended({ trigger: 'missed', outcome: 'skipped', reason: 'UAM was off until later' }));
+    const read = vi.spyOn(api, 'allRoutines').mockResolvedValue({ routines: list });
+    onTestFinished(() => read.mockRestore());
+    const user = userEvent.setup();
+    render(<Routines scope="p1" />);
+    const ran = within(await screen.findByRole('region', { name: 'Dependency check' }));
+    expect(ran.getByText(/^Ran .*24/)).toBeTruthy();
+    expect(ran.getByText('Finished')).toBeTruthy();
+    expect(ran.queryByText('Paused')).toBeNull();
+    const missed = within(screen.getByRole('region', { name: 'Flaky test sweep' }));
+    expect(missed.getByText(/^Missed .*24/)).toBeTruthy();
+    // The reason stands once, and nothing else says it was skipped.
+    expect(missed.getAllByText(/UAM was off until later/)).toHaveLength(1);
+    expect(missed.getByText('Not run yet')).toBeTruthy();
+    expect(missed.queryByText(/Skipped/)).toBeNull();
+    expect(missed.getByRole('button', { name: 'Run now' })).toHaveProperty('disabled', false);
+
+    await user.click(ran.getByRole('button', { name: /^Actions for / }));
+    expect((await screen.findByRole('menuitem', { name: 'Resume' })).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText('Done. Edit it to set a new time')).toBeTruthy();
+    const update = vi.spyOn(api, 'updateRoutine');
+    onTestFinished(() => update.mockRestore());
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+    fireEvent.change(dialog.getByLabelText('Date'), { target: { value: '2099-01-02' } });
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ schedule: { kind: 'once', date: '2099-01-02', time: '02:00' } });
+    expect(update.mock.calls[0][1]).not.toHaveProperty('enabled');
   });
 
   test('with no routines anywhere, the view says what one is and New routine asks for the project', async () => {

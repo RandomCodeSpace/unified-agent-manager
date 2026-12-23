@@ -325,3 +325,83 @@ test("an agent in Allow all makes a routine of its Project without a card; in Sa
     for (const r of routines.filter((x) => x.name.endsWith(suffix))) await uam.api('DELETE', `/api/routines/${r.id}`);
   }
 });
+
+test('a one-time routine takes a date and a time, refuses one that has passed, and says once how it went', async ({
+  page,
+  uam,
+  project,
+}) => {
+  const name = `Once ${Math.random().toString(36).slice(2, 6)}`;
+  await openHome(page);
+  await openRoutines(page);
+  await page.getByRole('button', { name: 'New routine', exact: true }).click();
+  let dialog = page.getByRole('dialog');
+  const pick = dialog.getByRole('combobox', { name: 'Project' });
+  if (await pick.count()) {
+    await pick.click();
+    await page.getByRole('option', { name: project.name, exact: true }).click();
+  }
+  await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
+  await dialog.getByRole('textbox', { name: 'What the agent should do' }).fill('Run the long tests.');
+  await dialog.getByRole('combobox', { name: 'When' }).click();
+  await page.getByRole('option', { name: 'Once, on a date' }).click();
+  await dialog.getByLabel('At', { exact: true }).fill('02:00');
+  await dialog.getByLabel('Date', { exact: true }).fill('2020-12-24');
+  await dialog.getByRole('button', { name: 'Create routine' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('that time has passed');
+  await dialog.getByLabel('Date', { exact: true }).fill('2099-12-24');
+  await dialog.getByRole('button', { name: 'Create routine' }).click();
+  await expect(dialog).toBeHidden();
+  type Saved = {
+    id: string;
+    name: string;
+    schedule: unknown;
+    enabled: boolean;
+    next_run?: string;
+    done_run?: string;
+    runs: unknown[];
+  };
+  const saved = async () =>
+    ((await uam.api('GET', '/api/routines')) as { routines: Saved[] }).routines.find((r) => r.name === name)!;
+  try {
+    const row = page.getByRole('region', { name });
+    await expect(row).toContainText(/Once on .*2099/);
+    await expect(row).toContainText('Next in');
+    expect((await saved()).schedule).toMatchObject({ kind: 'once', date: '2099-12-24', time: '02:00' });
+
+    // The service's clock is the host's: its answer is written here as it is after the time.
+    let run: Record<string, string> = {};
+    await page.route('**/api/routines', async (route) => {
+      const body = (await (await route.fetch()).json()) as { routines: Saved[] };
+      for (const r of body.routines.filter((x) => x.name === name && x.next_run?.startsWith('2099-12')))
+        Object.assign(r, { enabled: false, next_run: undefined, done_run: 'once', runs: [{ id: 'once', ...run }] });
+      await route.fulfill({ json: body });
+    });
+    const at = new Date(2026, 11, 24, 2).toISOString();
+    run = { at, trigger: 'missed', outcome: 'skipped', reason: 'UAM was off until more than 12 hours later' };
+    await expect(row).toContainText(/Missed .*24/);
+    await expect(row.getByText('UAM was off until more than 12 hours later')).toHaveCount(1);
+    await expect(row).not.toContainText('Paused');
+    run = { at, trigger: 'schedule', outcome: 'finished' };
+    await expect(row).toContainText(/Ran .*24/);
+    await expect(row).toContainText('Finished');
+
+    // On a phone the date and the time are in reach of a finger, inside the sheet.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await choose(page, row, 'Edit');
+    dialog = page.getByRole('dialog');
+    for (const label of ['Date', 'At']) {
+      const box = (await dialog.getByLabel(label, { exact: true }).boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+    await dialog.getByLabel('Date', { exact: true }).fill('2098-01-02');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toContainText(/Once on .*2098/);
+    expect(await saved()).toMatchObject({ enabled: true, schedule: { date: '2098-01-02' } });
+  } finally {
+    await page.unroute('**/api/routines');
+    await uam.api('DELETE', `/api/routines/${(await saved()).id}`);
+  }
+});

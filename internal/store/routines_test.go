@@ -71,3 +71,29 @@ func TestEveryWebRoutineFieldIsKnown(t *testing.T) {
 		}
 	}
 }
+
+// A one-time routine keeps its place in the file after its time; one without
+// a real date is set aside, and no other kind takes a date.
+func TestOnceScheduleValidation(t *testing.T) {
+	for _, s := range []RoutineSchedule{
+		{Kind: ScheduleOnce, Date: "2020-02-29", Time: "02:00"},
+		{Kind: ScheduleOnce, Date: "2099-12-24", Time: "23:59"},
+	} {
+		if err := s.Validate(); err != nil {
+			t.Errorf("%+v: %v", s, err)
+		}
+	}
+	for _, s := range []RoutineSchedule{
+		{Kind: ScheduleOnce, Time: "02:00"},
+		{Kind: ScheduleOnce, Date: "2027-02-29", Time: "02:00"},
+		{Kind: ScheduleOnce, Date: "24.12.2026", Time: "02:00"},
+		{Kind: ScheduleOnce, Date: "2026-12-24"},
+		{Kind: ScheduleOnce, Date: "2026-12-24", Time: "02:00", Hours: 1},
+		{Kind: ScheduleWeekdays, Date: "2026-12-24", Time: "02:00"},
+		{Kind: SchedulePipelineFailed, Date: "2026-12-24"},
+	} {
+		if s.Validate() == nil {
+			t.Errorf("%+v is valid", s)
+		}
+	}
+}

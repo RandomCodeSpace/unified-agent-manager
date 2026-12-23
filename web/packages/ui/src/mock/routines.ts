@@ -153,6 +153,8 @@ export function routinesMock(projectExists: (id: string) => boolean) {
         const budget =
           body.budget === undefined ? routine.budget : { ...routine.budget, ...(body.budget as Routine['budget']) };
         Object.assign(routine, body, { budget: budget?.credits || budget?.quota_percent ? budget : undefined });
+        // As the service: a new schedule sets a one-time routine that is done again.
+        if (body.schedule && routine.done_run) Object.assign(routine, { done_run: undefined, enabled: true });
         routine.next_run = routine.enabled ? (routine.next_run ?? ahead(60)) : undefined;
         return json(200, routine);
       }

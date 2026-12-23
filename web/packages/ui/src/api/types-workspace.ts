@@ -364,11 +364,12 @@ export interface McpSignIn {
   callback?: boolean;
 }
 
-/** When a routine runs, in the service's local time: `time` is HH:MM, `weekday` 0 (Sunday) to 6. The event kinds (`routine_events` in Settings) fire on the Project repository's events, checked every 5 minutes: an open issue gets `label`, a pull or merge request opens, a pipeline fails on the default branch. */
+/** When a routine runs, in the service's local time: `time` is HH:MM, `weekday` 0 (Sunday) to 6, `date` YYYY-MM-DD. The event kinds (`routine_events` in Settings) fire on the Project repository's events, checked every 5 minutes: an open issue gets `label`, a pull or merge request opens, a pipeline fails on the default branch. */
 export type RoutineSchedule =
   | { kind: 'daily' | 'weekdays'; time: string }
   | { kind: 'weekly'; time: string; weekday: number }
   | { kind: 'hours'; hours: number }
+  | { kind: 'once'; date: string; time: string }
   | { kind: 'issue_label'; label: string }
   | { kind: 'request_opened' | 'pipeline_failed' };
 
@@ -403,13 +404,14 @@ export interface RoutineInput {
   budget?: { credits?: number; quota_percent?: number };
 }
 
-/** Recurring work in a Project: each run starts a Task. `next_run` is absent while paused; `runs` is newest first. */
+/** Recurring work in a Project: each run starts a Task. `next_run` is absent while paused; `runs` is newest first. `done_run` is the run that used up a one-time routine, which is then off. */
 export interface Routine extends RoutineInput {
   id: string;
   project_id: string;
   provider: string;
   created_at: string;
   next_run?: string;
+  done_run?: string;
   runs: RoutineRun[];
 }
 

@@ -231,7 +231,11 @@ func (m *Manager) routineCard(verb string, r Routine, budgeted bool) string {
 	m.mu.Lock()
 	model := firstNonEmpty(m.modelLocked(r.Provider, r.Model).Name, r.Model)
 	m.mu.Unlock()
-	runs := fmt.Sprintf("runs %s, in %s, on %s, at most %d times a day.", scheduleText(r.Schedule), mode, model, r.MaxRunsPerDay)
+	runs := fmt.Sprintf("runs %s, in %s, on %s", scheduleText(r.Schedule), mode, model)
+	if r.Schedule.Kind != store.ScheduleOnce {
+		runs += fmt.Sprintf(", at most %d times a day", r.MaxRunsPerDay)
+	}
+	runs += "."
 	var text string
 	switch verb {
 	case "Pause":
@@ -265,6 +269,8 @@ func scheduleText(s store.RoutineSchedule) string {
 		return "every weekday at " + s.Time
 	case store.ScheduleWeekly:
 		return fmt.Sprintf("every %s at %s", time.Weekday(s.Weekday), s.Time)
+	case store.ScheduleOnce:
+		return fmt.Sprintf("once, on %s at %s", s.Date, s.Time)
 	case store.ScheduleIssueLabel:
 		return fmt.Sprintf("when an issue gets the label %q", s.Label)
 	case store.ScheduleRequestOpened:

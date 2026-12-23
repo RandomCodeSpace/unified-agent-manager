@@ -395,6 +395,7 @@ func TestScheduleText(t *testing.T) {
 		"every Monday at 08:00":                 {Kind: store.ScheduleWeekly, Time: "08:00", Weekday: 1},
 		"every hour":                            {Kind: store.ScheduleHours, Hours: 1},
 		"every 6 hours":                         {Kind: store.ScheduleHours, Hours: 6},
+		"once, on 2026-12-24 at 02:00":          {Kind: store.ScheduleOnce, Date: "2026-12-24", Time: "02:00"},
 		`when an issue gets the label "triage"`: {Kind: store.ScheduleIssueLabel, Label: "triage"},
 		"when a pull or merge request opens":    {Kind: store.ScheduleRequestOpened},
 		"when a pipeline fails":                 {Kind: store.SchedulePipelineFailed},
