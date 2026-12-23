@@ -79,8 +79,8 @@ export function searchNewTasks(add: AddSetting, { settings, meta }: SearchSource
     add(
       'new-tasks',
       'compact-threshold',
-      'Compact the conversation',
-      'compaction threshold context reaches',
+      'Compact the conversation when its context reaches',
+      'compaction threshold',
       `${settings.compact_threshold ?? DEFAULT_COMPACT_THRESHOLD}%`,
       COMPACT_THRESHOLDS.map((n) => `${n}%`),
     );

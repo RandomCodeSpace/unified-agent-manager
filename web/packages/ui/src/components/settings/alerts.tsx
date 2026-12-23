@@ -10,7 +10,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Switch } from '../ui/switch';
-import { SETTINGS_SEGMENTS, Section } from './parts';
+import { SETTINGS_SEGMENTS, Section, type AddSetting } from './parts';
 
 const FORMATS: { value: AlertFormat; label: string }[] = [
   { value: 'json', label: 'Plain JSON' },
@@ -228,6 +228,14 @@ export function AlertsSettings() {
       </div>
     </div>
   );
+}
+
+export function searchAlerts(add: AddSetting) {
+  // One hit for the page's one form: what it holds is read only when the page opens.
+  add('alerts', 'alerts-on', 'Send alerts to a web address', 'webhook url format send when', undefined, [
+    ...KINDS.map((k) => k.label),
+    ...FORMATS.map((f) => f.label),
+  ]);
 }
 
 export function AlertsPage() {
