@@ -503,6 +503,30 @@ func TestWebUnknownExecutionDoesNotAssumeInteractiveCompletion(t *testing.T) {
 	}
 }
 
+// While a subagent runs the CLI withholds its idle, so a turn whose mode could
+// not be read, neither before nor after its end, ends once a later read works.
+func TestWebUnknownExecutionIsReadAgain(t *testing.T) {
+	retry := webTasksRetry
+	webTasksRetry = 20 * time.Millisecond
+	t.Cleanup(func() { webTasksRetry = retry })
+	h, runtime := runtimeHarness(t)
+	c := h.conv.(*conversation)
+	runtime.set("interactive", errors.New("the runtime is busy"), nil)
+	c.mu.Lock()
+	c.execution = nil
+	c.mu.Unlock()
+	c.refreshExecution(context.Background())
+	startTurn(t, h)
+	startAgent(h, "agent-1", "", true)
+	h.fs.onEvent(ev("idle", &rpc.AssistantIdleData{}))
+	time.Sleep(3 * webTasksRetry)
+	if turn := lastTurn(h.sink); turn.State != agentapi.TurnWorking {
+		t.Fatalf("a turn in an unknown mode ended: %+v", turn)
+	}
+	runtime.set("interactive", nil, nil)
+	waitFor(t, "the turn's end", func() bool { return lastTurn(h.sink).State == agentapi.TurnCompleted })
+}
+
 func TestWebLeavingAutopilotRestoresAssistantIdleCompletion(t *testing.T) {
 	t.Parallel()
 	h, runtime := runtimeHarness(t)

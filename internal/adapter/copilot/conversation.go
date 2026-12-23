@@ -200,6 +200,9 @@ type conversation struct {
 	listing, relist bool
 	// retryTasks reads the list again webTasksRetry after a failed read.
 	retryTasks *time.Timer
+	// retryMode reads the mode again webTasksRetry after a failed read, while
+	// the end of the turn waits for it (idleUnresolved).
+	retryMode *time.Timer
 	// wake ends the turn uam started for a background subagent's result if
 	// Copilot does not start it (expectWakeLocked).
 	wake *time.Timer
@@ -321,12 +324,12 @@ func (c *conversation) endLocked(exit *agentapi.Event) []string {
 	c.stopSchedulesLocked()
 	c.releaseIdleWaitersLocked()
 	c.stopWakeLocked()
-	for _, timer := range []*time.Timer{c.stall.timer, c.retryTasks, c.todos.timer} {
+	for _, timer := range []*time.Timer{c.stall.timer, c.retryTasks, c.retryMode, c.todos.timer} {
 		if timer != nil {
 			timer.Stop()
 		}
 	}
-	c.stall.timer, c.retryTasks, c.todos.timer = nil, nil, nil
+	c.stall.timer, c.retryTasks, c.retryMode, c.todos.timer = nil, nil, nil, nil
 	if c.stopping != nil {
 		c.stopping.timer.Stop()
 	}

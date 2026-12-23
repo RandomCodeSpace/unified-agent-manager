@@ -101,6 +101,18 @@ func (c *conversation) refreshExecution(ctx context.Context) {
 			c.finishTurnLocked(nil, time.Now())
 		}
 	}
+	if err != nil && state.Mode == "" && c.idleUnresolved && c.retryMode == nil {
+		// Only the mode says whether the turn is over, and no CLI event has to
+		// come while a subagent runs.
+		c.retryMode = time.AfterFunc(webTasksRetry, func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.retryMode = nil
+			if c.idleUnresolved && !c.closed {
+				c.checkExecutionLocked()
+			}
+		})
+	}
 	c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: state})
 }
 

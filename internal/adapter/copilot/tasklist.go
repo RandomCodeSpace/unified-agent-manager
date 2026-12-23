@@ -15,8 +15,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// webTasksRetry is how long after a failed task-list read the list is read
-// again. Tests shorten it.
+// webTasksRetry is how long after a failed read of the task list, or of the
+// mode a turn's end waits for, it is read again. Tests shorten it.
 var webTasksRetry = 15 * time.Second
 
 // checkTasksLocked reads background shells and watched agents on its own
