@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -93,12 +92,20 @@ func Find() string {
 	return ""
 }
 
+// literal makes a folder's name one that a pattern takes as it is.
+var literal = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
+
+// match are the files of dir that pattern names.
+func match(dir, pattern string) []string {
+	files, _ := filepath.Glob(filepath.Join(literal.Replace(dir), pattern))
+	return files
+}
+
 // Skills are the names of the Spec Kit skills in dir that Copilot can load.
 func Skills(dir string) []string {
-	files, _ := fs.Glob(os.DirFS(dir), skillsDir+"/speckit-*/SKILL.md")
-	names := make([]string, len(files))
-	for i, f := range files {
-		names[i] = path.Base(path.Dir(f))
+	names := match(dir, skillsDir+"/speckit-*/SKILL.md")
+	for i, f := range names {
+		names[i] = filepath.Base(filepath.Dir(f))
 	}
 	return names
 }
@@ -113,8 +120,7 @@ func Ready(dir string) bool {
 			return false
 		}
 	}
-	info, err := fs.Stat(os.DirFS(dir), ".specify/templates/tasks-template.md")
-	return err == nil && info.Mode().IsRegular()
+	return len(match(dir, ".specify/templates/tasks-template.md")) == 1
 }
 
 // Company is what the owner sets for each project: Constitution, an absolute
