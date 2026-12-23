@@ -66,6 +66,7 @@ jobs:
       e2e_specs: ${{ steps.changes.outputs.e2e_specs }}
       ui_shards: ${{ steps.changes.outputs.ui_shards }}
       aimock: ${{ steps.changes.outputs.aimock }}
+      distros: ${{ steps.changes.outputs.distros }}
       release: ${{ steps.changes.outputs.release }}
       docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
@@ -702,15 +703,15 @@ jobs:
             --min-web 90 \
             --min-total 90
 
-  # Full runs: the same static binary and authenticated web lifecycle tests on
-  # every supported Linux distro, each in its own container, all at once in one job
+  # Full runs and changes of the CLI: the same static binary and authenticated web
+  # lifecycle tests on every supported Linux distro, each in its own container, all at once in one job
   # that also builds them (the checks take seconds; a runner per distro mostly booted
   # and downloaded). checks type-checks every package and the tests compile what they
   # test, so the untagged whole-tree build is not repeated here. Tests use disposable
   # runtime/config directories inside the container.
   distros:
     name: distros
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.distros == 'true'
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -910,7 +911,7 @@ jobs:
                 "quality-gate": ($go or $web),
                 "test-aimock": ($c.aimock == "true"),
                 "test-ui": ($c.e2e == "true"),
-                distros: ($c.full == "true"),
+                distros: ($c.distros == "true"),
                 snapshot: ($release and $ref_type != "tag")
               } as $needed
             | to_entries[]
