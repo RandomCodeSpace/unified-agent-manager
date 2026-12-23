@@ -365,6 +365,87 @@ func TestHarnessUsageCollectsInBackground(t *testing.T) {
 	}
 }
 
+// A start within a day of the last pass reads nothing: it shows that pass's
+// totals with their time, until someone reads them.
+func TestHarnessUsageShowsTheLastPassAfterAStart(t *testing.T) {
+	now := time.Now()
+	m, ledger := harnessTestManager(t, now.Add(-time.Hour))
+	_, err := ledger.InsertEvents(context.Background(), []coremodel.UsageEvent{harnessTestEvent("codex", "s", "1", now.AddDate(0, 0, -2), 10, 2)})
+	noErr(t, err)
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, true))
+	want := m.TokenUsage()
+	noErr(t, m.flush())
+	noErr(t, ledger.Close())
+
+	again := NewManager(m.store, nil)
+	again.now = func() time.Time { return now }
+	again.usageHome = m.usageHome
+	again.loadTokenLedger()
+	next, err := again.prepareHarnessUsage()
+	noErr(t, err)
+	passes := startHarnessCollector(t, again, next)
+	waitUntil(t, "the last totals", func() bool { return again.TokenUsage().Collection.Status != "starting" })
+	got := again.TokenUsage()
+	if !got.Collection.UpdatedAt.Equal(now.Add(-time.Hour)) || got.Collection.Status != "partial" || got.Periods["lifetime"].Total.Total != 12 || !reflect.DeepEqual(got.Periods["lifetime"], want.Periods["lifetime"]) {
+		t.Fatalf("after the start: %+v %+v", got.Collection, got.Periods["lifetime"])
+	}
+	expectHarnessPass(t, passes, false)
+	again.requestHarnessUsage()
+	expectHarnessPass(t, passes, true)
+	waitUntil(t, "the new time", func() bool {
+		c := again.TokenUsage().Collection
+		return c.UpdatedAt.Equal(now) && c.Status == "ready"
+	})
+}
+
+// The periods move with the day; the time stays that of the pass.
+func TestHarnessUsagePeriodsMoveWithoutAPass(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
+	m, ledger := harnessTestManager(t, now)
+	_, err := ledger.InsertEvents(context.Background(), []coremodel.UsageEvent{harnessTestEvent("codex", "s", "1", now, 10, 2)})
+	noErr(t, err)
+	noErr(t, m.refreshHarnessUsage(context.Background(), ledger.Reader, false))
+	m.now = func() time.Time { return now.AddDate(0, 0, 1) }
+	noErr(t, m.showHarnessUsage(context.Background(), ledger.Reader))
+	got := m.TokenUsage()
+	if got.Periods["today"].Total.Total != 0 || got.Periods["7d"].Total.Total != 12 || got.Collection.Status != "ready" || !got.Collection.UpdatedAt.Equal(now) {
+		t.Fatalf("the next day: %+v %+v", got.Collection, got.Periods)
+	}
+}
+
+func TestHarnessUsageNewDayStartsNoPass(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 3, 23, 59, 59, int(950*time.Millisecond), time.Local)
+	m, ledger := harnessTestManager(t, now)
+	m.tokens.HarnessRead = now.Add(-time.Hour)
+	passes := startHarnessCollector(t, m, ledger)
+	waitUntil(t, "the last totals", func() bool { return m.TokenUsage().Collection.Status == "ready" })
+	expectHarnessPass(t, passes, false)
+}
+
+func TestHarnessPaceRestsAfterWork(t *testing.T) {
+	t.Parallel()
+	pace := &harnessPace{}
+	rested := func(worked time.Duration, ctx context.Context) time.Duration {
+		pace.since = time.Now().Add(-worked)
+		started := time.Now()
+		pace.rest(ctx)
+		return time.Since(started)
+	}
+	if d := rested(80*time.Millisecond, context.Background()); d < 80*time.Millisecond {
+		t.Errorf("rested %v after 80 ms of work", d)
+	}
+	if d := rested(0, context.Background()); d > 50*time.Millisecond {
+		t.Errorf("rested %v after no work", d)
+	}
+	ended, end := context.WithCancel(context.Background())
+	end()
+	if d := rested(time.Hour, ended); d > 500*time.Millisecond {
+		t.Errorf("rested %v while the service ends", d)
+	}
+}
+
 func TestTokenReadsRequestHarnessUsage(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})

@@ -9,6 +9,7 @@ covers:
   - internal/adapter/copilot/token_usage.go
   - internal/adapter/copilot/limit_prediction.go
   - internal/web/compact_first.go
+  - internal/web/harness_usage.go
   - web/e2e/composer-compact-first.spec.ts
   - web/e2e/settings-usage.spec.ts
   - web/e2e/settings-background-ai.spec.ts
@@ -172,6 +173,12 @@ Deleting a Thread leaves usage totals intact. Check for collection failures
 or incomplete coverage before interpreting a low total. Existing telemetry
 settings still apply, including any content capture you configured.
 Remote-only exports supply no local history.
+
+UAM reads these records when you open **Usage**, at most once a minute
+while it stays open, and otherwise once a day. The last totals show at
+once, and **Updated** says when UAM read them. Only what is new since then
+is read. The first reading of a long history takes minutes, because it
+gives way to your Threads.
 
 Under **Settings → Models & AI → Models → Token costs**, enter USD per
 million tokens. A blank cache rate uses the input rate. Enter zero for
