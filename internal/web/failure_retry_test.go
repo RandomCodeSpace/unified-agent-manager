@@ -730,3 +730,48 @@ func TestNoRetryPastARoutinesTimeLimit(t *testing.T) {
 		})
 	}
 }
+
+// The start that was waiting for space ends the wait of no failed turn: not
+// when uam stops at that moment, as the next start goes on with it, and not one
+// of a turn that failed since.
+func TestTheLineOpensWithoutLosingARetry(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	failTurn(conv, agentapi.ErrorRateLimit)
+	waitUntil(t, "the retry", func() bool { return pendingRetry(m, sum.ID) != nil })
+	noErr(t, m.Shutdown(context.Background()))
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.Sessions[store.Key("fake", sum.ID)].Web.Retry.At = time.Now().Add(-time.Hour)
+		return nil
+	}))
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, nil)
+	fillDisk(t, st)
+	m = startManager(t, st, p)
+	loaded := pendingRetry(m, sum.ID)
+	if loaded == nil {
+		t.Fatal("no retry was loaded")
+	}
+	stop := func(closed bool) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.closed = closed
+	}
+	stop(true)
+	m.openLine(nil)
+	stop(false)
+	if got := pendingRetry(m, sum.ID); got != loaded {
+		t.Fatalf("after the end of uam the retry is %+v, was %+v", got, loaded)
+	}
+
+	newer := &FailureRetry{At: time.Now().Add(-time.Minute), Attempt: 2, Of: 3}
+	setSession(m, sum.ID, func(s *webSession) {
+		m.retryTimerLocked(s, newer, time.Hour) // its send is on its way
+		s.retry = newer
+	})
+	m.openLine(nil)
+	if got := pendingRetry(m, sum.ID); got != newer {
+		t.Fatalf("the retry of the later turn is %+v, was %+v", got, newer)
+	}
+}

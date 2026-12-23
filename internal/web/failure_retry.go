@@ -129,11 +129,12 @@ func loadedRetry(r *store.WebRetry, state string, kind agentapi.ErrorKind) *Fail
 	return &c
 }
 
-// restoreRetryLocked goes on with the wait s loaded with. One that fell due
-// while uam was down is sent shortly after the start. The caller holds mu.
+// restoreRetryLocked goes on with the wait s loaded with, not with one of a
+// turn that failed since. One that fell due while uam was down is sent shortly
+// after the start. The caller holds mu.
 func (m *Manager) restoreRetryLocked(s *webSession) {
 	r := s.retry
-	if r == nil {
+	if r == nil || s.retryTimer != nil || s.retryDue {
 		return
 	}
 	if !m.settings.retriesFailures() || !m.retryOpenLocked(s) || m.uamSendGuardLocked(s) != nil {

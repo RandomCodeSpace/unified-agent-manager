@@ -744,8 +744,11 @@ func (m *Manager) openLineOnceSaved(resume []interruptedTurn) {
 func (m *Manager) openLine(resume []interruptedTurn) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.closed {
+		return // what waits is saved, for the next start
+	}
 	m.lineOpen, m.lineUsed = true, true
-	if len(resume) != 0 && !m.closed {
+	if len(resume) != 0 {
 		m.wg.Add(1)
 		go m.resumeInterrupted(resume)
 	}
