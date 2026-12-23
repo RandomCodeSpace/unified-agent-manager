@@ -709,8 +709,8 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.Badge == nil && body.StepAgents == nil {
-		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command, step_agents or badge is required")
+	if body.Name == nil && body.BranchLink == nil && body.OutputStyle == nil && body.Skills == nil && body.BranchPrefix == nil && body.CheckCommand == nil && body.SetupCommand == nil && body.Badge == nil && body.StepAgents == nil {
+		writeError(w, http.StatusBadRequest, "name, branch_link, output_style, skills, branch_prefix, check_command, setup_command, step_agents or badge is required")
 		return
 	}
 	if body.Skills != nil {

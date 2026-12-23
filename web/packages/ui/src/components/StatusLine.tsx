@@ -114,11 +114,13 @@ export interface Live {
 
 /**
  * The live line from what the service says the turn waits on (`turn_activity.phase`) and the main agent's newest
- * items: compaction, you, subagents with the main agent idle, a local tool, the model thinking, writing or not
+ * items: a new worktree's setup, compaction, you, subagents with the main agent idle, a local tool, the model thinking, writing or not
  * answering yet; once the turn ended, the subagents and commands it left running ("In the background: 1 subagent ·
  * 1 command"). Null when none holds, so the slot's "Now:" (or the intent) comes back.
  */
 export function liveLine(session: SessionDetail, compacting: boolean): Live | null {
+  if (session.setup_started_at)
+    return { mark: 'dot', phase: 'Setting up the worktree', since: session.setup_started_at };
   const phase = session.turn_activity?.phase;
   if (compacting || phase?.by === 'compaction')
     return {

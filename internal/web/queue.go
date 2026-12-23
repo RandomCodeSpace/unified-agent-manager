@@ -73,7 +73,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 	before := m.summaryLocked(s)
 	// The owner's new message replaces a pending continuation.
 	m.cancelRetryLocked(s, reqID)
-	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark, step: in.step}
+	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark, step: in.step, routine: in.routine}
 	s.queue = append(s.queue, q)
 	s.queueChanged = true
 	m.changedLocked(s, before)
@@ -163,6 +163,11 @@ func (m *Manager) drain(s *webSession) {
 		m.mu.Unlock()
 		return
 	}
+	if m.joinSetupLocked(s) {
+		// Its end drains the queue.
+		m.mu.Unlock()
+		return
+	}
 	if strings.HasPrefix(s.queue[0].RequestID, wakeRequestPrefix) && !hasWakeNote(s) {
 		// An earlier turn delivered the notes this wake turn was for.
 		s.queue = slices.Delete(s.queue, 0, 1)
@@ -200,7 +205,7 @@ func (m *Manager) drain(s *webSession) {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci, step: head.step, spec: head.spec}
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci, step: head.step, spec: head.spec, routine: head.routine}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}
@@ -276,13 +281,18 @@ func (m *Manager) drain(s *webSession) {
 			before := m.summaryLocked(s)
 			s.queue = slices.Insert(s.queue, 0, head)
 			s.queueChanged = true
-			// A running turn or budget has its own drain trigger. Other
-			// failures need an explicit Resume, not an immediate retry.
-			wait := errors.Is(err, errTurnRunning) || errors.Is(err, errProviderBusy) || errors.Is(err, errBudgetReached)
+			// A running turn, budget or worktree setup has its own drain
+			// trigger. Other failures need an explicit Resume, not an
+			// immediate retry.
+			wait := errors.Is(err, errTurnRunning) || errors.Is(err, errProviderBusy) || errors.Is(err, errBudgetReached) || errors.Is(err, errSettingUp)
 			if s.base == StateClosed || !wait {
 				m.pauseQueueLocked(s)
 			}
 			m.changedLocked(s, before)
+			if errors.Is(err, errSettingUp) {
+				// The setup may have ended while the queue was empty.
+				m.kickDrainLocked(s)
+			}
 		}
 	}
 }
@@ -625,6 +635,16 @@ func (m *Manager) ResumeQueue(id string) error {
 	case s.stage != StageActive:
 		return s.readOnlyLocked()
 	}
+	m.resumeQueueLocked(s)
+	if !busy(s.state()) {
+		m.kickDrainLocked(s)
+	}
+	return nil
+}
+
+// resumeQueueLocked ends the pause of s's queue for the owner. The caller has
+// it drained.
+func (m *Manager) resumeQueueLocked(s *webSession) {
 	if s.queuePaused {
 		if s.ownerStop != 0 && !s.stopping() {
 			// The owner lets the queue's messages through: each is the
@@ -640,8 +660,4 @@ func (m *Manager) ResumeQueue(id string) error {
 		s.queueChanged = true
 		m.changedLocked(s, before)
 	}
-	if !busy(s.state()) {
-		m.kickDrainLocked(s)
-	}
-	return nil
 }

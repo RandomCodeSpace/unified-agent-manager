@@ -67,7 +67,8 @@ Search for the feature in **Find a setting** to turn it back on.
   rate-limited request on Fusion. UAM asks you each time. The
   [[guide/approvals-and-safety#Launch confirmations|launch preference]]
   under **High risk** lets you require confirmation for every new Thread in Allow all.
-- **Projects & worktrees** sets the default folder and branch prefix. Review
+- **Projects & worktrees** sets the default folder, the branch prefix and each
+  Project's [[guide/git-and-gitlab#Worktree setup|setup command]]. Review
   disk usage here. With [[guide/conversation#Check gate]] on, this page
   also shows the command each Project runs after edits.
 - **SDD** configures [[guide/spec-tools|Spec Kit and OpenSpec]]. By

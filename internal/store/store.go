@@ -922,6 +922,26 @@ type WebPlace struct {
 	// BranchRemoved marks a uam/ branch uam deleted once its work was proven
 	// on origin's default branch, so a reopen may start it again from there.
 	BranchRemoved bool `json:"branch_removed,omitempty"`
+	// PortBase is the first of the ten ports the Threads in the worktree
+	// have to themselves; 0 when none were free or an older version made it.
+	PortBase int `json:"port_base,omitempty"`
+	// SetupDue is set from the worktree's making until its Project's setup
+	// command ended there.
+	SetupDue bool `json:"setup_due,omitempty"`
+	// SetupNote tells the agent with its next prompt how the setup command
+	// failed; CopyNote tells the owner what was not copied. Each is said once.
+	SetupNote string `json:"setup_note,omitempty"`
+	CopyNote  string `json:"copy_note,omitempty"`
+	// Prepared are the ignored files uam copied into the worktree and those
+	// its setup command left there; replaced, never changed in place.
+	Prepared *[]WebPreparedFile `json:"prepared,omitempty"`
+}
+
+// WebPreparedFile is a file as the worktree's preparation left it: Path from
+// the worktree's top, and Hash, the SHA-256 of its content in hex.
+type WebPreparedFile struct {
+	Path string `json:"path"`
+	Hash string `json:"hash"`
 }
 
 // Update sets every field this version models to v's and keeps the fields a
@@ -992,6 +1012,9 @@ type WebProject struct {
 	// CheckCommand is the owner's check command for the check gate; ""
 	// uses the one found in the Project's files.
 	CheckCommand string `json:"check_command,omitempty"`
+	// SetupCommand is the owner's command to set up each new worktree of the
+	// Project; "" runs none.
+	SetupCommand string `json:"setup_command,omitempty"`
 	// Scratch marks No Project: each of its Threads runs in a folder of its
 	// own under UAM's config folder, and is deleted with that folder.
 	Scratch bool `json:"scratch,omitempty"`

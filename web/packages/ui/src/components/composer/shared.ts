@@ -32,6 +32,7 @@ import { type Editing } from '../EditResend';
 
 /** Why the send button and the execution mode wait while the Thread starts. */
 export const WAIT_START = 'Wait for this thread to start.';
+export const AFTER_SETUP = 'Sent after the worktree setup (Enter)';
 /** On a phone the composer's pickers span the viewport (less the 8px collision gutters): a menu wider than the room beside its trigger would otherwise be shoved sideways and hang off it. */
 export const PHONE_PICKER = 'max-sm:w-[calc(100vw-16px)] max-sm:max-w-none';
 

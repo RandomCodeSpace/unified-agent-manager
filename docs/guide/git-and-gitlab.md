@@ -6,10 +6,12 @@ status: current
 topics: [git, worktrees, changes, revert, gitlab]
 covers:
   - internal/web/worktrees.go
+  - internal/web/worktree_setup.go
   - internal/web/project_web.go
   - internal/web/gitlab_*.go
   - internal/web/spec_issue.go
   - web/e2e/workspace-worktrees.spec.ts
+  - web/e2e/workspace-worktree-setup.spec.ts
   - web/e2e/workspace-changes*.spec.ts
   - web/e2e/workspace-revert-safety.spec.ts
   - web/e2e/workspace-git-*.spec.ts
@@ -97,7 +99,8 @@ worktree is already gone, the new one starts from its branch.
 remove its checkout. UAM normally keeps a checkout that another active
 Thread uses, that has changed or untracked files, or whose HEAD is detached
 or on the wrong branch. Ignored files such as `.env` also keep it on disk,
-with an important exception. **Ignored content under these names can
+with two exceptions. Files that [[#Worktree setup]] put there do not keep
+it while they are unchanged. **Ignored content under these names can
 disappear without a warning** when the worktree goes away.
 
 `node_modules`, `dist`, `build`, `bin`, `target`, `.venv`, `venv`,
@@ -126,6 +129,61 @@ worktree from its branch. If UAM recorded removing the merged branch, it
 can restart from origin's default branch. If the branch disappeared
 without that record, restore it yourself and resend. See
 [[guide/threads#Settle, archive, and delete]].
+
+## Worktree setup
+
+UAM prepares each new worktree so that the agent can build and test at
+once. Child Threads, routines, branched conversations and restored
+worktrees get the same preparation.
+
+**Ignored files.** Git puts no ignored files, such as `.env`, in a new
+worktree. To share them, add a `.worktreeinclude` file to the Project
+folder. It uses the `.gitignore` pattern syntax. UAM copies each file in
+the Project folder that matches and that Git ignores. It never copies a
+tracked file, a file that the worktree's branch does not ignore, or a link
+that leads out of the Project. A link inside the Project arrives as the
+file it points to. If a folder in the file's path is a link on the
+worktree's branch, UAM leaves the file out. If more than 500 files or
+100 MB match, UAM copies none. A note in the Thread says what was left
+out. Without a `.worktreeinclude`, UAM copies nothing.
+
+**Setup command.** Under **Settings → Projects & worktrees → Worktree
+setup**, set one command for a Project, such as `npm ci`. It is off by
+default. UAM never takes it from the repository, and an agent cannot
+change it. The command runs once in each new worktree, after the copy and
+before the first message goes to the agent. It runs as your shell user
+without approval in every permission mode, and it can run scripts from the
+branch. Set it only for trusted projects.
+
+While it runs, the Thread shows **Setting up the worktree** with the
+elapsed time, and your messages wait. **Stop** ends the command and pauses
+the queue. **Resume** then sends the messages without a second run. The
+command can run for up to ten minutes. If it fails, the first message
+still goes. The agent gets the command, its exit code and the end of its
+output, and the Thread shows you the same once. If UAM stops while the
+command runs, resume the queue or send a message after the restart. UAM
+then runs the command again and sends the waiting messages in order.
+
+Threads that share a worktree, such as those from **Run again**, share its
+setup. The command runs once, and messages in the other Threads wait for
+it too. **Stop** in a waiting Thread ends only that Thread's wait. **Stop**
+in the Thread that started the command ends it for all of them.
+
+**Ports.** Each worktree gets a range of ten ports between 20000 and
+29999. It keeps the range until the worktree is removed. A restored
+worktree gets a new range. The agent is told the range. The setup command
+gets the first port as `UAM_PORT_BASE`. UAM checks that the ports are free
+when it picks them. It does not reserve them, so another program can still
+take one. Threads that share a worktree share its ports.
+
+**What cleanup removes.** An unchanged copy, or an unchanged file that the
+setup command made, does not keep the worktree on disk. A changed one
+does. UAM records up to 500 files and 100 MB of setup output outside the
+folder names listed above. Larger output keeps the worktree. Add files of
+your own after the command ends: UAM cannot tell a file that another
+program writes during the run from the command's output. If a Terminal
+command or a turn of another Thread runs in the worktree at that time, UAM
+records no output, and the files keep the worktree.
 
 ## Changes
 

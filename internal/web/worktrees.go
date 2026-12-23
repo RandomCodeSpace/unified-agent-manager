@@ -712,6 +712,9 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 			log.Warn("web thread worktree not removed", "path", path, "error", err)
 			return
 		}
+		m.mu.Lock()
+		m.forgetWorktreeLocked(path, place.PortBase)
+		m.mu.Unlock()
 		if !place.Existing {
 			_ = m.deleteMadeBranch(ctx, repo.top, branch)
 		}
@@ -723,6 +726,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 		return "", nil, none, newError(http.StatusConflict, "the folder %s is not on %s, so no worktree was made. Pick a branch that has the folder", strings.TrimSuffix(strings.TrimSpace(string(prefix)), "/"), clipRunes(displaytext.Sanitize(cmp.Or(place.Base, branch, start)), maxDetailRunes))
 	}
 	place.Worktree = path
+	m.prepareWorktree(ctx, project, workdir, &place)
 	return workdir, &place, undo, nil
 }
 
@@ -912,16 +916,22 @@ func copyUntracked(src, dst *os.Root, name string) error {
 	if !info.Mode().IsRegular() {
 		return nil
 	}
+	return copyRegular(src, dst, name, name, info.Mode().Perm(), io.Discard)
+}
+
+// copyRegular copies the content of the file name in src to target, a new file
+// in dst whose folder exists, and to hash.
+func copyRegular(src, dst *os.Root, name, target string, perm fs.FileMode, hash io.Writer) error {
 	in, err := src.Open(name)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := dst.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	out, err := dst.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(io.MultiWriter(out, hash), in); err != nil {
 		_ = out.Close()
 		return err
 	}
@@ -931,10 +941,18 @@ func copyUntracked(src, dst *os.Root, name string) error {
 // placeInstructionsLocked tells the agent of a Thread on a branch uam made
 // where it works and how its work leaves: push its own branch and open the
 // pull or merge request into the base, as the Copilot CLI's own worktree
-// flow does, so it never has to ask which branch to push. "" elsewhere, or
-// when a shared folder is on another branch; noBranchNote while it reads as
-// on none.
+// flow does, so it never has to ask which branch to push. In a worktree it
+// also names the ports that are its own. "" elsewhere, or when a shared
+// folder is on another branch; noBranchNote while it reads as on none.
 func (m *Manager) placeInstructionsLocked(s *webSession) string {
+	note := m.branchInstructionsLocked(s)
+	if note != "" && s.place.PortBase != 0 {
+		note += fmt.Sprintf(" Use ports %d-%d for servers you start.", s.place.PortBase, s.place.PortBase+portsPerWorktree-1)
+	}
+	return note
+}
+
+func (m *Manager) branchInstructionsLocked(s *webSession) string {
 	p := s.place
 	if p == nil || p.Branch == "" || (p.Mode != placeWorktree && p.Mode != placeBranch) {
 		return ""
@@ -1031,7 +1049,8 @@ func (m *Manager) applyBranchLocked(s *webSession, branch string) {
 
 // takePromptNotes returns the uam notes waiting for s's next turn: a live
 // branch check for shared-folder Threads (catching switches before the
-// background refresh lands) plus any waiting child notes.
+// background refresh lands), a worktree setup that did not work and any
+// waiting child notes.
 func (m *Manager) takePromptNotes(s *webSession) string {
 	m.mu.Lock()
 	checkLive := !s.removed && (s.place == nil || s.place.Worktree == "") && (s.branch != "" || s.checkout.Root != "" || s.branchNote != "" || s.toldBranch != "" || s.place != nil && s.place.Mode == placeBranch)
@@ -1071,12 +1090,10 @@ func (m *Manager) takePromptNotes(s *webSession) string {
 	if note != "" {
 		s.toldBranch = about
 	}
+	setup := m.takeSetupNoteLocked(s)
 	m.mu.Unlock()
 	child := m.takeChildNotes(s)
-	if note != "" && child != "" {
-		return note + "\n\n" + child
-	}
-	return note + child
+	return strings.Join(slices.DeleteFunc([]string{note, setup, child}, func(n string) bool { return n == "" }), "\n\n")
 }
 
 // sharedFolderThreads returns the sorted names of other active Threads that

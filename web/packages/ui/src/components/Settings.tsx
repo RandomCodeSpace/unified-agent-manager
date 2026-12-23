@@ -1840,6 +1840,7 @@ export function SettingsView({
     );
     add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
     add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
+    add('worktrees', 'setup-commands', 'Worktree setup', 'setup command install dependencies ports .worktreeinclude');
     if (settings.check_gate) add('worktrees', 'check-commands', 'Check commands', 'check gate command tests');
     const sddField = (id: string, label: string, aliases: string, value?: string) =>
       add('sdd', id, label, aliases, value || 'None');

@@ -152,6 +152,7 @@ type projectPatch struct {
 	OutputStyle  *string     `json:"output_style"`
 	BranchPrefix *string     `json:"branch_prefix"`
 	CheckCommand *string     `json:"check_command"`
+	SetupCommand *string     `json:"setup_command"`
 	Badge        *badgePatch `json:"badge"`
 	// StepAgents replaces the Project's own step agents; a row that picks
 	// what Settings picks follows Settings again (projectStepAgents).
@@ -221,7 +222,12 @@ func (m *Manager) patchProject(id string, patch projectPatch) (Project, error) {
 		}
 	}
 	if patch.CheckCommand != nil {
-		if next.CheckCommand, err = cleanCheckCommand(*patch.CheckCommand); err != nil {
+		if next.CheckCommand, err = cleanCommand("check_command", *patch.CheckCommand); err != nil {
+			return Project{}, err
+		}
+	}
+	if patch.SetupCommand != nil {
+		if next.SetupCommand, err = cleanCommand("setup_command", *patch.SetupCommand); err != nil {
 			return Project{}, err
 		}
 	}
@@ -242,6 +248,7 @@ func (m *Manager) patchProject(id string, patch projectPatch) (Project, error) {
 		stored.Badge = store.WebBadge(next.Badge)
 		stored.StepAgents = maps.Clone(next.StepAgents)
 		stored.Name, stored.BranchLink, stored.OutputStyle, stored.Skills, stored.BranchPrefix, stored.CheckCommand = next.Name, next.BranchLink, next.OutputStyle, next.Skills, next.BranchPrefix, next.CheckCommand
+		stored.SetupCommand = next.SetupCommand
 		cfg.WebProjects[id] = stored
 		return nil
 	}); err != nil {

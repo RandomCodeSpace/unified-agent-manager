@@ -110,6 +110,9 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	if offered.InputRequired && strings.TrimSpace(req.Arguments) == "" {
 		return Submission{}, newError(http.StatusBadRequest, "this command requires arguments")
 	}
+	if err := m.setupBeforeCommand(s, offered); err != nil {
+		return Submission{}, err
+	}
 	req.Name = offered.Name
 	local := isTaskCommand(req.Name)
 	if local && (len(req.Files) > 0 || len(req.Attachments) > 0) {

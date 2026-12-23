@@ -125,6 +125,9 @@ type worktreeState struct {
 	// keep counts the Threads being made in each worktree (Run again);
 	// removal on settling leaves those.
 	keep map[string]int
+	// ports holds the first port of every range a worktree has
+	// (freePortsLocked).
+	ports map[int]bool
 	// merged maps a worktree to its branch's commit that settleMerged
 	// proved merged, while that sweep settles; unproven holds the Threads
 	// already counted as kept for want of a proof.
@@ -178,10 +181,16 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 	out.Removed = slices.DeleteFunc(out.Removed, func(r RemovedWorktree) bool {
 		return slices.ContainsFunc(out.Worktrees, func(e WorktreeEntry) bool { return e.Path == r.Path })
 	})
+	prepared := make([]map[store.WebPreparedFile]bool, len(out.Worktrees))
+	m.mu.Lock()
+	for i, e := range out.Worktrees {
+		prepared[i] = m.preparedAtLocked(e.Path, nil)
+	}
+	m.mu.Unlock()
 	var wg sync.WaitGroup
 	for i := range out.Worktrees {
 		e := &out.Worktrees[i]
-		wg.Go(func() { e.Branch, e.Uncommitted, e.Unpushed = worktreePending(ctx, e.Path) })
+		wg.Go(func() { e.Branch, e.Uncommitted, e.Unpushed = worktreePending(ctx, e.Path, prepared[i]) })
 	}
 	m.mu.Lock()
 	threads := m.worktreeThreadsLocked()
@@ -373,7 +382,7 @@ func (m *Manager) worktreeReservedLocked(path string) bool {
 		return true
 	}
 	for _, r := range m.cmdRuns {
-		if withinDir(path, r.dir) {
+		if withinDir(resolvedPath(path), resolvedPath(r.dir)) {
 			return true
 		}
 	}
@@ -381,9 +390,9 @@ func (m *Manager) worktreeReservedLocked(path string) bool {
 }
 
 // worktreePending reads the branch of the worktree at dir, its files a
-// removal would lose (changed, untracked, and ignored ones to keep) and its
-// commits on no remote.
-func worktreePending(ctx context.Context, dir string) (branch string, uncommitted, unpushed int) {
+// removal would lose (changed, untracked, and ignored ones to keep, which
+// those in prepared are not) and its commits on no remote.
+func worktreePending(ctx context.Context, dir string, prepared map[store.WebPreparedFile]bool) (branch string, uncommitted, unpushed int) {
 	repo, _, err := openRepo(ctx, dir)
 	if err != nil || repo == nil {
 		return "", 0, 0
@@ -392,7 +401,7 @@ func worktreePending(ctx context.Context, dir string) (branch string, uncommitte
 	if entries, _, err := repo.status(ctx); err == nil {
 		uncommitted = len(entries)
 	}
-	if n, err := ignoredToKeep(ctx, repo.git, repo.top); err == nil {
+	if n, err := ignoredToKeep(ctx, repo.git, repo.top, prepared); err == nil {
 		uncommitted += n
 	}
 	// Without a remote there is nowhere to push (readGitPending).
@@ -519,26 +528,55 @@ var regenerable = map[string]bool{
 }
 
 // ignoredToKeep counts the ignored paths in the worktree at dir that are
-// outside regenerable folders: git removes a worktree holding them without a
-// word. An ignored folder counts once, and a list too long to read as one more.
-func ignoredToKeep(ctx context.Context, git, dir string) (int, error) {
-	out, code, stderr, err := runGit(ctx, git, dir, maxStatusBytes+1, "status", "--porcelain=v1", "-z", "--ignored=matching")
+// outside regenerable folders and hold more than prepared files, as the
+// preparation of the worktree left them (preparedSet): git removes a worktree
+// holding them without a word. An ignored folder counts once, and a list too
+// long to read as one more.
+func ignoredToKeep(ctx context.Context, git, dir string, prepared map[store.WebPreparedFile]bool) (int, error) {
+	paths, cut, err := ignoredPaths(ctx, git, dir)
 	if err != nil {
 		return 0, err
 	}
-	if code != 0 {
-		return 0, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
+	n := len(paths)
+	if cut {
+		n++
 	}
-	n := 0
-	if len(out) > maxStatusBytes {
-		n = 1
+	if n == 0 || len(prepared) == 0 {
+		return n, nil
 	}
-	for field := range strings.SplitSeq(string(out), "\x00") {
-		if path, ok := strings.CutPrefix(field, "!! "); ok && !slices.ContainsFunc(strings.Split(strings.TrimSuffix(path, "/"), "/"), func(part string) bool { return regenerable[part] }) {
-			n++
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return n, nil // what cannot be read is kept
+	}
+	defer func() { _ = root.Close() }()
+	for _, path := range paths {
+		if eachFile(root, path, func(name string) bool {
+			hash, _ := fileHash(root, name)
+			return prepared[store.WebPreparedFile{Path: name, Hash: hash}]
+		}) {
+			n--
 		}
 	}
 	return n, nil
+}
+
+// ignoredPaths lists the ignored paths in the worktree at dir outside
+// regenerable folders, a folder ending with a slash; cut is set when the list
+// was too long to read.
+func ignoredPaths(ctx context.Context, git, dir string) (paths []string, cut bool, err error) {
+	out, code, stderr, err := runGit(ctx, git, dir, maxStatusBytes+1, "status", "--porcelain=v1", "-z", "--ignored=matching")
+	if err != nil {
+		return nil, false, err
+	}
+	if code != 0 {
+		return nil, false, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
+	}
+	for field := range strings.SplitSeq(string(out), "\x00") {
+		if path, ok := strings.CutPrefix(field, "!! "); ok && !slices.ContainsFunc(strings.Split(strings.TrimSuffix(path, "/"), "/"), func(part string) bool { return regenerable[part] }) {
+			paths = append(paths, path)
+		}
+	}
+	return paths, len(out) > maxStatusBytes, nil
 }
 
 // offBranch refuses removing or putting away the worktree at path, made for
@@ -610,8 +648,9 @@ func commitsAtRisk(ctx context.Context, path, branch string) error {
 // removeWorktree removes the worktree at path and keeps its branch. It refuses
 // one whose commits would go with it (commitsAtRisk); branch is "" for a
 // worktree of no Thread. Without force git refuses one with changed or
-// untracked files, and this one with ignored files to keep.
-func removeWorktree(ctx context.Context, path, branch string, force bool) error {
+// untracked files, and this one with ignored files to keep, those not in
+// prepared.
+func removeWorktree(ctx context.Context, path, branch string, force bool, prepared map[store.WebPreparedFile]bool) error {
 	git, err := lookGit()
 	if err != nil {
 		return err
@@ -629,7 +668,7 @@ func removeWorktree(ctx context.Context, path, branch string, force bool) error 
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
-	} else if n, err := ignoredToKeep(ctx, git, path); err != nil {
+	} else if n, err := ignoredToKeep(ctx, git, path, prepared); err != nil {
 		return err
 	} else if n > 0 {
 		return newError(http.StatusConflict, "%d ignored %s would be lost", n, plural(n, "file or folder", "files or folders"))
@@ -667,15 +706,24 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		defer m.wg.Done()
 		m.worktrees.ops.Lock()
 		defer m.worktrees.ops.Unlock()
+		forget := func() {
+			m.mu.Lock()
+			m.forgetWorktreeLocked(path, s.place.PortBase)
+			m.mu.Unlock()
+		}
 		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
-			// Settling removed the worktree earlier; the branch is all that is left.
-			if deleted && errors.Is(err, fs.ErrNotExist) {
-				m.removeThreadBranch(dir, path, branch)
+			if errors.Is(err, fs.ErrNotExist) {
+				forget() // it may have been removed by hand
+				if deleted {
+					// Settling removed the worktree earlier; the branch is all that is left.
+					m.removeThreadBranch(dir, path, branch)
+				}
 			}
 			return
 		}
 		m.mu.Lock()
 		inUse := m.worktreeInUseLocked(path)
+		prepared := m.preparedAtLocked(path, s.place)
 		m.mu.Unlock()
 		if inUse {
 			return // reopened meanwhile, or another Thread runs there
@@ -683,14 +731,12 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		if !known {
 			size.bytes, _ = measureDir(m.ctx, path)
 		}
-		if err := removeWorktree(m.ctx, path, branch, false); err != nil {
+		if err := removeWorktree(m.ctx, path, branch, false, prepared); err != nil {
 			log.Info("web thread worktree kept", "session", id, "path", path, "error", err)
 			return
 		}
 		log.Info("web thread worktree removed", "session", id, "path", path)
-		m.mu.Lock()
-		delete(m.worktrees.sizes, path)
-		m.mu.Unlock()
+		forget()
 		gone := merged != "" && m.removeMergedBranch(m.ctx, dir, branch, merged)
 		if !gone && deleted {
 			gone = m.removeThreadBranch(dir, path, branch)
@@ -908,7 +954,7 @@ func (m *Manager) kickForkWorktreesRemoveLocked(forks []store.WebFork) {
 		if m.closed || fork.Place == nil || fork.Place.Worktree == "" {
 			continue
 		}
-		path, branch, dir, start := fork.Place.Worktree, fork.Place.Branch, fork.Workdir, fork.Start
+		path, branch, dir, start, prepared := fork.Place.Worktree, fork.Place.Branch, fork.Workdir, fork.Start, preparedSet(fork.Place)
 		m.wg.Add(1)
 		go func() {
 			defer log.Recover("branch request worktree remove", &m.mu)
@@ -924,11 +970,14 @@ func (m *Manager) kickForkWorktreesRemoveLocked(forks []store.WebFork) {
 			if inUse {
 				return
 			}
-			if err := removeWorktree(m.ctx, path, branch, false); err != nil {
+			if err := removeWorktree(m.ctx, path, branch, false, prepared); err != nil {
 				log.Info("branch request worktree kept", "path", path, "error", err)
 				return
 			}
 			log.Info("branch request worktree removed", "path", path)
+			m.mu.Lock()
+			m.forgetWorktreeLocked(path, fork.Place.PortBase)
+			m.mu.Unlock()
 			if ahead := commitsSince(m.ctx, dir, start, branch); ahead != "0" {
 				log.Info("branch request branch kept: it has commits since the fork or they could not be counted", "branch", branch, "commits", ahead)
 				return
@@ -968,9 +1017,10 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
 	var path, branch, dir string
 	existing := false
-	if s.place != nil && s.place.Worktree != "" && s.stage == StageActive {
-		path, branch, existing = s.place.Worktree, s.place.Branch, s.place.Existing
-		if p := m.projects[s.projectID]; p != nil {
+	place, project, workdir := s.clonedPlace(), s.projectID, s.workdir
+	if place != nil && place.Worktree != "" && s.stage == StageActive {
+		path, branch, existing = place.Worktree, place.Branch, place.Existing
+		if p := m.projects[project]; p != nil {
 			dir = p.Dir
 		}
 	}
@@ -984,9 +1034,18 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
 	removed := s.place != nil && s.place.BranchRemoved
 	m.mu.Unlock()
-	if err := m.recreateWorktree(ctx, dir, path, branch, existing, removed); err != nil {
+	made, err := m.recreateWorktree(ctx, dir, path, branch, existing, removed)
+	if err != nil {
 		log.Warn("web thread worktree not recreated", "session", s.id, "path", path, "error", err)
 		return fmt.Errorf("%w: %w", errNoWorktree, err)
+	}
+	if made {
+		// A new checkout: what the first one was given went with it.
+		m.prepareWorktree(ctx, Project{ID: project, Dir: dir}, workdir, place)
+		m.mu.Lock()
+		s.place.CopyNote = place.CopyNote
+		m.persistLocked(s)
+		m.mu.Unlock()
 	}
 	if removed {
 		// The branch exists again; a later loss is no longer uam's doing.
@@ -1015,54 +1074,59 @@ func (m *Manager) uamRemovedBranch(path, branch string) bool {
 }
 
 // recreateWorktree adds the worktree at path back on branch, in the
-// repository holding dir, when it was removed. A branch uam removed once its
-// work was merged (uamRemovedBranch) is made again from origin's default
-// branch, which holds that work. One gone any other way is not, nor an
+// repository holding dir, when it was removed, and says whether it did. A
+// branch uam removed once its work was merged (uamRemovedBranch) is made
+// again from origin's default branch, which holds that work. One gone any other way is not, nor an
 // existing branch the owner chose: a new branch would stand in for work that
 // may not be merged. The caller holds worktrees.ops.
-func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string, existing, removed bool) error {
+func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string, existing, removed bool) (made bool, err error) {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	repo, reason, err := openRepo(ctx, dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if repo == nil {
-		return newError(http.StatusConflict, "%s", reason)
+		return false, newError(http.StatusConflict, "%s", reason)
 	}
 	// A folder deleted by hand is still registered until pruned.
 	_, _ = runGitWrite(ctx, repo.top, nil, "worktree", "prune")
 	args := []string{"worktree", "add", path, branch}
-	made := false
+	branched := false
 	if !refExists(ctx, repo, "refs/heads/"+branch) {
 		if existing {
-			return newError(http.StatusConflict, "the branch %s is gone, so its worktree cannot be recreated", clipRunes(displaytext.Sanitize(branch), maxDetailRunes))
+			return false, newError(http.StatusConflict, "the branch %s is gone, so its worktree cannot be recreated", clipRunes(displaytext.Sanitize(branch), maxDetailRunes))
 		}
 		if !removed && !m.uamRemovedBranch(path, branch) {
-			return newError(http.StatusConflict, "branch %s is gone, and uam has no record of removing it. Create it again (git branch %s <commit>) to use this Thread.", branch, branch)
+			return false, newError(http.StatusConflict, "branch %s is gone, and uam has no record of removing it. Create it again (git branch %s <commit>) to use this Thread.", branch, branch)
 		}
 		if def := readDefaultBranch(ctx, repo.top); def != "" {
 			args = []string{"worktree", "add", "--no-track", "-b", branch, path, "refs/remotes/origin/" + def}
-			made = true
+			branched = true
 		}
 	}
 	if _, err := runGitWrite(ctx, repo.top, nil, args...); err != nil {
-		return gitFailed("Could not recreate the worktree", err)
+		return false, gitFailed("Could not recreate the worktree", err)
 	}
-	if made {
+	if branched {
 		m.recordBranch(repo.common, branch)
 	}
 	log.Info("web thread worktree recreated", "path", path, "branch", branch)
-	return nil
+	return true, nil
 }
 
-// keepWorktree recreates the worktree of place, in the repository holding
-// dir, when it was removed, and keeps it from removal on settling until
-// release runs, as a Thread is made there.
-func (m *Manager) keepWorktree(ctx context.Context, dir string, place *store.WebPlace) (release func(), err error) {
+// keepWorktree recreates the worktree of place, in the repository of project,
+// when it was removed, and keeps it from removal on settling until release
+// runs, as a Thread is made there to work in workdir. It refuses one whose
+// setup command runs.
+func (m *Manager) keepWorktree(ctx context.Context, project Project, workdir string, place *store.WebPlace) (release func(), err error) {
 	path := place.Worktree
 	m.mu.Lock()
+	if slices.ContainsFunc(m.worktreeThreadsLocked()[path], func(s *webSession) bool { return s.setup != nil }) {
+		m.mu.Unlock()
+		return nil, errSettingUp
+	}
 	if m.worktrees.keep == nil {
 		m.worktrees.keep = map[string]int{}
 	}
@@ -1077,9 +1141,13 @@ func (m *Manager) keepWorktree(ctx context.Context, dir string, place *store.Web
 	}
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
-	if err := m.recreateWorktree(ctx, dir, path, place.Branch, place.Existing, place.BranchRemoved); err != nil {
+	made, err := m.recreateWorktree(ctx, project.Dir, path, place.Branch, place.Existing, place.BranchRemoved)
+	if err != nil {
 		release()
 		return nil, err
+	}
+	if made {
+		m.prepareWorktree(ctx, project, workdir, place)
 	}
 	return release, nil
 }
@@ -1129,6 +1197,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 			m.changedLocked(s, before)
 		}
 	}
+	prepared := m.preparedAtLocked(path, nil)
 	m.mu.Unlock()
 	for _, conv := range convs {
 		if conv != nil {
@@ -1142,7 +1211,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	}
 	var common, left string
 	if !force {
-		if _, uncommitted, _ := worktreePending(ctx, path); uncommitted > 0 {
+		if _, uncommitted, _ := worktreePending(ctx, path, prepared); uncommitted > 0 {
 			return &Error{Status: http.StatusConflict, Code: codeWorktreeUnsaved, Refs: []string{strconv.Itoa(uncommitted)},
 				Message: strconv.Itoa(uncommitted) + " " + plural(uncommitted, "file is", "files are") + " not committed and would be lost."}
 		}
@@ -1151,14 +1220,14 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 			common, left = repoOf(ctx, path), headBranch(ctx, path)
 		}
 	}
-	if err := removeWorktree(ctx, path, branch, force); err != nil {
+	if err := removeWorktree(ctx, path, branch, force, prepared); err != nil {
 		return err
 	}
 	if common != "" && left != "" {
 		m.deleteMergedBranch(ctx, common, left)
 	}
 	m.mu.Lock()
-	delete(m.worktrees.sizes, path)
+	m.forgetWorktreeLocked(path, 0)
 	m.mu.Unlock()
 	log.Info("web worktree removed by the owner", "path", path)
 	return nil

@@ -300,6 +300,14 @@ test('a compacting Task shows Working, compacting in its detail', async () => {
   );
 });
 
+test('a Task whose new worktree is set up is Starting, and its detail says why', async () => {
+  const { taskStatus } = await import('../src/lib/tasks.ts');
+  const text = (extra: object) =>
+    taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { state: 'starting', ...extra })).text;
+  assert.equal(text({}), 'Starting');
+  assert.equal(text({ setup_started_at: '2026-10-01T12:00:00Z' }), 'Starting · setting up the worktree');
+});
+
 test('the Tasks that need the user: a waiting request, or a failure not opened since', async () => {
   const { needsYouNow, needsYouCount } = await import('../src/lib/tasks.ts');
   const list = [

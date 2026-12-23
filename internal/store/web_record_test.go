@@ -509,3 +509,51 @@ func TestWebStateKeepsSettledBy(t *testing.T) {
 		}
 	}
 }
+
+// A file from before the worktree setup loads with none of it, and the
+// setup's fields are known ones: cleared, they leave the file.
+func TestWorktreeSetupFieldsPersistAndClear(t *testing.T) {
+	s := openTestStore(t)
+	writeLegacyV4State(t, s, `,"web_projects":{"p1":{"id":"p1","name":"P","dir":"/tmp/repo","created_at":"2026-01-01T00:00:00Z","check_command":"make test"}},`+
+		`"sessions":{"copilot:0f0e0d0c":{"id":"0f0e0d0c-1111-4222-8333-444455556666","agent":"copilot","name":"t","mode":"safe","workdir":"/tmp/wt",`+
+		`"created_at":"2026-01-01T00:00:00Z","last_seen_at":"2026-01-01T00:00:00Z","status":"active","provider_session_id":"conv_1","surface":"web",`+
+		`"web":{"turn":"idle","updated_at":"2026-01-01T00:00:00Z","project_id":"p1","place":{"mode":"worktree","branch":"uam/x","worktree":"/tmp/wt"}}}}`)
+	load := func() (WebProject, WebPlace) {
+		t.Helper()
+		cfg, err := s.Load()
+		ok(t, err)
+		return cfg.WebProjects["p1"], *cfg.Sessions["copilot:0f0e0d0c"].Web.Place
+	}
+	old := WebPlace{Mode: "worktree", Branch: "uam/x", Worktree: "/tmp/wt"}
+	if p, place := load(); p.SetupCommand != "" || p.CheckCommand != "make test" || place != old {
+		t.Fatalf("old file = %+v, %+v", p, place)
+	}
+	set := func(command string, place WebPlace) {
+		t.Helper()
+		ok(t, s.Update(func(cfg *Config) error {
+			p := cfg.WebProjects["p1"]
+			p.SetupCommand = command
+			cfg.WebProjects["p1"] = p
+			*cfg.Sessions["copilot:0f0e0d0c"].Web.Place = place
+			return nil
+		}))
+	}
+	full := old
+	full.PortBase, full.SetupDue, full.SetupNote, full.CopyNote = 20010, true, "note", "copy"
+	full.Prepared = &[]WebPreparedFile{{Path: ".env", Hash: "abc"}}
+	set("npm ci", full)
+	if p, place := load(); p.SetupCommand != "npm ci" || !reflect.DeepEqual(place, full) {
+		t.Fatalf("saved = %+v, %+v", p, place)
+	}
+	set("", old)
+	if _, place := load(); place != old {
+		t.Fatalf("cleared = %+v", place)
+	}
+	data, err := os.ReadFile(s.Path())
+	ok(t, err)
+	for _, key := range []string{"setup_command", "port_base", "setup_due", "setup_note", "copy_note", "prepared"} {
+		if strings.Contains(string(data), key) {
+			t.Errorf("%s stays in the file", key)
+		}
+	}
+}

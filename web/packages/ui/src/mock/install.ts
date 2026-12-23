@@ -2104,11 +2104,12 @@ export function install(): {
           body.branch_prefix === undefined &&
           body.badge === undefined &&
           body.check_command === undefined &&
+          body.setup_command === undefined &&
           body.step_agents === undefined
         )
           return fail(
             400,
-            'name, branch_link, output_style, skills, branch_prefix, check_command, step_agents or badge is required',
+            'name, branch_link, output_style, skills, branch_prefix, check_command, setup_command, step_agents or badge is required',
           );
         if (body.step_agents !== undefined) {
           // As the service: a row that picks what Settings picks follows Settings again.
@@ -2118,11 +2119,12 @@ export function install(): {
           );
           p.step_agents = rows.length ? Object.fromEntries(rows) : undefined;
         }
-        if (body.check_command !== undefined) {
-          const command = String(body.check_command).trim();
+        for (const field of ['check_command', 'setup_command'] as const) {
+          if (body[field] === undefined) continue;
+          const command = String(body[field]).trim();
           if (command.includes('`') || command.includes('\n'))
-            return fail(400, 'check_command must be one line of at most 1024 bytes, without backticks');
-          p.check_command = command || undefined;
+            return fail(400, `${field} must be one line of at most 1024 bytes, without backticks`);
+          p[field] = command || undefined;
         }
         const prefix =
           body.branch_prefix === undefined

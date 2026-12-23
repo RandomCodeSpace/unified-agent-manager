@@ -520,7 +520,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCheckCommand(p.CheckCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
 		m.projects[id].image = images[id]
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable
@@ -595,6 +595,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		s.persisted = s.key()
 		m.sessions[s.id] = s
+		if s.place != nil {
+			m.holdPortsLocked(s.place.PortBase)
+		}
 		if s.budget.WrapUp {
 			// The restart ended its wrap-up: it gets the handoff of uam's facts.
 			m.finishWrapLocked(s, "", "uam restarted during the wrap-up")
@@ -607,6 +610,11 @@ func (m *Manager) Start(ctx context.Context) error {
 		if p := m.sessions[s.spawnedBy]; s.modeInherited && (p == nil || p.mode != store.ModeYolo) {
 			s.mode, s.modeInherited = store.ModeSafe, false
 			m.dirty[s.id] = struct{}{}
+		}
+	}
+	for _, f := range cfg.WebForks {
+		if f.Place != nil {
+			m.holdPortsLocked(f.Place.PortBase)
 		}
 	}
 	m.pairsDirty = m.loadPairsLocked(cfg.WebMessagePairs)

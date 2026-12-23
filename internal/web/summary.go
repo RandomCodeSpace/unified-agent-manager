@@ -56,6 +56,9 @@ func (m *Manager) summaryLocked(s *webSession) SessionSummary {
 		ArtifactsRevision: s.artifactsRevision,
 	}
 	out.BranchLinkURL, out.BranchLinkBranch = m.branchLinkLocked(s)
+	if s.setup != nil {
+		out.SetupStartedAt = s.setup.started
+	}
 	if s.place != nil && s.place.Worktree != "" {
 		out.Worktree = WorktreeInfo{Path: s.place.Worktree, Branch: s.place.Branch, Existing: s.place.Existing, Base: s.place.Base, SizeBytes: m.worktrees.sizes[s.place.Worktree].bytes}
 	}

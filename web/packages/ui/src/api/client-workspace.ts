@@ -118,6 +118,7 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
         skills?: string[] | null;
         branch_prefix?: string;
         check_command?: string;
+        setup_command?: string;
         step_agents?: Record<string, string>;
       },
     ) => call<Project>('PATCH', `/api/projects/${enc(id)}`, body),

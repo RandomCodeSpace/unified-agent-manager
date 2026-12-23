@@ -115,6 +115,7 @@ func (m *Manager) startCommandRun(ctx context.Context, projectID, taskID, cwd, r
 		m.cmdRuns = make(map[string]*commandRun)
 	}
 	m.cmdRuns[runID] = r
+	m.sharedSetupLocked(dir)
 	m.cmdRunWG.Add(1)
 	m.count("terminal_opens")
 	return r, nil
