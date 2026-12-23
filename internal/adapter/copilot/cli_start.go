@@ -270,7 +270,6 @@ func (p *webProvider) forget(c *conversation) {
 	p.mu.Lock()
 	delete(p.convs, c)
 	p.mu.Unlock()
-	p.journals.closed(c.id)
 }
 
 func (p *webProvider) Shutdown(ctx context.Context) error {

@@ -21,9 +21,6 @@ import (
 // arrive on the same stream with the envelope agentId; they are tagged with
 // it so they never enter the main transcript or end the main turn.
 func (c *conversation) onEvent(ev copilot.SessionEvent) {
-	if ev.Ephemeral == nil || !*ev.Ephemeral {
-		c.p.journals.changed(c.id)
-	}
 	var after func()
 	c.mu.Lock()
 	defer func() {
@@ -34,6 +31,10 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 	}()
 	if c.closed {
 		return
+	}
+	// Before the open knows the ID, nothing can have read the journal.
+	if c.id != "" && (ev.Ephemeral == nil || !*ev.Ephemeral) {
+		c.p.journals.changed(c.id)
 	}
 	c.lastEvent, c.lastEventAt = string(ev.Type()), time.Now()
 	if c.tools != nil {
@@ -199,6 +200,9 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			if sa.Status == agentapi.SubagentCompleted && sa.Background {
 				c.expectWakeLocked()
 			}
+			if sa.Status.Terminal() {
+				c.subagentEndedLocked(sa.ID)
+			}
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 			if sa.Status == agentapi.SubagentCompleted {
 				c.watch[sa.ID] = time.Time{}
@@ -317,11 +321,17 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			}
 			next := *c.execution
 			next.Mode, next.Known = string(d.NewMode), false
-			if d.NewMode != rpc.SessionModeAutopilot {
-				c.autopilotTurn = false
-			}
 			c.execution = &next
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: &next})
+			if d.NewMode != rpc.SessionModeAutopilot {
+				c.autopilotTurn = false
+				if c.idleUnresolved {
+					// Nothing continues the turn. The read below can fail, and
+					// the CLI withholds session.idle while a shell runs.
+					c.assistantIdleSeen = true
+					c.finishTurnLocked(nil, ev.Timestamp)
+				}
+			}
 			c.checkExecutionLocked()
 		}
 		return
@@ -399,7 +409,9 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			c.checkExecutionLocked()
 			return
 		}
-		if agentID == "" && (!c.assistantIdleSeen || c.autopilotTurn) && (c.taskCompleted || d.Mode == nil || *d.Mode != rpc.SessionModeAutopilot || d.Aborted != nil && *d.Aborted) {
+		// An assistant.idle that ended nothing (idleUnresolved) leaves the end
+		// of the turn to this one.
+		if agentID == "" && (!c.assistantIdleSeen || c.autopilotTurn || c.idleUnresolved) && (c.taskCompleted || d.Mode == nil || *d.Mode != rpc.SessionModeAutopilot || d.Aborted != nil && *d.Aborted) {
 			c.finishTurnLocked(d.Aborted, ev.Timestamp)
 			c.autopilotTurn = false
 		}
@@ -428,9 +440,6 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			detached := c.p.detachStarted(c.id)
 			c.exitLocked(reason)
 			c.p.forget(c)
-			if c.aside != nil {
-				c.aside()
-			}
 			go func() {
 				defer log.Recover("copilot shut down session release", &c.mu, &c.p.mu)
 				if err := c.release(context.Background(), nil, detached); err != nil {

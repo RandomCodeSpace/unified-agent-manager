@@ -195,21 +195,26 @@ func leavesSandbox(d *rpc.PermissionRequestedData) bool {
 // this client (a hook, policy, or the turn ending).
 func (c *conversation) permissionCompletedLocked(d *rpc.PermissionCompletedData) func() {
 	in := c.pending[d.RequestID]
-	if in == nil || in.reply != nil || in.answering {
+	if in == nil || in.reply != nil {
+		return nil
+	}
+	end := ending{state: agentapi.InteractionExpired}
+	if d.Result != nil {
+		end.resolution = kindText(string(d.Result.Kind()))
+		switch d.Result.Kind() {
+		case rpc.PermissionResultKindApproved, rpc.PermissionResultKindApprovedForSession, rpc.PermissionResultKindApprovedForLocation:
+			end.state = agentapi.InteractionAnswered
+		case rpc.PermissionResultKindCancelled, rpc.PermissionResultKindDeniedNoApprovalRuleAndCouldNotRequestFromUser:
+		default:
+			end.state = agentapi.InteractionRejected
+		}
+	}
+	if in.answering {
+		in.ended = &end // the answer says more when it was the one taken (Respond)
 		return nil
 	}
 	delete(c.pending, d.RequestID)
-	in.State = agentapi.InteractionExpired
-	if d.Result != nil {
-		in.Resolution = kindText(string(d.Result.Kind()))
-		switch d.Result.Kind() {
-		case rpc.PermissionResultKindApproved, rpc.PermissionResultKindApprovedForSession, rpc.PermissionResultKindApprovedForLocation:
-			in.State = agentapi.InteractionAnswered
-		case rpc.PermissionResultKindCancelled, rpc.PermissionResultKindDeniedNoApprovalRuleAndCouldNotRequestFromUser:
-		default:
-			in.State = agentapi.InteractionRejected
-		}
-	}
+	in.State, in.Resolution = end.state, end.resolution
 	c.emitInteractionLocked(in)
 	// Count native automatic denials only. Owner answers, cancelled requests,
 	// and our own Pre-hook refusals never feed the fuse back into itself.

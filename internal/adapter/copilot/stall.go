@@ -319,8 +319,8 @@ func (c *conversation) continueStalledLocked() bool {
 func (c *conversation) sendContinuation(sess sdkSession, bound time.Duration) {
 	defer log.Recover("copilot stall continuation", &c.mu, &c.p.mu)
 	ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
-	defer cancel()
 	_, err := sess.Send(ctx, copilot.MessageOptions{Prompt: stallPrompt, DisplayPrompt: fmt.Sprintf(stallRetriedNote, seconds(bound)), Source: stallSource})
+	cancel()
 	if err == nil {
 		c.mu.Lock()
 		stopped := c.stopPendingLocked()
@@ -329,7 +329,10 @@ func (c *conversation) sendContinuation(sess sdkSession, bound time.Duration) {
 			return
 		}
 		// A Stop came while the continuation was on its way, and its abort
-		// reached the CLI first: abort what the continuation started.
+		// reached the CLI first: abort what the continuation started, with
+		// time of its own.
+		ctx, cancel := context.WithTimeout(context.Background(), webStopRPCWait)
+		defer cancel()
 		if err := sess.Abort(ctx); err != nil {
 			log.Warn("copilot stop: aborting the stalled turn's continuation failed", "conversation", c.id, "error", errText(err))
 		}
@@ -337,6 +340,9 @@ func (c *conversation) sendContinuation(sess sdkSession, bound time.Duration) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
 	log.Warn("copilot stalled turn not continued", "conversation", c.id, "error", errText(err))
 	if !c.stall.sending {
 		return // the continuation arrived after all

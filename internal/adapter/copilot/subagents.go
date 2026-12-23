@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,13 @@ func writesTodos(query string) bool {
 		return " "
 	}))
 }
+
+// maxSubagentRecords is how many ended subagents a conversation keeps, as many
+// as the web service keeps for the page, which reads older ones from the
+// journal. A finished one can run again, its late events must not start a new
+// record, and the todo list shows a row for each. An idle one has not ended:
+// the owner can still write to it.
+const maxSubagentRecords = 200
 
 // The causes uam records for the subagents it stops.
 const (
@@ -147,6 +155,8 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 		if agentID == "" {
 			return agentapi.Subagent{}, false
 		}
+		asked := l.asked[d.ToolCallID]
+		delete(l.asked, d.ToolCallID)
 		sa := l.get(agentID)
 		if sa.Status.Terminal() || sa.Status == agentapi.SubagentIdle {
 			return agentapi.Subagent{}, false
@@ -154,7 +164,7 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 		if len(sa.Runs) == 0 {
 			sa.StartRun(ev.Timestamp, agentapi.SubagentTriggerSpawn)
 		}
-		sa.ParentToolCallID, sa.Name, sa.Description = d.ToolCallID, subagentName(d.AgentDisplayName, d.AgentName), cmp.Or(l.asked[d.ToolCallID], d.AgentDescription)
+		sa.ParentToolCallID, sa.Name, sa.Description = d.ToolCallID, subagentName(d.AgentDisplayName, d.AgentName), cmp.Or(asked, d.AgentDescription)
 		sa.Type = cmp.Or(d.AgentName, deref(d.AgentType))
 		if d.ParentID != nil {
 			sa.ParentAgentID = *d.ParentID
@@ -194,6 +204,9 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 		l.noteCall(agentID, d)
 		return agentapi.Subagent{}, false
 	case *rpc.ToolExecutionCompleteData:
+		if !d.Success {
+			delete(l.asked, d.ToolCallID) // it started none
+		}
 		if sa := l.wroteOwnTodos(d); sa != nil {
 			return sa.Snapshot(), true
 		}
@@ -305,6 +318,63 @@ func (l *subagentLog) count(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 	return sa.Snapshot(), true
 }
 
+// callsEnded drops what the log keeps for agentID's calls that run: it ended.
+func (l *subagentLog) callsEnded(agentID string) {
+	delete(l.tools, agentID)
+	maps.DeleteFunc(l.todoCalls, func(_, agent string) bool { return agent == agentID })
+}
+
+// trim forgets the oldest ended subagents past maxSubagentRecords and returns
+// their IDs.
+func (l *subagentLog) trim() []string {
+	excess := -maxSubagentRecords
+	for _, sa := range l.byID {
+		if sa.Status.Terminal() {
+			excess++
+		}
+	}
+	if excess <= 0 {
+		return nil
+	}
+	var gone []string
+	l.order = slices.DeleteFunc(l.order, func(id string) bool {
+		sa := l.byID[id]
+		if len(gone) == excess || !sa.Status.Terminal() {
+			return false
+		}
+		gone = append(gone, id)
+		l.callsEnded(id)
+		delete(l.byID, id)
+		delete(l.byCall, sa.ParentToolCallID)
+		delete(l.callErr, sa.ParentToolCallID)
+		delete(l.cause, id)
+		delete(l.wroteTodos, id)
+		return true
+	})
+	return gone
+}
+
+// subagentEndedLocked drops what the conversation keeps for agentID while it
+// works, and the records of the oldest ended subagents.
+func (c *conversation) subagentEndedLocked(agentID string) {
+	c.subs.callsEnded(agentID)
+	c.callsEndedLocked(agentID)
+	delete(c.stall.subWait, agentID)
+	for _, id := range c.subs.trim() {
+		c.callsEndedLocked(id)
+		delete(c.stoppedSubagents, id)
+		delete(c.watch, id)
+	}
+}
+
+// callsEndedLocked drops what is kept of agentID's current model call ("" for
+// the main agent's): the agent, or its turn, ended.
+func (c *conversation) callsEndedLocked(agentID string) {
+	delete(c.streamed, agentID)
+	delete(c.tr.stepStart, agentID)
+	delete(c.tr.reasoned, agentID)
+}
+
 func orZero(n *int64) int64 {
 	if n == nil {
 		return 0
@@ -379,6 +449,7 @@ func (c *conversation) cancelSubagent(ctx context.Context, agentID, cause string
 	// A stopped follow-up may end without a subagent event, and without the
 	// end of its model call.
 	c.endAgentPhaseLocked(agentID)
+	c.subagentEndedLocked(agentID)
 	c.checkTasksLocked()
 	return nil
 }

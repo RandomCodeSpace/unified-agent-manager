@@ -165,7 +165,7 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 		if turn.Error == "" {
 			turn.Error = c.stall.note
 		}
-		c.expireLocked()
+		c.expireAbortedLocked()
 		for _, it := range c.tr.stopOpen(at) {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventItem, Item: &it})
 		}
@@ -177,8 +177,10 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 		turn.State, turn.Error, turn.Failure = agentapi.TurnFailed, c.turnErr, &failure
 	}
 	c.turnErr, c.turnModel = "", ""
+	c.callsEndedLocked("")
+	clear(c.tr.live) // drafts Copilot Fusion never recorded
 	c.act = activity{}
-	c.endBackgroundCompactionLocked()
+	c.endCompactionLocked()
 	turn.StallGaveUp, turn.Stalled = c.stall.retries > 1, c.stall.retries > 0
 	turn.Reconnects, c.reconnects = c.reconnects, 0
 	turn.ModelRetries, c.modelRetries = c.modelRetries, nil

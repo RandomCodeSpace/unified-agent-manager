@@ -12,6 +12,7 @@ import (
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
 type interaction struct {
@@ -22,9 +23,16 @@ type interaction struct {
 	reply     chan userReply                            // questions: releases the blocked SDK handler
 	planReply chan copilot.AttributedExitPlanModeResult // native review: one explicit owner response
 	answering bool                                      // a permission answer is in flight
+	ended     *ending                                   // set while answering once the CLI resolved the request without that answer
 	auto      bool                                      // Auto fallback needs a person's explicit Yes
 	accepts   bool                                      // the runtime's policy takes an acceptance of its review as one
 	requestID string                                    // questions and elicitations: the CLI's request ID from the callback
+}
+
+// ending is how a request ended.
+type ending struct {
+	state      agentapi.InteractionState
+	resolution string
 }
 
 type userReply struct {
@@ -114,10 +122,15 @@ func (c *conversation) Respond(ctx context.Context, id string, ans agentapi.Answ
 	if err != nil {
 		in.answering = false
 		c.p.poke()
-		return fmt.Errorf("copilot permission answer: %s", errText(err))
+		if in.ended == nil {
+			return fmt.Errorf("copilot permission answer: %s", errText(err))
+		}
+		applied = false // it ended without this answer: nothing is left to answer
 	}
 	delete(c.pending, id)
 	switch {
+	case !applied && in.ended != nil:
+		in.State, in.Resolution = in.ended.state, in.ended.resolution
 	case !applied:
 		in.State = agentapi.InteractionExpired
 	case ans.Decision == "reject":
@@ -215,42 +228,67 @@ func optionLabel(options []agentapi.Option, id string) string {
 // expireSubagentLocked withdraws only this agent's abandoned interactions.
 // The CLI may leave its permissions pending after a successful stop.
 func (c *conversation) expireSubagentLocked(agentID string) {
-	for id, in := range c.pending {
-		if in.AgentID != agentID {
-			continue
-		}
-		delete(c.pending, id)
-		in.State, in.Resolution = agentapi.InteractionExpired, "the subagent was stopped"
-		c.emitInteractionLocked(in)
-		if in.reply != nil {
-			c.links.settled(in)
-			in.reply <- userReply{err: errNoUser}
-		}
-	}
+	c.answerNobodyLocked(c.withdrawLocked("the subagent was stopped", func(in *interaction) bool { return in.AgentID == agentID }))
 }
 
-// expireLocked withdraws every pending interaction that is not being
-// answered: blocked questions get an error, never an answer. It returns the
+// expireAbortedLocked withdraws the interactions of what the abort of the
+// main turn stopped: the main agent and the subagents it waited for. One of a
+// subagent that goes on stays the owner's to answer.
+func (c *conversation) expireAbortedLocked() {
+	c.answerNobodyLocked(c.withdrawLocked("", func(in *interaction) bool { return !c.outlivesTurnLocked(in.AgentID) }))
+}
+
+// expireLocked withdraws every pending interaction. It returns the
 // permission request ids the CLI may still be waiting on.
 func (c *conversation) expireLocked() []string {
 	c.expirePlansLocked()
+	return c.withdrawLocked("", func(*interaction) bool { return true })
+}
+
+// withdrawLocked withdraws the pending interactions gone names, with why as
+// their resolution: blocked questions get an error, never an answer. It
+// returns the permission request ids the CLI may still be waiting on; one
+// whose answer is in flight gets no second one.
+func (c *conversation) withdrawLocked(why string, gone func(*interaction) bool) []string {
 	var perms []string
 	for id, in := range c.pending {
-		if in.answering {
-			continue
+		if in.planReply != nil || !gone(in) {
+			continue // a plan review ends in expirePlansLocked
 		}
 		delete(c.pending, id)
 		if in.permissionHookResolved {
 			continue
 		}
-		in.State = agentapi.InteractionExpired
+		in.State, in.Resolution = agentapi.InteractionExpired, why
 		c.emitInteractionLocked(in)
-		if in.reply != nil {
+		switch {
+		case in.reply != nil:
 			c.links.settled(in)
 			in.reply <- userReply{err: errNoUser}
-		} else {
+		case !in.answering:
 			perms = append(perms, id)
 		}
 	}
 	return perms
+}
+
+// answerNobodyLocked tells the CLI that nobody answers the permission
+// requests perms: an agent that is still there would wait on them for good.
+func (c *conversation) answerNobodyLocked(perms []string) {
+	if len(perms) == 0 || c.sess == nil {
+		return
+	}
+	sess := c.sess
+	go func() {
+		defer log.Recover("copilot permission withdrawal", &c.mu, &c.p.mu)
+		ctx, cancel := context.WithTimeout(context.Background(), webStopTimeout)
+		defer cancel()
+		answerNobody(ctx, sess, perms)
+	}()
+}
+
+func answerNobody(ctx context.Context, sess sdkSession, perms []string) {
+	for _, id := range perms {
+		_, _ = sess.RespondPermission(ctx, id, &rpc.PermissionDecisionUserNotAvailable{})
+	}
 }
