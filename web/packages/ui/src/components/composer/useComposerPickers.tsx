@@ -87,6 +87,8 @@ export function useComposerPickers({
   const wakeCommands = () => {
     if (heldByClose) setHeldByClose(false);
   };
+  /** Asks the Task for its commands again: one of them can have changed the list. */
+  const reloadCommands = () => setCommandVersion((v) => v + 1);
   const autopilotCommand = commands?.find(
     (c) => c.kind === 'command' && (c.name === 'autopilot' || c.aliases?.includes('autopilot')),
   );
@@ -260,7 +262,7 @@ export function useComposerPickers({
     setDismissed,
     setHighlight,
     setExecutionOpen,
-    setCommandVersion,
+    reloadCommands,
     commands,
     asideOK,
     commandsError,

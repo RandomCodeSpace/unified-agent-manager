@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../ApiContext';
 import {
   ACCOUNT_NOT_LINKED,
@@ -7,16 +7,10 @@ import {
   describeError,
   errorCode,
   isStatus,
-  modelCatalog,
-  modelName,
   newRequestId,
   readOnly,
-  type CommandResult,
-  type PermissionMode,
   type PromptMode,
-  type PromptSettings,
   type SessionSummary,
-  type Submission,
 } from '../api';
 import { answerPlaceholder, formAnswers } from '../lib/answer';
 import { kindOf } from '../lib/attachments';
@@ -32,10 +26,9 @@ import {
   removeToken,
   triggerAt,
 } from '../lib/composer';
-import { NO_DRAFT, changeSettings, draftSent } from '../lib/drafts';
+import { NO_DRAFT, draftSent } from '../lib/drafts';
 import { failureWords } from '../lib/failure';
 import { historyEntries, historyKey, lastPrompt } from '../lib/history';
-import { visibleModels } from '../lib/models';
 import {
   issueStart,
   issueStep,
@@ -48,11 +41,9 @@ import {
   stepWord,
 } from '../lib/spec';
 import { awaitsUser } from '../lib/transcript';
-import { SUMMARY_KEYS } from '../state';
 import { ASIDE_COMMAND, TaskAsideReader, useAsides } from './AskAside';
 import { SUGGESTION_ID, SuggestionGhost, useSuggestion } from './Assist';
 import { DropOverlay, FileRefChip, UploadChip } from './Attachments';
-import { isPanelOutput, panelOutput } from './CommandOutput';
 import { ComposerSecret } from './ComposerSecret';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
@@ -65,6 +56,7 @@ import { usePassed } from './composer/CompactFirst';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
+import { RiskDialog, useRiskConfirm } from './composer/RiskDialog';
 import { UamMentions } from './composer/UamMentions';
 import {
   AFTER_SETUP,
@@ -80,15 +72,17 @@ import {
   useBudgetWarning,
   type ComposerProps,
 } from './composer/shared';
+import { useCommandResults } from './composer/useCommandResults';
 import { useComposerAttachments } from './composer/useComposerAttachments';
 import { useComposerModes } from './composer/useComposerModes';
 import { useComposerPickers } from './composer/useComposerPickers';
 import { useFill, useMessageBox } from './composer/useMessageBox';
+import { useNextSettings, useSettingsChoices } from './composer/useNextSettings';
 import { useRequest } from './composer/useRequest';
 import { useStableHandlers } from './composer/stable';
 import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
-import { AlertDialog, PHONE, useConfirm } from './ui/dialog';
+import { PHONE } from './ui/dialog';
 
 export {
   MODE_TEXT,
@@ -130,33 +124,21 @@ function ComposerView({
   waiting = false,
 }: Readonly<ComposerProps>) {
   const api = useApi();
-  const { meta, metaError, settings: appSettings, dispatch, refreshMeta, openUsage, openAccount } = useApp();
+  const { meta, settings: appSettings, refreshMeta, openAccount } = useApp();
   const budgetWarning = useBudgetWarning(session);
   // A send the service refused at the budget before this client saw it reached; it holds until the budget changes.
   const budgetKey = `${session.id}\u0000${JSON.stringify(session.budget ?? null)}`;
   const [budgetRefused, setBudgetRefused] = useState('');
   const atBudget = !newTask && !subagent && (!!session.budget?.reached || budgetRefused === budgetKey);
-  // The catalogs are still on their way: the pickers' slot holds a skeleton, since their values would be a guess.
-  const catalogPending = !meta && !metaError;
   const box = useMessageBox(session, newTask);
   const { storageKey, text, setText, caret, setCaret, files, setFiles, browsing, setBrowsing, textarea } = box;
   const request = useRequest(textarea);
   const { busy, setBusy, error, setError, notice, setNotice, action } = request;
-  const [promptSettings, setPromptSettings] = useState<PromptSettings | null>(() => box.draft?.settings ?? null);
+  const settings = useNextSettings(session, newTask, box.draft?.settings);
+  const { selection, selectionChanged, mode, autopilot, autopilotOffered } = settings;
+  const tools = useRef<ToolsHandle>(null);
+  const results = useCommandResults({ session, onCommandOutput, onRename, request, tools });
   const [steerUnavailable, setSteerUnavailable] = useState('');
-  const [outcome, setOutcome] = useState<Submission | null>(null);
-  const resultStorageKey = `uam:command-result-dismissed:${session.id}`;
-  const [dismissedResultIds, setDismissedResultIds] = useState<string[]>(() => {
-    try {
-      const saved: unknown = JSON.parse(sessionStorage.getItem(resultStorageKey) ?? '[]');
-      return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string').slice(-64) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [commandAction, setCommandAction] = useState<Extract<CommandResult, { kind: 'action' }>['action'] | null>(null);
-  /** Says where a command's output went: the panel does not take focus, so nothing else would. */
-  const [announced, setAnnounced] = useState('');
   const pending = useRef<{ key: string; id: string } | null>(null);
   /** This composer has left the screen: an answer to its send finds what was typed on the Task since (lib/drafts). */
   const gone = useRef(false);
@@ -174,72 +156,21 @@ function ComposerView({
   const locked = readOnly(session) || !!subagent;
   // A settled or archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers.
   const settledRow = readOnly(session) && !subagent;
-  const last =
-    outcome && (!session.last_submission || outcome.time >= session.last_submission.time)
-      ? outcome
-      : session.last_submission;
-  // A longer output goes to the side panel when it arrives; the strip keeps confirmations and choices.
-  const stripResult =
-    last?.status === 'accepted' && !dismissedResultIds.includes(last.request_id) ? last.command_result : null;
-  const commandResult = onCommandOutput && isPanelOutput(stripResult) ? null : stripResult;
-  const dismissResult = (id = last?.request_id ?? null) => {
-    if (!id) return;
-    const ids = [...dismissedResultIds.filter((previous) => previous !== id), id].slice(-64);
-    setDismissedResultIds(ids);
-    try {
-      sessionStorage.setItem(resultStorageKey, JSON.stringify(ids));
-    } catch {
-      /* Dismissal still works when browser storage is unavailable. */
-    }
-  };
-  // Kept across keystrokes, with the catalog and models below, so the memoized toolbar skips a key's render.
-  const selection: PromptSettings = useMemo(
-    () =>
-      promptSettings ?? {
-        model: session.model,
-        effort: session.effort ?? '',
-        context_size: session.context_size || 'default',
-      },
-    [promptSettings, session.model, session.effort, session.context_size],
-  );
-  const selectionChanged =
-    selection.model !== session.model ||
-    selection.effort !== (session.effort ?? '') ||
-    selection.context_size !== (session.context_size || 'default');
-  const catalog = useMemo(() => modelCatalog(meta, session.provider), [meta, session.provider]);
-  const hiddenModels = appSettings.hidden_models?.[session.provider];
-  const models = useMemo(() => visibleModels(catalog, hiddenModels), [catalog, hiddenModels]);
-  const hiddenModel = appSettings.hidden_models?.[session.provider]?.includes(selection.model);
-  const selectedModel = catalog.find((m) => m.id === selection.model);
-  const modelLabel = modelName(meta, session.provider, selection.model);
-  const routed =
-    session.last_model && session.last_model !== session.model
-      ? modelName(meta, session.provider, session.last_model)
-      : null;
   const queue = session.queue ?? [];
   const cacheExpired = usePassed(session.compact_first_at);
-  const riskConfirm = useConfirm<{ run: () => void }>();
+  const risk = useRiskConfirm();
+  const confirmRisk = (run: () => void) => risk.ask({ run });
   const settingsLocked = !!busy || locked;
-  const autopilot = session.execution?.mode === 'autopilot' || session.execution?.objective?.status === 'active';
-  // Autopilot is offered only while its setting is on (docs/guide/approvals-and-safety.md, Execution mode); an instance too old to have the setting always offers it.
-  const autopilotOffered = !!appSettings.autopilot;
-  const mode = session.mode ?? 'safe';
-  const modeUnknown = !newTask && !!session.mode_unknown;
-
-  const pendingExecution = useRef<{ mode: 'interactive' | 'autopilot'; id: string } | null>(null);
   const asides = useAsides(session, live);
   const [asideCard, setAsideCard] = useState<{ open: boolean; phone: boolean; task: string } | null>(null);
   if (asideCard && asideCard.task !== session.id) setAsideCard(null);
   const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
-  const tools = useRef<ToolsHandle>(null);
 
   const attachments = useComposerAttachments({
     session,
     newTask,
     box,
-    selectedModel,
-    modelLabel,
-    selection,
+    settings,
     locked,
     answering,
     setNotice,
@@ -274,8 +205,8 @@ function ComposerView({
     answerImages,
     editProp,
     storageKey,
-    promptSettings,
-    setPromptSettings,
+    promptSettings: settings.promptSettings,
+    setPromptSettings: settings.setPromptSettings,
     text,
     setText,
     setCaret,
@@ -292,7 +223,7 @@ function ComposerView({
     setBusy,
     setError,
     setNotice,
-    setOutcome,
+    setOutcome: results.setOutcome,
     setBudgetRefused,
     budgetKey,
     selection,
@@ -300,7 +231,7 @@ function ComposerView({
     autopilot,
     attachmentIds: attachments.attachmentIds,
     extras: attachments.extras,
-    askRiskConfirm: (run) => riskConfirm.ask({ run }),
+    askRiskConfirm: confirmRisk,
     clearBuffer,
   });
   /**
@@ -336,36 +267,6 @@ function ComposerView({
     setFiles((f) => f.filter((x) => x !== path));
     updateText(next, Math.min(caret, next.length));
   }
-
-  // Open the same controls used by the toolbar after submission unlocks them.
-  useEffect(() => {
-    if (busy || !commandAction) return;
-    const targetAction = commandAction;
-    const timer = window.setTimeout(() => {
-      setCommandAction(null);
-      if (targetAction === 'rename') {
-        onRename();
-        return;
-      }
-      if (targetAction === 'usage') {
-        openUsage?.();
-        return;
-      }
-      if (targetAction === 'context') {
-        if (!tools.current?.open('context')) setError('The context control is unavailable now.');
-        return;
-      }
-      const target = document.getElementById(
-        { model: 'composer-model', permissions: 'composer-settings' }[targetAction],
-      );
-      if (!target || target.getAttribute('aria-disabled') === 'true' || target.hasAttribute('disabled')) {
-        setError(`The ${targetAction} control is unavailable now.`);
-        return;
-      }
-      target.click();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [busy, commandAction, onRename, openUsage, setError]);
 
   // When Stop leaves with the turn it ended, focus nothing else took since goes back to the text box.
   // Never on a touch screen, where the keyboard would rise over the conversation.
@@ -640,7 +541,7 @@ function ComposerView({
       !confirmed &&
       entersRiskiest(asCommand.name, asCommand.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
     ) {
-      riskConfirm.ask({ run: () => void send(promptMode, true) });
+      confirmRisk(() => void send(promptMode, true));
       return;
     }
     const compacts = compactOffered && compact;
@@ -671,21 +572,17 @@ function ComposerView({
             ...(compacts && { compact_first: true }),
             ...(step !== undefined && { spec_step: true }),
           });
-      setOutcome(sub);
+      results.setOutcome(sub);
       if (sub.status === 'accepted' || sub.status === 'queued') {
         pending.current = null;
         const result = sub.command_result;
         const prefill = result?.kind === 'text' ? (result.prefill_input ?? '') : '';
         clearBuffer(prefill);
         if (asCommand) {
-          if (result?.kind === 'action') setCommandAction(result.action);
-          if (onCommandOutput && isPanelOutput(result)) {
-            onCommandOutput(panelOutput(sub.request_id, asCommand.name, result));
-            setAnnounced(`Output of /${asCommand.name} is in the side panel.`);
-          }
-          pickers.setCommandVersion((v) => v + 1);
+          results.show(sub, asCommand.name);
+          pickers.reloadCommands();
         }
-        setPromptSettings(null);
+        settings.setPromptSettings(null);
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
         ended(gone.current, { left: { ...NO_DRAFT, text: prefill } });
         if (!asCommand) onSent?.(promptMode);
@@ -752,88 +649,16 @@ function ComposerView({
     return () => blockRun(false);
   }, [blockRun, runBlocked]);
 
-  const settings = (body: Parameters<typeof api.settings>[1]) => {
-    const changed = changeSettings(
-      { provider: session.provider, ...selection, mode },
-      body,
-      catalog.find((m) => m.id === body.model),
-    );
-    if (newTask) return onSessionUpdate({ ...session, ...changed });
-    if (body.mode === undefined && (live || promptSettings)) {
-      setPromptSettings({ model: changed.model, effort: changed.effort, context_size: changed.context_size });
-      return;
-    }
-    return action('settings', async () => onSessionUpdate(await api.settings(session.id, body)));
-  };
-
-  /** The custom agent changes between turns only; a new Task keeps it for its create. */
-  function chooseStyle(output_style: string) {
-    if (newTask) onSessionUpdate({ ...session, output_style });
-  }
-  function chooseSkills(skills: string[] | undefined) {
-    if (newTask) onSessionUpdate({ ...session, skills });
-  }
-  function chooseAgent(agent: string) {
-    if (newTask) return onSessionUpdate({ ...session, agent });
-    return action('settings', async () => onSessionUpdate(await api.settings(session.id, { agent })));
-  }
-
-  /** A new Thread's budget, held in its draft until the launch sets it; both limits zero is none. */
-  function chooseBudget(budget: { credits: number; quota_percent: number }) {
-    if (!newTask) return;
-    const none = !budget.credits && !budget.quota_percent;
-    onSessionUpdate({
-      ...session,
-      budget: none ? undefined : { credits: budget.credits, quota_percent: budget.quota_percent, spent: 0 },
-    });
-  }
-
-  async function changeExecution(next: 'interactive' | 'autopilot') {
-    // A draft holds the choice until its launch turns autopilot on before the first message.
-    if (newTask) return onSessionUpdate({ ...session, execution: { known: true, mode: next } });
-    if (
-      busy ||
-      pickers.executionReason ||
-      !pickers.autopilotCommand ||
-      (session.execution?.known && session.execution.mode === next)
-    )
-      return;
-    if (pendingExecution.current?.mode !== next) pendingExecution.current = { mode: next, id: newRequestId() };
-    const { id } = pendingExecution.current;
-    // A toolbar setting has no success banner, including after SSE or a page reload.
-    // Errors and uncertain outcomes still use the existing submission feedback.
-    dismissResult(id);
-    await action('execution', async () => {
-      const sub = await api.command(
-        session.id,
-        pickers.autopilotCommand!.name,
-        next === 'autopilot' ? 'on' : 'off',
-        id,
-      );
-      setOutcome(sub);
-      if (sub.status === 'accepted' || sub.status === 'rejected') pendingExecution.current = null;
-      if (sub.status === 'accepted') {
-        pickers.setCommandVersion((v) => v + 1);
-        // Only the summary changes: a whole detail would rebuild the conversation at its tail.
-        const detail = await api.session(session.id);
-        dispatch({
-          type: 'upsert_session',
-          session: Object.fromEntries(SUMMARY_KEYS.map((key) => [key, detail[key]])) as unknown as SessionSummary,
-        });
-      }
-    });
-  }
-
-  // Yolo with autopilot is the riskiest pair: every way into it is confirmed first.
-  const chooseMode = (next: PermissionMode) => {
-    if (next === 'yolo' && mode !== 'yolo' && autopilot) riskConfirm.ask({ run: () => void settings({ mode: next }) });
-    else void settings({ mode: next });
-  };
-  const chooseExecution = (next: 'interactive' | 'autopilot') => {
-    if (next === 'autopilot' && mode === 'yolo' && !autopilot)
-      riskConfirm.ask({ run: () => void changeExecution(next) });
-    else void changeExecution(next);
-  };
+  const choices = useSettingsChoices({
+    session,
+    newTask,
+    onSessionUpdate,
+    settings,
+    pickers,
+    results,
+    request,
+    confirmRisk,
+  });
 
   // A settled Task reopens from its notice (the same action as the Task menu's Reopen), an archived one unarchives
   // (the menu's Unarchive); the composer then takes focus.
@@ -962,14 +787,7 @@ function ComposerView({
   const toolbarHandlers = useStableHandlers({
     onReopen: reopen,
     onAddFiles: attachments.addFiles,
-    onSettings: (body: Parameters<typeof settings>[0]) => void settings(body),
-    onChooseAgent: (agent: string) => void chooseAgent(agent),
-    onChooseStyle: chooseStyle,
-    onChooseSkills: chooseSkills,
-    onChooseBudget: chooseBudget,
-    onRetryCommands: () => pickers.setCommandVersion((v) => v + 1),
-    onChooseMode: chooseMode,
-    onChooseExecution: chooseExecution,
+    onRetryCommands: pickers.reloadCommands,
     onStop: () =>
       void action('stop', async () => {
         // Marked at the press: the turn's end can arrive before the cancel request answers.
@@ -1145,7 +963,7 @@ function ComposerView({
         resendable={resendable}
         budgetWarning={budgetWarning}
         atBudget={atBudget}
-        last={last}
+        last={results.last}
         error={error}
         notice={notice}
         commandBlocked={commandBlocked}
@@ -1159,7 +977,7 @@ function ComposerView({
           if (!tools.current?.open('usage')) setError('The usage control is unavailable now.');
         }}
         onRetryCommands={() => {
-          pickers.setCommandVersion((v) => v + 1);
+          pickers.reloadCommands();
           pickers.setDismissed(null);
           textarea.current?.focus();
         }}
@@ -1168,14 +986,14 @@ function ComposerView({
         }
         onResend={resend}
         onCommandOutput={!!onCommandOutput}
-        announced={announced}
-        commandResult={commandResult}
-        onDismissResult={() => dismissResult()}
+        announced={results.announced}
+        commandResult={results.commandResult}
+        onDismissResult={() => results.dismiss()}
         onPickCommandOption={(command, choiceName) => {
           const next = `/${command} ${choiceName} `;
           updateText(next, next.length);
           box.placeCaret(next.length);
-          dismissResult();
+          results.dismiss();
           textarea.current?.focus();
         }}
       />
@@ -1188,19 +1006,7 @@ function ComposerView({
         locked={locked}
         action={action}
       />
-      {(riskConfirm.target || riskConfirm.props.open) && (
-        <AlertDialog
-          {...riskConfirm.props}
-          title="Switch to Allow all with Autopilot?"
-          description="The agent will approve eligible permission requests and continue across turns. Spending limits and required confirmations still apply."
-          confirmLabel="Switch"
-          onConfirm={() => {
-            const run = riskConfirm.target?.run;
-            riskConfirm.close();
-            run?.();
-          }}
-        />
-      )}
+      <RiskDialog confirm={risk} />
       {(attachments.uploads.length > 0 || files.length > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-3">
           {attachments.uploads.map((u) => (
@@ -1292,31 +1098,31 @@ function ComposerView({
           attachReason={attachments.attachReason}
           gateNote={attachments.gateNote}
           onAddFiles={toolbarHandlers.onAddFiles}
-          catalogPending={catalogPending}
-          catalog={catalog}
-          models={models}
-          selectedModel={selectedModel}
+          catalogPending={settings.catalogPending}
+          catalog={settings.catalog}
+          models={settings.models}
+          selectedModel={settings.selectedModel}
           selection={selection}
-          hiddenModel={hiddenModel}
-          modelLabel={modelLabel}
-          routed={routed}
+          hiddenModel={settings.hiddenModel}
+          modelLabel={settings.modelLabel}
+          routed={settings.routed}
           settingsLocked={settingsLocked}
           tools={tools}
-          onSettings={toolbarHandlers.onSettings}
-          onChooseAgent={toolbarHandlers.onChooseAgent}
-          onChooseStyle={toolbarHandlers.onChooseStyle}
-          onChooseSkills={toolbarHandlers.onChooseSkills}
-          onChooseBudget={toolbarHandlers.onChooseBudget}
+          onSettings={choices.onSettings}
+          onChooseAgent={choices.onChooseAgent}
+          onChooseStyle={choices.onChooseStyle}
+          onChooseSkills={choices.onChooseSkills}
+          onChooseBudget={choices.onChooseBudget}
           mode={mode}
-          modeUnknown={modeUnknown}
+          modeUnknown={settings.modeUnknown}
           autopilot={autopilot}
           autopilotOffered={autopilotOffered}
           executionReason={pickers.executionReason}
           commandsError={pickers.commandsError}
           onRetryCommands={toolbarHandlers.onRetryCommands}
           onExecutionOpenChange={pickers.setExecutionOpen}
-          onChooseMode={toolbarHandlers.onChooseMode}
-          onChooseExecution={toolbarHandlers.onChooseExecution}
+          onChooseMode={choices.onChooseMode}
+          onChooseExecution={choices.onChooseExecution}
           stopButton={stopButton}
           onStop={toolbarHandlers.onStop}
           onDecline={toolbarHandlers.onDecline}

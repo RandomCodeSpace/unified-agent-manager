@@ -8,19 +8,18 @@ import {
   type SetStateAction,
 } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, isStatus, newRequestId, type Model, type PromptSettings, type SessionDetail } from '../../api';
+import { describeError, isStatus, newRequestId, type SessionDetail } from '../../api';
 import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, mediaRefusal, type Kind } from '../../lib/attachments';
 import { type Pending } from '../Attachments';
 import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type Answering, type NewTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
+import { type NextSettings } from './useNextSettings';
 
 export function useComposerAttachments({
   session,
   newTask,
   box,
-  selectedModel,
-  modelLabel,
-  selection,
+  settings: { selectedModel, modelLabel, selection },
   locked,
   answering,
   setNotice,
@@ -28,9 +27,7 @@ export function useComposerAttachments({
   session: SessionDetail;
   newTask?: NewTask;
   box: MessageBoxState;
-  selectedModel?: Model;
-  modelLabel: string;
-  selection: PromptSettings;
+  settings: NextSettings;
   locked: boolean;
   answering: Answering | null;
   setNotice: Dispatch<SetStateAction<string | null>>;
