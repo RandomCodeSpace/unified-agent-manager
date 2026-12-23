@@ -24,7 +24,15 @@ import { useSubagentReplies } from './Subagents';
 import { WakeLines } from './transcript/arrivals';
 import { CICaption, UamPromptCaption, type UamPromptTurn } from './transcript/captions';
 import { ChildCard } from './transcript/childThread';
-import { CHECK_GATE_PROMPT, RESUME_WARNING, isUamNotice, leadingNotes, onCards, wakeNews } from './transcript/notes';
+import {
+  CHECK_GATE,
+  CHECK_GATE_PROMPT,
+  RESUME_WARNING,
+  isUamNotice,
+  leadingNotes,
+  onCards,
+  wakeNews,
+} from './transcript/notes';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
 import { SettledTurn } from './transcript/settledTurn';
@@ -204,7 +212,11 @@ export const Transcript = memo(function Transcript({
   const cardsByCall = new Map(
     childThreads.flatMap((t) => (t.call_id && calls.has(t.call_id) ? [[t.call_id, t] as const] : [])),
   );
-  const cardedIds = [...cardsByCall.values()].map((t) => t.id).join('\n');
+  // The lines of uam's own commands count too: a note says the same of a setup that failed.
+  const cardedIds = [
+    ...[...cardsByCall.values()].map((t) => t.id),
+    ...items.flatMap((item) => (item.kind === 'notice' && CHECK_GATE.exec(item.text ?? '')?.[0]) || []),
+  ].join('\n');
   const carded = useMemo(() => (cardedIds ? new Set(cardedIds.split('\n')) : NO_CARDS), [cardedIds]);
   // The turns uam started to deliver a started Thread's note, by their prompt's item.
   const wakes = new Map<string, Wake>(

@@ -1542,6 +1542,25 @@ describe('started threads', () => {
     expect(arrived(view)).toEqual([expect.stringMatching(/^Tokenswas settled\d/)]);
   });
 
+  test('a failed setup is told once, by its own line or else by the note', () => {
+    const output = '\n```text\nno lockfile here\n```';
+    const note = { ...early, text: `uam place: this worktree's setup command \`make\` failed (exit 1).${output}` };
+    const line = {
+      ...early,
+      id: 'worktree-1',
+      text: `UAM ran \`make\` · exit 1 · the worktree setup failed, and the agent was told\n${output}`,
+    };
+    for (const items of [[line, note], [note]]) {
+      const { view } = show({ items: [...recorded.slice(0, 4), ...items] });
+      expect(view.getByText('the worktree setup failed, and the agent was told')).toBeTruthy();
+      expect(view.queryByText(/setup command/)).toBeNull();
+      expect(view.queryByText('no lockfile here')).toBeNull();
+      fireEvent.click(view.getByRole('button', { name: 'Show output' }));
+      expect(view.getByText('no lockfile here').tagName).toBe('PRE');
+      view.unmount();
+    }
+  });
+
   test('the name of a deleted thread is plain text, and the rest of its line still opens', () => {
     const { view } = show({ items: recorded, threads: [] });
     const line = view.container.querySelector<HTMLElement>('[data-arrival]')!;

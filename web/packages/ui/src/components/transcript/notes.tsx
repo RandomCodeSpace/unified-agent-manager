@@ -49,9 +49,23 @@ export function noteParts(text: string): string[] {
   }
   return parts.map((lines) => lines.join('\n').trim()).filter(Boolean);
 }
-/** A note of a started Thread's question or answer whose Thread has a card. Its end is news, and has its line beside the card. */
+/**
+ * A `uam place:` note of a setup command that failed (worktree_setup.go), in the words of the owner's line about it.
+ * Only the note is in Copilot's record, and only the Thread that ran the command has the line.
+ */
+function setupLine(part: string): string | null {
+  const [, command, how, output] =
+    /^uam place: this worktree's setup command `([^`\n]+)` failed \(([^()\n]+)\)\.(?:\n([\s\S]+))?$/.exec(part) ?? [];
+  if (!command) return null;
+  return `UAM ran \`${command}\` · ${how} · the worktree setup failed, and the agent was told${output ? `\n\n${output}` : ''}`;
+}
+
+/**
+ * A note of what has its place elsewhere (`carded`): a started Thread's question or answer whose Thread has a card, or a
+ * failed setup that has its line. A Thread's end is news, and has its line beside the card.
+ */
 export const cardedNote = (part: string, carded: ReadonlySet<string>) =>
-  !threadArrival(part) && carded.has(THREAD_NOTE.exec(part)?.[2] ?? '');
+  !threadArrival(part) && carded.has(THREAD_NOTE.exec(part)?.[2] ?? setupLine(part)?.split('\n')[0] ?? '');
 
 /** A notice with notes of uam. One with an agent's words (a subagent's last text, a plan, a summary) is none, however it starts. */
 export const isUamNotice = (item: Item | undefined): item is Item & { kind: 'notice' } =>
@@ -192,7 +206,7 @@ export function CheckGateNote({ text, className }: Readonly<{ text: string; clas
  * uam's notes to the agent, one line each: Threads this one started and running Threads that
  * edited a file link to the Thread; a drawing the owner edited shows only its file. The agent gets
  * the drawings' change lists; the transcript does not repeat them. A Thread's end has its line
- * (ThreadLine); what else a started Thread with a card (ChildCard) says is on the card alone. Other notes show as other notices do.
+ * (ThreadLine); what else a started Thread with a card (ChildCard) says is on the card alone. A failed setup is one line, as the owner's own. Other notes show as other notices do.
  */
 export function UamNotes({ text, at, className }: Readonly<{ text: string; at: string; className?: string }>) {
   const actions = useTaskActions();
@@ -252,6 +266,8 @@ export function UamNotes({ text, at, className }: Readonly<{ text: string; at: s
               </details>
             );
           }
+          const setup = setupLine(part);
+          if (setup) return <CheckGateNote key={index} text={setup} />;
           return <Markdown key={index} text={part} className="[&_p]:m-0" uam />;
         })}
     </div>
