@@ -318,6 +318,7 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 	defer func() {
 		m.mu.Lock()
 		s.resuming = nil
+		m.startWaitingLocked() // a Thread that starts after this one
 		m.mu.Unlock()
 	}()
 	m.mu.Lock()

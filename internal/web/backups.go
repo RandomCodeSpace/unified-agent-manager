@@ -284,6 +284,7 @@ func (m *Manager) releaseTurnsLocked() {
 			m.kickDrainLocked(s)
 		}
 	}
+	m.startWaitingLocked()
 	m.kickRoutines()
 }
 

@@ -248,7 +248,10 @@ func validModelSelectionID(value string, limit int) bool {
 }
 
 func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
-	s.refused = false
+	if s.refused {
+		s.refused = false
+		defer m.startWaitingLocked()
+	}
 	s.invalidateNativeDiff()
 	if model := clipRunes(strings.TrimSpace(displaytext.Sanitize(turn.Model)), maxNameRunes); model != "" {
 		s.lastModel = model

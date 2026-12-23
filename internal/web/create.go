@@ -449,6 +449,7 @@ func (m *Manager) register(s *webSession, conv agentapi.Conversation, rec store.
 		s.persisted.place = *rec.Web.Place
 	}
 	m.sessions[s.id] = s
+	m.lineUsed = m.lineUsed || s.startAfter != nil
 	m.joinWorktreeLocked(s)
 	if s.historyRead {
 		m.enforceHistoryBudgetLocked(s)

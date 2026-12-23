@@ -667,7 +667,8 @@ type SessionSummary struct {
 
 // WaitingToStart is why a Thread waits to start: Reason is "limit" while as
 // many Threads work as Settings allows, "thread" while it starts after
-// another Thread, or "account" while its provider cannot run a turn. Limit is
+// another Thread, "account" while its provider cannot run a turn, or
+// "restart" while a planned restart of uam comes first. Limit is
 // that many; Thread, Title and Ended are that other Thread's
 // (store.WebStartAfter).
 type WaitingToStart struct {

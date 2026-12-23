@@ -195,7 +195,13 @@ type Manager struct {
 	// lineOpen is set once Start loaded everything: before it no Thread that
 	// waits to start may start (startWaitingLocked).
 	lineOpen bool
-	subs     map[*Subscriber]struct{}
+	// lineUsed is set where a prompt gets its Waits mark or a Thread its
+	// startAfter, and cleared by a look at the line that finds neither.
+	// lineLooking is set during a look and lineAgain when it needs another
+	// one; lineLooks counts them, for tests.
+	lineUsed, lineLooking, lineAgain bool
+	lineLooks                        int
+	subs                             map[*Subscriber]struct{}
 	// sessionSubs indexes subs by the session they follow (addSubLocked).
 	sessionSubs map[string]map[*Subscriber]struct{}
 	closed      bool
@@ -709,7 +715,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		go m.resumeInterrupted(resume)
 	}
 	m.mu.Lock()
-	m.lineOpen = true
+	m.lineOpen, m.lineUsed = true, true
 	m.startWaitingLocked()
 	m.mu.Unlock()
 	return nil
@@ -773,7 +779,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 		m.mu.Unlock()
 		return true, nil
 	}
-	if mode == shutdownIdleOnly && (m.busyTasksLocked() > 0 || m.updatingCLI()) {
+	if mode == shutdownIdleOnly && (m.restartBusyLocked() > 0 || m.updatingCLI()) {
 		m.mu.Unlock()
 		return false, nil
 	}

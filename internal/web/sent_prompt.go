@@ -183,6 +183,7 @@ func (m *Manager) checkSent(s *webSession, p *sentPrompt) {
 		before := m.summaryLocked(s)
 		m.confirmSentLocked(s, found, known)
 		m.changedLocked(s, before)
+		m.startWaitingLocked()
 	}
 }
 

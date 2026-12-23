@@ -156,6 +156,7 @@ func (m *Manager) applyAccount(ctx context.Context, p agentapi.Provider, acct ag
 				info.SignInRejected = false
 				info.Reason = mismatchReason(p, acct, link)
 				m.infos[name] = info
+				m.startWaitingLocked()
 				m.mu.Unlock()
 				return acct
 			}

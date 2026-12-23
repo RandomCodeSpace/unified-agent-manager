@@ -346,8 +346,15 @@ func (w *binaryWatch) nudge() {
 	}
 }
 
-// busyTasksLocked counts the Tasks that work or wait for anything. The
-// caller holds mu.
+// pending reports whether a restart is requested or under way.
+func (w *binaryWatch) pending() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.wanted.Load() || w.restarting
+}
+
+// busyTasksLocked counts the Tasks that work or wait for anything: a backup
+// or a restore runs without them. The caller holds mu.
 func (m *Manager) busyTasksLocked() int {
 	n := 0
 	for _, s := range m.sessions {
@@ -358,12 +365,31 @@ func (m *Manager) busyTasksLocked() int {
 	return n
 }
 
-// busyThreadsLocked returns up to maxBusyThreads busy Threads (most recently
-// active first) and the total count of busy Threads. The caller holds mu.
+// holdsRestartLocked reports whether a restart waits for s. One that only
+// waits to start does not hold it: its place in the line is saved. The caller
+// holds mu.
+func (m *Manager) holdsRestartLocked(s *webSession) bool {
+	return s.runsOrWaitsLocked() && !m.onlyWaitsLocked(s)
+}
+
+// restartBusyLocked counts the Threads a restart waits for. The caller holds
+// mu.
+func (m *Manager) restartBusyLocked() int {
+	n := 0
+	for _, s := range m.sessions {
+		if m.holdsRestartLocked(s) {
+			n++
+		}
+	}
+	return n
+}
+
+// busyThreadsLocked returns up to maxBusyThreads Threads that hold a restart
+// (most recently active first) and their total count. The caller holds mu.
 func (m *Manager) busyThreadsLocked() ([]BusyThread, int) {
 	var sessions []*webSession
 	for _, s := range m.sessions {
-		if s.runsOrWaitsLocked() {
+		if m.holdsRestartLocked(s) {
 			sessions = append(sessions, s)
 		}
 	}
@@ -436,6 +462,7 @@ func (m *Manager) binaryLoop() {
 	defer poll.Stop()
 	tick := time.NewTicker(restartTick)
 	defer tick.Stop()
+	pending := false
 	for {
 		select {
 		case <-m.ctx.Done():
@@ -446,7 +473,19 @@ func (m *Manager) binaryLoop() {
 		case <-w.kick:
 		}
 		m.tryRestart()
+		if p := w.pending(); p != pending {
+			pending = p
+			m.restartChanged()
+		}
 	}
+}
+
+// restartChanged has the Threads that wait to start hold for a restart, or go
+// on once none is pending.
+func (m *Manager) restartChanged() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.startWaitingLocked()
 }
 
 // tryRestart begins a pending restart when no CLI update runs and either
@@ -462,7 +501,7 @@ func (m *Manager) tryRestart() {
 	}
 	if !w.forced() {
 		m.mu.Lock()
-		busy := m.busyTasksLocked()
+		busy := m.restartBusyLocked()
 		m.mu.Unlock()
 		if busy > 0 {
 			return
@@ -517,6 +556,7 @@ func (m *Manager) RequestRestart(ctx context.Context, now bool) (ServiceStatus, 
 		return ServiceStatus{}, err
 	}
 	m.tryRestart()
+	m.restartChanged()
 	return m.serviceStatus(), nil
 }
 
@@ -533,6 +573,7 @@ func (m *Manager) CancelRestart() (ServiceStatus, error) {
 	if !m.binary.cancel() {
 		m.disarmRestore()
 	}
+	m.restartChanged()
 	return m.serviceStatus(), nil
 }
 

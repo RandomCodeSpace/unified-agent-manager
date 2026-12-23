@@ -141,8 +141,11 @@ type webSession struct {
 	conv agentapi.Conversation
 	// gen identifies the current conversation; events from an older one are
 	// ignored.
-	gen     uint64
-	opening chan struct{}
+	gen uint64
+	// autopilotGen is the gen of the conversation in which a launch turned
+	// autopilot on (startAutopilotLocked).
+	autopilotGen uint64
+	opening      chan struct{}
 	// activeAt is when the open conversation last had an event, work or a
 	// viewer; zero until the idle sweep first sees it.
 	activeAt time.Time

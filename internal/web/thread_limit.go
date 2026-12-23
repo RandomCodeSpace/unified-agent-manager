@@ -22,6 +22,8 @@ import (
 // (changedLocked) and every other thing that may free a place calls
 // startWaitingLocked, which only kicks drains; a drain asks mayStartLocked
 // under the lock before it takes the prompt, so two never take one place.
+// thread_limit_events_test.go lists what each field read here holds back and
+// what calls startWaitingLocked at its end.
 
 // takesPlace reports whether s takes one of the limit's places: its turn
 // runs or is being started, also while its worktree is set up for it. A
@@ -107,6 +109,8 @@ func (m *Manager) waitingLocked(s *webSession) WaitingToStart {
 		return WaitingToStart{Reason: "thread", Thread: a.Thread, Title: a.Title, Ended: a.Ended}
 	case !m.canRunLocked(s):
 		return WaitingToStart{Reason: "account"}
+	case m.awaitsRestartLocked(s):
+		return WaitingToStart{Reason: "restart"}
 	}
 	return WaitingToStart{Reason: "limit", Limit: m.settings.ThreadLimit}
 }
@@ -118,7 +122,7 @@ func (m *Manager) mayStartLocked(s *webSession, q *QueuedPrompt) bool {
 	if s.goesOn(q) {
 		return true
 	}
-	if s.startAfter != nil {
+	if s.startAfter != nil || q.Waits && m.awaitsRestartLocked(s) {
 		return false
 	}
 	free := m.settings.ThreadLimit
@@ -147,18 +151,60 @@ func (m *Manager) newWaitsLocked(s *webSession, in turnInput, reqID string) bool
 // nextLocked reports whether only a place holds s's next prompt. The caller
 // holds mu.
 func (m *Manager) nextLocked(s *webSession) bool {
-	return m.inLineLocked(s) && s.startAfter == nil && m.canRunLocked(s)
+	return m.inLineLocked(s) && s.startAfter == nil && m.canRunLocked(s) && !m.awaitsRestartLocked(s)
+}
+
+// awaitsRestartLocked reports whether a planned restart of uam holds s, which
+// waits to start: the restart comes once the running turns ended, and the
+// line goes on after it. What the restart would lose starts before it. The
+// caller holds mu.
+func (m *Manager) awaitsRestartLocked(s *webSession) bool {
+	return m.binary != nil && m.binary.pending() && m.waitsLocked(s) && !s.goesOn(&s.queue[0]) && m.onlyWaitsLocked(s)
+}
+
+// onlyWaitsLocked reports whether s does nothing but wait to start, with
+// nothing in its queue that a restart of uam would lose or pause. The caller
+// holds mu.
+func (m *Manager) onlyWaitsLocked(s *webSession) bool {
+	if !m.waitsLocked(s) || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits || q.From != nil && q.From.Reply }) {
+		return false
+	}
+	// What else would keep it from being put away?
+	queue := s.queue
+	s.queue = nil
+	defer func() { s.queue = queue }()
+	return !s.runsOrWaitsLocked()
 }
 
 // startWaitingLocked starts the Threads that wait and now may start, in
-// their order. A spare call is harmless. The caller holds mu.
+// their order. A spare call is harmless, and cheap while no Thread waits. A
+// look that changes a Thread is called again from changedLocked: that is one
+// more look at the end, not one inside it. The caller holds mu.
 func (m *Manager) startWaitingLocked() {
-	if !m.lineOpen || m.closed {
+	if !m.lineOpen || m.closed || !m.lineUsed {
 		return
 	}
+	m.lineAgain = true
+	if m.lineLooking {
+		return
+	}
+	m.lineLooking = true
+	defer func() { m.lineLooking = false }()
+	for m.lineAgain {
+		m.lineAgain = false
+		m.lookAtLineLocked()
+	}
+}
+
+// lookAtLineLocked is one look at every Thread for startWaitingLocked. It
+// clears lineUsed when none waits.
+func (m *Manager) lookAtLineLocked() {
+	m.lineLooks++
+	used := false
 	var line []*webSession
 	limit, taken := m.settings.ThreadLimit, 0
 	for _, s := range m.sessions {
+		used = used || s.startAfter != nil || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Waits })
 		if s.startAfter != nil {
 			m.checkAfterLocked(s)
 		}
@@ -175,6 +221,7 @@ func (m *Manager) startWaitingLocked() {
 			line = append(line, s)
 		}
 	}
+	m.lineUsed = used
 	slices.SortFunc(line, func(a, b *webSession) int { return lineOrder(a, &a.queue[0], b, &b.queue[0]) })
 	for i, s := range line {
 		if limit == 0 || taken+i < limit || s.goesOn(&s.queue[0]) {
@@ -194,7 +241,7 @@ func (m *Manager) holdHeadLocked(s *webSession) {
 	for i := range s.queue {
 		s.queue[i].Waits = true
 	}
-	s.queueChanged = true
+	m.lineUsed, s.queueChanged = true, true
 	m.changedLocked(s, before)
 }
 
@@ -232,6 +279,9 @@ func (m *Manager) checkAfterLocked(s *webSession) {
 	case o.base == StateInterrupted:
 		next.Ended = "interrupted"
 	default:
+		if next.Ended == StageArchived {
+			next.Ended = "" // restored as finished
+		}
 		done = next.Ended == "" && len(o.queue) == 0
 	}
 	if !done && next == *s.startAfter {
@@ -296,6 +346,7 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	}
 	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: at, Waits: true, resume: r,
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
+	m.lineUsed = true
 	s.resumeTurn = r.state
 	if r.work != nil {
 		work := *r.work

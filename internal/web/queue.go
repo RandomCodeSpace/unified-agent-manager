@@ -31,8 +31,8 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	for _, q := range append(queue, s.queue...) {
 		// A spec step uam queued by itself is not kept: it was planned
 		// against a turn a restart ends. A continuation has its own mark
-		// (queueResumeLocked).
-		if (q.From == nil || q.Waits) && q.spec == nil && q.resume == nil {
+		// (queueResumeLocked), and a reply ends with its message.
+		if (q.From == nil || q.Waits && !q.From.Reply) && q.spec == nil && q.resume == nil {
 			out = append(out, q)
 		}
 	}
@@ -68,7 +68,7 @@ func (q *QueuedPrompt) wellFormed() bool {
 // waitedForAgent reports whether a saved prompt is one uam or another Thread
 // sent that waited to start.
 func (q *QueuedPrompt) waitedForAgent() bool {
-	return q.Waits && isPeerRequest(q.RequestID) && q.bounded()
+	return q.Waits && isPeerRequest(q.RequestID) && !strings.HasPrefix(q.RequestID, replyRequestPrefix) && q.bounded()
 }
 
 func (q *QueuedPrompt) bounded() bool {
@@ -90,6 +90,7 @@ func (m *Manager) enqueueLocked(s *webSession, in turnInput, uploads []*upload, 
 	q := QueuedPrompt{RequestID: reqID, Text: in.text, QueuedAt: m.now(), Files: in.files, Attachments: uploadInfos(uploads), Settings: *in.settings, CompactFirst: in.compactFirst, stopMark: in.stopMark, step: in.step, Waits: waits, Launch: in.launch, Routine: in.routine}
 	at := len(s.queue)
 	if waits {
+		m.lineUsed = true
 		// It takes over from a continuation, as it does once it is sent.
 		m.dropResumeLocked(s)
 		at = len(s.queue)
@@ -236,7 +237,7 @@ func (m *Manager) drain(s *webSession) {
 		return
 	}
 	head := s.queue[0]
-	reopens := s.conv == nil
+	autopilotOff := s.conv == nil || s.autopilotGen != s.gen
 	s.refused = false
 	if head.CompactFirst {
 		s.starting = true
@@ -300,8 +301,9 @@ func (m *Manager) drain(s *webSession) {
 		err = m.refuseSignedOut(s, &head.Settings)
 	}
 	refused := false
-	if head.Routine && reopens {
-		// The autopilot its launch turned on ended with the conversation.
+	if head.Routine && autopilotOff {
+		// The autopilot its launch turned on ended with its conversation, also
+		// when a page has opened that again since.
 		failed := m.openLocked(s, true)
 		if failed == nil {
 			failed = m.startAutopilotLocked(s, head.stopMark)
