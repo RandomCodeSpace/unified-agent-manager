@@ -1,6 +1,7 @@
 import type { Interaction, Item, Subagent, ToolCall } from '../../api';
 import { itemLive } from './activity.ts';
 import { lineCountsText } from '../cost.ts';
+import { plural } from '../plural.ts';
 import { openCall } from '../turnState.ts';
 import { specSkillWords } from '../spec.ts';
 import type { HookStep, TurnHooks } from '../specHooks.ts';
@@ -14,7 +15,6 @@ import {
   SEARCH_TOOLS,
   firstErrorLine,
   isUamCall,
-  noun,
   stepResult,
   toolLabel,
   uamToolWord,
@@ -175,10 +175,10 @@ export const STEP_CAP = 20;
 const CAP_TAIL = 12;
 
 const FOLD_LABEL: Record<NonNullable<StepWords['fold']>, (n: number) => string> = {
-  read: (n) => `Read ${noun(n, 'file')}`,
+  read: (n) => `Read ${plural(n, 'file')}`,
   search: (n) => `Searched ${n} times`,
-  edit: (n) => `Edited ${noun(n, 'file')}`,
-  command: (n) => `Ran ${noun(n, 'command')}`,
+  edit: (n) => `Edited ${plural(n, 'file')}`,
+  command: (n) => `Ran ${plural(n, 'command')}`,
 };
 export const foldLabel = (fold: NonNullable<StepWords['fold']>, n: number) => FOLD_LABEL[fold](n);
 

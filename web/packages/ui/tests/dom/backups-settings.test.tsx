@@ -2,10 +2,11 @@
 // preview page and the banner after the restart, through the in-browser fake (src/mock/backups.ts), which answers
 // in the backend's shapes (CONTRACT-backups.md "Changes from backend").
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { backupEventsFor } from '../../src/lib/backups';
 import { MOCK_PASSPHRASE } from '../../src/mock/backups';
+import { weightOf } from './look';
 import { withUam, fill, renderApp, type User } from './render';
 
 const OLD = 'uam-backup-2026-12-11-0915.tar.gz';
@@ -174,9 +175,9 @@ describe('Settings → Backups', () => {
     expect(button(`Restore ${AUTO}`).disabled).toBe(true);
     await waitFor(() => expect(screen.queryByText('Making backup…')).toBeNull(), { timeout: 3000 });
     const done = list().getAllByRole('listitem')[0];
-    expect(done.className).toContain('bg-fill');
     expect(within(done).getByText(/· 91\.8 MB ·/)).toBeTruthy();
-    expect(within(done).getByRole('link', { name: /^Download uam-backup-/ }).className).toContain('bg-accent-fill');
+    // The new one is the one to download.
+    expect(weightOf(within(done).getByRole('link', { name: /^Download uam-backup-/ }))).toBe('primary');
   });
 
   test('a running backup is a progress bar read out in steps; Cancel applies the page the server answers', async () => {
@@ -293,6 +294,24 @@ describe('Settings → Backups', () => {
     await user.click(button('Dismiss'));
     expect(screen.queryByText(IMPORTED)).toBeNull();
     expect(localStorage.getItem('uam.backups.seenImport')).toMatch(/^\d{4}-/);
+  });
+
+  test('once a restore has gone the catalogs are read again, and not while the page draws', async () => {
+    // No catalog yet: reading it again changes the app's own state, which a page must not do as it renders.
+    const meta = vi.spyOn(api, 'meta').mockRejectedValue(new Error('starting'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => {
+      meta.mockRestore();
+      errors.mockRestore();
+    });
+    const { user } = await openBackups('on');
+    await user.click(await screen.findByRole('button', { name: `Restore ${AUTO}` }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: `Restore ${AUTO}?` }));
+    const reads = meta.mock.calls.length;
+    await user.click(dialog.getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText(IMPORTED, undefined, { timeout: 5000 })).toBeTruthy();
+    await waitFor(() => expect(meta.mock.calls.length).toBe(reads + 1));
+    expect(errors.mock.calls.flat().filter((e) => /while rendering a different component/.test(String(e)))).toEqual([]);
   });
 
   test('while a restore runs everything else waits, and the restart row has no Cancel; a stalled wait can stop', async () => {

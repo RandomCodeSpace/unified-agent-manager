@@ -6,7 +6,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { ADVANCE_MS } from '../../src/components/composer/usePicks';
-import { LATE_CLICK_MS } from '../../src/components/Interactions';
+import { LATE_CLICK_MS } from '../../src/components/interactions/composerQuestion';
 import { PHONE } from '../../src/components/ui/dialog';
 import { composer, log, openMenu, openTask, readIt } from './render';
 
@@ -37,9 +37,9 @@ describe('answering from the composer', () => {
     // Nothing arrives staged: Answer waits for a pick or typed text; the text field is the other way to answer.
     expect(composer().placeholder).toBe('Or type your own answer…');
     expect(answerButton().getAttribute('aria-disabled')).toBe('true');
-    // Answer and Decline read in words, with the Button corners rather than a pill.
-    expect(answerButton().classList.contains('rounded-full')).toBe(false);
-    expect(declineButton().classList.contains('rounded-full')).toBe(false);
+    // Answer and Decline read in words, not as a send mark.
+    expect(answerButton().textContent).toContain('Answer');
+    expect(declineButton().textContent).toBe('Decline');
     const once = box().getByRole('radio', { name: 'Retry once' });
     const thrice = box().getByRole('radio', { name: 'Retry up to 3 times' });
     expect(once.getAttribute('aria-checked')).toBe('false');

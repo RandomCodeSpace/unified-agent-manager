@@ -39,7 +39,7 @@ import { Appear } from './ui/appear';
 import { Button } from './ui/button';
 import { PHONE } from './ui/dialog';
 import { PanelHead } from './ui/panel';
-import { plural } from './TimeSplit';
+import { plural } from '../lib/plural';
 import { AnchoredReader } from './ui/reader';
 import { Tip } from './ui/tooltip';
 

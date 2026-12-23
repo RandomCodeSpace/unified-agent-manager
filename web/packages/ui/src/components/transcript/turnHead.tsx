@@ -15,6 +15,7 @@ import {
 } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
 import { sameProps } from '../../lib/sameProps';
+import { plural } from '../../lib/plural';
 import { dateTime, useSecond } from '../common';
 import { DetailVisibility, useDisclosure } from '../Details';
 import { NoRecord, Receipts, useReceipts } from '../Receipts';
@@ -117,8 +118,6 @@ function timeSplit(timing: TurnTiming, entries: Entry[]): string {
     .filter(Boolean)
     .join(' · ');
 }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * A turn's end (DESIGN.md turn end), or while it runs its live line (`LiveLine`). Ended, one row: "28m · 2 files +52 −3 ›".

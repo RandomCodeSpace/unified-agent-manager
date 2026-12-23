@@ -14,7 +14,8 @@ import {
 import { cn } from '../lib/cn';
 import { formatCredits } from '../lib/cost';
 import { LineCounts, Note, Num, useApp } from './common';
-import { plural, shares, time, ToolTimes, useTimeSplit } from './TimeSplit';
+import { plural } from '../lib/plural';
+import { shares, time, ToolTimes, useTimeSplit } from './TimeSplit';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Meter } from './ui/meter';

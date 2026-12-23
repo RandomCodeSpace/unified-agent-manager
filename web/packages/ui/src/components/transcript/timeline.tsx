@@ -48,7 +48,7 @@ import { hookLabel, hookSkillCommand, type HookStep } from '../../lib/specHooks'
 import { openCall } from '../../lib/turnState';
 import { Highlighted, Markdown } from '../common';
 import { BodyNotice, useDisclosure, useItemBody } from '../Details';
-import { APPROVAL_ICONS } from '../Interactions';
+import { APPROVAL_ICONS } from '../interactions/parts';
 import { LiveOutput } from '../LiveOutput';
 import { SpecContext } from '../spec/useSpec';
 import { SubagentTag, useScope } from '../Subagents';

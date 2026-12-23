@@ -6,7 +6,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { api, type GitLabPipelineState, type Ship } from '../../src/api';
 import { GitLabItemsContext } from '../../src/components/GitLabStrip';
 import { LinksSection } from '../../src/components/workColumn/links';
-import { CICaption } from '../../src/components/transcript/childThread';
+import { CICaption } from '../../src/components/transcript/captions';
 import * as data from '../../src/mock/data';
 import { openMenu, openTask, sidebar, wide, withUam } from './render';
 

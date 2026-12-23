@@ -11,6 +11,7 @@ import {
   type SettingsPatch,
 } from '../api';
 import { cn } from '../lib/cn';
+import { plural } from '../lib/plural';
 import { Note, useApp } from './common';
 import { ChangeDialog, EffectChip, type Change } from './spec/ExtensionChange';
 import { OrgChip } from './spec/OrgFiles';
@@ -32,7 +33,6 @@ import { Switch } from './ui/switch';
 
 const CHIP =
   'rounded-full bg-fill px-2 font-normal tabular-nums aria-pressed:bg-tint-selected aria-pressed:text-ink pointer-coarse:min-h-11';
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 const sourceWord = (e: SpecExtension) => (e.builtin ? 'Built-in' : e.source);
 

@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import type { ModelCalls } from '../api';
-import { plural } from './TimeSplit';
+import { plural } from '../lib/plural';
 
 /**
  * The service's model calls in flight across its Threads (`model_calls`); null until a snapshot carries them, as from

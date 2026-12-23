@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import type { UtilityLog } from '../../src/api';
+import { isShown } from './look';
 import { renderApp } from './render';
 
 async function backgroundAI() {
@@ -133,7 +134,7 @@ describe('Background AI', () => {
     expect(uses.textContent).toBe(
       'Writes titles, suggested replies, notes and, for messages in another alphabet, branch names. Also investigates failed GitLab pipelines.',
     );
-    expect(uses.classList.contains('sr-only')).toBe(false);
+    expect(isShown(uses)).toBe(true);
     expect(help.textContent).toBe(
       "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None makes no such calls: a new thread then keeps its first message as the title.",
     );

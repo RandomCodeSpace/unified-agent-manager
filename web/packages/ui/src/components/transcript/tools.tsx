@@ -24,7 +24,7 @@ import { openCall } from '../../lib/turnState';
 import { ImageThumbs } from '../Attachments';
 import { CodeBlock, Highlighted, LineCounts, Markdown, Skeleton, StepDots, WorkdirContext } from '../common';
 import { BodyNotice, useBodyCopy, useDisclosure, useEditDiff, useItemBody } from '../Details';
-import { APPROVAL_ICONS } from '../Interactions';
+import { APPROVAL_ICONS } from '../interactions/parts';
 import { LiveOutput } from '../LiveOutput';
 import { Blocks } from '../ui/blocks';
 import { Button, rowClass } from '../ui/button';

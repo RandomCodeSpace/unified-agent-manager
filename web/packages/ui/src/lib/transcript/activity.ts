@@ -1,4 +1,5 @@
 import type { Interaction, Item, Subagent, TurnTiming } from '../../api';
+import { plural } from '../plural.ts';
 import { isRealUserTurn, openCall } from '../turnState.ts';
 import { askedOn, awaitsUser, isWork, questionOf, todoSql, type AskedQuestion, type Entry } from './interactions.ts';
 import {
@@ -9,7 +10,6 @@ import {
   isSubagentCall,
   isUamCall,
   mainArgument,
-  noun,
   stepResult,
   toolKind,
   toolLabel,
@@ -347,23 +347,23 @@ export function summarizeTurn(entries: Entry[], ctx: ActivityContext): TurnSumma
   const quiet = (text: string | 0, kind?: SummaryPart['kind']): SummaryPart | null =>
     text ? { text, tone: 'muted', ...(kind && { kind }) } : null;
   const parts = [
-    quiet(thoughts && noun(thoughts, 'thought')),
-    quiet(commands && noun(commands, 'command')),
-    quiet(changed.size && `${noun(changed.size, 'file')} changed`, 'changed'),
-    quiet(read.size && `${noun(read.size, 'file')} read`),
-    quiet(searches && noun(searches, 'search', 'searches')),
-    quiet(other && noun(other, 'tool')),
-    quiet(hooks && noun(hooks, 'hook')),
-    quiet(asked('answered') && `${noun(asked('answered'), 'question')} answered`),
-    quiet(asked('declined') && `${noun(asked('declined'), 'question')} declined`),
-    quiet(asked('cancelled') && `${noun(asked('cancelled'), 'question')} cancelled`),
-    quiet(decided && `${noun(decided, 'request')} decided`),
+    quiet(thoughts && plural(thoughts, 'thought')),
+    quiet(commands && plural(commands, 'command')),
+    quiet(changed.size && `${plural(changed.size, 'file')} changed`, 'changed'),
+    quiet(read.size && `${plural(read.size, 'file')} read`),
+    quiet(searches && plural(searches, 'search', 'searches')),
+    quiet(other && plural(other, 'tool')),
+    quiet(hooks && plural(hooks, 'hook')),
+    quiet(asked('answered') && `${plural(asked('answered'), 'question')} answered`),
+    quiet(asked('declined') && `${plural(asked('declined'), 'question')} declined`),
+    quiet(asked('cancelled') && `${plural(asked('cancelled'), 'question')} cancelled`),
+    quiet(decided && `${plural(decided, 'request')} decided`),
     failed && { text: `${failed} failed`, tone: 'error' as const, ...(reason && { reason }) },
     quiet(stopped && `${stopped} stopped`),
     quiet(noResult && `${noResult} without a result`),
     quiet(budgetStopped && `${budgetStopped} ${BUDGET_STOPPED}`),
-    quiet(asked('none') && `${noun(asked('none'), 'question')} not answered`),
-    quiet(images && noun(images, 'image')),
+    quiet(asked('none') && `${plural(asked('none'), 'question')} not answered`),
+    quiet(images && plural(images, 'image')),
     quiet(notes && (notes === 1 ? 'Progress update' : `${notes} progress updates`)),
   ].filter(Boolean) as SummaryPart[];
   return { parts, label: parts.map((p) => p.text).join(' · '), tone: activityTone(failed, waiting), count };

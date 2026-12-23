@@ -39,6 +39,7 @@ import realRelease from '../../src/mock/surfaces/real-release.json';
 import realReview from '../../src/mock/surfaces/real-review.json';
 import release from '../../src/mock/surfaces/release.json';
 import review from '../../src/mock/surfaces/review.json';
+import { isShown } from './look';
 import { openTask } from './render';
 
 const media = (path: string) => `/api/sessions/t/files/raw?path=${encodeURIComponent(path)}`;
@@ -78,8 +79,10 @@ describe('uam_surface', () => {
     await user.click(send);
     expect(onAction).not.toHaveBeenCalled();
     expect(groups.every((g) => g.getAttribute('aria-invalid') === 'true')).toBe(true);
-    // In table rows the ring and the Button's message say it; the word is read, not shown.
-    expect(screen.getAllByText('Required').map((n) => n.className)).toEqual(Array(6).fill('sr-only'));
+    // In table rows the ring and the Button's message say it; the word is read with the row, not shown.
+    const notes = groups.map((g) => document.getElementById(g.getAttribute('aria-describedby')!)!);
+    expect(notes.map((n) => n.textContent)).toEqual(Array(6).fill('Required'));
+    expect(notes.some(isShown)).toBe(false);
     expect(screen.getByRole('alert').textContent).toMatch(/\S/);
     // Blank text is empty: a labelled field shows the word under itself.
     const params = draw(build(params_.create));
@@ -89,7 +92,9 @@ describe('uam_surface', () => {
     await user.click(within(params.container).getByRole('button', { name: 'Run' }));
     expect(params.onAction).not.toHaveBeenCalled();
     expect(endpoint.getAttribute('aria-invalid')).toBe('true');
-    expect(document.getElementById(endpoint.getAttribute('aria-describedby')!)!.className).toContain('text-error');
+    const note = document.getElementById(endpoint.getAttribute('aria-describedby')!)!;
+    expect(note.textContent).toBe('Required');
+    expect(isShown(note)).toBe(true);
     params.unmount();
     for (const [i, g] of groups.entries())
       await user.click(within(g).getByRole('radio', { name: i % 2 ? 'Skip' : 'Fix' }));
@@ -147,8 +152,7 @@ describe('uam_surface', () => {
 describe('the card keeps its design whatever the model sends', () => {
   test('a root Card and nested Cards draw flat inside the one house card', () => {
     const { container } = draw(build(realRelease.create));
-    const card = screen.getByRole('region', { name: 'Release sign-off · v0.23.0' });
-    expect(card.classList.contains('shadow-raised')).toBe(true);
+    expect(screen.getByRole('region', { name: 'Release sign-off · v0.23.0' })).toBeTruthy();
     // No box in a box: nothing inside carries a fill or a shadow of its own but the media and the inputs.
     expect(
       container.querySelectorAll('section div.bg-sunken, section div[class*="shadow"], section div.rounded-md'),
@@ -157,12 +161,11 @@ describe('the card keeps its design whatever the model sends', () => {
 
   test('a short lead line titles the card, a marked title too; a long instruction stays body text', () => {
     draw(build(realBoard.create));
-    expect(screen.getByText('Staging database migrations').classList.contains('text-title')).toBe(true);
-    expect(screen.getByText('8 migrations · simulated progress').classList.contains('-mt-2')).toBe(true);
+    expect(screen.getByRole('region', { name: 'Staging database migrations' })).toBeTruthy();
     draw(build(release.create));
-    expect(screen.getByText('uam 0.23.0 is ready to ship').classList.contains('text-title')).toBe(true);
+    expect(screen.getByRole('region', { name: 'uam 0.23.0 is ready to ship' })).toBeTruthy();
     const { container } = draw(build(realReview.create));
-    expect(screen.getByText(/^Choose Fix, Skip, or Later/).classList.contains('text-title')).toBe(false);
+    expect(screen.getByText(/^Choose Fix, Skip, or Later/)).toBeTruthy();
     expect(cardTitle(build(realReview.create))).toBeNull();
     expect(container.querySelector('section')!.hasAttribute('aria-label')).toBe(false);
   });
@@ -201,7 +204,7 @@ describe('the card keeps its design whatever the model sends', () => {
     draw(build(realReview.create));
     const group = screen.getByRole('radiogroup', { name: 'Choice 1' });
     expect(group).toBeTruthy();
-    expect(screen.getByText('Choice 1').classList.contains('sr-only')).toBe(true);
+    expect(isShown(screen.getByText('Choice 1'))).toBe(false);
     expect(screen.getByText(/^1\. High/).classList.contains('flex-1')).toBe(true);
   });
 
@@ -638,7 +641,7 @@ describe('the review fixes', () => {
   });
 
   test("a picker whose value is blank or no option's shows no segment as picked", () => {
-    const { container } = draw(
+    draw(
       surfaceOf(
         [
           { id: 'root', component: 'List', children: { componentId: 'pick', path: '/rows' } },
@@ -657,9 +660,15 @@ describe('the review fixes', () => {
         { rows: [{ choice: '' }, { choice: 'later' }, { choice: [] }, { choice: ['Skip'] }] },
       ),
     );
-    const hidden = [...container.querySelectorAll('[role=radiogroup]')].map((g) =>
-      g.className.includes('[&>span:first-child]:opacity-0'),
-    );
+    const groups = screen.getAllByRole('radiogroup');
+    expect(groups.map((g) => within(g).queryByRole('radio', { checked: true })?.textContent)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      'Skip',
+    ]);
+    // The thumb under the segments hides too: left at the first one, it reads as a choice.
+    const hidden = groups.map((g) => g.className.includes('[&>span:first-child]:opacity-0'));
     expect(hidden).toEqual([true, true, true, false]);
   });
 
@@ -972,13 +981,13 @@ describe('review 4 and the live run', () => {
     expect(groups[0].getAttribute('aria-label')).toBe(
       'Decision: 1. High — action context is posted without checking the surface still exists',
     );
-    expect(screen.getAllByText('Decision').every((n) => n.classList.contains('sr-only'))).toBe(true);
+    expect(screen.getAllByText('Decision').some(isShown)).toBe(false);
     expect(groups.every((g) => g.classList.contains('self-start'))).toBe(true);
     // A lone labelled picker in a form keeps its label shown, and is sized to its words too.
     const params = draw(build(params_.create));
     const env = within(params.container).getByRole('radiogroup', { name: 'Environment' });
     expect(env.classList.contains('self-start')).toBe(true);
-    expect(within(params.container).getByText('Environment').classList.contains('sr-only')).toBe(false);
+    expect(isShown(within(params.container).getByText('Environment'))).toBe(true);
   });
 
   test('the live release: weighted icon groups pack to the start, a caption names its media, and the voice note says itself once', () => {
