@@ -105,7 +105,7 @@ func (p *webProvider) CLIRelease(ctx context.Context) (agentapi.CLIRelease, erro
 	if err != nil {
 		return rel, err
 	}
-	if rel.Installed, err = cliVersion(ctx, inst.path); err != nil {
+	if rel.Installed, err = askVersion(ctx, inst.path); err != nil {
 		return rel, err
 	}
 	if belowMinimum(rel.Installed) {
@@ -585,7 +585,11 @@ func npmFor(ctx context.Context, path, target string) (npm, manual string, err e
 // --no-auto-update; without it the npm loader may report a newer
 // self-update it downloaded instead of the binary the SDK runs.
 func cliVersion(ctx context.Context, path string) (string, error) {
-	out, err := runCLI(ctx, cliCommandTimeout, path, "--no-auto-update", "--version")
+	limit := cliCommandTimeout
+	if end, ok := ctx.Deadline(); ok {
+		limit = max(limit, time.Until(end)) // a caller that waits longer for a slow machine decides
+	}
+	out, err := runCLI(ctx, limit, path, "--no-auto-update", "--version")
 	if err != nil {
 		return "", fmt.Errorf("copilot --version: %w", err)
 	}

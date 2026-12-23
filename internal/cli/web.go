@@ -165,7 +165,12 @@ var copilotSetup = copilot.CheckSetup
 // service runs without it, so this is a note, not a failure.
 func printCopilotSetup(ctx context.Context) {
 	problem, fix := copilotSetup(ctx)
-	if problem == "" {
+	switch problem {
+	case "":
+		return
+	case copilot.SlowStart:
+		// Nothing to do in this shell: the service asks again by itself.
+		fmt.Printf("\n%s\n", problem)
 		return
 	}
 	fmt.Printf("\nCopilot is not ready: %s.\n", problem)

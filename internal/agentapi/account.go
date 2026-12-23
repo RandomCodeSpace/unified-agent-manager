@@ -14,6 +14,10 @@ var (
 	// when the installed runtime CLI is older than the oldest release this
 	// uam drives: the provider cannot start until the CLI is updated.
 	ErrCLITooOld = errors.New("the provider's CLI is too old")
+	// ErrNoAnswer is matched, through errors.Is, by Provider.Check's error
+	// when the runtime did not answer in time. It says nothing about whether
+	// the provider can run: the service keeps what it knew and asks again.
+	ErrNoAnswer = errors.New("the provider's CLI did not answer in time")
 	// ErrEnvAccount refuses a sign-in or sign-out while a token in the
 	// service environment takes precedence over any stored sign-in.
 	ErrEnvAccount = errors.New("a token in the service environment takes precedence")

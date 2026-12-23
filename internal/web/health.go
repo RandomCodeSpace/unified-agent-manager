@@ -221,6 +221,8 @@ func checkCLISetup(ctx context.Context, p agentapi.Provider, in agentapi.CLIInsp
 	switch {
 	case !setup.Found:
 		c.Text, c.Fix, c.Page = "Not installed, or not on the PATH of UAM.", "On the server, run "+setup.Install+"."+again, ""
+	case errors.Is(setup.Err, agentapi.ErrNoAnswer):
+		c.State, c.Text = healthLook, shortError(setup.Err)
 	case setup.Err != nil:
 		c.Text, c.Detail = "The installed CLI does not start.", shortError(setup.Err)
 	case setup.TooOld:

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -89,6 +90,7 @@ func TestHealthOfTheCLIAndNode(t *testing.T) {
 	cli := func(setup agentapi.CLISetup) HealthCheck { return check(setup)[0] }
 	cli(agentapi.CLISetup{}).is(t, "missing", healthBroken, "Not installed", "npm install -g it", "uam web stop")
 	cli(agentapi.CLISetup{Found: true, Err: errors.New("exit 1")}).is(t, "failing", healthBroken, "does not start", "exit 1", "fake")
+	cli(agentapi.CLISetup{Found: true, Err: fmt.Errorf("slow: %w", agentapi.ErrNoAnswer)}).is(t, "slow", healthLook, "slow", "fake")
 	cli(agentapi.CLISetup{Found: true, Installed: "1.0.90", TooOld: true}).is(t, "old", healthBroken, "1.0.90 is installed", "needs 1.0.127", "fake")
 	ok := agentapi.CLISetup{Found: true, Installed: "1.0.130"}
 	cli(ok).is(t, "current", healthOK, "1.0.130 is installed")

@@ -160,6 +160,17 @@ Then start uam web again from this shell: uam web stop && uam web
 	}
 }
 
+// A Copilot CLI that is only slow asks nothing of the owner: the service
+// asks it again, in the browser's words.
+func TestWebStartSaysThatCopilotIsSlow(t *testing.T) {
+	old := copilotSetup
+	copilotSetup = func(context.Context) (string, []string) { return copilot.SlowStart, nil }
+	t.Cleanup(func() { copilotSetup = old })
+	if out := captureCLIStdout(t, func() { printCopilotSetup(context.Background()) }); out != "\nCopilot is slow to start. UAM tries again.\n" {
+		t.Fatalf("start output = %q", out)
+	}
+}
+
 // The service runs in the user's home, not the directory uam web was started
 // from, so it keeps working once that directory is deleted; relative path
 // settings still mean what they meant there.
