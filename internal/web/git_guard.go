@@ -47,53 +47,234 @@ var wrapperSpecs = map[string]wrapperSpec{
 	"unbuffer": {},
 }
 
-// walkShellCalls gives fn each command of a shell call, and of the keys a
-// write_bash call sends to a running shell, until fn refuses one.
-func walkShellCalls(use agentapi.ToolUse, fn func(words []string, assigns []*syntax.Assign) string) string {
-	command, _ := use.Args["command"].(string)
+// shellCall is one command of a script: its words, the variables set for it
+// as NAME=value, and the folder it runs in, which moved says the script
+// changed to. A folder the script does not spell out leaves dir as it was.
+type shellCall struct {
+	words, env []string
+	dir, back  string
+	moved      bool
+}
+
+// walkShellCalls gives fn each command of a shell call that starts in dir,
+// and of the keys a write_bash call sends to a running shell, until fn
+// refuses one.
+func walkShellCalls(use agentapi.ToolUse, dir string, fn func(shellCall) string) string {
+	return walkShellScript(shellText(use), 2, shellCall{dir: dir, back: dir}, fn)
+}
+
+// shellText is the text a shell reads of a shell call, or of the keys a
+// write_bash call sends to one; "" for another tool.
+func shellText(use agentapi.ToolUse) string {
+	text, _ := use.Args["command"].(string)
 	if use.Tool == "write_bash" {
 		input, _ := use.Args["input"].(string)
-		command = strings.ReplaceAll(input, "{enter}", "\n")
+		return strings.ReplaceAll(input, "{enter}", "\n")
 	} else if permissionToolKind(use.Tool) != "shell" {
 		return ""
 	}
-	return walkShellScript(command, 2, fn)
+	return text
 }
 
-// walkShellScript is walkShellCalls for one script; it follows the script
-// of a literal sh -c call depth levels down.
-func walkShellScript(script string, depth int, fn func(words []string, assigns []*syntax.Assign) string) string {
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
-	if err != nil {
-		return ""
+// shellPart is text a shell reads as one script; file is nil when it does
+// not parse.
+type shellPart struct {
+	text string
+	file *syntax.File
+}
+
+// shellParts are text whole, or each line of it when it does not parse: a
+// shell runs the lines before and, at a prompt, after one it cannot read.
+func shellParts(text string) []shellPart {
+	parse := func(text string) *syntax.File {
+		if f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(text), ""); err == nil {
+			return f
+		}
+		return nil
 	}
+	if f := parse(text); f != nil {
+		return []shellPart{{text, f}}
+	}
+	var parts []shellPart
+	for line := range strings.SplitSeq(text, "\n") {
+		parts = append(parts, shellPart{line, parse(line)})
+	}
+	return parts
+}
+
+// walkShellScript is walkShellCalls for one script that starts as at says;
+// it follows the script of a literal sh -c call depth levels down.
+func walkShellScript(script string, depth int, at shellCall, fn func(shellCall) string) string {
 	deny := ""
-	syntax.Walk(f, func(n syntax.Node) bool {
-		if c, ok := n.(*syntax.CallExpr); ok && deny == "" {
-			words := make([]string, len(c.Args))
-			for i, w := range c.Args {
-				words[i] = glabLiteral(w.Parts)
-			}
-			words, script := unwrapShellCall(words)
-			if script == 0 {
-				script = shellScriptAt(words)
-			}
-			if script > 0 && depth > 0 {
-				// Keep literal commands on either side of an expansion,
-				// just as the permission check reads the script.
-				arg := c.Args[len(c.Args)-len(words)+script]
-				for _, inner := range wordTexts(arg.Parts, nil, new(bool)) {
-					if deny = walkShellScript(inner, depth-1, fn); deny != "" {
-						break
-					}
-				}
-			} else {
-				deny = fn(words, c.Assigns)
+	read := func(c *syntax.CallExpr) {
+		words := make([]string, len(c.Args))
+		for i, w := range c.Args {
+			words[i] = glabLiteral(w.Parts)
+		}
+		if at.changes(words, c.Assigns) {
+			return
+		}
+		call := at
+		for _, a := range c.Assigns {
+			call.env = append(slices.Clip(call.env), assignText(a))
+		}
+		if text := envScript(words); text != "" && depth > 0 {
+			deny = walkShellScript(text, depth-1, call, fn)
+			return
+		}
+		inner, script := unwrapShellCall(words)
+		if script == 0 {
+			script = shellScriptAt(inner)
+		}
+		// What env sets for the command it runs.
+		for i, w := range words[:len(words)-len(inner)] {
+			switch name, value, _ := strings.Cut(w, "="); {
+			case isGitEnv(name):
+				call.env = append(slices.Clip(call.env), w)
+			case name == "--chdir":
+				call.cd(value)
+			case w == "-C" && i+1 < len(words):
+				call.cd(words[i+1])
 			}
 		}
-		return deny == ""
-	})
+		if call.words = inner; script == 0 || depth == 0 {
+			deny = fn(call)
+			return
+		}
+		// Keep literal commands on either side of an expansion, just as the
+		// permission check reads the script.
+		arg := c.Args[len(c.Args)-len(inner)+script]
+		for _, text := range wordTexts(arg.Parts, nil, new(bool)) {
+			if deny == "" {
+				deny = walkShellScript(text, depth-1, call, fn)
+			}
+		}
+	}
+	for _, part := range shellParts(script) {
+		if part.file == nil {
+			continue
+		}
+		// A shell of its own (a subshell, a pipe) leaves the folder and
+		// variables of the one around it alone.
+		var around []*shellCall
+		syntax.Walk(part.file, func(n syntax.Node) bool {
+			var keep *shellCall
+			own := false
+			switch n := n.(type) {
+			case nil:
+				if keep, around = around[len(around)-1], around[:len(around)-1]; keep != nil {
+					at = *keep
+				}
+				return true
+			case *syntax.Subshell, *syntax.CmdSubst, *syntax.ProcSubst:
+				own = true
+			case *syntax.Stmt:
+				own = n.Background
+			case *syntax.BinaryCmd:
+				own = n.Op == syntax.Pipe || n.Op == syntax.PipeAll
+			case *syntax.DeclClause:
+				at.changes(nil, n.Args)
+			}
+			if own {
+				before := at
+				keep = &before
+			}
+			if c, ok := n.(*syntax.CallExpr); ok && deny == "" {
+				read(c)
+			}
+			if deny == "" {
+				around = append(around, keep)
+			}
+			return deny == ""
+		})
+	}
 	return deny
+}
+
+// changes follows a command that changes the folder or the git variables of
+// the shell itself, and reports whether it is one.
+func (c *shellCall) changes(words []string, assigns []*syntax.Assign) bool {
+	if len(words) == 0 {
+		for _, a := range assigns {
+			if a.Name != nil && a.Value != nil && isGitEnv(a.Name.Value) {
+				c.env = append(slices.Clip(c.env), assignText(a))
+			}
+		}
+		return true
+	}
+	target := slices.IndexFunc(words[1:], func(w string) bool { return w == "-" || !strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "+") })
+	switch words[0] {
+	case "unset":
+		c.env = slices.DeleteFunc(slices.Clone(c.env), func(e string) bool {
+			name, _, _ := strings.Cut(e, "=")
+			return slices.Contains(words[1:], name)
+		})
+	case "popd":
+		c.cd("-")
+	case "cd", "pushd":
+		if target >= 0 {
+			c.cd(words[target+1])
+		} else if words[0] == "cd" {
+			c.cd("~")
+		} else {
+			c.cd("-")
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// cd moves c to target, read from its folder; "-" is the folder before.
+func (c *shellCall) cd(target string) {
+	if target == "" {
+		return // the shell computes it
+	}
+	next := c.back
+	if target != "-" {
+		if next = gitTargetDir(target, ""); next == "" {
+			next = resolvedPath(rawJoin(c.dir, target))
+		}
+	}
+	c.dir, c.back, c.moved = next, c.dir, true
+}
+
+// assignText is a as NAME=value, the value empty when the shell computes it.
+func assignText(a *syntax.Assign) string {
+	if a.Name == nil || a.Value == nil {
+		return ""
+	}
+	return a.Name.Value + "=" + glabLiteral(a.Value.Parts)
+}
+
+// envSplits reports the option of env that splits a text into a command.
+func envSplits(arg string) bool {
+	return strings.HasPrefix(arg, "--sp") || len(arg) > 1 && arg[0] == '-' && arg[1] != '-' && strings.Contains(arg, "S")
+}
+
+// envScript is the text env -S runs as a command, the words after it added;
+// "" for another command.
+func envScript(words []string) string {
+	e := slices.IndexFunc(words, func(w string) bool { return path.Base(w) == "env" })
+	if e < 0 || e > 0 && !slices.Contains(shellWrappers, path.Base(words[0])) {
+		return ""
+	}
+	for i := e + 1; i < len(words) && (strings.HasPrefix(words[i], "-") || strings.Contains(words[i], "=")); i++ {
+		if !envSplits(words[i]) {
+			continue
+		}
+		_, text, _ := strings.Cut(words[i], map[bool]string{true: "=", false: "S"}[strings.HasPrefix(words[i], "--")])
+		rest := words[i+1:]
+		if text == "" && len(rest) > 0 {
+			text, rest = rest[0], rest[1:]
+		}
+		for _, w := range rest {
+			quoted, _ := syntax.Quote(w, syntax.LangBash)
+			text += " " + quoted
+		}
+		return text
+	}
+	return ""
 }
 
 // wrapperCommandAt returns the index of the command a wrapper in wrapperSpecs
@@ -216,25 +397,28 @@ func shellScriptAt(words []string) int {
 }
 
 // The main agent in Allow all can target other folders. It still follows
-// the branch, shared checkout and destructive command rules.
+// the branch, shared checkout and destructive command rules. known reports
+// a folder of a Project or of a Thread's worktree: a git command that a cd
+// takes there is outside worktree, and one in a throwaway folder is not.
 type gitGuard struct {
 	worktree, specs, folder string
 	across, readAcross      bool
-	shared                  func(dir string) bool
+	shared, known           func(dir string) bool
 	otherCheckout           func(dir string) bool
 }
 
 // gitGuardToolUse checks direct Git calls. It cannot interpret every shell command.
 func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
-	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
+	return walkShellCalls(use, cmp.Or(use.Workdir, g.folder, g.worktree), func(call shellCall) string {
+		words := call.words
 		sub, args := gitSubcommand(words)
 		// A literal git -C /path command can act on an independent checkout.
 		// Keep the caller's protections for relative paths, overrides and unknown targets.
-		other := g.across && g.otherCheckout != nil && len(assigns) == 0 && len(words)-len(args) == 4 &&
+		other := g.across && g.otherCheckout != nil && len(call.env) == 0 && len(words)-len(args) == 4 &&
 			words[1] == "-C" && path.IsAbs(words[2]) && gitSharedCall(sub, args) != "" && g.otherCheckout(words[2])
 		if g.worktree != "" && !other {
-			if !g.across && (!g.readAcross || !gitInspection(words, assigns)) {
-				if deny := gitScopeCall(words, assigns, use.Workdir, g.worktree, g.specs); deny != "" {
+			if !g.across && (!g.readAcross || !gitInspection(call)) {
+				if deny := gitScopeCall(call, g); deny != "" {
 					return deny
 				}
 			}
@@ -242,7 +426,7 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 				return gitGuardLead + "this thread's worktree stays on its own branch. Use a separate checkout for another branch. To bring a file back, use git restore <file>."
 			}
 		}
-		if deny := gitGuardCall(words); deny != "" {
+		if deny := gitGuardCall(words, call.env); deny != "" {
 			if g.across {
 				switch sub {
 				case "reset", "restore", "branch", "worktree":
@@ -253,11 +437,15 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 		}
 		// Look up other Threads only for commands that could take their work.
 		if deny := gitSharedCall(sub, args); deny != "" && g.shared != nil {
-			if !other && g.worktree == "" && g.shared(g.folder) {
+			folder := g.folder
+			if call.moved {
+				folder = call.dir
+			}
+			if !other && g.worktree == "" && g.shared(folder) {
 				return deny
 			}
 			if g.across {
-				return gitTargets(words, assigns, cmp.Or(use.Workdir, g.folder), func(_, value, target string) string {
+				return gitTargets(call, func(_, value, target string) string {
 					if target = gitTargetDir(value, target); target != "" && g.shared(target) {
 						return deny
 					}
@@ -293,7 +481,7 @@ func gitChangesBranch(sub string, args []string) bool {
 		return sub == "switch"
 	}
 	opts := gitOptions(args)
-	if len(opts) != len(args) || shortFlag(opts, 'p', "bB") || longOption(opts, "--patch") || longOption(opts, "--ours") || longOption(opts, "--theirs") {
+	if len(args) > len(opts)+1 || shortFlag(opts, 'p', "bB") || longOption(opts, "--patch") || longOption(opts, "--ours") || longOption(opts, "--theirs") {
 		return false
 	}
 	if shortOption(opts, 'b') || shortOption(opts, 'B') || longOption(opts, "--detach") || longOption(opts, "--orphan") {
@@ -333,8 +521,8 @@ func noPushToolUse(use agentapi.ToolUse, branch string) string {
 	if branch == "" {
 		return ""
 	}
-	return walkShellCalls(use, func(words []string, _ []*syntax.Assign) string {
-		return noPushCall(words, branch)
+	return walkShellCalls(use, use.Workdir, func(call shellCall) string {
+		return noPushCall(call.words, branch)
 	})
 }
 
@@ -401,8 +589,18 @@ func gitSubcommand(words []string) (string, []string) {
 	return words[i], words[i+1:]
 }
 
+// isBlanketPath reports a path that names a whole folder, however it is
+// spelled: ., ././, * or one of those from the top of the checkout.
 func isBlanketPath(a string) bool {
-	return a == "." || a == "./" || a == "*" || a == ":/"
+	rest, top := strings.CutPrefix(a, ":/")
+	if !top {
+		rest, top = strings.CutPrefix(a, ":(top)")
+	}
+	if rest == "" {
+		return top
+	}
+	rest = path.Clean(rest)
+	return rest == "." || rest == "*"
 }
 
 // gitOptions is the part of args before --, where git reads options.
@@ -471,16 +669,19 @@ func longOption(opts []string, name string) bool {
 
 // gitGuardCall checks one parsed command; quoted text such as a commit
 // message is a single word, so it never matches.
-func gitGuardCall(words []string) string {
+func gitGuardCall(words, env []string) string {
 	sub, args := gitSubcommand(words)
 	if sub == "" {
 		return ""
 	}
-	global := words[1 : len(words)-len(args)-1]
-	for i := 0; i+1 < len(global); i++ {
-		if global[i] == "-c" && strings.HasPrefix(strings.ToLower(global[i+1]), "alias.") {
-			return gitGuardLead + "run the git command itself, not an alias set with -c alias.*: uam cannot read what an alias runs."
-		}
+	sets := func(prefix string) bool {
+		return slices.ContainsFunc(gitSettings(words[1:len(words)-len(args)-1], env), func(s string) bool { return strings.HasPrefix(s, prefix) })
+	}
+	if sets("alias.") {
+		return gitGuardLead + "run the git command itself, not an alias set with -c alias.*: uam cannot read what an alias runs."
+	}
+	if sets("core.hookspath") && slices.Contains([]string{"commit", "push", "merge", "rebase", "am"}, sub) {
+		return gitGuardLead + "another core.hooksPath skips the checks the hooks run; fix what they report instead."
 	}
 	opts := gitCommandOptions(sub, args)
 	short := func(flag byte) bool { return shortOption(opts, flag) }
@@ -498,7 +699,7 @@ func gitGuardCall(words []string) string {
 			return gitGuardLead + "git reset --hard or --merge discards uncommitted work, including other Threads' in a shared folder; use git restore <file> for your own files, or commit first."
 		}
 	case "clean":
-		if short('f') || long("--force") {
+		if short('f') || long("--force") || sets("clean.requireforce") && !short('n') && !long("--dry-run") {
 			return gitGuardLead + "git clean with force deletes untracked files with no undo; run git clean -n to preview, then remove named files."
 		}
 	case "checkout", "switch":
@@ -557,12 +758,13 @@ func gitGlobalTakesValue(word string) bool {
 
 // Share the specs repository's read-only argument rules. A command name
 // alone is insufficient: even git diff can write a file with --output.
-func gitInspection(words []string, assigns []*syntax.Assign) bool {
+func gitInspection(call shellCall) bool {
+	words := call.words
 	if len(words) == 0 || !isGitWord(words[0]) || slices.Contains(words, "") {
 		return false
 	}
-	for _, a := range assigns {
-		if a.Name == nil || !slices.Contains(gitScopeEnv, a.Name.Value) {
+	for _, e := range call.env {
+		if name, _, _ := strings.Cut(e, "="); !slices.Contains(gitScopeEnv, name) {
 			return false
 		}
 	}
@@ -586,33 +788,68 @@ func gitInspection(words []string, assigns []*syntax.Assign) bool {
 // repository or working tree.
 var gitScopeEnv = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}
 
-// gitScopeCall refuses a git command whose -C, --git-dir, --work-tree,
-// -c core.worktree or GIT_DIR-like assignment names a folder outside scope,
-// the Thread's worktree; relative values are read from dir (scope when
-// unknown), after any earlier -C. A value starting with ~ is taken as
-// outside: the shell expands it to the home folder. A folder in specs, the
-// Thread's Project folder in its specs repo ("" for none), is allowed.
-func gitScopeCall(words []string, assigns []*syntax.Assign, dir, scope, specs string) string {
-	if len(words) == 0 || path.Base(words[0]) != "git" {
-		return ""
+// isGitEnv reports a variable that points git at another repository or
+// gives it a setting.
+func isGitEnv(name string) bool {
+	return slices.Contains(gitScopeEnv, name) || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || name == "GIT_CONFIG_PARAMETERS"
+}
+
+// gitSettings are the settings a git command is given for itself, by its
+// options before the command or by env, in lower case.
+func gitSettings(global, env []string) (settings []string) {
+	for i, w := range global {
+		if value, ok := strings.CutPrefix(w, "--config-env="); ok {
+			settings = append(settings, strings.ToLower(value))
+		} else if i > 0 && (global[i-1] == "-c" || global[i-1] == "--config-env") {
+			settings = append(settings, strings.ToLower(w))
+		}
 	}
-	scope = resolvedPath(scope)
-	return gitTargets(words, assigns, cmp.Or(dir, scope), func(flag, value, target string) string {
-		if target != "" && (withinOwnDir(scope, target) || specs != "" && withinDir(specs, target)) {
+	for _, e := range env {
+		if name, value, _ := strings.Cut(e, "="); isGitEnv(name) && !slices.Contains(gitScopeEnv, name) {
+			for _, setting := range strings.Fields(value) {
+				settings = append(settings, strings.ToLower(strings.Trim(setting, "'")))
+			}
+		}
+	}
+	return settings
+}
+
+// gitScopeCall refuses a git command whose -C, --git-dir, --work-tree,
+// -c core.worktree or GIT_DIR-like variable names a folder outside g's
+// worktree, or that a cd takes to one of UAM's other folders; relative
+// values are read from the call's folder, after any earlier -C. A value
+// starting with ~ is taken as outside: the shell expands it to the home
+// folder. A folder in specs, the Thread's Project folder in its specs repo
+// ("" for none), is allowed.
+func gitScopeCall(call shellCall, g gitGuard) string {
+	scope := resolvedPath(g.worktree)
+	return gitTargets(call, func(flag, value, target string) string {
+		if target != "" && (withinOwnDir(scope, target) || g.specs != "" && withinDir(g.specs, target)) ||
+			flag == gitMoved && (g.known == nil || !g.known(target)) {
 			return ""
 		}
 		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree. Report additional work to your parent or main agent if delegated.", flag, value, scope)
 	})
 }
 
+// gitMoved is the flag gitTargets gives for the folder a cd changed to.
+const gitMoved = "in"
+
 // gitTargets calls check with each folder a git command's -C, --git-dir,
-// --work-tree, -c core.worktree or GIT_DIR-like assignment names, and
-// returns its first refusal. target is the value read from dir, after any
+// --work-tree, -c core.worktree or GIT_DIR-like variable names, and with the
+// one a cd before it changed to when no -C follows; it returns the first
+// refusal. target is the value read from the call's folder, after any
 // earlier -C, with its links resolved; it is "" for a value starting with
 // ~, which the shell expands. Empty values are skipped.
-func gitTargets(words []string, assigns []*syntax.Assign, dir string, check func(flag, value, target string) string) string {
+func gitTargets(call shellCall, check func(flag, value, target string) string) string {
+	words, dir := call.words, call.dir
 	if len(words) == 0 || path.Base(words[0]) != "git" {
 		return ""
+	}
+	if call.moved && !slices.Contains(words[:min(len(words), 3)], "-C") {
+		if deny := check(gitMoved, dir, dir); deny != "" {
+			return deny
+		}
 	}
 	outside := func(flag, value string) string {
 		if value == "" {
@@ -624,9 +861,9 @@ func gitTargets(words []string, assigns []*syntax.Assign, dir string, check func
 		}
 		return check(flag, value, target)
 	}
-	for _, a := range assigns {
-		if a.Name != nil && slices.Contains(gitScopeEnv, a.Name.Value) && a.Value != nil {
-			if deny := outside(a.Name.Value+"=", glabLiteral(a.Value.Parts)); deny != "" {
+	for _, e := range call.env {
+		if name, value, _ := strings.Cut(e, "="); slices.Contains(gitScopeEnv, name) {
+			if deny := outside(name+"=", value); deny != "" {
 				return deny
 			}
 		}

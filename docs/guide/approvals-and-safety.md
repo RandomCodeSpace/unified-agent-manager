@@ -250,7 +250,8 @@ UAM refuses common Git commands that could lose work or bypass checks.
 Follow the alternative in the refusal. Stage specific paths instead of
 `git add .`, avoid blanket restores and hard resets, and use a named
 stash with explicit paths. Unprotected force pushes, remote branch
-deletion and `--no-verify` can also be refused.
+deletion, `--no-verify` and another `core.hooksPath` for one command can
+also be refused.
 
 In an Allow all Thread you started, the main agent checks for a safe
 alternative first. When your request still requires one of these actions,
@@ -283,8 +284,9 @@ avoid branch changes, `git commit -a`, unscoped `git add -u` and
 stashing without paths. Commit only your files.
 
 A Thread in its own worktree should stay on its branch. UAM checks
-direct Git commands for changes of checkout, but cannot follow every
-directory change inside a shell. If the creating Thread will merge
+direct Git commands for changes of checkout. It follows `cd` and
+variables such as `GIT_DIR` when the command spells out the folder, but
+not a folder the shell computes. If the creating Thread will merge
 the branch, commit there and report back. Pushing or opening a pull
 or merge request from the child is refused.
 

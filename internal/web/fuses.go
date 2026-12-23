@@ -145,6 +145,11 @@ func (m *Manager) gitDenyLocked(s *webSession, use agentapi.ToolUse) func(contex
 		deny := gitGuardToolUse(use, gitGuard{
 			worktree: scope, specs: specs, across: across, readAcross: readAcross, folder: folder,
 			shared: func(dir string) bool { return m.sharesFolder(ctx, s, dir) },
+			known: func(dir string) bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				return m.editProjectLocked(dir) != nil
+			},
 			otherCheckout: func(dir string) bool {
 				target := gitCheckout(ctx, dir)
 				return target != "" && target != cmp.Or(gitCheckout(ctx, folder), realPath(folder))

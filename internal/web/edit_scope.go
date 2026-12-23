@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"mvdan.cc/sh/v3/syntax"
-
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
 
@@ -37,11 +35,11 @@ func (m *Manager) editScopeDenyLocked(s *webSession, use agentapi.ToolUse) strin
 	if across || s.place != nil && s.place.Worktree != "" {
 		return ""
 	}
-	return walkShellCalls(use, func(words []string, assigns []*syntax.Assign) string {
-		if s.allowAllOwnerThread() && gitInspection(words, assigns) {
+	return walkShellCalls(use, dir, func(call shellCall) string {
+		if s.allowAllOwnerThread() && gitInspection(call) {
 			return ""
 		}
-		return gitTargets(words, assigns, dir, func(flag, value, target string) string {
+		return gitTargets(call, func(flag, value, target string) string {
 			target = gitTargetDir(value, target)
 			if p := m.editProjectLocked(target); target != "" && p != nil && p.ID != s.projectID {
 				return fmt.Sprintf("uam scope: git %s %s is in project %q. %s", flag, value, p.Name, otherProjectStep(s, use, p))
