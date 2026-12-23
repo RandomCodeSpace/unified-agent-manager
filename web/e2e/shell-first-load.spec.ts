@@ -14,7 +14,7 @@ import {
 } from './harness';
 
 /** The code of a Thread, open or new: Home shows none of it. */
-const THREAD_CODE = /\/assets\/Task-[\w-]+\.js$/;
+const THREAD_CODE = /\/assets\/behindHome-[\w-]+\.js$/;
 
 test('Home shows without the code of a Thread, which comes in once the page is idle', async ({ page }) => {
   let ask = () => {};
@@ -139,4 +139,30 @@ test('with neither code nor detail a Thread says so, and opens by itself when th
   for (const connect of waiting) connect();
   await expect(conversation(page).getByText('Two is said.')).toBeVisible();
   expect(await same()).toBe(true);
+});
+
+test('a search whose code does not load loads the page anew once, and opens when its code is there', async ({
+  page,
+}) => {
+  // How often the page on screen asked for the code.
+  let asked = 0;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest()) asked = 0;
+    else if (THREAD_CODE.test(request.url())) asked++;
+  });
+  await page.route(THREAD_CODE, (route) => route.abort());
+  await openHome(page);
+  await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
+  const mark = () => page.evaluate(() => void ((window as unknown as { same: boolean }).same = true));
+  await mark();
+  const search = page.getByRole('button', { name: 'Search threads' });
+  await search.click();
+  await page.waitForFunction(() => !(window as unknown as { same?: boolean }).same);
+  // The new page asks for the code by itself, gets none and stays: only a press loads a page anew.
+  await expect.poll(() => asked).toBe(1);
+  await mark();
+  await page.unroute(THREAD_CODE);
+  await search.click();
+  await expect(page.getByRole('dialog', { name: 'Search threads' })).toBeVisible();
+  expect(await page.evaluate(() => !!(window as unknown as { same?: boolean }).same)).toBe(true);
 });

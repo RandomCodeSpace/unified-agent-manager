@@ -11,7 +11,7 @@ afterEach(() => {
 const code = { Task: 'Task', NewTaskPane: 'NewTaskPane' } as unknown as ThreadViews;
 
 /** The hook on a page, with each load it starts in the test's hands. */
-function page(first: Partial<{ wanted: string | null; loaded: boolean; connected: boolean }> = {}) {
+function page(first: Partial<Parameters<typeof useThreadViews>[0]> = {}) {
   vi.stubGlobal('requestIdleCallback', (run: () => void) => (run(), 1));
   vi.stubGlobal('cancelIdleCallback', () => {});
   const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
@@ -23,7 +23,7 @@ function page(first: Partial<{ wanted: string | null; loaded: boolean; connected
         fail: () => act(async () => reject(new Error('no answer'))),
       }),
     );
-  let props = { wanted: null as string | null, loaded: true, connected: true, ...first };
+  let props: Parameters<typeof useThreadViews>[0] = { wanted: null, loaded: true, connected: true, ...first };
   const hook = renderHook((p: typeof props) => useThreadViews(p, load), { initialProps: props });
   return {
     loads,
@@ -122,4 +122,29 @@ test('ahead of need the code is asked for once the page is up, and a failure the
   set({ wanted: 'a' });
   await loads[1].come();
   expect(now().views).toBe(code);
+});
+
+test('a dialog is asked for twice at once, and then says that it is lost, once and only with the service there', async () => {
+  const onLost = vi.fn();
+  const { loads, reload, now, set } = page({ onLost });
+  // Ahead of need nothing waits: one try, and nothing is lost.
+  await loads[0].fail();
+  expect(loads).toHaveLength(1);
+  set({ wanted: 'dialog', connected: false });
+  await loads[1].fail();
+  await loads[2].fail();
+  expect(onLost).not.toHaveBeenCalled();
+  set({ connected: true });
+  await loads[3].fail();
+  await loads[4].fail();
+  expect(onLost).toHaveBeenCalledTimes(1);
+  expect(loads).toHaveLength(5);
+  expect(reload).not.toHaveBeenCalled();
+  // The next press.
+  set({ wanted: null });
+  set({ wanted: 'dialog' });
+  await loads[6].fail();
+  await loads[7].come();
+  expect(now().views).toBe(code);
+  expect(onLost).toHaveBeenCalledTimes(1);
 });

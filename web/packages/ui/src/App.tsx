@@ -247,7 +247,7 @@ export default function App() {
   // Any settings frame replaces the settings object: the custom models keep one array while their JSON is unchanged.
   const customModelsJSON = JSON.stringify(state.settings.custom_models ?? []);
   const customModels = useMemo<readonly CustomModel[]>(() => JSON.parse(customModelsJSON), [customModelsJSON]);
-  const { meta, metaError, checkVersion, refreshMeta, updated } = useMeta({
+  const { meta, metaError, checkVersion, refreshMeta, updated, replacePage } = useMeta({
     api,
     auth,
     customModels: state.loaded ? customModelsJSON : null,
@@ -313,14 +313,26 @@ export default function App() {
   const { guard, askUnsaved, askArchive, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
   const { askShip, shipConfirm } = useShipConfirm();
   const dialogWaits = paletteOpen || searchOpen || !!tryModel || guard.open || shipConfirm.open;
+  const viewWaits = state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
+  // Its code did not come: the dialog closes unseen, so that the next press asks for it again.
+  const setShipOpen = shipConfirm.onOpenChange;
+  const onDialogLost = useCallback(() => {
+    setPaletteOpen(false);
+    setSearchOpen(false);
+    setTryModel(null);
+    setUnsavedOpen(false);
+    setShipOpen(false);
+    replacePage().catch((e: unknown) => setNotice(`Could not open this: ${describeError(e)}`));
+  }, [setUnsavedOpen, setShipOpen, replacePage]);
   const {
     views,
     failed: viewsFailed,
     retry: retryViews,
   } = useThreadViews({
-    wanted: state.selectedId ?? (newTask ? `new ${newTask.tick}` : (hashNewTask() ?? (dialogWaits ? 'dialog' : null))),
+    wanted: viewWaits ?? (dialogWaits ? 'dialog' : null),
     loaded: state.loaded,
     connected: state.connection === 'connected',
+    onLost: viewWaits ? undefined : onDialogLost,
   });
 
   // Focus the composer of a Task that was just created or chosen, once it is on screen; a read-only Task has nothing to type into,

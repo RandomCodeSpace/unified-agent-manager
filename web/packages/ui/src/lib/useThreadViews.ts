@@ -5,17 +5,25 @@ let here: ThreadViews | null = null;
 const loadThreadViews = (): Promise<ThreadViews> => import('../components/behindHome').then((m) => (here = m));
 
 /**
- * The code of a Thread, open or new: the largest part of the app, and off the first load, as Home shows none of it. It
- * comes in at once for a view that waits for it (`wanted` names it), else as soon as the page is up (`loaded`) and
- * idle, so the first Thread opens as fast as the next. Once here it is rendered directly: a lazy wrapper would hold the
- * first Thread for React's fallback throttle (about 300 ms).
+ * What Home does not show (components/behindHome.ts), above all the code of a Thread, open or new: the largest part of
+ * the app, and off the first load. It comes in at once for a view or a dialog that waits for it (`wanted` names it), else
+ * as soon as the page is up (`loaded`) and idle, so the first Thread opens as fast as the next. Once here it is rendered
+ * directly: a lazy wrapper would hold the first Thread for React's fallback throttle (about 300 ms).
  *
  * A load that fails is tried again when another view waits, when the connection changes, and on `retry`. When a retry
  * fails while the service is there, the service has a new version, whose files have other names: the page loads anew.
  * `failed`: a view waits, its last try failed and none runs.
+ *
+ * A dialog shows nothing before its code is here, so it has no place for Try again: with `onLost` a try asks twice, and
+ * `onLost` is told when the service is there and neither brought the code.
  */
 export function useThreadViews(
-  { wanted, loaded, connected }: { wanted: string | null; loaded: boolean; connected: boolean },
+  {
+    wanted,
+    loaded,
+    connected,
+    onLost,
+  }: { wanted: string | null; loaded: boolean; connected: boolean; onLost?: () => void },
   load = loadThreadViews,
 ) {
   const [views, setViews] = useState(here);
@@ -28,11 +36,13 @@ export function useThreadViews(
   useEffect(() => {
     if (views || !attempt) return;
     let over = false;
+    const dialogLost = wanted ? onLost : undefined;
     const run = () =>
-      void load().then(setViews, () => {
+      void (dialogLost ? load().catch(() => load()) : load()).then(setViews, () => {
         // A newer try speaks for itself.
         if (over) return;
-        if (presses && connected) window.location.reload();
+        if (dialogLost && connected) dialogLost();
+        else if (presses && connected) window.location.reload();
         else setFailedAttempt(attempt);
       });
     if (wanted) {
@@ -48,7 +58,7 @@ export function useThreadViews(
       over = true;
       cancel(handle);
     };
-  }, [views, attempt, wanted, presses, connected, load]);
+  }, [views, attempt, wanted, presses, connected, onLost, load]);
   const retry = useCallback(() => setPress((p) => ({ cause: cause || '', n: p.n + 1 })), [cause]);
   return { views, failed: !!wanted && failedAttempt === attempt, retry };
 }
