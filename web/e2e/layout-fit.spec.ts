@@ -1,7 +1,7 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
-import { askArgs, conversation, expect, openHome, send, startThread, test } from './harness';
+import { askArgs, conversation, expect, openHome, openSearch, send, startThread, test } from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
@@ -202,6 +202,11 @@ test('a phone gives Home its title a row of its own, each line whole', async ({ 
   model.reply('home title', 'Home reply.');
   await startThread(page, project, 'home title');
   await expect(conversation(page).getByText('Home reply.')).toBeVisible();
+  // Only this Project's Threads: one of another case that waits for an answer takes the line under the title.
+  const { dialog, search } = await openSearch(page);
+  await search.fill(project.name);
+  await dialog.getByRole('button', { name: project.name, exact: true }).click();
+  await search.press('Escape');
   await page.setViewportSize({ width: 375, height: 667 });
   await openHome(page);
   const home = page.getByRole('region', { name: 'Home' });
