@@ -368,3 +368,52 @@ func TestAFileOfAnotherProjectOpensAlone(t *testing.T) {
 		t.Errorf("unknown Thread = %d", w.Code)
 	}
 }
+
+// A page that opens alone is sent with UAM's part and without the files beside
+// it, and its own parameters choose no other Project.
+func TestAPageThatOpensAloneLoadsNoSibling(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	id, projectDir, worktree := worktreeTask(t, ts)
+	otherDir := t.TempDir()
+	const page = `<link rel="stylesheet" href="style.css"><script src="app.js"></script><img src="shot.png"><a href="b.html">b</a>`
+	files := map[string]string{"site/index.html": page, "site/style.css": "h1{color:red}", "site/app.js": "run()", "site/shot.png": "PNG"}
+	writeTree(t, projectDir, files)
+	writeTree(t, otherDir, files)
+	other := addProject(t, ts.m, otherDir)
+	inner := addProject(t, ts.m, filepath.Join(otherDir, "site"))
+	auth := withCookie(ts)
+	get := func(target, dest string) (int, string) {
+		w := ts.do(http.MethodGet, target, "", withHeader("Sec-Fetch-Dest", dest))
+		return w.Code, w.Body.String()
+	}
+	for name, query := range map[string]string{"the Thread's Project": "?id=3", "another Project": "?id=3&project=" + other} {
+		loc := ts.want(t, http.StatusFound, http.MethodGet, viewURL(id, "site/index.html"+query), "", auth).Header().Get("Location")
+		if !strings.HasSuffix(loc, "/site/index.html"+query) {
+			t.Fatalf("%s: the page's own parameters are lost in %q", name, loc)
+		}
+		for _, dest := range []string{"iframe", "document"} {
+			if code, body := get(loc, dest); code != http.StatusOK || body != pageScript+page {
+				t.Errorf("%s: page for %q = %d %s", name, dest, code, body)
+			}
+		}
+		file := strings.TrimSuffix(loc, "index.html"+query)
+		for what, target := range map[string]string{
+			"the style sheet": file + "style.css" + query, "the page behind a link": file + "b.html" + query,
+			"a further Project": file + "index.html?project=" + inner, "a Project before its own": file + "index.html?project=" + inner + "&project=" + other,
+		} {
+			if code, body := get(target, "iframe"); code != http.StatusUnauthorized {
+				t.Errorf("%s: %s = %d %s", name, what, code, body)
+			}
+		}
+	}
+	// The same page in the Thread's own folder has its files, and its key opens no Project.
+	writeTree(t, worktree, files)
+	loc := ts.want(t, http.StatusFound, http.MethodGet, viewURL(id, "site/index.html"), "", auth).Header().Get("Location")
+	if code, body := get(loc, "iframe"); code != http.StatusOK || !strings.Contains(body, "<style>h1{color:red}</style>") {
+		t.Errorf("page of the Thread = %d %s", code, body)
+	}
+	if code, body := get(loc+"?project="+other, "iframe"); code != http.StatusUnauthorized {
+		t.Errorf("another Project with the Thread's key = %d %s", code, body)
+	}
+}

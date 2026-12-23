@@ -28,6 +28,8 @@ import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
 import { lensFile } from '../lib/review';
 import { useFileVersion } from './FileReferences';
 import { isMarkdown, MarkdownFile } from './MarkdownFile';
+import { PageFailure, PageFrame } from './PageFrame';
+import { PublishedHead } from './PublishedHead';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants, rowClass } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
@@ -257,7 +259,7 @@ export function FilePreview({
       });
   };
   // The agent changed the open file, or for a page any file in its folder: read it again.
-  const page = /\.html?$/i.test(target.path ?? '');
+  const page = !!target.published || /\.html?$/i.test(target.path ?? '');
   const version = useFileVersion(target.path, page);
   const opened = useRef({ target, version });
   useEffect(() => {
@@ -311,6 +313,7 @@ export function FilePreview({
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
   }, [inline, open, target.image, file?.kind, onClose]);
+  const { published } = target;
   const image = !error && (target.image || file?.kind === 'image');
   const temporary = target.temporary || target.tempPath !== undefined;
   const limitation =
@@ -368,7 +371,13 @@ export function FilePreview({
   let body: ReactNode;
   if (dir !== undefined)
     body = <FolderList sessionId={sessionId} dir={dir} onFolder={(next) => setBrowse({ target, dir: next })} />;
-  else if (error) body = <Note tone="error">{error}</Note>;
+  else if (error)
+    body =
+      page && onReload && target.url && !temporary ? (
+        <PageFailure reason={error} onRetry={onReload} />
+      ) : (
+        <Note tone="error">{error}</Note>
+      );
   else if (!file)
     body = (
       <output className="flex items-center gap-2 text-caption text-muted">
@@ -409,17 +418,19 @@ export function FilePreview({
     const read = source?.key === sourceKey ? source : null;
     let shown: ReactNode;
     if (view !== 'source') {
-      // White in either theme, as a browser tab shows a page: one that sets no colours stays readable when the theme changes.
+      // White in either theme, as a browser tab shows a page: one that sets no colours stays readable when the theme
+      // changes. A published page gets the colours of the theme.
       shown = (
-        <iframe
+        <PageFrame
           key={`${target.url}#${selection.revision ?? 0}`}
-          src={target.url}
+          url={target.url!}
+          name={temporary ? undefined : 'uam-page'}
           title={`Preview ${target.name}`}
           sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-          referrerPolicy="no-referrer"
           className={cn(
-            'min-h-64 flex-1 bg-[#fff]',
-            inline ? 'rounded-sm' : 'rounded-none',
+            'min-h-64 flex-1',
+            published ? 'bg-canvas' : 'bg-[#fff]',
+            inline && !published ? 'rounded-sm' : 'rounded-none',
             inline && viewport === 'phone' ? 'w-phone max-w-full self-center' : 'w-full',
           )}
         />
@@ -441,7 +452,10 @@ export function FilePreview({
           </div>
         </>
       );
-    body = (
+    // A published page has these in the menu of its head.
+    body = published ? (
+      shown
+    ) : (
       <>
         <div className={cn('flex flex-wrap gap-2', !inline && 'px-3')}>
           <Segmented
@@ -489,66 +503,88 @@ export function FilePreview({
       onClosed={onClosed}
       label={`Preview ${name}`}
     >
-      <PanelHeader>
-        {lens && onChanges && (
-          <Button size="icon" className="text-muted" aria-label="Back to Changes" onClick={onChanges}>
-            <ArrowLeft />
-          </Button>
-        )}
-        {parent !== undefined && (
-          <Button
-            size="icon"
-            className="text-muted"
-            aria-label={`Up to ${parent || top}`}
-            onClick={() => setBrowse({ target, dir: parent })}
-          >
-            <ArrowUp />
-          </Button>
-        )}
-        {listedIn !== undefined && preview && (
-          <Button
-            size="icon"
-            className="text-muted"
-            aria-label={`Up to ${listedIn || top}`}
-            onClick={(event) =>
-              preview(
-                { folder: listedIn, name: listedIn.split('/').pop() || top, description: listedIn },
-                event.currentTarget,
-              )
-            }
-          >
-            <ArrowUp />
-          </Button>
-        )}
-        {dir !== undefined ? (
-          <FileIcon path={dir} folder />
-        ) : (
-          (target.path || target.badge) && <FileIcon path={target.path ?? target.name} />
-        )}
-        <h2 className="min-w-0 flex-1 truncate text-title text-ink" title={name}>
-          {name}
-          {target.badge && (
-            <span className="ml-2 inline-flex h-5 items-center rounded-full bg-activity-wash px-1.5 align-middle text-caption font-medium text-activity">
-              {target.badge}
-            </span>
+      {published && target.url ? (
+        <PublishedHead
+          sessionId={sessionId}
+          target={target}
+          published={published}
+          open={open}
+          onReload={onReload}
+          source={view === 'source'}
+          onSource={framed ? (on) => setView(on ? 'source' : 'preview') : undefined}
+          phone={viewport === 'phone'}
+          onPhone={framed && inline && view !== 'source' ? (on) => setViewport(on ? 'phone' : 'panel') : undefined}
+          closeButton={closeButton}
+          onClose={onClose}
+        />
+      ) : (
+        <PanelHeader>
+          {lens && onChanges && (
+            <Button size="icon" className="text-muted" aria-label="Back to Changes" onClick={onChanges}>
+              <ArrowLeft />
+            </Button>
           )}
-        </h2>
-        <PanelWidthButton />
-        <Button ref={closeButton} size="icon" className="text-muted" aria-label="Close preview" onClick={onClose}>
-          <X />
-        </Button>
-      </PanelHeader>
+          {parent !== undefined && (
+            <Button
+              size="icon"
+              className="text-muted"
+              aria-label={`Up to ${parent || top}`}
+              onClick={() => setBrowse({ target, dir: parent })}
+            >
+              <ArrowUp />
+            </Button>
+          )}
+          {listedIn !== undefined && preview && (
+            <Button
+              size="icon"
+              className="text-muted"
+              aria-label={`Up to ${listedIn || top}`}
+              onClick={(event) =>
+                preview(
+                  { folder: listedIn, name: listedIn.split('/').pop() || top, description: listedIn },
+                  event.currentTarget,
+                )
+              }
+            >
+              <ArrowUp />
+            </Button>
+          )}
+          {dir !== undefined ? (
+            <FileIcon path={dir} folder />
+          ) : (
+            (target.path || target.badge) && <FileIcon path={target.path ?? target.name} />
+          )}
+          <h2 className="min-w-0 flex-1 truncate text-title text-ink" title={name}>
+            {name}
+            {target.badge && (
+              <span className="ml-2 inline-flex h-5 items-center rounded-full bg-activity-wash px-1.5 align-middle text-caption font-medium text-activity">
+                {target.badge}
+              </span>
+            )}
+          </h2>
+          <PanelWidthButton />
+          <Button ref={closeButton} size="icon" className="text-muted" aria-label="Close preview" onClick={onClose}>
+            <X />
+          </Button>
+        </PanelHeader>
+      )}
       {/* On a phone a page runs edge to edge, its frame the only scroller. */}
       <div
         className={cn(
           'flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden',
-          framed && !inline ? 'overflow-y-hidden pt-3' : 'overflow-y-auto p-3',
+          framed && published && view !== 'source'
+            ? 'overflow-y-hidden'
+            : framed && !published && !inline
+              ? 'overflow-y-hidden pt-3'
+              : 'overflow-y-auto p-3',
         )}
       >
-        <p className={cn('break-all text-caption text-muted', framed && !inline && 'px-3')}>
-          {dir !== undefined ? dir || workdir : (target.description ?? target.name)}
-          {file?.size !== undefined ? ` · ${formatSize(file.size)}` : ''}
-        </p>
+        {!published && (
+          <p className={cn('break-all text-caption text-muted', framed && !inline && 'px-3')}>
+            {dir !== undefined ? dir || workdir : (target.description ?? target.name)}
+            {file?.size !== undefined ? ` · ${formatSize(file.size)}` : ''}
+          </p>
+        )}
         {temporary && <Note>{limitation}</Note>}
         {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
         {(target.alone || file?.fromProject) && framed && (
@@ -608,7 +644,7 @@ export function FilePreview({
           )}
         </div>
       )}
-      <div className="flex shrink-0 flex-wrap gap-2 p-3">{actions}</div>
+      {!published && <div className="flex shrink-0 flex-wrap gap-2 p-3">{actions}</div>}
       <AlertDialog
         {...confirm.props}
         className="max-w-88"

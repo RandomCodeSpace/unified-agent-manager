@@ -1,28 +1,34 @@
-/* Published HTML runs in an opaque frame. The embedding page supplies its color scheme.
+/* Published HTML runs in an opaque frame.
    Keep defaults in the first cascade layer so the author's rules take precedence. */
 @layer uam {
   :root {
     color-scheme: light dark;
-    --uam-bg: light-dark(#fff, #161616);
-    --uam-surface: light-dark(#ededed, #242424);
-    --uam-ink: light-dark(#1c1c1c, #f5f5f5);
-    --uam-muted: light-dark(#5a5a5a, #b8b8b8);
-    --uam-border: light-dark(#dcdcdc, #383838);
-    --uam-accent: light-dark(#006965, #58dcd1);
-    --uam-success: light-dark(#006c40, #50e19e);
-    --uam-warning: light-dark(#795600, #f5ce60);
-    --uam-error: light-dark(#b10a20, #ff8293);
+    /* The app's own colours (web/packages/ui/src/index.css), in this order: canvas, raised, ink, muted, hairline,
+       accent, positive, warning, error. */
+    --uam-bg: light-dark(#f3f1ec, #000000);
+    --uam-surface: light-dark(#fcfbf8, #12161b);
+    --uam-ink: light-dark(#17212b, #f3f6fa);
+    --uam-muted: light-dark(#585856, #babcbe);
+    --uam-border: light-dark(#dad7cf, #222930);
+    --uam-accent: light-dark(#1b51a5, #82b2f0);
+    --uam-success: light-dark(#1f6b47, #74c79a);
+    --uam-warning: light-dark(#6c4703, #fed485);
+    --uam-error: light-dark(#ab0c22, #e17d81);
     font: 14px/1.5 system-ui, sans-serif;
     color: var(--uam-ink);
     accent-color: var(--uam-accent);
   }
+  /* UAM's own theme, which page_script.js keeps on the page; without it the computer's counts. */
+  :root[data-uam-scheme="light"] { color-scheme: light; }
+  :root[data-uam-scheme="dark"] { color-scheme: dark; }
   /* HTML fragments without a doctype otherwise stretch to the frame height. */
   html[data-uam-quirks], html[data-uam-quirks] body { height: fit-content; }
   body { background-color: var(--uam-bg); }
-  a { color: var(--uam-accent); }
-  small, caption { color: var(--uam-muted); }
+  /* A page can set light colours of its own in the dark theme, so these come from the colour of its text. */
+  a { color: light-dark(var(--uam-accent), color-mix(in srgb, var(--uam-accent) 60%, currentColor)); }
+  small, caption { color: color-mix(in srgb, currentColor 72%, transparent); }
   button, input, select, textarea { font: inherit; }
   table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { padding: 6px 10px; border-bottom: 1px solid var(--uam-border); }
-  th { text-align: start; background-color: var(--uam-surface); }
+  th, td { padding: 6px 10px; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+  th { text-align: start; background-color: color-mix(in srgb, currentColor 7%, transparent); }
 }

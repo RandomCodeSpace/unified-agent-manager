@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type RefObject } from 'react';
 
 interface PreviewDetails {
   name: string;
@@ -14,6 +14,8 @@ interface PreviewDetails {
   temporary?: boolean;
   /** The folder listing a file was opened from ("" is the top): the preview offers a way back to it. */
   from?: string;
+  /** The version of a published page that it is: the panel offers its other versions. */
+  published?: { artifact: string; version: number };
   /** A short tag after the name, such as "specs repo" for a file outside the Thread's folder. */
   badge?: string;
   /** An image that is a file: it is asked for as well as shown, as only that tells that it is gone or where it is. */
@@ -31,17 +33,15 @@ export type PreviewTarget = PreviewDetails &
     | { folder: string; url?: never; image?: never; tempPath?: never; hash?: never }
   );
 
-export type OpenPreview = (target: PreviewTarget, opener: HTMLElement) => void;
+/** Opens a file. The focus goes back to `opener` when the preview closes; without one it stays what it was. */
+export type OpenPreview = (target: PreviewTarget, opener?: HTMLElement) => void;
 export const PreviewContext = createContext<OpenPreview | null>(null);
 export const usePreview = () => useContext(PreviewContext);
 export const TempRootContext = createContext<{ temp_root?: string; temp_root_aliases?: readonly string[] } | null>(
   null,
 );
-/** Published pages can open beside the conversation or expand in place. */
-export const ArtifactsContext = createContext<{
-  openList: () => void;
-  onToggle: (card: HTMLElement, expanded: boolean) => void;
-} | null>(null);
+/** What scrolls the conversation: a part that lives only near the reader measures its distance from it. */
+export const ScrollerContext = createContext<RefObject<HTMLElement | null> | null>(null);
 /** The Thread's `artifacts_revision`: artifact cards read the list again when it changes. */
 export const ArtifactsRevisionContext = createContext(0);
 /** How many charts the Thread's Project has pinned: chart cards read their pin again when it changes. */

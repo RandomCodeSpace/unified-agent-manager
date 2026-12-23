@@ -567,6 +567,9 @@ type ServedFile struct {
 	// FromProject is why an image came from the Project's folder:
 	// worktreeRemoved or worktreeLacks.
 	FromProject string
+	// Path is where the view routes found the file in the folder they serve,
+	// with each link on the way followed.
+	Path string
 }
 
 // RawImage opens the image at p, absolute or relative to the Task's
@@ -833,7 +836,7 @@ func viewType(f *os.File, rel string) (*ServedFile, error) {
 		return nil, notFound
 	}
 	if mime, ok := viewTypes[strings.ToLower(filepath.Ext(rel))]; ok {
-		return &ServedFile{File: f, Info: info, MIME: mime}, nil
+		return &ServedFile{File: f, Info: info, MIME: mime, Path: rel}, nil
 	}
 	head, err := io.ReadAll(io.LimitReader(f, binarySniffBytes))
 	if err != nil {
@@ -846,5 +849,5 @@ func viewType(f *os.File, rel string) (*ServedFile, error) {
 	if bytes.IndexByte(head, 0) >= 0 {
 		mime = "application/octet-stream"
 	}
-	return &ServedFile{File: f, Info: info, MIME: mime}, nil
+	return &ServedFile{File: f, Info: info, MIME: mime, Path: rel}, nil
 }

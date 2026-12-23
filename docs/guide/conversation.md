@@ -167,8 +167,11 @@ address of an image, script or link can carry data to any host. In its own tab,
 a page can also look like another site or like UAM's sign-in page. Never enter
 the access token there.
 
-The preview blocks `fetch`, browser storage, ES modules and scripts of other
-hosts. Use one HTML file that has all it needs, or add the hosts under
+The preview blocks `fetch`, browser storage and ES modules. Scripts, style sheets
+and pictures of other hosts load. UAM sends the page together with the style sheets,
+scripts, pictures and fonts that it names in the Thread's folder, up to 16 MiB, and
+the scripts of the page can read them. `.git`, `node_modules` and `.env` files stay
+out. To let a page use `fetch` with a host, add the host under
 [[guide/settings#Server|Trusted domains]].
 
 ## Declared files

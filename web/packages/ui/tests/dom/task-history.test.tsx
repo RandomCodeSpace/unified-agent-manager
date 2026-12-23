@@ -52,6 +52,7 @@ function Reader({
       data-testid="reader"
       data-history-after={state.detail!.history_after ?? ''}
     >
+      <output>{history.jump ? 'Away from the foot' : 'At the foot'}</output>
       <button type="button" onClick={history.scrollToBottom}>
         Jump to bottom
       </button>
@@ -60,9 +61,6 @@ function Reader({
       </button>
       <button type="button" onClick={() => void history.locate('call')}>
         Locate call
-      </button>
-      <button type="button" onClick={(event) => history.onPageToggle(event.currentTarget, !history.jump)}>
-        {history.jump ? 'Close page' : 'Show page'}
       </button>
       <div ref={history.log}>
         <button type="button" data-history-items='["call"]' aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -83,22 +81,6 @@ function Reader({
     </div>
   );
 }
-
-test('expanding an earlier page keeps its controls in view and collapse can rejoin the bottom without scrolling', () => {
-  render(<Reader />);
-  const view = screen.getByTestId('reader');
-  const page = screen.getByText('Show page');
-  let height = 1000;
-  Object.defineProperties(view, { clientHeight: { value: 600 }, scrollHeight: { get: () => height } });
-  view.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
-  page.getBoundingClientRect = () => new DOMRect(0, 80, 760, 560);
-  fireEvent.click(page);
-  expect(view.scrollTop).toBeGreaterThan(0);
-  expect(view.scrollTop).toBeLessThan(80);
-  height = view.clientHeight + view.scrollTop;
-  fireEvent.click(screen.getByText('Close page'));
-  expect(screen.getByText('Show page')).toBe(page);
-});
 
 test("the service's first page of a long Thread paints its newest turn first, then the rest", async () => {
   // Three turns of eight items: 24, the service's first page (internal/web firstPageItems).
@@ -207,7 +189,7 @@ test('a first page too short to fill the pane reads earlier pages until the pane
   expect(screen.queryByText('first')).toBeNull();
   expect(read.mock.calls.map((call) => call[1])).toEqual(['cursor', 'p2', 'p3']);
   expect(view.scrollTop).toBe(750);
-  expect(screen.getByText('Show page')).toBeTruthy();
+  expect(screen.getByText('At the foot')).toBeTruthy();
 });
 
 test('Home pressed while a short first page reads an earlier one reads each page once and lands at the top', async () => {
@@ -256,7 +238,7 @@ test('folded steps that never fill the pane stop the reads before a page would p
   expect(read).toHaveBeenCalledTimes(11);
   expect(screen.getByText('reply')).toBeTruthy();
   expect(view.dataset.historyAfter).toBe('');
-  expect(screen.getByText('Show page')).toBeTruthy();
+  expect(screen.getByText('At the foot')).toBeTruthy();
   fireEvent.click(screen.getByText('Jump to bottom'));
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(read).toHaveBeenCalledTimes(11);

@@ -11,10 +11,13 @@ import {
 } from 'lucide-react';
 import { memo, useContext, useId, useState, type ReactNode } from 'react';
 import type { EvidenceCheck, SessionDetail, Ship, SpecFeature, SpecIssueRef, SpecTool } from '../../api';
+import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { issueHost } from '../../lib/issues';
 import { shipStuck, shipWords } from '../../lib/ship';
+import { ArtifactsRevisionContext, usePreview } from '../../lib/previewContext';
 import { SPEC_TOOL_LABEL, headerWords } from '../../lib/spec';
+import { useArtifacts, versionTarget } from '../../lib/useArtifacts';
 import { clockTime } from '../common';
 import { GitLabItemsContext, KindGlyph, PipelineNote, PipelineView, hasGitLab, pipelineNote } from '../GitLabStrip';
 import { LinkedReader, useLinks } from '../Messages';
@@ -48,6 +51,32 @@ const CHECK_MARK = {
   unclear: <CircleDashed aria-hidden="true" className={cn(GLYPH, 'text-warning')} />,
   running: <CircleDashed aria-hidden="true" className={cn(GLYPH, 'text-muted')} />,
 };
+
+/** The rows under Published pages, newest first; the panel behind that row has the rest and the older versions. */
+const PAGE_ROWS = 5;
+
+/** The Thread's published pages by title and newest version; a press opens the page. */
+function PageRows({ sessionId }: Readonly<{ sessionId: string }>) {
+  const api = useApi();
+  const preview = usePreview();
+  const { list } = useArtifacts(sessionId, useContext(ArtifactsRevisionContext));
+  return list?.slice(0, PAGE_ROWS).map((page) => {
+    const newest = page.versions.at(-1)!;
+    return (
+      <li key={page.id}>
+        <button
+          type="button"
+          aria-label={`Open ${page.title}, version ${newest.version}`}
+          className={cn(ROW, 'items-center pl-5.5')}
+          onClick={(e) => preview?.(versionTarget(api, sessionId, page, newest), e.currentTarget)}
+        >
+          <span className="min-w-0 flex-1 truncate text-body">{page.title}</span>
+          <span className={RIGHT}>v{newest.version}</span>
+        </button>
+      </li>
+    );
+  });
+}
 
 /** Whether the checks and links section has something of this Thread's own: the Project's pinned charts alone open no column. */
 export function hasLinks(links: WorkLinks, gitlab: boolean, linked: boolean) {
@@ -238,6 +267,7 @@ export const LinksSection = memo(function LinksSection({
             `From ${issueHost(issue.url)} issue #${issue.iid}, opens on ${issueHost(issue.url)}`,
           )}
         {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
+        {pages > 0 && <PageRows sessionId={session.id} />}
         {charts > 0 && buttonRow('charts', <ChartLine />, 'Pinned charts', actions.toggleCharts, charts)}
         {spec &&
           buttonRow(

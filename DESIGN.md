@@ -29,6 +29,11 @@ hover or action moves the text of a row.
 
 ## Transcript
 
+The newest version of a published page shows its start as a still picture, 350px
+high and 280px on a phone. The height is there from the first draw and does not
+change while the card is read. An older version is one row. **Open** is the one
+button, and a press on the picture does the same.
+
 [[guide/conversation#Conversation]] · [[guide/conversation#Receipts]] · [[guide/agents-and-automation#Subagents]]
 
 ## Work column

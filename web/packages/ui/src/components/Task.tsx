@@ -32,10 +32,10 @@ import {
 import { autopilotAction } from '../lib/composer';
 import { failureNoticeItem, failureWords } from '../lib/failure';
 import {
-  ArtifactsContext,
   ArtifactsRevisionContext,
   ChartPinsContext,
   PreviewContext,
+  ScrollerContext,
   TempRootContext,
 } from '../lib/previewContext';
 import { backgroundCommands, commandRunning } from '../lib/subagents';
@@ -295,10 +295,6 @@ export const Task = memo(
       },
       [scrollToBottom, setSinceMark],
     );
-    const artifactActions = useMemo(
-      () => ({ openList: panels.openArtifacts, onToggle: history.onPageToggle }),
-      [panels.openArtifacts, history.onPageToggle],
-    );
 
     const [gitlabState, updateGitlab] = useGitLabOrigin(session.id, working, session.gitlab_version);
     const gitlabItems = useMemo<GitLabItems | null>(() => {
@@ -556,7 +552,7 @@ export const Task = memo(
         <SessionContext.Provider value={session.id}>
           <WorkdirContext.Provider value={session.workdir}>
             <PreviewContext.Provider value={panels.preview.open}>
-              <ArtifactsContext.Provider value={artifactActions}>
+              <ScrollerContext.Provider value={scroller}>
                 <ArtifactsRevisionContext.Provider value={session.artifacts_revision ?? 0}>
                   <TempRootContext.Provider value={tempRoots}>
                     <SubagentScope
@@ -834,7 +830,7 @@ export const Task = memo(
                     </SubagentScope>
                   </TempRootContext.Provider>
                 </ArtifactsRevisionContext.Provider>
-              </ArtifactsContext.Provider>
+              </ScrollerContext.Provider>
             </PreviewContext.Provider>
           </WorkdirContext.Provider>
         </SessionContext.Provider>

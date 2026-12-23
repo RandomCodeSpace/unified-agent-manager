@@ -63,7 +63,7 @@ export function useFilePreview(
     (target, opener) => {
       if (!active) return;
       const controller = owner.requests.start();
-      openerRef.current = opener;
+      openerRef.current = opener ?? openerRef.current;
       onOpen();
       let next: PreviewSelection = { owner, target };
       setSelection(next);

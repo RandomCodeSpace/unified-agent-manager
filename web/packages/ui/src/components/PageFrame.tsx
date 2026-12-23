@@ -1,0 +1,152 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useApi } from '../ApiContext';
+import { describeError } from '../api';
+import { linkedPage } from '../lib/framedPage';
+import { currentScheme, useScheme } from '../lib/theme';
+import { Button } from './ui/button';
+
+/** A page that did not load, in one sentence, with the way to try again. */
+export function PageFailure({ reason, onRetry }: Readonly<{ reason: string; onRetry: () => void }>) {
+  return (
+    <p role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-muted">
+      <span className="min-w-0 [overflow-wrap:anywhere]">Could not load this page{reason ? `: ${reason}` : '.'}</span>
+      <Button size="sm" variant="secondary" onClick={onRetry}>
+        Try again
+      </Button>
+    </p>
+  );
+}
+
+/** The time a page's own message may come after the frame's load event: they take different ways. */
+const MESSAGE_MS = 1000;
+/** The time a page may take to begin: the script that answers stands at its start. */
+const START_MS = 15_000;
+
+/** Tells a page the theme on the screen, which its own media query does not know. */
+const tellScheme = (frame: HTMLIFrameElement | null) =>
+  frame?.contentWindow?.postMessage({ type: 'uam:scheme', scheme: currentScheme() }, '*');
+
+/** Whether a message can come from a press in the frame, and not from a script that opens one file after another. */
+const pressed = (frame: HTMLIFrameElement) =>
+  document.activeElement === frame && navigator.userActivation?.isActive !== false;
+
+/**
+ * A page of the Thread in its sandboxed frame. The sandbox gives the page an origin of its own, so the app cannot look
+ * into it; the page's messages say that it runs, how high it is and which page of its folder a link opens. A page that
+ * loads and does not answer is asked for once more, and what is wrong with it, or that it does not begin, stands in the
+ * frame's place.
+ */
+export function PageFrame({
+  url,
+  name,
+  title,
+  sandbox,
+  className,
+  still = false,
+  onHeight,
+}: Readonly<{
+  url: string;
+  /** Tells the page how it is shown; without a name it says nothing, as a temporary file does. */
+  name?: 'uam-inline' | 'uam-page';
+  title: string;
+  sandbox: string;
+  className?: string;
+  /** A picture of the page: no focus, no press, no scrolling and no links in it. */
+  still?: boolean;
+  onHeight?: (height: number, frame: HTMLIFrameElement) => void;
+}>) {
+  const api = useApi();
+  const [address, setAddress] = useState(url);
+  const [failure, setFailure] = useState<string | null>(null);
+  const scheme = useScheme();
+  const page = useRef<HTMLIFrameElement>(null);
+  useEffect(() => tellScheme(page.current), [scheme]);
+  const attach = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (!frame || !name) return;
+      page.current = frame;
+      const check = new AbortController();
+      let shown = address;
+      // True from the app's own request until the page answers: what the page itself opens later is not watched.
+      let waiting = false;
+      let timer = 0;
+      let limit = 0;
+      const settle = (reason?: string) => {
+        if (!waiting || check.signal.aborted) return;
+        waiting = false;
+        window.clearTimeout(limit);
+        if (reason === undefined) return;
+        setAddress(shown);
+        setFailure(reason);
+      };
+      const wait = () => {
+        waiting = true;
+        window.clearTimeout(limit);
+        limit = window.setTimeout(() => settle(`It did not start within ${START_MS / 1000} seconds.`), START_MS);
+      };
+      wait();
+      const receive = (event: MessageEvent) => {
+        // The sandbox gives each page of the frame this origin.
+        if (event.source !== frame.contentWindow || event.origin !== 'null') return;
+        const { type, height, ...link } = (event.data ?? {}) as Record<string, unknown>;
+        if (type === 'uam:page-ready') {
+          settle();
+          tellScheme(frame);
+        } else if (type === 'uam:page-height' && typeof height === 'number' && Number.isFinite(height) && height > 0)
+          onHeight?.(height, frame);
+        else if (type === 'uam:page-link' && !still && pressed(frame)) {
+          const next = linkedPage(url, link);
+          if (!next) return;
+          shown = next;
+          wait();
+          // Not through state: a page that the reader left with Back opens again from the same link.
+          frame.src = next;
+        }
+      };
+      const loaded = () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          if (!waiting) return;
+          // A picture or a text file of the folder has no script that answers; a page has.
+          api.filePreview(shown, check.signal).then(
+            (file) => settle(file.kind === 'html' ? '' : undefined),
+            (error: unknown) => settle(describeError(error)),
+          );
+        }, MESSAGE_MS);
+      };
+      window.addEventListener('message', receive);
+      frame.addEventListener('load', loaded);
+      return () => {
+        page.current = null;
+        window.removeEventListener('message', receive);
+        frame.removeEventListener('load', loaded);
+        window.clearTimeout(timer);
+        window.clearTimeout(limit);
+        check.abort();
+      };
+    },
+    [api, url, name, address, still, onHeight],
+  );
+  if (failure !== null)
+    return (
+      <div className="p-3">
+        <PageFailure reason={failure} onRetry={() => setFailure(null)} />
+      </div>
+    );
+  return (
+    <iframe
+      ref={attach}
+      // With the theme, so the first picture of the page has it.
+      name={name && `${name} ${scheme}`}
+      title={title}
+      src={address}
+      sandbox={sandbox}
+      referrerPolicy="no-referrer"
+      inert={still}
+      aria-hidden={still || undefined}
+      tabIndex={still ? -1 : undefined}
+      scrolling={still ? 'no' : undefined}
+      className={className}
+    />
+  );
+}

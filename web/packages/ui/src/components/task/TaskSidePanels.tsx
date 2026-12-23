@@ -310,9 +310,6 @@ export function useTaskSidePanels({
     setArtifactsOpen((open) => !open);
   }, [onSheet, closePreview]);
   const closeArtifacts = useCallback(() => setArtifactsOpen(false), []);
-  const openArtifacts = useCallback(() => {
-    if (!artifactsOpen) toggleArtifacts();
-  }, [artifactsOpen, toggleArtifacts]);
   const showOutput = useCallback(
     (next: CommandOutput) => {
       // A reply that lands after this Task was left must not close the next Task's Changes (App state).
@@ -480,7 +477,6 @@ export function useTaskSidePanels({
     closeCharts,
     toggleArtifacts,
     closeArtifacts,
-    openArtifacts,
     showOutput,
     closeOutput,
     onConversationPointerDown,

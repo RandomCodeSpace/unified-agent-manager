@@ -1,213 +1,146 @@
 /**
  * Pages a Thread published with `uam_publish` (docs/guide/agents-and-automation.md "Published pages"): a card on the call in the
  * conversation, and the Thread's list of them beside it, with their versions. Each version is an immutable
- * snapshot the service keeps; it opens in the file preview.
+ * snapshot the service keeps; it opens in the preview panel.
  */
 import { useApi } from '../ApiContext';
-import { AppWindow, ChevronDown, ChevronRight, ExternalLink, History, Trash2, X } from 'lucide-react';
+import { AppWindow, ExternalLink, Trash2, X } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
-import { describeError, type ApiClient, type Artifact, type ArtifactVersion } from '../api';
+import { describeError, type Artifact } from '../api';
 import { useInlineEscape } from '../lib/overlays';
-import { cn } from '../lib/cn';
-import { formatSize } from '../lib/attachments';
-import {
-  ArtifactsContext,
-  ArtifactsRevisionContext,
-  usePreview,
-  type OpenPreview,
-  type PreviewTarget,
-} from '../lib/previewContext';
-import { Note, Skeleton, timeAgo } from './common';
-import { Tip } from './ui/tooltip';
+import { keepPageHeight, pageHeight } from '../lib/pageHeights';
+import { ArtifactsRevisionContext, ScrollerContext, usePreview, type OpenPreview } from '../lib/previewContext';
+import { useArtifacts, versionFacts, versionTarget } from '../lib/useArtifacts';
+import { Note, Skeleton } from './common';
+import { PageCardSkeleton } from './PageCardSkeleton';
+import { PageFrame } from './PageFrame';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button, buttonVariants } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 
-/** A version's page in the file preview, framed as a page of the Thread's folder is. */
-function versionTarget(api: ApiClient, sessionId: string, artifact: Artifact, v: ArtifactVersion): PreviewTarget {
-  return {
-    url: api.artifactUrl(sessionId, artifact.id, v.version),
-    name: artifact.title,
-    description: `${artifact.source}, version ${v.version}`,
-    frameable: true,
-  };
-}
-
-const facts = (v: ArtifactVersion) =>
-  `${v.files} ${v.files === 1 ? 'file' : 'files'} · ${formatSize(v.bytes)} · ${timeAgo(v.at)}`;
-
-// One list request per Thread and revision while it is in flight, shared by the Thread's cards and panel.
-const reading = new Map<string, Promise<Artifact[]>>();
-function readArtifacts(api: ApiClient, sessionId: string, revision: number): Promise<Artifact[]> {
-  const key = `${sessionId}\n${revision}`;
-  let list = reading.get(key);
-  if (!list) {
-    list = api.artifacts(sessionId);
-    reading.set(key, list);
-    const forget = () => {
-      reading.delete(key);
-    };
-    list.then(forget, forget);
-  }
-  return list;
-}
-
-function useArtifacts(sessionId: string, revision: number) {
-  const api = useApi();
-  const [list, setList] = useState<Artifact[] | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let live = true;
-    readArtifacts(api, sessionId, revision).then(
-      (next) => {
-        if (live) {
-          setList(next);
-          setError('');
-        }
-      },
-      (err: unknown) => {
-        if (live) setError(describeError(err));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, sessionId, revision]);
-  return { list, setList, error };
-}
-
-// The opaque sandbox cannot share an origin with the app. Accept only the
-// attached frame's own measurement and keep the height limits in UAM's CSS.
-function sizeInlineFrame(frame: HTMLIFrameElement | null) {
-  if (!frame) return;
-  const receive = (event: MessageEvent) => {
-    if (event.source !== frame.contentWindow || event.data?.type !== 'uam:page-height') return;
-    const { height } = event.data;
-    if (Number.isFinite(height) && height > 0) frame.style.height = `${height}px`;
-  };
-  window.addEventListener('message', receive);
-  return () => window.removeEventListener('message', receive);
-}
-
-/** Reserve space for the page immediately. Start scripts only near the reader, then keep
- * the frame mounted so scrolling away and back preserves local filters and form inputs. */
-function InlinePage({ url, title }: Readonly<{ url: string; title: string }>) {
-  const [ready, setReady] = useState(() => typeof IntersectionObserver === 'undefined');
-  const observe = useCallback((slot: HTMLDivElement | null) => {
-    if (!slot || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        observer.disconnect();
-        setReady(true);
-      },
-      { rootMargin: '200px 0px' },
-    );
-    observer.observe(slot);
-    return () => observer.disconnect();
-  }, []);
+/**
+ * The start of a page, as a picture of it: it takes no focus and no press of its own, so the wheel and a finger scroll
+ * the conversation, and a press anywhere on it opens the page. Its height is fixed before the page loads. The frame
+ * exists only near the reader: it has no state to lose.
+ */
+function PageStart({
+  callId,
+  url,
+  title,
+  onOpen,
+}: Readonly<{ callId: string; url: string; title: string; onOpen: () => void }>) {
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  const [known] = useState(() => pageHeight(callId) || undefined);
+  const [longer, setLonger] = useState(false);
+  const scroller = useContext(ScrollerContext);
+  const observe = useCallback(
+    (slot: HTMLDivElement | null) => {
+      if (!slot || typeof IntersectionObserver === 'undefined') return;
+      const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)!.isIntersecting), {
+        // The margin counts only from the element that scrolls.
+        root: scroller?.current,
+        rootMargin: '600px 0px',
+      });
+      observer.observe(slot);
+      return () => observer.disconnect();
+    },
+    [scroller],
+  );
+  const measured = useCallback(
+    (height: number, frame: HTMLIFrameElement) => {
+      keepPageHeight(callId, height);
+      setLonger(height > frame.clientHeight);
+    },
+    [callId],
+  );
   return (
-    <div ref={observe} className="border-t border-hairline empty:h-[min(48dvh,32rem)]">
-      {ready && (
-        <iframe
-          ref={sizeInlineFrame}
+    <div
+      ref={observe}
+      role="presentation"
+      // A failure needs more room than a page of one line had.
+      className="relative h-87.5 cursor-pointer overflow-hidden bg-canvas max-sm:h-70 has-[[role=alert]]:max-h-none! forced-colors:border-t"
+      style={{ maxHeight: known }}
+      onClick={(e) => {
+        // A page that did not load has a button here.
+        if (!(e.target as Element).closest('button')) onOpen();
+      }}
+    >
+      {near && (
+        <PageFrame
+          still
           name="uam-inline"
           title={title}
-          src={url}
+          url={url}
           sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-          className="block h-[48dvh] max-h-[min(48dvh,32rem)] min-h-10 w-full"
+          className="pointer-events-none block size-full"
+          onHeight={measured}
+        />
+      )}
+      {longer && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-canvas to-transparent forced-colors:hidden"
         />
       )}
     </div>
   );
 }
 
-/** HTML starts expanded. A collapse unloads just that version. */
+/** The newest version of an HTML page shows its start; an older one, or another kind of file, is one row. */
 export const ArtifactCard = memo(function ArtifactCard({
   sessionId,
   callId,
 }: Readonly<{ sessionId: string; callId: string }>) {
   const api = useApi();
   const preview = usePreview();
-  const actions = useContext(ArtifactsContext);
-  const card = useRef<HTMLElement>(null);
-  const [collapsedUrl, setCollapsedUrl] = useState('');
+  const open = useRef<HTMLButtonElement>(null);
   const { list, error } = useArtifacts(sessionId, useContext(ArtifactsRevisionContext));
+  const artifact = list?.find((a) => a.versions.some((v) => v.call_id === callId));
+  const version = artifact?.versions.find((v) => v.call_id === callId);
+  const row = !!version && (artifact?.versions.at(-1) !== version || !/\.html?$/i.test(version.entry));
+  useEffect(() => {
+    if (row) keepPageHeight(callId, 0);
+  }, [row, callId]);
   if (error)
     return (
       <Note tone="error" role="alert">
         Could not load this page: {error}
       </Note>
     );
-  if (!list) return <Skeleton label="Loading the page…" rows={2} className="rounded-lg bg-raised p-4 shadow-raised" />;
-  const artifact = list.find((a) => a.versions.some((v) => v.call_id === callId));
-  const version = artifact?.versions.find((v) => v.call_id === callId);
+  if (!list) return <PageCardSkeleton callId={callId} />;
   if (!artifact || !version) return <Note>This published version is no longer kept.</Note>;
-  const latest = artifact.versions.at(-1)!;
   const url = api.artifactUrl(sessionId, artifact.id, version.version);
-  const html = /\.html?$/i.test(version.entry);
-  const expanded = html && collapsedUrl !== url;
-  const versionLabel = `Version ${version.version}${latest !== version ? ` of ${latest.version}` : ''}`;
-  const toggle = expanded ? 'Hide inline' : 'Show inline';
   return (
     <section
-      ref={card}
-      aria-label={`Published: ${artifact.title}`}
-      className={cn(
-        'min-w-0 max-w-full overflow-hidden rounded-sm bg-raised ring-1 ring-hairline',
-        !expanded && 'w-fit',
-      )}
+      aria-label={`Published: ${artifact.title}, version ${version.version}`}
+      // In forced colours a ring is not drawn, and the page would cover an outline inside the card.
+      className="min-w-0 max-w-full overflow-hidden rounded-md bg-raised ring-1 ring-hairline forced-colors:border"
     >
-      <header className="flex min-w-0 items-center gap-1 px-2 py-1.5">
-        {html && (
-          <Tip label={toggle}>
-            <Button
-              size="icon"
-              aria-label={toggle}
-              aria-expanded={expanded}
-              onClick={() => {
-                // Measure the new card before the transcript's resize observer follows the bottom.
-                flushSync(() => setCollapsedUrl(expanded ? url : ''));
-                if (card.current) actions?.onToggle(card.current, !expanded);
-              }}
-            >
-              {expanded ? <ChevronDown /> : <ChevronRight />}
-            </Button>
-          </Tip>
-        )}
-        <h3 className="min-w-0 flex-1">
-          <Tip label={`Open ${artifact.title} · ${facts(version)}`}>
-            <Button
-              size="sm"
-              className="max-w-full px-1 text-ink"
-              aria-label={`Open ${artifact.title}`}
-              onClick={(e) => preview?.(versionTarget(api, sessionId, artifact, version), e.currentTarget)}
-            >
-              <span className="truncate">{artifact.title}</span>
-              <ExternalLink aria-hidden="true" className="text-muted" />
-            </Button>
-          </Tip>
+      <header className="flex h-11 min-w-0 items-center gap-2 pr-2 pl-3">
+        <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
+        <h3 className="min-w-0 truncate text-ui font-medium text-ink" title={artifact.title}>
+          {artifact.title}
         </h3>
-        {actions && (
-          <Tip label={`Version history · ${versionLabel}`}>
-            <Button
-              size="icon"
-              aria-label={`Version history, ${versionLabel}`}
-              onClick={actions.openList}
-              className="text-muted pointer-coarse:after:right-0"
-            >
-              <History aria-hidden="true" />
-            </Button>
-          </Tip>
-        )}
-        <span title={versionLabel} className="mr-1 shrink-0 text-caption text-muted tabular-nums">
-          v{version.version}
-        </span>
+        <span className="shrink-0 text-caption text-muted tabular-nums">version {version.version}</span>
+        <Button
+          ref={open}
+          size="sm"
+          variant="secondary"
+          className="ml-auto"
+          aria-label={`Open ${artifact.title}, version ${version.version}`}
+          onClick={(e) => preview?.(versionTarget(api, sessionId, artifact, version), e.currentTarget)}
+        >
+          Open
+        </Button>
       </header>
-      {expanded && (
-        <InlinePage key={url} title={`Inline preview of ${artifact.title}, version ${version.version}`} url={url} />
+      {!row && (
+        <PageStart
+          key={url}
+          callId={callId}
+          url={url}
+          title={`Start of ${artifact.title}, version ${version.version}`}
+          onOpen={() => open.current?.click()}
+        />
       )}
     </section>
   );
@@ -323,7 +256,7 @@ export function ArtifactsPanel({
                     onClick={(e) => onOpen(versionTarget(api, sessionId, a, v), e.currentTarget)}
                   >
                     <span className="tabular-nums text-ink">Version {v.version}</span>
-                    <span className="min-w-0 truncate font-normal text-muted">{facts(v)}</span>
+                    <span className="min-w-0 truncate font-normal text-muted">{versionFacts(v)}</span>
                   </Button>
                   <a
                     href={api.artifactUrl(sessionId, a.id, v.version)}

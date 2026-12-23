@@ -129,6 +129,7 @@ const modules = {
   './TurnWaybill': { TurnWaybill: () => null },
   './VisualBoundary': { VisualBoundary: ({ children }) => children, Contained: ({ children }) => children },
   './Plan': { PlanNotice: () => null },
+  './PageCardSkeleton': { PageCardSkeleton: () => null },
   './ui/blocks': {
     Blocks: ({ items }) => React.createElement('span', null, items.map((block) => block.title).join(' ')),
   },
