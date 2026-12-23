@@ -157,8 +157,10 @@ func TestSendAndStartNowWaitForARemovalToBeSaved(t *testing.T) {
 			t.Fatalf("Start now on the message that is back = %v", err)
 		}
 		free()
-		_ = m.ResumeQueue(waits.ID) // it may have tried before there was space
-		waitUntil(t, "the message", func() bool { return strings.Join(sentIn(prov, waits), ",") == "waits" })
+		waitUntil(t, "the message", func() bool {
+			_ = m.ResumeQueue(waits.ID) // it may have tried before there was space
+			return strings.Join(sentIn(prov, waits), ",") == "waits"
+		})
 	})
 	t.Run("Send now", func(t *testing.T) {
 		t.Parallel()
@@ -314,5 +316,8 @@ func TestStartNowWaitsForARemovalAfterItsCheck(t *testing.T) {
 	if err := <-pressed; err != nil {
 		t.Fatalf("Start now = %v", err)
 	}
-	waitUntil(t, "the message", func() bool { return strings.Join(sentIn(prov.Provider, waits), ",") == "waits" })
+	waitUntil(t, "the message", func() bool {
+		_ = m.ResumeQueue(waits.ID) // it may have tried before there was space
+		return strings.Join(sentIn(prov.Provider, waits), ",") == "waits"
+	})
 }
