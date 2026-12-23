@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,13 +9,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -29,6 +31,10 @@ import (
 // Project's setup command runs there once, while the first prompt waits in
 // the queue. A failed setup does not hold the prompt: the agent and the owner
 // are told.
+//
+// All of this belongs to the checkout, not to a Thread: Run again puts several
+// in one worktree. They have the same ports, prepared files and due setup
+// (shareWorktreeLocked) until the worktree is removed (forgetWorktreeLocked).
 const (
 	worktreeIncludeFile = ".worktreeinclude"
 	// maxPreparedFiles and maxPreparedBytes bound what is copied into a
@@ -47,33 +53,80 @@ const (
 // found running, has ended; a prompt then waits in the queue.
 var errSettingUp = newError(http.StatusConflict, "UAM is setting up this Thread's worktree. Try again once that has finished.")
 
-// worktreeSetup is a Thread's running setup command; cancel ends it.
+// worktreeSetup is a worktree's running setup command; cancel ends it. The
+// Threads there that have a prompt to send wait for the same one.
 type worktreeSetup struct {
 	cancel  context.CancelFunc
 	started time.Time
 	command string
-	// shared is set once a Terminal command ran in the worktree meanwhile:
-	// a new file there may then be the owner's.
+	// by is the Thread that started it.
+	by *webSession
+	// turns is what worktreeWorkLocked counted at the start, and shared is set
+	// when something else ran in the worktree then, or a Terminal command
+	// since: a new file there may be the owner's or an agent's.
+	turns  uint64
 	shared bool
 }
 
 // prepareWorktree readies the worktree just made at place.Worktree for a
 // Thread of project working in workdir: it copies the ignored files the
 // Project shares, gives it ports and marks the setup command due. Nothing
-// here fails the Thread; place.CopyNote says what was left out.
+// here fails the Thread; place.CopyNote says what was left out. Threads that
+// had an earlier worktree at that path have this one now.
 func (m *Manager) prepareWorktree(ctx context.Context, project Project, workdir string, place *store.WebPlace) {
 	files, note := copyIncluded(ctx, project.Dir, workdir, place.Worktree)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.forgetWorktreeLocked(place.Worktree, 0)
 	place.Prepared, place.CopyNote, place.SetupNote = nil, note, ""
 	if len(files) > 0 {
 		place.Prepared = &files
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if place.PortBase == 0 {
 		place.PortBase = m.freePortsLocked()
 	}
 	p := m.projects[project.ID]
 	place.SetupDue = p != nil && p.SetupCommand != ""
+	m.shareWorktreeLocked(place)
+}
+
+// shareWorktreeLocked gives every Thread in place's worktree what is the
+// worktree's: its ports, its prepared files and whether its setup is due.
+func (m *Manager) shareWorktreeLocked(place *store.WebPlace) {
+	m.holdPortsLocked(place.PortBase)
+	for _, s := range m.worktreeThreadsLocked()[place.Worktree] {
+		s.place.PortBase, s.place.Prepared, s.place.SetupDue = place.PortBase, place.Prepared, place.SetupDue
+		m.persistLocked(s)
+	}
+}
+
+// joinWorktreeLocked gives s, a Thread just listed, what the Threads already in
+// its worktree have: their setup may have run since s was made from one of them.
+func (m *Manager) joinWorktreeLocked(s *webSession) {
+	if s.place == nil || s.place.Worktree == "" {
+		return
+	}
+	for _, other := range m.worktreeThreadsLocked()[s.place.Worktree] {
+		if other != s {
+			m.shareWorktreeLocked(other.place)
+			return
+		}
+	}
+}
+
+// forgetWorktreeLocked takes back what the worktree at path had, now that it
+// is gone: a later one there is another checkout, and what this one was given
+// says nothing of the files in it. base is the first port of a place no Thread
+// has any more.
+func (m *Manager) forgetWorktreeLocked(path string, base int) {
+	delete(m.worktrees.sizes, path)
+	delete(m.worktrees.ports, base)
+	for _, s := range m.worktreeThreadsLocked()[path] {
+		before := m.summaryLocked(s)
+		delete(m.worktrees.ports, s.place.PortBase)
+		s.place.PortBase, s.place.Prepared, s.place.SetupDue, s.place.SetupNote, s.place.CopyNote = 0, nil, false, "", ""
+		m.changedLocked(s, before)
+	}
 }
 
 // copyIncluded copies the files .worktreeinclude in dir names (gitignore
@@ -84,19 +137,24 @@ func copyIncluded(ctx context.Context, dir, workdir, top string) ([]store.WebPre
 	if info, err := os.Lstat(filepath.Join(dir, worktreeIncludeFile)); err != nil || !info.Mode().IsRegular() {
 		return nil, ""
 	}
-	names, unignored, err := includedFiles(ctx, dir, workdir)
+	// Names in the worktree start at its top, as git status gives them.
+	sub, err := filepath.Rel(top, workdir)
 	var src, dst *os.Root
 	if err == nil {
 		src, err = os.OpenRoot(dir)
 	}
 	if err == nil {
 		defer func() { _ = src.Close() }()
-		dst, err = os.OpenRoot(workdir)
+		dst, err = os.OpenRoot(top)
+	}
+	var names, failed, unignored []string
+	if err == nil {
+		defer func() { _ = dst.Close() }()
+		names, failed, unignored, err = includedFiles(ctx, dir, workdir, func(name string) bool { return behindLink(dst, filepath.Join(sub, name)) })
 	}
 	if err != nil {
 		return nil, "UAM copied no `" + worktreeIncludeFile + "` files into this worktree: " + shortError(err)
 	}
-	defer func() { _ = dst.Close() }()
 	var size int64
 	for _, name := range names {
 		if info, err := src.Stat(name); err == nil && info.Mode().IsRegular() {
@@ -113,23 +171,22 @@ func copyIncluded(ctx context.Context, dir, workdir, top string) ([]store.WebPre
 		return nil, "UAM copied no files into this worktree: `" + worktreeIncludeFile + "` names " + over + " it copies. Name only what a build needs."
 	}
 	var files []store.WebPreparedFile
-	var failed []string
 	for _, name := range names {
-		hash, err := copyIncludedFile(src, dst, name)
+		target := filepath.Join(sub, name)
+		hash, err := copyIncludedFile(src, dst, name, target)
 		if errors.Is(err, fs.ErrExist) {
 			continue // the branch has a file of its own there
 		}
-		rel, relErr := filepath.Rel(top, filepath.Join(workdir, name))
-		if err = errors.Join(err, relErr); err != nil {
+		if err != nil {
 			log.Warn("worktree file not copied", "error", err)
 			failed = append(failed, name)
 			continue
 		}
-		files = append(files, store.WebPreparedFile{Path: filepath.ToSlash(rel), Hash: hash})
+		files = append(files, store.WebPreparedFile{Path: filepath.ToSlash(target), Hash: hash})
 	}
 	var notes []string
 	if len(failed) > 0 {
-		notes = append(notes, "UAM could not copy these `"+worktreeIncludeFile+"` files into this worktree, as they are links out of the Project or could not be read or written: "+namedFiles(failed)+".")
+		notes = append(notes, "UAM could not copy these `"+worktreeIncludeFile+"` files into this worktree, as a link leads out of the Project or is in their path there, or they could not be read or written: "+namedFiles(failed)+".")
 	}
 	if len(unignored) > 0 {
 		notes = append(notes, "UAM did not copy these `"+worktreeIncludeFile+"` files into this worktree, as git does not ignore them on this branch: "+namedFiles(unignored)+".")
@@ -140,15 +197,17 @@ func copyIncluded(ctx context.Context, dir, workdir, top string) ([]store.WebPre
 // includedFiles lists the files under dir its .worktreeinclude names and git
 // ignores, there and in the worktree's workdir, whose branch may have other
 // rules: a copy git does not ignore could end in a commit, so unignored lists
-// those apart. git leaves out nested repositories, other worktrees among them.
-func includedFiles(ctx context.Context, dir, workdir string) (names, unignored []string, err error) {
+// those apart. linked lists those behind says would go through a link in the
+// worktree. git leaves out nested repositories, other worktrees among them.
+func includedFiles(ctx context.Context, dir, workdir string, behind func(name string) bool) (names, linked, unignored []string, err error) {
 	git, err := lookGit()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	var env []string
 	// ok is the exit code past 0 that is no failure.
 	run := func(dir, in string, ok int, args ...string) (string, error) {
-		out, code, stderr, err := runGitInput(ctx, git, dir, strings.NewReader(in), maxStatusBytes, args...)
+		out, code, stderr, err := runGitEnv(ctx, git, dir, env, strings.NewReader(in), maxStatusBytes, args...)
 		if err == nil && code != 0 && code != ok {
 			err = fmt.Errorf("git: %s", gitMessage(stderr))
 		}
@@ -163,14 +222,19 @@ func includedFiles(ctx context.Context, dir, workdir string) (names, unignored [
 	ignored := func(dir, names string) (string, error) { return run(dir, names, 1, "check-ignore", "-z", "--stdin") }
 	gitDir, err := run(dir, "", 0, "rev-parse", "--absolute-git-dir")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	gitDir = strings.TrimSpace(gitDir)
 	// git reads the patterns from the top of the work tree, so dir is named as
-	// one: a Project may be a folder inside its repository.
-	list, err := run(dir, "", 0, "--git-dir="+strings.TrimSpace(gitDir), "--work-tree="+dir, "ls-files", "-z", "--others", "--ignored", "--exclude-from="+filepath.Join(dir, worktreeIncludeFile))
+	// one: a Project may be a folder inside its repository. The index names its
+	// files from the repository's top, so this reads none: with a file that is
+	// not there every file is untracked, and the tracked ones go below.
+	env = []string{"GIT_INDEX_FILE=" + filepath.Join(gitDir, "uam-no-index")}
+	list, err := run(dir, "", 0, "--git-dir="+gitDir, "--work-tree="+dir, "ls-files", "-z", "--others", "--ignored", "--exclude-from="+filepath.Join(dir, worktreeIncludeFile))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	env = nil
 	var in strings.Builder
 	for name := range strings.SplitSeq(list, "\x00") {
 		if name != "" && !strings.HasSuffix(name, "/") { // a nested repository ends with a slash
@@ -179,17 +243,29 @@ func includedFiles(ctx context.Context, dir, workdir string) (names, unignored [
 	}
 	here, err := ignored(dir, in.String())
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	there, err := ignored(workdir, here)
+	// git refuses the whole list for one name behind a link, so they go first.
+	in.Reset()
+	for path := range strings.SplitSeq(here, "\x00") {
+		if name, ok := strings.CutPrefix(path, "./"); ok && behind(name) {
+			linked = append(linked, name)
+		} else if ok {
+			in.WriteString(path + "\x00")
+		}
+	}
+	if in.Len() == 0 { // workdir may be a link itself
+		return nil, linked, nil, nil
+	}
+	there, err := ignored(workdir, in.String())
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	kept := map[string]bool{}
-	for name := range strings.SplitSeq(there, "\x00") {
-		kept[name] = true
+	for path := range strings.SplitSeq(there, "\x00") {
+		kept[path] = true
 	}
-	for path := range strings.SplitSeq(here, "\x00") {
+	for path := range strings.SplitSeq(in.String(), "\x00") {
 		name, ok := strings.CutPrefix(path, "./")
 		switch {
 		case !ok:
@@ -199,12 +275,24 @@ func includedFiles(ctx context.Context, dir, workdir string) (names, unignored [
 			unignored = append(unignored, name)
 		}
 	}
-	return names, unignored, nil
+	return names, linked, unignored, nil
 }
 
-// copyIncludedFile copies the file name from src to dst and returns its hash.
-// A link inside src is copied as the file it points to; one out of it fails.
-func copyIncludedFile(src, dst *os.Root, name string) (string, error) {
+// behindLink reports whether a folder in the path of the file name in root is a
+// link. root follows one that stays inside it, to a folder with other rules.
+func behindLink(root *os.Root, name string) bool {
+	for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+		if info, err := root.Lstat(dir); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// copyIncludedFile copies the file name in src to target in dst and returns its
+// hash. A link inside src is copied as the file it points to; one out of it
+// fails.
+func copyIncludedFile(src, dst *os.Root, name, target string) (string, error) {
 	info, err := src.Stat(name)
 	if err != nil {
 		return "", err
@@ -212,12 +300,12 @@ func copyIncludedFile(src, dst *os.Root, name string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", errors.New("not a regular file")
 	}
-	if err := dst.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+	if err := dst.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		// Not wrapped: a file in the folder's place is no file of the branch's own.
 		return "", errors.New(shortError(err))
 	}
 	hash := sha256.New()
-	if err := copyRegular(src, dst, name, info.Mode().Perm(), hash); err != nil {
+	if err := copyRegular(src, dst, name, target, info.Mode().Perm(), hash); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
@@ -236,26 +324,16 @@ func namedFiles(files []string) string {
 	return text
 }
 
-// freePortsLocked gives out the first port of a range no Thread that is not
-// archived holds and nothing listens in now; 0 when there is none. The search
-// starts anywhere, so services of several users on one host seldom meet. A
-// range is given once per run of the service: its Thread may still be opening.
+// freePortsLocked gives out the first port of a range no worktree holds and
+// nothing listens in now; 0 when there is none. The search starts anywhere, so
+// services of several users on one host seldom meet.
 func (m *Manager) freePortsLocked() int {
-	held := maps.Clone(m.worktrees.ports)
-	if held == nil {
-		held, m.worktrees.ports = map[int]bool{}, map[int]bool{}
-	}
-	for _, s := range m.sessions {
-		if !s.removed && s.stage != StageArchived && s.place != nil {
-			held[s.place.PortBase] = true
-		}
-	}
 	const ranges = (endPort - firstPort) / portsPerWorktree
 	start := m.pick(ranges)
 	for i := range ranges {
 		base := firstPort + (start+i)%ranges*portsPerWorktree
-		if !held[base] && portsFree(base) {
-			m.worktrees.ports[base] = true
+		if !m.worktrees.ports[base] && portsFree(base) {
+			m.holdPortsLocked(base)
 			return base
 		}
 	}
@@ -263,28 +341,40 @@ func (m *Manager) freePortsLocked() int {
 	return 0
 }
 
+// holdPortsLocked keeps the range that starts at base from being given out
+// until its worktree is removed (forgetWorktreeLocked).
+func (m *Manager) holdPortsLocked(base int) {
+	if base == 0 {
+		return
+	}
+	if m.worktrees.ports == nil {
+		m.worktrees.ports = map[int]bool{}
+	}
+	m.worktrees.ports[base] = true
+}
+
 func portsFree(base int) bool {
 	for port := base; port < base+portsPerWorktree; port++ {
-		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err != nil {
-			return false
+		for _, host := range []string{"127.0.0.1", "::1"} {
+			l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+			if err == nil {
+				_ = l.Close()
+			} else if host == "127.0.0.1" || errors.Is(err, syscall.EADDRINUSE) { // else there is no IPv6
+				return false
+			}
 		}
-		_ = l.Close()
 	}
 	return true
 }
 
-// startSetupLocked starts the setup command s's worktree still needs and
-// reports whether one runs: the prompt or command at hand then waits. It also
-// tells the owner, once, what was not copied into the worktree. The caller
-// holds s.op and mu.
+// startSetupLocked starts the setup command s's worktree still needs, or joins
+// the one that runs there, and reports whether one runs: the prompt or command
+// at hand then waits. It also tells the owner, once, what was not copied into
+// the worktree. The caller holds s.op and mu.
 func (m *Manager) startSetupLocked(s *webSession) bool {
-	if s.setup != nil {
-		return true
-	}
 	place := s.place
-	if place == nil || place.CopyNote == "" && !place.SetupDue {
-		return false
+	if s.setup != nil || place == nil || place.Worktree == "" {
+		return s.setup != nil
 	}
 	before := m.summaryLocked(s)
 	defer func() { m.changedLocked(s, before) }()
@@ -292,18 +382,21 @@ func (m *Manager) startSetupLocked(s *webSession) bool {
 		m.worktreeNoticeLocked(s, place.CopyNote)
 		place.CopyNote = ""
 	}
+	if m.joinSetupLocked(s) || !place.SetupDue {
+		return s.setup != nil
+	}
 	command := ""
 	if p := m.projects[s.projectID]; p != nil {
 		command = p.SetupCommand
 	}
-	if command == "" {
-		place.SetupDue = false // cleared since the worktree was made
-	}
-	if !place.SetupDue {
+	if command == "" { // cleared since the worktree was made
+		place.SetupDue = false
+		m.shareWorktreeLocked(place)
 		return false
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, checkGateTimeout)
-	run := &worktreeSetup{cancel: cancel, started: m.now(), command: command, shared: m.worktreeReservedLocked(place.Worktree)}
+	turns, working := m.worktreeWorkLocked(place.Worktree)
+	run := &worktreeSetup{cancel: cancel, started: m.now(), command: command, by: s, turns: turns, shared: working || m.worktreeReservedLocked(place.Worktree)}
 	s.setup = run
 	m.count("worktree_setups")
 	dir, top, prepared := s.workdir, place.Worktree, preparedSet(place)
@@ -322,50 +415,91 @@ func (m *Manager) startSetupLocked(s *webSession) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if s.setup == run { // else Stop took it
-			m.setupEndedLocked(s, res, made)
+			m.setupEndedLocked(run, res, made)
 		}
 	}()
 	return true
 }
 
-// setupEndedLocked records how s's setup command ended and lets the queue go
-// on. A stop of the service leaves it due: it runs again on the next prompt.
-func (m *Manager) setupEndedLocked(s *webSession, res checkResult, made []store.WebPreparedFile) {
-	before := m.summaryLocked(s)
-	run := s.setup
-	s.setup = nil
-	if m.ctx.Err() == nil {
-		// Run again may have put another Thread in the worktree.
-		for _, other := range m.worktreeThreadsLocked()[s.place.Worktree] {
-			other.place.SetupDue = false
-			m.persistLocked(other)
-		}
-		if len(made) > 0 && !run.shared {
-			if s.place.Prepared != nil {
-				made = append(made, *s.place.Prepared...)
-			}
-			s.place.Prepared = &made
-		}
-		if !res.passed() {
-			var notice string
-			notice, s.place.SetupNote = setupFailure(run.command, res)
-			m.worktreeNoticeLocked(s, notice)
+// joinSetupLocked has s wait for the setup that runs in its worktree, and
+// reports whether one does.
+func (m *Manager) joinSetupLocked(s *webSession) bool {
+	if s.setup != nil || s.place == nil || s.place.Worktree == "" {
+		return s.setup != nil
+	}
+	for _, other := range m.worktreeThreadsLocked()[s.place.Worktree] {
+		if other.setup != nil {
+			before := m.summaryLocked(s)
+			s.setup = other.setup
+			m.changedLocked(s, before)
+			return true
 		}
 	}
-	m.changedLocked(s, before)
-	m.kickDrainLocked(s)
+	return false
 }
 
-// stopSetupLocked ends s's running setup for a Stop. It is not run again: the
-// prompt that waited goes without it once the owner resumes the queue.
+// worktreeWorkLocked counts the turns the Threads in the worktree at path have
+// started so far, and says whether one works there now.
+func (m *Manager) worktreeWorkLocked(path string) (turns uint64, working bool) {
+	for _, s := range m.worktreeThreadsLocked()[path] {
+		turns += s.provTurn
+		working = working || turnRunning(s.base) || s.provRunning || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0
+	}
+	return turns, working
+}
+
+// setupEndedLocked records how the setup command ended and lets the Threads
+// that waited for it go on. A stop of the service leaves it due: it runs again
+// on the next prompt.
+func (m *Manager) setupEndedLocked(run *worktreeSetup, res checkResult, made []store.WebPreparedFile) {
+	note, place := "", run.by.place
+	if m.ctx.Err() == nil {
+		place.SetupDue = false
+		// Only what nobody else can have written is the command's own.
+		if turns, working := m.worktreeWorkLocked(place.Worktree); !run.shared && !working && turns == run.turns {
+			place.Prepared = mergePrepared(place.Prepared, made)
+		}
+		m.shareWorktreeLocked(place)
+		if !res.passed() {
+			var notice string
+			notice, note = setupFailure(run.command, res)
+			m.worktreeNoticeLocked(run.by, notice)
+		}
+	}
+	m.releaseSetupLocked(run, note)
+}
+
+// releaseSetupLocked lets the Threads that waited for run go on, their agents
+// told note unless it is empty.
+func (m *Manager) releaseSetupLocked(run *worktreeSetup, note string) {
+	for _, s := range m.worktreeThreadsLocked()[run.by.place.Worktree] {
+		if s.setup != run {
+			continue
+		}
+		before := m.summaryLocked(s)
+		s.setup = nil
+		s.place.SetupNote = cmp.Or(note, s.place.SetupNote)
+		m.changedLocked(s, before)
+		m.kickDrainLocked(s)
+	}
+}
+
+// stopSetupLocked ends for a Stop the setup s waits for. When s started it the
+// command ends and is not run again: the prompts that waited go without it,
+// those of s once the owner resumes its queue. Another Thread's goes on, and
+// only s no longer waits.
 func (m *Manager) stopSetupLocked(s *webSession) {
-	before := m.summaryLocked(s)
 	run := s.setup
+	if run.by != s {
+		before := m.summaryLocked(s)
+		s.setup = nil
+		m.changedLocked(s, before)
+		return
+	}
 	run.cancel()
-	s.setup = nil
 	s.place.SetupDue = false
-	s.place.SetupNote = "uam place: this worktree's setup command `" + run.command + "` was stopped before it finished."
-	m.changedLocked(s, before)
+	m.shareWorktreeLocked(s.place)
+	m.releaseSetupLocked(run, "uam place: this worktree's setup command `"+run.command+"` was stopped before it finished.")
 }
 
 // setupFailure words a failed setup for the owner, as the check gate's note
@@ -421,38 +555,51 @@ func (m *Manager) setupBeforeCommand(s *webSession, offered *agentapi.Command) e
 	return nil
 }
 
-// sharedSetupLocked marks the setups running in the worktree a Terminal
-// command starts in.
+// sharedSetupLocked marks the setup running in the worktree a Terminal command
+// starts in.
 func (m *Manager) sharedSetupLocked(dir string) {
 	for _, s := range m.sessions {
-		if s.setup != nil && withinDir(s.place.Worktree, dir) {
+		if s.setup != nil && withinDir(resolvedPath(s.place.Worktree), resolvedPath(dir)) {
 			s.setup.shared = true
 		}
 	}
 }
 
-// preparedSet is what the preparation of the worktree places share left
-// there. A file still in it can go with the worktree; a changed one cannot.
-func preparedSet(places ...*store.WebPlace) map[store.WebPreparedFile]bool {
+// preparedSet is what the preparation of place's worktree left there. A file
+// still in it can go with the worktree; a changed one cannot.
+func preparedSet(place *store.WebPlace) map[store.WebPreparedFile]bool {
 	set := map[store.WebPreparedFile]bool{}
-	for _, p := range places {
-		if p != nil && p.Prepared != nil {
-			for _, f := range *p.Prepared {
-				set[f] = true
-			}
+	if place != nil && place.Prepared != nil {
+		for _, f := range *place.Prepared {
+			set[f] = true
 		}
 	}
 	return set
 }
 
-// preparedAtLocked is the preparedSet of the worktree at path: own, when its
-// Thread may be gone already, and the Threads there.
+// preparedAtLocked is the preparedSet of the worktree at path: that of any
+// Thread there, as all have the same, or own once the last one is deleted.
 func (m *Manager) preparedAtLocked(path string, own *store.WebPlace) map[store.WebPreparedFile]bool {
-	places := []*store.WebPlace{own}
-	for _, s := range m.worktreeThreadsLocked()[path] {
-		places = append(places, s.place)
+	if users := m.worktreeThreadsLocked()[path]; len(users) > 0 {
+		own = users[0].place
 	}
-	return preparedSet(places...)
+	return preparedSet(own)
+}
+
+// mergePrepared is old with made, which replaces the entries of the same path.
+func mergePrepared(old *[]store.WebPreparedFile, made []store.WebPreparedFile) *[]store.WebPreparedFile {
+	if len(made) == 0 {
+		return old
+	}
+	files := slices.Clone(made)
+	if old != nil {
+		for _, f := range *old {
+			if !slices.ContainsFunc(made, func(m store.WebPreparedFile) bool { return m.Path == f.Path }) {
+				files = append(files, f)
+			}
+		}
+	}
+	return &files
 }
 
 // unpreparedFiles are the ignored files in the worktree at top that would keep

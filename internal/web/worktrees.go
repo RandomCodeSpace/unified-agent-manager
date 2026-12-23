@@ -712,6 +712,9 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 			log.Warn("web thread worktree not removed", "path", path, "error", err)
 			return
 		}
+		m.mu.Lock()
+		m.forgetWorktreeLocked(path, place.PortBase)
+		m.mu.Unlock()
 		if !place.Existing {
 			_ = m.deleteMadeBranch(ctx, repo.top, branch)
 		}
@@ -913,18 +916,18 @@ func copyUntracked(src, dst *os.Root, name string) error {
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	return copyRegular(src, dst, name, info.Mode().Perm(), io.Discard)
+	return copyRegular(src, dst, name, name, info.Mode().Perm(), io.Discard)
 }
 
-// copyRegular copies the content of the file name from src to a new file in
-// dst, whose folder exists, and to hash.
-func copyRegular(src, dst *os.Root, name string, perm fs.FileMode, hash io.Writer) error {
+// copyRegular copies the content of the file name in src to target, a new file
+// in dst whose folder exists, and to hash.
+func copyRegular(src, dst *os.Root, name, target string, perm fs.FileMode, hash io.Writer) error {
 	in, err := src.Open(name)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := dst.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	out, err := dst.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}

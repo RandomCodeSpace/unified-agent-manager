@@ -225,6 +225,12 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.cancelHistoryLocked(s)
 	s.gen++
 	gen := s.gen
+	if p := s.place; p != nil && p.Worktree != "" && p.PortBase == 0 && s.stage == StageActive {
+		// Its worktree was removed, and its ports with it; the instructions
+		// below name the new ones.
+		p.PortBase = m.freePortsLocked()
+		m.shareWorktreeLocked(p)
+	}
 	req := m.withHostToolsLocked(agentapi.OpenRequest{SessionID: s.id, ConversationID: s.convID, Workdir: s.workdir, Title: s.name, Agent: s.agent, Events: sink{m: m, s: s, gen: gen}, ValidateFile: m.declarationValidator(s.id, s.workdir), AssistedApprovalModel: approvalModel(s.mode), LeaveAutopilot: s.leaveAutopilot, ApplyMCPSettings: s.applyMCP}, s)
 	if s.branchNote == req.Instructions || req.Instructions == noBranchNote {
 		s.branchNote, s.branchNoteFor = "", "" // the new instructions already say it, or say where the folder is better

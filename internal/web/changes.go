@@ -775,6 +775,11 @@ func runGit(ctx context.Context, git, dir string, limit int, args ...string) ([]
 
 // runGitInput is runGit with stdin as git's standard input.
 func runGitInput(ctx context.Context, git, dir string, stdin io.Reader, limit int, args ...string) ([]byte, int, string, error) {
+	return runGitEnv(ctx, git, dir, nil, stdin, limit, args...)
+}
+
+// runGitEnv is runGitInput with env added to git's environment.
+func runGitEnv(ctx context.Context, git, dir string, env []string, stdin io.Reader, limit int, args ...string) ([]byte, int, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	argv := append([]string{"-C", dir}, gitBase...)
@@ -782,7 +787,7 @@ func runGitInput(ctx context.Context, git, dir string, stdin io.Reader, limit in
 	cmd := exec.CommandContext(ctx, git, argv...) // #nosec G204 G702 -- resolved git binary, fixed commands, user paths after --, no shell.
 	cmd.Stdin = stdin
 	// Optional locks off keeps `git status` from rewriting the index.
-	cmd.Env = append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_PAGER=cat"), gitCeiling(dir)...)
+	cmd.Env = append(append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_PAGER=cat"), gitCeiling(dir)...), env...)
 	stdout := &cappedBuffer{limit: limit}
 	stderr := &cappedBuffer{limit: 4096}
 	cmd.Stdout, cmd.Stderr = stdout, stderr

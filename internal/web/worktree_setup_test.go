@@ -554,18 +554,22 @@ func TestSettleRemovesAPreparedWorktreeAndReopenPreparesIt(t *testing.T) {
 	if len(list.Worktrees) != 1 || list.Worktrees[0].Uncommitted != 0 {
 		t.Fatalf("listed = %+v", list.Worktrees)
 	}
-	port := placeOf(ts.m, sum.ID).PortBase
 	_, err = ts.m.Settle(sum.ID)
 	noErr(t, err)
-	waitUntil(t, "the worktree's removal", func() bool { return worktreeGone(wt) })
+	waitUntil(t, "the worktree's removal", func() bool { return placeOf(ts.m, sum.ID).PortBase == 0 && worktreeGone(wt) })
 
 	writeRepoFile(t, repo, ".env", "KEY=2\n")
 	_, err = ts.m.Reopen(sum.ID)
 	noErr(t, err)
 	submitText(t, ts.m, sum.ID, "more", SubmissionQueued)
 	waitUntil(t, "the message", func() bool { c := ts.prov.Last(); return c != conv && len(c.Sends()) == 1 })
-	if got, want := readFile(t, wt, ".env"), fmt.Sprintf("KEY=2\nPORT=%d\n", port); got != want {
+	// The new worktree has ports again, and the agent is told the same ones.
+	port := placeOf(ts.m, sum.ID).PortBase
+	if got, want := readFile(t, wt, ".env"), fmt.Sprintf("KEY=2\nPORT=%d\n", port); port == 0 || got != want {
 		t.Fatalf(".env after the restore = %q, want %q", got, want)
+	}
+	if got, want := ts.prov.Last().Request().Instructions, fmt.Sprintf("Use ports %d-", port); !strings.Contains(got, want) {
+		t.Fatalf("instructions = %q, want %q", got, want)
 	}
 	if countOf(ts.m, "worktree_setups") != 2 {
 		t.Fatalf("setups = %d", countOf(ts.m, "worktree_setups"))

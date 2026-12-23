@@ -163,6 +163,11 @@ func (m *Manager) drain(s *webSession) {
 		m.mu.Unlock()
 		return
 	}
+	if m.joinSetupLocked(s) {
+		// Its end drains the queue.
+		m.mu.Unlock()
+		return
+	}
 	if strings.HasPrefix(s.queue[0].RequestID, wakeRequestPrefix) && !hasWakeNote(s) {
 		// An earlier turn delivered the notes this wake turn was for.
 		s.queue = slices.Delete(s.queue, 0, 1)
@@ -630,6 +635,16 @@ func (m *Manager) ResumeQueue(id string) error {
 	case s.stage != StageActive:
 		return s.readOnlyLocked()
 	}
+	m.resumeQueueLocked(s)
+	if !busy(s.state()) {
+		m.kickDrainLocked(s)
+	}
+	return nil
+}
+
+// resumeQueueLocked ends the pause of s's queue for the owner. The caller has
+// it drained.
+func (m *Manager) resumeQueueLocked(s *webSession) {
 	if s.queuePaused {
 		if s.ownerStop != 0 && !s.stopping() {
 			// The owner lets the queue's messages through: each is the
@@ -645,8 +660,4 @@ func (m *Manager) ResumeQueue(id string) error {
 		s.queueChanged = true
 		m.changedLocked(s, before)
 	}
-	if !busy(s.state()) {
-		m.kickDrainLocked(s)
-	}
-	return nil
 }

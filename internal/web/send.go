@@ -249,7 +249,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 			m.count("prompt_queued")
 		}
 		m.countLargeText(in.text, uploads)
-		return m.queuePromptLocked(s, in, uploads, reqID)
+		return m.queuePromptLocked(s, in, uploads, reqID, settingUp)
 	case mode == ModeSteer && turnRunning(state):
 		m.mu.Unlock()
 		m.count("prompt_steered")
@@ -271,15 +271,20 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		// The first prompt in a new worktree waits in the queue for its setup.
 		in.settings = &selection
 		m.mu.Lock()
-		return m.queuePromptLocked(s, in, uploads, reqID)
+		return m.queuePromptLocked(s, in, uploads, reqID, true)
 	}
 	return sub, err
 }
 
-// queuePromptLocked queues in and saves the queue. The caller holds s.op and mu,
+// queuePromptLocked queues in and saves the queue. resume ends a pause of the
+// queue: in would have been sent at once but for its worktree's setup, and must
+// not wait behind a prompt a restart left paused. The caller holds s.op and mu,
 // which it releases.
-func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*upload, reqID string) (Submission, error) {
+func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*upload, reqID string, resume bool) (Submission, error) {
 	sub, err := m.enqueueLocked(s, in, uploads, reqID)
+	if err == nil && resume {
+		m.resumeQueueLocked(s)
+	}
 	m.mu.Unlock()
 	if err == nil {
 		err = m.saveQueued(s, reqID)

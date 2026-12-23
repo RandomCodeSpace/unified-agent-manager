@@ -125,8 +125,8 @@ type worktreeState struct {
 	// keep counts the Threads being made in each worktree (Run again);
 	// removal on settling leaves those.
 	keep map[string]int
-	// ports holds the first port of every range given out since the service
-	// started (freePortsLocked).
+	// ports holds the first port of every range a worktree has
+	// (freePortsLocked).
 	ports map[int]bool
 	// merged maps a worktree to its branch's commit that settleMerged
 	// proved merged, while that sweep settles; unproven holds the Threads
@@ -382,7 +382,7 @@ func (m *Manager) worktreeReservedLocked(path string) bool {
 		return true
 	}
 	for _, r := range m.cmdRuns {
-		if withinDir(path, r.dir) {
+		if withinDir(resolvedPath(path), resolvedPath(r.dir)) {
 			return true
 		}
 	}
@@ -690,7 +690,6 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		return
 	}
 	path, branch, project, id := s.place.Worktree, s.place.Branch, s.projectID, s.id
-	prepared := m.preparedAtLocked(path, s.place)
 	var merged, dir string
 	deleted := false
 	if p := m.projects[project]; p != nil && !s.place.Existing {
@@ -707,15 +706,24 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		defer m.wg.Done()
 		m.worktrees.ops.Lock()
 		defer m.worktrees.ops.Unlock()
+		forget := func() {
+			m.mu.Lock()
+			m.forgetWorktreeLocked(path, s.place.PortBase)
+			m.mu.Unlock()
+		}
 		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
-			// Settling removed the worktree earlier; the branch is all that is left.
-			if deleted && errors.Is(err, fs.ErrNotExist) {
-				m.removeThreadBranch(dir, path, branch)
+			if errors.Is(err, fs.ErrNotExist) {
+				forget() // it may have been removed by hand
+				if deleted {
+					// Settling removed the worktree earlier; the branch is all that is left.
+					m.removeThreadBranch(dir, path, branch)
+				}
 			}
 			return
 		}
 		m.mu.Lock()
 		inUse := m.worktreeInUseLocked(path)
+		prepared := m.preparedAtLocked(path, s.place)
 		m.mu.Unlock()
 		if inUse {
 			return // reopened meanwhile, or another Thread runs there
@@ -728,9 +736,7 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 			return
 		}
 		log.Info("web thread worktree removed", "session", id, "path", path)
-		m.mu.Lock()
-		delete(m.worktrees.sizes, path)
-		m.mu.Unlock()
+		forget()
 		gone := merged != "" && m.removeMergedBranch(m.ctx, dir, branch, merged)
 		if !gone && deleted {
 			gone = m.removeThreadBranch(dir, path, branch)
@@ -969,6 +975,9 @@ func (m *Manager) kickForkWorktreesRemoveLocked(forks []store.WebFork) {
 				return
 			}
 			log.Info("branch request worktree removed", "path", path)
+			m.mu.Lock()
+			m.forgetWorktreeLocked(path, fork.Place.PortBase)
+			m.mu.Unlock()
 			if ahead := commitsSince(m.ctx, dir, start, branch); ahead != "0" {
 				log.Info("branch request branch kept: it has commits since the fork or they could not be counted", "branch", branch, "commits", ahead)
 				return
@@ -1034,12 +1043,8 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 		// A new checkout: what the first one was given went with it.
 		m.prepareWorktree(ctx, Project{ID: project, Dir: dir}, workdir, place)
 		m.mu.Lock()
-		if s.place != nil {
-			before := m.summaryLocked(s)
-			place.BranchRemoved = s.place.BranchRemoved
-			s.place = place
-			m.changedLocked(s, before)
-		}
+		s.place.CopyNote = place.CopyNote
+		m.persistLocked(s)
 		m.mu.Unlock()
 	}
 	if removed {
@@ -1222,7 +1227,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 		m.deleteMergedBranch(ctx, common, left)
 	}
 	m.mu.Lock()
-	delete(m.worktrees.sizes, path)
+	m.forgetWorktreeLocked(path, 0)
 	m.mu.Unlock()
 	log.Info("web worktree removed by the owner", "path", path)
 	return nil

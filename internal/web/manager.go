@@ -595,6 +595,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		s.persisted = s.key()
 		m.sessions[s.id] = s
+		if s.place != nil {
+			m.holdPortsLocked(s.place.PortBase)
+		}
 		if s.budget.WrapUp {
 			// The restart ended its wrap-up: it gets the handoff of uam's facts.
 			m.finishWrapLocked(s, "", "uam restarted during the wrap-up")
@@ -607,6 +610,11 @@ func (m *Manager) Start(ctx context.Context) error {
 		if p := m.sessions[s.spawnedBy]; s.modeInherited && (p == nil || p.mode != store.ModeYolo) {
 			s.mode, s.modeInherited = store.ModeSafe, false
 			m.dirty[s.id] = struct{}{}
+		}
+	}
+	for _, f := range cfg.WebForks {
+		if f.Place != nil {
+			m.holdPortsLocked(f.Place.PortBase)
 		}
 	}
 	m.pairsDirty = m.loadPairsLocked(cfg.WebMessagePairs)
