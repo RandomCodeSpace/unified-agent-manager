@@ -101,6 +101,8 @@ own branch or git worktree. See
 - **[Routines](docs/guide/agents-and-automation.md#routines)** run a prompt on a
   schedule, or once at a set time. **[Scripts](docs/guide/scripts.md)** start
   Threads from a shell, cron or CI.
+- **[Ship](docs/guide/git-and-gitlab.md#ship)** takes the work of a Thread to a merged
+  pull request or merge request with one click.
 - **[Issues](docs/guide/git-and-gitlab.md#threads-from-open-issues)** of the
   repository can each start a Thread.
 - **[Charts](docs/guide/agents-and-automation.md#charts) and diagrams** are drawn

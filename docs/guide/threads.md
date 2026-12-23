@@ -88,10 +88,9 @@ resend the message from the composer.
 The page can also list the repository's open issues, so that you can
 [[guide/git-and-gitlab#Threads from open issues|start a Thread from each]].
 
-Set defaults in **Settings → Threads → New threads**. The initial choices
-are automatic model selection, default effort and context, and Safe mode.
-If the saved model is unavailable, check the replacement model and its
-defaults before sending.
+Set the first choices in **Settings → Threads → New threads**. Until you do, a new Thread
+starts on **Fusion**, with the default effort and context size, in **Safe**. If the
+chosen model is not available, look at the model that UAM shows before you send.
 
 ## Threads that wait to start
 
@@ -154,6 +153,7 @@ is one line: the badge of its Project, its title and its state.
 | A ring | It works. |
 | **Waiting to start** | It starts by itself when there is [[#Threads that wait to start|room]]. |
 | **Retrying** | The turn failed. UAM [[guide/conversation#Failure recovery|tries again]] by itself. |
+| **Ship stuck** | UAM cannot continue its [[guide/git-and-gitlab#Ship|Ship]]. Open the Thread. |
 | **Error**, **Stopped** or **Interrupted** | It ended this way. |
 | A time | It finished. The time is its last activity. |
 
@@ -193,7 +193,7 @@ then use this Project too. **All projects** removes the filter.
 Home answers two questions: what needs you, and what is ready.
 
 **Needs you** lists the Threads that ask a question or a permission, hold
-a message, or stopped with an error you have not seen.
+a message, have a stuck Ship, or stopped with an error you have not seen.
 
 **Ready for you** lists the Threads whose last turn ended while you did not
 look, newest first. A row shows how the turn ended, failed tests, the changed
@@ -293,14 +293,15 @@ seven days. It skips pinned or open Threads, running or waiting work,
 unresolved rewinds, unseen failures and unsaved work detected above.
 Reopening restarts the seven days.
 
-A Thread on a new UAM worktree branch can settle sooner if its work
-landed on origin's default branch. UAM uses local Git records, and fetches the
-base branch only after [[guide/git-and-gitlab#Ship|the host said]] that the
-Thread's request was merged. A merge still counts even if later reverted. A squash or
-rebase can count when merging would add nothing. A stash on the branch,
-uncommitted changes or uncertain history can prevent cleanup. UAM can
-remove both the worktree and merged local branch. Pin the Thread to
-keep it active.
+A Thread on a new worktree branch of UAM can settle earlier, when its work is in
+origin's default branch. UAM looks only at the Git records on the machine. It fetches the
+base branch when the host said that the Thread's
+[[guide/git-and-gitlab#Ship|request was merged]]. A squash or a rebase counts when
+merging would add nothing. A merge that somebody took back also counts. UAM can then
+remove the worktree and the merged local branch.
+
+A stash on the branch, changes that are not committed, or a history that is not clear can
+stop this. A Thread that UAM ships does not settle by itself. **Pin** a Thread to keep it.
 
 ## Settle suggestion
 

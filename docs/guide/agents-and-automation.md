@@ -294,12 +294,12 @@ repositories.** Anybody can write the title of an issue.
 
 UAM can give a failed pipeline back to the Thread that pushed the branch.
 
-**Settings → Threads → Pipelines & reviews** has separate switches for
-failures, reviews and merges. All start off.
-Enabling **Send failed pipelines back to the Thread** can start a paid
-turn that edits files, commits and pushes a fix. The agent is asked to
-stop if the branch didn't cause the failure. **Show log** reveals the
-excerpts sent to it.
+Turn on **Settings → Threads → Pipelines & reviews → Send failed pipelines back to the
+Thread**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
+a turn that costs credits, and the agent can edit files, commit and push. It stops if its
+branch did not cause the failure. **Show log** shows what UAM sent.
+
+To follow one request up to its merge, use [[guide/git-and-gitlab#Ship|Ship]].
 
 - **GitHub:** UAM reads the runs of the pushed commit, on a branch that is not
   the default one, and waits until they end.

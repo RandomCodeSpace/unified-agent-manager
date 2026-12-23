@@ -78,8 +78,8 @@ keys. You see the whole text before you save it.
 
 ## Notifications
 
-Your browser can tell you when a Thread needs an answer or a permission, failed or
-finished.
+Your browser can tell you when a Thread needs an answer or a permission, has a
+[[guide/git-and-gitlab#Ship|stuck Ship]], failed or finished.
 
 1. Open **Settings → This browser → Appearance & notifications**.
 2. Turn on **Notify me when a thread needs me or finishes**.
@@ -118,7 +118,8 @@ words of your first message.** [[guide/threads#Names and titles|Rename the Threa
 that is a problem.
 
 **Plain JSON** looks like this. `kind` is `question`, `permission`, `failed`,
-`finished`, `disk` for a [[#When the disk is nearly full|nearly full disk]], or `test`.
+`finished`, `ship` for a [[guide/git-and-gitlab#Ship|stuck Ship]], `disk` for a
+[[#When the disk is nearly full|nearly full disk]], or `test`.
 When UAM sends a notice again, `key` is the same.
 
 ```json

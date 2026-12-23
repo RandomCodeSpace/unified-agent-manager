@@ -35,7 +35,7 @@ answer.
 | Add Projects, start, find, stop and put away Threads | [[guide/threads]] |
 | Write messages, attach files, queue, rewind, check a result | [[guide/conversation]] |
 | Decide what Copilot may do without you | [[guide/approvals-and-safety]] |
-| Work on branches and worktrees, review and revert changes, use GitLab and issues | [[guide/git-and-gitlab]] |
+| Work on branches and worktrees, review and revert changes, merge with one click, use GitLab and issues | [[guide/git-and-gitlab]] |
 | Split work between agents, run a prompt on a schedule, react to failed pipelines | [[guide/agents-and-automation]] |
 | Sign in to Copilot, choose models, add your own models, use MCP servers | [[guide/copilot]] |
 | See and limit what the work costs | [[guide/usage-and-budgets]] |
