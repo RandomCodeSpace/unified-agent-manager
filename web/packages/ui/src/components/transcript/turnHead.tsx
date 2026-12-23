@@ -68,7 +68,7 @@ export function TurnShell({
 
 /** The end line's row (DESIGN.md turn end): one caption row, never wrapped; what does not fit is cut, never moved. */
 const END =
-  'flex h-6 min-w-0 max-w-full items-center gap-2 pointer-coarse:gap-3.5 text-caption tabular-nums text-muted whitespace-nowrap';
+  'flex h-6 min-w-0 max-w-full items-center max-sm:h-auto max-sm:min-h-6 gap-2 pointer-coarse:gap-3.5 text-caption tabular-nums text-muted whitespace-nowrap';
 /** A ghost `xs` Button inside the end line, kept to the caption line's 20px; its hit area reaches past the line. */
 const LINE_BUTTON =
   '-mx-1 h-5 min-w-0 gap-1 px-1 font-normal text-muted hover:text-ink aria-expanded:text-ink pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
@@ -524,10 +524,16 @@ function TurnFacts({
   );
 }
 
-/** An early end on the end line, in its tone: "Failed: <the cause and what to do>". A failure that is not retried is announced. */
+/**
+ * An early end on the end line, in its tone: "Failed: <the cause and what to do>", on a phone over more than one line. A
+ * failure that is not retried is announced.
+ */
 function Early({ early }: Readonly<{ early: TurnEnding }>) {
   return (
-    <span className={cn('min-w-0 truncate', EARLY_TONE[early.word])} title={early.sentence}>
+    <span
+      className={cn('min-w-0 truncate max-sm:line-clamp-4 max-sm:whitespace-normal', EARLY_TONE[early.word])}
+      title={early.sentence}
+    >
       {early.word}
       {early.sentence && (
         <>

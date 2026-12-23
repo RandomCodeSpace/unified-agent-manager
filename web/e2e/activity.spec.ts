@@ -196,6 +196,15 @@ test('an upstream failure ends the turn with its error and the next prompt succe
     'Rate limit reached; wait a moment, then send your message again.',
   );
   await expect(conversation(page).getByText(/429 mock rate limit/)).toBeHidden();
+  // A phone shows the whole cause, on more than one line where it has to.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 640 });
+  const cause = conversation(page).locator('[data-turn-end] [title^="Rate limit reached"]');
+  await expect
+    .poll(() => cause.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]))
+    .toEqual([0, 0]);
+  expect((await cause.boundingBox())!.height).toBeGreaterThan(30);
+  await page.setViewportSize(desktop);
   // The full text is in the turn's details.
   await conversation(page)
     .getByRole('button', { name: /Show this turn's details$/ })
