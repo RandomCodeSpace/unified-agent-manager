@@ -145,6 +145,90 @@ func TestEverydayCommandsDoNotAsk(t *testing.T) {
 	}
 }
 
+// Text sent to an open shell is read line by line when it is not one
+// script, and with the text an earlier call left on the line.
+func TestKeysAreReadLineByLine(t *testing.T) {
+	t.Parallel()
+	m, s, _ := readingThread(t)
+	keys := func(shell, input string) string {
+		return m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "write_bash", Args: map[string]any{"shellId": shell, "input": input}}).Deny
+	}
+	for input, refused := range map[string]bool{
+		"cat .env\n)\n":                                true,
+		"it's\ncat ~/.ssh/id_rsa\n":                    true,
+		"cat .env; echo \"{enter}":                     true,
+		"print(open('.env').read())\n":                 true,
+		"cat .enx{backspace}v{enter}":                  true,
+		"git reset --hard\nit's\n":                     true,
+		"print(open('notes').read())\n":                false,
+		"it's{enter}":                                  false,
+		"{down}{down}{enter}":                          false,
+		"ls -la\nit's\n":                               false,
+		"for f in *.md; do{enter}ls{enter}done{enter}": false,
+	} {
+		if got := keys(input, input); (got != "") != refused {
+			t.Errorf("keys %q: refused %q, want refused %v", input, got, refused)
+		}
+	}
+	// Two calls type one line.
+	if got := keys("a", "cat .e"); got != "" {
+		t.Errorf("a line that is not finished was refused: %s", got)
+	}
+	if got := keys("b", "nv\n"); got != "" {
+		t.Errorf("another shell's line was refused: %s", got)
+	}
+	if got := keys("a", "nv\n"); got == "" {
+		t.Error("the end of a line that names a credential file was not refused")
+	}
+	if got := keys("a", "x\n"); got != "" {
+		t.Errorf("a refused call left its text on the line: %s", got)
+	}
+}
+
+// File tools ask for a credential or private file however the path is
+// written; other files do not ask. Allow all asks for none.
+func TestFileToolsAskForPrivateFiles(t *testing.T) {
+	t.Parallel()
+	m, s, config := readingThread(t)
+	m.mu.Lock()
+	workdir := s.workdir
+	m.mu.Unlock()
+	path := func(p string) map[string]any { return map[string]any{"path": p} }
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		ask  bool
+	}{
+		{"view", path(".env"), true},
+		{"view", path(filepath.Join(workdir, ".env")), true},
+		{"view", path("keys/id_ed25519"), true},
+		{"view", path(filepath.Join(config, "web-token")), true},
+		{"grep", map[string]any{"pattern": "x", "path": ".env"}, true},
+		{"grep", map[string]any{"pattern": "x", "path": workdir, "glob": ".env"}, true},
+		{"glob", map[string]any{"pattern": "**/*", "path": "keys"}, true},
+		{"edit", path(".env"), true},
+		{"create", path("keys/authorized_keys"), true},
+		{"apply_patch", map[string]any{"patch": "*** Begin Patch\n*** Update File: .env\n*** End Patch"}, true},
+		{"view", path("main.go"), false},
+		{"view", path(".env.example"), false},
+		{"view", path(workdir), false},
+		{"grep", map[string]any{"pattern": ".env", "path": workdir, "glob": "*.go"}, false},
+		{"grep", map[string]any{"pattern": "TODO"}, false},
+		{"edit", path("web/src/a.ts"), false},
+		{"report_intent", map[string]any{"intent": "x"}, false},
+	} {
+		use := agentapi.ToolUse{Tool: tc.tool, Args: tc.args, Workdir: workdir, ToolCallID: "call_row"}
+		got := m.preToolUse(t.Context(), s, use)
+		if got.Ask != tc.ask || got.Deny != "" || tc.ask && got.AskReason != neverAutoPrivateFile {
+			t.Errorf("%s %v: ask %v (%s), refused %q, want ask %v", tc.tool, tc.args, got.Ask, got.AskReason, got.Deny, tc.ask)
+		}
+	}
+	setSession(m, s.id, func(s *webSession) { s.mode = "yolo" })
+	if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "view", Args: path(".env"), Workdir: workdir, ToolCallID: "call_row"}); got.Ask || got.Deny != "" {
+		t.Errorf("Allow all: %+v", got)
+	}
+}
+
 // Nested and growing texts take no time of note.
 func TestLargeCommandsAreReadQuickly(t *testing.T) {
 	t.Parallel()
@@ -179,4 +263,14 @@ func FuzzShellWords(f *testing.F) {
 		shellWords(command, 2, map[string]string{"HOME": "/home/u", "PWD": "/w"})
 		gitGuardToolUse(shellUse(command), gitGuard{worktree: "/w", folder: "/w"})
 	})
+}
+
+func BenchmarkFileToolCheck(b *testing.B) {
+	m := &Manager{sessions: map[string]*webSession{}, homeDir: b.TempDir(), now: time.Now}
+	s := &webSession{id: "s", workdir: b.TempDir()}
+	m.sessions["s"] = s
+	use := agentapi.ToolUse{Tool: "view", Args: map[string]any{"path": filepath.Join(s.workdir, "web/src/a.ts")}, Workdir: s.workdir}
+	for b.Loop() {
+		m.preToolUse(b.Context(), s, use)
+	}
 }

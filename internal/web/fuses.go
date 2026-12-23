@@ -57,21 +57,28 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		return agentapi.ToolVerdict{Deny: "uam: the thread has closed"}
 	}
 	out := m.localPreToolUseLocked(s, use)
-	gitDeny := m.gitDenyLocked(s, use)
+	typed, shell, left := s.keysWithLine(use)
+	gitDeny := m.gitDenyLocked(s, typed)
 	// A yolo Thread holds nothing for the owner (autoAllowLocked), so it
 	// neither refuses keys nor raises a request.
 	holds := s.mode != store.ModeYolo || s.modeUnknown
 	keys := ""
 	if holds {
-		keys = m.neverAutoKeysLocked(s, use)
+		keys = m.neverAutoKeysLocked(s, typed)
 	}
-	// The CLI runs some shell commands without a request; a never-automatic
-	// one must raise one, which autoAllowLocked then holds for the owner
-	// without judging it again. No folder is passed: the hook's is the
-	// session's, and a shell can stand anywhere.
-	command, _ := use.Args["command"].(string)
-	if holds && permissionToolKind(use.Tool) == "shell" {
-		out.AskReason = m.neverAutoWhyLocked(s, &interaction{Interaction: agentapi.Interaction{Command: command}})
+	// The CLI runs some shell commands without a request, and every file
+	// tool once the owner allowed its kind for the session; a
+	// never-automatic call must raise one, which autoAllowLocked then holds
+	// for the owner without judging it again. No folder is passed for a
+	// command: the hook's is the session's, and a shell can stand anywhere.
+	if holds {
+		var call agentapi.Interaction
+		if permissionToolKind(use.Tool) == "shell" {
+			call.Command, _ = use.Args["command"].(string)
+		} else {
+			call.Files, call.FileWrite = openedFiles(use, cmp.Or(use.Workdir, s.workdir))
+		}
+		out.AskReason = m.neverAutoWhyLocked(s, &interaction{Interaction: call})
 		out.Ask = out.AskReason != ""
 	}
 	m.mu.Unlock()
@@ -105,10 +112,10 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 		m.mu.Lock()
 		switch id := use.ToolCallID; {
 		case id == "" || !validToolCallID(id):
-			out.Deny = "uam: this command needs the owner's approval, but its request could not be matched to it; run it again as its own command"
+			out.Deny = "uam: this call needs the owner's approval, but its request could not be matched to it; run it again on its own"
 		case slices.Contains(s.askedCalls, id):
 		case len(s.askedCalls) >= maxAskedCalls:
-			out.Deny = "uam: too many commands already wait for the owner; wait for an answer before running another"
+			out.Deny = "uam: too many calls already wait for the owner; wait for an answer before running another"
 		default:
 			s.askedCalls = append(s.askedCalls, id)
 		}
@@ -116,8 +123,38 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	}
 	if out.Deny != "" {
 		m.count("tool_refusals")
+	} else if use.Tool == "write_bash" {
+		m.mu.Lock()
+		if left == "" || len(s.unfinished) >= maxAskedCalls {
+			delete(s.unfinished, shell)
+		} else if s.unfinished == nil {
+			s.unfinished = map[string]string{shell: left}
+		} else {
+			s.unfinished[shell] = left
+		}
+		m.mu.Unlock()
 	}
 	return out
+}
+
+// openedFiles are the files a file tool opens, read from dir, and whether
+// it writes them. A web_fetch is not among the tools: the CLI raises a
+// request for each.
+func openedFiles(use agentapi.ToolUse, dir string) (files []string, write bool) {
+	files = toolPaths(use)
+	write = len(files) > 0
+	switch use.Tool {
+	case "view", "read_file", "grep", "glob":
+		name, _ := use.Args["path"].(string)
+		only, _ := use.Args["glob"].(string)
+		files = []string{name, rawJoin(name, only)}
+	}
+	for i, file := range files {
+		if file != "" {
+			files[i] = rawJoin(dir, file)
+		}
+	}
+	return files, write
 }
 
 // gitDenyLocked is uam's git rules for use in s, to run without mu: why they

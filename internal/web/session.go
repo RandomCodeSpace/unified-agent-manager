@@ -171,6 +171,9 @@ type webSession struct {
 	// askedCalls are the tool calls preToolUse made ask; their requests
 	// wait for the owner until answered; not persisted.
 	askedCalls []string
+	// unfinished is the text write_bash calls left on the line of each open
+	// shell, by its ID; not persisted.
+	unfinished map[string]string
 	// Owner decisions are local to this turn, never persisted or inherited.
 	launchRequest     *threadRequest
 	approval          *ownerApproval

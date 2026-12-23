@@ -195,10 +195,13 @@ If the Assisted reviewer approves one of these requests, its card shows
 the review and says why the request still waits for you.
 
 UAM checks shell commands before they run and can require approval
-even when Copilot would normally skip the prompt. The following cases
-can end in a refusal **without a card**.
+even when Copilot would normally skip the prompt. It checks file tools
+too, so a credential or private file still needs your approval after
+**Allow for this session**. The following cases can end in a refusal
+**without a card**.
 
-- Keys sent to a running shell cannot wait for approval. If they contain
+- Keys sent to a running shell cannot wait for approval. UAM reads them
+  line by line, with the text already on that line. If they contain
   a protected command, have the agent submit it as a separate command.
   Do the same if UAM cannot match a command to its approval request.
 - If too many commands already await approval, answer pending requests

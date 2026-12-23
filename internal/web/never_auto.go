@@ -498,15 +498,24 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 // running shell when they are a never-automatic command: keys raise no
 // request the owner could answer. The caller holds m.mu.
 func (m *Manager) neverAutoKeysLocked(s *webSession, use agentapi.ToolUse) string {
-	input, _ := use.Args["input"].(string)
-	script := strings.ReplaceAll(input, "{enter}", "\n")
-	if use.Tool != "write_bash" || strings.TrimSpace(script) == "" {
+	if use.Tool != "write_bash" {
 		return ""
 	}
-	// Input for another program is no command. A running shell may stand
-	// in any folder, so "." is its folder here.
-	if _, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), ""); err != nil ||
-		!m.neverAutoLocked(s, &interaction{Interaction: agentapi.Interaction{Command: script, Cwd: "."}}) {
+	held := false
+	for _, part := range shellParts(shellText(use)) {
+		if strings.TrimSpace(part.text) == "" {
+			continue
+		}
+		// A running shell may stand in any folder, so "." is its folder
+		// here. A line that is no command is input for another program: it
+		// counts by what it names. Keys that edit a line leave it unread.
+		why := m.neverAutoWhyLocked(s, &interaction{Interaction: agentapi.Interaction{Command: part.text, Cwd: "."}})
+		held = held || why != "" && (part.file != nil || why != neverAutoUnread)
+		for line := range strings.SplitSeq(part.text, "\n") {
+			held = held || editKeys.MatchString(line) && strings.TrimSpace(editKeys.ReplaceAllString(line, "")) != ""
+		}
+	}
+	if !held {
 		return ""
 	}
 	return "uam: keys sent to a running shell cannot wait for the owner, and these name a credential file or uam's own web address, or are a command uam cannot read in full. Run it as its own shell command so the owner can decide."

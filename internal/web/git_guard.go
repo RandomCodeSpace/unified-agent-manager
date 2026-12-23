@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -100,6 +101,23 @@ func shellParts(text string) []shellPart {
 		parts = append(parts, shellPart{line, parse(line)})
 	}
 	return parts
+}
+
+// keysWithLine is a write_bash call with the text earlier calls left on its
+// shell's line put before its own, and the text it leaves there itself.
+func (s *webSession) keysWithLine(use agentapi.ToolUse) (_ agentapi.ToolUse, shell, left string) {
+	if use.Tool != "write_bash" {
+		return use, "", ""
+	}
+	shell, _ = use.Args["shellId"].(string)
+	input, _ := use.Args["input"].(string)
+	use.Args = maps.Clone(use.Args)
+	use.Args["input"] = s.unfinished[shell] + input
+	left = shellText(use)
+	if _, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(left), ""); !syntax.IsIncomplete(err) {
+		left = left[strings.LastIndexByte(left, '\n')+1:]
+	}
+	return use, shell, left[max(0, len(left)-4096):]
 }
 
 // walkShellScript is walkShellCalls for one script that starts as at says;
