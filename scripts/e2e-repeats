@@ -7,7 +7,7 @@
 #   scripts/e2e-repeats [DAYS]    # default 7
 set -euo pipefail
 days=${1:-7}
-repo=${GITHUB_REPOSITORY:-RandomCodeSpace/unified-agent-manager}
+repo=${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}
 export title='Passed only when repeated' # as in web/e2e/repeat-summary.ts
 
 # Twenty runs a question: there can be a hundred runs a day, and the token of a workflow has 1,000 calls an hour.

@@ -2,6 +2,7 @@
 # Exercise scripts/e2e-repeats with a gh that answers from fixtures.
 set -euo pipefail
 script=$(cd "$(dirname "$0")" && pwd)/e2e-repeats
+export GITHUB_REPOSITORY=example/repo # what gh repo view answers outside CI
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
 cat >"$bin/gh" <<'GH'
