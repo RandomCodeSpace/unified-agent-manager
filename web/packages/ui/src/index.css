@@ -1593,6 +1593,11 @@
     content-visibility: auto;
     contain-intrinsic-size: auto 180px;
     overflow-clip-margin: 12px;
+    /* Without the clip margin (WebKit) the box itself reaches as far, or it would cut the hit area of the turn's last line. */
+    @supports not (overflow-clip-margin: 12px) {
+      margin-bottom: -12px;
+      padding-bottom: 12px;
+    }
   }
   .diff caption,
   .diff .head {
@@ -1637,6 +1642,15 @@
     text-indent: -1.2em;
     white-space: pre-wrap;
     overflow-wrap: break-word;
+  }
+  /* A line that takes a tap is 24px high for a finger. The lines touch, so 44px each would more than double the diff. */
+  @media (pointer: coarse) {
+    .diff tr.takes-tap td {
+      padding-block: calc((24px - 1lh) / 2);
+    }
+    .diff pre {
+      line-height: 24px;
+    }
   }
   .diff tr.add td {
     background: var(--color-diff-add-bg);

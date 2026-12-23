@@ -470,12 +470,12 @@ const LOOKS = [
   ],
   [
     'components/Usage.tsx',
-    /href="#settings" className="relative [^"]*\bafter:-inset-y-1\.5 after:content-\[''\] pointer-coarse:after:-inset-y-3"/,
+    /href="#settings" className=\{cn\(\s*"relative [^"]*\bafter:-inset-y-1\.5 after:content-\[''\]",\s*coarseHit/,
     "the Usage footer's Add prices takes a 24px press, 44px to a touch",
   ],
   [
     'components/Usage.tsx',
-    /<button type="button" className="relative flex shrink-0 [^"]*\bafter:-inset-y-1\.5 [^"]*pointer-coarse:after:-inset-y-3" ?><Info /,
+    /<button type="button" className=\{cn\(\s*"relative flex shrink-0 [^"]*\bafter:-inset-y-1\.5 [^"]*",\s*coarseHit,?\s*\)\} ?><Info /,
     "the Usage footer's Estimates takes a 24px press, 44px to a touch",
   ],
   [

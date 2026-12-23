@@ -600,7 +600,7 @@ function StripReader({
     document.getElementById(id)?.querySelector<HTMLElement>('[data-index-row]') ?? heading.current;
   const content = (closeButton: ReactNode) => (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PanelHead className="pt-2 pr-2 pb-1.5 pl-2.5">
+      <PanelHead className="pt-2 pr-2 pb-1.5 pl-2.5 pointer-coarse:pb-2">
         <div className="flex min-h-7 min-w-0 items-center gap-1">
           <h2
             ref={heading}

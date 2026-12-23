@@ -40,7 +40,7 @@ export function ThreadLists({
               tabIndex={fold.roving ? -1 : 0}
               aria-label={`${closed ? 'Expand' : 'Collapse'} child threads of ${title}`}
               aria-expanded={!closed}
-              className="flex w-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-fill-hover pointer-coarse:w-8"
+              className="relative flex w-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-fill-hover pointer-coarse:w-9 pointer-coarse:after:absolute pointer-coarse:after:inset-y-0 pointer-coarse:after:right-0 pointer-coarse:after:-left-2 pointer-coarse:after:content-['']"
               onClick={() => fold.toggle(thread.id)}
             >
               <ChevronRight aria-hidden="true" className={cn('size-4', !closed && 'rotate-z-90')} />

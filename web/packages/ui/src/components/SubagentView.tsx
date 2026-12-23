@@ -86,7 +86,16 @@ export function SubagentBar({
         {/* A phone gives the drawer's toggle to ←: the Thread it returns to has it. */}
         {!phone && leading}
         <Tip label={`Back to ${name} · Esc`}>
-          <Button size="icon" aria-label={`Back to ${name}`} className="shrink-0 text-muted" onClick={back}>
+          <Button
+            size="icon"
+            aria-label={`Back to ${name}`}
+            // Beside the levels above on a phone: each hit area grows to the side that is free.
+            className={cn(
+              'shrink-0 text-muted',
+              phone && 'pointer-coarse:after:-left-3.5 pointer-coarse:after:-right-1',
+            )}
+            onClick={back}
+          >
             <ArrowLeft />
           </Button>
         </Tip>
@@ -94,7 +103,13 @@ export function SubagentBar({
           {phone ? (
             <Menu.Root modal={false}>
               <Menu.Trigger
-                render={<Button size="icon" aria-label="Show the levels above" className="shrink-0 text-muted" />}
+                render={
+                  <Button
+                    size="icon"
+                    aria-label="Show the levels above"
+                    className="shrink-0 text-muted pointer-coarse:after:left-0 pointer-coarse:after:-right-4"
+                  />
+                }
               >
                 <Ellipsis />
               </Menu.Trigger>

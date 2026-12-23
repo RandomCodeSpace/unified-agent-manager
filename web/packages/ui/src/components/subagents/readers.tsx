@@ -197,7 +197,13 @@ function ListReader({
   }, [sheet, heading]);
   if (!sheet) {
     const backButton = (
-      <Button size="icon-sm" aria-label="Back to the list" className="shrink-0 text-muted" onClick={onBack}>
+      <Button
+        size="icon-sm"
+        aria-label="Back to the list"
+        // For a finger its hit area goes over the state's mark: the screen's edge is near on the other side.
+        className="shrink-0 text-muted pointer-coarse:z-[1] pointer-coarse:after:-right-3.5"
+        onClick={onBack}
+      >
         <ArrowLeft />
       </Button>
     );

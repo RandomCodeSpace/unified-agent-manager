@@ -209,7 +209,7 @@ export function SubagentSheetBody({
             const title = indexTitle(g.key, g.text);
             return (
               <section key={g.key} aria-label={title} className="flex flex-col py-0.5">
-                <div className="flex h-8 items-center gap-2 px-2">
+                <div className="flex h-8 items-center gap-2 px-2 pointer-coarse:h-11">
                   {turns.has(g.key) && (
                     <span className="shrink-0 text-eyebrow whitespace-nowrap text-muted uppercase">
                       Turn {turns.get(g.key)}

@@ -16,7 +16,7 @@ import { accountQuota, formatCount, planName, quotaBurn, quotaFace, quotaLabel, 
 import { dateTime, Num, timeAgo, useApp, useUsage } from './common';
 import { aggregateUsageModels, estimateCacheSaving, groupUsageModels } from '../lib/token-usage';
 import { Count, costText, MODEL_COLORS, modelNames, ModelRows, TokenSplitValues } from './UsageModels';
-import { Button, rowClass } from './ui/button';
+import { Button, coarseHit, rowClass } from './ui/button';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { HelpTip, Tip } from './ui/tooltip';
 import { callsInFlight, ModelCallsContext, modelCallDetails } from './ModelPhase';
@@ -233,7 +233,7 @@ export function UsageContent({
             )}
             {shown && (
               <>
-                <div className="grid grid-cols-3 gap-3 py-2 @max-[22rem]:grid-cols-2">
+                <div className="grid grid-cols-3 gap-3 py-2 @max-[22rem]:grid-cols-2 pointer-coarse:pt-3">
                   <div className="@max-[22rem]:col-span-2">
                     <p className="flex min-h-6 items-center text-caption text-muted">Total tokens</p>
                     <p className="mt-1 text-display-md text-ink tabular-nums">
@@ -345,7 +345,7 @@ export function UsageContent({
         </div>
       </div>
       {/* Narrow, the foot wraps rather than cutting "Updated" short. */}
-      <PanelFoot className="gap-x-3 gap-y-1 max-[959px]:h-auto max-[959px]:flex-wrap max-[959px]:py-2">
+      <PanelFoot className="gap-x-3 gap-y-1 max-[959px]:h-auto max-[959px]:flex-wrap max-[959px]:py-2 pointer-coarse:py-3.5">
         {report?.collection?.updated_at && (
           <p role="status" className="shrink-0">
             Updated{' '}
@@ -360,7 +360,10 @@ export function UsageContent({
             {unpriced} {unpriced === 1 ? 'model' : 'models'} unpriced ·{' '}
             <a
               href="#settings"
-              className="relative text-ink underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] pointer-coarse:after:-inset-y-3"
+              className={cn(
+                "relative text-ink underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
+                coarseHit,
+              )}
               onClick={(event) => {
                 if (onAddPrices) {
                   event.preventDefault();
@@ -376,7 +379,10 @@ export function UsageContent({
         <Tip label="Estimates include known costs only. They are not provider bills.">
           <button
             type="button"
-            className="relative flex shrink-0 items-center gap-1 rounded-xs after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:text-body pointer-coarse:after:-inset-y-3"
+            className={cn(
+              "relative flex shrink-0 items-center gap-1 rounded-xs after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:text-body",
+              coarseHit,
+            )}
           >
             <Info aria-hidden="true" className="size-3" />
             Estimates
