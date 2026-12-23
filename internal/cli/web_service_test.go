@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/adapter/copilot"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
@@ -30,6 +31,8 @@ func TestMain(m *testing.M) {
 	// No test may install a unit or turn on lingering on the host: the
 	// boot service tests bring their own fake systemd tools.
 	bootTool = func(string) (string, error) { return "", errors.New("no systemd tools in tests") }
+	// Nor may one run the developer's copilot.
+	copilotSetup = func(context.Context) (string, []string) { return "", nil }
 	os.Exit(m.Run())
 }
 
@@ -121,6 +124,37 @@ func TestWebStartStatusAndStop(t *testing.T) {
 	if resp, err := client.Get(st.URL() + "api/auth"); err == nil {
 		_ = resp.Body.Close()
 		t.Fatal("the service still answers after stop")
+	}
+}
+
+// Without a Copilot CLI on PATH, uam web still starts the service, and ends
+// with what is missing, the exact command and how to start again.
+func TestWebStartSaysWhatCopilotNeeds(t *testing.T) {
+	sessionDir := secureSessionDir(t)
+	t.Setenv("UAM_SESSION_DIR", sessionDir)
+	t.Setenv("UAM_CONFIG_DIR", t.TempDir())
+	t.Setenv("UAM_TEST_WEB_SERVICE", "")
+	t.Setenv("PATH", t.TempDir())
+	t.Cleanup(func() { killWebService(sessionDir) })
+	old := copilotSetup
+	copilotSetup = copilot.CheckSetup
+	t.Cleanup(func() { copilotSetup = old })
+
+	start := func() string {
+		return captureCLIStdout(t, func() { must(t, Run(context.Background(), []string{"web", "--listen", "127.0.0.1:0"})) })
+	}
+	out := start()
+	if _, running := web.ReadRunning(sessionDir); !running {
+		t.Fatalf("the service does not run: %q", out)
+	}
+	want := `
+Copilot is not ready: GitHub Copilot CLI (copilot) is not installed or not on PATH.
+  Install Node.js 22 or newer: https://nodejs.org/en/download
+  npm install -g @github/copilot
+Then start uam web again from this shell: uam web stop && uam web
+`
+	if !strings.HasSuffix(out, want) {
+		t.Fatalf("start output = %q, want it to end with %q", out, want)
 	}
 }
 

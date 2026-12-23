@@ -2696,8 +2696,12 @@ func TestWebCheck(t *testing.T) {
 	// No runtime starts here, so the sign-in is not checked.
 	p := newWebProvider(func() (sdkClient, error) { return nil, errors.New("no runtime in this test") }, time.Hour)
 	ctx := context.Background()
-	if err := p.Check(ctx); err == nil || !strings.Contains(err.Error(), "not installed") {
+	err := p.Check(ctx)
+	if err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("missing CLI err = %v", err)
+	}
+	if want := "run npm install -g @github/copilot, then start uam web again from that shell"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("missing CLI err = %v, want the next step", err)
 	}
 	script := func(body string) {
 		t.Helper()
@@ -2722,8 +2726,52 @@ func TestWebCheck(t *testing.T) {
 		t.Fatalf("failing CLI err = %v", err)
 	}
 	script("#!/usr/bin/env node\n")
-	if err := p.Check(ctx); err == nil || !strings.Contains(err.Error(), "node is not on PATH") {
+	if err := p.Check(ctx); err == nil || !strings.Contains(err.Error(), "node is not on PATH") || !strings.Contains(err.Error(), "install Node.js 22 or newer, then start uam web again") {
 		t.Fatalf("node shim without node err = %v", err)
+	}
+}
+
+// The start check names what this shell's PATH lacks or has too old, and the
+// steps that fix it. A standalone CLI needs no Node.js.
+func TestCheckSetupSaysWhatIsMissingAndHowToGetIt(t *testing.T) {
+	const (
+		loader  = "#!/usr/bin/env node\n"
+		getNode = "Install Node.js 22 or newer: https://nodejs.org/en/download"
+		getCLI  = "npm install -g @github/copilot"
+	)
+	// A node that reports version, and runs the npm loader as release cli.
+	node := func(version, cli string) string {
+		return "#!/bin/sh\nif [ \"$1\" = --version ]; then echo " + version + "; else echo 'GitHub Copilot CLI " + cli + ".'; fi\n"
+	}
+	for _, tc := range []struct {
+		name, copilot, node, problem string
+		fix                          []string
+	}{
+		{"nothing installed", "", "", "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getNode, getCLI}},
+		{"no copilot, node too old", "", node("v18.20.4", ""), "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getNode, getCLI}},
+		{"no copilot", "", node("v22.12.0", ""), "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getCLI}},
+		{"npm copilot without node", loader, "", "the GitHub Copilot CLI needs Node.js 22 or newer, and node is not on PATH", []string{getNode}},
+		{"npm copilot, node too old", loader, node("v18.20.4", minCLIVersion), "the GitHub Copilot CLI needs Node.js 22 or newer, and node is v18.20.4", []string{getNode}},
+		{"npm copilot too old", loader, node("v24.1.0", "1.0.88"), "the installed Copilot CLI 1.0.88 is too old for this uam, which needs " + minCLIVersion + " or newer", []string{getCLI}},
+		{"npm copilot", loader, node("v24.1.0", minCLIVersion), "", nil},
+		{"a node that reports no version", loader, node("''", minCLIVersion), "", nil},
+		{"standalone copilot too old", fmt.Sprintf(binaryScript, "1.0.88"), "", "the installed Copilot CLI 1.0.88 is too old for this uam, which needs " + minCLIVersion + " or newer", []string{"copilot update"}},
+		{"standalone copilot", fmt.Sprintf(binaryScript, minCLIVersion), "", "", nil},
+		{"broken copilot", "#!/bin/sh\necho 'libssl.so.3 is missing' >&2; exit 1\n", "", "copilot --version: libssl.so.3 is missing", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir)
+			for name, body := range map[string]string{"copilot": tc.copilot, "node": tc.node} {
+				if body != "" {
+					mustOK(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755))
+				}
+			}
+			problem, fix := CheckSetup(context.Background())
+			if problem != tc.problem || !slices.Equal(fix, tc.fix) {
+				t.Fatalf("CheckSetup = %q, %q; want %q, %q", problem, fix, tc.problem, tc.fix)
+			}
+		})
 	}
 }
 

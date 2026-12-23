@@ -8,6 +8,7 @@ covers:
   - internal/daemonruntime/
   - internal/cli/web.go
   - internal/web/restart.go
+  - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
   - web/e2e/act-restart.spec.ts
   - web/e2e/shell-restart.spec.ts
@@ -23,6 +24,12 @@ In Settings → This browser → Appearance & alerts, turn on **Notify me
 when a thread needs me or finishes** and allow notifications. On iPhone
 or iPad, [[guide/getting-started#Install as an app|add UAM to the Home Screen]],
 then sign in and enable notifications there.
+
+When a Thread first needs you or finishes while the page is in the
+background, UAM offers this once at the top of the page. **Turn on** asks
+the browser for permission. **Not now** ends the offer; the switch stays
+in Settings. In an iPhone or iPad tab the offer says to install the app
+first.
 
 An alert opens the Thread that needs an answer or permission, failed,
 or finished working. It can show the Thread name and sensitive details

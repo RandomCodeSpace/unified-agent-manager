@@ -33,6 +33,7 @@ import { MessageOutcomesContext, MessagePairsContext } from './components/Messag
 import { Uam, UamMark, uamText } from './components/ui/uam';
 import { Login } from './components/Login';
 import { Home } from './components/Home';
+import { NotifyOffer } from './components/NotifyOffer';
 import { NewTaskPalette } from './components/ProjectPicker';
 const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
@@ -1260,7 +1261,7 @@ export default function App() {
                       )}
                       <div className="relative flex min-h-0 flex-1 flex-col">
                         {/* Notices float over the pane under the header bar, so nothing above them moves. */}
-                        <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
+                        <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
                           {updated && (
                             <output
                               className={cn(
@@ -1275,6 +1276,11 @@ export default function App() {
                               </Button>
                             </output>
                           )}
+                          <NotifyOffer
+                            sessions={state.sessions}
+                            connected={state.connection === 'connected'}
+                            onError={setNotice}
+                          />
                           {/* One polite live region stays mounted; a Regenerate title toast changes its text in place. */}
                           <p
                             data-title-toast=""

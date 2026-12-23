@@ -147,7 +147,26 @@ func runWeb(ctx context.Context, args []string) error {
 	fmt.Printf("uam web started (pid %d)\n", st.PID)
 	printWebAccess(st, token)
 	installBootService(exe, opts)
+	printCopilotSetup(ctx)
 	return nil
+}
+
+// copilotSetup checks this shell's PATH, which the service has too, for what
+// Copilot needs. Tests replace it.
+var copilotSetup = copilot.CheckSetup
+
+// printCopilotSetup says what Copilot still needs and how to get it. The
+// service runs without it, so this is a note, not a failure.
+func printCopilotSetup(ctx context.Context) {
+	problem, fix := copilotSetup(ctx)
+	if problem == "" {
+		return
+	}
+	fmt.Printf("\nCopilot is not ready: %s.\n", problem)
+	for _, step := range fix {
+		fmt.Printf("  %s\n", step)
+	}
+	fmt.Println("Then start uam web again from this shell: uam web stop && uam web")
 }
 
 func printWebAccess(st web.DaemonState, token string) {
