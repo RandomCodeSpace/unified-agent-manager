@@ -18,11 +18,15 @@ const EXCEPTIONS: [name: RegExp, why: string][] = [
 /** Holds what is on screen in `root` to 44px for a finger and an edge in forced colours. */
 async function usable(page: Page, root: Locator): Promise<number> {
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-  // A control that still slides in or fades is measured once it stands.
+  // A control that still slides in or fades is measured once it stands. A popup that has just come is smaller and unseen
+  // for a frame before its animation begins; Base UI marks it until then.
+  await expect(root).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(
-        () => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length,
+        () =>
+          document.querySelectorAll('[data-starting-style], [data-ending-style]').length +
+          document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length,
       ),
     )
     .toBe(0);

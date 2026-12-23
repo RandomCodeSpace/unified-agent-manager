@@ -403,7 +403,8 @@ test('a save the service refuses shows a strip over the pane until a save succee
     await api('PATCH', `/api/sessions/${id}`, { name: 'Save accepted' });
     await expect(page.getByRole('heading', { level: 1, name: 'Save accepted' })).toBeVisible();
     await expect(strip).toHaveCount(0);
-    expect(fs.readFileSync(path.join(config, 'sessions.json'), 'utf8')).toContain('Save accepted');
+    // The page has the name at once; the file is written a moment later, with whatever else changed.
+    await expect.poll(() => fs.readFileSync(path.join(config, 'sessions.json'), 'utf8')).toContain('Save accepted');
   } finally {
     fs.chmodSync(config, 0o700);
     await own.stop();

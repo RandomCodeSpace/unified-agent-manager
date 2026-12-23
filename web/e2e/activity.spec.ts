@@ -31,7 +31,12 @@ test('Allow once runs the shell command and shows its output', async ({ page, pr
   await conversation(page)
     .getByRole('button', { name: /Show this turn's details$/ })
     .click({ position: { x: 4, y: 8 } });
-  await expect(conversation(page).getByText('wrote-marker')).toBeVisible();
+  // The step opens onto the output. Its own label names the command, and so does the answered card while it closes.
+  const step = conversation(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: /^Ran printf ran/ }) });
+  await step.getByRole('button', { name: /^Ran printf ran/ }).click();
+  await expect(step.getByText(/^wrote-marker\b/)).toBeVisible();
 });
 
 test('Deny refuses the shell command and the turn ends cleanly', async ({ page, project, model, workdir }) => {

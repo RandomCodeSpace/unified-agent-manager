@@ -96,9 +96,13 @@ function merged(kept: readonly Aside[], more: readonly Aside[]): readonly Aside[
   return add.length ? [...kept, ...add].sort((a, b) => asked(a) - asked(b)) : kept;
 }
 
-/** A kept aside: the Task's `aside` event, or the reply to this page's question. */
+/** A kept aside: the Task's `aside` event. It can come before the reply to this page's own question, which it then stands for. */
 export function keepAside(owner: ApiClient, task: string, aside: Aside) {
-  write(owner, task, (t) => ({ ...t, kept: merged(t.kept, [aside]) }));
+  write(owner, task, (t) => ({
+    ...t,
+    kept: merged(t.kept, [aside]),
+    local: waits(t.local) && t.local?.question === aside.question ? null : t.local,
+  }));
 }
 
 /** The event stream reconnected and may have missed asides: each Task read is read again when next shown. */

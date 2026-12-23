@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { api, type AsideAnswer, type Command } from '../../src/api';
+import { api, type Aside, type AsideAnswer, type Command } from '../../src/api';
 import { ASIDE_COMMAND, forgetAsides, keepAside, withAside } from '../../src/components/AskAside';
 import { Transcript } from '../../src/components/Transcript';
 import { ASIDE_FOLLOW_UPS, ASIDE_QUESTION_BYTES, asideQuestion, asideTurn } from '../../src/lib/aside';
@@ -102,6 +102,30 @@ describe('/btw', () => {
     expect(document.activeElement).toBe(composer());
     // Kept with the latest turn: its reply's chip counts it.
     await waitFor(() => expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw2'));
+  });
+
+  test('the kept record that comes before the reply stands for the question, which shows once', async () => {
+    let answer: (a: AsideAnswer) => void = () => {};
+    vi.spyOn(api, 'askAside').mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { user } = await openTask('t3');
+    await btw(user, 'Is it done?');
+    const dialog = await screen.findByRole('dialog', { name: TASK });
+    await waitFor(() => expect(questions(dialog)).toEqual([...KEPT, 'Is it done?']));
+    const at = new Date().toISOString();
+    const aside: Aside = {
+      id: 'early',
+      question: 'Is it done?',
+      answer: 'Yes, it is.',
+      asked_at: at,
+      answered_at: at,
+      working: false,
+      turn: 'u1',
+    };
+    act(() => keepAside(api, 't3', aside));
+    expect(questions(dialog)).toEqual([...KEPT, 'Is it done?']);
+    expect(within(dialog).getByText('Yes, it is.')).toBeTruthy();
+    await act(async () => answer({ answer: aside.answer, aside }));
+    expect(questions(dialog)).toEqual([...KEPT, 'Is it done?']);
   });
 
   test('chips each turn with its asides, and the chip lists them oldest first', async () => {

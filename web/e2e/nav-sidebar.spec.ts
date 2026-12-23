@@ -79,7 +79,9 @@ test('Threads across Projects share one list in latest activity order; the Proje
     .poll(async () => (await top('Lychee title oldest')) < (await top('Newest idle row')), { timeout: 20_000 })
     .toBe(true);
   expect(await top('Newest idle row')).toBeLessThan(await top('Middle idle row'));
-  await expect(unsettled(page).getByRole('list')).toHaveCount(0);
+  // One flat list. A parent Thread of another case, in the same service, has a list of its children.
+  for (const title of ['Lychee title oldest', 'Newest idle row', 'Middle idle row'])
+    await expect(unsettled(page).getByRole('list').filter({ hasText: title })).toHaveCount(0);
 
   // The Project filter shows one Project's Threads and is kept per browser.
   await filterTo(page, other);
@@ -186,7 +188,9 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
   await page.keyboard.press('Enter');
   await expect(rowOf(page, 'Kbd beta f2')).toBeFocused();
 
-  // A double-click opens the Thread with its rename.
+  // A double-click opens the Thread with its rename. The new name shows before its save is answered; until then the row
+  // takes no other action, so it offers no Settle either.
+  await expect(threads(page).getByRole('button', { name: 'Settle Kbd beta f2' })).toBeAttached();
   await rowOf(page, 'Kbd beta f2').dblclick();
   await expect(page).toHaveURL(new RegExp(`#task=${beta}$`));
   await expect(nameBox).toBeFocused();
@@ -657,7 +661,8 @@ test('Search and New thread share one header row on desktop and in the phone dra
   const { dialog: found } = await openSearch(page);
   const scope = found.getByRole('button', { name: project.name, exact: true });
   await expect(scope).toContainText(project.dir);
-  expect((await scope.boundingBox())!.height).toBe(44);
+  // The laid-out height: the dialog scales in, which the box on screen follows.
+  await expect(scope).toHaveCSS('height', '44px');
   const hints = await found.locator('footer').innerText();
   expect(hints).toContain('Navigate');
   await page.keyboard.press('Escape');
@@ -665,7 +670,7 @@ test('Search and New thread share one header row on desktop and in the phone dra
   const palette = await openNewThread(page);
   const option = palette.getByRole('option', { name: new RegExp(`^${project.name} `) });
   await expect(option).toContainText(project.dir);
-  expect((await option.boundingBox())!.height).toBe(44);
+  await expect(option).toHaveCSS('height', '44px');
   expect(await palette.locator('footer').innerText()).toBe(hints);
   await expect(palette.getByRole('button', { name: 'Add project', exact: true })).toBeVisible();
   await expect(palette.getByRole('button', { name: 'New routine', exact: true })).toBeVisible();

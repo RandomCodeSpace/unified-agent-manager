@@ -537,6 +537,8 @@ export default function App() {
   const { startTask, latestStartTask, createTask } = useNewTask({
     api,
     meta,
+    metaError,
+    away: !!state.selectedId || settingsOpen || !!routinesFor,
     projects: state.projects,
     settings: state.settings,
     select,

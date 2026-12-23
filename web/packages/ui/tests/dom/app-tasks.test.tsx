@@ -24,6 +24,51 @@ describe('new task', () => {
     expect(await log.findByText('Add a sitemap')).toBeTruthy();
   });
 
+  /** Holds the provider list until the returned function gives it, or fails it with `error`. */
+  function holdProviders() {
+    onTestFinished(() => vi.restoreAllMocks());
+    const real = api.meta;
+    let answer: (error?: Error) => void = () => {};
+    const held = new Promise<void>((resolve, reject) => {
+      answer = (error) => (error ? reject(error) : resolve());
+    });
+    vi.spyOn(api, 'meta').mockImplementation(() => held.then(real));
+    return (error?: Error) => act(async () => answer(error));
+  }
+  async function pickEarly() {
+    const { user } = renderApp();
+    const side = await sidebar();
+    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(screen.queryByText('New thread in notes-site')).toBeNull();
+    return { user, side };
+  }
+
+  test('a Project picked before the providers load opens its draft once they have', async () => {
+    const answer = holdProviders();
+    await pickEarly();
+    await answer();
+    expect(await screen.findByText('New thread in notes-site')).toBeTruthy();
+    expect(screen.queryByText(/^Could not start a thread/)).toBeNull();
+  });
+
+  test('a Project picked early gives way to a Thread opened meanwhile', async () => {
+    const answer = holdProviders();
+    const { user, side } = await pickEarly();
+    await user.click(side.getByRole('button', { name: /Fix re-attach redraw regression/ }));
+    await answer();
+    await waitFor(() => expect(header().textContent).toContain('Fix re-attach redraw regression'));
+    expect(screen.queryByText('New thread in notes-site')).toBeNull();
+  });
+
+  test('a Project picked early says why when the providers do not load', async () => {
+    const answer = holdProviders();
+    await pickEarly();
+    await answer(new Error('offline'));
+    expect(await screen.findByText(/^Could not start a thread: The provider list has not loaded yet\./)).toBeTruthy();
+  });
+
   test('a first message of only an attachment creates the task and sends it without text', async () => {
     const { user, mock } = renderApp();
     const side = await sidebar();

@@ -163,9 +163,10 @@ test('an open file reverts one hunk, Viewed and comments last over a reload, a f
   const reverts = edited.getByRole('button', { name: 'Revert', exact: true });
   await expect(reverts).toHaveCount(2);
   await reverts.nth(1).click();
-  await expect.poll(() => fs.readFileSync(file, 'utf8').split('\n')[27]).toBe('line 28');
-  expect(fs.readFileSync(file, 'utf8').split('\n')[1]).toBe('LINE 2');
+  // git removes the file and writes it again, so it is read once the page shows the revert's result.
   await expect(reverts).toHaveCount(1);
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  expect([lines[1], lines[27]]).toEqual(['LINE 2', 'line 28']);
   await expect(edited.getByRole('row', { name: /\+ LINE 28$/ })).toHaveCount(0);
 
   // Viewed is ticked on the open file; a line comment collects at the bottom, and its file's row counts it.

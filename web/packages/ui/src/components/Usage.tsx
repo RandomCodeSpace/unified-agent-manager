@@ -165,12 +165,12 @@ export function UsageContent({
           </Button>
         </div>
       </PanelHead>
-      {/* One column: the allowance above the tokens. In All models only the model list scrolls; the whole body scrolls only when the screen is too short for the rest. The Tokens rows keep only the section's own gap, so Now, the allowance and the top five models fit an 800px-tall window. */}
+      {/* One column: the allowance above the tokens. In All models only the model list scrolls; the whole body scrolls only when the screen is too short for the rest. The Tokens rows keep only the section's own gap, so Now, the allowance, the top five models and the row of the others fit an 800px-tall window and an 844px-tall phone. */}
       <div
         className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 max-sm:gap-3">
           {calls && <NowSection calls={calls} onClose={onClose} />}
           <div className="flex min-w-0 shrink-0 flex-col gap-6">
             {quotas.length === 0 && (
@@ -241,7 +241,8 @@ export function UsageContent({
                   </div>
                   <div>
                     <div className="flex min-h-6 items-center gap-0.5 text-caption text-muted">
-                      <span>Estimated cost</span>
+                      {/* One line: on a phone the label is a little wider than its column, and a second line makes the sheet scroll. */}
+                      <span className="whitespace-nowrap">Estimated cost</span>
                       <HelpTip label="Estimated cost">
                         <span className="block">
                           Costs use current base token prices or source-reported amounts when available. These are not

@@ -12,6 +12,10 @@ test('a held message shows on the strip badge; its reader allows it, then keeps 
   const restore = await keepSettings(uam, ['thread_messages']);
   try {
     await uam.api('PATCH', '/api/settings', { thread_messages: true });
+    // Allowed, the message starts a turn in the receiver, whose reply starts one here. Both quote the sending Thread's
+    // title, which is its first prompt until the background title comes, so their scripts are registered before the prompts'.
+    model.reply('My folder is the project root.', 'Thanks.');
+    model.reply('what is your folder?', 'My folder is the project root.');
     model.reply('wait for a message', 'Waiting.');
     const receiver = (await startThread(page, project, 'wait for a message')).split('#task=')[1];
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -21,9 +25,6 @@ test('a held message shows on the strip badge; its reader allows it, then keeps 
       [{ id: 'call_send', name: 'uam_send', arguments: { id: receiver, message: 'what is your folder?' } }],
       'Asked.',
     );
-    // Allowed, the message starts a turn in the receiver, whose reply starts one here.
-    model.reply('what is your folder?', 'My folder is the project root.');
-    model.reply('My folder is the project root.', 'Thanks.');
     await startThread(page, project, 'ask the other thread');
     await expect(threadState(page, 'Finished')).toBeVisible();
 

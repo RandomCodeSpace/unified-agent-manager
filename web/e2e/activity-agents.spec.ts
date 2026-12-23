@@ -85,7 +85,8 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   await expect(page).toHaveURL(/&agent=/);
   const transcript = page.getByRole('region', { name: /^Transcript of / });
   await expect(transcript.getByText('Count the files')).toBeVisible();
-  await expect(transcript.getByText('There are 3 files.')).toBeVisible();
+  // The reply itself: while it streams, the live line says its words too.
+  await expect(transcript.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toBeVisible();
   // Its own turn's details hold its command.
   await transcript.getByRole('button', { name: /Show this turn's details$/ }).click({ position: { x: 4, y: 8 } });
   await expect(transcript.getByRole('button', { name: /^Ran sleep 4; echo 3/ })).toBeVisible();
