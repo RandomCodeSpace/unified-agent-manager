@@ -184,6 +184,20 @@ test('a comment and a revert far down a long diff work, and a comment being writ
   await expect(box).toHaveValue('Half a thought');
   await region.getByRole('button', { name: 'Add comment' }).click();
   await expect(region.getByRole('row', { name: /Half a thought/ })).toBeVisible();
+  // Posted, it is found from afar like the lines around it. (A caret in its slice would keep the rows drawn.)
+  await page.evaluate(() => document.getSelection()!.removeAllRanges());
+  await scrollTo(region, 'start');
+  await expect(line(region, 10)).toBeInViewport();
+  await expect(region.getByRole('row', { name: /Half a thought/ })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => {
+      const view = window as unknown as { find: (t: string) => boolean };
+      return view.find('Half a thought') && !!document.getSelection()!.anchorNode!.parentElement!.closest('.diff');
+    }),
+  ).toBe(true);
+  await page.evaluate(() => document.getSelection()!.removeAllRanges());
+  await scrollTo(region, 'end');
+  await expect(region.getByRole('row', { name: /Half a thought/ })).toBeInViewport();
 
   await region.getByRole('button', { name: 'Revert', exact: true }).last().click();
   await expect.poll(() => fs.readFileSync(file, 'utf8').split('\n')[4990]).toBe(before(4990));

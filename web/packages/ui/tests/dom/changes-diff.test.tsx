@@ -4,6 +4,7 @@ import type { FileDiff } from '../../src/api';
 import { FileView } from '../../src/components/Changes';
 
 afterEach(() => {
+  document.getSelection()?.removeAllRanges();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -134,6 +135,35 @@ test("text the browser's search bar jumped to keeps its mark until the page has 
   fireEvent.focus(window);
   view.move(true, 9);
   expect(view.rows(9)).toBe(50);
+});
+
+test('a posted comment is in the text of a slice that is not drawn, and selected there stays selected', () => {
+  const view = watchedView();
+  const body = 'Say why.\nThen keep it.';
+  const comments = [
+    { id: 'c1', path: 'f.txt', side: 'old' as const, line: 996, code: 'old line 996', body },
+    { id: 'c2', path: 'f.txt', side: 'new' as const, line: 1000, code: 'line 1000', body: 'The end.' },
+    { id: 'c3', path: 'f.txt', side: 'new' as const, line: 5000, code: '', body: 'Of an older diff.' },
+  ];
+  render(inScroller(<FileView path="f.txt" file={long} error={null} comments={comments} />));
+  const last = view.slices()[21];
+  expect(last.textContent).toContain('-old line 996\nSay why. Then keep it.\n+new line 996\n');
+  expect(last.textContent).toMatch(/ line 1000\nThe end\.$/);
+  const text = last.querySelector('pre')!.firstChild!;
+  const at = text.textContent!.indexOf('keep it');
+  const selection = document.getSelection()!;
+  selection.setBaseAndExtent(text, at, text, at + 'keep it'.length);
+  view.move(true, 21);
+  expect(selection.toString()).toBe('keep it');
+  expect(selection.anchorNode?.parentElement?.closest('tr')?.className).toBe('note');
+  // A line after the comment is still found in its own row.
+  selection.removeAllRanges();
+  view.move(false, 21);
+  const again = last.querySelector('pre')!.firstChild!;
+  const line = again.textContent!.indexOf('line 999');
+  selection.setBaseAndExtent(again, line, again, line + 8);
+  view.move(true, 21);
+  expect(selection.toString()).toBe('line 999');
 });
 
 test('a comment being written keeps its box while its line is far from the view', () => {

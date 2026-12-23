@@ -1328,18 +1328,44 @@ const SLICE = 50;
 /** A row's height, so the scrollbar is about right before a slice is laid out. */
 const LINE_PX = 21.25;
 
-/** The lines of a diff [from, to), counting across its hunks, as the part of each hunk they are in. */
+/** The lines of a diff [from, to), counting across its hunks, as the part of each hunk they are in; `at` counts to the first of a part. */
 function partsOf(hunks: StructuredPatch['hunks'], from: number, to: number) {
-  const parts: { h: DiffHunk; hi: number; from: number; to: number }[] = [];
+  const parts: { h: DiffHunk; hi: number; from: number; to: number; at: number }[] = [];
   let start = 0;
   for (const [hi, h] of hunks.entries()) {
     const end = start + h.lines.length;
     if (end > from && start < to)
-      parts.push({ h, hi, from: Math.max(from, start) - start, to: Math.min(to, end) - start });
+      parts.push({
+        h,
+        hi,
+        from: Math.max(from, start) - start,
+        to: Math.min(to, end) - start,
+        at: Math.max(from, start),
+      });
     start = end;
     if (start >= to) break;
   }
   return parts;
+}
+
+/** Where the line of a comment is in the diff, counting lines across its hunks; -1 when it is not there. */
+function lineIndex(hunks: StructuredPatch['hunks'], at: Pick<Anchor, 'side' | 'line'>): number {
+  let start = 0;
+  for (const h of hunks) {
+    const [first, count] = at.side === 'old' ? [h.oldStart, h.oldLines] : [h.newStart, h.newLines];
+    if (at.line >= first && at.line < first + count) {
+      // An unchanged line is commented by its new number, so the old side has removed lines alone.
+      const [counted, own] = at.side === 'old' ? [' -', '-'] : [' +', ' +'];
+      let no = first;
+      for (const [i, line] of h.lines.entries()) {
+        const sign = line[0] ?? ' ';
+        if (!counted.includes(sign)) continue;
+        if (no++ === at.line) return own.includes(sign) ? start + i : -1;
+      }
+    }
+    start += h.lines.length;
+  }
+  return -1;
 }
 
 /** An end of the selection, and where it is in the text of a slice not drawn: its line and column there. */
@@ -1373,7 +1399,7 @@ const selectionTop = () => document.getSelection()!.getRangeAt(0).getBoundingCli
 function selectAgain(ends: SelectionEnd[], top: number, scroller: Element | null) {
   if (ends.every((e) => e.node.isConnected)) return;
   const [anchor, focus] = ends.map(({ node, offset, text }): [Node, number] => {
-    const cell = !node.isConnected && text?.slice.querySelectorAll('tr:not(.note) > td:last-child')[text.line];
+    const cell = !node.isConnected && text?.slice.querySelectorAll('tr > td:last-child')[text.line];
     if (!cell) return [node, offset];
     let left = text.column;
     const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
@@ -1449,6 +1475,16 @@ function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hunks']; 
       selectAgain(selected.current.ends, selected.current.top, box.current!.closest('[data-diff-scroller]'));
     selected.current = null;
   }, [near]);
+  const { comments, draft } = notes;
+  const written = useMemo(() => (draft ? lineIndex(hunks, draft) : -1), [hunks, draft]);
+  const posted = useMemo(() => {
+    const at = new Map<number, string[]>();
+    for (const c of comments) {
+      const i = lineIndex(hunks, c);
+      at.set(i, [...(at.get(i) ?? []), c.body]);
+    }
+    return at;
+  }, [hunks, comments]);
   return (
     <div ref={box}>
       {Array.from({ length: count }, (_, i) => (
@@ -1458,7 +1494,9 @@ function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hunks']; 
           from={i * SLICE}
           to={Math.min((i + 1) * SLICE, total)}
           notes={notes}
-          drawn={near.has(i)}
+          posted={posted}
+          // A comment being written keeps its box, and so its slice's rows, wherever the diff is scrolled to.
+          drawn={near.has(i) || Math.floor(written / SLICE) === i}
         />
       ))}
     </div>
@@ -1471,27 +1509,36 @@ const DiffSlice = memo(function DiffSlice({
   from,
   to,
   notes,
+  posted,
   drawn,
-}: Readonly<{ hunks: StructuredPatch['hunks']; from: number; to: number; notes: LineNotes; drawn: boolean }>) {
+}: Readonly<{
+  hunks: StructuredPatch['hunks'];
+  from: number;
+  to: number;
+  notes: LineNotes;
+  /** The text of the comments on each line, by its place in the diff. */
+  posted: ReadonlyMap<number, string[]>;
+  drawn: boolean;
+}>) {
   const parts = partsOf(hunks, from, to);
-  // A comment being written keeps its box, and so its slice's rows, wherever the diff is scrolled to.
-  const { draft } = notes;
-  const writing =
-    !!draft &&
-    parts.some((p) => numberedLines(p.h, p.from, p.to).some((l) => l.side === draft.side && l.line === draft.line));
   return (
     <div className="slice" style={{ containIntrinsicSize: `auto ${(to - from) * LINE_PX}px` }}>
-      {drawn || writing ? (
+      {drawn ? (
         <table>
           <tbody>{parts.flatMap((p) => renderHunk(p.h, p.hi, notes, p.from, p.to, false, hunks[p.hi - 1]))}</tbody>
         </table>
       ) : (
-        // What the rows copy as, a line each, so a slice reads the same drawn or not.
+        // A line for each row, its comments' too, so find in page and a copy have them, drawn or not.
         <pre>
           {parts
             .flatMap((p) => [
               ...(p.from === 0 ? [hunkTitle(p.h, notes, hunks[p.hi - 1])] : []),
-              ...p.h.lines.slice(p.from, p.to),
+              ...p.h.lines
+                .slice(p.from, p.to)
+                .flatMap((line, i) => [
+                  line,
+                  ...(posted.get(p.at + i) ?? []).map((body) => body.replaceAll('\n', ' ')),
+                ]),
             ])
             .join('\n')}
         </pre>
@@ -1557,19 +1604,18 @@ interface LineNotes {
 
 type DiffHunk = StructuredPatch['hunks'][number];
 
-/** The comment anchors of a hunk's lines [from, to): the new-side number, or the old-side one of a removed line; `changed` for added and removed lines. */
-function numberedLines(h: DiffHunk, from = 0, to = h.lines.length): (Anchor & { changed: boolean })[] {
+/** Each line's comment anchor: its new-side number, or its old-side one for a removed line; `changed` for added and removed lines. */
+function numberedLines(h: DiffHunk): (Anchor & { changed: boolean })[] {
   let oldNo = h.oldStart,
     newNo = h.newStart;
-  const lines = h.lines.slice(0, to).map((line): (Anchor & { changed: boolean }) | null => {
+  return h.lines.flatMap((line): (Anchor & { changed: boolean })[] => {
     const sign = line[0] ?? ' ';
-    if (sign === '\\') return null;
-    if (sign === '-') return { side: 'old', line: oldNo++, code: line.slice(1), changed: true };
-    if (sign === '+') return { side: 'new', line: newNo++, code: line.slice(1), changed: true };
+    if (sign === '\\') return [];
+    if (sign === '-') return [{ side: 'old', line: oldNo++, code: line.slice(1), changed: true }];
+    if (sign === '+') return [{ side: 'new', line: newNo++, code: line.slice(1), changed: true }];
     oldNo++;
-    return { side: 'new', line: newNo++, code: line.slice(1), changed: false };
+    return [{ side: 'new', line: newNo++, code: line.slice(1), changed: false }];
   });
-  return lines.slice(from).filter((l) => l !== null);
 }
 
 /** What a hunk's bar says: the unchanged lines before it, or the lines it covers when there are none; its header where the bar has no actions. */
