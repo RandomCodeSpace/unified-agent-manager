@@ -61,44 +61,7 @@ jobs:
 
   upgrade:
     name: upgrade and back
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up the browser pack
-        uses: ./.github/actions/browser-pack
-
-      - name: Download the last stable release and the last beta
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          stable="$(gh release view --json tagName --jq .tagName)"
-          beta="$(gh release list --exclude-drafts --limit 100 --json tagName --jq '[.[].tagName | select(contains("-beta."))][0]')"
-          mkdir "$RUNNER_TEMP/older"
-          cd "$RUNNER_TEMP/older"
-          for tag in "$stable" "$beta"; do
-            gh release download "$tag" -p "uam_${tag#v}_linux_amd64.tar.gz" -p SHA256SUMS --clobber
-            sha256sum -c SHA256SUMS --ignore-missing
-            tar -xzf "uam_${tag#v}_linux_amd64.tar.gz" uam
-            mv uam "uam-$tag"
-          done
-          echo "UAM_E2E_OLDER=$PWD/uam-$stable:$PWD/uam-$beta" >> "$GITHUB_ENV"
-
-      - name: Move the state of each release to this build and back
-        run: pnpm --dir web run test:e2e e2e/upgrade.spec.ts
-
-      - name: Upload the Playwright report and traces
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report-upgrade
-          path: |
-            web/e2e/playwright-report
-            web/e2e/test-results
-          retention-days: 7
+    uses: ./.github/workflows/upgrade.yml
 
   fuzz:
     name: fuzz-${{ matrix.target }}
