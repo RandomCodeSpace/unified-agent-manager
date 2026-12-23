@@ -1180,6 +1180,12 @@ describe('started threads', () => {
     }
     view.rerender(withList([summary('child-2', { state: 'failed' })], [restarted]));
     expect(card.getByText('Failed')).toBeTruthy();
+    // Its next turn waits for a place: it neither works nor rests.
+    view.rerender(
+      withList([summary('child-2', { state: 'idle', waiting: { reason: 'limit', limit: 4 } })], [restarted]),
+    );
+    expect(card.getByText('Waiting to start')).toBeTruthy();
+    expect(card.queryByText('Working')).toBeNull();
   });
 
   test("a live thread's new question shows while it still waits", () => {

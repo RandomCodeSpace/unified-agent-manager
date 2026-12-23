@@ -805,8 +805,9 @@ func (m *Manager) heldMessagesLocked(id string) int {
 
 // loadPairsLocked keeps the stored pairs whose Threads still exist. A
 // message that was waiting in a queue or running in a turn was lost with
-// the service: it is interrupted, never sent again. It reports whether
-// anything changed. The caller holds mu.
+// the service: it is interrupted, never sent again. One that waits to start
+// its turn is kept with its Thread's queue. It reports whether anything
+// changed. The caller holds mu.
 func (m *Manager) loadPairsLocked(stored map[string]store.WebMessagePair) bool {
 	changed := false
 	m.pairs = map[string]store.WebMessagePair{}
@@ -820,6 +821,14 @@ func (m *Manager) loadPairsLocked(stored map[string]store.WebMessagePair) bool {
 			x := &p.Messages[i]
 			if x.Status != peerQueued && x.Status != peerWorking && x.Status != peerReplying {
 				continue
+			}
+			if to := m.sessions[x.To]; to != nil && x.Status == peerQueued {
+				i := slices.IndexFunc(to.queue, func(q QueuedPrompt) bool { return q.From != nil && q.RequestID == peerRequestPrefix+x.ID })
+				if i >= 0 {
+					// Unlink would have taken it out of the queue.
+					to.queue[i].From.AfterUnlink = p.EndedThrough
+					continue
+				}
 			}
 			p.Used = max(0, p.Used-refund(p, *x))
 			x.Status, x.Detail, x.UpdatedAt = peerInterrupted, "uam restarted before it was answered", m.now()

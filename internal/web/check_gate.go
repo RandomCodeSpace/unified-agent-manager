@@ -208,6 +208,7 @@ func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 			m.checkGateEndLocked(s, command, res, ended)
 		}
 		m.specAutoEvaluateLocked(s)
+		m.startWaitingLocked() // a Thread that starts after this one
 	}()
 }
 

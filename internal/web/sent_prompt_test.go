@@ -194,14 +194,17 @@ func recovered(t *testing.T, m *Manager, p *agenttest.Provider, id string) []str
 
 // Resume interrupted turns continues the turn of a message the provider
 // took. One it surely did not take is sent itself, once, with its own request
-// ID. What was queued behind it goes after the turn.
+// ID. What was queued behind it goes after the turn. A limit of working
+// Threads with room changes nothing.
 func TestResumeFollowsWhatTheJournalSaysOfTheLastMessage(t *testing.T) {
 	t.Parallel()
-	for _, end := range []string{"crash", "planned", "planned, not yet written"} {
+	for i, end := range []string{"crash", "planned", "planned, not yet written", "crash", "planned", "planned, not yet written"} {
 		for _, took := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/took=%t", end, took), func(t *testing.T) {
+			limit := i / 3
+			t.Run(fmt.Sprintf("%s/took=%t/limit=%d", end, took, limit), func(t *testing.T) {
 				t.Parallel()
 				sum, b, st := cutSend(t, "queued", end, true)
+				storeLimit(t, st, limit)
 				p := agenttest.NewProvider("fake", allCaps)
 				p.AddConversation(sum.ConversationID, journal(took))
 				m := startManager(t, st, p)
@@ -629,16 +632,19 @@ func TestWhatTheRecordSaysOfAMessageCutOnItsWay(t *testing.T) {
 
 // A message that never arrived began no turn. Work that ran beside it still
 // stopped: the Thread names both. With resume on, the message goes by itself, and
-// the agent hears of the work with it.
+// the agent hears of the work with it. A limit of working Threads with room
+// changes nothing.
 func TestAMessageThatNeverArrivedCutNoTurnBesideRunningWork(t *testing.T) {
 	t.Parallel()
-	for _, end := range []string{"crash", "planned"} {
+	for i, end := range []string{"crash", "planned", "crash", "planned"} {
 		for _, resume := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/resume=%t", end, resume), func(t *testing.T) {
+			limit := i / 2
+			t.Run(fmt.Sprintf("%s/resume=%t/limit=%d", end, resume, limit), func(t *testing.T) {
 				t.Parallel()
 				sum, _, st := cutSendOf(t, "direct", end, resume, func(_ *Manager, _ SessionSummary, conv *agenttest.Conversation, _ *PromptRequest) {
 					conv.EmitSubagent(agentapi.Subagent{ID: "w", Name: "writer", Background: true, Status: agentapi.SubagentRunning})
 				})
+				storeLimit(t, st, limit)
 				p := agenttest.NewProvider("fake", allCaps)
 				p.AddConversation(sum.ConversationID, journal(false))
 				m := startManager(t, st, p)

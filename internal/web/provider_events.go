@@ -215,13 +215,17 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		// keep their state, and the next prompt reopens, as after an idle
 		// close. So does a conversation the provider detached after a stop
 		// it could not confirm: it ended the turn as cancelled first.
-		lost := !ev.Detached && s.runsOrWaitsLocked()
+		// Nor does one that only waits to start: it reopens at its turn.
+		waits := m.waitsLocked(s) && !threadWorking(s)
+		lost := !ev.Detached && !waits && s.runsOrWaitsLocked()
 		s.conv = nil
 		s.gen++
 		m.expirePendingLocked(s, "the provider runtime exited")
 		m.endSubagentsLocked(s)
 		m.forgetBackgroundTaskStateLocked(s)
-		m.pauseQueueLocked(s)
+		if !waits {
+			m.pauseQueueLocked(s)
+		}
 		if s.wrap != nil {
 			m.finishWrapLocked(s, "", "the conversation ended")
 		}
@@ -244,6 +248,10 @@ func validModelSelectionID(value string, limit int) bool {
 }
 
 func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
+	if s.refused {
+		s.refused = false
+		defer m.startWaitingLocked()
+	}
 	s.invalidateNativeDiff()
 	if model := clipRunes(strings.TrimSpace(displaytext.Sanitize(turn.Model)), maxNameRunes); model != "" {
 		s.lastModel = model

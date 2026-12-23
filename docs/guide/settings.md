@@ -60,7 +60,10 @@ Search for the feature in **Find a setting** to turn it back on.
   or queues the message (**After this turn**). Look here for suggestions
   and child Thread reports. **Show provider icons
   on Threads** adds the [[guide/threads#Sidebar|model providers]] a Thread
-  used to its sidebar row. **Retry failed turns**
+  used to its sidebar row. **Threads that work at the same time** limits
+  how many work at once, from 1 to 20, and lets the others
+  [[guide/threads#Threads that wait to start|wait to start]]. It is off by
+  default. **Retry failed turns**
   waits for a rate limit to lift and continues, or compacts a full context and
   continues once. Your next message, Stop or settling cancels a pending retry.
   **Resume interrupted turns** chooses which Threads

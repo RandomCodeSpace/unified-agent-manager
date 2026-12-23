@@ -4,6 +4,7 @@ import {
   lazy,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -54,6 +55,7 @@ import { GitLabItemsContext, hasGitLab, useGitLabOrigin, type GitLabItems } from
 import { useLinks } from './Messages';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from './OpenIssues';
 import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
+import { StartPicker } from './StartPicker';
 import { Schedules } from './Schedules';
 import { CountLine, statusLine, type WorkCounts, type WorkSection } from './StatusLine';
 import { SubagentScope } from './Subagents';
@@ -71,7 +73,7 @@ import { SpecContext, SpecProvider, useSpec } from './spec/useSpec';
 import { TaskColumns } from './ui/side-panel';
 import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
 import { useTaskHistory } from './task/useTaskHistory';
-import { useTaskActions } from './taskActions';
+import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Sheet } from './ui/dialog';
 import { cn } from '../lib/cn';
@@ -878,10 +880,14 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
   }, [scrollerRef]);
 }
 
-/** The row under a new Thread's composer: where the Thread will run (PlacePicker). A Thread's branch and time split are on the composer's control row. */
+/** The row under a new Thread's composer: where the Thread will run (PlacePicker) and when it starts (StartPicker). A Thread's branch and time split are on the composer's control row. */
 function ComposerFoot({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <div data-composer-foot="" className="flex h-8 min-w-0 items-center gap-1 pt-1.5 pointer-coarse:h-13 empty:hidden">
+    // A phone gives the start a line of its own when it does not fit beside the place.
+    <div
+      data-composer-foot=""
+      className="flex h-8 min-w-0 items-center gap-1 pt-1.5 pointer-coarse:h-13 max-sm:h-auto max-sm:min-h-8 max-sm:flex-wrap max-sm:pointer-coarse:h-auto max-sm:pointer-coarse:min-h-13 max-sm:pointer-coarse:gap-y-2 empty:hidden"
+    >
       {children}
     </div>
   );
@@ -970,6 +976,11 @@ export function NewTaskPane({
   const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
   const [place, setPlace] = useState<ThreadPlace>({ mode: 'current' });
   const placed = placeable && place.mode !== 'current';
+  // The Thread it starts after; '' starts it at once.
+  const [after, setAfter] = useState('');
+  const { sessions } = useContext(TaskList);
+  // The service refuses one that is gone, so the choice goes with it.
+  if (after && !sessions.some((s) => s.id === after && s.stage !== 'archived')) setAfter('');
   // The @ picker lists the branch the Thread will run on.
   const filesBase = !placed
     ? undefined
@@ -978,11 +989,16 @@ export function NewTaskPane({
       : place.mode === 'switch'
         ? place.branch
         : undefined;
-  const placeIn = (first: FirstMessage) => (placed ? { ...first, place } : first);
+  const placeIn = (first: FirstMessage) => ({
+    ...first,
+    ...(placed && { place }),
+    ...(after && { startAfter: after }),
+  });
   const issues = useOpenIssues({
     project,
     place,
     setPlace,
+    after,
     onStart: (first, issue) => onSend(project.id, placeIn(first), issue),
     onNotice,
   });
@@ -1038,6 +1054,7 @@ export function NewTaskPane({
           ) : (
             <PlaceFoot session={session} project={project} />
           )}
+          <StartPicker projectId={project.id} after={after} onAfter={setAfter} />
         </ComposerFoot>
       </div>
     </div>

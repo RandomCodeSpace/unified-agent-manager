@@ -79,6 +79,7 @@ func cloneWebState(w *WebState) {
 	})
 	w.SentPrompt = slices.Clone(w.SentPrompt)
 	w.Retry = clonePtr(w.Retry)
+	w.StartAfter = clonePtr(w.StartAfter)
 	w.Budget = cloneDeep(w.Budget, cloneBudget)
 	w.Handoff = clonePtr(w.Handoff)
 	w.MemoryNotes = slices.Clone(w.MemoryNotes)

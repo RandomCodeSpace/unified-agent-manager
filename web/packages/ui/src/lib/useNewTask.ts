@@ -160,6 +160,7 @@ export function useNewTask({
         s = await api.createSession({
           ...createRequest(projectId, first.settings, entry.id),
           ...(from && { name: from.name, issue: from.issue }),
+          ...(first.startAfter && { start_after: first.startAfter }),
           // A place that makes a branch is made before the message is sent: the message goes along, to name the branch.
           ...(first.place && {
             place: {

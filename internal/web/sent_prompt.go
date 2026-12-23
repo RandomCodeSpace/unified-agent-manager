@@ -183,6 +183,7 @@ func (m *Manager) checkSent(s *webSession, p *sentPrompt) {
 		before := m.summaryLocked(s)
 		m.confirmSentLocked(s, found, known)
 		m.changedLocked(s, before)
+		m.startWaitingLocked()
 	}
 }
 
@@ -220,7 +221,12 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 		s.last = nil
 	}
 	p.back = true
-	s.queue = slices.Insert(s.queue, 0, p.QueuedPrompt)
+	// The continuation of what the restart stopped goes before it.
+	at := 0
+	if len(s.queue) > 0 && s.queue[0].resume != nil {
+		at = 1
+	}
+	s.queue = slices.Insert(s.queue, at, p.QueuedPrompt)
 	s.queuePaused, s.queueChanged = true, true
 	if !p.Steer && s.base == StateInterrupted {
 		// It began no turn, or none uam knows of. The state stays: a
@@ -257,10 +263,23 @@ func (s *webSession) uncheckedLocked() bool {
 	return slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Unchecked })
 }
 
+// keptMessage is the message that goes in place of a continuation that waits
+// to start, as it is in the queue now; nil for none. The caller holds mu.
+func (s *webSession) keptMessage() *sentPrompt {
+	r := s.waitingResume()
+	if r == nil || !r.sentLeads() {
+		return nil
+	}
+	p := *r.sent
+	p.QueuedPrompt = s.queue[1]
+	return &p
+}
+
 // savedSentPrompt is the message to save with s: the one on its way, or one a
-// stop left undecided.
+// stop left undecided. One that waits to start in place of a continuation is
+// decided again by the next start (resend).
 func (s *webSession) savedSentPrompt() *sentPrompt {
-	p := cmp.Or(s.sent, s.unconfirmed)
+	p := cmp.Or(s.sent, s.unconfirmed, s.keptMessage())
 	if p == nil {
 		return nil
 	}

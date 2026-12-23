@@ -39,7 +39,10 @@ from **Settings → Threads → New threads**.
 ## Exit codes
 
 `start --wait` and `wait` end when the Thread does not work any more. Running
-subagents, background commands and queued messages count as work.
+subagents, background commands and queued messages count as work. So does a
+Thread that [[guide/threads#Threads that wait to start|waits to start]], unless
+it needs a person: its account is signed out, or the Thread it starts after
+did not finish.
 
 | Code | Meaning |
 |---|---|

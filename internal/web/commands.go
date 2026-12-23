@@ -18,10 +18,7 @@ const retainedCommandRequests = 64
 // A durable uncertain reservation prevents a retry after a lost RPC response
 // from invoking the same mutating command again.
 func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission, error) {
-	stopMark := req.stopMark
-	if !req.routine {
-		stopMark = m.stopMarkOf(s)
-	}
+	stopMark := m.stopMarkOf(s)
 	s.op.Lock()
 	defer s.op.Unlock()
 	return m.executeCommandLocked(s, req, stopMark)

@@ -86,7 +86,8 @@ type TurnPeer struct {
 	FromName    string `json:"from_name,omitempty"`
 	FromProject string `json:"from_project,omitempty"`
 	Reply       bool   `json:"reply,omitempty"`
-	// The pair's EndedThrough at enqueue time. Live deliveries never survive restart.
+	// The pair's EndedThrough at enqueue time. A message that waits to start
+	// over a restart gets it again at the load.
 	AfterUnlink string `json:"-"`
 	// Only the turn ending its own pair keeps its reserved final reply.
 	// When set, the value records whether the owner had linked the pair.

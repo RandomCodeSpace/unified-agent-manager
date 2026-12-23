@@ -141,6 +141,32 @@ describe('starting Threads', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /^#398 / })).toBeTruthy();
   });
 
+  test('says in one line how many wait with a limit of working Threads', async () => {
+    const seed = data.seed();
+    // One that only opens its conversation for a page takes no place; one whose message is on its way takes one.
+    const [sending, ...opening] = seed.tasks.filter(
+      (t) => t.state === 'completed' && (t.stage ?? 'active') === 'active',
+    );
+    for (const t of opening) t.state = 'starting';
+    sending.sending = true;
+    seed.settings.thread_limit = seed.tasks.filter((t) => t.state === 'working').length + 2;
+    const { user } = await openPage('p1', 'openissues=1', seed);
+    await user.click(await box(/^#412 /));
+    // One opens its Thread, which says it itself.
+    expect(screen.queryByText(/wait to start/)).toBeNull();
+    await user.click(await box(/^#398 /));
+    await user.click(await box(/^#77 /));
+    expect(
+      screen.getByText(
+        `Each Thread gets its own worktree. At most ${seed.settings.thread_limit} threads work at a time, so 2 of these wait to start.`,
+      ),
+    ).toBeTruthy();
+    // After another Thread, each of them waits: the choice says so.
+    await user.click(screen.getByRole('button', { name: 'Start: now' }));
+    await user.click(within(await screen.findByRole('menu')).getAllByRole('menuitemradio')[1]);
+    expect(screen.queryByText(/wait to start/)).toBeNull();
+  });
+
   test('one that fails is named with the reason; the others stay, and Try again starts it alone', async () => {
     const read = vi.spyOn(api, 'readIssue');
     const create = vi.spyOn(api, 'createSession');

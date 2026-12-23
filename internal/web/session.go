@@ -141,8 +141,11 @@ type webSession struct {
 	conv agentapi.Conversation
 	// gen identifies the current conversation; events from an older one are
 	// ignored.
-	gen     uint64
-	opening chan struct{}
+	gen uint64
+	// autopilotGen is the gen of the conversation in which a launch turned
+	// autopilot on (startAutopilotLocked).
+	autopilotGen uint64
+	opening      chan struct{}
 	// activeAt is when the open conversation last had an event, work or a
 	// viewer; zero until the idle sweep first sees it.
 	activeAt time.Time
@@ -316,6 +319,20 @@ type webSession struct {
 	// complete or a prompt that was not accepted, until the user resumes or
 	// clears it. It is never set with an empty queue.
 	queuePaused bool
+	// starting is set while a send that is not the drain's starts a turn, or
+	// the drain compacts first: the Thread has its place in the limit
+	// (takesPlace). refused is set once the provider refused the queue's
+	// head as busy: the end of the provider's turn drains the queue.
+	starting, refused bool
+	// placed is set once the setup of its worktree ended, which the Thread
+	// had its place for: the turn that follows has it too.
+	placed bool
+	// startAfter is the Thread this one's first turn waits for, nil for
+	// none; replaced, never changed in place (thread_limit.go).
+	startAfter *store.WebStartAfter
+	// shownWaiting is the published summary's Waiting: what it follows can
+	// change with no change of the Thread itself (startWaitingLocked).
+	shownWaiting WaitingToStart
 	// queueChanged tells changedLocked to publish the queue.
 	queueChanged bool
 
@@ -411,6 +428,9 @@ type webSession struct {
 	// sends it, and retries counts those sent in a row (failure_retry.go).
 	retry      *FailureRetry
 	retryTimer *time.Timer
+	// retryDue is set while retry is due and waits for a place
+	// (thread_limit.go).
+	retryDue bool
 	// gaveUp is set while uam reports that it ended the wait itself
 	// (giveUpRetryLocked).
 	gaveUp  bool

@@ -943,6 +943,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "settle_check_minutes must be a whole number or null")
 				return
 			}
+		case "thread_limit":
+			// null turns the limit off.
+			patch.ThreadLimit = new(int)
+			if json.Unmarshal(raw, patch.ThreadLimit) != nil {
+				writeError(w, http.StatusBadRequest, "thread_limit must be a whole number or null")
+				return
+			}
 		case "compact_threshold":
 			// null puts the default back.
 			patch.CompactionThreshold = new(*int)

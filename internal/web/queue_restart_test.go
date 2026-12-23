@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -270,5 +271,39 @@ func TestRejectedSubmissionKeepsItsReasonAcrossARestart(t *testing.T) {
 	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	if last := detail(t, m2, sum.ID).LastSubmission; sub.Error == "" || last == nil || last.Status != SubmissionRejected || last.Error != sub.Error {
 		t.Fatalf("after the restart = %+v, before %+v", last, sub)
+	}
+}
+
+// A stop of the service that comes while uam prepares the queue's head for
+// the agent, before anything was sent, puts it back: the message is not
+// refused, and the next start has it.
+func TestAStopBeforeTheSendKeepsTheQueuedMessage(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	att, err := m.Upload(sum.ID, "a.txt", []byte("words"))
+	noErr(t, err)
+	b := mustUUID(t)
+	sub, err := m.Submit(sum.ID, PromptRequest{Text: "B", RequestID: b, Mode: ModeQueue, Attachments: []string{att.ID}})
+	if err != nil || sub.Status != SubmissionQueued {
+		t.Fatalf("queued = %+v, %v", sub, err)
+	}
+	// The send reads the attachment from a pipe: opening it here waits until
+	// the send is there.
+	file := filepath.Join(m.taskUploadDir(sum.ID), att.ID)
+	noErr(t, os.Remove(file))
+	noErr(t, syscall.Mkfifo(file, 0o600))
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	pipe, err := os.OpenFile(file, os.O_WRONLY, 0)
+	noErr(t, err)
+	stopped := make(chan error, 1)
+	go func() { stopped <- m.Shutdown(context.Background()) }()
+	waitUntil(t, "the stop", m.isClosed)
+	_, err = pipe.WriteString("words")
+	noErr(t, errors.Join(err, pipe.Close(), <-stopped))
+	next := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	d := detail(t, next, sum.ID)
+	if queueTexts(d) != "B" || !d.QueuePaused || len(conv.Sends()) != 1 || d.LastSubmission != nil && d.LastSubmission.RequestID == b {
+		t.Fatalf("queue %q, paused %t, sends %q, last %+v", queueTexts(d), d.QueuePaused, conv.Sends(), d.LastSubmission)
 	}
 }

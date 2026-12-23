@@ -275,7 +275,7 @@ func (m *Manager) specWorkingLocked(s *webSession) bool {
 		return true
 	}
 	for _, c := range m.sessions {
-		if c.spawnedBy == s.id && !c.removed && (busy(c.state()) || threadWorking(c)) {
+		if c.spawnedBy == s.id && !c.removed && (busy(c.state()) || threadWorking(c) || m.waitsLocked(c)) {
 			return true
 		}
 	}

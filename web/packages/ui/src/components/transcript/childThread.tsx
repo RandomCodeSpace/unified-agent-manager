@@ -10,6 +10,7 @@ import {
   CornerDownRight,
   Gauge,
   FileDiff,
+  Hourglass,
   MessageCircle,
   MessageCircleQuestion,
   Pause,
@@ -33,7 +34,7 @@ import {
 } from 'react';
 import type { ChildEvent, ChildThread, HandoffReport, SessionSummary, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
-import { shownState, taskNeed } from '../../lib/tasks';
+import { shownState, taskNeed, WAITING } from '../../lib/tasks';
 import { FileRef, Markdown, Summary, clockTime, dateTime } from '../common';
 import { TaskList, useTaskActions } from '../taskActions';
 import { Button, rowClass } from '../ui/button';
@@ -248,6 +249,8 @@ const CHILD_ENDS: Record<string, { state: string; words: string; icon: LucideIco
   interrupted: { state: 'Interrupted', words: 'interrupted', icon: Pause, tone: 'text-warning' },
   settled: { state: 'Settled', words: 'settled', icon: Archive, tone: 'text-faint' },
   archived: { state: 'Archived', words: 'archived', icon: Archive, tone: 'text-faint' },
+  // It has no turn yet, or waits for its next one.
+  waiting: { state: WAITING, words: 'waiting to start', icon: Hourglass, tone: 'text-faint' },
 };
 const childEnd = (code = '') =>
   CHILD_ENDS[code] ?? {
@@ -519,6 +522,7 @@ function childNow(events: ChildEvent[], live?: SessionSummary) {
   const asks = events.slice(lastEnd + 1).filter(openAsk);
   const need = live && taskNeed(live);
   const waiting = live ? !!need : asks.length > 0;
+  if (live?.waiting && !waiting) return { waiting, working: false, end: 'waiting', lastEnd, question: '' };
   const state = live && shownState(live);
   const working = !waiting && (state ? ['starting', 'working'].includes(state) : lastEnd !== events.length - 1);
   // A turn after the last recorded end (a message, a restart) ended as the Thread's own state says, and so does a Thread made

@@ -82,9 +82,14 @@ type routineState struct {
 
 // activeRun is a routine's running run. taskID is empty while its Task is
 // being created; limited is set once the time limit asked to cancel it.
+//
+// started is when its first turn began, from which the time limit counts:
+// until then the launch, moved on while the Thread waits to start. began is
+// set once it is the turn's.
 type activeRun struct {
 	runID, taskID string
 	started       time.Time
+	began         bool
 	limited       bool
 	cancelAt      time.Time
 }
@@ -263,7 +268,13 @@ func (m *Manager) loadRoutines(cfg store.Config) {
 			}
 		}
 		if run := r.LastTask; run.TaskID != "" && run.Outcome == RunRunning {
-			rs.active[id] = &activeRun{runID: run.RunID, taskID: run.TaskID, started: run.At}
+			started := run.At
+			m.mu.Lock()
+			if s := m.sessions[run.TaskID]; s != nil && len(s.turnTimings) == 0 {
+				started = now // it still waits to start
+			}
+			m.mu.Unlock()
+			rs.active[id] = &activeRun{runID: run.RunID, taskID: run.TaskID, started: started}
 		}
 		if r.Enabled && r.NextRun.IsZero() {
 			r.NextRun = nextRun(r.Schedule, time.Time{}, now)
@@ -442,6 +453,14 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 	s := m.sessions[run.taskID]
 	if s == nil {
 		return RunFailed, "the thread was deleted", false
+	}
+	switch {
+	case run.began:
+	case len(s.turnTimings) > 0:
+		run.started, run.began = s.turnTimings[0].StartedAt, true
+	case m.waitsLocked(s):
+		run.started = now
+		return "", "", false
 	}
 	if !s.routineBusyLocked(run.limited) {
 		switch state := s.state(); state {
@@ -679,6 +698,13 @@ const launchRequestPrefix = "uam-launch-"
 // provider without typed commands would take the command as a prompt: it is
 // refused. stopMark is the launch's: the owner's Stop since refuses it too.
 func (m *Manager) startAutopilot(s *webSession, stopMark uint64) error {
+	s.op.Lock()
+	defer s.op.Unlock()
+	return m.startAutopilotLocked(s, stopMark)
+}
+
+// startAutopilotLocked is startAutopilot for a caller that holds s.op.
+func (m *Manager) startAutopilotLocked(s *webSession, stopMark uint64) error {
 	m.mu.Lock()
 	_, typed := s.conv.(agentapi.CommandExecutor)
 	m.mu.Unlock()
@@ -689,9 +715,14 @@ func (m *Manager) startAutopilot(s *webSession, stopMark uint64) error {
 	if err != nil {
 		return err
 	}
-	sub, err := m.executeCommand(s, CommandRequest{RequestID: launchRequestPrefix + reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true, stopMark: stopMark})
+	sub, err := m.executeCommandLocked(s, CommandRequest{RequestID: launchRequestPrefix + reqID, Name: agentapi.AutopilotCommand, Arguments: "on", routine: true}, stopMark)
 	if err == nil && sub.Status != SubmissionAccepted {
 		err = errors.New(sub.Error)
+	}
+	if err == nil {
+		m.mu.Lock()
+		s.autopilotGen = s.gen
+		m.mu.Unlock()
 	}
 	return err
 }

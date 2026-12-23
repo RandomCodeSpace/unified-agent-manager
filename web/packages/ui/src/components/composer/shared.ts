@@ -110,8 +110,8 @@ export function contextReason(model: Model | undefined, supported: boolean): str
   return model?.context_sizes?.some((s) => s.id !== 'default') ? '' : 'Model default.';
 }
 
-/** Whether the owner queued it, so they can reword it: not another Thread's message, nor a turn uam queued itself (the service's `isPeerRequest`, which refuses those). */
-export const ownQueued = (q: QueuedPrompt): boolean => !q.from && !/^uam-(peer|reply|wake)-/.test(q.request_id);
+/** Whether the owner queued it, so they can reword it: not another Thread's message, nor a turn uam queued itself (the service refuses those). */
+export const ownQueued = (q: QueuedPrompt): boolean => !q.from && !q.request_id.startsWith('uam-');
 
 /** A queued prompt's name: its text as its row shows it, or for one without text what it carries. */
 export const queuedLabel = (q: QueuedPrompt): string =>
@@ -179,6 +179,8 @@ export interface FirstMessage {
   uploads: { file: File; kind: Kind }[];
   /** Where the Thread runs, when not on the Project folder's current branch. */
   place?: ThreadPlace;
+  /** The Thread it starts after; absent to start now. */
+  startAfter?: string;
   /** The draft's answer to its spec tool's offer, recorded on the Thread before the message goes. */
   spec?: 'accept' | 'decline';
   /** The text is a spec step's turn (a Run, or the accepted draft's first step): the service adds its agent lines. */

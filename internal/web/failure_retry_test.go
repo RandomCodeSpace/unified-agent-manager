@@ -515,7 +515,8 @@ func TestWaitingRetryDoesNotWakeTheCreator(t *testing.T) {
 func startedLongAgo(m *Manager, r Routine) {
 	m.routines.mu.Lock()
 	defer m.routines.mu.Unlock()
-	m.routines.active[r.ID].started = m.now().Add(-time.Duration(r.MaxMinutes+1) * time.Minute)
+	run := m.routines.active[r.ID]
+	run.started, run.began = m.now().Add(-time.Duration(r.MaxMinutes+1)*time.Minute), true
 }
 
 // A routine's run goes on while uam continues its failed turn, and ends at
