@@ -46,6 +46,13 @@ func (s *webSession) allowAllOwnerAgent(agentID string) bool {
 	return agentID == "" && s.allowAllOwnerThread()
 }
 
+// launchesFreeLocked reports whether s's turn may start Threads and routine
+// runs without the owner's card: Settings allow it, and no other Thread started
+// or joined the turn. The caller holds mu.
+func (m *Manager) launchesFreeLocked(s *webSession) bool {
+	return m.settings.AllowAllLaunch && !s.peerLed
+}
+
 func autoResolution(ix *interaction) string {
 	if ix.assisted {
 		return assistedResolution

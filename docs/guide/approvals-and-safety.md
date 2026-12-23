@@ -129,6 +129,9 @@ UAM still shows you a card in these cases:
 - You turned off **Settings → Threads → Conversation → High risk → Start threads
   without confirmation in Allow all**. It is on by default.
 
+The same is true when the agent creates, changes or starts a
+[[guide/agents-and-automation#Routines|routine]].
+
 When a card also adds a Project, it covers both. If you decline, the folder and the list
 of Projects do not change.
 

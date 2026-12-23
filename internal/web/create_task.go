@@ -399,7 +399,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		return "", err
 	}
 	// An Add project confirmation promises a separate launch decision.
-	skipCard := m.settings.AllowAllLaunch && !dest.asked && !budgeted && !caller.peerLed && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
+	skipCard := m.launchesFreeLocked(caller) && !dest.asked && !budgeted && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
 	modeText := "Safe mode"
@@ -451,7 +451,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 			return err
 		case late && !budgeted:
 			return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
-		case skipCard && (!m.settings.AllowAllLaunch || current.peerLed),
+		case skipCard && !m.launchesFreeLocked(current),
 			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.leftYolo != req.creatorLeftYolo):
 			return errors.New("what this thread may start changed meanwhile. If the thread is still needed, call uam_create_task again: the owner is asked then")
 		}
