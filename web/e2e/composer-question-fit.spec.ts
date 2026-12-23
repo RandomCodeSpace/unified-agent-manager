@@ -25,11 +25,25 @@ const ask = (id: string, name: string, args: unknown) => ({
   toolCalls: [{ id, name, arguments: JSON.stringify(args) }],
 });
 
+/** Puts bars over the pane, as high as the one of a signed-out runtime, a full disk or news of an update. */
+const addBars = (page: Page, n: number) =>
+  page.evaluate((count) => {
+    const pane = document.querySelector('main > .flex-1')!;
+    for (let i = 0; i < count; i++) {
+      const bar = document.createElement('div');
+      bar.style.cssText = 'height: 44px; flex-shrink: 0';
+      pane.before(bar);
+    }
+  }, n);
+
 test('a long question shows its options on a low laptop screen and on a phone held sideways', async ({
   page,
+  uam,
   project,
   model,
 }) => {
+  // News that an earlier case brought to the pages takes a bar of its own.
+  await uam.api('POST', '/api/worktrees/remote-notice', { closed: true });
   model.on(
     { userMessage: 'ask at length' },
     ask('call_long', 'ask_user', askArgs(`${part} ${part} ${part} ${ASK}`, CHOICES)),
@@ -44,11 +58,19 @@ test('a long question shows its options on a low laptop screen and on a phone he
   expect((await fit(page)).conversation).toBeGreaterThanOrEqual(72);
   await expect(answer).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#composer-text')).toBeInViewport({ ratio: 1 });
+  // Bars over the pane take from the question too, not from the conversation alone.
+  await addBars(page, 2);
+  expect((await fit(page)).conversation).toBeGreaterThanOrEqual(72);
+  await expect(answer).toBeInViewport({ ratio: 1 });
+  await page.reload();
 
   await startThread(page, project, 'ask shorter');
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(options).toHaveCount(4);
   await expect.poll(() => fit(page).then((f) => f.whole)).toBeGreaterThanOrEqual(1);
+  expect((await fit(page)).conversation).toBeGreaterThanOrEqual(40);
+  await expect(answer).toBeInViewport({ ratio: 1 });
+  await addBars(page, 2);
   expect((await fit(page)).conversation).toBeGreaterThanOrEqual(40);
   await expect(answer).toBeInViewport({ ratio: 1 });
   await expect(conversation(page)).toBeVisible();

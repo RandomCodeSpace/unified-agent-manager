@@ -204,9 +204,9 @@ test("a composer question's choices show inline code as code, and a short viewpo
   const row = screen.getByRole('radio', { name: 'Delete only `w1-probe.txt`' }).closest('label')!;
   expect(row.querySelector('code')?.textContent).toBe('w1-probe.txt');
   expect(row.textContent).not.toContain('`');
-  // The block takes at most 40% of the window (half on a phone), its answer row included; the options scroll inside.
-  expect(container.firstElementChild!.className).toContain('max-h-[max(40dvh-3.5rem,min(22rem,75dvh-7rem))]');
-  expect(container.firstElementChild!.className).toContain('max-sm:max-h-[calc(50dvh-3.5rem)]');
+  // The block takes a part of the pane (half on a phone), its answer row included; the options scroll inside.
+  expect(container.firstElementChild!.className).toContain('max-h-[max(40cqh-3.5rem,min(22rem,94cqh-10rem))]');
+  expect(container.firstElementChild!.className).toContain('max-sm:max-h-[calc(50cqh-3.5rem)]');
   expect(container.querySelector('.overflow-y-auto')).not.toBeNull();
   // The header and the Thread row say Needs answer; the card does not repeat it.
   expect(screen.queryByText('Needs answer')).toBeNull();
