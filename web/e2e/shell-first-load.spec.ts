@@ -182,14 +182,17 @@ test('a search whose code does not load loads the page anew once, and opens when
   });
   await page.route(THREAD_CODE, (route) => route.abort());
   await openHome(page);
-  await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
+  const connected = page.getByRole('status').filter({ hasText: /^Connected$/ });
+  await expect(connected).toBeAttached();
   const mark = () => page.evaluate(() => void ((window as unknown as { same: boolean }).same = true));
   await mark();
   const search = page.getByRole('button', { name: 'Search threads' });
   await search.click();
   await page.waitForFunction(() => !(window as unknown as { same?: boolean }).same);
-  // The new page asks for the code by itself, gets none and stays: only a press loads a page anew.
-  await expect.poll(() => asked).toBe(1);
+  // The new page asks for the code by itself, and again if the connection came after that. It gets none and stays:
+  // only a press loads a page anew.
+  await expect(connected).toBeAttached();
+  await expect.poll(() => asked).toBeGreaterThan(0);
   await mark();
   await page.unroute(THREAD_CODE);
   await search.click();
