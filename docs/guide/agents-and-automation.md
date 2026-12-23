@@ -202,8 +202,8 @@ version, and a file that is not HTML, is one row with **Open**.
 
 In the panel, **version** has the other versions, and the **…** menu has **Reload**,
 **Download**, **Source**, **Phone width**, **Wide panel** and **Delete this version**.
-The work column has the pages of the Thread below **Published pages**, which opens the
-list of all pages and versions.
+The work column has the newest five pages of the Thread below **Published pages**,
+which opens the list of all pages and versions.
 
 - UAM keeps a copy, so the page stays when the files are gone. A new page with
   the same title becomes a new version.
