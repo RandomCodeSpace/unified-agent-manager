@@ -19,7 +19,9 @@ import { Button } from './button';
 import { Tip } from './tooltip';
 
 const Room = createContext(1280);
-const WidthControl = createContext<ReactNode>(null);
+const PanelWidth = createContext<{ wide: boolean; toggleWide: () => void } | null>(null);
+/** The panel's wide state, for a panel that offers it in a menu; null where it has one width. */
+export const usePanelWidth = () => useContext(PanelWidth);
 
 /** The conversation keeps at least this much room beside an inline panel. */
 export const CONVERSATION_MIN = 380;
@@ -70,7 +72,16 @@ export function TaskColumns({ inline, children }: Readonly<{ inline: boolean; ch
 }
 
 export function PanelWidthButton() {
-  return useContext(WidthControl);
+  const width = usePanelWidth();
+  if (!width) return null;
+  const label = width.wide ? 'Restore details width' : 'Widen details';
+  return (
+    <Tip label={label}>
+      <Button size="icon-md" aria-label={label} className="text-muted" onClick={width.toggleWide}>
+        {width.wide ? <ChevronsRightLeft /> : <ChevronsLeftRight />}
+      </Button>
+    </Tip>
+  );
 }
 
 /**
@@ -167,14 +178,7 @@ export function SidePanel({
       </Sheet>
     );
   }
-  const resizeLabel = wide ? 'Restore details width' : 'Widen details';
-  const control = !expanded && (wide || width < max) && (
-    <Tip label={resizeLabel}>
-      <Button size="icon-md" aria-label={resizeLabel} className="text-muted" onClick={toggleWide}>
-        {wide ? <ChevronsRightLeft /> : <ChevronsLeftRight />}
-      </Button>
-    </Tip>
-  );
+  const control = !expanded && (wide || width < max) ? { wide, toggleWide } : null;
   return (
     <aside
       ref={panelRef}
@@ -203,7 +207,7 @@ export function SidePanel({
             className="fade-rule-y h-full w-px flex-none transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-hover/handle:bg-none group-active/handle:bg-accent group-active/handle:bg-none"
           />
         </div>
-        <WidthControl.Provider value={control}>{children}</WidthControl.Provider>
+        <PanelWidth.Provider value={control}>{children}</PanelWidth.Provider>
       </div>
     </aside>
   );

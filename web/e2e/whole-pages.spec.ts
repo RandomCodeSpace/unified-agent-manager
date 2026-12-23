@@ -189,7 +189,8 @@ test('a page that does not load says so, and Try again loads it', async ({ page,
   await expect(panel.locator('iframe')).toHaveCount(0);
 
   // The proxy's session ends: its login page is refused in a frame, and after a new sign-in the page is there.
-  await panel.getByRole('button', { name: 'Reload' }).click();
+  await panel.getByRole('button', { name: 'Page actions' }).click();
+  await view.getByRole('menuitem', { name: 'Reload' }).click();
   await expectWhole(frame);
   proxy.signedIn = false;
   await frame.getByRole('link', { name: 'All packages' }).click();

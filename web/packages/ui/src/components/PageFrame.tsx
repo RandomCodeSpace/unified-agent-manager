@@ -30,6 +30,7 @@ export function PageFrame({
   title,
   sandbox,
   className,
+  still = false,
   onHeight,
 }: Readonly<{
   url: string;
@@ -38,6 +39,8 @@ export function PageFrame({
   title: string;
   sandbox: string;
   className?: string;
+  /** A picture of the page: no focus, no press and no scrolling in it. */
+  still?: boolean;
   onHeight?: (height: number, frame: HTMLIFrameElement) => void;
 }>) {
   const api = useApi();
@@ -94,7 +97,12 @@ export function PageFrame({
     },
     [api, url, name, address, onHeight],
   );
-  if (failure !== null) return <PageFailure reason={failure} onRetry={() => setFailure(null)} />;
+  if (failure !== null)
+    return (
+      <div className="p-3">
+        <PageFailure reason={failure} onRetry={() => setFailure(null)} />
+      </div>
+    );
   return (
     <iframe
       ref={attach}
@@ -103,6 +111,10 @@ export function PageFrame({
       src={address}
       sandbox={sandbox}
       referrerPolicy="no-referrer"
+      inert={still}
+      aria-hidden={still || undefined}
+      tabIndex={still ? -1 : undefined}
+      scrolling={still ? 'no' : undefined}
       className={className}
     />
   );

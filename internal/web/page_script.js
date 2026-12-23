@@ -20,8 +20,8 @@
   const tell = (message) => parent.postMessage(message, "*");
   tell({ type: "uam:page-ready" });
 
-  // scrollHeight would include the empty viewport.
-  if (window.name === "uam-inline")
+  if (window.name === "uam-inline") {
+    // scrollHeight would include the empty viewport.
     document.addEventListener("DOMContentLoaded", () => {
       const root = document.documentElement;
       if (document.compatMode === "BackCompat") root.setAttribute("data-uam-quirks", "");
@@ -29,6 +29,29 @@
         tell({ type: "uam:page-height", height: Math.ceil(root.getBoundingClientRect().height) });
       }).observe(root);
     });
+    // The card shows the page as a picture. Its first animations play, and then nothing in it moves or runs, so an
+    // endless one costs no processor time.
+    let still = false;
+    for (const name of ["requestAnimationFrame", "setTimeout", "setInterval"]) {
+      const start = window[name].bind(window);
+      window[name] = (run, ...rest) =>
+        name === "requestAnimationFrame" && still
+          ? 0
+          : start(typeof run === "function" ? (...values) => still || run(...values) : run, ...rest);
+    }
+    const settle = window.setTimeout;
+    addEventListener("load", () => {
+      settle(() => {
+        still = true;
+        const style = document.createElement("style");
+        style.textContent = "*, *::before, *::after { animation-play-state: paused !important; transition: none !important }";
+        document.head.append(style);
+        for (const animation of document.getAnimations()) animation.pause();
+        for (const drawing of document.querySelectorAll("svg")) drawing.pauseAnimations();
+        for (const film of document.querySelectorAll("video, audio")) film.pause();
+      }, 3000);
+    });
+  }
 
   // The app opens a link to another page of the same folder: a request of the page itself
   // carries no sign-in cookie of a proxy.

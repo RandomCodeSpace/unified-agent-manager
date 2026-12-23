@@ -168,7 +168,9 @@ a page can also look like another site or like UAM's sign-in page. Never enter
 the access token there.
 
 The preview blocks `fetch`, browser storage, ES modules and scripts of other
-hosts. Use one HTML file that has all it needs, or add the hosts under
+hosts. The style sheets, scripts, pictures and fonts that the page names in the
+Thread's folder load with it, and the scripts of the page can read them. For other
+hosts, use one HTML file that has all it needs, or add the hosts under
 [[guide/settings#Server|Trusted domains]].
 
 ## Declared files

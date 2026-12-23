@@ -54,24 +54,10 @@ test('a published site opens from its card, republishing adds a version, and the
   await expect(step).toHaveText('UAM Publish');
   await expect(step).toHaveAttribute('title', 'uam_publish');
   await activity.click();
-  await expect(cards.first().getByText('v1', { exact: true })).toBeVisible();
+  await expect(cards.first().getByText('version 1', { exact: true })).toBeVisible();
   const inline = cards.first().locator('iframe');
   await cards.first().scrollIntoViewIfNeeded();
   await expect(inline.contentFrame().getByText('first build')).toBeVisible();
-  // The short report should fit its contents, including after a dynamic change.
-  const report = inline.contentFrame().locator('html');
-  const expectFit = async () => {
-    const height = await report.evaluate((root) => Math.ceil(root.getBoundingClientRect().height));
-    await expect.poll(() => inline.evaluate((frame) => frame.clientHeight)).toBe(height);
-  };
-  await expectFit();
-  await report.evaluate(() => document.querySelector('h1')!.remove());
-  await expectFit();
-  await cards.first().getByRole('button', { name: 'Hide inline' }).click();
-  await expect(inline).toHaveCount(0);
-  await cards.first().getByRole('button', { name: 'Show inline' }).click();
-  await expect(inline.contentFrame().getByText('first build')).toBeVisible();
-
   await cards.first().getByRole('button', { name: 'Open' }).click();
   const preview = page.getByRole('complementary', { name: 'Preview Demo site' });
   const frame = preview.locator('iframe').contentFrame();
@@ -88,21 +74,38 @@ test('a published site opens from its card, republishing adds a version, and the
 
   // The snapshot keeps the first build; publishing again makes version 2.
   fs.writeFileSync(path.join(site, 'app.js'), "document.getElementById('out').textContent = 'second build';\n");
-  await preview.getByRole('button', { name: 'Reload' }).click();
+  await frame.locator('#out').evaluate((el) => (el.textContent = 'changed in the page'));
+  await preview.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name: 'Reload' }).click();
   await expect(frame.getByText('first build')).toBeVisible();
   await preview.getByRole('button', { name: 'Close preview' }).click();
   await send(page, 'publish it again');
   await expect(cards).toHaveCount(2);
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(conv.getByText('Published version 2 with build 129.')).toHaveCount(0);
-  await expect(cards.last().getByText('v2', { exact: true })).toBeVisible();
+  await expect(cards.last().getByText('version 2', { exact: true })).toBeVisible();
   await page.reload();
-  await cards.first().scrollIntoViewIfNeeded();
-  await expect(inline.contentFrame().getByText('first build')).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  // The older version is one row; only the newest one draws its page.
+  await expect(inline).toHaveCount(0);
+  expect((await cards.first().boundingBox())!.height).toBeLessThan(50);
   await cards.last().scrollIntoViewIfNeeded();
   await expect(cards.last().locator('iframe').contentFrame().getByText('second build')).toBeVisible();
   await expect(conv.getByText('Published version 2 with build 129.')).toHaveCount(0);
-  await cards.first().getByRole('button', { name: 'Version history, Version 1 of 2' }).click();
+
+  // The panel has the versions in its head.
+  await cards.first().getByRole('button', { name: 'Open Demo site' }).click();
+  await expect(frame.getByText('first build')).toBeVisible();
+  await preview.getByRole('button', { name: 'Version 1, choose another' }).click();
+  await page.getByRole('menuitemradio', { name: /^Version 2/ }).click();
+  await expect(frame.getByText('second build')).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Version 2, choose another' })).toBeVisible();
+  await preview.getByRole('button', { name: 'Close preview' }).click();
+  // The work column names the page with its newest version.
+  await page.getByRole('button', { name: 'Open Demo site, version 2' }).click();
+  await expect(frame.getByText('second build')).toBeVisible();
+  await preview.getByRole('button', { name: 'Close preview' }).click();
+  await page.getByRole('button', { name: 'Published pages, 1' }).click();
   const panel = page.getByRole('complementary', { name: 'Published pages' });
   const versions = panel.getByRole('list', { name: 'Versions of Demo site' });
   await expect(versions.getByRole('listitem')).toHaveCount(2);
@@ -164,4 +167,179 @@ test('a published module page runs in the preview: its imports, JSON and CSS are
   await expect(frame.locator('#out')).toHaveAttribute('data-inline', 'module says inline');
   await expect.poll(() => frame.locator('#out').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(0, 120, 0)');
   await expect(frame.locator('#font')).toHaveText('font loaded');
+});
+
+/** A gate that a route waits at until the case opens it. */
+function gate() {
+  let open = () => {};
+  const passed = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, passed };
+}
+
+test('the card has its height from the first draw, the wheel over the page scrolls the conversation, and Open works by mouse and keyboard', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const rows = Array.from({ length: 60 }, (_, i) => `<p>Row ${i + 1}</p>`).join('');
+  fs.writeFileSync(path.join(workdir, 'long.html'), `<!doctype html><h1>Long page</h1><button>Press</button>${rows}`);
+  fs.writeFileSync(path.join(workdir, 'short.html'), '<!doctype html><h1>Short page</h1>');
+  fs.writeFileSync(path.join(workdir, 'notes.txt'), 'Plain notes\n');
+  const publish = (name: string, title: string) => ({
+    id: `call_${title.split(' ')[0].toLowerCase()}`,
+    name: 'uam_publish',
+    arguments: { path: name, title },
+  });
+  model.toolRound(
+    'publish three files',
+    [publish('notes.txt', 'Plain notes'), publish('short.html', 'Short page'), publish('long.html', 'Long page')],
+    Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the reply.`).join('\n\n'),
+  );
+  // The list, then the page, arrive late: the card keeps the height that its place had from the start.
+  let list = gate();
+  const pages = gate();
+  await page.route(/\/artifacts$/, async (route) => {
+    await list.passed;
+    await route.continue();
+  });
+  await page.route(/\/artifacts\/[^/]+\/v\/\d+\//, async (route) => {
+    await pages.passed;
+    await route.continue();
+  });
+  await startThread(page, project, 'publish three files');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const conv = conversation(page);
+  const card = (title: string) => conv.getByRole('region', { name: `Published: ${title}` });
+  const height = async (title: string) => (await card(title).boundingBox())!.height;
+
+  // The place of the card's code gives way to that of its list, so it is read again until it stands.
+  const reserved = 44 + 350;
+  const waiting = conv.locator('.ring-hairline').filter({ hasText: 'Loading the page…' });
+  await expect(waiting).toHaveCount(3);
+  await expect.poll(async () => (await waiting.last().boundingBox())?.height).toBe(reserved);
+  list.open();
+  await card('Long page').scrollIntoViewIfNeeded();
+  await expect(card('Long page').locator('iframe')).toBeAttached();
+  expect(await height('Long page')).toBe(reserved);
+  pages.open();
+  const long = card('Long page').locator('iframe').contentFrame();
+  await expect(long.getByRole('heading', { name: 'Long page' })).toBeVisible();
+  const fade = (title: string) => card(title).locator('.bg-linear-to-t');
+  await expect(fade('Long page')).toBeVisible();
+  expect(await height('Long page')).toBe(reserved);
+  // A file that is no page is one row.
+  expect(await height('Plain notes')).toBeLessThan(50);
+  await expect(card('Plain notes').locator('iframe')).toHaveCount(0);
+
+  // The wheel over the page scrolls the conversation, not the page.
+  const scroller = page.getByRole('region', { name: 'Conversation' });
+  const place = () => scroller.evaluate((el) => el.scrollTop);
+  const box = (await card('Long page').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const before = await place();
+  await page.mouse.wheel(0, 120);
+  await expect.poll(place).toBeGreaterThan(before + 60);
+  expect(await long.locator('html').evaluate(() => scrollY)).toBe(0);
+
+  // A press on the page opens it, also where the page has a button of its own.
+  const preview = page.getByRole('complementary', { name: 'Preview Long page' });
+  await card('Long page').scrollIntoViewIfNeeded();
+  const button = (await long.getByRole('button', { name: 'Press' }).boundingBox())!;
+  await page.mouse.click(button.x + 5, button.y + 5);
+  await expect(preview.locator('iframe').contentFrame().getByRole('heading', { name: 'Long page' })).toBeVisible();
+  await preview.getByRole('button', { name: 'Close preview' }).click();
+  await expect(preview).toHaveCount(0);
+  const open = card('Long page').getByRole('button');
+  await expect(open).toHaveCount(1);
+  await open.focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
+  await open.focus();
+  await page.keyboard.press('Enter');
+  await expect(preview).toBeVisible();
+  await preview.getByRole('button', { name: 'Close preview' }).click();
+
+  // A short page has no fade. Its card gets the page's height when it is drawn the next time, not while it is read.
+  await card('Short page').scrollIntoViewIfNeeded();
+  await expect(
+    card('Short page').locator('iframe').contentFrame().getByRole('heading', { name: 'Short page' }),
+  ).toBeVisible();
+  await expect(fade('Short page')).toHaveCount(0);
+  expect(await height('Short page')).toBe(reserved);
+  list = gate();
+  await page.reload();
+  await expect(waiting).toHaveCount(3);
+  const places = () => waiting.evaluateAll((all) => all.map((el) => el.parentElement!.getBoundingClientRect().height));
+  const [row, short, long2] = await places();
+  expect([row, long2]).toEqual([44, reserved]);
+  list.open();
+  await expect(card('Short page')).toBeAttached();
+  expect(await height('Short page')).toBe(short);
+  await card('Short page').scrollIntoViewIfNeeded();
+  await expect(
+    card('Short page').locator('iframe').contentFrame().getByRole('heading', { name: 'Short page' }),
+  ).toBeVisible();
+  expect(await height('Short page')).toBeLessThan(200);
+  await expect(fade('Short page')).toHaveCount(0);
+
+  // On a phone the card is lower and as wide as the text.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await card('Long page').scrollIntoViewIfNeeded();
+  expect(await height('Long page')).toBe(44 + 280);
+  expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  // In forced colours the card has an edge, and the fade does not hide text.
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(card('Long page')).toHaveCSS('border-bottom-style', 'solid');
+  await expect(card('Long page')).toHaveCSS('border-bottom-width', '1px');
+  await expect(fade('Long page')).toBeHidden();
+});
+
+test('a page without an end to its movement stands still in its card and runs in the panel', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.writeFileSync(
+    path.join(workdir, 'busy.html'),
+    `<!doctype html><style>@keyframes turn { to { rotate: 360deg } } #wheel { width: 9px; height: 9px; animation: turn 1s linear infinite }</style>
+     <h1>Busy page</h1><div id="wheel"></div><p id="frames">0</p><p id="ticks">0</p><script>
+       const count = (id) => { const el = document.getElementById(id); el.textContent = Number(el.textContent) + 1; };
+       const draw = () => { count('frames'); requestAnimationFrame(draw); };
+       draw();
+       setInterval(() => count('ticks'), 50);
+     </script>`,
+  );
+  model.toolRound(
+    'publish the busy page',
+    [{ id: 'call_busy', name: 'uam_publish', arguments: { path: 'busy.html', title: 'Busy page' } }],
+    'Published.',
+  );
+  await startThread(page, project, 'publish the busy page');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const card = conversation(page).getByRole('region', { name: 'Published: Busy page' });
+  await card.scrollIntoViewIfNeeded();
+  const still = card.locator('iframe').contentFrame();
+  const now = async (view: typeof still) => [
+    await view.locator('#frames').textContent(),
+    await view.locator('#ticks').textContent(),
+    await view.locator('#wheel').evaluate((el) => getComputedStyle(el).rotate),
+  ];
+  // It moves first, so that an entrance animation arrives.
+  await expect.poll(async () => Number((await now(still))[0])).toBeGreaterThan(1);
+  await expect
+    .poll(() => still.locator('#wheel').evaluate((el) => getComputedStyle(el).animationPlayState))
+    .toBe('paused');
+  const stopped = await now(still);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+  expect(await now(still)).toEqual(stopped);
+
+  await card.getByRole('button', { name: 'Open Busy page' }).click();
+  const running = page.getByRole('complementary', { name: 'Preview Busy page' }).locator('iframe').contentFrame();
+  await expect
+    .poll(async () => Number((await now(running))[1]), { timeout: 15_000 })
+    .toBeGreaterThan(Number(stopped[1]) + 40);
 });

@@ -11,6 +11,7 @@ covers:
   - internal/web/charts/
   - internal/web/artifacts.go
   - internal/web/artifact_bundle.go
+  - internal/web/whole_page.go
   - internal/web/routines.go
   - internal/web/ci_loop.go
   - internal/web/review_loop.go
@@ -195,8 +196,14 @@ nothing: read the new values. A Thread can have eight cards.
 ## Published pages
 
 Ask the agent to publish an HTML file, or a folder with an `index.html`, from the
-Thread's folder. The page opens in the conversation. **Published pages** in the
-Thread's menu lists all of them.
+Thread's folder. The conversation shows the start of the page as a picture. Choose
+**Open**, or select the picture, to read and use the page in the panel. An older
+version, and a file that is not HTML, is one row with **Open**.
+
+In the panel, **version** has the other versions, and the **…** menu has **Reload**,
+**Download**, **Source**, **Phone width**, **Wide panel** and **Delete this version**.
+The work column has the pages of the Thread below **Published pages**, which opens the
+list of all pages and versions.
 
 - UAM keeps a copy, so the page stays when the files are gone. A new page with
   the same title becomes a new version.
@@ -212,7 +219,10 @@ address of a page private.
 
 A page works in the same closed frame as a
 [[guide/conversation#File previews|file preview]]: ask for one page with all its
-files and relative paths. To let pages reach other hosts, see
+files and relative paths. UAM sends the page together with the style sheets, scripts,
+pictures and fonts that its HTML and CSS name, up to 16 MiB, so it opens whole behind a
+sign-in proxy. A file that only a script asks for, a video, or a file above this limit
+can be missing there. To let pages reach other hosts, see
 [[guide/settings#Server|Trusted domains]]. **Do not trust a page because UAM shows
 it.** A link in it can send data to any host.
 

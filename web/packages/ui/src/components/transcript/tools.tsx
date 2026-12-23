@@ -33,6 +33,7 @@ import {
   onRowFile,
   useOpenFile,
 } from '../common';
+import { PageCardSkeleton } from '../PageCardSkeleton';
 import { BodyNotice, useBodyCopy, useDisclosure, useEditDiff, useItemBody } from '../Details';
 import { APPROVAL_ICONS } from '../interactions/parts';
 import { LiveOutput } from '../LiveOutput';
@@ -576,9 +577,7 @@ export const CallProduct = memo(function CallProduct({
           <SurfaceCard sessionId={sessionId} callId={item.id} />
         </Suspense>
       ) : isPublishCall(item) && sessionId ? (
-        <Suspense
-          fallback={<Skeleton label="Loading the page…" rows={2} className="rounded-lg bg-raised p-4 shadow-raised" />}
-        >
+        <Suspense fallback={<PageCardSkeleton callId={item.id} />}>
           <ArtifactCard sessionId={sessionId} callId={item.id} />
         </Suspense>
       ) : (
