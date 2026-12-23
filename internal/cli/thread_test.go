@@ -651,7 +651,7 @@ func TestThreadWaitHoldsForAResume(t *testing.T) {
 		th := &waited{id: "a", seen: true, t: web.SessionSummary{ID: "a", State: web.StateWorking}}
 		w := &waiting{threads: []*waited{th}, restarted: tc.restarted, resumes: tc.resumes}
 		w.update(th, web.SessionSummary{ID: "a", State: web.StateInterrupted})
-		if left, works := w.left(); works || left > 0 != tc.holds {
+		if left, works := w.left(); works || left > endWait != tc.holds {
 			t.Errorf("%+v = %v, %v", tc, left, works)
 		}
 	}
