@@ -396,7 +396,9 @@ UAM's own pages for the copy buttons. UAM sends no
 `Cross-Origin-Resource-Policy` or `Cross-Origin-Opener-Policy`. File
 previews and published pages are sandboxed pages, and a
 `Cross-Origin-Resource-Policy` of `same-origin` or `same-site` at the
-proxy blocks the files they load from UAM.
+proxy blocks the files they load from UAM. Pass the browser's
+`Sec-Fetch-Site` and `Sec-Fetch-Dest` headers on: with them UAM gives
+scripts and style sheets of a Thread's folder only to their own page.
 
 A public proxy exposes UAM's sign-in page to the internet. Protect the
 token and [[#Replace the access token|replace it if it leaks]].

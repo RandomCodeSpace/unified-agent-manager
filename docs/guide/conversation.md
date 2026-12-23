@@ -230,6 +230,11 @@ self-contained report if the preview needs those features, or add hosts under
 [[guide/settings#Server|Settings › UAM and access › Trusted domains]] to allow
 outbound connections from opened HTML files to those domains.
 
+**Open an HTML file only if you trust who wrote it.** It has no access to
+your UAM sign-in. The sandbox does not keep its content private: the
+address of an image, script or link can carry data to any host. In its own tab, a page can also look like another site or like UAM's
+sign-in page. Never enter the access token there.
+
 ## Declared files
 
 An agent can offer a named file with `uam_show_file`. Open its link to

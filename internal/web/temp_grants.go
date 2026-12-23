@@ -409,6 +409,9 @@ func (s *Server) handleGrantFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "temporary file is unavailable")
 		return
 	}
+	if refuseAppCode(w, r) {
+		return
+	}
 	w.Header().Set("Content-Type", f.MIME)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", s.viewPolicy(f.MIME))

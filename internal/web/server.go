@@ -59,9 +59,11 @@ const (
 	// and it loads what it likes, but without allow-same-origin its origin is
 	// opaque, so it holds no cookie, cannot read this service's responses and
 	// cannot reach the opener or navigate the top level.
-	// The opaque origin already reads no response of this host; connect-src
-	// and form-action 'none' also keep the page from sending what it shows to
-	// any other host, at the cost of calls to outside APIs.
+	// connect-src and form-action 'none' stop fetch, WebSockets and form
+	// posts, at the cost of calls to outside APIs. They do not keep the page's
+	// data in: the address of an image, script or window it opens can carry
+	// data to any host. In a tab of its own the page can also look like any
+	// other, UAM's sign-in page included. A page is as trusted as its author.
 	viewSecurity = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; connect-src 'none'; form-action 'none'; frame-ancestors 'self'"
 	// mediaSecurity replaces viewSecurity for PDFs, audio and video: browsers
 	// refuse to run their built-in PDF and media viewers in a sandboxed
@@ -147,10 +149,10 @@ type Server struct {
 	grants    *tempGrants
 	// revoked is the set of session cookies Log out ended before their expiry.
 	revoked *revokedSessions
-	// signIns limits access-token checks by sign-in.
-	signIns *signInLimiter
 	// requests are the open streams and terminal commands, by sign-in.
 	requests sessionRequests
+	// signIns limits access-token checks by sign-in.
+	signIns *signInLimiter
 	// terminalOrigins are the public origins as WebSocket origin patterns.
 	terminalOrigins []string
 	// mcpCallbackOrigins are configured HTTPS origins indexed by exact Host.
@@ -1491,6 +1493,9 @@ func (s *Server) serveView(w http.ResponseWriter, r *http.Request, f *ServedFile
 		return
 	}
 	defer func() { _ = f.File.Close() }()
+	if refuseAppCode(w, r) {
+		return
+	}
 	h := w.Header()
 	h.Set(headerContentType, f.MIME)
 	h.Set(headerCacheControl, "private, no-cache")
@@ -1507,13 +1512,32 @@ func (s *Server) serveView(w http.ResponseWriter, r *http.Request, f *ServedFile
 		h.Set(headerContentDisposition, disposition)
 	}
 	if r.Pattern == artifactKeyRoute && disposition == "inline" && strings.HasPrefix(f.MIME, "text/html") {
-		h.Add("Vary", "Sec-Fetch-Dest")
 		if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
 			serveArtifactFrame(w, r, f)
 			return
 		}
 	}
 	http.ServeContent(w, r, "", f.Info.ModTime(), f.File)
+}
+
+// refuseAppCode refuses a file of a Thread, a grant or a published page to
+// UAM's own page as code: a script, a style sheet, a worker. Such a file
+// belongs to its own sandboxed page, whose opaque origin makes the page's
+// requests cross-site. The kinds that are no code are listed, so a new kind
+// is refused. A browser that sends neither header, as over plain HTTP from
+// another machine, cannot be told apart.
+func refuseAppCode(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Add("Vary", "Sec-Fetch-Site")
+	w.Header().Add("Vary", "Sec-Fetch-Dest")
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "same-origin" && site != "same-site" {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "", "empty", "document", "iframe", "frame", "embed", "object", "image", "font", "audio", "video", "track":
+		return false
+	}
+	writeError(w, http.StatusForbidden, "this file runs only in its own page")
+	return true
 }
 
 // viewPath escapes a view route's file path segment by segment, keeping the
