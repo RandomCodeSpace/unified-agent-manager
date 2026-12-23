@@ -110,8 +110,11 @@ test('a suggested reply shows as ghost text after a turn; Right Arrow takes it w
     model.reply('should I run the tests?', 'Yes, they cover the change. Shall I run them now?');
     suggest(uam, 'should I run the tests?', 'Run the tests now');
     model.reply('keep going', 'Going'.padEnd(400, '.'), { latency: 250, chunkSize: 4 });
+    // The suggestion waits for its turn among the background calls, and for its own model call.
+    const answered = page.waitForResponse((r) => r.url().endsWith('/suggestions') && r.ok(), { timeout: 0 });
     await startThread(page, project, 'should I run the tests?');
     await expect(threadState(page, 'Finished')).toBeVisible();
+    await answered;
 
     const box = page.getByRole('textbox', { name: 'Message' });
     const ghost = 'Suggestion: Run the tests now, press Right Arrow to use it';
@@ -169,7 +172,7 @@ test('no suggested reply when the agent asks nothing, and no suggestion call', a
     model.reply('report the build', 'The build passed in 42 s.');
     // Shows if the call is made: the turn must not ask.
     suggest(uam, 'report the build', 'Yes, do it');
-    const answered = page.waitForResponse((r) => r.url().endsWith('/suggestions') && r.ok());
+    const answered = page.waitForResponse((r) => r.url().endsWith('/suggestions') && r.ok(), { timeout: 0 });
     await startThread(page, project, 'report the build');
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(await (await answered).json()).toMatchObject({ replies: [] });
