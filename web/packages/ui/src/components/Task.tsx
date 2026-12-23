@@ -856,10 +856,14 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
     if (!el || typeof ResizeObserver === 'undefined') return;
     let anchor: { node: Element; offset: number } | null = null;
     let width = el.clientWidth;
+    /** Where the view was when the place was read. */
+    let at = 0;
     let rest = 0;
     const pinned = () => el.scrollHeight - el.scrollTop - el.clientHeight < 4;
     const pick = () => {
+      window.clearTimeout(rest);
       anchor = null;
+      at = el.scrollTop;
       // At the bottom nothing is measured: the view stays there, and a streaming reply scrolls it on every line.
       if (pinned()) return;
       const view = el.getBoundingClientRect();
@@ -871,6 +875,8 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
       }
     };
     const onScroll = () => {
+      // The view's own move after a new width comes as a scroll too: the place just read stays, for the next width of a drag.
+      if (el.scrollTop === at) return;
       anchor = null;
       window.clearTimeout(rest);
       rest = window.setTimeout(pick, REST_MS);

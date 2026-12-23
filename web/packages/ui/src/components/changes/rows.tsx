@@ -122,6 +122,8 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
     }
     return at;
   }, [hunks, comments]);
+  const painted = new Set<number>();
+  for (const n of near) for (let i = n - AHEAD; i <= n + AHEAD; i++) painted.add(i);
   return (
     <div ref={box}>
       {Array.from({ length: count }, (_, i) => (
@@ -134,7 +136,7 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
           posted={posted}
           // A comment being written keeps its box, and so its slice's rows, wherever the diff is scrolled to.
           drawn={near.has(i) || Math.floor(written / SLICE) === i}
-          painted={[...near].some((n) => Math.abs(n - i) <= AHEAD)}
+          painted={painted.has(i)}
         />
       ))}
     </div>

@@ -9,6 +9,7 @@ const Native = window.ResizeObserver;
 afterEach(() => {
   window.ResizeObserver = Native;
   observers.length = 0;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -27,6 +28,7 @@ async function conversation() {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
   await openTask('t1');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const el = screen.getByRole('region', { name: 'Conversation' });
   const view = { width: 800, top: 0, shift: 0 };
   Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => view.width });
@@ -53,15 +55,17 @@ async function conversation() {
   const scrollTo = async (top: number, rest = 120) => {
     view.top = top;
     fireEvent.scroll(el);
-    await act(() => new Promise((r) => setTimeout(r, rest)));
+    await act(() => vi.advanceTimersByTimeAsync(rest));
   };
-  /** The pane narrows: the rows above reflow by `shift`, and the scroller's observers run. */
+  /** The pane narrows: the rows above reflow by `shift`, the scroller's observers run, and a move they made comes as a scroll. */
   const narrow = (shift: number) => {
-    view.width -= 300;
+    const { top } = view;
+    view.width -= 50;
     view.shift = shift;
     act(() => {
       for (const o of observers) if (o.targets.includes(el)) o.callback([], {} as ResizeObserver);
     });
+    if (view.top !== top) fireEvent.scroll(el);
   };
   return { el, view, rows, measured, scrollTo, narrow };
 }
@@ -74,6 +78,11 @@ test('in the middle of a long conversation the first row in view keeps its place
   // Narrower, the text above it takes 40px more: the view follows it by as much.
   narrow(40);
   expect(view.top).toBe(190);
+  // The edge of a panel is dragged: each new width comes before the scroll rests.
+  narrow(70);
+  expect(view.top).toBe(220);
+  narrow(20);
+  expect(view.top).toBe(170);
 });
 
 test('while the reader scrolls nothing is measured, and a width that changes then moves nothing', async () => {
