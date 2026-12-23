@@ -1,5 +1,5 @@
 // Settings as a place: the rail and its search, the phone's list, help tips, this browser's theme and motion, Log out.
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './harness';
 import { keepSettings, openSettings, readSettings } from './settings-helpers';
 
@@ -123,6 +123,22 @@ test.describe('at phone width', () => {
     } finally {
       await restore();
     }
+  });
+
+  test('a page starts right under its head, with its help in words where the head took the title', async ({ page }) => {
+    await page.goto('/#settings');
+    const bar = page.locator('header', { has: page.getByRole('button', { name: 'All settings' }) });
+    const gap = async (first: Locator) => {
+      await expect(first).toBeVisible();
+      return (await first.boundingBox())!.y - (await bar.boundingBox())!.y - (await bar.boundingBox())!.height;
+    };
+    await railPage(page, 'Appearance & notifications').click();
+    // The page's own top padding (16px) and no empty title line under it.
+    expect(await gap(page.getByRole('region', { name: 'Appearance & notifications' }))).toBeLessThanOrEqual(17);
+    expect(await gap(page.locator('[data-setting]:visible').first())).toBeLessThanOrEqual(17);
+    await page.getByRole('button', { name: 'All settings' }).click();
+    await railPage(page, 'Models').click();
+    expect(await gap(page.locator('[data-page-help]:visible'))).toBeLessThanOrEqual(17);
   });
 });
 
