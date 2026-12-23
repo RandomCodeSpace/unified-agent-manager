@@ -453,12 +453,13 @@ func (m *Manager) sweepUploads() {
 
 // queuedUpload reports whether a queued prompt carries the upload: one that
 // waits, the head a drain took and has not sent yet, or one a stop left
-// undecided.
+// undecided. While a removal is saved each upload can be of the one that is
+// then back (removeQueued).
 func (s *webSession) queuedUpload(id string) bool {
 	carries := func(q QueuedPrompt) bool {
 		return slices.ContainsFunc(q.Attachments, func(a agentapi.Attachment) bool { return a.ID == id })
 	}
-	return s.queueSending != nil && carries(*s.queueSending) || s.unconfirmed != nil && carries(s.unconfirmed.QueuedPrompt) || slices.ContainsFunc(s.queue, carries)
+	return s.queueSaves > 0 || s.queueSending != nil && carries(*s.queueSending) || s.unconfirmed != nil && carries(s.unconfirmed.QueuedPrompt) || slices.ContainsFunc(s.queue, carries)
 }
 
 // holdUploadsLocked keeps uploads from the sweep while a send carries them:

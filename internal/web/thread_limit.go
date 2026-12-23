@@ -385,6 +385,7 @@ func (m *Manager) startNow(s *webSession, reqID string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		m.awaitQueueLocked(s)
 	}
 	if !waits() {
 		return false, nil

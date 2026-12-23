@@ -1,13 +1,18 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -172,4 +177,142 @@ func TestSendAndStartNowWaitForARemovalToBeSaved(t *testing.T) {
 			t.Fatalf("sent before the removal was saved %t, queue %q, steers %q", sending, queueTexts(d), conv.Steers())
 		}
 	})
+}
+
+// A message whose removal cannot be saved is back as it was: the Thread was not
+// settled meanwhile, and the message still has its upload, however old that is.
+func TestAMessageThatIsBackKeepsItsThreadAndUploads(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	att := mustUpload(t, m, sum.ID, "log.txt", []byte("LOG"))
+	a := pausedWith(t, m, sum.ID)
+	setSession(m, sum.ID, func(s *webSession) {
+		s.queue[0].Attachments = []agentapi.Attachment{att}
+		s.uploads[att.ID].CreatedAt = time.Now().Add(-uploadExpiry - time.Minute)
+	})
+	held := func() (held bool) {
+		setSession(m, sum.ID, func(s *webSession) { held = s.uploads[att.ID] != nil })
+		return held
+	}
+	free := fillDisk(t, st)
+	saved := removing(t, m, sum.ID, a)
+	settled := make(chan error, 1)
+	go func() {
+		_, err := m.Settle(sum.ID)
+		settled <- err
+	}()
+	pause()
+	m.sweepUploads()
+	wantNoSpace(t, "Remove", saved())
+	if err := <-settled; statusOf(err) != http.StatusConflict {
+		t.Errorf("Settle while the removal was saved = %v", err)
+	}
+	if d := detail(t, m, sum.ID); queueTexts(d) != "A" || d.Stage != StageActive || !held() {
+		t.Fatalf("queue %q, stage %q, its upload is here %t", queueTexts(d), d.Stage, held())
+	}
+	free()
+	noErr(t, m.CancelQueued(sum.ID, a))
+	if m.sweepUploads(); held() {
+		t.Fatal("the upload of a removed message stays")
+	}
+	_, err := m.Settle(sum.ID)
+	noErr(t, err)
+}
+
+// A check that failed is sent back to the agent only when nothing of the
+// owner's waits, which the removal that is being saved decides.
+func TestACheckWaitsForARemovalToBeSaved(t *testing.T) {
+	t.Parallel()
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
+			t.Parallel()
+			m, sum, conv, dir := gateThread(t, true)
+			command := "until [ -f go ]; do sleep 0.01; done; touch ended; exit 1"
+			_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, projectPatch{CheckCommand: &command})
+			noErr(t, err)
+			ownerPrompt(t, m, sum, conv, "fix", editItem("e1"))
+			waitUntil(t, "the check", func() bool { return gateRunning(m, sum.ID) })
+			a := pausedWith(t, m, sum.ID)
+			if full {
+				fillDisk(t, m.store)
+			}
+			saved := removing(t, m, sum.ID, a)
+			writeFile(t, dir+"/go", "")
+			waitUntil(t, "the check's end", func() bool {
+				_, err := os.Stat(dir + "/ended")
+				return err == nil
+			})
+			pause()
+			early := len(gateNotes(t, m, sum.ID))
+			err = saved()
+			waitUntil(t, "the check's result", func() bool { return !gateRunning(m, sum.ID) })
+			if early != 0 {
+				t.Errorf("the check acted before the removal was saved")
+			}
+			if full {
+				wantNoSpace(t, "Remove", err)
+				if d := detail(t, m, sum.ID); queueTexts(d) != "A" || len(gateNotes(t, m, sum.ID)) != 0 {
+					t.Errorf("queue %q, notes %q", queueTexts(d), gateNotes(t, m, sum.ID))
+				}
+				return
+			}
+			noErr(t, err)
+			waitUntil(t, "the failure to go back", func() bool { return len(conv.Sends()) == 2 })
+		})
+	}
+}
+
+// checkedProvider answers each check once check returns.
+type checkedProvider struct {
+	*agenttest.Provider
+	check atomic.Pointer[func()]
+}
+
+func (p *checkedProvider) Check(ctx context.Context) error {
+	if check := p.check.Load(); check != nil {
+		(*check)()
+	}
+	return p.Provider.Check(ctx)
+}
+
+// Start now asks the provider first when it could not run: a removal that began
+// meanwhile, and is taken back, leaves the message to start.
+func TestStartNowWaitsForARemovalAfterItsCheck(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	prov := &checkedProvider{Provider: agenttest.NewProvider("fake", allCaps)}
+	m := startManager(t, st, prov)
+	setLimit(t, m, 1)
+	project := addProject(t, m, t.TempDir())
+	first := launchNamed(t, m, project, "first", nil)
+	waitWorks(t, m, first)
+	waits := launchNamed(t, m, project, "waits", nil)
+	id := detail(t, m, waits.ID).Queue[0].RequestID
+	checking, answer := make(chan struct{}, 1), make(chan struct{})
+	prov.check.Store(new(func() {
+		select {
+		case checking <- struct{}{}:
+		default:
+		}
+		<-answer
+	}))
+	m.mu.Lock()
+	info := m.infos["fake"]
+	info.Available = false
+	m.infos["fake"] = info
+	m.mu.Unlock()
+	pressed := make(chan error, 1)
+	go func() { pressed <- m.SteerQueued(waits.ID, id) }()
+	<-checking
+	free := fillDisk(t, st)
+	saved := removing(t, m, waits.ID, id)
+	close(answer)
+	pause()
+	wantNoSpace(t, "Remove", saved())
+	free()
+	if err := <-pressed; err != nil {
+		t.Fatalf("Start now = %v", err)
+	}
+	waitUntil(t, "the message", func() bool { return strings.Join(sentIn(prov.Provider, waits), ",") == "waits" })
 }
