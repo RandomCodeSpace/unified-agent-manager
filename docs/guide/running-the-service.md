@@ -190,8 +190,10 @@ alone, so it can ask for a look earlier.
 ## When Threads cannot be saved
 
 **Threads could not be saved** shows the cause. For a temporary error,
-such as a full disk, fix the problem and check that the warning clears
-after the next change. Until then, changes may be lost on restart.
+such as a full disk, fix the problem. UAM tries again after 30 seconds and
+with each change; check that the warning clears. Until then, changes may be
+lost on restart, and UAM starts no turn that it cannot save. If UAM started
+while the disk was full, the interrupted threads continue once it can save.
 
 If UAM moved a broken `sessions.json` to `sessions.json.bak.<number>`,
 saving stays disabled until restart. Preserve any new work separately.
