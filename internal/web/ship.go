@@ -266,11 +266,7 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	m.mu.Unlock()
 	m.ciForget(dir)
 	if ship.Prompt != "" {
-		request := "merge request"
-		if host == "github.com" {
-			request = "pull request"
-		}
-		sub, err := m.Submit(id, PromptRequest{Text: shipPrompt(request, branch, base, merge), RequestID: ship.Prompt, Mode: ModeQueue})
+		sub, err := m.Submit(id, PromptRequest{Text: shipPrompt(host == "github.com", branch, base, merge), RequestID: ship.Prompt, Mode: ModeQueue})
 		if err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
 			err = newError(http.StatusConflict, "the thread did not take the message: %s", sub.Error)
 		}
@@ -294,17 +290,22 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 
 // shipPrompt asks the agent to open the request. The Thread's place note
 // (placeInstructionsLocked) and git rules say how.
-func shipPrompt(request, branch, base string, merge bool) string {
+func shipPrompt(github bool, branch, base string, merge bool) string {
+	// Both branches by name, as shipLimits wants them.
+	request, create := "merge request", "glab mr create --target-branch "+base+" --source-branch "+branch+" --yes"
+	if github {
+		request, create = "pull request", "gh pr create --base "+base+" --head "+branch
+	}
 	then := "uam watches its checks and merges it once they pass, so do not merge it yourself"
 	if !merge {
 		then = "uam watches its checks; do not merge it"
 	}
-	return fmt.Sprintf("Ship this work. Commit everything that belongs to it, and nothing else. Push it with `%s`, never with force. Open a %s into %s unless one is open. Follow the git rules and the uam place note. Then stop: %s. If you cannot finish, say why in one line.",
-		shipPush(branch), request, base, then)
+	return fmt.Sprintf("Ship this work. Commit everything that belongs to it, and nothing else. Push it with `%s`, never with force. Open a %s into %s with `%s` and a title and description, unless one is open. Follow the git rules and the uam place note. Then stop: %s. If you cannot finish, say why in one line.",
+		shipPush(branch), request, base, create, then)
 }
 
-// shipPush is the push a Ship asks for: it names the branch, as shipAllows
-// wants, because a shell can stand in another repository.
+// shipPush is the push a Ship asks for: it names the branch, as shipLimits
+// wants.
 func shipPush(branch string) string { return "git push -u origin " + branch }
 
 // StopShip ends the Thread's Ship. What the agent or the host does already
@@ -1150,33 +1151,40 @@ func fetchBranch(ctx context.Context, dir, branch string) error {
 // shipAllowsLocked reports whether the owner's Ship click already allowed the
 // request ix, whatever s's mode. The caller holds mu.
 func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
-	return s.shipping() && ix.Kind == agentapi.InteractionPermission && shipAllows(ix.Command, s.ship.Branch, s.ship.Base)
+	return s.shipping() && ix.Kind == agentapi.InteractionPermission && ix.Cwd != "" &&
+		shipLimits{branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}.allow(ix.Command)
 }
 
-// shipAllows reports whether command does nothing but commit, push branch to
-// origin by name and without force, and open its request into base. Text the shell
-// computes, a redirect, a variable, another program or an option not listed
-// here makes it false, and the owner is asked as usual.
-func shipAllows(command, branch, base string) bool {
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
-	if err != nil || len(f.Stmts) == 0 {
+// shipLimits is what a Ship's click allows: its branch, its base, the Thread's
+// folder, and the folder a command runs in, which has to be that or below.
+type shipLimits struct{ branch, base, folder, cwd string }
+
+// allow reports whether command does nothing but commit, push the branch to
+// origin by name and without force, and open its request into the base. Text
+// the shell computes, a redirect, a variable, another program or an option not
+// listed here makes it false, and the owner is asked as usual.
+func (l shipLimits) allow(command string) bool {
+	if !l.inFolder(l.cwd) {
 		return false
 	}
-	for _, st := range f.Stmts {
-		if !shipStatement(st, branch, base) {
-			return false
-		}
-	}
-	return true
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
+	return err == nil && len(f.Stmts) > 0 && !slices.ContainsFunc(f.Stmts, func(st *syntax.Stmt) bool { return !l.statement(st) })
 }
 
-func shipStatement(st *syntax.Stmt, branch, base string) bool {
+// inFolder reports whether path, its links resolved, is the Thread's folder
+// or below it; false when it does not exist.
+func (l shipLimits) inFolder(path string) bool {
+	real, err := filepath.EvalSymlinks(path)
+	return err == nil && filepath.IsAbs(real) && inDir(realPath(l.folder), real)
+}
+
+func (l shipLimits) statement(st *syntax.Stmt) bool {
 	if st == nil || st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
 		return false
 	}
 	switch c := st.Cmd.(type) {
 	case *syntax.BinaryCmd:
-		return c.Op == syntax.AndStmt && shipStatement(c.X, branch, base) && shipStatement(c.Y, branch, base)
+		return c.Op == syntax.AndStmt && l.statement(c.X) && l.statement(c.Y)
 	case *syntax.CallExpr:
 		words := make([]string, len(c.Args))
 		for i, w := range c.Args {
@@ -1186,69 +1194,91 @@ func shipStatement(st *syntax.Stmt, branch, base string) bool {
 			}
 			words[i] = word
 		}
-		return len(c.Assigns) == 0 && len(words) >= 2 && shipCall(words, branch, base)
+		return len(c.Assigns) == 0 && len(words) >= 2 && l.call(words)
 	}
 	return false
 }
 
-func shipCall(words []string, branch, base string) bool {
+func (l shipLimits) call(words []string) bool {
+	text := func(string) bool { return true }
+	is := func(want string) func(string) bool { return func(v string) bool { return v == want } }
+	// A body from a file of the Thread's folder, by a plain relative path: the
+	// shell reads a leading ~ as a home folder, and a link can lead out.
+	file := func(v string) bool {
+		return !strings.HasPrefix(v, "~") && filepath.IsLocal(v) && l.inFolder(filepath.Join(l.cwd, v))
+	}
 	args := words[2:]
 	switch words[0] + " " + words[1] {
 	case "git add":
-		return true
+		_, _, ok := onlyFlags(args, nil, "-A", "--all", "-u", "--update", "-v")
+		return ok
 	case "git commit":
 		// Its message, and nothing that reads another file or commit.
-		_, ok := onlyFlags(args, map[string]func(string) bool{"-m": anyValue, "--message": anyValue, "-am": anyValue}, "-a", "--all", "-s", "--signoff", "-S", "--gpg-sign", "-q", "--quiet")
+		_, _, ok := onlyFlags(args, map[string]func(string) bool{"-m": text, "--message": text, "-am": text}, "-a", "--all", "-s", "--signoff", "-S", "--gpg-sign", "-q", "--quiet")
 		return ok
 	case "git push":
-		rest, ok := onlyFlags(args, nil, "-u", "--set-upstream", "-q", "--quiet")
-		return ok && len(rest) == 2 && rest[0] == "origin" && slices.Contains([]string{branch, "HEAD:" + branch, "HEAD:refs/heads/" + branch, branch + ":" + branch}, rest[1])
+		rest, _, ok := onlyFlags(args, nil, "-u", "--set-upstream", "-q", "--quiet")
+		return ok && len(rest) == 2 && rest[0] == "origin" && slices.Contains([]string{l.branch, "HEAD:" + l.branch, "HEAD:refs/heads/" + l.branch, l.branch + ":" + l.branch}, rest[1])
 	}
 	if len(args) == 0 || args[0] != "create" {
 		return false
 	}
-	is := func(want string) func(string) bool { return func(v string) bool { return v == want } }
-	local := func(v string) bool { return filepath.IsLocal(v) }
 	var flags map[string]func(string) bool
-	var bare []string
+	var bare, into, from []string
 	switch words[0] + " " + words[1] {
 	case "gh pr":
-		flags = map[string]func(string) bool{"--title": anyValue, "-t": anyValue, "--body": anyValue, "-b": anyValue, "--body-file": local, "-F": local, "--base": is(base), "-B": is(base), "--head": is(branch), "-H": is(branch)}
+		into, from = []string{"--base", "-B"}, []string{"--head", "-H"}
+		flags = map[string]func(string) bool{"--title": text, "-t": text, "--body": text, "-b": text, "--body-file": file, "-F": file}
 		bare = []string{"--fill", "-f", "--fill-first", "--fill-verbose"}
 	case "glab mr":
-		flags = map[string]func(string) bool{"--title": anyValue, "-t": anyValue, "--description": anyValue, "-d": anyValue, "--target-branch": is(base), "-b": is(base), "--source-branch": is(branch), "-s": is(branch)}
+		into, from = []string{"--target-branch", "-b"}, []string{"--source-branch", "-s"}
+		flags = map[string]func(string) bool{"--title": text, "-t": text, "--description": text, "-d": text}
 		bare = []string{"--fill", "-f", "--yes", "-y", "--no-editor", "--squash-before-merge", "--remove-source-branch"}
 	default:
 		return false
 	}
-	rest, ok := onlyFlags(args[1:], flags, bare...)
-	return ok && len(rest) == 0
+	for _, name := range into {
+		flags[name] = is(l.base)
+	}
+	for _, name := range from {
+		flags[name] = is(l.branch)
+	}
+	rest, given, ok := onlyFlags(args[1:], flags, bare...)
+	// Both branches by name: what the program would pick instead can be another
+	// folder's or another base.
+	has := func(names []string) bool {
+		return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(given, n) })
+	}
+	return ok && len(rest) == 0 && has(into) && has(from)
 }
 
-func anyValue(string) bool { return true }
-
-// onlyFlags splits args into the options and the rest, and reports whether
-// every option is a listed one: values' take a value it accepts, as the next
-// word or after "=", bare ones none.
-func onlyFlags(args []string, values map[string]func(string) bool, bare ...string) (rest []string, ok bool) {
+// onlyFlags splits args into the options given and the rest, and reports
+// whether every option is a listed one: values' take a value it accepts, as
+// the next word or after "=", bare ones none. After "--" all is the rest.
+func onlyFlags(args []string, values map[string]func(string) bool, bare ...string) (rest, given []string, ok bool) {
 	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			return append(rest, args[i+1:]...), given, true
+		}
 		name, value, inline := strings.Cut(args[i], "=")
 		accept := values[name]
 		switch {
 		case !strings.HasPrefix(args[i], "-"):
 			rest = append(rest, args[i])
+			continue
 		case slices.Contains(bare, args[i]):
 		case accept == nil:
-			return nil, false
+			return nil, nil, false
 		case !inline:
 			if i++; i >= len(args) || !accept(args[i]) {
-				return nil, false
+				return nil, nil, false
 			}
 		case !accept(value):
-			return nil, false
+			return nil, nil, false
 		}
+		given = append(given, name)
 	}
-	return rest, true
+	return rest, given, true
 }
 
 // The handlers.

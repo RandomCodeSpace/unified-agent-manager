@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // Ship has a switch, off by default: off, no Thread can ship and the refusal
@@ -355,4 +357,106 @@ func TestShipLosesNoCommitToAnUpdate(t *testing.T) {
 			t.Fatalf("ship = %+v", h.view())
 		}
 	})
+}
+
+// ask raises a permission request for command in folder cwd and says whether
+// the Ship allowed it; one it left to the owner is denied.
+func (h *shipHost) ask(id, command, cwd string) bool {
+	h.t.Helper()
+	h.conv.EmitInteraction(agentapi.Interaction{
+		ID: id, Kind: agentapi.InteractionPermission, Title: "Run shell command", Command: command, Cwd: cwd, State: agentapi.InteractionPending,
+		Options: []agentapi.Option{{ID: "once", Label: "Allow once", AllowOnce: true}, {ID: "deny", Label: "Deny", Reject: true}},
+	})
+	allowed := false
+	waitUntil(h.t, "the request "+command, func() bool {
+		d := detail(h.t, h.m, h.id)
+		i := slices.IndexFunc(d.Interactions, func(ix agentapi.Interaction) bool { return ix.ID == id })
+		if i < 0 {
+			return false
+		}
+		ix := d.Interactions[i]
+		allowed = ix.State == agentapi.InteractionAnswered && ix.Resolution == shipResolution
+		return allowed || ix.State == agentapi.InteractionPending && !ix.Auto
+	})
+	if !allowed {
+		if _, err := h.m.Answer(h.id, id, agentapi.Answer{Decision: "deny"}); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	return allowed
+}
+
+// In Safe and in Assisted the click allows the plain commands of a Ship in
+// the Thread's own folder: no option of git add beyond the listed ones, no
+// text from a file outside, and no request without its two branches.
+func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []store.Mode{store.ModeSafe, store.ModeAssisted} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, true)
+			h.m.mu.Lock()
+			h.m.sessions[h.id].mode = mode
+			h.m.mu.Unlock()
+			outside := t.TempDir()
+			writeRepoFile(t, outside, "private.md", "private\n")
+			writeRepoFile(t, h.wt, "notes.md", "It adds work.\n")
+			writeRepoFile(t, h.wt, "docs/notes.md", "It adds work.\n")
+			noErr(t, os.Symlink(filepath.Join(outside, "private.md"), filepath.Join(h.wt, "link.md")))
+			noErr(t, os.Symlink("notes.md", filepath.Join(h.wt, "near.md")))
+			noErr(t, os.Symlink(outside, filepath.Join(h.wt, "away")))
+			create := "gh pr create --base main --head " + h.branch + " --title T"
+			h.ship(true)
+			h.turn(1, func() {
+				for i, tc := range []struct {
+					command, cwd string
+					want         bool
+				}{
+					{"git push -u origin " + h.branch, h.wt, true},
+					{"git push -u origin " + h.branch, filepath.Join(h.wt, "docs"), true},
+					{"git push -u origin " + h.branch, "", false},
+					{"git push -u origin " + h.branch, h.repo, false},
+					{"git push -u origin " + h.branch, outside, false},
+					{"git push -u origin " + h.branch, filepath.Join(h.wt, "away"), false},
+					{"git add -A", h.wt, true},
+					{"git add -v --update -- work.txt -odd", h.wt, true},
+					{"git add work.txt docs", h.wt, true},
+					{"git add --pathspec-from-file=notes.md", h.wt, false},
+					{"git add -f work.txt", h.wt, false},
+					{"git add -p", h.wt, false},
+					{create + " --body 'It is.'", h.wt, true},
+					{create + " --body-file notes.md", h.wt, true},
+					{create + " --body-file near.md", h.wt, true},
+					{create + " --body-file notes.md", filepath.Join(h.wt, "docs"), true},
+					{create + " --body-file link.md", h.wt, false},
+					{create + " --body-file away/private.md", h.wt, false},
+					{create + " --body-file '~/notes.md'", h.wt, false},
+					{create + " --body-file ~/notes.md", h.wt, false},
+					{create + " --body-file " + filepath.Join(h.wt, "notes.md"), h.wt, false},
+					{create + " --body-file ../notes.md", filepath.Join(h.wt, "docs"), false},
+					{create + " --body-file missing.md", h.wt, false},
+					{"gh pr create --base main --title T --body B", h.wt, false},
+					{"gh pr create --head " + h.branch + " --title T --body B", h.wt, false},
+					{"glab mr create --target-branch main --source-branch " + h.branch + " --title T --description D --yes", h.wt, true},
+					{"glab mr create --target-branch main --title T --description D --yes", h.wt, false},
+				} {
+					if got := h.ask(fmt.Sprintf("p%d", i), tc.command, tc.cwd); got != tc.want {
+						t.Errorf("%s in %q: allowed %v", tc.command, tc.cwd, got)
+					}
+				}
+			})
+		})
+	}
+	// The message says the command as the rule wants it.
+	for _, github := range []bool{true, false} {
+		h := newShipHost(t, github)
+		h.ship(true)
+		want := "`glab mr create --target-branch main --source-branch " + h.branch + " --yes`"
+		if github {
+			want = "`gh pr create --base main --head " + h.branch + "`"
+		}
+		if text := h.turn(1, nil); !strings.Contains(text, want) {
+			t.Errorf("message = %s", text)
+		}
+	}
 }

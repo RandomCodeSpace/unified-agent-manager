@@ -977,80 +977,68 @@ func TestShipRoutes(t *testing.T) {
 // request into the base, and nothing else; without a Ship it allows nothing.
 func TestShipAllowsInSafe(t *testing.T) {
 	t.Parallel()
+	here := t.TempDir()
+	writeRepoFile(t, here, "notes.md", "It is.\n")
 	for command, want := range map[string]bool{
 		"git add work.txt && git commit -m 'feat: work' && git push -u origin b": true,
 		"git commit -am \"fix: a\"\ngit push origin HEAD:b":                      true,
 		"git push --set-upstream origin HEAD:refs/heads/b":                       true,
 		"gh pr create --base main --head b --title 'T' --body 'It is.'":          true,
-		"gh pr create -B main -t T --body-file notes.md":                         true,
+		"gh pr create -B main -H b -t T --body-file notes.md":                    true,
 		"glab mr create --target-branch=main -s b -t T -d D --yes":               true,
-		"git push":                              false,
-		"git push -u origin HEAD":               false,
-		"git push origin main":                  false,
-		"git push origin b:main":                false,
-		"git push --force origin b":             false,
-		"git push --force-with-lease origin b":  false,
-		"git push origin +b":                    false,
-		"git push --receive-pack=./x origin b":  false,
-		"git -c core.hooksPath=x push origin b": false,
-		"git commit -F notes.md":                false,
-		"git commit --amend -m x":               false,
-		"git commit -m":                         false,
-		"gh pr create --base release":           false,
-		"gh pr create --repo other/r":           false,
-		"gh pr create --body-file /etc/hosts":   false,
-		"gh pr merge 12":                        false,
-		"gh pr create extra":                    false,
-		"glab mr merge 5":                       false,
-		"git push origin b; rm -rf x":           false,
-		"git push origin b || true":             false,
-		"git push origin b &":                   false,
-		"git push origin b > out":               false,
-		"GIT_SSH_COMMAND=x git push origin b":   false,
-		"git commit -m \"$(cat notes.md)\"":     false,
-		"(git push origin b)":                   false,
-		"git":                                   false,
-		"":                                      false,
-		"git push origin 'b":                    false,
-		"go test ./...":                         false,
+		"git push":                                                 false,
+		"git push -u origin HEAD":                                  false,
+		"git push origin main":                                     false,
+		"git push origin b:main":                                   false,
+		"git push --force origin b":                                false,
+		"git push --force-with-lease origin b":                     false,
+		"git push origin +b":                                       false,
+		"git push --receive-pack=./x origin b":                     false,
+		"git -c core.hooksPath=x push origin b":                    false,
+		"git commit -F notes.md":                                   false,
+		"git commit --amend -m x":                                  false,
+		"git commit -m":                                            false,
+		"gh pr create --head b --base release":                     false,
+		"gh pr create --head b --base main --repo other/r":         false,
+		"gh pr create --head b --base main --body-file /etc/hosts": false,
+		"gh pr merge 12":                                           false,
+		"gh pr create --head b --base main extra":                  false,
+		"glab mr merge 5":                                          false,
+		"git push origin b; rm -rf x":                              false,
+		"git push origin b || true":                                false,
+		"git push origin b &":                                      false,
+		"git push origin b > out":                                  false,
+		"GIT_SSH_COMMAND=x git push origin b":                      false,
+		"git commit -m \"$(cat notes.md)\"":                        false,
+		"(git push origin b)":                                      false,
+		"git":                                                      false,
+		"":                                                         false,
+		"git push origin 'b":                                       false,
+		"go test ./...":                                            false,
 	} {
-		if got := shipAllows(command, "b", "main"); got != want {
-			t.Errorf("shipAllows(%q) = %v", command, got)
+		if got := (shipLimits{branch: "b", base: "main", folder: here, cwd: here}).allow(command); got != want {
+			t.Errorf("allow(%q) = %v", command, got)
 		}
 	}
 
+	// Without a Ship nothing is allowed; with one, the owner still answers for
+	// every other command.
 	h := newShipHost(t, true)
-	ask := func(id, command string) string {
-		t.Helper()
-		h.conv.EmitInteraction(agentapi.Interaction{ID: id, Kind: agentapi.InteractionPermission, Title: "Run shell command", Command: command, State: agentapi.InteractionPending,
-			Options: []agentapi.Option{{ID: "once", Label: "Allow once", AllowOnce: true}, {ID: "deny", Label: "Deny", Reject: true}}})
-		time.Sleep(20 * time.Millisecond)
-		d := detail(t, h.m, h.id)
-		i := slices.IndexFunc(d.Interactions, func(ix agentapi.Interaction) bool { return ix.ID == id })
-		return string(d.Interactions[i].State) + " " + d.Interactions[i].Resolution
-	}
 	push := "git push -u origin " + h.branch
 	if _, err := h.m.SetMode(h.id, string(store.ModeSafe)); err != nil {
 		t.Fatal(err)
 	}
 	mustSubmit(t, h.m, h.id, "hello", mustUUID(t), ModeSend, SubmissionAccepted)
 	h.conv.EmitTurn(agentapi.TurnWorking, "")
-	if got := ask("p0", push); got != "pending " {
-		t.Fatalf("without a Ship = %q", got)
-	}
-	if _, err := h.m.Answer(h.id, "p0", agentapi.Answer{Decision: "deny"}); err != nil {
-		t.Fatal(err)
+	if h.ask("p0", push, h.wt) {
+		t.Fatal("allowed without a Ship")
 	}
 	h.conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitIdle(t, h.m, h.id)
 	h.ship(true)
 	h.turn(2, func() {
-		waitUntil(t, "the push to be allowed", func() bool { return ask("p1", push) == "answered "+shipResolution })
-		if got := ask("p2", "go test ./..."); got != "pending " {
-			t.Fatalf("another command = %q", got)
-		}
-		if _, err := h.m.Answer(h.id, "p2", agentapi.Answer{Decision: "deny"}); err != nil {
-			t.Fatal(err)
+		if !h.ask("p1", push, h.wt) || h.ask("p2", "go test ./...", h.wt) {
+			t.Fatal("the push was not allowed, or another command was")
 		}
 	})
 }
