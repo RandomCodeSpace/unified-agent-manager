@@ -3,7 +3,7 @@
 // first-thread.spec.ts, the MCP servers in settings-mcp.spec.ts and Close conversation in nav-shell.spec.ts.
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { conversation, expect, rowName, startThread, test, threadState, type Project } from './harness';
+import { conversation, expect, openHome, rowName, startThread, test, threadState, type Project } from './harness';
 import { git } from './workspace-helpers';
 
 const actions = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Thread actions' });
@@ -135,6 +135,44 @@ test("Suggest a title in the sidebar's name field ends the edit and leaves out w
 
 test.describe('on a phone', () => {
   test.use({ hasTouch: true });
+
+  test('the first long press on a row, made before the code of its menu is here, opens the menu, and its lift is no press', async ({
+    page,
+    project,
+    model,
+  }) => {
+    model.reply('press me long', 'Pressed.').title('press me long', 'First press');
+    await startThread(page, project, 'press me long');
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/\/assets\/(?:menu|behindHome)-[\w-]+\.js$/, async (route) => {
+      await answered;
+      await route.continue();
+    });
+    await openHome(page);
+    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
+    const row = page
+      .getByRole('dialog', { name: 'Threads' })
+      .getByRole('button', { name: rowName({ title: 'First press', project: project.name }) });
+    // The drawer slides in: measured once it stands still.
+    await row.tap({ trial: true });
+    const box = (await row.boundingBox())!;
+    const finger = { x: Math.round(box.x + 60), y: Math.round(box.y + box.height / 2) };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    answer();
+    const menu = menus(page).first();
+    await menu.getByRole('menuitem').first().tap({ trial: true });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // It still stands there, and nothing under the finger was pressed.
+    await expect(menu.getByRole('menuitem', { name: 'Archive' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menus(page)).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await expect(page).not.toHaveURL(/#task=/);
+  });
 
   test('each row of the menu and of its submenus is inside the window; the project settings are in the menu', async ({
     page,
