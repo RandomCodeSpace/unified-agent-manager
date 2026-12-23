@@ -30,7 +30,9 @@ const (
 // Kind "file" and Exists false, so a client that predates Target links nothing.
 // A folder the tree route lists is Kind "directory", also with Exists false.
 // Search says the Thread's folder must be searched for the name, which a
-// request with "search" does. FromProject says that the file or folder is in
+// request with "search" does. Matches are the first files that a name can
+// mean when it means several, with Kind "unavailable", and More says that
+// there are others. FromProject says that the file or folder is in
 // the Project's folder, and why (worktreeRemoved, worktreeLacks).
 type resolvedFile struct {
 	Path   string `json:"path"`
@@ -38,6 +40,9 @@ type resolvedFile struct {
 	Kind   string `json:"kind"`
 	Target string `json:"target,omitempty"`
 	Search bool   `json:"search,omitempty"`
+
+	Matches []string `json:"matches,omitempty"`
+	More    bool     `json:"more,omitempty"`
 
 	FromProject string `json:"from_project,omitempty"`
 }
@@ -172,12 +177,27 @@ func (s *webSession) nameSearchLocked() nameSearch {
 	return in
 }
 
-// findTargets sets the Target of each missing relative path that names
-// exactly one file, never a guess between several. The Thread's record
-// decides first: one recorded match is the file, and several leave the name
-// unlinked. Without a recorded match, the one file of the Thread's folder
-// whose path ends in the name is the file: with search the folder's list is
-// read for it, else the name is marked for a search.
+// maxNameMatches bounds the files offered for a name that means several.
+const maxNameMatches = 10
+
+// mean sets the file that f's name means, or the ones it can mean, never a
+// guess between several.
+func (f *resolvedFile) mean(files []string, from string) {
+	switch len(files) {
+	case 0:
+		return
+	case 1:
+		f.Kind, f.Target = "file", files[0]
+	default:
+		f.Matches, f.More = files[:min(len(files), maxNameMatches)], len(files) > maxNameMatches
+	}
+	f.FromProject = from
+}
+
+// findTargets finds the files that each missing relative path can mean. The
+// Thread's record decides first. Without a recorded match, they are the files
+// of the Thread's folder whose path ends in the name: with search the
+// folder's list is read for them, else the name is marked for a search.
 func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolvedFile, search bool) error {
 	asked := map[string][]int{}
 	for i := range files {
@@ -189,12 +209,10 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 		if !filepath.IsLocal(name) {
 			continue
 		}
-		switch matches := in.recordedMatches(name); len(matches) {
-		case 0:
+		matches := in.recordedMatches(name)
+		if f.mean(matches, in.from); len(matches) == 0 {
 			f.Search = !search
 			asked[name] = append(asked[name], i)
-		case 1:
-			f.Kind, f.Target, f.FromProject = "file", matches[0], in.from
 		}
 	}
 	if !search || len(asked) == 0 {
@@ -212,10 +230,9 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 		return nil
 	}
 	for name, found := range list.named(slices.Collect(maps.Keys(asked))) {
-		if matches := regularFiles(in.workdir, found, 2); len(matches) == 1 {
-			for _, i := range asked[name] {
-				files[i].Kind, files[i].Target, files[i].FromProject = "file", matches[0], in.from
-			}
+		matches := regularFiles(in.workdir, found, maxNameMatches+1)
+		for _, i := range asked[name] {
+			files[i].mean(matches, in.from)
 		}
 	}
 	return nil
@@ -260,6 +277,7 @@ func (in nameSearch) recordedMatches(name string) []string {
 			matches = append(matches, rel)
 		}
 	}
+	slices.Sort(matches)
 	return matches
 }
 

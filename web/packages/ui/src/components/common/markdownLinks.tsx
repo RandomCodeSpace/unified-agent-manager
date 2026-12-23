@@ -115,11 +115,13 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
     // A bare name opens the one file it means.
     const path = answer?.target ?? named.path;
     const asFolder = answer ? answer.kind === 'directory' : local.endsWith('/');
-    if ((answer || (waiting && certainFile(local, named.path))) && (preview || !asFolder))
+    if ((answer || (waiting && certainFile(local, named.path))) && (preview || !(asFolder || answer?.matches)))
       link = (
         <FileLink
           path={path}
           kind={asFolder ? 'folder' : 'file'}
+          matches={answer?.matches}
+          more={answer?.more}
           waiting={waiting}
           hash={named.hash}
           label={linkWords(node, href, path)}
@@ -187,7 +189,8 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   );
   if (!file) return code;
   const asFolder = answer ? answer.kind === 'directory' : text.endsWith('/');
-  const linked = (answer || (waiting && !inTable && certainFile(text, file.path))) && (preview || !asFolder);
+  const linked =
+    (answer || (waiting && !inTable && certainFile(text, file.path))) && (preview || !(asFolder || answer?.matches));
   return (
     <span key={file.path} data-file-reference={eligible ? file.path : undefined}>
       {linked ? (
@@ -195,6 +198,8 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
         <FileLink
           path={answer?.target ?? file.path}
           kind={asFolder ? 'folder' : 'file'}
+          matches={answer?.matches}
+          more={answer?.more}
           waiting={waiting}
           hash={file.hash}
           fromProject={!!answer?.from_project}

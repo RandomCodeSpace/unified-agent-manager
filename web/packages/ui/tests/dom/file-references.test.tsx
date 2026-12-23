@@ -162,18 +162,56 @@ test('a bare name opens the one file the server says it means', async () => {
       return Response.json({
         files: [
           { path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' },
-          { path: 'dup.txt', exists: false, kind: 'unavailable' },
+          { path: 'none.txt', exists: false, kind: 'unavailable' },
         ],
       });
     return new Response(init?.method === 'HEAD' ? null : 'print(1)\n', {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '9' },
     });
   });
-  render(<Conversation entries={[{ ...items[1], text: 'Ran `gen.py:1` and `dup.txt`.' }]} />);
+  render(<Conversation entries={[{ ...items[1], text: 'Ran `gen.py:1` and `none.txt`.' }]} />);
   const link = await screen.findByRole('link', { name: 'Open tools/gen.py at line 1' });
   expect(link.getAttribute('href')).toMatch(/\/files\/view\/tools\/gen\.py#L1$/);
   expect(link.textContent).toBe('gen.py:1');
-  expect(screen.getByText('dup.txt').tagName).toBe('CODE');
+  expect(screen.getByText('none.txt').tagName).toBe('CODE');
+});
+
+test('a name that several files have offers them, and the chosen one opens at the cited line', async () => {
+  const matches = ['a/dup.txt', 'b/dup.txt'];
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/files/resolve'))
+      return Response.json({
+        files: [
+          { path: 'dup.txt', exists: false, kind: 'unavailable', matches },
+          { path: 'many.ts', exists: false, kind: 'unavailable', matches: ['a/many.ts', 'b/many.ts'], more: true },
+        ],
+      });
+    return new Response(init?.method === 'HEAD' ? null : 'one\ntwo\n', {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '8' },
+    });
+  });
+  render(<Conversation entries={[{ ...items[1], text: 'See `dup.txt:2`, [the same](dup.txt) and `many.ts`.' }]} />);
+  const [chip, worded] = await screen.findAllByRole('button', { name: 'Open dup.txt, one of 2 files' });
+  expect([chip.textContent, worded.textContent, chip.title]).toEqual([
+    'dup.txt:2',
+    'the same',
+    '2 files have this name',
+  ]);
+  expect(screen.getByRole('button', { name: 'Open many.ts, one of more than 2 files' })).toBeTruthy();
+  fireEvent.click(chip);
+  const menu = await screen.findByRole('menu');
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent),
+  ).toEqual(matches);
+  fireEvent.click(within(menu).getByRole('menuitem', { name: 'b/dup.txt' }));
+  const panel = await screen.findByRole('complementary', { name: 'Preview dup.txt' });
+  expect(within(panel).getByText('b/dup.txt', { exact: false })).toBeTruthy();
+  await waitFor(() => expect(panel.querySelector('li[data-marked]')?.textContent).toBe('2'));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Close preview' })),
+  );
 });
 
 test("a mention has its link's box while its answer is to come; then it is the link, or code that stays code", async () => {

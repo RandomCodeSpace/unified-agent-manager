@@ -1,4 +1,4 @@
-import { Fragment, useContext, type ReactNode } from 'react';
+import { Fragment, useContext, useRef, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { tailOf } from '../../lib/filePaths';
@@ -7,6 +7,7 @@ import { usePreview, type PreviewTarget } from '../../lib/previewContext';
 import { InTableContext } from '../DataTable';
 import { FileIcon } from '../FileIcon';
 import { chipVariants } from '../ui/chip';
+import { Menu } from '../ui/menu';
 import { FileTailsContext, SessionContext } from './codeBlock';
 
 /** A file name the preview opens as an image, larger at once. */
@@ -57,12 +58,15 @@ export function TablePath({ path, name, line }: Readonly<{ path: string; name: s
  * - `file` is a file of the Thread's folder, and `temp` one of the temporary folder, by its absolute path: only a click on
  *   it asks for its access.
  * - `folder` lists in the preview panel.
+ * - `matches` are the files that the name can mean: a click offers them.
  * - `waiting` is a mention whose answer is to come: the link's box with the place of its icon, so nothing moves when it
  *   links.
  */
 export function FileLink({
   path,
   kind = 'file',
+  matches,
+  more = false,
   waiting = false,
   hash = '',
   label: words,
@@ -70,6 +74,9 @@ export function FileLink({
 }: Readonly<{
   path: string;
   kind?: 'file' | 'folder' | 'temp';
+  matches?: readonly string[];
+  /** There are other files of that name. */
+  more?: boolean;
   waiting?: boolean;
   hash?: string;
   label?: ReactNode;
@@ -78,6 +85,7 @@ export function FileLink({
   const api = useApi();
   const sessionId = useContext(SessionContext);
   const preview = usePreview();
+  const trigger = useRef<HTMLButtonElement>(null);
   // In a table the whole path shows in code, its folder muted, with no chip or icon: two README.md read apart, and a column of paths alike.
   const inTable = useContext(InTableContext);
   const label = fileLabel(path);
@@ -145,6 +153,47 @@ export function FileLink({
         {content}
       </button>
     );
+  const openFile = (path: string, opener: HTMLElement) =>
+    preview?.(
+      {
+        url: api.viewFileUrl(sessionId!, path) + hash,
+        name: fileLabel(path).name,
+        description: path,
+        path,
+        frameable: true,
+        image: IMAGE_FILE.test(path),
+      },
+      opener,
+    );
+  if (matches)
+    return (
+      <Menu.Root modal={false}>
+        <Menu.Trigger
+          ref={trigger}
+          title={`${more ? 'More than ' : ''}${matches.length} files have this name`}
+          aria-label={`Open ${path}, one of ${more ? 'more than ' : ''}${matches.length} files`}
+          className={LINK}
+        >
+          {content}
+        </Menu.Trigger>
+        <Menu.Content align="start">
+          <Menu.Group>
+            <Menu.Label>
+              {more ? `The first ${matches.length} files with this name` : 'Files with this name'}
+            </Menu.Label>
+            <Menu.Actions
+              items={matches.map((path) => ({
+                key: path,
+                label: path,
+                icon: <FileIcon path={path} />,
+                takesFocus: true,
+                onSelect: () => trigger.current && openFile(path, trigger.current),
+              }))}
+            />
+          </Menu.Group>
+        </Menu.Content>
+      </Menu.Root>
+    );
   const url = api.viewFileUrl(sessionId!, path) + hash;
   return (
     <a
@@ -157,10 +206,7 @@ export function FileLink({
       onClick={(event) => {
         if (!preview || !previewClick(event)) return;
         event.preventDefault();
-        open(
-          { url, name: label.name, description: path, path, frameable: true, image: IMAGE_FILE.test(path) },
-          event.currentTarget,
-        );
+        openFile(path, event.currentTarget);
       }}
     >
       {inTable ? <code>{words ?? <TablePath path={path} name={label.name} line={lineText} />}</code> : content}

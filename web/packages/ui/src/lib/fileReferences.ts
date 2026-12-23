@@ -29,7 +29,7 @@ export function localHints(item: Item, workdir: string): string[] {
   });
 }
 
-/** What a path that names something is: a file or folder, by its own path or another (`target`). */
+/** What a path that names something is: a file or folder, by its own path or another (`target`), or one of several files. */
 export type FileAnswer = Omit<ResolvedFile, 'path' | 'exists'>;
 const A_FILE: FileAnswer = { kind: 'file' };
 
@@ -469,7 +469,9 @@ export class FileReferences {
     try {
       const result = await this.resolve(paths, controller.signal, true);
       if (!this.active || controller.signal.aborted) return;
-      const missing = new Set(result.files.filter((file) => file.kind === 'unavailable').map((file) => file.path));
+      const missing = new Set(
+        result.files.filter((file) => file.kind === 'unavailable' && !file.matches).map((file) => file.path),
+      );
       for (const path of paths) {
         // A tool changed a file meanwhile: a name that was missing is searched for again.
         if (epoch === this.epoch || !missing.has(path)) this.names.delete(path);
@@ -487,8 +489,8 @@ export class FileReferences {
   }
   private keep(file: ResolvedFile) {
     const { path, exists, ...answer } = file;
-    if (exists ? file.kind === 'file' : file.kind === 'directory' || (file.kind === 'file' && file.target))
-      this.cache.set(path, true, undefined, answer);
+    const one = exists ? file.kind === 'file' : file.kind === 'directory' || (file.kind === 'file' && file.target);
+    if (one || file.matches?.length) this.cache.set(path, true, undefined, answer);
     else if (exists === false && file.kind === 'unavailable') this.cache.set(path, false);
   }
   /**

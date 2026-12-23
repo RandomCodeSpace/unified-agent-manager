@@ -771,6 +771,9 @@ export interface ResolvedFile {
   kind: 'file' | 'directory' | 'unavailable';
   /** The one file that a name or partial path means, when `path` itself is none. */
   target?: string;
+  /** The first files that a name can mean when it means several; `more` when there are others. */
+  matches?: string[];
+  more?: boolean;
   /** The Task's directory was not searched for this name: `searchFiles` does. */
   search?: boolean;
   /** The file or folder is in the Project's folder, not in the Thread's. */

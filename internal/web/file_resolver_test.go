@@ -159,9 +159,9 @@ func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
 	}
 	for _, tc := range []struct{ path, target string }{
 		{"gen.py", "tools/gen.py"}, {"survey.csv", "tmp/survey.csv"},
-		// Several files of that name, ignored folders and a partial path
-		// whose first segment is cut name no file (a directory is its own kind).
-		{"dup.txt", ""}, {"vendored.js", ""}, {"hidden.cfg", ""},
+		// Ignored folders and a partial path whose first segment is cut name
+		// no file (a directory is its own kind).
+		{"vendored.js", ""}, {"hidden.cfg", ""},
 		{"ools/gen.py", ""}, {"other/gen.py", ""}, {filepath.Join(t.TempDir(), "gen.py"), ""},
 	} {
 		got := resolve(tc.path)
@@ -169,16 +169,38 @@ func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
 		if tc.target != "" {
 			want = resolvedFile{Path: tc.path, Kind: "file", Target: tc.target}
 		}
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("path %q: %+v, want %+v", tc.path, got, want)
 		}
 	}
+	// Several files of that name are offered, never one of them guessed.
+	several := resolvedFile{Path: "dup.txt", Kind: "unavailable", Matches: []string{"a/dup.txt", "b/dup.txt"}}
+	if got := resolve("dup.txt"); !reflect.DeepEqual(got, several) {
+		t.Fatalf("several files: %+v", got)
+	}
+	record := func(names ...string) {
+		edits := map[string]time.Time{}
+		for _, name := range names {
+			edits[filepath.Join(realDir, name)] = time.Now()
+		}
+		setSession(ts.m, sum.ID, func(s *webSession) { s.edits = edits })
+	}
+	record("b/dup.txt", "a/dup.txt")
+	if got := resolve("dup.txt"); !reflect.DeepEqual(got, several) {
+		t.Fatalf("several recorded files: %+v", got)
+	}
 	// The Thread's record settles a name the folder holds several of.
-	ts.m.mu.Lock()
-	ts.m.sessions[sum.ID].edits = map[string]time.Time{filepath.Join(realDir, "b/dup.txt"): time.Now()}
-	ts.m.mu.Unlock()
-	if got := resolve("dup.txt"); got.Target != "b/dup.txt" || got.Exists {
+	record("b/dup.txt")
+	if got := resolve("dup.txt"); got.Target != "b/dup.txt" || got.Exists || got.Matches != nil {
 		t.Fatalf("recorded name: %+v", got)
+	}
+	for i := range maxNameMatches + 1 {
+		noErr(t, os.MkdirAll(filepath.Join(realDir, fmt.Sprintf("many/%02d", i)), 0o755))
+		noErr(t, os.WriteFile(filepath.Join(realDir, fmt.Sprintf("many/%02d/index.ts", i)), []byte("x"), 0o600))
+	}
+	record("many/00/other.ts")
+	if got := resolve("index.ts"); len(got.Matches) != maxNameMatches || !got.More || got.Matches[0] != "many/00/index.ts" {
+		t.Fatalf("many files: %+v", got)
 	}
 	// A path that names a file itself keeps its own answer.
 	if got := resolve("tools/gen.py"); !got.Exists || got.Target != "" {

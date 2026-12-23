@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestTheProjectsFolderAnswersForAWorktree(t *testing.T) {
 			want.Path = path
 			got, err := ts.m.resolveFiles(t.Context(), id, []string{path}, true)
 			noErr(t, err)
-			if got[0] != want {
+			if !reflect.DeepEqual(got[0], want) {
 				t.Errorf("%s: %+v, want %+v", stage, got[0], want)
 			}
 		}

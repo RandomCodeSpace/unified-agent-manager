@@ -162,3 +162,29 @@ test("the links of a removed worktree open the same files in the project's folde
   expect(await page.evaluate((url) => fetch(url!).then((r) => r.text()), download)).toContain('Site title');
   await expect(conv.locator('code', { hasText: 'docs/none.md' })).toBeVisible();
 });
+
+test('a name that several files have offers them in a menu, and nothing opens before the choice', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  for (const dir of ['alpha', 'beta']) {
+    fs.mkdirSync(path.join(workdir, dir));
+    fs.writeFileSync(path.join(workdir, dir, 'index.ts'), `export const place = '${dir}';\n`);
+  }
+  model.reply('name files', 'The entry is `index.ts`.');
+  await startThread(page, project, 'name files');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const chip = conversation(page).getByRole('button', { name: 'Open index.ts, one of 2 files' });
+  await chip.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['alpha/index.ts', 'beta/index.ts']);
+  const panel = page.getByRole('complementary', { name: 'Preview index.ts' });
+  await expect(panel).toHaveCount(0);
+  await menu.getByRole('menuitem', { name: 'beta/index.ts' }).click();
+  await expect(panel).toContainText("export const place = 'beta'");
+  // Closing gives the focus back to the name.
+  await panel.getByRole('button', { name: 'Close preview' }).click();
+  await expect(chip).toBeFocused();
+});

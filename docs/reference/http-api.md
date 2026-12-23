@@ -50,6 +50,7 @@ for the difference between HTTP and HTTPS file access.
 answers which of them are files or folders of the Thread. It reads no folder's
 list: a name that needs a search is marked `search`. The same request with
 `"search": true` searches, and `target` is the one file that the name means.
+If the name means more than one file, `matches` has the first ten.
 
 For a Thread in a worktree, the Project's folder answers for a file that the
 worktree does not have. `from_project`, and `Uam-From-Project` on the file
