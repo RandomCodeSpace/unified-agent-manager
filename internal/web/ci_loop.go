@@ -37,6 +37,8 @@ const (
 	// ciLogTail and ciEvidence bound each job's log tail and all of them.
 	ciLogTail  = 6 << 10
 	ciEvidence = 20 << 10
+	// ciSettleAfter is how long finished Actions runs are left alone.
+	ciSettleAfter = 10 * time.Minute
 )
 
 // ciFailure is one failed pipeline of a Thread's pushed commit.
@@ -53,7 +55,7 @@ type ciJobLog struct{ name, tail string }
 
 // ciState is the GitHub side's memory: when the runs of a pushed commit
 // were last found finished and handled, so they cost no gh call again for
-// gitLabSettleAfter, after which a re-run is seen; and when a commit was first
+// ciSettleAfter, after which a re-run is seen; and when a commit was first
 // found without any.
 type ciState struct {
 	mu         sync.Mutex
@@ -260,11 +262,10 @@ func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGat
 			continue
 		}
 		f.note.Jobs = append(f.note.Jobs, job.Name)
-		if len(f.logs) == maxCIJobs || m.gitLabBackoff(gate.Host) != nil {
+		if len(f.logs) == maxCIJobs {
 			continue
 		}
 		trace, err := readGitLabJobTrace(ctx, gate, state.projectID, job.ID)
-		m.gitLabRememberBackoff(gate.Host, err)
 		if err != nil {
 			f.logs = append(f.logs, ciJobLog{name: job.Name, tail: "Log unavailable: " + err.Error()})
 			continue
@@ -280,8 +281,8 @@ var gitHubFirstPass = 5 * time.Second
 
 // githubLoop reads GitHub Actions every minute (gitHubCIPass), and every
 // other minute the review comments and merge state of both hosts' pull and
-// merge requests (reviewPass). A Ship is read when it is due (shipDue), and
-// at once when its Thread's turn ends (shipPass).
+// merge requests (reviewPass). A Ship is read when it is due (shipDue), also
+// between these, and at once when its Thread's turn ends (shipPass).
 func (m *Manager) githubLoop() {
 	if m.review.every == 0 {
 		<-m.ctx.Done()
@@ -292,21 +293,28 @@ func (m *Manager) githubLoop() {
 
 // readHosts is githubLoop with its times.
 func (m *Manager) readHosts(first, every time.Duration) {
-	pass := 0
+	pass, tick := 0, time.Now().Add(first)
 	timer := time.NewTimer(first)
 	defer timer.Stop()
 	for {
+		wait := time.Until(tick)
+		if next := m.nextGitLabRead(); !next.IsZero() {
+			wait = min(wait, next.Sub(m.now()))
+		}
+		timer.Reset(wait)
 		select {
 		case <-m.ctx.Done():
 			return
 		case <-m.review.wake:
+		case <-timer.C:
+		}
+		if time.Now().Before(tick) {
 			m.shipPass(m.ctx)
 			continue
-		case <-timer.C:
 		}
 		pass++
 		m.gitHubTick(m.ctx, pass)
-		timer.Reset(every)
+		tick = time.Now().Add(every)
 	}
 }
 
@@ -317,7 +325,7 @@ func (m *Manager) gitHubTick(ctx context.Context, pass int) {
 		m.reviewPass(ctx)
 		return
 	}
-	m.reviewThreads(ctx, false, false)
+	m.reviewThreads(ctx, false)
 }
 
 // gitHubCIPass reads the Actions runs of each idle Thread's pushed commit
@@ -519,7 +527,7 @@ func (m *Manager) ciWithoutRuns(key string) time.Duration {
 func (m *Manager) ciDone(key string) bool {
 	m.ci.mu.Lock()
 	defer m.ci.mu.Unlock()
-	return m.now().Sub(m.ci.done[key]) < gitLabSettleAfter
+	return m.now().Sub(m.ci.done[key]) < ciSettleAfter
 }
 
 // ciForget has the runs of the commits pushed from dir read again.

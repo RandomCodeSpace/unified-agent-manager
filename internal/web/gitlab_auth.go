@@ -99,6 +99,14 @@ type gitLabClient struct {
 	cache map[string]*gitLabToken
 	sites map[string]glabSite
 	known map[string]gitLabKnown
+	// refused is what GitLab refused last.
+	refused map[string]gitLabRefused
+	// reading are the ones that are asked for now, closed at the answer.
+	reading map[string]chan struct{}
+	// uses is what uam asked each GitLab, by the host of its API, and count
+	// counts it for Session stats.
+	uses  map[string]*gitLabUse
+	count func(name string)
 }
 
 // glabSite is what glab's configuration says of the GitLab behind a remote:
@@ -195,6 +203,10 @@ func (c *gitLabClient) forget() {
 	clear(c.cache)
 	clear(c.sites)
 	clear(c.known)
+	clear(c.refused)
+	for _, use := range c.uses {
+		use.fails, use.rest = 0, time.Time{}
+	}
 }
 
 // forgetSites has glab's configuration read again, which may have changed.
@@ -483,7 +495,8 @@ func (c *gitLabClient) gitLabBase(gate glabGate) string {
 
 // get reads path (under the host's web address, such as api/v4/user) with
 // host's credential. A 401 tries the other header style once, then one
-// fresh credential; 502, 503 and 504 are retried twice. The caller closes
+// fresh credential; 502, 503 and 504 are retried twice for the owner's own
+// clicks (gitLabUse has the wait of the others). The caller closes
 // the body of a 2xx response; any other status is a *gitLabAPIError.
 func (c *gitLabClient) get(ctx context.Context, gate glabGate, path string) (*http.Response, error) {
 	tok, err := c.token(ctx, gate, nil)
@@ -492,7 +505,7 @@ func (c *gitLabClient) get(ctx context.Context, gate glabGate, path string) (*ht
 	}
 	private, altTried, refreshed, transient := tok.private, false, false, 0
 	for {
-		resp, err := c.send(ctx, c.gitLabBase(gate)+"/"+path, tok.token, private)
+		resp, err := c.ask(ctx, c.gitLabBase(gate), path, tok.token, private)
 		if err != nil {
 			return nil, err
 		}
@@ -516,7 +529,7 @@ func (c *gitLabClient) get(ctx context.Context, gate glabGate, path string) (*ht
 				}
 			}
 		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			if transient < gitLabTransient {
+			if transient < gitLabTransient && !isByItself(ctx) {
 				transient++
 				select {
 				case <-ctx.Done():

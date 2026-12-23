@@ -158,8 +158,8 @@ func (s *webSession) endShipReview() {
 func (m *Manager) endShipReviewsLocked() {
 	for _, s := range m.sessions {
 		s.endShipReview()
+		m.askShipLocked(s)
 	}
-	m.wakeShips()
 }
 
 // faultsToAccept is the commit whose faults s's Ship needs the owner for, or
@@ -434,7 +434,7 @@ func (m *Manager) shipReviewed(ctx context.Context, s *webSession, run *shipRevi
 	s.shipReview = r
 	m.persistLocked(s)
 	log.Info("ship: reviewed", "session", s.id, "state", r.State, "faults", len(faults), "left out", len(left), "error", err)
-	m.wakeShips()
+	m.askShipLocked(s)
 }
 
 // shipReviewNoteLocked is what a notice says about the review of head, the

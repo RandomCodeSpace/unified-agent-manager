@@ -292,7 +292,15 @@ func (m *Manager) SetViewing(page, task string) {
 	}
 	if m.onScreenLocked(task) {
 		m.markReadLocked(m.sessions[task])
+		// A page whose stream was cut says again what it showed all the time.
+		if m.gitlab.pages[page] != task {
+			m.gitLabLookAtLocked(task, true)
+		}
 	}
+	if m.gitlab.pages == nil || len(m.gitlab.pages) >= 1000 {
+		m.gitlab.pages = make(map[string]string)
+	}
+	m.gitlab.pages[page] = task
 }
 
 // setVisible records that page is visible, also when it shows no Task, until

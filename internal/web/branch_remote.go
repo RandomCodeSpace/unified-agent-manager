@@ -159,7 +159,7 @@ func (m *Manager) deleteRemoteBranches() {
 		}
 		var result remoteResult
 		var err error
-		ok, _ := round.ask(m.ctx, originHost(m.ctx, r.Repo), remoteTime, func(ctx context.Context) error {
+		ok, _ := round.ask(byItself(m.ctx), originHost(m.ctx, r.Repo), remoteTime, func(ctx context.Context) error {
 			if result, err = m.deleteRemoteBranch(ctx, r); result == remoteFails {
 				return err
 			}

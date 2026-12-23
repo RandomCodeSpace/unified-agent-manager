@@ -380,6 +380,7 @@ func (s *webSession) startShipLocked(ship *store.WebShip) {
 	s.endShipReview()
 	s.ship, s.ciLoop = ship, nil
 	s.shipErrs, s.shipHoldUntil, s.shipDropped = 0, time.Time{}, ""
+	s.shipAsked, s.shipClicked, s.shipWatch = true, true, gitLabWatch{}
 	if s.review != nil {
 		s.review.MergeTried = ""
 	}
@@ -478,7 +479,8 @@ func shipNames(names ...string) error {
 // forked from.
 func (m *Manager) shipRepo(ctx context.Context, dir, remote, path string) string {
 	if gate, ok := m.glab.originOf(ctx, dir, remote); ok {
-		return m.glab.withWeb(ctx, gate).repoArg()
+		gate, _ = m.glab.withWeb(ctx, gate)
+		return gate.repoArg()
 	}
 	return path
 }
@@ -638,18 +640,31 @@ func (m *Manager) wakeShips() {
 	}
 }
 
-// shipPass reads the request of each idle Thread with a running Ship.
-func (m *Manager) shipPass(ctx context.Context) { m.reviewThreads(ctx, false, true) }
+// askShipLocked has the Ship of s read now: the owner clicked, or its turn
+// ended. The caller holds mu.
+func (m *Manager) askShipLocked(s *webSession) {
+	if s != nil && s.shipping() {
+		s.shipAsked = true
+		m.wakeShips()
+	}
+}
 
-// shipDue reports whether the request of s's running Ship is read now: with
-// any, whenever no failed read holds it; else also not more often than a Ship
-// that waits for a person needs. One that moves is due at every pass. The
-// caller holds mu.
-func (s *webSession) shipDue(now time.Time, any bool) bool {
+// shipPass reads the requests that are due between two passes of githubLoop.
+func (m *Manager) shipPass(ctx context.Context) { m.reviewThreads(ctx, false) }
+
+// shipDue reports whether the request of s's running Ship is read now: when
+// shipAsked says so and no failed read holds it, and as often as a Ship that
+// waits for a person needs. One that moves is due at every pass, and one on
+// GitLab as shipWatch plans it. The caller holds mu.
+func (s *webSession) shipDue(now time.Time) bool {
 	switch {
 	case now.Before(s.shipHoldUntil):
 		return false
-	case any || !slices.Contains([]string{shipWaiting, shipReady, shipNeedsYou}, s.ship.State):
+	case s.shipAsked:
+		return true
+	case !s.shipWatch.since.IsZero():
+		return s.shipWatch.due(now)
+	case !slices.Contains([]string{shipWaiting, shipReady, shipNeedsYou}, s.ship.State):
 		return true
 	case now.Sub(s.ship.StateAt) >= shipRested:
 		return now.Sub(s.shipReadAt) >= shipLongRest
@@ -719,14 +734,22 @@ func (m *Manager) shipUnsureLocked(s *webSession) {
 
 // shipRead notes a read of the request at the time at. One that failed holds
 // the next for 1, 2, 4 and so on up to shipHoldMax, or for as long as the
-// host said; after shipReadTries in a row the owner is told why nothing moves.
+// host said; after shipReadTries in a row the owner is told why nothing moves,
+// and what GitLab refuses is then read each hour.
 func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err error) {
 	m.mu.Lock()
 	s := m.sessions[id]
 	failed := 0
+	var waits *gitLabWaits
+	if s != nil && errors.As(err, &waits) {
+		s.shipHoldUntil = waits.until // not asked, so nothing failed
+		m.mu.Unlock()
+		return
+	}
 	if s != nil {
 		s.shipReadAt = at
 		if err == nil {
+			s.shipAsked = false
 			s.shipErrs, s.shipHoldUntil = 0, time.Time{}
 		} else {
 			hold := min(time.Minute<<min(s.shipErrs, 8), shipHoldMax)
@@ -735,6 +758,9 @@ func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err err
 				hold = refused.RetryAfter
 			}
 			s.shipErrs++
+			if s.shipErrs >= shipReadTries && refused != nil && !passingError(err) {
+				hold = gitLabRefusedFor
+			}
 			s.shipHoldUntil = at.Add(hold)
 		}
 		failed = s.shipErrs
@@ -754,6 +780,8 @@ func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err err
 type shipPlace struct {
 	dir, repo string
 	github    bool
+	// read is the request when it was read just now (readShippedRequest).
+	read *shipState
 }
 
 // shipState is a Ship's request as its host has it.
@@ -771,6 +799,9 @@ type shipState struct {
 	// newest one is an older commit's, so that the head has none yet.
 	pipeline     gitLabPipelineResponse
 	merged, late bool
+	// dated is the last change of a GitLab request, and notes its comments.
+	dated time.Time
+	notes int
 }
 
 const (
@@ -868,30 +899,18 @@ func (m *Manager) readGitHubShip(ctx context.Context, at shipPlace, number strin
 }
 
 func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipState, error) {
-	var view struct {
-		State     string                  `json:"state"`
-		SHA       string                  `json:"sha"`
-		Base      string                  `json:"target_branch"`
-		Status    string                  `json:"detailed_merge_status"`
-		Check     string                  `json:"merge_status"`
-		Conflicts bool                    `json:"has_conflicts"`
-		Pipeline  *gitLabPipelineResponse `json:"head_pipeline"`
-	}
-	if _, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests/"+number, &view); err != nil {
-		return shipState{}, err
-	}
-	v := shipState{state: view.State, head: view.SHA, base: view.Base}
+	view, err := readGitLabRequest(ctx, gate, number)
+	return view.ship(), err
+}
+
+// ship is the request as a Ship goes by it.
+func (view gitLabRequest) ship() shipState {
+	v := shipState{state: view.State, head: view.SHA, base: view.TargetBranch, dated: view.UpdatedAt, notes: view.Notes}
 	if v.state != "merged" && v.state != "closed" {
 		v.state = "open" // or locked, while it merges
 	}
-	if p := view.Pipeline; p != nil {
-		own, err := gitLabPipelineOf(ctx, gate, p, view.SHA)
-		if err != nil {
-			return shipState{}, err
-		}
-		v.late = !own
-	}
-	if p := view.Pipeline; p != nil && !v.late {
+	v.late = view.Pipeline != nil && !view.ofHead
+	if p := view.Pipeline; view.ofHead {
 		v.pipeline, v.merged = *p, p.SHA != view.SHA
 		switch p.Status {
 		case "success":
@@ -931,7 +950,7 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 	if view.Conflicts && !recheck {
 		v.hold = holdConflict
 	}
-	return v, nil
+	return v
 }
 
 // shipStep takes the Ship of the idle Thread id one step on. req is its open
@@ -941,8 +960,11 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 	if req == nil {
 		return m.shipWithoutRequest(ctx, id, ship, at)
 	}
-	v, err := m.readShip(ctx, at, req.number)
-	if err != nil {
+	var v shipState
+	var err error
+	if at.read != nil {
+		v = *at.read
+	} else if v, err = m.readShip(ctx, at, req.number); err != nil {
 		return err
 	}
 	if !m.updateShip(id, ship, func(w *store.WebShip) {
@@ -1475,12 +1497,8 @@ func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *st
 	}
 	m.gitlab.work.Lock()
 	defer m.gitlab.work.Unlock()
-	if err := m.gitLabBackoff(gate.Host); err != nil {
-		return false, err
-	}
 	p := v.pipeline
 	snapshot, err := readGitLabPipelineAt(ctx, gate, p.SHA, p.Ref, p.ProjectID, p.ID)
-	m.gitLabRememberBackoff(gate.Host, err)
 	if err != nil {
 		return false, err
 	}

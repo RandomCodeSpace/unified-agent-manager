@@ -104,16 +104,19 @@ func cloneReviewLoop(r *store.WebReviewLoop) *store.WebReviewLoop {
 
 // reviewPass reads the request of each idle Thread that Settings or its Ship
 // follows, once per folder, as gitHubCIPass picks them.
-func (m *Manager) reviewPass(ctx context.Context) { m.reviewThreads(ctx, true, false) }
+func (m *Manager) reviewPass(ctx context.Context) { m.reviewThreads(ctx, true) }
 
-// reviewThreads reads the request of each Ship that is due, or with ships of
-// every one, and with settings of each Thread that Settings follows. In a
-// shared folder a Ship goes before the most recent Thread, and keeps the
-// folder while it is not due.
-func (m *Manager) reviewThreads(ctx context.Context, settings, ships bool) {
+// reviewThreads reads the request of each Ship that is due, and that of each
+// Thread that Settings follows: with settings of every one, else as
+// gitLabReviewed plans it. In a shared folder a Ship goes before the most recent
+// Thread, and keeps the folder while it is not due.
+func (m *Manager) reviewThreads(ctx context.Context, settings bool) {
 	m.review.pass.Lock()
 	defer m.review.pass.Unlock()
-	type candidate struct{ id, dir string }
+	type candidate struct {
+		id, dir string
+		clicked bool
+	}
 	var todo []candidate
 	m.mu.Lock()
 	dirs := make(map[string]bool)
@@ -130,11 +133,11 @@ func (m *Manager) reviewThreads(ctx context.Context, settings, ships bool) {
 		if s.removed || s.stage != StageActive || dirs[s.workdir] || s.workdir == "" {
 			continue
 		}
-		if !s.shipping() && (!settings || !m.settings.ReviewFeedback && !m.settings.MergeWhenGreen) {
+		if !s.shipping() && (!settings && !s.gitLabReviewed.due(m.now()) || !m.settings.ReviewFeedback && !m.settings.MergeWhenGreen) {
 			continue
 		}
 		dirs[s.workdir] = true
-		if s.shipping() && !s.shipDue(m.now(), ships) {
+		if s.shipping() && !s.shipDue(m.now()) {
 			continue
 		}
 		// A turn that goes on by itself, after a restart or a failure, is not
@@ -142,7 +145,8 @@ func (m *Manager) reviewThreads(ctx context.Context, settings, ships bool) {
 		switch m.idleBlockedLocked(s) {
 		case "":
 			if !s.shipping() || s.resuming == nil && s.retry == nil {
-				todo = append(todo, candidate{id, s.workdir})
+				todo = append(todo, candidate{id, s.workdir, s.shipping() && s.shipClicked})
+				s.shipClicked = false
 			}
 		case blockedUnsure:
 			m.shipUnsureLocked(s)
@@ -153,7 +157,11 @@ func (m *Manager) reviewThreads(ctx context.Context, settings, ships bool) {
 		if ctx.Err() != nil {
 			return
 		}
-		m.reviewRound(ctx, c.id, c.dir)
+		round := ctx
+		if !c.clicked {
+			round = byItself(ctx)
+		}
+		m.reviewRound(round, c.id, c.dir)
 	}
 }
 
@@ -182,6 +190,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	}
 	st, readAt := m.Settings(), m.now()
 	var req *reviewRequest
+	var view *shipState
 	// A Ship reads the merge state itself (readShip), of the request into its
 	// base.
 	merge, base := st.MergeWhenGreen, ""
@@ -191,26 +200,32 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	if host == "github.com" {
 		req, err = m.readGitHubReview(ctx, dir, path, branch, base, merge)
 	} else {
-		req, err = m.readGitLabReview(ctx, dir, branch, base, merge)
+		req, view, err = m.readGitLabReview(ctx, id, dir, branch, ship)
 	}
 	if ship != nil {
+		gitLab := host != "github.com"
 		if err == nil {
-			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: path, github: host == "github.com"}, req)
+			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: path, github: !gitLab, read: view}, req)
 		}
 		m.shipRead(id, ship, readAt, err)
+		if gitLab && err == nil {
+			m.planShip(id, view)
+		}
 		return
 	}
 	if err != nil {
 		log.Debug("review loop: request not read", "session", id, "error", err)
 		return
 	}
-	if req == nil {
+	if req == nil && host == "github.com" {
 		m.review.mu.Lock()
 		if m.review.none == nil || len(m.review.none) > 1000 {
 			m.review.none = make(map[string]time.Time)
 		}
 		m.review.none[key] = m.now()
 		m.review.mu.Unlock()
+	}
+	if req == nil {
 		return
 	}
 	if st.ReviewFeedback {
@@ -393,17 +408,17 @@ func pickRequest(reqs []*reviewRequest, base string) *reviewRequest {
 // among many, the list of all can leave one out. A fork's request can carry the
 // same branch name, and is never one of those from branch.
 func (m *Manager) requestsOf(ctx context.Context, dir, state, branch string, into bool) ([]*reviewRequest, error) {
-	if state == "all" {
-		if open, err := m.requestsOf(ctx, dir, requestOpen, branch, into); err != nil || len(open) > 0 {
-			return open, err
-		}
-	}
 	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
 	host, path, ok := parseRemote(remote)
 	if err != nil || !ok {
 		return nil, errNoHost
 	}
 	if host == "github.com" {
+		if state == "all" {
+			if open, err := m.gitHubRequests(ctx, dir, path, requestOpen, branch, into); err != nil || len(open) > 0 {
+				return open, err
+			}
+		}
 		return m.gitHubRequests(ctx, dir, path, state, branch, into)
 	}
 	gate, err := m.gitLabGate(ctx, dir)
@@ -537,10 +552,7 @@ func (m *Manager) gitLabGate(ctx context.Context, dir string) (glabGate, error) 
 	if !ok {
 		return gate, errors.New("no GitLab origin")
 	}
-	if m.glab.noAuthActive(gate.glabHost(), m.now()) {
-		return gate, errGitLabNoCredentials
-	}
-	return m.glab.withWeb(ctx, gate), nil
+	return m.gitLabAt(ctx, gate)
 }
 
 func gitLabProject(gate glabGate) string { return "projects/" + url.PathEscape(gate.Path) }
@@ -585,56 +597,45 @@ func gitLabRequests(ctx context.Context, gate glabGate, state, branch string, in
 	if into {
 		side = "target_branch"
 	}
-	var mrs []struct {
-		IID          int64  `json:"iid"`
-		WebURL       string `json:"web_url"`
-		State        string `json:"state"`
-		SHA          string `json:"sha"`
-		Draft        bool   `json:"draft"`
-		Source       int64  `json:"source_project_id"`
-		Target       int64  `json:"target_project_id"`
-		TargetBranch string `json:"target_branch"`
-		Merge        string `json:"merge_commit_sha"`
-		Squash       string `json:"squash_commit_sha"`
+	list := func(state string) (mrs []gitLabRequest, all bool, err error) {
+		_, err = gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests?state="+state+"&per_page="+strconv.Itoa(gitLabPageSize)+"&"+side+"="+url.QueryEscape(branch), &mrs)
+		all = len(mrs) < gitLabPageSize
+		mrs = slices.DeleteFunc(mrs, func(mr gitLabRequest) bool { return mr.Source != mr.Target && !into })
+		return mrs, all, err
 	}
-	if _, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests?state="+state+"&per_page=20&"+side+"="+url.QueryEscape(branch), &mrs); err != nil {
+	isOpen := func(mr gitLabRequest) bool { return mr.State != requestMerged && mr.State != requestClosed }
+	mrs, all, err := list(state)
+	if err == nil && state == "all" {
+		open := slices.DeleteFunc(slices.Clone(mrs), func(mr gitLabRequest) bool { return !isOpen(mr) })
+		if len(open) == 0 && !all {
+			open, _, err = list("opened")
+		}
+		if len(open) > 0 {
+			mrs = open
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	var reqs []*reviewRequest
 	for _, mr := range mrs {
-		if mr.Source != mr.Target && !into {
-			continue
-		}
-		// "locked" is one that GitLab merges at this moment.
-		is := mr.State
-		if is != requestMerged && is != requestClosed {
-			is = requestOpen
-		}
-		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.repoArg(), draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.glabHost())})
+		reqs = append(reqs, mr.request(gate))
 	}
 	return reqs, nil
 }
 
-func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string, merge bool) (*reviewRequest, error) {
-	gate, err := m.gitLabGate(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
+// readGitLabNotes reads the comments of req's unresolved threads into it.
+func readGitLabNotes(ctx context.Context, gate glabGate, req *reviewRequest) error {
 	project := gitLabProject(gate)
-	reqs, err := gitLabRequests(ctx, gate, requestOpen, branch, false)
-	req := pickRequest(reqs, base)
-	if err != nil || req == nil {
-		return nil, err
-	}
 	var me struct {
 		Username string `json:"username"`
 	}
 	if err := gitLabGetKnown(ctx, gate, "user", &me); err != nil {
-		return nil, err
+		return err
 	}
 	discussions, err := gitLabDiscussions(ctx, gate, project+"/merge_requests/"+req.number+"/discussions?per_page=100")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// Only members with Developer access or more steer the agent; cached for
 	// this read, and any error skips the round.
@@ -646,7 +647,7 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 		var member struct {
 			AccessLevel int `json:"access_level"`
 		}
-		_, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("%s/members/all/%d", project, user), &member)
+		err := gitLabGetKept(ctx, gate, fmt.Sprintf("%s/members/all/%d", project, user), gitLabKnownNow, &member)
 		var apiErr *gitLabAPIError
 		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
 			err, member.AccessLevel = nil, 0
@@ -670,7 +671,7 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 				continue
 			}
 			if ok, err := writer(n.Author.ID); err != nil {
-				return nil, err
+				return err
 			} else if !ok {
 				continue
 			}
@@ -681,22 +682,7 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 			req.comments = append(req.comments, c)
 		}
 	}
-	if merge && req.unresolved == 0 && !req.draft {
-		var view struct {
-			Status   string                  `json:"detailed_merge_status"`
-			SHA      string                  `json:"sha"`
-			Pipeline *gitLabPipelineResponse `json:"head_pipeline"`
-		}
-		_, err := gitLabGetJSON(ctx, gate, project+"/merge_requests/"+req.number, &view)
-		// After a push GitLab names the pipeline of the commit before until it
-		// starts one for the new head.
-		req.head = view.SHA
-		if p := view.Pipeline; err == nil && view.Status == "mergeable" && p != nil && p.Status == "success" {
-			own, err := gitLabPipelineOf(ctx, gate, p, view.SHA)
-			req.green = err == nil && own
-		}
-	}
-	return req, nil
+	return nil
 }
 
 // gitLabPipelineOf reports whether p is of head: its own pipeline, or one of the
@@ -708,7 +694,7 @@ func gitLabPipelineOf(ctx context.Context, gate glabGate, p *gitLabPipelineRespo
 	var commit struct {
 		Parents []string `json:"parent_ids"`
 	}
-	_, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/repository/commits/"+url.PathEscape(p.SHA), &commit)
+	err := gitLabGetKept(ctx, gate, gitLabProject(gate)+"/repository/commits/"+url.PathEscape(p.SHA), gitLabKnownFor, &commit)
 	var refused *gitLabAPIError
 	if errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound {
 		return false, nil // GitLab has it no more: a newer one took its place

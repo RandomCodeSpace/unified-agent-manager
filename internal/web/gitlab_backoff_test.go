@@ -60,6 +60,14 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 		}
 		endpoint := strings.TrimPrefix(r.URL.RequestURI(), "/api/v4/")
 		resp, found := responses[endpoint]
+		if strings.Contains(endpoint, "updated_after=") {
+			// The pipeline is new.
+			for key, listed := range responses {
+				if strings.HasPrefix(key, "projects/42/pipelines?") {
+					resp, found = listed, true
+				}
+			}
+		}
 		if !found {
 			http.NotFound(w, r)
 			return
@@ -75,7 +83,7 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 	f := &gitLabBackoffFixture{
 		creds:     &fakeCredentials{helper: "manager\n"},
 		requests:  &requests,
-		now:       time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC),
+		now:       time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC),
 		hostFills: make(map[string]int),
 	}
 	nowFn := func() time.Time {
@@ -119,6 +127,10 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 	noErr(t, err)
 	t.Cleanup(s.Close)
 
+	// Something automatic acts on the pipelines, so they are read without a page.
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": true}})
+	noErr(t, err)
+	f.push(t, repo, sha)
 	projectID := addProject(t, m, repo)
 	source, err := m.Create(CreateRequest{Provider: "fake", ProjectID: projectID, Name: "GitLab Backoff Task"})
 	noErr(t, err)
@@ -133,6 +145,12 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 	f.sha = sha
 	f.source = source
 	return f
+}
+
+// push has origin's main be sha since a moment, so that its pipeline is due.
+func (f *gitLabBackoffFixture) push(t *testing.T, repo, sha string) {
+	t.Helper()
+	gitAt(t, f.currentTime().Add(-gitLabAfterPush[0]-time.Second), repo, "update-ref", "--create-reflog", "refs/remotes/origin/main", sha)
 }
 
 func (f *gitLabBackoffFixture) advance(d time.Duration) {
@@ -165,6 +183,7 @@ func (f *gitLabBackoffFixture) addRepoSession(t *testing.T, remote, name string)
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", remote)
 	sha := gitOutput(t, repo, "rev-parse", "HEAD")
+	f.push(t, repo, sha)
 	projectID := addProject(t, f.m, repo)
 	sess, err := f.m.Create(CreateRequest{Provider: "fake", ProjectID: projectID, Name: name})
 	noErr(t, err)
@@ -417,7 +436,8 @@ func TestGitLabMonitorAuthErrorDoesNotBackoffAndPreservesGCMRefresh(t *testing.T
 			t.Fatalf("401 state = %+v, %v", state, err)
 		}
 
-		// Next pass is NOT suppressed by unauthenticated backoff.
+		// A later pass is NOT suppressed by unauthenticated backoff.
+		f.advance(gitLabSpread(time.Hour) + time.Hour/10)
 		f.m.gitLabMonitorPass(t.Context())
 		if f.requests.Load() <= reqsAfterPass1 {
 			t.Fatalf("pass 2 was unexpectedly backed off after 401: requests=%d", f.requests.Load())

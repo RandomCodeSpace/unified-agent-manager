@@ -261,7 +261,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	sameValues := !slices.ContainsFunc(valueSettings, func(v valueSetting) bool { return !v.same(&next, &current) })
 	if sameValues && p.TokenPrices == nil && next.WebSwitches == current.WebSwitches && decision == current.DecisionModel && next.AllowAllLaunch == current.AllowAllLaunch && next.OutputStyle == current.OutputStyle && maps.EqualFunc(next.HiddenModels, current.HiddenModels, slices.Equal) && maps.Equal(next.TitleModel, current.TitleModel) && !customChanged && next.TaskDefaults == current.TaskDefaults && !gitLabHostsChanged {
 		if p.GitLabHosts != nil {
-			m.glab.forget()
+			m.gitLabForget()
 		} else if investigate {
 			m.glab.clearNoAuth("")
 		}
@@ -295,7 +295,7 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		m.reloadCustomCatalogs()
 	}
 	if gitLabHostsChanged || p.GitLabHosts != nil {
-		m.glab.forget()
+		m.gitLabForget()
 	} else if investigate {
 		m.glab.clearNoAuth("")
 	}

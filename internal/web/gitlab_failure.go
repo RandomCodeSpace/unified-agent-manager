@@ -2,9 +2,7 @@ package web
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -181,8 +179,7 @@ func (m *Manager) readGitLabJobFailureOnce(ctx context.Context, gate glabGate, p
 		return &f
 	}
 	f, tail, err := readGitLabJobFailure(ctx, gate, projectID, job)
-	m.gitLabRememberBackoff(gate.Host, err)
-	if gitLabLimited(err) || ctx.Err() != nil {
+	if gitLabHeld(err) || ctx.Err() != nil {
 		return nil
 	}
 	m.rememberGitLabFailure(failureKey, f)
@@ -256,17 +253,4 @@ func (m *Manager) saveGitLabJobFailure(key string, jobID int64, f store.WebGitLa
 	}); err != nil {
 		log.Warn("gitlab failure kind not saved", "job", jobID, "error", err)
 	}
-}
-
-// gitLabLimited is true for GitLab's 429 and for the backoff it leaves.
-func gitLabLimited(err error) bool {
-	if err == nil {
-		return false
-	}
-	var apiErr *gitLabAPIError
-	if errors.As(err, &apiErr) {
-		return apiErr.StatusCode == http.StatusTooManyRequests
-	}
-	status, _ := errorStatus(err)
-	return status == http.StatusTooManyRequests
 }

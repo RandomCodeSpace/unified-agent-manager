@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,7 +62,7 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 	if dir == "" || !m.Settings().RoutineEvents {
 		return
 	}
-	events, err := m.readRoutineEvents(m.ctx, dir, r.Schedule)
+	events, err := m.readRoutineEvents(byItself(m.ctx), dir, r.Schedule)
 	if err != nil {
 		log.Debug("routine events not read", "routine", r.ID, "error", err)
 		return
@@ -141,7 +142,7 @@ func (m *Manager) refuseRoutineEvents(id string, events []repoEvent) (refused []
 		if e.allowed == nil {
 			return refused, e.key, true
 		}
-		allowed, err := e.allowed(m.ctx)
+		allowed, err := e.allowed(byItself(m.ctx))
 		if err != nil {
 			log.Debug("routine event not checked", "routine", id, "event", e.key, "error", err)
 			return nil, "", false
@@ -346,19 +347,17 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 	noun, key, sigil, branch := "issue", "issue:", "#", ""
 	switch s.Kind {
 	case store.ScheduleIssueLabel:
-		_, err = gitLabGetJSON(ctx, gate, project+"/issues?state=opened&order_by=created_at&sort=desc&labels="+url.QueryEscape(s.Label)+page, &items)
+		err = gitLabGetShared(ctx, gate, project+"/issues?state=opened&order_by=created_at&sort=desc&labels="+url.QueryEscape(s.Label)+page, routineEventPoll-time.Minute, &items)
 	case store.ScheduleRequestOpened:
 		noun, key, sigil = "merge request", "mr:", "!"
-		_, err = gitLabGetJSON(ctx, gate, project+"/merge_requests?state=opened&order_by=created_at&sort=desc"+page, &items)
+		err = gitLabGetShared(ctx, gate, project+"/merge_requests?state=opened&order_by=created_at&sort=desc"+page, routineEventPoll-time.Minute, &items)
 	default:
-		var p struct {
-			DefaultBranch string `json:"default_branch"`
-		}
-		if _, err = gitLabGetJSON(ctx, gate, project, &p); err != nil || p.DefaultBranch == "" {
-			return nil, fmt.Errorf("default branch not read: %v", err)
+		p, unread := readGitLabOrigin(ctx, gate)
+		if unread != nil || p.DefaultBranch == "" {
+			return nil, fmt.Errorf("default branch not read: %w", cmp.Or(unread, errGitLabOther))
 		}
 		noun, key, branch = "pipeline", "pipeline:", p.DefaultBranch
-		_, err = gitLabGetJSON(ctx, gate, project+"/pipelines?status=failed&order_by=id&sort=desc&ref="+url.QueryEscape(branch)+page, &items)
+		err = gitLabGetShared(ctx, gate, project+"/pipelines?status=failed&order_by=id&sort=desc&ref="+url.QueryEscape(branch)+page, routineEventPoll-time.Minute, &items)
 	}
 	if err != nil {
 		return nil, err

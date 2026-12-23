@@ -63,6 +63,7 @@ func (s *Server) handleGlabStatus(w http.ResponseWriter, r *http.Request) {
 // background's back-off.
 func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
 	m.glab.forgetSites()
+	m.glab.client().forgetRefused()
 	m.glab.clearNoAuth("")
 	return m.glabStatus(ctx, projectDir)
 }
@@ -83,7 +84,7 @@ func (m *Manager) glabStatus(caller context.Context, projectDir string) glabStat
 			out.Message = "This project's origin is not a supported GitLab remote. Choose a GitLab project or the default instance."
 			return out
 		}
-		gate = m.glab.withWeb(ctx, gate)
+		gate, _ = m.glab.withWeb(ctx, gate)
 		out.Project = &glabProjectStatus{Path: gate.Path}
 	} else {
 		at := m.defaultGitLabHost(ctx)

@@ -68,6 +68,11 @@ func gitLabClientFake(t *testing.T, responses map[string]gitLabFixtureResponse) 
 			return
 		}
 		response, ok := responses[endpoint]
+		if path, query, _ := strings.Cut(endpoint, "?"); !ok && (strings.Contains(query, "updated_after=") || strings.Contains(query, "order_by=updated_at")) {
+			// What changed since a time: "[]", or what the test says for "?changed".
+			response, ok = responses[path+"?changed"], true
+			response.body = cmp.Or(response.body, "[]")
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -448,9 +453,14 @@ func TestGitLabClientKeepsWhatHardlyChanges(t *testing.T) {
 	if first, second := read(), read(); first != 1 || second != 0 {
 		t.Fatalf("the project was asked %d and %d times", first, second)
 	}
-	now = now.Add(gitLabKnownFor)
+	now = now.Add(gitLabKnownNow)
 	if again := read(); again != 1 {
 		t.Fatalf("the project was asked %d times later", again)
+	}
+	gate.api.now = func() time.Time { return now.Add(gitLabKnownFor - time.Second) }
+	before := gitLabCalls(gate)
+	if _, err := readGitLabOrigin(byItself(t.Context()), gate); err != nil || gitLabCalls(gate) != before {
+		t.Fatalf("uam asked for the project again within a day by itself: %v", err)
 	}
 	gate.api.forget()
 	if again := read(); again != 1 {

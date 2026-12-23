@@ -238,7 +238,7 @@ func TestGitLabHostsKnownToGlabKeepTheirTokens(t *testing.T) {
 			})}
 			g := glabGovernor{api: c}
 			gate, ok := g.origin(t.Context(), glabTestRepo(t, "git@ssh.corp.example:group/project.git"))
-			if gate = g.withWeb(t.Context(), gate); !ok || gate.base != tc.base || gate.glabHost() != port || gate.Web != tc.base+"/group/project" {
+			if gate, _ = g.withWeb(t.Context(), gate); !ok || gate.base != tc.base || gate.glabHost() != port || gate.Web != tc.base+"/group/project" {
 				t.Fatalf("found = %+v", gate)
 			}
 			// The commands of a Ship go by the same name.

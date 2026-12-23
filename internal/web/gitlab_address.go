@@ -30,39 +30,51 @@ func (f gitLabFound) on(gate glabGate) glabGate {
 	return gate
 }
 
+// gitLabLost is why a project was not found: err is what the address of its
+// origin gave, and after is how long GitLab itself said to wait. passes is set
+// when another question can have another answer, and other when what is at the
+// address is no GitLab.
+type gitLabLost struct {
+	err           error
+	after         time.Duration
+	passes, other bool
+}
+
+func (l *gitLabLost) add(err error) {
+	var refused *gitLabAPIError
+	if errors.As(err, &refused) {
+		l.after = max(l.after, refused.RetryAfter)
+	}
+	l.passes = l.passes || passingError(err)
+}
+
 // findGitLabProject reads gate's project from GitLab. The origin address mostly
 // says where that is. It does not for a GitLab in a subfolder, and an ssh
 // address does not say a web port, a subfolder or another host for the web: when
-// the address gives no project, gitLabElsewhere has the other places to look.
-// retry is when to look for one that was not found again: soon when GitLab did not
-// answer or was busy, and not before the time it gave itself.
-func findGitLabProject(ctx context.Context, gate glabGate) (found gitLabFound, retry time.Duration) {
+// the address gives no project, gitLabElsewhere has the other places to look, and
+// elsewhere says to look there.
+func findGitLabProject(ctx context.Context, gate glabGate, elsewhere bool) (gitLabFound, gitLabLost) {
 	found, _, err := readGitLabProject(ctx, gate)
-	retry = retryAfter(err)
-	if err == nil || !notThere(err) {
-		return found, retry
+	if err == nil {
+		return found, gitLabLost{}
+	}
+	lost := gitLabLost{err: err}
+	lost.add(err)
+	var refused *gitLabAPIError
+	lost.other = errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound && refused.Other
+	if !elsewhere || !notThere(err) {
+		return gitLabFound{}, lost
 	}
 	for _, place := range gitLabElsewhere(ctx, gate) {
 		found, ssh, err := readGitLabProject(ctx, place.gate)
 		// GitLab's answer has to name this very project; it does not tell
 		// capitals from small letters.
 		if err == nil && found.web != "" && strings.HasSuffix(strings.ToLower(found.web), strings.ToLower("/"+strings.Trim(gate.Path, "/"))) && (place.sure || slices.Contains(place.ssh, ssh)) {
-			return found, 0
+			return found, gitLabLost{}
 		}
-		retry = min(retry, retryAfter(err))
+		lost.add(err)
 	}
-	return gitLabFound{}, retry
-}
-
-func retryAfter(err error) time.Duration {
-	var refused *gitLabAPIError
-	switch {
-	case errors.As(err, &refused) && refused.RetryAfter > 0:
-		return refused.RetryAfter
-	case passingError(err):
-		return gitLabBusyRetry
-	}
-	return gitLabWebRetry
+	return gitLabFound{}, lost
 }
 
 // passingError reports whether err, of a question to GitLab, can be over at the
@@ -86,7 +98,7 @@ func readGitLabProject(ctx context.Context, gate glabGate) (gitLabFound, string,
 			ID int64 `json:"id"`
 		} `json:"forked_from_project"`
 	}
-	if _, err := gitLabGetJSON(ctx, gate, gitLabProject(gate), &project); err != nil {
+	if err := gitLabGetKnown(ctx, gate, gitLabProject(gate), &project); err != nil {
 		return gitLabFound{}, "", err
 	}
 	var ssh string
@@ -103,7 +115,7 @@ func readGitLabProject(ctx context.Context, gate glabGate) (gitLabFound, string,
 func notThere(err error) bool {
 	var refused *gitLabAPIError
 	if !errors.As(err, &refused) {
-		return true
+		return !gitLabHeld(err)
 	}
 	return refused.StatusCode == 0 || refused.StatusCode == http.StatusNotFound || refused.StatusCode < http.StatusBadRequest
 }

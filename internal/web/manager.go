@@ -426,6 +426,8 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 	}
 	m.queueSaved = sync.NewCond(&m.mu)
 	m.glab.api = newGitLabClient(m.gitLabHostSettings)
+	m.glab.api.count = m.count
+	m.gitlab.wake = make(chan struct{}, 1)
 	for _, p := range providers {
 		if p == nil {
 			continue
@@ -787,8 +789,8 @@ func (m *Manager) openLine(resume []interruptedTurn) {
 		if !s.queuePaused {
 			m.kickDrainLocked(s)
 		}
-		if s.shipping() {
-			m.wakeShips()
+		if !s.shipWatch.stopped {
+			m.askShipLocked(s)
 		}
 	}
 	m.startWaitingLocked()

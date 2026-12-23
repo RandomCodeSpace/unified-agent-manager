@@ -114,7 +114,7 @@ func TestGlabWebURL(t *testing.T) {
 
 // withWeb reads the web address once per origin remote URL, again when the
 // remote changes, and falls back to the remote's address when GitLab
-// refuses or the read fails, retrying after gitLabWebRetry.
+// refuses or the read fails.
 func TestGlabWithWeb(t *testing.T) {
 	t.Parallel()
 	var reads atomic.Int32
@@ -149,6 +149,8 @@ func TestGlabWithWeb(t *testing.T) {
 		web.Store(url)
 	}
 	dir := glabTestRepo(t, "git@ssh.example.com:group/repo.git")
+	clock := &testClock{at: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)}
+	api.now = clock.now
 	g := glabGovernor{api: api}
 	read := func() glabGate {
 		t.Helper()
@@ -156,25 +158,14 @@ func TestGlabWithWeb(t *testing.T) {
 		if !ok {
 			t.Fatal("no gate")
 		}
-		return g.withWeb(t.Context(), gate)
+		gate, _ = g.withWeb(t.Context(), gate)
+		return gate
 	}
 	set("", "")
 	if gate := read(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || reads.Load() != 0 {
 		t.Fatalf("signed out = %q %q, %d reads", gate.Web, gate.webURL(), reads.Load())
 	}
 	set(gitLabFakeToken, "https://gitlab.example.com:8443/gitlab/group/repo")
-	if gate := read(); gate.Web != "" {
-		t.Fatalf("signed-out result not kept for the retry delay: %q", gate.Web)
-	}
-	g.mu.Lock()
-	for k, e := range g.webs {
-		if time.Until(e.until) < gitLabWebRetry/2 {
-			t.Fatalf("looked for again after %s", time.Until(e.until))
-		}
-		e.until = time.Time{}
-		g.webs[k] = e
-	}
-	g.mu.Unlock()
 	if gate := read(); gate.Web != "https://gitlab.example.com:8443/gitlab/group/repo" || reads.Load() != 1 {
 		t.Fatalf("signed in = %q, %d reads", gate.Web, reads.Load())
 	}
@@ -183,21 +174,14 @@ func TestGlabWithWeb(t *testing.T) {
 		t.Fatalf("cached = %q, %d reads", gate.Web, reads.Load())
 	}
 	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/repo.git")
+	clock.later(gitLabKnownNow)
 	if gate := read(); gate.Web != "https://changed.example.com/group/repo" || reads.Load() != 2 {
 		t.Fatalf("after the remote changed = %q, %d reads", gate.Web, reads.Load())
 	}
 	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/repo")
+	clock.later(gitLabKnownNow)
 	set(gitLabFakeToken, "https://other.example.com/group/elsewhere")
 	if gate := read(); gate.Web != "" || gate.webURL() != "https://ssh.example.com/group/repo" || reads.Load() != 3 {
 		t.Fatalf("bad web_url = %q %q, %d reads", gate.Web, gate.webURL(), reads.Load())
-	}
-	// A GitLab that is busy is asked again soon.
-	glabTestGit(t, dir, "remote", "set-url", "origin", "https://ssh.example.com/group/busy")
-	set(gitLabFakeToken, "busy")
-	gate := read()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if left := time.Until(g.webs[gate.remote].until); gate.Web != "" || left > gitLabBusyRetry {
-		t.Fatalf("busy = %q, looked for again after %s", gate.Web, left)
 	}
 }

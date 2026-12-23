@@ -392,6 +392,8 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 			} else {
 				c.Text += " glab is not installed. UAM does not need it."
 			}
+			gate, _ := m.glab.origin(ctx, first[i])
+			c.Text += " " + gate.client().askedOf(m.glab.known(gate)).words(m.now())
 			checks[i] = c
 		})
 	}

@@ -4,22 +4,44 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-func gitLabLimitsTask(t *testing.T, responses func(string) map[string]gitLabFixtureResponse) (*gitTask, glabGate, string) {
+func gitLabLimitsTask(t *testing.T, responses func(string) map[string]gitLabFixtureResponse) (*gitTask, glabGate, *testClock, string) {
 	t.Helper()
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://gitlab.example.com/group/sub/repo.git")
 	sha := gitOutput(t, repo, "rev-parse", "HEAD")
 	gate := gitLabClientFake(t, responses(sha))
+	clock := &testClock{at: time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)}
+	gate.api.now = clock.now
 	g := newGitTask(t, repo)
+	g.m.now = clock.now
 	g.m.glab.useClient(gate.api)
 	if err := g.m.recordGitLabCommit(t.Context(), g.id, sha, "main"); err != nil {
 		t.Fatal(err)
 	}
-	return g, gate, sha
+	return g, gate, clock, sha
+}
+
+// testClock is a clock that only the test moves.
+type testClock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *testClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *testClock) later(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
 }
 
 func gitLabLimitsCalls(t *testing.T, gate glabGate) int {
@@ -28,7 +50,7 @@ func gitLabLimitsCalls(t *testing.T, gate glabGate) int {
 }
 
 func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
-	g, gate, _ := gitLabLimitsTask(t, func(string) map[string]gitLabFixtureResponse {
+	g, gate, clock, _ := gitLabLimitsTask(t, func(string) map[string]gitLabFixtureResponse {
 		return map[string]gitLabFixtureResponse{
 			"projects/group%2Fsub%2Frepo": {status: http.StatusTooManyRequests, retryAfter: "600", body: `{"message":"slow down"}`},
 		}
@@ -37,20 +59,17 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if err != nil || !strings.Contains(first.Error, "rate limiting") {
 		t.Fatalf("first rate limit: %+v, %v", first, err)
 	}
-	// The project's address, then its pipeline.
-	if got := gitLabLimitsCalls(t, gate); got != 2 {
-		t.Fatalf("requests=%d, want 2", got)
+	// The question for its address had that answer, so its pipeline was not asked for.
+	if got := gitLabLimitsCalls(t, gate); got != 1 {
+		t.Fatalf("requests=%d, want 1", got)
 	}
-	g.m.gitlab.work.Lock()
-	until := g.m.gitlab.retryAt[gate.Host]
-	g.m.gitlab.work.Unlock()
-	if remaining := time.Until(until); remaining < 9*time.Minute || remaining > 10*time.Minute {
+	if remaining := gate.api.waits(gate).Sub(clock.now()); remaining < 10*time.Minute || remaining > 11*time.Minute {
 		t.Fatalf("Retry-After not respected: remaining=%v", remaining)
 	}
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := gitLabLimitsCalls(t, gate); got != 2 {
+	if got := gitLabLimitsCalls(t, gate); got != 1 {
 		t.Fatalf("request repeated during backoff: %d", got)
 	}
 	// Another Task on the same host must share the server's backoff.
@@ -69,9 +88,7 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 	if err != nil || !strings.Contains(second.Error, "rate limiting") || gitLabLimitsCalls(t, gate) != calls {
 		t.Fatalf("host backoff bypassed: %+v, %v", second, err)
 	}
-	g.m.gitlab.work.Lock()
-	g.m.gitlab.retryAt[gate.Host] = time.Now().Add(-time.Second)
-	g.m.gitlab.work.Unlock()
+	clock.later(11*time.Minute + time.Second)
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +98,7 @@ func TestGitLabMonitorHonorsRetryAfter(t *testing.T) {
 }
 
 func TestGitLabMonitorBacksOffFailedAutomaticCreation(t *testing.T) {
-	g, gate, sha := gitLabLimitsTask(t, func(sha string) map[string]gitLabFixtureResponse {
+	g, gate, clock, sha := gitLabLimitsTask(t, func(sha string) map[string]gitLabFixtureResponse {
 		responses := make(map[string]gitLabFixtureResponse)
 		for endpoint, response := range gitLabClientResponses("main") {
 			response.body = strings.ReplaceAll(response.body, gitLabFixtureSHA, sha)
@@ -103,7 +120,7 @@ func TestGitLabMonitorBacksOffFailedAutomaticCreation(t *testing.T) {
 	g.m.gitlab.work.Lock()
 	until := g.m.gitlab.retryAt[key]
 	g.m.gitlab.work.Unlock()
-	if remaining := time.Until(until); remaining < 4*time.Minute || remaining > 5*time.Minute {
+	if remaining := until.Sub(clock.now()); remaining != 5*time.Minute {
 		t.Fatalf("failed creation backoff=%v", remaining)
 	}
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
@@ -112,9 +129,7 @@ func TestGitLabMonitorBacksOffFailedAutomaticCreation(t *testing.T) {
 	if got := len(g.prov.Opens()); got != before+1 {
 		t.Fatalf("provider reopened during creation backoff: %d", got)
 	}
-	g.m.gitlab.work.Lock()
-	g.m.gitlab.retryAt[key] = time.Now().Add(-time.Second)
-	g.m.gitlab.work.Unlock()
+	clock.later(5*time.Minute + time.Second)
 	if _, err := g.m.gitLabState(t.Context(), g.id, true); err != nil {
 		t.Fatal(err)
 	}
