@@ -508,9 +508,15 @@ func fileSize(path string) int64 {
 	return fi.Size()
 }
 
-func treeSize(dir string) int64 {
+func treeSize(dir string) int64 { return treeSizeUntil(context.Background(), dir) }
+
+// treeSizeUntil is treeSize that stops counting when ctx ends.
+func treeSizeUntil(ctx context.Context, dir string) int64 {
 	var n int64
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return fs.SkipAll
+		}
 		if err != nil {
 			return nil
 		}

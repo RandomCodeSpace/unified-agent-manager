@@ -343,5 +343,5 @@ func runWebDaemon(args []string) error {
 	if err != nil {
 		return err
 	}
-	return web.RunDaemon(web.DaemonConfig{Listen: opts.listen, PublicOrigins: opts.origins, LogHeaders: opts.logHeaders, Providers: webProviders(), Version: version.String()})
+	return web.RunDaemon(web.DaemonConfig{Listen: opts.listen, PublicOrigins: opts.origins, LogHeaders: opts.logHeaders, Providers: webProviders(), Version: version.String(), BootService: bootServiceWithEnv})
 }

@@ -154,6 +154,8 @@ type Server struct {
 	frameSecurity, frameETag string
 	// publicOrigins are the normalised public origins.
 	publicOrigins []string
+	// health is the last run of the Health page's checks.
+	health healthState
 	// backupUploadLimit caps a backup upload's body; tests lower it.
 	backupUploadLimit int64
 }
@@ -264,6 +266,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/providers/{provider}/cli", s.handleProviderCLI)
 	mux.HandleFunc("POST /api/providers/{provider}/cli/update", s.handleUpdateProviderCLI)
 	mux.HandleFunc("POST /api/providers/{provider}/cli/restart", s.handleRestartProviderCLI)
+	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/health/report", s.handleHealthReport)
 	mux.HandleFunc("GET /api/service", s.handleService)
 	mux.HandleFunc("POST /api/service/restart", s.handleRestartService)
 	mux.HandleFunc("DELETE /api/service/restart", s.handleCancelRestartService)

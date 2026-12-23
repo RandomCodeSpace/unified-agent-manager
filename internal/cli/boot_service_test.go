@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,6 +34,8 @@ case "$*" in
   "--user is-enabled uam-web.service") echo "${FAKE_ENABLED:-enabled}" ;;
   show-user*) echo "${FAKE_LINGER:-no}" ;;
   get-property*) echo "b true" ;;
+  "--user show-environment") printf '%s\n' "$FAKE_MANAGER_ENV" ;;
+  "--user show uam-web.service"*) printf '%s\n' "$FAKE_UNIT_ENV" ;;
 esac
 `
 	for _, name := range []string{"systemctl", "loginctl", "busctl"} {
@@ -421,6 +424,37 @@ func TestWebServiceRemove(t *testing.T) {
 	}
 	if err := Run(context.Background(), []string{"web", "service"}); err == nil {
 		t.Fatal("uam web service without remove must fail")
+	}
+}
+
+// The Health page gets the unit's state and the names, never the values, of
+// the variables a start at boot has: from the user manager, from the unit
+// with its drop-ins and from the key file.
+func TestBootServiceTellsTheVariablesOfAStartAtBoot(t *testing.T) {
+	_, home := fakeSystemd(t, "running")
+	if got := bootServiceWithEnv(); !got.Available || got.Installed || got.Env != nil {
+		t.Fatalf("without a unit = %+v", got)
+	}
+	captureCLIStdout(t, func() { installBootService("/usr/bin/uam", webOptions{listen: "127.0.0.1:8260"}) })
+	t.Setenv("FAKE_LINGER", "yes")
+	t.Setenv("FAKE_MANAGER_ENV", "LANG=C\nHTTPS_PROXY=http://user:pass@proxy.example:3128")
+	t.Setenv("FAKE_UNIT_ENV", `Environment=HOME=/home/x "NO_PROXY=a b" SSL_CERT_FILE=/etc/ca.pem`)
+	must(t, os.WriteFile(bootEnvPath(), []byte("UAM_BYOM_X='v'\n"), 0o600))
+	got := bootServiceWithEnv()
+	if !got.Installed || !got.Enabled || !got.Lingering || got.Foreign || got.Removed {
+		t.Fatalf("state = %+v", got)
+	}
+	for _, want := range []string{"HOME", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "UAM_BYOM_X"} {
+		if !slices.Contains(got.Env, want) {
+			t.Errorf("names %q lack %s", got.Env, want)
+		}
+	}
+	if all := strings.Join(got.Env, " "); strings.ContainsAny(all, ":/@'") {
+		t.Fatalf("names carry a value: %q", all)
+	}
+	must(t, os.WriteFile(filepath.Join(home, ".config", "systemd", "user", bootUnitName), []byte("[Service]\n"), 0o644))
+	if got := bootServiceWithEnv(); !got.Foreign || got.Env != nil {
+		t.Fatalf("a unit uam did not write = %+v", got)
 	}
 }
 

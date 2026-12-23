@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -250,40 +251,80 @@ func refreshBootService(exe string, opts webOptions) error {
 	return nil
 }
 
+// readBootService reads how uam starts at boot, for uam web status and the
+// Health page of Settings.
+func readBootService() web.BootService {
+	if !systemdUser() {
+		return web.BootService{}
+	}
+	b := web.BootService{Available: true}
+	path, err := bootUnitPath()
+	if err != nil {
+		return b
+	}
+	data, err := os.ReadFile(path) // #nosec G304 -- fixed name under the user's home.
+	b.Installed, b.Foreign = err == nil, err == nil && !isBootUnit(data)
+	if _, err := os.Stat(bootRemovedPath()); err == nil {
+		b.Removed = true
+	}
+	if !b.Installed || b.Foreign || b.Removed {
+		return b
+	}
+	enabled, _ := bootRun("systemctl", "--user", "is-enabled", bootUnitName)
+	linger, _ := bootRun("loginctl", "show-user", strconv.Itoa(os.Getuid()), "-p", "Linger", "--value")
+	b.Enabled, b.Lingering = enabled == "enabled", linger == "yes"
+	return b
+}
+
+// bootEnvNameRE finds the names in systemd's NAME=value lists: one a line
+// for the user manager, or a space apart, quoted or not, for the unit.
+var bootEnvNameRE = regexp.MustCompile(`(?m)(?:^|[ "])([A-Za-z_][A-Za-z0-9_]*)=`)
+
+// bootServiceWithEnv is readBootService with the variables a start at boot
+// gets, by name: the user manager's own, the unit's with its drop-ins, and
+// the key file's.
+func bootServiceWithEnv() web.BootService {
+	b := readBootService()
+	if !b.Installed || b.Foreign || b.Removed {
+		return b
+	}
+	manager, _ := bootRun("systemctl", "--user", "show-environment")
+	unit, _ := bootRun("systemctl", "--user", "show", bootUnitName, "-p", "Environment")
+	for _, m := range bootEnvNameRE.FindAllStringSubmatch(manager+"\n"+strings.TrimPrefix(unit, "Environment="), -1) {
+		b.Env = append(b.Env, m[1])
+	}
+	b.Env = append(b.Env, bootEnvNames()...)
+	return b
+}
+
 // bootServiceStatus describes the boot service for uam web status. network
 // names the proxy and certificate variables the running service has.
 func bootServiceStatus(network []string) []string {
-	if !systemdUser() {
+	b := readBootService()
+	if !b.Available {
 		return []string{"Boot service: " + bootUnavailable}
 	}
 	path, err := bootUnitPath()
 	if err != nil {
 		return []string{"Boot service: " + err.Error()}
 	}
-	data, readErr := os.ReadFile(path) // #nosec G304 -- fixed name under the user's home.
-	_, removedErr := os.Stat(bootRemovedPath())
 	var line string
 	switch {
-	case readErr == nil && !isBootUnit(data):
+	case b.Foreign:
 		line = path + " was not written by uam; uam leaves it as is"
-	case removedErr == nil:
+	case b.Removed:
 		line = "removed with uam web service remove; delete " + bootRemovedPath() + " to let uam web install it again"
-	case readErr != nil:
+	case !b.Installed:
 		line = "not installed; uam web installs it when it starts the service"
+	case !b.Enabled:
+		line = "installed but not enabled; uam web enables it when it starts the service"
+	case b.Lingering:
+		line = "enabled; starts at boot"
 	default:
-		enabled, _ := bootRun("systemctl", "--user", "is-enabled", bootUnitName)
-		linger, _ := bootRun("loginctl", "show-user", strconv.Itoa(os.Getuid()), "-p", "Linger", "--value")
-		switch {
-		case enabled != "enabled":
-			line = "installed but not enabled; uam web enables it when it starts the service"
-		case linger == "yes":
-			line = "enabled; starts at boot"
-		default:
-			line = "enabled; starts at login, not at boot, and stops at logout (lingering is off: loginctl enable-linger was refused)"
-		}
+		line = "enabled; starts at login, not at boot, and stops at logout (lingering is off: loginctl enable-linger was refused)"
 	}
 	lines := []string{"Boot service: " + line}
-	if readErr == nil && isBootUnit(data) {
+	if b.Installed && !b.Foreign {
 		carried := bootEnvNames()
 		lacks := func(names []string) string {
 			return strings.Join(slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(carried, n) }), ", ")
