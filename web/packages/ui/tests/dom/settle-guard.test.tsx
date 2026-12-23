@@ -1,9 +1,9 @@
-import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../../src/api';
-import { useUnsavedGuard } from '../../src/lib/useUnsavedGuard';
+import { useUnsavedGuard, type UnsavedTarget } from '../../src/lib/useUnsavedGuard';
 import * as data from '../../src/mock/data';
-import { renderApp, sidebar } from './render';
+import { renderApp, sidebar, type User } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -123,10 +123,29 @@ describe('settling or archiving with unsaved git work', () => {
     const [asks, clean, second] = [vi.fn(async () => {}), vi.fn(async () => {}), vi.fn(async () => {})];
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
+    const target = vi.fn(() => ({ id: 'a' }) as UnsavedTarget);
     await act(async () => {
-      result.current.askPutAway(() => held, vi.fn(), asks, true);
-      result.current.askPutAway(() => held, vi.fn(), clean, false);
-      result.current.askPutAway(async () => {}, vi.fn(), second, true);
+      result.current.askPutAway(
+        'a',
+        () => held,
+        target,
+        asks,
+        () => true,
+      );
+      result.current.askPutAway(
+        'a',
+        () => held,
+        target,
+        clean,
+        () => false,
+      );
+      result.current.askPutAway(
+        'a',
+        async () => {},
+        target,
+        second,
+        () => true,
+      );
     });
     expect(result.current.guard.open).toBe(true);
     await act(async () => release());
@@ -200,6 +219,67 @@ describe('settling or archiving with unsaved git work', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Archive anyway' }));
     expect(await screen.findByText('This thread is read-only.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  /** Each dry run answers when the test says so: nothing to lose, or this one file. */
+  function heldChecks() {
+    const runs = new Map<string, PromiseWithResolvers<void>>();
+    vi.spyOn(api, 'archiveCheck').mockImplementation((id) => {
+      runs.set(id, Promise.withResolvers<void>());
+      return runs.get(id)!.promise;
+    });
+    return (id: string, file?: string) =>
+      act(async () => {
+        const refusal = { code: 'unsaved_work', git_pending: { uncommitted: 1, unpushed: 0 }, refs: [file ?? ''] };
+        if (file) runs.get(id)!.reject(new ApiError(409, 'unsaved work', refusal));
+        else runs.get(id)!.resolve();
+      });
+  }
+  /** Picks Archive on the thread's row in the list. */
+  async function archiveRow(user: User, id: string) {
+    fireEvent.contextMenu(document.querySelector(`nav [data-task-row="${id}"]`)!);
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Archive' }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  }
+
+  test('two threads with work to lose, archived one after the other, each ask', async () => {
+    const answer = heldChecks();
+    const { user } = renderApp();
+    await sidebar();
+    const stage = vi.spyOn(api, 'stage');
+    for (const id of ['t3', 't10']) await archiveRow(user, id);
+    await answer('t3', 'first.md');
+    const guard = async (file: string) => {
+      const dialog = await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' });
+      return within(
+        await within(dialog)
+          .findByText(file)
+          .then(() => dialog),
+      );
+    };
+    await guard('first.md');
+    // The second answer waits for the first question.
+    await answer('t10', 'second.md');
+    await user.click((await guard('first.md')).getByRole('button', { name: 'Archive anyway' }));
+    await waitFor(() => expect(stage.mock.calls).toEqual([['t3', 'archive', { force: true }]]));
+    await waitFor(() => expect(screen.queryByText('first.md')).toBeNull());
+    await user.click((await guard('second.md')).getByRole('button', { name: 'Archive anyway' }));
+    await waitFor(() => expect(stage.mock.calls.at(-1)).toEqual(['t10', 'archive', { force: true }]));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('a Ship that starts while the dry run of an Archive runs is asked about', async () => {
+    const answer = heldChecks();
+    const { user, mock } = renderApp();
+    await sidebar();
+    const stage = vi.spyOn(api, 'stage');
+    await archiveRow(user, 't10');
+    const session = data.seed().tasks.find((t) => t.id === 't10')!;
+    act(() => mock.broadcast('session', { session: { ...session, ship: { state: 'checks', base: 'main' } } }));
+    await answer('t10');
+    const ask = await screen.findByRole('alertdialog', { name: 'Archive this thread?' });
+    expect(ask.textContent).toContain('This ends its Ship.');
+    expect(stage).not.toHaveBeenCalled();
   });
 
   test('any other refusal is the notice line, not the confirmation', async () => {

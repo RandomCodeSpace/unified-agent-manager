@@ -7,6 +7,8 @@ import { rowAnchor } from '../components/ui/dialog';
  * One that asks for another reason (a Ship, a dry run that failed) has no `pending`: the same popover asks plainly, and a refusal fills it in place.
  */
 export interface UnsavedTarget {
+  /** The Thread. */
+  id: string;
   kind: 'settle' | 'archive';
   /** Where the confirmation hangs: the sidebar row or the control that asked, read as it was activated (`rowAnchor`). */
   anchor: Element | null;
@@ -34,10 +36,19 @@ export function useUnsavedGuard() {
   const [changesRequest, setChangesRequest] = useState<{ id: string; at: number } | null>(null);
   // Counts openings: a confirm whose request reopened the popover with a refusal leaves it open.
   const unsavedAsked = useRef(0);
-  const checks = useRef(0);
+  /** The Thread whose question is on the screen: that of another Thread waits for it. */
+  const asking = useRef<string | null>(null);
+  const waiting = useRef<Parameters<typeof openUnsaved>[]>([]);
+  /** The newest dry run of each Thread: an older one asks nothing, and neither does one that a question overtook. */
+  const checks = useRef(new Map<string, object>());
   /** Opens the confirmation; `list` reads the folder's first changed files when no refusal named them. */
   const openUnsaved = useCallback((t: UnsavedTarget, list?: () => Promise<ChangesData>) => {
-    checks.current += 1;
+    checks.current.delete(t.id);
+    if (asking.current && asking.current !== t.id) {
+      waiting.current.push([t, list]);
+      return;
+    }
+    asking.current = t.id;
     unsavedAsked.current += 1;
     setUnsaved(t);
     setUnsavedOpen(true);
@@ -81,20 +92,23 @@ export function useUnsavedGuard() {
   /**
    * Archive, and Settle of a Thread that ships, ask only where something can get lost: the dry run (`check`) reads the
    * Thread's unsaved work. Without any the Thread is put away at once (`go`), and a line offers Undo (UndoLine). With
-   * some the popover opens with the files. `ask`, and any other failure of the dry run (a running turn, an older
-   * instance's 405), opens it as the plain question, whose request still meets the service's refusal in place.
+   * some the popover opens with the files. `ask`, read once the dry run is over, and any other failure of the dry run
+   * (a running turn, an older instance's 405), opens it as the plain question, whose request still meets the service's
+   * refusal in place.
    */
   const askPutAway = useCallback(
     (
+      id: string,
       check: () => Promise<unknown>,
       target: (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>) => UnsavedTarget,
       go: (anchor?: Element | null) => Promise<unknown>,
-      ask: boolean,
+      ask: () => boolean,
     ) => {
       const anchor = rowAnchor();
-      const checkId = ++checks.current;
+      const run = {};
+      checks.current.set(id, run);
       const question = (e?: unknown) => {
-        if (checkId !== checks.current) return;
+        if (checks.current.get(id) !== run) return;
         const refused = unsavedRefusal(e);
         openUnsaved(
           refused
@@ -102,15 +116,27 @@ export function useUnsavedGuard() {
             : { ...target({ pending: null, paths: [], anchor }), force: () => go() },
         );
       };
-      void check().then(() => (ask ? question() : void go(anchor).catch(() => {})), question);
+      void check().then(() => (ask() ? question() : void go(anchor).catch(() => {})), question);
     },
     [openUnsaved],
   );
+  /** Drops the questions, for a popover whose code is not here: nothing closes on the screen. */
+  const dropUnsaved = useCallback(() => {
+    asking.current = null;
+    waiting.current = [];
+    setUnsaved(null);
+    setUnsavedOpen(false);
+  }, []);
   const guard = {
     target: unsaved,
     open: unsavedOpen,
     onOpenChange: (o: boolean) => !o && setUnsavedOpen(false),
-    onClosed: () => setUnsaved(null),
+    onClosed: () => {
+      setUnsaved(null);
+      asking.current = null;
+      const next = waiting.current.shift();
+      if (next) openUnsaved(...next);
+    },
     busy: forcing,
     onConfirm: () => {
       if (!unsaved) return;
@@ -125,5 +151,5 @@ export function useUnsavedGuard() {
         });
     },
   };
-  return { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen };
+  return { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen, dropUnsaved };
 }

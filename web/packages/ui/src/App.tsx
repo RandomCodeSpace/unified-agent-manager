@@ -319,7 +319,8 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
-  const { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen } = useUnsavedGuard();
+  const { guard, askUnsaved, askPutAway, changesRequest, setChangesRequest, setUnsavedOpen, dropUnsaved } =
+    useUnsavedGuard();
   const { askShip, shipConfirm } = useShipConfirm();
   const dialogWaits = paletteOpen || searchOpen || !!tryModel || guard.open || shipConfirm.open;
   const viewWaits = state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
@@ -328,9 +329,9 @@ export default function App() {
     setPaletteOpen(false);
     setSearchOpen(false);
     setTryModel(null);
-    setUnsavedOpen(false);
+    dropUnsaved();
     setShipOpen(false);
-  }, [setUnsavedOpen, setShipOpen]);
+  }, [dropUnsaved, setShipOpen]);
   const onCodeLost = useCallback(() => {
     replacePage().catch((e: unknown) => setNotice(`Could not open this: ${describeError(e)}`));
   }, [replacePage]);
@@ -712,13 +713,15 @@ export default function App() {
     }
   }, []);
 
+  const shipsNow = useCallback((id: string) => latestSessions.current.some((s) => s.id === id && shipping(s)), []);
   /** This machine's Thread in the confirmation: its forced request, and Open Changes. */
   const localTarget = useCallback(
     (id: string, kind: UnsavedTarget['kind']) =>
       (refused: Pick<UnsavedTarget, 'pending' | 'paths' | 'anchor'>): UnsavedTarget => ({
+        id,
         kind,
         ...refused,
-        ships: latestSessions.current.some((s) => s.id === id && shipping(s)),
+        ships: shipsNow(id),
         force: () => runTask(id, () => api.stage(id, kind, { force: true }), `${kind} the thread`),
         openChanges: () => {
           setUnsavedOpen(false);
@@ -726,7 +729,7 @@ export default function App() {
           setChangesRequest({ id, at: Date.now() });
         },
       }),
-    [runTask, api, select, setUnsavedOpen, setChangesRequest],
+    [runTask, api, select, shipsNow, setUnsavedOpen, setChangesRequest],
   );
   const { last: lastPutAway, show: offerUndo, close: closeUndo } = useUndoLine(api, state.sessions);
   const putAway = useCallback(
@@ -753,16 +756,17 @@ export default function App() {
     },
     [runTask, askUnsaved, api, localTarget, offerUndo],
   );
-  /** Asks first where the dry run finds unsaved work, and where the Thread ships. */
+  /** Asks first where the dry run finds unsaved work, and where the Thread ships by then. */
   const checkedPutAway = useCallback(
-    (id: string, kind: UnsavedTarget['kind'], ships: boolean) =>
+    (id: string, kind: UnsavedTarget['kind']) =>
       askPutAway(
+        id,
         () => api.archiveCheck(id),
         localTarget(id, kind),
         (anchor) => putAway(id, kind, anchor),
-        ships,
+        () => shipsNow(id),
       ),
-    [askPutAway, api, localTarget, putAway],
+    [askPutAway, api, localTarget, putAway, shipsNow],
   );
 
   /** Run again, with the same model or with another: the new Task opens; a refusal becomes the notice line. */
@@ -816,7 +820,7 @@ export default function App() {
       // Known unsaved work goes straight to its confirmation, which says too that it ends the Ship.
       settle: (id) => {
         const s = latestSessions.current.find((x) => x.id === id);
-        if (s && shipping(s) && !putAwayWork(s)) checkedPutAway(id, 'settle', true);
+        if (s && shipping(s) && !putAwayWork(s)) checkedPutAway(id, 'settle');
         else void putAway(id, 'settle').catch(() => {});
       },
       reopen: (id) => void runTask(id, () => api.stage(id, 'reopen'), 'reopen the thread').catch(() => {}),
@@ -843,7 +847,7 @@ export default function App() {
       archive: (id) => {
         const s = latestSessions.current.find((x) => x.id === id);
         if (s && putAwayWork(s)) void putAway(id, 'archive').catch(() => {});
-        else checkedPutAway(id, 'archive', !!s && shipping(s));
+        else checkedPutAway(id, 'archive');
       },
       remove: (id) => openTaskDialog({ kind: 'delete', id }),
       close: (id) => openTaskDialog({ kind: 'close', id }),
