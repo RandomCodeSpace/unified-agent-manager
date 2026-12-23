@@ -138,9 +138,9 @@ func (m *Manager) PreviewBackup(ctx context.Context, id string, req PreviewReque
 			p.Secrets = secretsWrong
 		}
 	}
-	m.mu.Lock()
+	m.backups.triesMu.Lock()
 	p.TriesLeft, err = m.triesLeftLocked(triesKey(a))
-	m.mu.Unlock()
+	m.backups.triesMu.Unlock()
 	if err != nil {
 		return BackupPreview{}, err
 	}
@@ -328,9 +328,9 @@ func (m *Manager) restoreSecrets(a *backup.Archive, req RestoreRequest) (*backup
 	case req.WithoutSecrets:
 		return nil, nil
 	case req.Passphrase == "":
-		m.mu.Lock()
+		m.backups.triesMu.Lock()
 		left, err := m.triesLeftLocked(triesKey(a))
-		m.mu.Unlock()
+		m.backups.triesMu.Unlock()
 		if err != nil {
 			return nil, err
 		}

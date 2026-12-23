@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -92,9 +94,9 @@ func TestPassphraseTriesSurviveARestart(t *testing.T) {
 		e.ts.want(t, http.StatusUnprocessableEntity, http.MethodPost, "/api/backups/"+id+"/restore", `{"passphrase":"wrong"}`, e.auth)
 	}
 	// A restart starts with nothing in memory.
-	e.m.mu.Lock()
+	e.m.backups.triesMu.Lock()
 	e.m.backups.tries = nil
-	e.m.mu.Unlock()
+	e.m.backups.triesMu.Unlock()
 	var p BackupPreview
 	noErr(t, json.Unmarshal(e.ts.want(t, http.StatusOK, http.MethodPost, "/api/backups/"+id+"/preview", `{"passphrase":"wrong"}`, e.auth).Body.Bytes(), &p))
 	if p.TriesLeft != backupTries-3 {
@@ -110,9 +112,9 @@ func TestPassphraseTriesSurviveARestart(t *testing.T) {
 	before, err := os.ReadFile(path)
 	noErr(t, err)
 	noErr(t, os.Chmod(path, 0o000))
-	e.m.mu.Lock()
+	e.m.backups.triesMu.Lock()
 	e.m.backups.tries = nil
-	e.m.mu.Unlock()
+	e.m.backups.triesMu.Unlock()
 	for _, call := range []struct{ route, body string }{{"preview", `{"passphrase":"` + testPassphrase + `"}`}, {"preview", `{}`}, {"restore", `{}`}} {
 		e.ts.want(t, http.StatusInternalServerError, http.MethodPost, "/api/backups/"+id+"/"+call.route, call.body, e.auth)
 	}
@@ -122,9 +124,9 @@ func TestPassphraseTriesSurviveARestart(t *testing.T) {
 	}
 	// A file holding null reads as no wrong tries yet.
 	noErr(t, os.WriteFile(path, []byte("null"), 0o600))
-	e.m.mu.Lock()
+	e.m.backups.triesMu.Lock()
 	e.m.backups.tries = nil
-	e.m.mu.Unlock()
+	e.m.backups.triesMu.Unlock()
 	noErr(t, json.Unmarshal(e.ts.want(t, http.StatusOK, http.MethodPost, "/api/backups/"+id+"/preview", `{"passphrase":"wrong"}`, e.auth).Body.Bytes(), &p))
 	if p.TriesLeft != backupTries-1 {
 		t.Fatalf("tries left after a null file = %d", p.TriesLeft)
@@ -139,17 +141,44 @@ func TestTryNotTakenWhenItCannotBeSaved(t *testing.T) {
 	noErr(t, err)
 	// A folder in the file's place makes every save fail.
 	writeBackupFile(t, filepath.Join(dir, triesFileName, "x"), "")
-	e.m.mu.Lock()
+	e.m.backups.triesMu.Lock()
 	e.m.backups.tries = map[string]int{}
-	e.m.mu.Unlock()
+	e.m.backups.triesMu.Unlock()
 	if err := e.m.takeTry("key"); err == nil {
 		t.Fatal("a try that could not be saved was taken")
 	}
-	e.m.mu.Lock()
+	e.m.backups.triesMu.Lock()
 	_, taken := e.m.backups.tries["key"]
-	e.m.mu.Unlock()
+	e.m.backups.triesMu.Unlock()
 	if taken {
 		t.Fatal("the unsaved try stayed taken in memory")
+	}
+}
+
+// A disk that answers slowly holds up the unlock alone, not the rest of the
+// service.
+func TestASlowTriesFileDoesNotStopTheService(t *testing.T) {
+	t.Parallel()
+	e := newBackupEnv(t, true, nil)
+	dir, err := e.m.backupsDir()
+	noErr(t, err)
+	// The read of a pipe waits for what the test writes to it.
+	path := filepath.Join(dir, triesFileName)
+	noErr(t, syscall.Mkfifo(path, 0o600))
+	took := make(chan error, 1)
+	go func() { took <- e.m.takeTry("key") }()
+	pipe, err := os.OpenFile(path, os.O_WRONLY, 0)
+	noErr(t, err)
+	defer func() { _ = pipe.Close() }()
+	listed := make(chan struct{})
+	go func() { e.m.List(); close(listed) }()
+	within(t, "the list of Threads during the read", listed)
+	_, err = pipe.WriteString("{}")
+	noErr(t, err)
+	noErr(t, pipe.Close())
+	noErr(t, <-took)
+	if data, err := os.ReadFile(path); err != nil || string(data) != fmt.Sprintf(`{"key":%d}`, backupTries-1) {
+		t.Fatalf("saved tries = %s, %v", data, err)
 	}
 }
 
