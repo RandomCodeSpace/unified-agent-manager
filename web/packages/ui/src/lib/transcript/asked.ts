@@ -256,7 +256,7 @@ export function questionOf(
       // A bare "answered" is the service's state word, not the answer: the text is not recorded here.
       const text = (interaction!.resolution ?? '').replace(RESOLVED, '').trim();
       if (text && !/^answered$/i.test(text)) return answered(q, text);
-      const sent = sentForms.get(interaction!.id);
+      const sent = sentForms.get(interaction!.id)?.answers;
       return answered(q, sent ? sentWords(q, sent) : '');
     }
     case 'rejected':
@@ -277,11 +277,11 @@ export function questionOf(
 }
 
 /** MCP form answers sent from this page, by interaction ID. The service keeps only "answered" for them, so they last until a reload (the last ones sent). */
-const sentForms = keptMap<string[][]>(200);
+const sentForms = keptMap<{ thread: string; answers: string[][] }>(200);
 
 /** Keeps the answers this page sent to an MCP form, so its settled card reads them. */
-export function rememberFormAnswers(ix: Interaction, answers: string[][] | undefined) {
-  if (ix.elicitation?.mode === 'form' && answers) sentForms.set(ix.id, answers);
+export function rememberFormAnswers(thread: string, ix: Interaction, answers: string[][] | undefined) {
+  if (ix.elicitation?.mode === 'form' && answers) sentForms.set(ix.id, { thread, answers });
 }
 
 /** A sent form in words: one field's value, or each field's label and value. */

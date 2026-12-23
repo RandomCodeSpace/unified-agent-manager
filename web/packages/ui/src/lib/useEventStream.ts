@@ -5,6 +5,7 @@ import {
   type ApiClient,
   type Aside,
   type SessionDetail,
+  type SessionSummary,
   type SnapshotData,
   type ThreadData,
   type UpdateData,
@@ -42,6 +43,7 @@ export function useEventStream({
   api,
   auth,
   selectedId,
+  listed,
   dispatch,
   recentTasks,
   sweptMembership,
@@ -57,6 +59,8 @@ export function useEventStream({
   api: ApiClient;
   auth: Auth;
   selectedId: string | null;
+  /** The Threads on screen now: a removed Project does not name its own. */
+  listed: RefObject<readonly SessionSummary[]>;
   dispatch: Dispatch<Action>;
   recentTasks: RecentTasks;
   sweptMembership: RefObject<SweptMembership>;
@@ -320,6 +324,8 @@ export function useEventStream({
             // Storage unavailable: nothing to remove.
           }
         }
+        if (data.name === 'project_removed')
+          for (const s of listed.current) if (s.project_id === data.project_id) forgetThread(s.id);
         // A rewind may drop recorded events that cached archive pages still hold.
         if (data.name === 'session' && data.session.rewind) forgetArchive(data.session.id);
         // Invalidations precede React's commit. A click in between must not
@@ -385,6 +391,7 @@ export function useEventStream({
     checkVersion,
     recentTasks,
     api,
+    listed,
     FILTER_KEY,
     LOOKED_KEY,
     dispatch,

@@ -3,14 +3,26 @@
 // draft and an answer that is not sent live in lib/drafts.ts and in their forms.
 
 const caches = new Set<Map<string, unknown>>();
+/** The last Threads that were removed: one still on screen writes its place as it goes. */
+const removed = new Set<string>();
 
-/** A Map of the last `limit` entries that were set. An entry of a Thread has the Thread's id as its key, or first in it, before a space. */
-export function keptMap<T>(limit: number): Map<string, T> {
+/** The Thread an entry is of: the value's `thread`, else the key, or what is first in it, before a space. */
+const threadOf = (key: string, value: unknown) =>
+  (value as { thread?: string } | undefined)?.thread ?? key.split(' ', 1)[0];
+
+/** A Map of the last `limit` entries that were set. One that says `keep` stays over the limit. */
+export function keptMap<T>(limit: number, keep: (value: T) => boolean = () => false): Map<string, T> {
   const map = new (class extends Map<string, T> {
     override set(key: string, value: T) {
+      if (removed.has(threadOf(key, value))) return this;
       this.delete(key);
       super.set(key, value);
-      if (this.size > limit) this.delete(this.keys().next().value!);
+      if (this.size <= limit) return this;
+      for (const [old, held] of this) {
+        if (old === key || keep(held)) continue;
+        this.delete(old);
+        break;
+      }
       return this;
     }
   })();
@@ -20,5 +32,12 @@ export function keptMap<T>(limit: number): Map<string, T> {
 
 /** A Thread was removed: every cache lets go of what it held of it. */
 export function forgetThread(id: string) {
-  for (const map of caches) for (const key of map.keys()) if (key.split(' ', 1)[0] === id) map.delete(key);
+  removed.add(id);
+  if (removed.size > 100) removed.delete(removed.keys().next().value!);
+  for (const map of caches) for (const [key, value] of map) if (threadOf(key, value) === id) map.delete(key);
+}
+
+/** Signed out: nothing of any Thread stays. */
+export function clearKept() {
+  for (const map of caches) map.clear();
 }

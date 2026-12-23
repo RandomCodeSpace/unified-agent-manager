@@ -53,6 +53,7 @@ import {
 } from './lib/tasks';
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
+import { clearKept } from './lib/kept';
 import { RecentTasks } from './lib/recentTasks';
 import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from './components/taskActions';
 import { saveBlob } from './lib/assist';
@@ -236,11 +237,12 @@ export default function App() {
   useEffect(() => {
     if (auth !== 'in') recentTasks.clear();
   }, [auth, recentTasks]);
-  // Signed out for any reason (sign-out, a 401, sign-in required): no transcript stays in this browser.
+  // Signed out for any reason (sign-out, a 401, sign-in required): no transcript stays in this browser, nor what the page remembers of one.
   useEffect(() => {
     if (auth === 'out') {
       sweptMembership.current = null;
       clearArchive();
+      clearKept();
     }
   }, [auth]);
 
@@ -276,10 +278,15 @@ export default function App() {
   const viewOpen = settingsOpen || !!routinesFor;
   const viewShown = useRef(false);
   const { markLooked, opened } = useLookedMarks({ selectedId: state.selectedId, viewOpen, viewShown, LOOKED_KEY });
+  const listed = useRef(state.sessions);
+  useLayoutEffect(() => {
+    listed.current = state.sessions;
+  }, [state.sessions]);
   const setStreamKey = useEventStream({
     api,
     auth,
     selectedId: state.selectedId,
+    listed,
     dispatch,
     recentTasks,
     sweptMembership,

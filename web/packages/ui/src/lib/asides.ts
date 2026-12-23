@@ -1,5 +1,6 @@
 // The asides (`/btw`) this page knows, by Thread: the event stream keeps them, and AskAside.tsx shows them.
 import type { ApiClient, Aside, AsideAnswer } from '../api';
+import { keptMap } from './kept';
 
 /** Its answer is still on the way. */
 export const waits = (a: LocalAside | null) => !!a && !a.answer && a.error === undefined;
@@ -34,7 +35,8 @@ export const subscribe = (fn: () => void) => {
 export const readOf = (owner: object, task: string) => pages.get(owner)?.get(task) ?? NONE;
 export function write(owner: object, task: string, change: (t: TaskAsides) => TaskAsides) {
   let page = pages.get(owner);
-  if (!page) pages.set(owner, (page = new Map()));
+  // One the Task has not kept is the owner's own question: it stays.
+  if (!page) pages.set(owner, (page = keptMap<TaskAsides>(100, (t) => !!t.local)));
   page.set(task, change(readOf(owner, task)));
   listeners.forEach((fn) => fn());
 }
@@ -64,6 +66,6 @@ export function keepAside(owner: ApiClient, task: string, aside: Aside) {
 export function rereadAsides(owner: ApiClient) {
   const page = pages.get(owner);
   if (!page) return;
-  for (const [task, t] of page) if (t.read !== 'no') page.set(task, { ...t, read: 'no' });
+  for (const [task, t] of [...page]) if (t.read !== 'no') page.set(task, { ...t, read: 'no' });
   listeners.forEach((fn) => fn());
 }

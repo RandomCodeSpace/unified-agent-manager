@@ -108,7 +108,7 @@ export function useAnswer({
     setNotice(null);
     try {
       const answered = await api.respond(session.id, answering.interaction.id, answer);
-      if (!answer.plan && !secret) rememberFormAnswers(answering.interaction, answer.answers);
+      if (!answer.plan && !secret) rememberFormAnswers(session.id, answering.interaction, answer.answers);
       // If the stream settled first, the disabled composer holds either the restored draft or the submitted answer.
       const asked = askedNow();
       if (asked === answering.interaction.id || (asked === null && !kept.hasParkedDraft)) clearBuffer();

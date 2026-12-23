@@ -74,7 +74,7 @@ export function InteractionCard({
     setNote(null);
     try {
       const next = await api.respond(session.id, interaction.id, answer);
-      rememberFormAnswers(interaction, answer.answers);
+      rememberFormAnswers(session.id, interaction, answer.answers);
       onUpdate(next);
     } catch (e) {
       if (isStatus(e, 409)) setNote('This request was already answered elsewhere.');
