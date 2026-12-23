@@ -352,6 +352,26 @@ test('fifty steps of a turn draw nothing of it and make no new observer', async 
   expect(observers).toBe(made + 2);
 });
 
+test('a streamed word goes through the items of the page alone, not through the index of the whole thread', async () => {
+  const session = thread(12, 3);
+  const index = [...session.items];
+  const timings = [{ user_item_id: 'm12', woke: true }];
+  const looks = [vi.spyOn(index, 'filter'), vi.spyOn(timings, 'flatMap')];
+  const said = (text: string) =>
+    ({
+      ...session,
+      items: [...session.items, { id: 'a', kind: 'assistant', time: start.toISOString(), text }],
+      history_index: index,
+      turn_timings: timings,
+    }) as unknown as SessionDetail;
+  const { rerender } = render(pane(said('One')));
+  await rail();
+  const before = looks.map((look) => look.mock.calls.length);
+  rerender(pane(said('One two')));
+  rerender(pane(said('One two three')));
+  expect(looks.map((look) => look.mock.calls.length)).toEqual(before);
+});
+
 test('a streamed word draws nothing of it, and a rewind takes its messages away', async () => {
   const session = thread(12, 3);
   const { rerender } = render(pane(session));

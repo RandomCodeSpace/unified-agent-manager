@@ -36,10 +36,12 @@ export function RailSlot({
 }>) {
   const room = useMedia(ROOM);
   // Each step of a turn gives a new index and new timings: the lists stay the same until a message comes or goes.
-  const loaded = useSameList((session.history_index ?? session.items).filter(isRealUserTurn));
-  const said = useSameList(session.items.filter(isRealUserTurn));
-  const others = useSameList(othersMessages(session.turn_timings));
-  const turns = useSameList(drawnTurns(items));
+  // A streamed word gives new items alone, so only the lists made of them are made again.
+  const index = session.history_index ?? session.items;
+  const loaded = useSameList(useMemo(() => index.filter(isRealUserTurn), [index]));
+  const said = useSameList(useMemo(() => session.items.filter(isRealUserTurn), [session.items]));
+  const others = useSameList(useMemo(() => othersMessages(session.turn_timings), [session.turn_timings]));
+  const turns = useSameList(useMemo(() => drawnTurns(items), [items]));
   const messages = useMemo(
     () => ownMessages(session.outline, loaded, others, said),
     [session.outline, loaded, others, said],
