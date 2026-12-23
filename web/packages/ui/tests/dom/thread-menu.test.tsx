@@ -113,6 +113,14 @@ test('on a phone the menu always has what the work column holds: the row above t
   expect(menu.getByRole('menuitem', { name: /^Published pages/ })).toBeTruthy();
 });
 
+test('on a phone a thread whose project is gone has no project settings', async () => {
+  onPhone();
+  seed('t3', { project_id: 'gone' });
+  const { user } = await openTask('t3');
+  const menu = await openMenu(user, 'Thread actions');
+  expect(menu.queryByRole('menuitem', { name: 'Project settings…' })).toBeNull();
+});
+
 test('beside a question, whose row has no place for the ring, More actions opens the Tools', async () => {
   const { user } = await openTask('t2').catch(() => ({ user: userEvent.setup() }));
   const more = await openMenu(user, 'More actions');

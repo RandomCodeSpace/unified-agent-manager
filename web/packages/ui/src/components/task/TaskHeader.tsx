@@ -401,12 +401,12 @@ export const TaskHeader = memo(
       });
     // A phone has Search behind the list of threads: three steps from here, where a desktop has two.
     const { editProject } = actions;
-    if (phone && editProject)
+    if (phone && editProject && project)
       onPhone.push({
         key: 'project-settings',
         label: 'Project settings…',
         icon: <Settings />,
-        onSelect: () => editProject(session.project_id),
+        onSelect: () => editProject(project.id),
       });
     const items = taskMenuItems(session, actions, 'header', { work, web, phone: onPhone });
     const renamable = canRename(session, actions);
