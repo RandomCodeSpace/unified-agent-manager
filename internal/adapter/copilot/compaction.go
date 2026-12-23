@@ -33,6 +33,13 @@ func (c *conversation) observeCompactionLocked(ev copilot.SessionEvent, agentID 
 	}
 	switch ev.Data.(type) {
 	case *rpc.AssistantTurnStartData, *rpc.AssistantMessageData, *rpc.ToolExecutionStartData:
+	case *rpc.AbortData:
+		// Outside a turn it was /compact, which this ended. In one, the turn's
+		// end follows. A session.idle says nothing: it can be an earlier turn's.
+		if !c.turnRunning {
+			c.endCompactionLocked()
+		}
+		return
 	default:
 		return
 	}
@@ -43,11 +50,11 @@ func (c *conversation) observeCompactionLocked(ev copilot.SessionEvent, agentID 
 	}
 }
 
-// endBackgroundCompactionLocked ends, with the main turn, a compaction in
-// the background: the CLI reports its end as the turn ends, and one never
-// reported must not mark the next turn.
-func (c *conversation) endBackgroundCompactionLocked() {
-	if c.compaction == compactionBackground {
+// endCompactionLocked ends a compaction with the main turn, or with the
+// abort of /compact: the CLI reports its end as the turn ends, and one never
+// reported must not mark the next turn or hold the conversation.
+func (c *conversation) endCompactionLocked() {
+	if c.compaction != compactionNone {
 		c.compaction = compactionNone
 		c.emitLocked(agentapi.Event{Kind: agentapi.EventCompaction})
 	}

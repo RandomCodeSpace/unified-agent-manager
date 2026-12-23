@@ -410,3 +410,49 @@ func TestWebFusionDraftsAreForgotten(t *testing.T) {
 		})
 	}
 }
+
+// A compaction that holds the conversation ends with what stopped it, also
+// when the CLI never reports its end: else the Thread would take no message
+// and send nothing from its queue.
+func TestWebAStoppedCompactionHoldsNothing(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		turn bool
+		end  copilot.SessionEvent
+	}{
+		"the turn is aborted": {true, ev("end", &rpc.AssistantIdleData{Aborted: option(true)})},
+		"the turn ends":       {true, ev("end", &rpc.AssistantIdleData{})},
+		"compact is aborted":  {false, ev("end", &rpc.AbortData{Reason: rpc.AbortReasonUserInitiated})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := openWeb(t)
+			compacting := func() (on bool) {
+				for _, e := range h.sink.all() {
+					if e.Kind == agentapi.EventCompaction {
+						on = e.Compacting || e.CompactingBackground
+					}
+				}
+				return on
+			}
+			if tc.turn {
+				startTurn(t, h)
+			}
+			h.fs.onEvent(ev("compact", &rpc.SessionCompactionStartData{}))
+			if !compacting() {
+				t.Fatal("the compaction does not show")
+			}
+			if tc.turn {
+				// Of an earlier turn, or late: it says nothing of this one.
+				h.fs.onEvent(agentEv("child", "child", &rpc.AbortData{Reason: rpc.AbortReasonUserInitiated}))
+				if !compacting() {
+					t.Fatal("a subagent's abort ended the compaction")
+				}
+			}
+			h.fs.onEvent(tc.end)
+			if compacting() {
+				t.Fatal("the conversation compacts for good")
+			}
+		})
+	}
+}

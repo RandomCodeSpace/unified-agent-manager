@@ -180,7 +180,7 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 	c.callsEndedLocked("")
 	clear(c.tr.live) // drafts Copilot Fusion never recorded
 	c.act = activity{}
-	c.endBackgroundCompactionLocked()
+	c.endCompactionLocked()
 	turn.StallGaveUp, turn.Stalled = c.stall.retries > 1, c.stall.retries > 0
 	turn.Reconnects, c.reconnects = c.reconnects, 0
 	turn.ModelRetries, c.modelRetries = c.modelRetries, nil
