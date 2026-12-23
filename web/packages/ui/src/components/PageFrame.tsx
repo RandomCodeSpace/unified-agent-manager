@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError } from '../api';
-import { linkedPage } from '../lib/framedPage';
+import { linkedPage, restPage } from '../lib/framedPage';
 import { currentScheme, useScheme } from '../lib/theme';
 import { Button } from './ui/button';
 
@@ -34,7 +34,7 @@ const pressed = (frame: HTMLIFrameElement) =>
  * A page of the Thread in its sandboxed frame. The sandbox gives the page an origin of its own, so the app cannot look
  * into it; the page's messages say that it runs, how high it is and which page of its folder a link opens. A page that
  * loads and does not answer is asked for once more, and what is wrong with it, or that it does not begin, stands in the
- * frame's place.
+ * frame's place. Behind another tab of the panel (a hidden Activity) the page rests.
  */
 export function PageFrame({
   url,
@@ -60,31 +60,55 @@ export function PageFrame({
   const [failure, setFailure] = useState<string | null>(null);
   const scheme = useScheme();
   const page = useRef<HTMLIFrameElement>(null);
+  /** The address of the page in the frame. */
+  const shown = useRef(url);
+  // True from the app's own request until the page answers: what the page itself opens later is not watched.
+  const waiting = useRef(true);
   useEffect(() => tellScheme(page.current), [scheme]);
+  // A page that cannot rest, or had not begun, is out of the document until its tab comes back, and loads again then.
+  const [out, setOut] = useState(false);
+  const wake = useRef(() => {});
+  useEffect(() => {
+    wake.current();
+    return () => {
+      const frame = page.current;
+      if (!frame?.isConnected) return;
+      const leave = () => {
+        setAddress(shown.current);
+        setOut(true);
+        wake.current = () => setOut(false);
+      };
+      if (!name || waiting.current) leave();
+      else wake.current = restPage(frame, leave);
+    };
+  }, [name]);
   const attach = useCallback(
     (frame: HTMLIFrameElement | null) => {
-      if (!frame || !name) return;
-      page.current = frame;
+      if (!frame) return;
+      // It is the same one, with its page, as its tab comes back.
+      if (page.current !== frame) {
+        page.current = frame;
+        shown.current = address;
+        waiting.current = true;
+      }
+      if (!name) return;
       const check = new AbortController();
-      let shown = address;
-      // True from the app's own request until the page answers: what the page itself opens later is not watched.
-      let waiting = false;
       let timer = 0;
       let limit = 0;
       const settle = (reason?: string) => {
-        if (!waiting || check.signal.aborted) return;
-        waiting = false;
+        if (!waiting.current || check.signal.aborted) return;
+        waiting.current = false;
         window.clearTimeout(limit);
         if (reason === undefined) return;
-        setAddress(shown);
+        setAddress(shown.current);
         setFailure(reason);
       };
       const wait = () => {
-        waiting = true;
+        waiting.current = true;
         window.clearTimeout(limit);
         limit = window.setTimeout(() => settle(`It did not start within ${START_MS / 1000} seconds.`), START_MS);
       };
-      wait();
+      if (waiting.current) wait();
       const receive = (event: MessageEvent) => {
         // The sandbox gives each page of the frame this origin.
         if (event.source !== frame.contentWindow || event.origin !== 'null') return;
@@ -97,7 +121,7 @@ export function PageFrame({
         else if (type === 'uam:page-link' && !still && pressed(frame)) {
           const next = linkedPage(url, link);
           if (!next) return;
-          shown = next;
+          shown.current = next;
           wait();
           // Not through state: a page that the reader left with Back opens again from the same link.
           frame.src = next;
@@ -106,9 +130,9 @@ export function PageFrame({
       const loaded = () => {
         window.clearTimeout(timer);
         timer = window.setTimeout(() => {
-          if (!waiting) return;
+          if (!waiting.current) return;
           // A picture or a text file of the folder has no script that answers; a page has.
-          api.filePreview(shown, check.signal).then(
+          api.filePreview(shown.current, check.signal).then(
             (file) => settle(file.kind === 'html' ? '' : undefined),
             (error: unknown) => settle(describeError(error)),
           );
@@ -117,7 +141,6 @@ export function PageFrame({
       window.addEventListener('message', receive);
       frame.addEventListener('load', loaded);
       return () => {
-        page.current = null;
         window.removeEventListener('message', receive);
         frame.removeEventListener('load', loaded);
         window.clearTimeout(timer);
@@ -133,6 +156,7 @@ export function PageFrame({
         <PageFailure reason={failure} onRetry={() => setFailure(null)} />
       </div>
     );
+  if (out) return null;
   return (
     <iframe
       ref={attach}

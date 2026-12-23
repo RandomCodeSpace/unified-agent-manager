@@ -775,7 +775,10 @@ test('a page that did not change keeps its frame as its tab comes back, and one 
   const reads = serveFile(now);
   const target: PreviewTarget = { url: '/f/index.html', name: 'index.html', path: 'index.html', frameable: true };
   const view = render(<OpenFile target={target} />);
-  const frame = await screen.findByTitle('Preview index.html');
+  const frame = await screen.findByTitle<HTMLIFrameElement>('Preview index.html');
+  window.dispatchEvent(
+    new MessageEvent('message', { source: frame.contentWindow, origin: 'null', data: { type: 'uam:page-ready' } }),
+  );
   const back = async () => {
     const before = reads();
     view.rerender(<OpenFile target={target} behind />);

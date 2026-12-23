@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Activity } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PageFrame } from '../../src/components/PageFrame';
 import { linkedPage } from '../../src/lib/framedPage';
@@ -189,6 +190,99 @@ test('a picture that a link opens is no failure', async () => {
   await loaded();
   expect(asked).toHaveLength(1);
   expect(frame()).toBeTruthy();
+});
+
+/** A page of the panel, whose tab is in front or behind another one. */
+function inTab(name: 'uam-page' | undefined = 'uam-page') {
+  const tab = (front: boolean) => (
+    <Activity mode={front ? 'visible' : 'hidden'}>
+      <PageFrame url={PUBLISHED} name={name} title="Page" sandbox="allow-scripts" />
+    </Activity>
+  );
+  const view = render(tab(true));
+  const frame = () => screen.getByTitle<HTMLIFrameElement>('Page');
+  const told: unknown[] = [];
+  const window_ = { postMessage: (message: unknown) => void told.push(message) } as Window;
+  const watch = () => {
+    told.length = 0;
+    Object.defineProperty(frame(), 'contentWindow', { value: window_, configurable: true });
+  };
+  watch();
+  return {
+    frame,
+    told,
+    watch,
+    show: (front: boolean) => view.rerender(tab(front)),
+    say: (type: string, more: object = {}) =>
+      act(
+        () =>
+          void window.dispatchEvent(
+            new MessageEvent('message', { source: window_, data: { type, ...more }, origin: 'null' }),
+          ),
+      ),
+    wait: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
+  };
+}
+
+test('behind another tab a page rests, and it is the same page as its tab comes back', async () => {
+  const { frame, told, show, say, wait } = inTab();
+  say('uam:page-ready');
+  const page = frame();
+  told.length = 0;
+  show(false);
+  expect(told).toEqual([{ type: 'uam:page-rest', rest: true }]);
+  say('uam:page-rests');
+  await wait(60_000);
+  expect(page.isConnected).toBe(true);
+  told.length = 0;
+  show(true);
+  expect(told).toContainEqual({ type: 'uam:page-rest', rest: false });
+  say('uam:page-ready');
+  // It started long ago: nothing waits for that again.
+  await wait(60_000);
+  expect(frame()).toBe(page);
+  // Back before it answered it stays as well.
+  show(false);
+  show(true);
+  await wait(60_000);
+  expect(frame()).toBe(page);
+});
+
+test('what cannot rest is taken out behind another tab, and loads again where the reader was', async () => {
+  const { frame, show, say, wait, watch } = inTab();
+  // It has not begun, so there is nothing to keep.
+  show(false);
+  expect(document.querySelector('iframe')).toBeNull();
+  show(true);
+  watch();
+  say('uam:page-ready');
+  frame().focus();
+  say('uam:page-link', link('chart.png'));
+  answer = () => new Response(null, { headers: { 'Content-Type': 'image/png' } });
+  fireEvent.load(frame());
+  await wait(1100);
+  const picture = frame();
+  show(false);
+  await wait(2900);
+  expect(picture.isConnected).toBe(true);
+  await wait(200);
+  expect(document.querySelector('iframe')).toBeNull();
+  show(true);
+  expect(frame().getAttribute('src')).toBe(`${PUBLISHED}chart.png`);
+  // It gets its whole time to begin.
+  await wait(14_900);
+  expect(frame()).toBeTruthy();
+  await wait(200);
+  expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+test('a temporary file is not in the page behind another tab', () => {
+  const { frame, show } = inTab(undefined);
+  expect(frame()).toBeTruthy();
+  show(false);
+  expect(document.querySelector('iframe')).toBeNull();
+  show(true);
+  expect(frame().getAttribute('src')).toBe(PUBLISHED);
 });
 
 test('a frame without a name watches nothing', async () => {

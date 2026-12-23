@@ -165,6 +165,52 @@ test("two things opened from the work column stand side by side, and the column'
   await expect(column).toBeVisible();
 });
 
+test('a page behind another tab rests, and comes back as the reader left it', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const busy = `<!doctype html><input aria-label="Name"><p id="ticks">0</p><script>
+    const ticks = document.getElementById('ticks');
+    setInterval(() => (ticks.textContent = Number(ticks.textContent) + 1), 50);
+  </script>`;
+  model.toolRound(
+    'write a page',
+    [{ id: 'call_page', name: 'create', arguments: { path: path.join(workdir, 'busy.html'), file_text: busy } }],
+    'Wrote `busy.html`.',
+  );
+  await startYoloThread(page, project, 'write a page');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await openChanges(page);
+  const changes = await changesPanel(page);
+  await conversation(page).getByRole('link', { name: 'Open busy.html', exact: true }).click();
+  // Found also while its tab is behind the other one.
+  const frame = page.getByTitle('Preview busy.html');
+  const view = frame.contentFrame();
+  const ticks = async () => Number(await view.locator('#ticks').textContent());
+  await view.getByRole('textbox', { name: 'Name' }).fill('half a form');
+  await expect.poll(ticks).toBeGreaterThan(2);
+
+  await page.getByRole('tab', { name: 'Changes' }).click();
+  await expect(changes).toBeVisible();
+  await expect(frame).toBeHidden();
+  /** How often it ticks in the time of ten ticks. */
+  const pace = async () => {
+    const before = await ticks();
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+    return (await ticks()) - before;
+  };
+  await expect.poll(pace).toBe(0);
+  const rested = await ticks();
+
+  await page.getByRole('tab', { name: 'busy.html' }).click();
+  await expect(view.getByRole('textbox', { name: 'Name' })).toHaveValue('half a form');
+  expect(await ticks()).toBeGreaterThanOrEqual(rested);
+  await expect.poll(pace).toBeGreaterThan(2);
+});
+
 test('a comment that is not written to its end outlives a sixth tab, another thread and a narrow window', async ({
   page,
   project,

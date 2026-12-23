@@ -14,11 +14,105 @@
     script.dispatchEvent(new Event("load"));
   };
 
+  // A page at rest: nothing in it moves, runs or sounds, so it costs no processor time and asks for nothing. It goes on
+  // where it was. The page of a browser tab of its own has no one to tell it so.
+  if (parent === window) return;
+  const later = setTimeout.bind(window);
+  const forget = clearTimeout.bind(window);
+  // What the page has asked for, by the number it got. It stops at rest, and starts again when the page plays.
+  const tasks = new Map();
+  let still = false;
+  let last = 0;
+  for (const [name, cancel] of [
+    ["requestAnimationFrame", "cancelAnimationFrame"],
+    ["setTimeout", "clearTimeout"],
+    ["setInterval", "clearInterval"],
+  ]) {
+    const start = window[name].bind(window);
+    const end = window[cancel].bind(window);
+    window[name] = (run, ...rest) => {
+      const id = ++last;
+      let now;
+      const call = (...values) => {
+        if (name !== "setInterval") tasks.delete(id);
+        if (typeof run === "function") run(...values);
+        else later(run); // Text, which the browser runs itself.
+      };
+      const task = { start: () => (now = start(call, ...rest)), end: () => end(now) };
+      tasks.set(id, task);
+      if (!still) task.start();
+      return id;
+    };
+    window[cancel] = (id) => {
+      tasks.get(id)?.end();
+      tasks.delete(id);
+    };
+  }
+  // What sounds without an element in the page.
+  const loose = new Set();
+  const start = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    loose.add(this);
+    this.addEventListener("pause", () => loose.delete(this), { once: true });
+    return start.call(this);
+  };
+  const sounds = new Set();
+  if (window.AudioContext)
+    window.AudioContext = class extends AudioContext {
+      constructor(...options) {
+        super(...options);
+        sounds.add(this);
+      }
+    };
+  const pause = document.createElement("style");
+  pause.textContent = "*, *::before, *::after { animation-play-state: paused !important; transition: none !important }";
+  let held = [];
+  // The pages in the page rest with it.
+  const pass = (rest) => {
+    for (const frame of document.querySelectorAll("iframe"))
+      frame.contentWindow?.postMessage({ type: "uam:page-rest", rest }, "*");
+  };
+  const stop = () => {
+    if (still) return;
+    still = true;
+    for (const task of tasks.values()) task.end();
+    const films = [...new Set([...document.querySelectorAll("video, audio"), ...loose])].filter((film) => !film.paused);
+    held = [...document.getAnimations().filter((animation) => animation.playState === "running"), ...films];
+    for (const moving of held) moving.pause();
+    for (const sound of sounds) {
+      if (sound.state !== "running") continue;
+      sound.suspend();
+      held.push({ play: () => sound.resume() });
+    }
+    if (window.speechSynthesis?.speaking) {
+      speechSynthesis.pause();
+      held.push({ play: () => speechSynthesis.resume() });
+    }
+    for (const drawing of document.querySelectorAll("svg")) drawing.pauseAnimations();
+    document.documentElement.append(pause);
+    pass(true);
+  };
+  const go = () => {
+    if (!still) return;
+    still = false;
+    pause.remove();
+    for (const drawing of document.querySelectorAll("svg")) drawing.unpauseAnimations();
+    for (const moving of held) moving.play()?.catch(() => {});
+    for (const task of [...tasks.values()]) task.start();
+    pass(false);
+  };
+  const tell = (message) => parent.postMessage(message, "*");
+  addEventListener("message", (event) => {
+    if (event.source !== parent || event.data?.type !== "uam:page-rest") return;
+    if (event.data.rest) stop();
+    else go();
+    tell({ type: event.data.rest ? "uam:page-rests" : "uam:page-ready" });
+  });
+
   // Only the app's own frames have these names. The sandbox keeps the app from looking into
   // the page, so the page tells it what it must know.
   const [kind, scheme] = window.name.split(" ");
   if (kind !== "uam-inline" && kind !== "uam-page") return;
-  const tell = (message) => parent.postMessage(message, "*");
   // The theme on UAM's screen, which can be another one than the computer's (artifact_theme.css).
   const show = (scheme) => document.documentElement.setAttribute("data-uam-scheme", scheme);
   show(scheme);
@@ -37,60 +131,12 @@
       }).observe(root);
     });
     // The card shows the page as a picture. It plays for 3 s after its load and again when the reader sees it, so what
-    // a chart draws first is there; then nothing in it moves or runs, so an endless animation costs no processor time.
-    // A page that gets another size plays again: a chart clears itself then.
-    const later = setTimeout.bind(window);
-    const forget = clearTimeout.bind(window);
-    // What the page has asked for, by the number it got. It stops at rest, and starts again when the page plays.
-    const tasks = new Map();
-    let still = false;
-    let last = 0;
-    for (const [name, cancel] of [
-      ["requestAnimationFrame", "cancelAnimationFrame"],
-      ["setTimeout", "clearTimeout"],
-      ["setInterval", "clearInterval"],
-    ]) {
-      const start = window[name].bind(window);
-      const end = window[cancel].bind(window);
-      window[name] = (run, ...rest) => {
-        const id = ++last;
-        let now;
-        const call = (...values) => {
-          if (name !== "setInterval") tasks.delete(id);
-          run(...values);
-        };
-        const task = { start: () => (now = start(call, ...rest)), end: () => end(now) };
-        tasks.set(id, task);
-        if (!still) task.start();
-        return id;
-      };
-      window[cancel] = (id) => {
-        tasks.get(id)?.end();
-        tasks.delete(id);
-      };
-    }
-    const pause = document.createElement("style");
-    pause.textContent = "*, *::before, *::after { animation-play-state: paused !important; transition: none !important }";
-    let held = [];
+    // a chart draws first is there; then it rests. A page that gets another size plays again: a chart clears itself then.
     let timer = 0;
-    const stop = () => {
-      still = true;
-      for (const task of tasks.values()) task.end();
-      const films = [...document.querySelectorAll("video, audio")].filter((film) => !film.paused);
-      held = [...document.getAnimations().filter((animation) => animation.playState === "running"), ...films];
-      for (const moving of held) moving.pause();
-      for (const drawing of document.querySelectorAll("svg")) drawing.pauseAnimations();
-      document.documentElement.append(pause);
-    };
     const play = () => {
       forget(timer);
       timer = later(stop, 3000);
-      if (!still) return;
-      still = false;
-      pause.remove();
-      for (const drawing of document.querySelectorAll("svg")) drawing.unpauseAnimations();
-      for (const moving of held) moving.play()?.catch(() => {});
-      for (const task of [...tasks.values()]) task.start();
+      go();
     };
     // A file that never comes keeps the load event back.
     const loaded = new Promise((done) => {
