@@ -64,8 +64,7 @@ function ArrivalLine({
           className={cn('size-3 shrink-0 text-faint transition-transform duration-120 ease-app', open && 'rotate-z-90')}
         />
       )}
-      {note}
-      <span className="shrink-0 text-stamp tabular-nums">{end}</span>
+      {note && <> {note}</>} <span className="shrink-0 text-stamp tabular-nums">{end}</span>
     </>
   );
   const REST = 'flex min-w-0 flex-1 items-center gap-1.5 pointer-coarse:min-h-11';

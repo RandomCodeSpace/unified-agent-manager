@@ -6,6 +6,7 @@ import { SubagentScope } from '../../src/components/Subagents';
 import { Transcript } from '../../src/components/Transcript';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { peerText } from '../../src/lib/transcript';
+import { joinedWords } from './look';
 
 beforeEach(() => {
   vi.spyOn(api, 'receipts').mockResolvedValue({});
@@ -150,6 +151,7 @@ test('a subagent that ended by itself gets a line before the words that follow',
   const [line] = lines();
   expect(lines()).toHaveLength(1);
   const rest = within(line).getByRole('button', { name: 'Link check finished: 63 links, one is broken 1m 40s' });
+  expect(joinedWords(rest)).toEqual([]);
   const text = container.textContent;
   expect(text.indexOf('I started the check.')).toBeLessThan(text.indexOf('Link check'));
   expect(text.indexOf('Link check')).toBeLessThan(text.indexOf('One link is broken.'));
