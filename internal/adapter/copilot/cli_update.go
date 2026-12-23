@@ -101,15 +101,20 @@ func locateCLI(ctx context.Context) (cliInstall, error) {
 // user, when npm installed it; else from the published releases.
 func (p *webProvider) CLIRelease(ctx context.Context) (agentapi.CLIRelease, error) {
 	var rel agentapi.CLIRelease
-	inst, err := locateCLI(ctx)
+	path, err := resolveCopilot()
 	if err != nil {
 		return rel, err
 	}
-	if rel.Installed, err = askVersion(ctx, inst.path); err != nil {
+	// Before npm is asked: the installed version is known without its answer.
+	if rel.Installed, err = askVersion(ctx, path); err != nil {
 		return rel, err
 	}
 	if belowMinimum(rel.Installed) {
 		rel.Minimum = minCLIVersion
+	}
+	inst, err := locateCLI(ctx)
+	if err != nil {
+		return rel, err
 	}
 	latest, err := latestRelease(ctx, inst.npm)
 	if err != nil {
