@@ -35,6 +35,9 @@ any tab wins. If automatic approval fails, UAM reports it and retries
 once if the request still qualifies. You can answer a pending request
 yourself.
 
+A question, plan or request that just appeared ignores Enter for a
+moment, so a key you pressed for something else cannot answer it.
+
 For a question, check the preselected recommendation before pressing
 Enter or **Answer**. You can select an option, tick multiple choices
 when offered, or type your own answer. Typing replaces your selection
@@ -54,7 +57,8 @@ tick once you have opened it and it has an answer. A recommendation you
 have not looked at yet shows as **Recommended picked**. Clicking an option
 opens the next question you have not answered. Double-clicking opens the
 next question you have not opened, or sends the answers once you have
-opened them all. Enter or **Answer** sends every answer at once.
+opened them all. Enter does the same, so it never sends a recommendation
+you have not seen. **Answer** sends every answer at once.
 
 UAM asks the agent to check available context and resolve routine choices.
 When a question does appear, it waits for you even in Allow all. UAM

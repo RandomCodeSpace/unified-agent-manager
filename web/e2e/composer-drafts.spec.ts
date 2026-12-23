@@ -1,5 +1,5 @@
 // What the composer holds before it is sent: drafts and attached files.
-import { attach, PNG, sidebarRow as row, useVisionMock } from './composer-helpers';
+import { attach, uploadsDone, PNG, sidebarRow as row, useVisionMock } from './composer-helpers';
 import { conversation, expect, lastUserText, newThread, send, startThread, test, threadState } from './harness';
 
 test("a Thread's unsent draft and its attached file survive a switch to another Thread and a reload", async ({
@@ -74,6 +74,7 @@ test('attached files go with the message; the transcript shows the image and the
     await expect(page.getByRole('button', { name: 'Remove log.txt' })).toBeVisible();
     const box = page.getByRole('textbox', { name: 'Message' });
     await box.fill('see attached');
+    await uploadsDone(page);
     await box.press('Enter');
     await expect(conversation(page).getByText('Got them.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();

@@ -2,7 +2,7 @@
 // A message of only attachments is in composer-attachment-only.spec.ts.
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import type { Locator, Page } from '@playwright/test';
-import { attach, PNG, useVisionMock, type Upload } from './composer-helpers';
+import { attach, uploadsDone, PNG, useVisionMock, type Upload } from './composer-helpers';
 import { conversation, expect, startThread, test, threadState } from './harness';
 
 const text = (name: string, body = `${name} body\n`): Upload => ({
@@ -207,6 +207,7 @@ test('after a failed turn, Resend last prompt puts the prompt and its upload bac
   await expect(chip(page, 'evidence.txt')).toBeVisible();
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill('this one fails');
+  await uploadsDone(page);
   await box.press('Enter');
   await expect(threadState(page, 'Error')).toBeVisible({ timeout: 40_000 });
   await expect(box).toHaveValue('');
@@ -238,6 +239,7 @@ test('Edit and resend fills the past prompt and its upload under the editing str
   await attach(page, [text('context.txt')]);
   await expect(chip(page, 'context.txt')).toBeVisible();
   await box.fill('second question');
+  await uploadsDone(page);
   await box.press('Enter');
   await expect(conv.getByText('Second answer.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();

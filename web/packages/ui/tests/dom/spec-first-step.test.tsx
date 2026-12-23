@@ -189,6 +189,7 @@ describe('the setup dialog’s first step', () => {
     await user.click(dialog.getByRole('button', { name: 'Set up and start' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
     expect(prompts(mock)).toEqual([`/speckit-constitution ${text}`]);
+    await screen.findByRole('log');
     const badges = await log().findAllByTitle(/^\/speckit-/);
     expect(badges.map((b) => b.getAttribute('title'))).toEqual(['/speckit-constitution']);
     expect(log().getByText(text.split('\n').at(-1)!, { exact: false })).toBeTruthy();

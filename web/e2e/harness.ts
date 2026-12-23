@@ -541,6 +541,16 @@ export function askArgs(question: string, choices: string[] = []) {
 /** The open Thread's state, as its header group names it ("State: Finished"). */
 export const threadState = (page: Page, state: string) => page.getByRole('group', { name: `State: ${state}` });
 
+/**
+ * Enter on a request that waits: one that just came ignores it for a moment (lib/arrivalGuard.ts), so it is pressed
+ * until `done` holds, which gets the time one press has to show.
+ */
+export const enterOnRequest = (page: Page, done: (timeout: number) => Promise<void>) =>
+  expect(async () => {
+    await page.keyboard.press('Enter');
+    await done(500);
+  }).toPass();
+
 /** The open Thread's conversation. */
 export const conversation = (page: Page) => page.getByRole('region', { name: 'Conversation' });
 

@@ -5,7 +5,7 @@ import { api, type PlanReview } from '../../src/api';
 import { ReadPlan } from '../../src/components/Plan';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask } from './render';
+import { composer, log, openMenu, openTask, readIt } from './render';
 
 function fixture(overrides: Partial<PlanReview> = {}) {
   const state = data.seed();
@@ -220,6 +220,7 @@ describe('native plan review', () => {
     await user.type(composer(), 'Maybe revise');
     await user.click(box().getByRole('radio', { name: 'Leave planning' }));
     expect(composer().value).toBe('');
+    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(mock.received).toHaveLength(1));
     expect(mock.received[0].body).toEqual({ plan: { action: 'exit_only' } });

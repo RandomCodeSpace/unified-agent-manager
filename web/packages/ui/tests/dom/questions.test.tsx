@@ -8,7 +8,7 @@ import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { ADVANCE_MS } from '../../src/components/composer/useComposerModes';
 import { LATE_CLICK_MS } from '../../src/components/Interactions';
 import { PHONE } from '../../src/components/ui/dialog';
-import { composer, log, openMenu, openTask } from './render';
+import { composer, log, openMenu, openTask, readIt } from './render';
 
 /** The composer's surface, where the question sits (the transcript's question block repeats the text once answered). */
 const box = () => within(composer().form!);
@@ -100,6 +100,7 @@ describe('answering from the composer', () => {
   test('Enter in the chosen option answers with it, as a native radio submits its form; Space does not', async () => {
     const { user, mock } = await openTask('t16');
     box().getByRole('radio', { name: 'Retry once' }).focus();
+    await readIt();
     await user.keyboard(' ');
     expect(mock.received).toEqual([]);
     await user.keyboard('{Enter}');
@@ -163,6 +164,7 @@ describe('answering from the composer', () => {
     const { user, mock } = await openTask('t18');
     expect(composer().placeholder).toBe('Type your answer…');
     await user.type(composer(), 'Copilot web goes stable');
+    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Name the headline change for v0.12 in a sentence')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -181,6 +183,7 @@ describe('answering from the composer', () => {
         .some((r) => r.getAttribute('aria-checked') === 'true'),
     ).toBe(false);
     expect(answerButton().getAttribute('aria-disabled')).toBeNull();
+    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByText('Pick a bound for the retry, or describe one')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -194,6 +197,7 @@ describe('answering from the composer', () => {
     expect(thrice.getAttribute('aria-checked')).toBe('true');
     await user.type(composer(), 'Only on CI');
     expect(thrice.getAttribute('aria-checked')).toBe('false');
+    await readIt();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
@@ -455,6 +459,19 @@ describe('a recommended option', () => {
     expect(mock.received[0].body.answers).toEqual([['pnpm (Recommended)']]);
   });
 
+  test('an Enter that lands as the question arrives sends nothing, on an empty composer too; a moment later it does', async () => {
+    const { user, mock } = await openTask('t17');
+    expect(composer().value).toBe('');
+    composer().focus();
+    await user.keyboard('{Enter}');
+    expect(mock.received).toEqual([]);
+    expect(recommended().getAttribute('aria-checked')).toBe('true');
+    await readIt();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(box().queryByRole('radio')).toBeNull());
+    expect(mock.received.map((r) => r.route)).toEqual(['answer']);
+  });
+
   test('another option replaces it', async () => {
     const { user, mock } = await openTask('t17');
     await user.click(box().getByRole('radio', { name: 'yarn' }));
@@ -638,6 +655,47 @@ describe('a form of several questions', () => {
     await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
     expect(mock.received.map((r) => r.route)).toEqual(['answer']);
     expect(mock.received[0].body.answers).toEqual([['Rebase onto main (Recommended)'], ['staging (Recommended)'], []]);
+  });
+
+  test('Enter opens each question never opened before it sends; a second press right after, or a held key, does nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'], shouldAdvanceTime: true });
+    onTestFinished(() => vi.useRealTimers());
+    seedForm();
+    const { user, mock } = await openTask('t2');
+    await vi.advanceTimersByTimeAsync(ARRIVAL_GUARD_MS);
+    composer().focus();
+    // The button says what Enter does while a question is unopened.
+    expect(answerButton().getAttribute('aria-keyshortcuts')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(open(1)).toBe(true);
+    await user.keyboard('{Enter}');
+    expect(open(1)).toBe(true);
+    await vi.advanceTimersByTimeAsync(LATE_CLICK_MS);
+    fireEvent.keyDown(composer(), { key: 'Enter', repeat: true });
+    expect(open(1)).toBe(true);
+    // From an option as from the text.
+    box().getByRole('radio', { name: 'staging (Recommended)' }).focus();
+    await user.keyboard('{Enter}');
+    expect(open(2)).toBe(true);
+    expect(mock.received).toEqual([]);
+    expect(answerButton().getAttribute('aria-keyshortcuts')).toBe('Enter');
+    await vi.advanceTimersByTimeAsync(LATE_CLICK_MS);
+    composer().focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
+    expect(mock.received.map((r) => r.body.answers)).toEqual([
+      [['Rebase onto main (Recommended)'], ['staging (Recommended)'], []],
+    ]);
+  });
+
+  test('Answer sends every question at once, also with one never opened', async () => {
+    seedForm();
+    const { user, mock } = await openTask('t2');
+    await user.click(answerButton());
+    await waitFor(() => expect(box().queryByRole('tab')).toBeNull());
+    expect(mock.received.map((r) => r.body.answers)).toEqual([
+      [['Rebase onto main (Recommended)'], ['staging (Recommended)'], []],
+    ]);
   });
 
   test('keys move between options without moving on to the next question', async () => {

@@ -1,10 +1,11 @@
 // Renders the real app the way main.tsx does under `vite dev ?mock`: the in-browser fake of the
 // service (src/mock/install.ts) replaces fetch, EventSource and XMLHttpRequest first.
 import { StrictMode } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect } from 'vitest';
 import { UamApp } from '@uam/ui';
+import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { install } from '../../src/mock/install';
 
 /** Like ByText, including the original spelling inside an inline UAM mark. */
@@ -122,6 +123,9 @@ export async function openWork(
 
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
 export const composer = () => document.getElementById('composer-text') as HTMLTextAreaElement;
+
+/** A question or a plan that just came takes no Enter: waits until it does. */
+export const readIt = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, ARRIVAL_GUARD_MS)));
 
 /** The transcript's log region. */
 export const log = () => within(document.querySelector<HTMLElement>('[role="log"]') ?? screen.getByRole('log'));

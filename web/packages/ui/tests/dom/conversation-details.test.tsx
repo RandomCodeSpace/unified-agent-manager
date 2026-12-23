@@ -5,7 +5,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionDetail } from '../../src/api';
 import { liveNow } from '../../src/components/transcript/liveLine';
 import * as data from '../../src/mock/data';
-import { composer, log, openMenu, openTask } from './render';
+import { composer, log, openMenu, openTask, readIt } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -80,6 +80,7 @@ test('Decline gives the focus back to the message box', async () => {
   const { user } = await openTask('t17');
   const decline = await screen.findByRole('button', { name: 'Decline' });
   decline.focus();
+  await readIt();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(composer()));

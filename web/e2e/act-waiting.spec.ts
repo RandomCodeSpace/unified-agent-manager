@@ -92,49 +92,53 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   await expect(line).toHaveCount(0);
 });
 
-test('an Enter on its way to a draft does not answer the question that arrives over it', async ({
-  page,
-  project,
-  model,
-}) => {
-  // The question takes 3 s to arrive: time to type a draft into the message box.
-  model.toolRound(
-    'ask after a while',
-    [
-      {
-        id: 'call_late',
-        name: 'ask_user',
-        arguments: askArgs('Two services can use these ports. Which port?', ['8080 (Recommended)', '9090']),
-      },
-    ],
-    'Port noted.',
-    { latency: 3000, chunkSize: 100_000 },
-  );
-  await startThread(page, project, 'ask after a while');
-  await expect(threadState(page, 'Working')).toBeVisible();
-  await page.getByRole('textbox', { name: 'Message' }).fill('my own message');
-  // The owner's Enter lands the moment the question takes the composer: pressed in the page itself, as soon as the box is the answer's.
-  await page.evaluate(() => {
-    const label = document.querySelector('label[for="composer-text"]')!;
-    const seen = new MutationObserver(() => {
-      if (label.textContent !== 'Your answer') return;
-      seen.disconnect();
-      document
-        .getElementById('composer-text')!
-        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      document.body.dataset.strayEnter = 'pressed';
+for (const [over, draft] of [
+  ['a draft', 'my own message'],
+  ['an empty message box', ''],
+])
+  test(`an Enter on its way does not answer the question that arrives over ${over}`, async ({
+    page,
+    project,
+    model,
+  }) => {
+    // The question takes 3 s to arrive: time to type a draft into the message box.
+    model.toolRound(
+      'ask after a while',
+      [
+        {
+          id: 'call_late',
+          name: 'ask_user',
+          arguments: askArgs('Two services can use these ports. Which port?', ['8080 (Recommended)', '9090']),
+        },
+      ],
+      'Port noted.',
+      { latency: 3000, chunkSize: 100_000 },
+    );
+    await startThread(page, project, 'ask after a while');
+    await expect(threadState(page, 'Working')).toBeVisible();
+    await page.getByRole('textbox', { name: 'Message' }).fill(draft);
+    // The owner's Enter lands the moment the question takes the composer: pressed in the page itself, as soon as the box is the answer's.
+    await page.evaluate(() => {
+      const label = document.querySelector('label[for="composer-text"]')!;
+      const seen = new MutationObserver(() => {
+        if (label.textContent !== 'Your answer') return;
+        seen.disconnect();
+        document
+          .getElementById('composer-text')!
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        document.body.dataset.strayEnter = 'pressed';
+      });
+      seen.observe(label, { childList: true, characterData: true, subtree: true });
     });
-    seen.observe(label, { childList: true, characterData: true, subtree: true });
-  });
-  const question = page.getByRole('group', { name: 'Which port?' });
-  await expect(question.getByRole('radio', { name: '8080 (Recommended)' })).toBeChecked();
-  await expect(page.locator('body')).toHaveAttribute('data-stray-enter', 'pressed');
+    const question = page.getByRole('group', { name: 'Which port?' });
+    await expect(question.getByRole('radio', { name: '8080 (Recommended)' })).toBeChecked();
+    await expect(page.locator('body')).toHaveAttribute('data-stray-enter', 'pressed');
 
-  // The stray Enter sent nothing: the question still waits, and the owner's own choice is the answer.
-  await question.getByRole('radio', { name: '9090' }).click();
-  await page.getByRole('button', { name: 'Answer', exact: true }).click();
-  await expect(conversation(page).getByText('Port noted.')).toBeVisible();
-  expect(toolResult(model, 'call_late')).toContain('9090');
-  expect(toolResult(model, 'call_late')).not.toContain('8080');
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('my own message');
-});
+    // The stray Enter sent nothing: the question still waits, and the owner's own choice is the answer.
+    await question.getByRole('radio', { name: '9090' }).click();
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await expect(conversation(page).getByText('Port noted.')).toBeVisible();
+    expect(toolResult(model, 'call_late')).toContain('9090');
+    expect(toolResult(model, 'call_late')).not.toContain('8080');
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(draft);
+  });

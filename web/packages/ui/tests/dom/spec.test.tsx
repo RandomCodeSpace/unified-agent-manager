@@ -213,6 +213,7 @@ describe('setup on a new Thread', () => {
     const id = window.location.hash.slice('#task='.length);
     expect(prompts(mock)).toEqual(['/speckit-constitution']);
     expect(accept).toHaveBeenCalledWith(id, { action: 'accept' });
+    await screen.findByRole('log');
     expect(await log().findByTitle('/speckit-constitution')).toBeTruthy();
   });
 
