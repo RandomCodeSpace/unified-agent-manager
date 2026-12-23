@@ -807,16 +807,18 @@ function ItemRow({
   ].filter(Boolean);
   const lockedReason = locked ? LOCKED_REASON : undefined;
   return (
-    <li data-backup-id={item.id} className={cn(rowBox, fresh && 'bg-fill')}>
+    <li data-backup-id={item.id} className={cn(rowBox, 'max-sm:flex-wrap', fresh && 'bg-fill')}>
       <Archive aria-hidden="true" className="size-4 shrink-0 text-muted" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-ui text-ink">{item.name}</span>
+      {/* On a phone the buttons go under the name, so it has the line. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-sm:basis-4/5">
+        <span className="text-ui text-ink sm:truncate max-sm:[overflow-wrap:anywhere]">{item.name}</span>
         <span className="text-caption text-muted">{details.join(' · ')}</span>
       </div>
       {automatic ? (
         <Button
           variant="secondary"
           size="sm"
+          className="max-sm:ml-auto"
           aria-label={`Restore ${item.name}`}
           disabled={jobRunning}
           onClick={onRestore}
@@ -829,7 +831,7 @@ function ItemRow({
           href={href}
           download={item.name}
           aria-label={`Download ${item.name}`}
-          className={buttonVariants({ variant: fresh ? 'primary' : 'secondary', size: 'sm' })}
+          className={cn(buttonVariants({ variant: fresh ? 'primary' : 'secondary', size: 'sm' }), 'max-sm:ml-auto')}
         >
           <Download aria-hidden="true" />
           Download

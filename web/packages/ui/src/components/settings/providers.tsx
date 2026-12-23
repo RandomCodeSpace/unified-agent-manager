@@ -231,7 +231,7 @@ function CustomModels({
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="text-ui font-medium text-ink">{p.name}</span>
               <span className="min-w-0 break-all text-meta text-muted">{p.base_url}</span>
-              <Note tone={p.key_present ? 'muted' : 'warn'}>
+              <Note tone={p.key_present ? 'muted' : 'warn'} className="[overflow-wrap:anywhere]">
                 {p.api_key_env
                   ? p.key_present
                     ? `Key from ${p.api_key_env}`
