@@ -1757,7 +1757,9 @@ func (s *Store) loadNoLock() (Config, error) {
 		if err := backupMigration(); err != nil {
 			return Config{}, err
 		}
-		cfg = migrate(cfg)
+		// Every older schema has the current fields; normalize fills the empty ones.
+		cfg.SchemaVersion = CurrentSchemaVersion
+		cfg = normalize(cfg)
 		writeMigration := s.saveNoLock
 		if s.migrationWrite != nil {
 			writeMigration = s.migrationWrite
@@ -2092,23 +2094,6 @@ func coerceRecord(rec *SessionRecord) bool {
 		changed = true
 	}
 	return changed
-}
-
-func migrate(cfg Config) Config {
-	// v1 → v2 backfills Status. Pre-v2 records had no notion of user-closed,
-	// so every existing row defaults to Active. Soft-closed records from
-	// the legacy `uam stop` path are indistinguishable here and will surface
-	// as Active until the user attaches or deletes them.
-	if cfg.SchemaVersion < 2 {
-		for k, rec := range cfg.Sessions {
-			if rec.Status == "" {
-				rec.Status = StatusActive
-				cfg.Sessions[k] = rec
-			}
-		}
-	}
-	cfg.SchemaVersion = CurrentSchemaVersion
-	return normalize(cfg)
 }
 
 // saveNoLock writes cfg and remembers it as written; a failed save forgets

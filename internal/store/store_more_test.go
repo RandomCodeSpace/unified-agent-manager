@@ -64,16 +64,12 @@ func TestOpenAndSaveErrors(t *testing.T) {
 	}
 }
 
-func TestNormalizeMigrateBackupMoveAside(t *testing.T) {
+func TestNormalizeBackupMoveAside(t *testing.T) {
 	dir := t.TempDir()
 	s := &Store{path: filepath.Join(dir, "sessions.json")}
 	cfg := normalize(Config{})
 	if cfg.SchemaVersion != CurrentSchemaVersion || cfg.DefaultAgent != "copilot" || cfg.Sessions == nil {
 		t.Fatalf("bad normalize %+v", cfg)
-	}
-	old := Config{SchemaVersion: 0}
-	if migrated := migrate(old); migrated.SchemaVersion != CurrentSchemaVersion {
-		t.Fatalf("bad migrate %+v", migrated)
 	}
 	ok(t, os.WriteFile(s.path, []byte("ok"), 0o644))
 	ok(t, s.copyBackup())
