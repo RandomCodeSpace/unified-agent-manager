@@ -35,7 +35,9 @@ import (
 // machineAddrs. sameFolderWrappers run their command in the folder they
 // stand in, plainSetOptions are the set -o options that leave wildcards
 // alone, and varSettingBuiltins are builtins whose word arguments can name a
-// shell variable to modify.
+// shell variable to modify. messageOptions take text git, gh and glab keep
+// or match and open no file for, matchers take what they look for as their
+// first argument, and keepers keep or print what they are sent.
 var (
 	credentialFolders     = []string{".ssh", ".gnupg", ".aws", ".kube"}
 	credentialHomeFolders = []string{".config/gh", ".config/glab-cli"}
@@ -67,6 +69,11 @@ var (
 	sameFolderWrappers = []string{"command", "builtin", "exec", "nice", "ionice", "nohup", "setsid", "stdbuf", "time", "timeout", "xargs"}
 	plainSetOptions    = []string{"pipefail", "errexit", "nounset", "xtrace", "verbose", "errtrace"}
 	varSettingBuiltins = []string{"read", "mapfile", "readarray", "unset", "printf", "declare", "typeset", "local", "export", "readonly", "getopts"}
+	messageOptions     = []string{"-m", "--message", "-b", "--body", "-t", "--title", "-n", "--notes", "-d", "--description", "-f", "--raw-field", "-q", "--jq", "-S", "-G", "--grep", "--format"}
+	matchers           = []string{"jq", "grep", "egrep", "rg"}
+	keepers            = []string{"cat", "tee", "git", "gh", "glab"}
+	editKeys           = regexp.MustCompile(`\{(?:up|down|left|right|backspace)\}`)
+	printfSigns        = regexp.MustCompile(`%[-+ #0-9.*]*[a-zA-Z]|\\[a-zA-Z0-9]+`)
 )
 
 // isEnvExample reports an example .env filename (.env.example, .env.sample,
@@ -115,10 +122,14 @@ func machineAddrs() []netip.Addr {
 }
 
 // globChars start a wildcard in a file name pattern. computed stands in a
-// word's text for a part the shell computes: a character no command holds.
+// word's text for a part the shell computes, and built for one the script
+// makes from text of its own in a way uam does not follow: characters no
+// command holds. A word is read as at most maxTexts texts.
 const (
 	globChars = "*?["
 	computed  = string(rune(0xfdd0))
+	built     = string(rune(0xfdd1))
+	maxTexts  = 128
 )
 
 // setOwnAPI records how a shell command reaches this service: the port it
@@ -315,7 +326,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	// read and by what its text mentions, so unread is the only kind it
 	// gets when nothing else is found.
 	words, in, ok := shellWords(ix.Command, 2, vars)
-	unread := !ok || strings.Contains(ix.Command, computed)
+	unread := !ok || in.built || strings.ContainsAny(ix.Command, computed+built)
 	// folders are the folders the command can stand in, as its text gives
 	// them: the Thread's (or its leading absolute cd target), the one the
 	// provider names, each one it changes to, read from every folder before
@@ -405,14 +416,29 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	}
 	named := func(w shellWord, text string) bool {
 		lower := strings.ToLower(text)
-		mentions := slices.ContainsFunc(names, func(name string) bool { return strings.Contains(lower, name) })
-		if len(text) > 4096 {
-			// Too long to be one name: it counts by what it mentions.
-			return mentions || mentionsCredential(lower)
-		}
 		// An HTTP(S) URL is not a local file path (own-API URLs are already
 		// caught by callsOwnAPI, and any $(...) inside it is walked as its own words).
-		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		if len(text) <= 4096 && (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) {
+			return false
+		}
+		if strings.HasPrefix(lower, "file://") {
+			_, name, _ := strings.Cut(text[len("file://"):], "/")
+			if plain, err := url.PathUnescape(name); err == nil {
+				name = plain
+			}
+			text = "/" + name
+			lower = strings.ToLower(text)
+		}
+		mentions := slices.ContainsFunc(names, func(name string) bool {
+			_, rest, found := strings.Cut(lower, name)
+			return found && (rest == "" || !strings.ContainsAny(rest[:1], "abcdefghijklmnopqrstuvwxyz0123456789_-"))
+		})
+		// Code, a list or a volume is more than one name, and so is a text
+		// too long for one: it counts by the names it mentions.
+		if several := w.reads && !w.glob && strings.ContainsAny(text, " \t\n\"'`()<>;|&,:"); (several || len(text) > 4096) && (mentions || mentionsCredential(lower)) {
+			return true
+		}
+		if len(text) > 4096 {
 			return false
 		}
 		// A word that is all computed says nothing of where it leads.
@@ -488,8 +514,8 @@ func (m *Manager) neverAutoKeysLocked(s *webSession, use agentapi.ToolUse) strin
 
 // callsOwnAPI reports whether words reach this service: one names its port
 // or a public host of it, or names this machine with a port the shell
-// computes, or with no port when the service has the default one or
-// another word of the same command is its port.
+// computes, there or as the next word, or with no port when the service has
+// the default one or another word of the same command is its port.
 func (m *Manager) callsOwnAPI(words []shellWord) bool {
 	bare, open, local := make([]bool, len(words)), make([]bool, len(words)), map[*syntax.CallExpr]bool{}
 	for i, w := range words {
@@ -499,6 +525,12 @@ func (m *Manager) callsOwnAPI(words []shellWord) bool {
 	}
 	web := m.ownPort == "80" || m.ownPort == "443"
 	for i, w := range words {
+		if bare[i] && strings.HasPrefix(w.text, "/dev/tcp/") && strings.Contains(w.text, computed) {
+			return true
+		}
+		if bare[i] && w.reads && i+1 < len(words) && words[i+1].call == w.call && strings.Trim(words[i+1].text, computed) == "" {
+			return true
+		}
 		if open[i] || bare[i] && web || m.namesOwnAPI(w.text) || local[w.call] && m.ownPort != "" &&
 			slices.ContainsFunc(digits.FindAllString(w.text, -1), func(d string) bool { return strings.TrimLeft(d, "0") == m.ownPort }) {
 			return true
@@ -801,27 +833,30 @@ func globOption(args []string) bool {
 // shellWord is the text of one word of a script, with computed in place of
 // each part the shell computes; glob says the shell matches it against file
 // names, and call is the command it is a word of. Prose marks inline
-// code and messages where a suffix can be a property name.
+// code and messages where a suffix can be a property name, and reads that a
+// program can open what the word names: not a message or a search pattern.
 type shellWord struct {
 	text  string
 	glob  bool
 	call  *syntax.CallExpr
 	prose bool
+	reads bool
 }
 
 // shellFolders says where a script runs. changedDir: it changes folder (cd,
 // pushd, popd, or a wrapper/computed command that can). globChanged: it
 // changes how the shell matches a wildcard (shopt, set -o/-O, GLOBIGNORE,
 // BASHOPTS, SHELLOPTS, or a computed command). unknown: it can stand in a
-// folder its text does not give. popd: it called popd. startDir: the
+// folder its text does not give. popd: it called popd. built: a word a
+// program can open has a part that is built. startDir: the
 // resolved absolute directory when the script unconditionally starts with
 // `cd <abs-dir>` (alone or at the head of an &&-chain). cd are the folders
 // it changes to, as written, and at those a command names for itself
 // (env -C, tar -C).
 type shellFolders struct {
-	changedDir, globChanged, unknown, popd bool
-	startDir                               string
-	cd, at                                 []string
+	changedDir, globChanged, unknown, popd, built bool
+	startDir                                      string
+	cd, at                                        []string
 }
 
 // leadingStartDir returns the resolved absolute directory when f
@@ -952,6 +987,10 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 	// A nested script can see values assigned by its caller. Keep them as
 	// alternatives, without treating them as fixed or changing the caller.
 	maps.Copy(held, inherited)
+	for _, t := range gather(f, held, home) {
+		words = append(words, shellWord{text: strings.ReplaceAll(t, built, computed), reads: true})
+		in.built = in.built || strings.Contains(t, built)
+	}
 	sets := func(name string) {
 		if _, known := given[name]; known {
 			ok = false
@@ -966,10 +1005,6 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 	// texts are the texts of a word, by base and by held.
 	texts := func(parts []syntax.WordPart, held map[string][]string, glob *bool) []string {
 		all, more := wordTexts(parts, base, glob), wordTexts(parts, held, new(bool))
-		if len(all) == 0 || len(more) == 0 {
-			ok = false
-			return []string{""}
-		}
 		for _, t := range more {
 			if !slices.Contains(all, t) {
 				all = append(all, t)
@@ -979,7 +1014,7 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 	}
 	// run reads a script that script runs, when it has any text to read.
 	run := func(inner string, vars map[string]string) {
-		if depth == 0 || inner != "" && strings.Trim(inner, computed+" \t\n") == "" {
+		if inner = strings.ReplaceAll(inner, built, computed); depth == 0 || inner != "" && strings.Trim(inner, computed+" \t\n") == "" {
 			ok = false
 			return
 		}
@@ -1007,6 +1042,10 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 	var command func(call []string, alts [][]string, wrapped bool)
 	command = func(call []string, alts [][]string, wrapped bool) {
 		at := commandIndex(call)
+		// env -S splits its text into a command by rules of its own.
+		if e := slices.IndexFunc(call[:at], func(w string) bool { return path.Base(w) == "env" }); e >= 0 && slices.ContainsFunc(call[e:at], envSplits) {
+			ok = false
+		}
 		if at == len(call) {
 			return
 		}
@@ -1109,19 +1148,30 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 	}
 	// text are the words the shell matches against no file names: a
 	// here-document, and the patterns of case, [[ ]] and ${name%pattern}.
+	// opened are the words outside a call that a program can open what they
+	// name of, message those of a call it can not, and scripts those read
+	// as a script of their own.
 	owner, text, varSetter := map[*syntax.Word]*syntax.CallExpr{}, map[*syntax.Word]bool{}, map[*syntax.CallExpr]bool{}
-	prose := map[*syntax.Word]bool{}
+	prose, opened, message, scripts := map[*syntax.Word]bool{}, map[*syntax.Word]bool{}, map[*syntax.Word]bool{}, map[*syntax.Word]bool{}
+	// piped are the commands whose output another program reads.
+	piped := map[syntax.Command]bool{}
 	readCall := func(n *syntax.CallExpr) {
 		call, alts := make([]string, len(n.Args)), make([][]string, len(n.Args))
 		for i, w := range n.Args {
 			alts[i] = texts(w.Parts, held, new(bool))
+			for j, t := range alts[i] {
+				alts[i][j] = strings.ReplaceAll(t, built, computed)
+			}
 			call[i] = alts[i][0]
 		}
 		if at := commandIndex(call); at < len(call) {
 			name := path.Base(call[at])
-			filter := name == "jq"
+			filter := slices.Contains(matchers, name)
 			for i := at + 1; i < len(call); i++ {
 				prev := call[i-1]
+				scripts[n.Args[i]] = name == "eval" || name == "trap" || name == "alias"
+				message[n.Args[i]] = filter && prev != "-f" && !strings.HasPrefix(call[i], "-") ||
+					name == "[" || name == "test" || (name == "echo" || name == "printf") && !piped[n] || slices.Contains(keepers[2:], name) && isMessage(prev, call[i])
 				switch {
 				case name == "curl":
 					for _, arg := range alts[i] {
@@ -1130,14 +1180,14 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 						}
 					}
 				case filter && !strings.HasPrefix(call[i], "-"):
-					prose[n.Args[i]], filter = true, false
+					prose[n.Args[i]], filter = name == "jq", false
 				case name == "git" && (prev == "-m" || prev == "--message"),
 					name == "node" && prev == "-e", strings.HasPrefix(name, "python") && prev == "-c":
 					prose[n.Args[i]] = true
 				}
 			}
 			if i := shellScriptAt(call[at:]); i > 0 {
-				prose[n.Args[at+i]] = true
+				prose[n.Args[at+i]], scripts[n.Args[at+i]] = true, true
 			}
 			if strings.Contains(name, computed) || slices.Contains(varSettingBuiltins, name) {
 				varSetter[n] = true
@@ -1151,23 +1201,20 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 			if n.Name == nil {
 				break
 			}
-			name := n.Name.Value
-			if sets(name); n.Value == nil || n.Append || n.Index != nil {
-				break
-			}
-			for _, t := range wordTexts(n.Value.Parts, held, new(bool)) {
-				// The shell puts the home folder for a leading ~.
-				if rest, tilde := strings.CutPrefix(t, "~"); tilde && home != "" && (rest == "" || rest[0] == '/') {
-					t = home + rest
-				}
-				if !strings.Contains(t, computed) && !slices.Contains(held[name], t) && len(held[name]) <= 64 {
-					held[name] = append(slices.Clip(held[name]), t)
-				}
-			}
+			sets(n.Name.Value)
 		case *syntax.WordIter:
 			sets(n.Name.Value)
-		case *syntax.Redirect:
-			text[n.Hdoc] = true
+		case *syntax.BinaryCmd:
+			piped[n.X.Cmd] = (n.Op == syntax.Pipe || n.Op == syntax.PipeAll) && !runs(n.Y, keepers) && !runs(n.Y, matchers)
+		case *syntax.Stmt:
+			// What a program is sent is code or data it reads, but for one
+			// that keeps or prints it.
+			keeps := runs(n, keepers) && !piped[n.Cmd]
+			for _, r := range n.Redirs {
+				text[r.Hdoc] = true
+				opened[r.Hdoc] = !keeps
+				opened[r.Word] = r.Hdoc == nil && (r.Op != syntax.WordHdoc || !keeps)
+			}
 		case *syntax.CaseItem:
 			for _, pattern := range n.Patterns {
 				text[pattern] = true
@@ -1200,7 +1247,10 @@ func readShell(script string, depth int, given map[string]string, inherited map[
 				syntax.SplitBraces(&split)
 			}
 			for _, t := range texts(split.Parts, held, &glob) {
-				words = append(words, shellWord{t, glob && !text[n], owner[n], text[n] || prose[n]})
+				reads := opened[n] || owner[n] != nil && !message[n]
+				in.built = in.built || reads && strings.Contains(t, built)
+				t = strings.ReplaceAll(t, built, computed)
+				words = append(words, shellWord{t, glob && !text[n], owner[n], text[n] || prose[n], reads && !scripts[n]})
 				// read HOME, env HOME=/tmp: a command can set a variable too,
 				// but ordinary arguments (grep HOME, echo PWD) and heredocs do not.
 				if !text[n] {
@@ -1268,10 +1318,10 @@ func commandIndex(call []string) int {
 }
 
 // wordTexts returns the texts the parts of a word stand for, one for each
-// choice of its brace lists and of the values vars holds for a plain
-// $name, at most 64: nil with more. A part the shell computes stands as
-// computed: anything but text and quotes, and a brace range too. glob is
-// set when an unquoted part holds a wildcard.
+// choice of its brace lists and of the values vars holds for a $name; with
+// more than maxTexts the word is built. A part the shell computes stands as
+// computed, and one it makes from text of the script as that text or as
+// built. glob is set when an unquoted part holds a wildcard.
 func wordTexts(parts []syntax.WordPart, vars map[string][]string, glob *bool) []string {
 	texts := []string{""}
 	for _, part := range parts {
@@ -1293,33 +1343,25 @@ func wordTexts(parts []syntax.WordPart, vars map[string][]string, glob *bool) []
 			alts = []string{sglQuoted(p)}
 		case *syntax.DblQuoted:
 			alts = wordTexts(p.Parts, vars, new(bool))
-			if len(alts) == 0 || len(alts) > 64 || len(texts)*len(alts) > 64 {
-				// Double quotes expand only variables (never braces), so an
-				// overflow comes from variable combinations; collapse them to
-				// computed while preserving literal text inside the quotes.
-				alts = wordTexts(p.Parts, nil, new(bool))
-			}
 		case *syntax.ParamExp:
-			if p.Param == nil || p.Excl || p.Length || p.Width || p.Index != nil || p.Slice != nil || p.Repl != nil || p.Names != 0 || p.Exp != nil {
-				break
-			}
-			if values, set := vars[p.Param.Value]; set && len(values) <= 64 && len(texts)*len(values) <= 64 {
-				alts = values
-			}
+			alts = paramTexts(p, vars)
+		case *syntax.CmdSubst:
+			alts = printed(vars, p.Stmts...)
+		case *syntax.ExtGlob:
+			alts = []string{built}
 		case *syntax.BraceExp:
+			if p.Sequence && !strings.ContainsAny(p.Elems[0].Lit(), "0123456789") {
+				alts = []string{built}
+			}
 			if !p.Sequence && len(p.Elems) > 0 {
 				alts = nil
 				for _, elem := range p.Elems {
-					each := wordTexts(elem.Parts, vars, glob)
-					if len(each) == 0 {
-						return nil
-					}
-					alts = append(alts, each...)
+					alts = append(alts, wordTexts(elem.Parts, vars, glob)...)
 				}
 			}
 		}
-		if len(alts) == 0 || len(alts) > 64 || len(texts)*len(alts) > 64 {
-			return nil
+		if len(texts)*len(alts) > maxTexts {
+			return []string{built}
 		}
 		joined := make([]string, 0, len(texts)*len(alts))
 		for _, text := range texts {
@@ -1330,4 +1372,18 @@ func wordTexts(parts []syntax.WordPart, vars map[string][]string, glob *bool) []
 		texts = joined
 	}
 	return texts
+}
+
+// runs reports whether stmt is a call of one of programs.
+func runs(stmt *syntax.Stmt, programs []string) bool {
+	call, ok := stmt.Cmd.(*syntax.CallExpr)
+	return ok && len(call.Args) > 0 && slices.Contains(programs, path.Base(call.Args[0].Lit()))
+}
+
+// isMessage reports whether arg is the value of one of messageOptions, prev
+// being the word before it.
+func isMessage(prev, arg string) bool {
+	option, _, inline := strings.Cut(arg, "=")
+	return slices.Contains(messageOptions, prev) || inline && slices.Contains(messageOptions, option) ||
+		len(arg) > 2 && arg[0] == '-' && arg[1] != '-' && slices.Contains(messageOptions, arg[:2])
 }

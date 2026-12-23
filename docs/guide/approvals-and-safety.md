@@ -188,7 +188,8 @@ In Safe and Assisted, UAM reserves these requests for your decision.
   Starting a Thread in your home folder does not exempt them.
 - Shell commands and fetches that appear to contact UAM itself.
 - Commands UAM cannot fully interpret. Variables, wildcards and changes
-  of directory can make a seemingly harmless command need approval.
+  of directory can make a seemingly harmless command need approval. So
+  can a file name or address that the command puts together from pieces.
 
 If the Assisted reviewer approves one of these requests, its card shows
 the review and says why the request still waits for you.

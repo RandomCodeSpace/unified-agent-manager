@@ -469,7 +469,7 @@ func TestNeverAutomaticRequests(t *testing.T) {
 		`echo "$major.$minor" "v$major.$minor"`:    false,
 		`sleep "0.$MS"`:                            false,
 		// A name of this machine with no port, beside a computed word.
-		"nc localhost $P":                        false,
+		"nc localhost $P":                        true,
 		`grep -rn localhost "$DIR"`:              false,
 		`docker run -p 127.0.0.1:8080:80 "$IMG"`: false,
 		`curl "http://localhost/items/$ID"`:      false,
