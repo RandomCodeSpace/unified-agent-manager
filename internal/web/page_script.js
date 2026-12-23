@@ -29,28 +29,52 @@
         tell({ type: "uam:page-height", height: Math.ceil(root.getBoundingClientRect().height) });
       }).observe(root);
     });
-    // The card shows the page as a picture. Its first animations play, and then nothing in it moves or runs, so an
-    // endless one costs no processor time.
+    // The card shows the page as a picture. When the reader can see it, it plays for 3 s, so what a chart draws first is
+    // there; then nothing in it moves or runs, so an endless animation costs no processor time. A page that gets another
+    // size plays again: a chart clears itself then.
+    const later = setTimeout.bind(window);
+    const intervals = new Set();
+    const pause = document.createElement("style");
+    pause.textContent = "*, *::before, *::after { animation-play-state: paused !important; transition: none !important }";
     let still = false;
+    let timer = 0;
     for (const name of ["requestAnimationFrame", "setTimeout", "setInterval"]) {
       const start = window[name].bind(window);
-      window[name] = (run, ...rest) =>
-        name === "requestAnimationFrame" && still
-          ? 0
-          : start(typeof run === "function" ? (...values) => still || run(...values) : run, ...rest);
+      window[name] = (run, ...rest) => {
+        if (still) return 0;
+        const id = start(typeof run === "function" ? (...values) => still || run(...values) : run, ...rest);
+        if (name === "setInterval") intervals.add(id);
+        return id;
+      };
     }
-    const settle = window.setTimeout;
-    addEventListener("load", () => {
-      settle(() => {
-        still = true;
-        const style = document.createElement("style");
-        style.textContent = "*, *::before, *::after { animation-play-state: paused !important; transition: none !important }";
-        document.head.append(style);
-        for (const animation of document.getAnimations()) animation.pause();
-        for (const drawing of document.querySelectorAll("svg")) drawing.pauseAnimations();
-        for (const film of document.querySelectorAll("video, audio")) film.pause();
-      }, 3000);
+    const stop = () => {
+      still = true;
+      for (const id of intervals) clearInterval(id);
+      intervals.clear();
+      document.documentElement.append(pause);
+      for (const animation of document.getAnimations()) animation.pause();
+      for (const drawing of document.querySelectorAll("svg")) drawing.pauseAnimations();
+      for (const film of document.querySelectorAll("video, audio")) film.pause();
+    };
+    const play = () => {
+      still = false;
+      clearTimeout(timer);
+      timer = later(stop, 3000);
+    };
+    const seen = new Promise((done) => {
+      new IntersectionObserver((entries, observer) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        done();
+      }).observe(document.documentElement);
     });
+    // A file that never comes keeps the load event back.
+    const loaded = new Promise((done) => {
+      addEventListener("load", done);
+      later(done, 10000);
+    });
+    Promise.all([seen, loaded]).then(play);
+    addEventListener("resize", () => still && play());
   }
 
   // The app opens a link to another page of the same folder: a request of the page itself

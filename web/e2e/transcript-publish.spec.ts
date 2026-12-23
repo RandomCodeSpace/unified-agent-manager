@@ -101,8 +101,24 @@ test('a published site opens from its card, republishing adds a version, and the
   await expect(frame.getByText('second build')).toBeVisible();
   await expect(preview.getByRole('button', { name: 'Version 2, choose another' })).toBeVisible();
   await preview.getByRole('button', { name: 'Close preview' }).click();
+  // The focus goes back to what opened the panel, and not to the version that was chosen in it.
+  await expect(cards.first().getByRole('button', { name: 'Open Demo site, version 1' })).toBeFocused();
+  // On a phone as well, where the panel lies over the conversation.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await cards.first().getByRole('button', { name: 'Open Demo site, version 1' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Preview Demo site' });
+  await sheet.getByRole('button', { name: 'Version 1, choose another' }).click();
+  await page.getByRole('menuitemradio', { name: /^Version 2/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Version 2, choose another' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close preview' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(cards.first().getByRole('button', { name: 'Open Demo site, version 1' })).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 900 });
   // The work column names the page with its newest version.
-  await page.getByRole('button', { name: 'Open Demo site, version 2' }).click();
+  await page
+    .getByRole('complementary', { name: 'Work' })
+    .getByRole('button', { name: 'Open Demo site, version 2' })
+    .click();
   await expect(frame.getByText('second build')).toBeVisible();
   await preview.getByRole('button', { name: 'Close preview' }).click();
   await page.getByRole('button', { name: 'Published pages, 1' }).click();
@@ -273,8 +289,8 @@ test('the card has its height from the first draw, the wheel over the page scrol
   await page.reload();
   await expect(waiting).toHaveCount(3);
   const places = () => waiting.evaluateAll((all) => all.map((el) => el.parentElement!.getBoundingClientRect().height));
-  const [row, short, long2] = await places();
-  expect([row, long2]).toEqual([44, reserved]);
+  await expect.poll(async () => (await places()).filter((_, i) => i !== 1)).toEqual([44, reserved]);
+  const short = (await places())[1];
   list.open();
   await expect(card('Short page')).toBeAttached();
   expect(await height('Short page')).toBe(short);
@@ -342,4 +358,132 @@ test('a page without an end to its movement stands still in its card and runs in
   await expect
     .poll(async () => Number((await now(running))[1]), { timeout: 15_000 })
     .toBeGreaterThan(Number(stopped[1]) + 40);
+});
+
+test('a page in its card plays when it is seen, plays again at another width, and comes to rest also when its load never ends', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  // The chart draws in its first frame, and again when it gets another width.
+  fs.writeFileSync(
+    path.join(workdir, 'chart.html'),
+    `<!doctype html><h1>Chart page</h1><p id="drawn">0</p><p id="ticks">0</p><img src="never.png" alt=""><script>
+       const count = (id) => { const el = document.getElementById(id); el.textContent = Number(el.textContent) + 1; };
+       requestAnimationFrame(() => count('drawn'));
+       addEventListener('resize', () => requestAnimationFrame(() => count('drawn')));
+       setInterval(() => count('ticks'), 50);
+     </script>`,
+  );
+  model.toolRound(
+    'publish the chart',
+    [{ id: 'call_chart', name: 'uam_publish', arguments: { path: 'chart.html', title: 'Chart page' } }],
+    Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the reply.`).join('\n\n'),
+  );
+  let hold = true;
+  await page.route('**/never.png', (route) => (hold ? undefined : route.abort()));
+  await startThread(page, project, 'publish the chart');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const card = conversation(page).getByRole('region', { name: 'Published: Chart page' });
+  const chart = card.locator('iframe').contentFrame();
+  const read = async (id: string) => Number(await chart.locator(id).textContent());
+
+  // Its place comes near the reader and stays out of view, for longer than it plays.
+  const scroller = page.getByRole('region', { name: 'Conversation' });
+  hold = false;
+  await expect(async () => {
+    const [top, box] = [(await scroller.boundingBox())!.y, (await card.boundingBox())!];
+    await scroller.evaluate((el, by) => (el.scrollTop += by), box.y + box.height - top + 200);
+    await expect(card.locator('iframe')).toBeAttached({ timeout: 500 });
+  }).toPass();
+  await expect.poll(() => read('#ticks'), { timeout: 30_000 }).toBeGreaterThan(75);
+  expect(await read('#drawn')).toBe(0);
+  await card.scrollIntoViewIfNeeded();
+  await expect.poll(() => read('#drawn')).toBe(1);
+  // Its interval ends, so it does not count for nothing.
+  await chart.locator('body').evaluate(() => {
+    const end = window.clearInterval;
+    window.clearInterval = (id) => {
+      document.body.dataset.ended = String(id);
+      end(id);
+    };
+  });
+  await expect(chart.locator('body')).toHaveAttribute('data-ended', /\d/);
+  const rest = await read('#ticks');
+  // At rest it still draws for a new width.
+  await page.setViewportSize({ width: 700, height: 900 });
+  await card.scrollIntoViewIfNeeded();
+  await expect.poll(() => read('#drawn')).toBeGreaterThan(1);
+  expect(await read('#ticks')).toBe(rest);
+
+  // A file that never comes keeps the load event back, and the page comes to rest without it.
+  hold = true;
+  await page.reload();
+  await card.scrollIntoViewIfNeeded();
+  await expect.poll(() => read('#drawn')).toBeGreaterThan(0);
+  await expect
+    .poll(
+      async () => {
+        const before = await read('#ticks');
+        await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
+        return (await read('#ticks')) - before;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(0);
+  await expect(card.getByRole('alert')).toHaveCount(0);
+});
+
+test('in the dark theme a published page does not flash white, and one with light colours of its own stays readable', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.writeFileSync(
+    path.join(workdir, 'light.html'),
+    `<!doctype html><style>body { background: #fff; color: #222 }</style><h1>Light page</h1><p><a href="#top">Link</a> <small>Small</small></p>
+     <table><caption>Caption</caption><tr><th>Package</th></tr><tr><td>web</td></tr></table>`,
+  );
+  model.toolRound(
+    'publish the light page',
+    [{ id: 'call_light', name: 'uam_publish', arguments: { path: 'light.html', title: 'Light page' } }],
+    'Published.',
+  );
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const pages = gate();
+  await page.route(/\/artifacts\/[^/]+\/v\/\d+\//, async (route) => {
+    if (route.request().isNavigationRequest()) await pages.passed;
+    await route.continue();
+  });
+  await startThread(page, project, 'publish the light page');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const card = conversation(page).getByRole('region', { name: 'Published: Light page' });
+  await card.getByRole('button', { name: 'Open Light page' }).click();
+  const panel = page.getByRole('complementary', { name: 'Preview Light page' });
+  // Before the page is there, its frame has the colour of the panel.
+  await expect(panel.locator('iframe')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  pages.open();
+  const view = panel.locator('iframe').contentFrame();
+  await expect(view.getByRole('heading', { name: 'Light page' })).toBeVisible();
+  for (const name of ['a', 'small', 'caption', 'th', 'td']) {
+    const contrast = await view.locator(name).evaluate((el) => {
+      const brush = document.createElement('canvas').getContext('2d')!;
+      // The colours of the element on the white of the page, as the eye sees them.
+      const light = (...colours: string[]) => {
+        for (const colour of ['#fff', ...colours]) {
+          brush.fillStyle = colour;
+          brush.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = [...brush.getImageData(0, 0, 1, 1).data].map((part) =>
+          part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4,
+        );
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const { color, backgroundColor } = getComputedStyle(el);
+      return (light(backgroundColor) + 0.05) / (light(backgroundColor, color) + 0.05);
+    });
+    expect(contrast, name).toBeGreaterThan(4.5);
+  }
 });
