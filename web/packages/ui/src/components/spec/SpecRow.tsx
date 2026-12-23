@@ -1,30 +1,16 @@
 import { ArrowRight, Check, CircleDot, FileText, TriangleAlert } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
-import { useApi } from '../../ApiContext';
-import { describeError, type SpecOrgChoices, type SpecToolStatus, type SpecsRepoChoice } from '../../api';
+import { useState, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import {
-  FIRST_STEP,
-  SPEC_TOOL_LABEL,
-  firstStepText,
-  issueStep,
-  issueTurn,
-  stepTasks,
-  stepTurn,
-  stepWord,
-  type SpecRow as Row,
-} from '../../lib/spec';
+import { SPEC_TOOL_LABEL, issueStep, stepTasks, stepWord, type SpecRow as Row } from '../../lib/spec';
 import { Button } from '../ui/button';
 import { Spinner } from '../ui/spinner';
-import { useApp } from '../common';
 import { IssueCard, IssueField } from './FromIssue';
-import type { OrgError } from './OrgFiles';
-import { sameSpecsRepo } from './SpecsRepo';
 import type { SpecControl } from './useSpec';
 import { WORK, ToolBadge, Pill } from './SpecParts';
 import { problemWords, RestartButton } from './SpecProblem';
 import { StepRow } from './StepRow';
 import { SetupDialog } from './SetupDialog';
+import { useSetup } from './useSetup';
 
 /**
  * The row on top of the composer (owner picks 1A, 2A, R3A, S1A): the offer, a warning with its fix, the offer to set a
@@ -42,83 +28,11 @@ export function SpecTopRow({
   answering: boolean;
   disabled: boolean;
 }>) {
-  // `org`: this Project's changes to the org files' defaults; `orgError`: the file that stopped the last try; `first`:
-  // the text sent with the first step, from Settings until edited for this setup.
-  const [dialog, setDialog] = useState<{
-    tool: SpecToolStatus;
-    mode: 'init' | 'add_copilot';
-    org: SpecOrgChoices;
-    orgError?: OrgError;
-    first: string;
-    /** The owner's notes for a first step that starts from a GitLab issue. */
-    notes: string;
-    /** Where this setup sends the specs, when the owner changed it here: saved just before the setup runs. */
-    specs?: SpecsRepoChoice | null;
-    specsError?: string;
-  } | null>(null);
-  const { settings } = useApp();
-  const api = useApi();
-  // The Project's specs repo as the service has it: the repo and this Project's folder there.
-  const savedSpecs: SpecsRepoChoice | null = control.state?.specs_repo
-    ? {
-        dir: control.state.specs_repo.repo,
-        folder: control.state.specs_repo.dir.slice(control.state.specs_repo.dir.lastIndexOf('/') + 1),
-      }
-    : null;
-  const [dialogOpen, setOpen] = useState(false);
-  // A setup an org file stopped opens the dialog again, maybe before its closing finished: that must not unmount it.
-  const openNow = useRef(false);
-  const setDialogOpen = (open: boolean) => {
-    openNow.current = open;
-    setOpen(open);
-  };
+  const setup = useSetup(control);
   const [restartError, setRestartError] = useState('');
   const off = disabled || control.busy;
   const error = control.error || restartError || (control.issues ? control.issueError : '');
   const project = control.projectName;
-  const firstDefault = (tool: SpecToolStatus) => tool.setup && firstStepText(settings, tool.tool, tool.setup.kind);
-  const openSetup = (tool: SpecToolStatus, mode: 'init' | 'add_copilot') => {
-    setDialog({ tool, mode, org: {}, first: firstDefault(tool) ?? '', notes: '' });
-    setDialogOpen(true);
-  };
-  const confirmSetup = async () => {
-    if (!dialog) return;
-    const { tool, mode, org, first: text, notes, specs } = dialog;
-    const issue = mode === 'init' ? control.issue : null;
-    if (specs !== undefined && !sameSpecsRepo(specs, savedSpecs)) {
-      try {
-        await api.setSpecsRepo(control.projectId, specs);
-      } catch (e) {
-        setDialog({ ...dialog, specsError: describeError(e) });
-        return;
-      }
-    }
-    setDialogOpen(false);
-    const ok = await control.runSetup(tool.tool, mode, Object.keys(org).length ? org : undefined);
-    if (typeof ok === 'object') {
-      // Nothing was written: the dialog comes back with the file's reason and this Project's choices.
-      setDialog({ ...dialog, orgError: ok });
-      setDialogOpen(true);
-      return;
-    }
-    if (!ok) return;
-    if (mode === 'add_copilot') {
-      await control.check();
-      return;
-    }
-    // Set up and start: an open Thread finds the tool again and reloads its skills, takes the tool, and its first
-    // step goes as the turn.
-    if (!control.draft) await control.check();
-    await control.answer('accept');
-    const first = tool.setup?.first_step;
-    // An issue goes with Specify (Propose). A setup that starts with Constitution (Explore) runs that step as set up,
-    // and the issue waits on the Thread for Specify (Propose); a draft's goes with its first message.
-    if (issue && first === FIRST_STEP[tool.tool]) control.run(issueTurn(`/${tool.tool}-${first}`, issue, notes));
-    else {
-      if (issue) await control.keepIssue();
-      if (first) control.run(stepTurn(`/${tool.tool}-${first}`, text));
-    }
-  };
   // From issue on the row's first step (A): a button, then the field, then the issue in the composer as its input.
   const [issueOpen, setIssueOpen] = useState(false);
   const firstStep = issueStep(row);
@@ -169,7 +83,7 @@ export function SpecTopRow({
       else if (row.kind === 'warning' && row.problem === 'not_for_copilot' && row.tool.setup?.mode === 'add_copilot') {
         const t = row.tool;
         action = (
-          <Button size="sm" variant="primary" disabled={off} onClick={() => openSetup(t, 'add_copilot')}>
+          <Button size="sm" variant="primary" disabled={off} onClick={() => setup.open(t, 'add_copilot')}>
             Set up for Copilot
           </Button>
         );
@@ -232,12 +146,12 @@ export function SpecTopRow({
               Not in this Project
             </Button>
             {second && (
-              <Button size="sm" variant="secondary" disabled={off} onClick={() => openSetup(second, 'init')}>
+              <Button size="sm" variant="secondary" disabled={off} onClick={() => setup.open(second, 'init')}>
                 <FileText />
                 Set up {second.label}…
               </Button>
             )}
-            <Button size="sm" variant="primary" disabled={off} onClick={() => openSetup(first, 'init')}>
+            <Button size="sm" variant="primary" disabled={off} onClick={() => setup.open(first, 'init')}>
               {second && <FileText />}
               Set up {first.label}…
             </Button>
@@ -382,36 +296,7 @@ export function SpecTopRow({
         {control.note && <p className="basis-full text-caption text-muted">{control.note}</p>}
       </div>
       <div className="fade-rule" aria-hidden="true" />
-      {dialog && (
-        <SetupDialog
-          tool={dialog.tool}
-          mode={dialog.mode}
-          project={project}
-          open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          onClosed={() => !openNow.current && setDialog(null)}
-          onConfirm={() => void confirmSetup()}
-          org={dialog.org}
-          onOrg={(org) => {
-            // A new choice for the file that stopped the last try makes its reason stale.
-            const failed = dialog.orgError?.kind;
-            const stale = failed && JSON.stringify(org[failed]) !== JSON.stringify(dialog.org[failed]);
-            setDialog({ ...dialog, org, ...(stale && { orgError: undefined }) });
-          }}
-          orgError={dialog.orgError}
-          firstText={dialog.first}
-          firstDefault={firstDefault(dialog.tool)}
-          onFirstText={(first) => setDialog({ ...dialog, first })}
-          control={control}
-          notes={dialog.notes}
-          onNotes={(notes) => setDialog({ ...dialog, notes })}
-          specsOn={!!settings.sdd_specs_repo}
-          savedSpecs={savedSpecs}
-          specs={dialog.specs}
-          specsError={dialog.specsError}
-          onSpecs={(specs) => setDialog({ ...dialog, specs, specsError: undefined })}
-        />
-      )}
+      {setup.dialog && <SetupDialog {...setup.dialog} control={control} />}
     </>
   );
 }
