@@ -149,6 +149,10 @@ the old one on a removed line), then **Send N comments to the thread** to submit
 one message, queued if busy. Unsent comments and marks survive reloads
 in this browser.
 
+A long diff draws its line numbers and colours near the part in view.
+Find in page, select and copy still work on all of it. A match far away
+shows as plain text until you close the browser's search bar.
+
 **Revert** reverses a hunk or restores the whole working file, potentially
 discarding someone else's edits. It leaves commit history intact. If the
 file changed since review, refresh and read it again. When another

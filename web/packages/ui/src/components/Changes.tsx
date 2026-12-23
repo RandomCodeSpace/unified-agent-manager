@@ -1059,7 +1059,7 @@ function OpenFile({
           </div>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3">
+      <div data-diff-scroller="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3">
         <div className="overflow-hidden rounded-md bg-raised shadow-raised">
           <FileView
             path={f.path}
@@ -1323,54 +1323,179 @@ export function FileView({
   );
 }
 
-/** Lines per slice: a table of its own, so the browser lays out and paints only the slices in view. */
-const SLICE = 200;
-/** A slice's height before it is laid out (its line height), so the scrollbar is right from the start. */
-const LINE_PX = 18;
+/** Lines per slice: few enough that a slow machine draws one within a frame. */
+const SLICE = 50;
+/** A row's height, so the scrollbar is about right before a slice is laid out. */
+const LINE_PX = 21.25;
+
+/** The lines of a diff [from, to), counting across its hunks, as the part of each hunk they are in. */
+function partsOf(hunks: StructuredPatch['hunks'], from: number, to: number) {
+  const parts: { h: DiffHunk; hi: number; from: number; to: number }[] = [];
+  let start = 0;
+  for (const [hi, h] of hunks.entries()) {
+    const end = start + h.lines.length;
+    if (end > from && start < to)
+      parts.push({ h, hi, from: Math.max(from, start) - start, to: Math.min(to, end) - start });
+    start = end;
+    if (start >= to) break;
+  }
+  return parts;
+}
+
+/** An end of the selection, and where it is in the text of a slice not drawn: its line and column there. */
+interface SelectionEnd {
+  node: Node;
+  offset: number;
+  text?: { slice: Element; line: number; column: number };
+}
+
+/** The selection's anchor and focus, when one of them is in a slice of `box` not drawn: drawing it takes that text away. */
+function selectionEnds(box: HTMLElement): SelectionEnd[] | null {
+  const s = document.getSelection();
+  if (!s?.anchorNode || !s.focusNode) return null;
+  const end = (node: Node, offset: number): SelectionEnd => {
+    const pre = box.contains(node) && (node instanceof Element ? node : node.parentElement)?.closest('pre');
+    if (!pre) return { node, offset };
+    const before = document.createRange();
+    before.setStart(pre, 0);
+    before.setEnd(node, offset);
+    const lines = before.toString().split('\n');
+    return { node, offset, text: { slice: pre.parentElement!, line: lines.length - 1, column: lines.at(-1)!.length } };
+  };
+  const ends = [end(s.anchorNode, s.anchorOffset), end(s.focusNode, s.focusOffset)];
+  return ends.some((e) => e.text) ? ends : null;
+}
+
+/** How far down the window the selection starts. */
+const selectionTop = () => document.getSelection()!.getRangeAt(0).getBoundingClientRect().top;
+
+/** Selects the same text again where rows took its place, and holds it where it was in the window: a row is not as high as its text. */
+function selectAgain(ends: SelectionEnd[], top: number, scroller: Element | null) {
+  if (ends.every((e) => e.node.isConnected)) return;
+  const [anchor, focus] = ends.map(({ node, offset, text }): [Node, number] => {
+    const cell = !node.isConnected && text?.slice.querySelectorAll('tr:not(.note) > td:last-child')[text.line];
+    if (!cell) return [node, offset];
+    let left = text.column;
+    const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+      const { length } = n.textContent!;
+      if (left <= length) return [n, left];
+      left -= length;
+    }
+    return [cell, cell.childNodes.length];
+  });
+  document.getSelection()!.setBaseAndExtent(...anchor, ...focus);
+  if (scroller) scroller.scrollTop += selectionTop() - top;
+}
+
+/** A slice in use keeps its rows out of view: the selection starts or ends in it, or it has focus. */
+const inUse = (slice: Element) => {
+  const s = document.getSelection();
+  return [document.activeElement, s?.anchorNode, s?.focusNode].some((n) => n && slice.contains(n));
+};
 
 /**
- * The rows of a diff as slices, each a table in a box the browser skips while off screen, mounted one
- * slice per frame: the top shows at once and the rest follows without a long task, and growing the diff
- * never lays out the whole of it again. A slice already on screen is not rebuilt when the next arrives.
+ * The rows of a diff in slices, each a box the browser skips while off screen. Only the slices near the view hold
+ * rows; the others hold the same lines as one text, so the whole diff stays there for find in page, a selection, a
+ * copy and a screen reader, without the dozen elements that a row takes.
  */
 function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hunks']; notes: LineNotes }>) {
   const total = hunks.reduce((n, h) => n + h.lines.length, 0);
-  const [shown, setShown] = useState(SLICE);
+  const count = Math.ceil(total / SLICE);
+  const box = useRef<HTMLDivElement>(null);
+  // The first rows show at once. Where nothing can watch the scroll, all of them are drawn.
+  const [near, setNear] = useState<ReadonlySet<number>>(
+    () => new Set(typeof IntersectionObserver === 'undefined' ? Array.from({ length: count }, (_, i) => i) : [0]),
+  );
+  const selected = useRef<{ ends: SelectionEnd[]; top: number } | null>(null);
   useEffect(() => {
-    if (shown >= total) return;
-    const frame = requestAnimationFrame(() => setShown((n) => Math.min(total, n + SLICE)));
-    return () => cancelAnimationFrame(frame);
-  }, [shown, total]);
-  const slices: ReactNode[] = [];
-  for (let from = 0; from < Math.min(shown, total); from += SLICE) {
-    slices.push(<DiffSlice key={from} hunks={hunks} from={from} to={Math.min(from + SLICE, total)} notes={notes} />);
-  }
-  return <>{slices}</>;
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const slices = [...el.children];
+    const root = el.closest('[data-diff-scroller]');
+    const watch = new IntersectionObserver(
+      (entries) => {
+        const ends = selectionEnds(el);
+        selected.current = ends && { ends, top: selectionTop() };
+        const view = root?.getBoundingClientRect();
+        const came: number[] = [],
+          left: number[] = [];
+        for (const { target, isIntersecting, boundingClientRect: at } of entries) {
+          // Out of view, a slice keeps the height its rows had, so the lines in view stay where they are.
+          (target as HTMLElement).style.minHeight = isIntersecting ? '' : `${at.height}px`;
+          // The browser's search bar has the focus while it jumps to a match: rows would take the text it marks there.
+          const found = !document.hasFocus() && !!view && at.bottom > view.top && at.top < view.bottom;
+          if (isIntersecting && !found) came.push(slices.indexOf(target));
+          else if (!isIntersecting && !inUse(target)) left.push(slices.indexOf(target));
+        }
+        setNear((old) => new Set([...old, ...came].filter((i) => !left.includes(i))));
+      },
+      // One view ahead on both sides, so rows are there before they scroll in.
+      { root, rootMargin: '100% 0px' },
+    );
+    const look = () => {
+      watch.disconnect();
+      for (const slice of slices) watch.observe(slice);
+    };
+    look();
+    window.addEventListener('focus', look);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('focus', look);
+    };
+  }, [count]);
+  useLayoutEffect(() => {
+    if (selected.current)
+      selectAgain(selected.current.ends, selected.current.top, box.current!.closest('[data-diff-scroller]'));
+    selected.current = null;
+  }, [near]);
+  return (
+    <div ref={box}>
+      {Array.from({ length: count }, (_, i) => (
+        <DiffSlice
+          key={i}
+          hunks={hunks}
+          from={i * SLICE}
+          to={Math.min((i + 1) * SLICE, total)}
+          notes={notes}
+          drawn={near.has(i)}
+        />
+      ))}
+    </div>
+  );
 }
 
-/** The rows of lines [from, to) of the diff, counting across its hunks; a hunk's header comes with its first line. */
+/** The lines [from, to) of the diff: rows when drawn, else their text. A hunk's bar comes with its first line. */
 const DiffSlice = memo(function DiffSlice({
   hunks,
   from,
   to,
   notes,
-}: Readonly<{ hunks: StructuredPatch['hunks']; from: number; to: number; notes: LineNotes }>) {
-  const rows: ReactNode[] = [];
-  let start = 0;
-  for (const [hi, h] of hunks.entries()) {
-    const end = start + h.lines.length;
-    if (end > from && start < to)
-      rows.push(
-        ...renderHunk(h, hi, notes, Math.max(from, start) - start, Math.min(to, end) - start, false, hunks[hi - 1]),
-      );
-    start = end;
-    if (start >= to) break;
-  }
+  drawn,
+}: Readonly<{ hunks: StructuredPatch['hunks']; from: number; to: number; notes: LineNotes; drawn: boolean }>) {
+  const parts = partsOf(hunks, from, to);
+  // A comment being written keeps its box, and so its slice's rows, wherever the diff is scrolled to.
+  const { draft } = notes;
+  const writing =
+    !!draft &&
+    parts.some((p) => numberedLines(p.h, p.from, p.to).some((l) => l.side === draft.side && l.line === draft.line));
   return (
     <div className="slice" style={{ containIntrinsicSize: `auto ${(to - from) * LINE_PX}px` }}>
-      <table>
-        <tbody>{rows}</tbody>
-      </table>
+      {drawn || writing ? (
+        <table>
+          <tbody>{parts.flatMap((p) => renderHunk(p.h, p.hi, notes, p.from, p.to, false, hunks[p.hi - 1]))}</tbody>
+        </table>
+      ) : (
+        // What the rows copy as, a line each, so a slice reads the same drawn or not.
+        <pre>
+          {parts
+            .flatMap((p) => [
+              ...(p.from === 0 ? [hunkTitle(p.h, notes, hunks[p.hi - 1])] : []),
+              ...p.h.lines.slice(p.from, p.to),
+            ])
+            .join('\n')}
+        </pre>
+      )}
     </div>
   );
 });
@@ -1432,18 +1557,28 @@ interface LineNotes {
 
 type DiffHunk = StructuredPatch['hunks'][number];
 
-/** Each line's comment anchor: its new-side number, or its old-side one for a removed line; `changed` for added and removed lines. */
-function numberedLines(h: DiffHunk): (Anchor & { changed: boolean })[] {
+/** The comment anchors of a hunk's lines [from, to): the new-side number, or the old-side one of a removed line; `changed` for added and removed lines. */
+function numberedLines(h: DiffHunk, from = 0, to = h.lines.length): (Anchor & { changed: boolean })[] {
   let oldNo = h.oldStart,
     newNo = h.newStart;
-  return h.lines.flatMap((line): (Anchor & { changed: boolean })[] => {
+  const lines = h.lines.slice(0, to).map((line): (Anchor & { changed: boolean }) | null => {
     const sign = line[0] ?? ' ';
-    if (sign === '\\') return [];
-    if (sign === '-') return [{ side: 'old', line: oldNo++, code: line.slice(1), changed: true }];
-    if (sign === '+') return [{ side: 'new', line: newNo++, code: line.slice(1), changed: true }];
+    if (sign === '\\') return null;
+    if (sign === '-') return { side: 'old', line: oldNo++, code: line.slice(1), changed: true };
+    if (sign === '+') return { side: 'new', line: newNo++, code: line.slice(1), changed: true };
     oldNo++;
-    return [{ side: 'new', line: newNo++, code: line.slice(1), changed: false }];
+    return { side: 'new', line: newNo++, code: line.slice(1), changed: false };
   });
+  return lines.slice(from).filter((l) => l !== null);
+}
+
+/** What a hunk's bar says: the unchanged lines before it, or the lines it covers when there are none; its header where the bar has no actions. */
+function hunkTitle(h: DiffHunk, notes?: LineNotes, prev?: DiffHunk): string {
+  if (!notes?.revert && !notes?.open) return `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`;
+  const skipped = h.oldStart - (prev ? prev.oldStart + prev.oldLines : 1);
+  if (skipped > 0) return `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}`;
+  const [start, count] = h.newLines === 0 ? [h.oldStart, h.oldLines] : [h.newStart, h.newLines];
+  return `Lines ${start}–${start + Math.max(0, count - 1)}`;
 }
 
 /** Lines longer than this, or runs longer than this many lines, are not compared word by word. */
@@ -1451,10 +1586,10 @@ const WORD_LINE = 400;
 const WORD_RUN = 40;
 
 /**
- * The changed words of a hunk: each run of removed lines is paired line by line with the added lines after it,
+ * The changed words of a hunk's lines [from, to): each run of removed lines is paired line by line with the added lines after it,
  * and each pair compared word by word. Index → the line's text in parts, the changed parts marked.
  */
-function changedWords(h: DiffHunk): Map<number, { text: string; changed: boolean }[]> {
+function changedWords(h: DiffHunk, from: number, to: number): Map<number, { text: string; changed: boolean }[]> {
   const out = new Map<number, { text: string; changed: boolean }[]>();
   for (let i = 0; i < h.lines.length;) {
     if (h.lines[i][0] !== '-') {
@@ -1466,7 +1601,10 @@ function changedWords(h: DiffHunk): Map<number, { text: string; changed: boolean
     while (i < h.lines.length && h.lines[i][0] === '-') dels.push(i++);
     while (i < h.lines.length && h.lines[i][0] === '+') adds.push(i++);
     if (dels.length > WORD_RUN || adds.length > WORD_RUN) continue;
+    if (i <= from) continue;
+    if (dels[0] >= to) break;
     for (let k = 0; k < Math.min(dels.length, adds.length); k++) {
+      if (![dels[k], adds[k]].some((n) => n >= from && n < to)) continue;
       const before = h.lines[dels[k]].slice(1),
         after = h.lines[adds[k]].slice(1);
       if (before.length > WORD_LINE || after.length > WORD_LINE) continue;
@@ -1508,20 +1646,13 @@ function renderHunk(
   }
   const rows: ReactNode[] = [];
   if (from === 0) {
-    const skipped = h.oldStart - (prev ? prev.oldStart + prev.oldLines : 1);
     const first = notes?.open && numberedLines(h).find((l) => l.changed);
     rows.push(
       <tr key={`h${hi}`} className="hunk">
         <td colSpan={3}>
           {notes?.revert || notes?.open ? (
             <span className="sticky left-3 z-[1] flex items-center gap-2 pr-3 font-sans pointer-coarse:py-2">
-              <span className="w-0 min-w-0 flex-1 truncate">
-                {skipped > 0
-                  ? `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}`
-                  : h.newLines === 0
-                    ? `Lines ${h.oldStart}–${h.oldStart + Math.max(0, h.oldLines - 1)}`
-                    : `Lines ${h.newStart}–${h.newStart + Math.max(0, h.newLines - 1)}`}
-              </span>
+              <span className="w-0 min-w-0 flex-1 truncate">{hunkTitle(h, notes, prev)}</span>
               {first && (
                 <Button
                   size="xs"
@@ -1546,13 +1677,13 @@ function renderHunk(
               )}
             </span>
           ) : (
-            <span className="sticky left-3 inline-block">{`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`}</span>
+            <span className="sticky left-3 inline-block">{hunkTitle(h, notes)}</span>
           )}
         </td>
       </tr>,
     );
   }
-  const words = highlight || h.lines.length > 2000 ? null : changedWords(h);
+  const words = highlight || h.lines.length > 2000 ? null : changedWords(h, from, to);
   h.lines.slice(from, to).forEach((line, offset) => {
     const li = from + offset;
     const sign = line[0] ?? ' ';

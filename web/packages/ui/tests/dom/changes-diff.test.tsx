@@ -1,29 +1,161 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { FileDiff } from '../../src/api';
 import { FileView } from '../../src/components/Changes';
 
-function patchOf(lines: number) {
-  const body = Array.from({ length: lines }, (_, i) => `+line ${i + 1}`).join('\n');
-  return `diff --git a/f.txt b/f.txt\n--- /dev/null\n+++ b/f.txt\n@@ -0,0 +1,${lines} @@\n${body}\n`;
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const LINES = 1000;
+/** A change of every tenth line, in one hunk: 1,000 lines on each side, 1,100 in the diff. */
+const long: FileDiff = {
+  path: 'f.txt',
+  additions: 100,
+  deletions: 100,
+  patch: `--- a/f.txt\n+++ b/f.txt\n@@ -1,${LINES} +1,${LINES} @@\n${Array.from({ length: LINES }, (_, i) =>
+    i % 10 === 5 ? `-old line ${i + 1}\n+new line ${i + 1}` : ` line ${i + 1}`,
+  ).join('\n')}\n`,
+};
+
+/** Stands in for the browser's view: the test says which slices of the diff come near it and which leave. */
+function watchedView() {
+  let notify: IntersectionObserverCallback = () => {};
+  const watched = new Set<Element>();
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        notify = callback;
+      }
+      observe = (el: Element) => watched.add(el);
+      disconnect = () => watched.clear();
+    },
+  );
+  const slices = () => [...document.querySelectorAll('.diff .slice')];
+  const move = (near: boolean, ...at: number[]) =>
+    act(() =>
+      notify(
+        at.map((i) => {
+          expect(watched).toContain(slices()[i]);
+          return {
+            target: slices()[i],
+            isIntersecting: near,
+            boundingClientRect: { top: 0, bottom: 900, height: 900 },
+          } as unknown as IntersectionObserverEntry;
+        }),
+        {} as IntersectionObserver,
+      ),
+    );
+  const rows = (i: number) => slices()[i].querySelectorAll('tr').length;
+  return { slices, rows, move, watched };
 }
 
-test('a long diff mounts its rows a slice at a time and ends complete', async () => {
-  const lines = 1000;
-  const file: FileDiff = { path: 'f.txt', additions: lines, deletions: 0, patch: patchOf(lines) };
-  render(<FileView path="f.txt" file={file} error={null} />);
-  const diff = () => document.querySelector('.diff')!;
-  const rows = () => diff().querySelectorAll('tbody tr').length;
-  // The first paint holds the top of the diff only; the rest follows frame by frame, each slice a table the browser can skip off screen.
-  expect(rows()).toBeGreaterThan(0);
-  expect(rows()).toBeLessThan(lines + 1);
-  await waitFor(() => expect(rows()).toBe(lines + 1));
-  expect(screen.getAllByRole('table').length).toBeGreaterThan(1);
-  expect(diff().textContent).toContain('line 1000');
-  // Line numbers run on across slices.
-  const numbers = [...diff().querySelectorAll('td.num + td.num')].map((td) => td.textContent?.trim()).filter(Boolean);
-  expect(numbers.at(-1)).toBe(String(lines));
-  expect(numbers.length).toBe(lines);
+/** The scroll box Changes puts a diff in. */
+const inScroller = (view: React.ReactNode) => <div data-diff-scroller="">{view}</div>;
+
+test('a long diff draws the rows near the view, and holds the rest as text', () => {
+  const view = watchedView();
+  render(<FileView path="f.txt" file={long} error={null} />);
+  const diff = document.querySelector('.diff')!;
+  expect(view.slices()).toHaveLength(22);
+  expect(view.slices().filter((_, i) => view.rows(i))).toHaveLength(1);
+  expect(diff.querySelectorAll('*').length).toBeLessThan(1000);
+  expect(diff.textContent).toContain('\n-old line 996\n+new line 996\n line 997');
+
+  // Drawn when it comes near: its line numbers go on from the lines before it, and its changed words are marked.
+  view.move(true, 1, 21);
+  expect(view.rows(1)).toBe(50);
+  const last = view.slices()[21];
+  expect([...last.querySelectorAll('tr:last-child td')].map((td) => td.textContent?.trim())).toEqual([
+    '1000',
+    '1000',
+    'line 1000',
+  ]);
+  expect([...last.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(
+    Array.from({ length: 5 }, () => ['old', 'new']).flat(),
+  );
+
+  // Let go once it is far, at the height its rows had.
+  view.move(false, 21);
+  expect(view.rows(21)).toBe(0);
+  expect((last as HTMLElement).style.minHeight).toBe('900px');
+  expect(view.rows(1)).toBe(50);
+  view.move(true, 21);
+  expect((last as HTMLElement).style.minHeight).toBe('');
+});
+
+test('where nothing watches the scroll, a long diff draws every row', () => {
+  vi.stubGlobal('IntersectionObserver', undefined);
+  render(<FileView path="f.txt" file={long} error={null} />);
+  expect(document.querySelectorAll('.diff tr')).toHaveLength(1101);
+  expect(document.querySelector('.diff pre')).toBeNull();
+});
+
+test('a selection stays where it is when rows take the place of its text, and holds its slice', () => {
+  const view = watchedView();
+  render(inScroller(<FileView path="f.txt" file={long} error={null} />));
+  const selection = document.getSelection()!;
+  const text = view.slices()[21].querySelector('pre')!.firstChild!;
+  const at = text.textContent!.indexOf('new line 996');
+  selection.setBaseAndExtent(text, at, text, at + 'new line 996'.length);
+  // Rows elsewhere leave it alone.
+  view.move(true, 1);
+  expect([selection.anchorNode, selection.anchorOffset]).toEqual([text, at]);
+  view.move(true, 21);
+  expect(view.rows(21)).toBe(50);
+  expect(selection.toString()).toBe('new line 996');
+  expect(selection.anchorNode?.parentElement?.closest('tr')?.className).toBe('add');
+  view.move(false, 1, 21);
+  expect([view.rows(1), view.rows(21)]).toEqual([0, 50]);
+  // From a line that is drawn to one that is not.
+  const drawn = view.slices()[0].querySelector('tr:nth-child(3) .code-cell')!.lastChild!;
+  const far = view.slices()[2].querySelector('pre')!;
+  selection.setBaseAndExtent(drawn, 1, far, 0);
+  view.move(true, 2);
+  expect([selection.anchorNode, selection.anchorOffset]).toEqual([drawn, 1]);
+  expect(view.slices()[2].querySelector('tr')!.contains(selection.focusNode)).toBe(true);
+  selection.removeAllRanges();
+  view.move(false, 21);
+  expect(view.rows(21)).toBe(0);
+});
+
+test("text the browser's search bar jumped to keeps its mark until the page has the focus again", () => {
+  const view = watchedView();
+  render(inScroller(<FileView path="f.txt" file={long} error={null} />));
+  const scroller = document.querySelector('[data-diff-scroller]')!;
+  vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 700 } as DOMRect);
+  const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  view.move(true, 9);
+  expect(view.rows(9)).toBe(0);
+  focused.mockReturnValue(true);
+  view.watched.clear();
+  fireEvent.focus(window);
+  view.move(true, 9);
+  expect(view.rows(9)).toBe(50);
+});
+
+test('a comment being written keeps its box while its line is far from the view', () => {
+  const view = watchedView();
+  const saved = vi.fn();
+  render(<FileView path="f.txt" file={long} error={null} onComment={saved} />);
+  view.move(true, 21);
+  fireEvent.click(screen.getByRole('button', { name: 'Comment on removed line 996' }));
+  const box = screen.getByRole('textbox', { name: 'Comment on removed line 996' });
+  fireEvent.change(box, { target: { value: 'Keep this line.' } });
+  act(() => box.blur());
+  view.move(false, 21);
+  expect(box.isConnected).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+  expect(saved).toHaveBeenCalledWith({
+    path: 'f.txt',
+    side: 'old',
+    line: 996,
+    code: 'old line 996',
+    body: 'Keep this line.',
+  });
+  expect(view.rows(21)).toBe(0);
 });
 
 test('a renamed file names the path it came from', () => {
