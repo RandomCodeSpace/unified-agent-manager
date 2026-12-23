@@ -198,14 +198,14 @@ func replyClaims(text string) []replyClaim {
 		if notOwnRE.MatchString(s.masked) || disownsRE.MatchString(next) {
 			continue
 		}
-		low := strings.ToLower(s.masked)
 		for _, at := range inlineCodeRE.FindAllStringIndex(s.masked, -1) {
 			span := strings.TrimSpace(s.raw[at[0]+1 : at[1]-1])
 			command := looksLikeCommand(span)
 			if utf8.RuneCountInString(span) > 200 || !command && !looksLikePath(span) {
 				continue
 			}
-			before, after := low[:at[0]], low[at[1]:]
+			// Lowered after the cut: a letter's lower case can have another length.
+			before, after := strings.ToLower(s.masked[:at[0]]), strings.ToLower(s.masked[at[1]:])
 			around := noProblemRE.ReplaceAllString(before+" "+after, " ")
 			negated, verb := denialRE.MatchString(around), spanVerb(before)
 			if command {

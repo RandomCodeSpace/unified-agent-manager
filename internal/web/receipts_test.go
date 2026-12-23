@@ -351,3 +351,40 @@ func TestRecordOfPaths(t *testing.T) {
 		t.Error("a command matches only whole")
 	}
 }
+
+// A character whose lower case has another length must not move the places
+// where a sentence is cut.
+func TestReplyClaimsKeepPlacesInOtherCases(t *testing.T) {
+	t.Parallel()
+	for _, odd := range []string{"ẞ", "\u212a", "İ", "Ⱥ"} {
+		for _, text := range []string{
+			strings.Repeat(odd, 40) + " updated `a.go`",
+			strings.Repeat(odd, 40) + " `a.go` was updated",
+			"`a.go`: UPDATED " + strings.Repeat(odd, 40),
+		} {
+			if got := replyClaims(text); len(got) != 1 || got[0].kind != claimPath || got[0].text != "a.go" {
+				t.Errorf("%q: %+v", text, got)
+			}
+		}
+		if got := replyClaims(strings.Repeat(odd, 40) + " ran `make lint`, and it FAILED"); len(got) != 1 || !got[0].ran || !got[0].failed {
+			t.Errorf("%s: %+v", odd, got)
+		}
+	}
+}
+
+func FuzzReplyClaims(f *testing.F) {
+	for _, seed := range []string{
+		"ẞẞẞẞ updated `a.go`; ran `make lint`. It failed.",
+		"\u212a\u212a `a.go` was İİİ updated, e.g. \u212a.g. `b.go`! Those aren't mine.",
+		"I updated \"`b.go`\" and “`c.go` too” `` ` \" “ ”. All 4 tests pass.",
+		"```\n`a.go`\n``` Fixed `a.go:12`;;; `npm test` passes\xff\xfe`x\xffy.go`",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(_ *testing.T, text string) {
+		replyClaims(text)
+		facts := turnFacts{final: text}
+		facts.judgeClaims("/repo")
+		childClaims([]agentapi.Item{{Kind: agentapi.ItemNotice, Text: `uam thread: Thread "a" (b), which you started, ended. Its last reply: ` + text}})
+	})
+}
