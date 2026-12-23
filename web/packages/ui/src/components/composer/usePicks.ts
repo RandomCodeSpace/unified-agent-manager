@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { Question, SessionDetail } from '../../api';
+import type { Question } from '../../api';
 import { answered, recommendedChoices, type QuestionPick } from '../../lib/answer';
 import { LATE_CLICK_MS } from '../Interactions';
-import { COARSE, NO_CHOICES, type Answering } from './shared';
+import { COARSE, NO_CHOICES, type Answering, type ComposerTask } from './shared';
 import type { MessageBoxState } from './useMessageBox';
 
 /** A click's pick waits this long before the next question opens, so a double click can confirm it instead. */
@@ -75,13 +75,11 @@ function put<T>(list: readonly T[], i: number, v: T, empty: T): T[] {
  * tab at a time (owner, 2026-12-17); a plan stages its recommended action.
  */
 export function usePicks({
-  session,
-  answering,
+  task: { session, answering },
   box: { text, put: putText, textarea },
   busy,
 }: {
-  session: SessionDetail;
-  answering: Answering | null;
+  task: ComposerTask;
   box: MessageBoxState;
   busy: string | null;
 }) {

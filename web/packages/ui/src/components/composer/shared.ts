@@ -221,6 +221,23 @@ export const CARD_FIRST = 'Answer in the card above';
 /** Why other files are left out of an answer whose question takes images. */
 export const IMAGES_ONLY = 'An answer takes images only.';
 
+/** The Task the composer is for, and what is true of it now: what every part of the composer reads. */
+export interface ComposerTask {
+  session: SessionDetail;
+  /** Set for a new Task's draft. */
+  newTask?: NewTask;
+  /** Set while a question or plan is answered from here. */
+  answering: Answering | null;
+  /** The subagent on screen: it takes no messages. */
+  subagent?: Subagent;
+  /** A turn runs. */
+  live: boolean;
+  /** The composer changes nothing: the Task is read-only, or a subagent is on screen. */
+  locked: boolean;
+  /** The Task is a copy from before a switch: the composer takes text, and sends nothing. */
+  waiting: boolean;
+}
+
 export interface ComposerProps {
   session: SessionDetail;
   onRename: () => void;

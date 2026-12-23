@@ -1,47 +1,10 @@
-import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { useApi } from '../ApiContext';
-import {
-  ACCOUNT_NOT_LINKED,
-  LIVE,
-  SIGNED_OUT,
-  describeError,
-  errorCode,
-  isStatus,
-  newRequestId,
-  readOnly,
-  type PromptMode,
-  type SessionSummary,
-} from '../api';
+import { memo, useRef, useState, type KeyboardEvent } from 'react';
+import { LIVE, readOnly, type PromptMode } from '../api';
 import { answerPlaceholder } from '../lib/answer';
-import { kindOf } from '../lib/attachments';
 import { cn } from '../lib/cn';
-import {
-  DRAFT_COMMANDS,
-  commandReason,
-  enterActions,
-  enterInPicker,
-  entersRiskiest,
-  parseCommand,
-  pruneFiles,
-  removeToken,
-  triggerAt,
-} from '../lib/composer';
-import { NO_DRAFT, draftSent } from '../lib/drafts';
-import { failureWords } from '../lib/failure';
-import { historyEntries, historyKey, lastPrompt } from '../lib/history';
-import {
-  issueStart,
-  issueStep,
-  issueTurn,
-  leadsWithSpecCommand,
-  specCommand,
-  specPlaceholder,
-  specRow,
-  stepTurn,
-  stepWord,
-} from '../lib/spec';
-import { awaitsUser } from '../lib/transcript';
-import { ASIDE_COMMAND, TaskAsideReader, useAsides } from './AskAside';
+import { enterInPicker, pruneFiles, removeToken, triggerAt } from '../lib/composer';
+import { historyEntries, historyKey } from '../lib/history';
+import { specPlaceholder, stepWord } from '../lib/spec';
 import { SUGGESTION_ID, SuggestionGhost, useSuggestion } from './Assist';
 import { DropOverlay, FileRefChip, UploadChip } from './Attachments';
 import { ComposerSecret } from './ComposerSecret';
@@ -51,25 +14,20 @@ import { InlinePicker } from './InlinePicker';
 import { ComposerPlan, ComposerQuestion } from './Interactions';
 import { useApp } from './common';
 import { SpecTopRow } from './spec/SpecRow';
-import { SpecContext } from './spec/useSpec';
-import { usePassed } from './composer/CompactFirst';
 import { ComposerNotices } from './composer/ComposerNotices';
 import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
 import { RiskDialog, useRiskConfirm } from './composer/RiskDialog';
 import { UamMentions } from './composer/UamMentions';
 import {
-  AFTER_SETUP,
   CARD_FIRST,
   COMPOSER_FORM,
-  BUDGET_REACHED,
-  COARSE,
   LIMITS_TEXT,
   LIST_ID,
   NO_CHOICES,
   sameComposerProps,
-  storedUpload,
   type ComposerProps,
+  type ComposerTask,
 } from './composer/shared';
 import { useCommandResults } from './composer/useCommandResults';
 import { useComposerAttachments } from './composer/useComposerAttachments';
@@ -78,9 +36,20 @@ import { useFill, useMessageBox } from './composer/useMessageBox';
 import { useNextSettings, useSettingsChoices } from './composer/useNextSettings';
 import { useRequest } from './composer/useRequest';
 import { useStableHandlers } from './composer/stable';
-import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
-import { PHONE } from './ui/dialog';
+
+import { useAnswer } from './composer/useAnswer';
+import { useBudget } from './composer/useBudget';
+import { useEditPreview, useSendEdited } from './composer/useEdit';
+import { useKeptDraft } from './composer/useKeptDraft';
+import { usePicks } from './composer/usePicks';
+import { AsideCard, useAsideCard } from './composer/AsideCard';
+import { useFailedTurn } from './composer/useFailedTurn';
+import { useReopen } from './composer/useReopen';
+import { useSend } from './composer/useSend';
+import { useSendRules } from './composer/useSendRules';
+import { useSpecRun, useSpecTurn } from './composer/useSpecTurn';
+import { useStop } from './composer/useStop';
 
 export {
   MODE_TEXT,
@@ -91,25 +60,8 @@ export {
   type FirstMessage,
   type NewTask,
 } from './composer/shared';
-import { useAnswer } from './composer/useAnswer';
-import { useBudget } from './composer/useBudget';
-import { useEditPreview, useSendEdited } from './composer/useEdit';
-import { useKeptDraft } from './composer/useKeptDraft';
-import { usePicks } from './composer/usePicks';
 
 export const Composer = memo(ComposerView, sameComposerProps);
-
-/** Whether a Thread works now: its turn, a subagent or background task, or its open conversation's active objective. */
-function working(
-  s: Pick<SessionSummary, 'state' | 'open' | 'subagents_running' | 'background_tasks_running' | 'execution'>,
-): boolean {
-  return (
-    LIVE.includes(s.state) ||
-    s.subagents_running > 0 ||
-    (s.background_tasks_running ?? 0) > 0 ||
-    (s.open && !!s.execution?.known && s.execution.objective?.status === 'active')
-  );
-}
 
 function ComposerView({
   session,
@@ -126,68 +78,30 @@ function ComposerView({
   fill,
   waiting = false,
 }: Readonly<ComposerProps>) {
-  const api = useApi();
-  const { meta, settings: appSettings, refreshMeta, openAccount } = useApp();
-  const budget = useBudget(session, !!newTask || !!subagent);
-  const box = useMessageBox(session, newTask);
-  const { storageKey, text, setText, caret, setCaret, files, setFiles, browsing, setBrowsing, textarea } = box;
-  const request = useRequest(textarea);
-  const { busy, setBusy, error, setError, notice, setNotice, action } = request;
-  const settings = useNextSettings(session, newTask, box.draft?.settings);
-  const { selection, selectionChanged, mode, autopilot, autopilotOffered } = settings;
-  const tools = useRef<ToolsHandle>(null);
-  const results = useCommandResults({ session, onCommandOutput, onRename, request, tools });
-  const [steerUnavailable, setSteerUnavailable] = useState('');
-  const pending = useRef<{ key: string; id: string } | null>(null);
-  /** This composer has left the screen: an answer to its send finds what was typed on the Task since (lib/drafts). */
-  const gone = useRef(false);
-  useEffect(() => {
-    gone.current = false;
-    return () => {
-      gone.current = true;
-    };
-  }, []);
+  const { meta, settings: appSettings } = useApp();
   const live = LIVE.includes(session.state);
-  // A stop the service took holds "Stopping…" until the turn ends: the provider may take seconds to wind down.
-  const [stopping, setStopping] = useState(false);
-  if (stopping && !live) setStopping(false);
   // A subagent takes no messages: everything the Thread's composer changes is locked while one is shown.
   const locked = readOnly(session) || !!subagent;
   // A settled or archived Thread's composer is one row (DESIGN.md Composer): no text field, no pickers.
   const settledRow = readOnly(session) && !subagent;
-  const queue = session.queue ?? [];
-  const cacheExpired = usePassed(session.compact_first_at);
+  const task: ComposerTask = { session, newTask, answering, subagent, live, locked, waiting };
+  const budget = useBudget(session, !!newTask || !!subagent);
+  const box = useMessageBox(session, newTask);
+  const { text, setText, caret, setCaret, files, setFiles, browsing, setBrowsing, textarea } = box;
+  const request = useRequest(textarea);
+  const { busy, error, setError, notice, setNotice, action } = request;
+  const settings = useNextSettings(session, newTask, box.draft?.settings);
+  const { selection, selectionChanged, mode, autopilot, autopilotOffered } = settings;
+  const tools = useRef<ToolsHandle>(null);
+  const results = useCommandResults({ session, onCommandOutput, onRename, request, tools });
   const risk = useRiskConfirm();
   const confirmRisk = (run: () => void) => risk.ask({ run });
-  const settingsLocked = !!busy || locked;
-  const asides = useAsides(session, live);
-  const [asideCard, setAsideCard] = useState<{ open: boolean; phone: boolean; task: string } | null>(null);
-  if (asideCard && asideCard.task !== session.id) setAsideCard(null);
+  const asides = useAsideCard(session, live);
   const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
 
-  const attachments = useComposerAttachments({
-    session,
-    newTask,
-    box,
-    settings,
-    locked,
-    answering,
-    setNotice,
-  });
-
-  const { answerImages, attachmentIds, extras } = attachments;
-
-  const pickers = useComposerPickers({
-    session,
-    newTask,
-    answering,
-    locked,
-    busy,
-    live,
-    autopilotOffered,
-    box,
-    setError,
-  });
+  const attachments = useComposerAttachments({ task, box, settings, setNotice });
+  const { answerImages } = attachments;
+  const pickers = useComposerPickers({ task, box, request, autopilotOffered });
 
   /** What an accepted send leaves behind: nothing (a command's prefill aside). */
   function clearBuffer(prefill = '') {
@@ -197,33 +111,11 @@ function ComposerView({
     pickers.setDismissed(null);
   }
 
-  const picks = usePicks({ session, answering, box, busy });
+  const picks = usePicks({ task, box, busy });
   const edit = useEditPreview(session, answering || newTask || editProp?.sessionId !== session.id ? null : editProp);
   const { editing } = edit;
-  const kept = useKeptDraft({ session, box, attachments, picks, editing, settings, pickers, results, request });
-  const answer = useAnswer({
-    session,
-    answering,
-    picks,
-    kept,
-    box,
-    attachments,
-    settings,
-    request,
-    confirmRisk,
-    clearBuffer,
-  });
-  const sendEdited = useSendEdited({
-    session,
-    edit,
-    box,
-    attachments,
-    settings,
-    request,
-    results,
-    refuseAtBudget: budget.refuse,
-    clearBuffer,
-  });
+  const kept = useKeptDraft({ task, box, attachments, picks, editing, settings, pickers, results, request });
+  const answer = useAnswer({ task, picks, kept, box, attachments, settings, request, confirmRisk, clearBuffer });
   const { asked } = picks;
   const { secret } = answer;
 
@@ -248,385 +140,64 @@ function ComposerView({
     updateText(next, Math.min(caret, next.length));
   }
 
-  // When Stop leaves with the turn it ended, focus nothing else took since goes back to the text box.
-  // Never on a touch screen, where the keyboard would rise over the conversation.
-  const { sessions } = useContext(TaskList);
-  const childrenRunning = sessions.some(
-    (s) =>
-      s.spawned_by === session.id &&
-      (LIVE.includes(s.state) ||
-        s.subagents_running > 0 ||
-        (s.background_tasks_running ?? 0) > 0 ||
-        s.execution?.mode === 'autopilot'),
-  );
-  const backgroundRunning =
-    session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
-  // A message waiting for its compaction (Compact first) can be stopped: it stays in the queue, paused.
-  const compactingFirst = !!queue[0]?.compact_first && !session.queue_paused;
-  const stopShown =
-    !subagent && (live || backgroundRunning || compactingFirst || session.execution?.objective?.status === 'active');
-  const stopRefocus = useRef(false);
-  const stopButton = useRef<HTMLButtonElement>(null);
-  // The text box is disabled while the cancel request runs, so the mark waits for both the turn's end and the request.
-  // Stop can stay for background work (Stop thread); focus leaves it so a second press does not stop that too.
-  useEffect(() => {
-    if (!stopRefocus.current || live || busy) return;
-    stopRefocus.current = false;
-    const active = document.activeElement;
-    if (
-      window.matchMedia(COARSE).matches ||
-      (active && active !== document.body && active !== stopButton.current && !active.closest('[inert]'))
-    )
-      return;
-    textarea.current?.focus();
-  }, [live, busy, textarea]);
-
-  // After a turn that failed, was stopped or was interrupted, the last prompt can come back into an empty
-  // composer: its text and its stored uploads (file references are not recorded on the item). Never sent by itself. Not
-  // while UAM tries a failed turn again.
-  const failedTurn = !session.retry && ['failed', 'interrupted', 'cancelled'].includes(session.state);
-  const lastSent =
-    failedTurn && !locked && !text.trim() && !files.length && !attachments.uploads.length
-      ? lastPrompt(session.items)
-      : null;
-  // Offered only when there is something to put back: its text or an upload with a stored copy. A prompt of
-  // only file references, or of uploads without an ID, offers nothing rather than an older prompt.
-  const resendable = !editing && (lastSent?.text?.trim() || lastSent?.attachments?.some((a) => a.id)) ? lastSent : null;
-  const failure =
-    !locked && !editing
-      ? failureWords(session, session.recent_items ?? session.items, appSettings.custom_models)
-      : null;
-  const accountFix = !!failure?.recovery && !!openAccount;
-  function resend() {
-    if (!resendable) return;
-    const t = resendable.text ?? '';
-    box.placeCaret(t.length);
-    updateText(t, t.length);
-    attachments.setUploads(
-      (resendable.attachments ?? []).flatMap((a) =>
-        a.id
-          ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })]
-          : [],
-      ),
-    );
-    textarea.current?.focus();
-  }
-
-  const cmd = pickers.commands && !answering && !editing ? parseCommand(text, pickers.commands) : null;
-  const descriptor = pickers.commands?.find((c) => c.name === cmd?.name);
-  // A draft has no command list: `/plan` starts the Thread in Plan, another known name waits for the Thread.
-  const draftCmd = newTask && !answering ? parseCommand(text, DRAFT_COMMANDS) : null;
-  const commandBlocked =
-    commandReason(descriptor, live) ||
-    (descriptor?.input_required && !cmd?.args
-      ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.`
-      : '') ||
-    (draftCmd && draftCmd.name !== 'plan'
-      ? `/${draftCmd.name} runs once the Thread has started. Send a message first.`
-      : '') ||
-    (draftCmd && !draftCmd.args ? '/plan needs a task as the first message.' : '');
-  // A form with its own actions is answered in its card: the one way to answer it, so no message competes.
-  const cardWaits =
-    !answering &&
-    !newTask &&
-    !!session.capabilities.questions &&
-    session.interactions.some((i) => awaitsUser(i) && i.kind === 'question' && !!i.options?.length);
-  // The spec tool's row on top (Spec Kit, OpenSpec): not for a subagent's view, a past prompt's edit or a read-only Thread.
-  const spec = useContext(SpecContext);
-  // Not while issues are ticked either: each Thread starts from its issue, not from a step.
-  const issues = newTask?.issues ?? 0;
-  const shownSpec =
-    spec && !subagent && !editing && !locked && !issues
-      ? specRow(spec.state, { draft: !!newTask, choice: spec.choice, setup: spec.setup })
-      : null;
-  // From issue: the first step's issue, which its Run (or Send) sends with the typed text as the owner's notes.
-  const firstStep = issueStep(shownSpec);
-  const firstIssue = firstStep && spec?.issue ? spec.issue : null;
-  /** The issue a step turn `t` starts from, to record on the Thread once it went. */
-  const turnIssue = (t: string) =>
-    spec?.issue && issueStart(specCommand(t)?.rest ?? '')?.iid === spec.issue.iid ? spec.issue : null;
-  /** Why nothing can be sent now; empty when it can. */
-  function describeBlocked(): string {
-    if (waiting) return 'Wait for the thread to load';
-    if (cardWaits && !cmd) return CARD_FIRST;
-    // An aside is a model call too; a bare `/btw` only shows the kept ones.
-    if (budget.reached && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args)))
-      return 'The budget is reached';
-    if (attachments.uploading) return 'Wait for the upload to finish';
-    if (attachments.refused) return 'Remove the attachment that was refused';
-    if (attachments.modelRefusal) return attachments.modelRefusal;
-    if (pickers.pendingCommand) return 'Wait for the command list to load';
-    if (pickers.shapedCommand && pickers.commandsError && cmd?.name !== ASIDE_COMMAND)
-      return 'Commands could not be loaded. Retry the command list.';
-    if (cmd?.name === ASIDE_COMMAND && cmd.args && asides.pending) return 'Wait for the aside answer first';
-    return commandBlocked;
-  }
-  const blocked = describeBlocked();
-  const settingsSteerReason =
-    live && selectionChanged
-      ? 'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.'
-      : '';
-  // A new worktree's setup runs: there is no turn to join, and what is sent waits behind the first message.
-  const settingUp = !!session.setup_started_at;
-  const steerBlocked = steerUnavailable || settingsSteerReason || (settingUp ? AFTER_SETUP : '');
-  // A message needs text, a file reference or a finished upload; blank text alongside them goes as none.
-  const empty = answering
-    ? answer.empty
-    : !issues && !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
-  const cannotSubmit =
-    !!busy ||
-    locked ||
-    (session.state === 'starting' && !settingUp) ||
-    empty ||
-    !!blocked ||
-    (!!editing && !edit.preview);
-  // A spec step's Run needs no typed text: its command alone is a turn. It waits for the turn, an upload, the budget and a card.
-  // The Thread still works after its turn while a subagent, a background task, a compaction, a queue that is not paused,
-  // an open conversation's active objective or a working child Thread is left.
-  const stepBlocked =
-    !!busy ||
-    waiting ||
-    locked ||
-    working(session) ||
-    !!session.compacting ||
-    (queue.length > 0 && !session.queue_paused) ||
-    sessions.some((s) => s.spawned_by === session.id && working(s)) ||
-    session.state === 'starting' ||
-    attachments.uploading ||
-    !!attachments.refused ||
-    !!attachments.modelRefusal ||
-    cardWaits ||
-    budget.reached;
-  // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
-  const compactOffered =
-    cacheExpired && !session.compacting && !live && !newTask && !answering && !cmd && !editing && !locked;
-  // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
-  const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
-  // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
-  const twoChoices = live && !settingUp && !cmd && !answering && !locked && !newTask && !cardWaits;
-  const primary = enter === 'steer' ? 'steer' : 'queue';
-  const other = primary === 'steer' ? 'queue' : 'steer';
-  // Send looks disabled but stays hoverable and focusable (`aria-disabled`), so its tooltip can say why.
-  const sendOff = cannotSubmit || (!answering && !cmd && enter === 'steer' && !!settingsSteerReason);
-
-  /**
-   * A new Task's first Send: the text stays here, with the reason, unless the Task was created; true once it was.
-   * `step`: the text is a spec step's turn (a Run), which accepts the offer; a plain Send of an accepted draft runs its
-   * first step too, unless the text is a step command already.
-   */
-  async function sendFirst(typed: string, step = false) {
-    if (!newTask) return false;
-    // With issues ticked the spec row waits, and so do the draft's answer to it and its issue.
-    const choice = issues ? undefined : step ? 'accept' : spec?.choice;
-    const startsStep = !step && choice === 'accept' && shownSpec?.kind === 'start' && !leadsWithSpecCommand(typed);
-    const t = startsStep
-      ? firstIssue
-        ? issueTurn(shownSpec.command, firstIssue, typed)
-        : stepTurn(shownSpec.command, typed)
-      : typed;
-    // The issue goes with the step it starts, or waits on the new Thread for Specify (Propose) after a setup's first step.
-    const issue = issues ? null : (turnIssue(t) ?? (choice === 'accept' ? (spec?.issue ?? null) : null));
-    const heldUploads = attachments.uploads.flatMap((u) => {
-      const file = attachments.held.current.get(u.key);
-      return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];
-    });
-    request.giveFocusBack();
-    setBusy('send');
-    setError(null);
-    const ended = draftSent(storageKey, kept.draftNow);
-    try {
-      const sent = await newTask.send({
-        settings: {
-          provider: session.provider,
-          model: session.model,
-          effort: selection.effort,
-          context_size: selection.context_size,
-          mode,
-          agent: session.agent,
-          output_style: session.output_style,
-          skills: session.skills,
-          ...(session.budget && {
-            budget: { credits: session.budget.credits ?? 0, quota_percent: session.budget.quota_percent ?? 0 },
-          }),
-          // The setting turned off since the choice: the Thread starts Interactive rather than be refused.
-          ...(autopilot && autopilotOffered && { autopilot: true }),
-        },
-        text: t,
-        ...(!step && draftCmd?.name === 'plan' && { command: draftCmd }),
-        // Not now hides the row, and still goes along: the Thread is not offered the tool again.
-        ...(choice && spec?.state?.enabled && { spec: choice }),
-        ...((step || startsStep) && { spec_step: true }),
-        ...(issue && choice === 'accept' && { specIssue: { iid: issue.iid, url: issue.url } }),
-        files,
-        uploads: heldUploads,
-      });
-      if (!sent) {
-        // The page names the issues that did not start; the instruction is a draft again for them.
-        ended(gone.current, { why: 'some issues did not start' });
-        return false;
-      }
-      // The Task exists and holds the message now (or its composer does); this draft is done.
-      ended(gone.current, { left: NO_DRAFT });
-      if (issues) clearBuffer();
-      if (!gone.current) kept.clearLatest();
-      if (issue) spec?.dropIssue();
-      return true;
-    } catch (e) {
-      ended(gone.current, { why: describeError(e) });
-      setError(describeError(e));
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  /** `/btw <question>`: the aside goes to the open conversation, never to the agent; the composer clears and the Task's asides open on it. A bare `/btw` only opens them. */
-  function askAside(question: string) {
-    asides.ask(question);
-    setText('');
-    setCaret(0);
-    pickers.setDismissed(null);
-    setAsideCard({ open: true, phone: window.matchMedia(PHONE).matches, task: session.id });
-  }
-
-  /**
-   * `step`: a spec step's Run, whose turn is the step command and the typed text, never a command of the CLI's; it
-   * never answers a question or sends an edit. `compact`: while Compact first is offered, whether the conversation is
-   * compacted before the message goes; on unless the Send menu's Send without compacting sent it. True once the message went.
-   */
-  async function send(promptMode: PromptMode, confirmed = false, runStep?: string, compact = true) {
-    // With an issue on the first step, a plain Send runs that step too: the typed text is the notes.
-    const step = runStep ?? (firstIssue && firstStep && !cmd && !answering && !editing ? firstStep.command : undefined);
-    if (step !== undefined && (answering || editing)) return false;
-    if (answering) return answer.send(cannotSubmit);
-    if (editing) return sendEdited(cannotSubmit);
-    const t =
-      step === undefined
-        ? text.trim()
-        : firstIssue && step === firstStep?.command
-          ? issueTurn(step, firstIssue, text)
-          : stepTurn(step, text);
-    const asCommand = step === undefined ? cmd : null;
-    if (step === undefined ? cannotSubmit : stepBlocked) return;
-    if (!asCommand && promptMode === 'send' && live) return;
-    if (asCommand?.name === ASIDE_COMMAND && pickers.asideOK) return askAside(asCommand.args);
-    if (newTask) return sendFirst(t, step !== undefined);
-    if (
-      asCommand &&
-      !confirmed &&
-      entersRiskiest(asCommand.name, asCommand.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
-    ) {
-      confirmRisk(() => void send(promptMode, true));
-      return;
-    }
-    const compacts = compactOffered && compact;
-    if (!asCommand && promptMode === 'steer' && steerBlocked) {
-      setError(steerBlocked);
-      return;
-    }
-    const key = JSON.stringify([
-      t,
-      files,
-      attachmentIds,
-      asCommand?.name ?? '',
-      asCommand ? null : selection,
-      compacts,
-    ]);
-    if (pending.current?.key !== key) pending.current = { key, id: newRequestId() };
-    const id = pending.current.id;
-    request.giveFocusBack();
-    setBusy(promptMode);
-    setError(null);
-    const ended = draftSent(storageKey, kept.draftNow);
-    try {
-      const sub = asCommand
-        ? await api.command(session.id, asCommand.name, asCommand.args, id, extras)
-        : await api.prompt(session.id, t, id, promptMode, {
-            ...extras,
-            settings: selection,
-            ...(compacts && { compact_first: true }),
-            ...(step !== undefined && { spec_step: true }),
-          });
-      results.setOutcome(sub);
-      if (sub.status === 'accepted' || sub.status === 'queued') {
-        pending.current = null;
-        const result = sub.command_result;
-        const prefill = result?.kind === 'text' ? (result.prefill_input ?? '') : '';
-        clearBuffer(prefill);
-        if (asCommand) {
-          results.show(sub, asCommand.name);
-          pickers.reloadCommands();
-        }
-        settings.setPromptSettings(null);
-        // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back.
-        ended(gone.current, { left: { ...NO_DRAFT, text: prefill } });
-        if (!asCommand) onSent?.(promptMode);
-        const sentIssue = asCommand ? null : turnIssue(t);
-        if (sentIssue) void spec?.recordIssue(session.id, sentIssue);
-        return true;
-      }
-      ended(gone.current, { why: sub.error || `it was ${sub.status}` });
-    } catch (e) {
-      ended(gone.current, { why: describeError(e) });
-      if (
-        !asCommand &&
-        promptMode === 'steer' &&
-        isStatus(e, 409) &&
-        e.message.includes('cannot steer a running turn')
-      ) {
-        setSteerUnavailable('This agent cannot take a message during a turn');
-        setError(
-          'This agent cannot take a message during a turn. Your message is still here; Enter sends it after this turn.',
-        );
-        return;
-      }
-      if (errorCode(e) === BUDGET_REACHED) {
-        budget.refuse();
-        return;
-      }
-      if (errorCode(e) === SIGNED_OUT || errorCode(e) === ACCOUNT_NOT_LINKED) {
-        // The plain reason; the banner above the pane, or the block over the app, says it too.
-        setError(`${describeError(e)} Your message is still here.`);
-        refreshMeta();
-        return;
-      }
-      const expired = attachments.expireRestored(e);
-      if (expired) {
-        setError(expired);
-        return;
-      }
-      // A reason that ends its own sentence, as the service's do, gets no second period.
-      const reason = describeError(e);
-      setError(
-        `${reason}${/[.!?]$/.test(reason) ? '' : '.'} Nothing will be retried automatically. Repeating this action with unchanged message and settings uses the same request (${id.slice(0, 8)}).`,
-      );
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  /** A spec step's Run, from the row or the Feature panel: the step command and the typed text go as the turn. */
-  const { onRun: runStep } = useStableHandlers({
-    onRun: async (command: string) => (await send('send', false, command)) === true,
+  const failed = useFailedTurn({ task, box, attachments, editing: !!editing, updateText });
+  const stop = useStop({ task, request, textarea });
+  const reopen = useReopen(task, textarea);
+  const spec = useSpecTurn(task, !!editing);
+  const rules = useSendRules({
+    task,
+    box,
+    attachments,
+    pickers,
+    edit,
+    busy,
+    selectionChanged,
+    answerEmpty: answer.empty,
+    atBudget: budget.reached,
+    asidePending: asides.asides.pending,
   });
-  const registerRun = spec?.onRun;
-  useLayoutEffect(() => {
-    if (!registerRun) return;
-    registerRun(runStep);
-    return () => registerRun(null);
-  }, [registerRun, runStep]);
-  // A question or an edit waiting, a turn, an upload or a card first: the row's and the panel's Run and Skip wait.
-  const runBlocked = !!answering || !!editing || stepBlocked;
-  const blockRun = spec?.blockRun;
-  useEffect(() => {
-    if (!blockRun) return;
-    blockRun(runBlocked);
-    return () => blockRun(false);
-  }, [blockRun, runBlocked]);
-
+  const { cmd, cardWaits, blocked, settingUp, empty, cannotSubmit, stepBlocked, enter, modified } = rules;
+  const { firstStep, firstIssue } = spec;
+  const issues = newTask?.issues ?? 0;
+  const refuseAtBudget = budget.refuse;
+  const sendEdited = useSendEdited({
+    task,
+    edit,
+    box,
+    attachments,
+    settings,
+    request,
+    results,
+    refuseAtBudget,
+    clearBuffer,
+  });
+  const send = useSend({
+    task,
+    box,
+    attachments,
+    settings,
+    pickers,
+    rules,
+    spec,
+    kept,
+    answer,
+    editing: !!editing,
+    sendEdited,
+    asides,
+    results,
+    request,
+    refuseAtBudget,
+    confirmRisk,
+    clearBuffer,
+    onSent,
+  });
+  useSpecRun(
+    spec,
+    async (command) => (await send('send', false, command)) === true,
+    !!answering || !!editing || stepBlocked,
+  );
   const choices = useSettingsChoices({
-    session,
-    newTask,
+    task,
     onSessionUpdate,
     settings,
     pickers,
@@ -634,21 +205,6 @@ function ComposerView({
     request,
     confirmRisk,
   });
-
-  // A settled Task reopens from its notice (the same action as the Task menu's Reopen), an archived one unarchives
-  // (the menu's Unarchive); the composer then takes focus.
-  const taskActions = useTaskActions();
-  const reopening = useRef(false);
-  function reopen() {
-    reopening.current = true;
-    if (session.stage === 'archived') taskActions.unarchive?.(session.id);
-    else taskActions.reopen(session.id);
-  }
-  useEffect(() => {
-    if (locked || !reopening.current) return;
-    reopening.current = false;
-    textarea.current?.focus();
-  }, [locked, textarea]);
 
   // The reply the owner would likely send next, as ghost text in the empty composer (Assist.tsx).
   const suggestion = useSuggestion(session, !!newTask || !!answering || locked || !!busy || text !== '');
@@ -707,7 +263,7 @@ function ComposerView({
     // Terminal-style history: Up from the first line recalls earlier prompts, Down from the last
     // line comes back, Escape restores the draft. Only the text changes; chips and uploads stay.
     if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const step = historyKey(browsing, historyEntries(session.items, queue), text, caret, e.key);
+      const step = historyKey(browsing, historyEntries(session.items, session.queue ?? []), text, caret, e.key);
       if (step) {
         e.preventDefault();
         setBrowsing(step.browsing);
@@ -745,13 +301,13 @@ function ComposerView({
     if (editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
     if (issues) return `Instruction for ${issues === 1 ? 'the' : 'each'} issue (optional)`;
-    if (firstStep && !live && spec?.issues) {
+    if (firstStep && !live && spec.spec?.issues) {
       const thing = firstStep.tool === 'speckit' ? 'feature' : 'change';
       return firstIssue
         ? `Add notes for ${stepWord(firstStep.tool, firstStep.step)} (optional)`
         : `Describe the ${thing}, or start from a GitLab issue`;
     }
-    const step = specPlaceholder(shownSpec, !!newTask);
+    const step = specPlaceholder(spec.row, !!newTask);
     if (step && !live) return step;
     return live && !settingUp ? 'Guide this turn…' : 'Message…';
   }
@@ -760,23 +316,10 @@ function ComposerView({
   const pad = answering ? 'min-h-0 pt-2 pb-1 pointer-coarse:min-h-11' : 'pt-3 pb-2';
 
   const toolbarHandlers = useStableHandlers({
-    onReopen: reopen,
+    onReopen: reopen.reopen,
     onAddFiles: attachments.addFiles,
     onRetryCommands: pickers.reloadCommands,
-    onStop: () =>
-      void action('stop', async () => {
-        // Marked at the press: the turn's end can arrive before the cancel request answers.
-        stopRefocus.current = true;
-        try {
-          // The reply is not applied: the live stream carries every change the stop made. A reply read before a later
-          // frame, such as a background subagent's end, which leaves updated_at alone, would bring back its old state.
-          await api.cancel(session.id);
-        } catch (err) {
-          stopRefocus.current = false;
-          throw err;
-        }
-        setStopping(true);
-      }),
+    onStop: stop.stop,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
     onSend: (m: PromptMode) => void send(m),
     onSendWithoutCompacting: () => void send('send', false, undefined, false),
@@ -817,16 +360,7 @@ function ComposerView({
       {attachments.dragging > 0 && (!answering || answerImages) && (
         <DropOverlay note={attachments.gateNote || LIMITS_TEXT} />
       )}
-      {asideCard && (
-        <TaskAsideReader
-          asides={asides}
-          at={{ open: asideCard.open, phone: asideCard.phone, anchor: formEl }}
-          // A question still waiting goes on: its turn's chip shows it, and its answer is kept.
-          onClose={() => setAsideCard((c) => c && { ...c, open: false })}
-          onClosed={() => setAsideCard(null)}
-          finalFocus={() => textarea.current}
-        />
-      )}
+      <AsideCard asides={asides} anchor={formEl} textarea={textarea} />
       {pickers.trigger && (
         <InlinePicker
           id={LIST_ID}
@@ -841,8 +375,8 @@ function ComposerView({
           popupRef={pickers.popup}
         />
       )}
-      {spec && shownSpec && (
-        <SpecTopRow row={shownSpec} control={spec} answering={!!answering} disabled={!!busy || locked} />
+      {spec.spec && spec.row && (
+        <SpecTopRow row={spec.row} control={spec.spec} answering={!!answering} disabled={!!busy || locked} />
       )}
       {editing && (
         <EditStrip
@@ -933,20 +467,19 @@ function ComposerView({
         live={live}
         answering={!!answering}
         hasCmd={!!cmd}
-        accountFix={accountFix}
-        failureRecoveryLabel={failure?.recoveryLabel}
-        resendable={resendable}
+        accountLabel={failed.accountLabel}
+        resendable={failed.resendable}
         budgetWarning={budget.warning}
         atBudget={budget.reached}
         last={results.last}
         error={error}
         notice={notice}
-        commandBlocked={commandBlocked}
+        commandBlocked={rules.commandBlocked}
         shapedCommand={pickers.shapedCommand}
         commandsError={pickers.commandsError}
-        steerUnavailable={steerUnavailable}
-        settingsSteerReason={settingsSteerReason}
-        steerBlocked={steerBlocked}
+        steerUnavailable={rules.steerUnavailable}
+        settingsSteerReason={rules.settingsSteerReason}
+        steerBlocked={rules.steerBlocked}
         selectionChanged={selectionChanged}
         onOpenUsage={() => {
           if (!tools.current?.open('usage')) setError('The usage control is unavailable now.');
@@ -956,10 +489,8 @@ function ComposerView({
           pickers.setDismissed(null);
           textarea.current?.focus();
         }}
-        onOpenAccount={() =>
-          openAccount?.(failure?.recovery === 'providers' ? 'providers' : session.provider || 'copilot')
-        }
-        onResend={resend}
+        onOpenAccount={failed.openAccount}
+        onResend={failed.resend}
         onCommandOutput={!!onCommandOutput}
         announced={results.announced}
         commandResult={results.commandResult}
@@ -975,7 +506,7 @@ function ComposerView({
       <ComposerQueue
         session={session}
         meta={meta}
-        queue={queue}
+        queue={session.queue ?? []}
         subagent={!!subagent}
         busy={busy}
         locked={locked}
@@ -1063,10 +594,10 @@ function ComposerView({
           settledRow={settledRow}
           live={live}
           busy={busy}
-          stopping={stopping}
-          stopShown={stopShown}
-          backgroundRunning={backgroundRunning}
-          reopenBusy={!!taskActions.busy[session.id]}
+          stopping={stop.stopping}
+          stopShown={stop.shown}
+          backgroundOnly={stop.backgroundOnly}
+          reopenBusy={reopen.busy}
           onReopen={toolbarHandlers.onReopen}
           fileInput={attachments.fileInput}
           answerImages={answerImages}
@@ -1081,7 +612,6 @@ function ComposerView({
           hiddenModel={settings.hiddenModel}
           modelLabel={settings.modelLabel}
           routed={settings.routed}
-          settingsLocked={settingsLocked}
           tools={tools}
           onSettings={choices.onSettings}
           onChooseAgent={choices.onChooseAgent}
@@ -1098,22 +628,22 @@ function ComposerView({
           onExecutionOpenChange={pickers.setExecutionOpen}
           onChooseMode={choices.onChooseMode}
           onChooseExecution={choices.onChooseExecution}
-          stopButton={stopButton}
+          stopButton={stop.button}
           onStop={toolbarHandlers.onStop}
           onDecline={toolbarHandlers.onDecline}
-          twoChoices={twoChoices}
+          twoChoices={rules.twoChoices}
           enter={enter}
           modified={modified}
-          primary={primary}
-          other={other}
+          primary={rules.primary}
+          other={rules.other}
           blocked={blocked}
           empty={empty}
           cannotSubmit={cannotSubmit}
-          sendOff={sendOff}
-          settingsSteerReason={settingsSteerReason}
-          steerBlocked={steerBlocked}
+          sendOff={rules.sendOff}
+          settingsSteerReason={rules.settingsSteerReason}
+          steerBlocked={rules.steerBlocked}
           onSend={toolbarHandlers.onSend}
-          compactOffered={compactOffered}
+          compactOffered={rules.compactOffered}
           onSendWithoutCompacting={toolbarHandlers.onSendWithoutCompacting}
           onSendPress={toolbarHandlers.onSendPress}
         />

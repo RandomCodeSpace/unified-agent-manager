@@ -8,28 +8,23 @@ import {
   type SetStateAction,
 } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, isStatus, newRequestId, type SessionDetail } from '../../api';
+import { describeError, isStatus, newRequestId } from '../../api';
 import { LIMITS, checkUpload, fileKind, kindOf, mediaNote, mediaRefusal, type Kind } from '../../lib/attachments';
 import { type Pending } from '../Attachments';
-import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type Answering, type NewTask } from './shared';
+import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
 import { type NextSettings } from './useNextSettings';
 
+/** The files that go with the message: added by the button, a drop or a paste, uploaded, and refused with a reason. */
 export function useComposerAttachments({
-  session,
-  newTask,
+  task: { session, newTask, answering, locked },
   box,
   settings: { selectedModel, modelLabel, selection },
-  locked,
-  answering,
   setNotice,
 }: {
-  session: SessionDetail;
-  newTask?: NewTask;
+  task: ComposerTask;
   box: MessageBoxState;
   settings: NextSettings;
-  locked: boolean;
-  answering: Answering | null;
   setNotice: Dispatch<SetStateAction<string | null>>;
 }) {
   const { draft, files } = box;

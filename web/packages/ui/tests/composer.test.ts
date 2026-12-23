@@ -23,7 +23,12 @@ test('the active composer permits draft settings and retains settings in prompt 
   // The composer's code without its types, so each expression below runs as written.
   const declarations = new Map();
   let promptCall;
-  for (const file of ['composer/useNextSettings.ts', 'Composer.tsx']) {
+  for (const file of [
+    'composer/ComposerToolbar.tsx',
+    'composer/useNextSettings.ts',
+    'composer/useSendRules.ts',
+    'composer/useSend.ts',
+  ]) {
     const { program, text } = parse(
       file.replace(/tsx?$/, 'jsx'),
       await stripTypes(await readFile(new URL(`../src/components/${file}`, import.meta.url), 'utf8'), file),

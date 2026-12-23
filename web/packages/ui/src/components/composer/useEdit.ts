@@ -10,7 +10,7 @@ import {
 } from '../../api';
 import type { Editing } from '../EditResend';
 import { UNCERTAIN_REWIND, rewindOutcome, rewound } from '../Rewind';
-import { BUDGET_REACHED } from './shared';
+import { BUDGET_REACHED, type ComposerTask } from './shared';
 import type { ComposerAttachments } from './useComposerAttachments';
 import type { CommandResults } from './useCommandResults';
 import type { MessageBoxState } from './useMessageBox';
@@ -68,7 +68,7 @@ export type ComposerEdit = ReturnType<typeof useEditPreview>;
 
 /** Edit and resend: one confirmed rewind, then the edit as one ordinary send. The edit stays here unless it was sent. */
 export function useSendEdited({
-  session,
+  task: { session },
   edit: { editing, preview, mode, setNote, readAgain },
   box: { text, files },
   attachments: { attachmentIds, extras },
@@ -78,7 +78,7 @@ export function useSendEdited({
   refuseAtBudget,
   clearBuffer,
 }: {
-  session: SessionDetail;
+  task: ComposerTask;
   edit: ComposerEdit;
   box: MessageBoxState;
   attachments: ComposerAttachments;

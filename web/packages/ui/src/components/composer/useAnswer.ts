@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import type { SessionDetail } from '../../api';
 import { formAnswers } from '../../lib/answer';
 import { useArrivalGuard } from '../../lib/arrivalGuard';
 import { autopilotAction } from '../../lib/composer';
 import { rememberFormAnswers } from '../../lib/transcript';
-import { COARSE, reportRespondError, type Answering } from './shared';
+import { COARSE, reportRespondError, type ComposerTask } from './shared';
 import type { ComposerAttachments } from './useComposerAttachments';
 import type { KeptDraft } from './useKeptDraft';
 import type { MessageBoxState } from './useMessageBox';
@@ -15,8 +14,7 @@ import type { ComposerRequest } from './useRequest';
 
 /** Answering the question or plan that waits: whether there is an answer, sending it, declining, and the value of a secret. */
 export function useAnswer({
-  session,
-  answering,
+  task: { session, answering },
   picks: { answeringId, askedNow, staged, formPicks, stay },
   kept,
   box: { text, textarea },
@@ -26,8 +24,7 @@ export function useAnswer({
   confirmRisk,
   clearBuffer,
 }: {
-  session: SessionDetail;
-  answering: Answering | null;
+  task: ComposerTask;
   picks: AnswerPicks;
   kept: KeptDraft;
   box: MessageBoxState;

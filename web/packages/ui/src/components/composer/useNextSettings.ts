@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import {
-  LIVE,
   modelCatalog,
   modelName,
   newRequestId,
@@ -14,7 +13,7 @@ import { changeSettings } from '../../lib/drafts';
 import { visibleModels } from '../../lib/models';
 import { SUMMARY_KEYS } from '../../state';
 import { useApp } from '../common';
-import type { NewTask } from './shared';
+import type { ComposerTask, NewTask } from './shared';
 import { useStableHandlers } from './stable';
 import type { CommandResults } from './useCommandResults';
 import type { ComposerPickers } from './useComposerPickers';
@@ -72,8 +71,7 @@ export type NextSettings = ReturnType<typeof useNextSettings>;
 
 /** What the toolbar's menus do: a draft holds each choice until its launch, a Task's go to the service. */
 export function useSettingsChoices({
-  session,
-  newTask,
+  task: { session, newTask, live },
   onSessionUpdate,
   settings: { promptSettings, setPromptSettings, selection, catalog, mode, autopilot },
   pickers,
@@ -81,8 +79,7 @@ export function useSettingsChoices({
   request: { busy, action },
   confirmRisk,
 }: {
-  session: SessionDetail;
-  newTask?: NewTask;
+  task: ComposerTask;
   onSessionUpdate: (s: SessionSummary) => void;
   settings: NextSettings;
   pickers: ComposerPickers;
@@ -101,7 +98,7 @@ export function useSettingsChoices({
       catalog.find((m) => m.id === body.model),
     );
     if (newTask) return onSessionUpdate({ ...session, ...changed });
-    if (body.mode === undefined && (LIVE.includes(session.state) || promptSettings)) {
+    if (body.mode === undefined && (live || promptSettings)) {
       setPromptSettings({ model: changed.model, effort: changed.effort, context_size: changed.context_size });
       return;
     }

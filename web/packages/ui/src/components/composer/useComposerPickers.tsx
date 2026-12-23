@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { LIVE, describeError, type Command, type FileEntry, type SessionDetail } from '../../api';
+import { LIVE, describeError, type Command, type FileEntry } from '../../api';
 import {
   applyPick,
   argumentTrigger,
@@ -12,31 +12,22 @@ import {
 import { withAside } from '../AskAside';
 import { type PickerItem } from '../InlinePicker';
 import { CommandRow, FileRow, commandLabel } from './Picker';
-import { LIST_ID, MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type Answering, type NewTask } from './shared';
+import { LIST_ID, MAX_FILE_REFS, NO_COMMANDS, WAIT_START, sentence, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
+import { type ComposerRequest } from './useRequest';
 
 /** The list a `/`, `$` or `@` in the text opens (commands, skills, files), and the Task's commands it reads. */
 
 export function useComposerPickers({
-  session,
-  newTask,
-  answering,
-  locked,
-  busy,
-  live,
-  autopilotOffered,
+  task: { session, newTask, answering, live, locked },
   box,
-  setError,
+  request: { busy, setError },
+  autopilotOffered,
 }: {
-  session: SessionDetail;
-  newTask?: NewTask;
-  answering: Answering | null;
-  locked: boolean;
-  busy: string | null;
-  live: boolean;
-  autopilotOffered: boolean;
+  task: ComposerTask;
   box: MessageBoxState;
-  setError: Dispatch<SetStateAction<string | null>>;
+  request: ComposerRequest;
+  autopilotOffered: boolean;
 }) {
   const api = useApi();
   const { text, caret, files } = box;

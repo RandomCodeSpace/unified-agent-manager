@@ -4,7 +4,6 @@ import {
   modelName,
   taskName,
   type CommandResult,
-  type Item,
   type Meta,
   type SessionDetail,
   type Subagent,
@@ -26,8 +25,7 @@ export function ComposerNotices({
   live,
   answering,
   hasCmd,
-  accountFix,
-  failureRecoveryLabel,
+  accountLabel,
   resendable,
   budgetWarning,
   atBudget,
@@ -60,9 +58,9 @@ export function ComposerNotices({
   live: boolean;
   answering: boolean;
   hasCmd: boolean;
-  accountFix: boolean;
-  failureRecoveryLabel?: string;
-  resendable: Item | null;
+  /** The button to the account that would fix the failure; undefined without one. */
+  accountLabel?: string;
+  resendable: boolean;
   budgetWarning: string;
   atBudget: boolean;
   last: Submission | null | undefined;
@@ -136,7 +134,7 @@ export function ComposerNotices({
         </p>
       )}
       {!subagent &&
-        (accountFix ||
+        (accountLabel ||
           resendable ||
           (!locked && (budgetWarning || atBudget)) ||
           last?.status === 'uncertain' ||
@@ -205,11 +203,11 @@ export function ComposerNotices({
               </Note>
             )}
             {settingsSteerReason && !hasCmd && !answering && <Note>{settingsSteerReason}</Note>}
-            {(accountFix || resendable) && (
+            {(accountLabel || resendable) && (
               <div className="flex flex-wrap items-center gap-1.5">
-                {accountFix && (
+                {accountLabel && (
                   <Button size="sm" variant="primary" className="animate-rise" onClick={onOpenAccount}>
-                    {failureRecoveryLabel ?? 'Sign in again'}
+                    {accountLabel}
                   </Button>
                 )}
                 {resendable && (

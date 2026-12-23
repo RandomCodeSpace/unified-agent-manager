@@ -102,7 +102,7 @@ function ComposerToolbarView({
   busy,
   stopping,
   stopShown,
-  backgroundRunning,
+  backgroundOnly,
   reopenBusy,
   onReopen,
   fileInput,
@@ -118,7 +118,6 @@ function ComposerToolbarView({
   hiddenModel,
   modelLabel,
   routed,
-  settingsLocked,
   tools,
   onSettings,
   onChooseAgent,
@@ -177,7 +176,8 @@ function ComposerToolbarView({
   busy: string | null;
   stopping: boolean;
   stopShown: boolean;
-  backgroundRunning: boolean;
+  /** Only background work is left to stop. */
+  backgroundOnly: boolean;
   reopenBusy: boolean;
   onReopen: () => void;
   fileInput: RefObject<HTMLInputElement | null>;
@@ -193,7 +193,6 @@ function ComposerToolbarView({
   hiddenModel?: boolean;
   modelLabel: string;
   routed: string | null;
-  settingsLocked: boolean;
   tools: RefObject<ToolsHandle | null>;
   onSettings: (body: { model?: string; effort?: string; context_size?: string; mode?: PermissionMode }) => void;
   onChooseAgent: (agent: string) => void;
@@ -233,6 +232,7 @@ function ComposerToolbarView({
   /** The Send menu's other item while Compact first is offered: sends this message at once, without compacting. */
   onSendWithoutCompacting: () => void;
 }>) {
+  const settingsLocked = !!busy || locked;
   const effort = subagent ? (subagent.effort ?? '') : selection.effort;
   const contextSize = selection.context_size;
   const sizes = selectedModel?.context_sizes ?? [];
@@ -714,7 +714,7 @@ function ComposerToolbarView({
                 items={[
                   {
                     key: 'stop',
-                    label: !live && backgroundRunning ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn',
+                    label: backgroundOnly ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn',
                     danger: true,
                     disabled: !!busy || !session.capabilities.cancel,
                     reason: session.capabilities.cancel ? undefined : 'This provider cannot cancel a turn',
@@ -932,7 +932,7 @@ function ComposerToolbarView({
             label={
               !session.capabilities.cancel
                 ? 'This provider cannot cancel a turn'
-                : !live && backgroundRunning
+                : backgroundOnly
                   ? 'Stop this thread’s background work and the threads it started'
                   : 'Stop the turn and the agent’s attached background shells, and hold the waiting messages'
             }
@@ -941,7 +941,7 @@ function ComposerToolbarView({
               ref={stopButton}
               size="icon-md"
               variant="danger"
-              aria-label={!live && backgroundRunning ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn'}
+              aria-label={backgroundOnly ? 'Stop thread' : autopilot ? 'Stop autopilot' : 'Stop turn'}
               className="rounded-full"
               loading={busy === 'stop'}
               disabled={!!busy || locked || !session.capabilities.cancel}

@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, newRequestId, type SessionDetail } from '../../api';
+import { describeError, newRequestId } from '../../api';
 import { kindOf } from '../../lib/attachments';
 import { NO_DRAFT, joinDrafts, takeBack, writeDraft, type Draft } from '../../lib/drafts';
 import type { Pending } from '../Attachments';
 import type { Editing } from '../EditResend';
-import { DRAFT_DELAY, storedUpload } from './shared';
+import { DRAFT_DELAY, storedUpload, type ComposerTask } from './shared';
 import type { CommandResults } from './useCommandResults';
 import type { ComposerAttachments } from './useComposerAttachments';
 import type { ComposerPickers } from './useComposerPickers';
@@ -22,7 +22,7 @@ import type { ComposerRequest } from './useRequest';
  * starts as that prompt.
  */
 export function useKeptDraft({
-  session,
+  task: { session },
   box,
   attachments: { uploads, setUploads, restoreUploads },
   picks: { answeringId, keptText },
@@ -32,7 +32,7 @@ export function useKeptDraft({
   results,
   request: { busy, setBusy, setError, setNotice },
 }: {
-  session: SessionDetail;
+  task: ComposerTask;
   box: MessageBoxState;
   attachments: ComposerAttachments;
   picks: AnswerPicks;
