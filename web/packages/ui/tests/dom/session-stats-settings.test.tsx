@@ -22,6 +22,35 @@ describe('Settings → Session stats', () => {
     expect(screen.getByText('801 cost units, by model')).toBeTruthy();
   });
 
+  test('QR codes shows all the counts in four codes for one picture', async () => {
+    const { user } = renderApp('#settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await user.click(screen.getByRole('button', { name: 'Session stats', exact: true }));
+    await user.click(await screen.findByRole('button', { name: 'QR codes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Session stats as QR codes' });
+    expect(await within(dialog).findByRole('img', { name: 'Code 1 of 4' })).toBeTruthy();
+    expect(within(dialog).getAllByRole('img')).toHaveLength(4);
+    await user.click(within(dialog).getByRole('button', { name: /^Close/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session stats as QR codes' })).toBeNull());
+  });
+
+  test('QR codes says why there are none', async () => {
+    const stats = [{ key: 'work.prompts', value: '3' }];
+    const client = { ...api, sessionStats: async () => ({ path: '/p', stats }) };
+    vi.stubGlobal('CompressionStream', undefined);
+    try {
+      render(
+        <ApiContext.Provider value={client}>
+          <SessionStatsSettings />
+        </ApiContext.Provider>,
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'QR codes' }));
+      expect((await screen.findByRole('alert')).textContent).toMatch(/^Could not make the codes: /);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('a narrow tool flow leaves room for successes beside five one-call failures', async () => {
     const stats = [
       { key: 'work.tool_calls', value: '105' },

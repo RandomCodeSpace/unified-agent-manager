@@ -1,5 +1,5 @@
-import { Check, Copy, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Check, Copy, QrCode, RefreshCw } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SessionStats } from '../../api';
 import { useCopied } from '../../lib/clipboard';
@@ -10,6 +10,8 @@ import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Segmented } from '../ui/segmented';
 import { Section } from './parts';
+
+const StatsCodes = lazy(() => import('./stats-codes').then((m) => ({ default: m.StatsCodes })));
 
 /** A key that may wrap after each `_` or `-` (wbr: copied text stays the key). */
 function breakable(name: string) {
@@ -588,6 +590,7 @@ export function SessionStatsSettings() {
     };
   }, [serverScanning, load]);
   const [copied, copy] = useCopied();
+  const [codes, setCodes] = useState(false);
   if (!stats?.stats.length)
     return error && !scanning ? (
       <Note tone="error" role="alert">
@@ -639,6 +642,15 @@ export function SessionStatsSettings() {
           {copied ? <Check aria-hidden="true" className="animate-glyph-in" /> : <Copy aria-hidden="true" />}
           {copied ? 'Copied' : 'Copy'}
         </Button>
+        <Button size="sm" variant="secondary" onClick={() => setCodes(true)}>
+          <QrCode aria-hidden="true" />
+          QR codes
+        </Button>
+        {codes && (
+          <Suspense>
+            <StatsCodes lines={lines(stats)} onClose={() => setCodes(false)} />
+          </Suspense>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <Segmented
@@ -702,7 +714,7 @@ export function SessionStatsPage() {
     <Section
       id="session-stats"
       title="Session stats"
-      help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. Take a screenshot to share it."
+      help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. To share it from a computer that lets no file out, take a picture of the QR codes."
     >
       <SessionStatsSettings />
     </Section>
