@@ -11,6 +11,7 @@ covers:
   - internal/web/search/
   - internal/web/cards/
   - internal/web/alerts/
+  - internal/web/terminal/
 ---
 
 # ADR 0008: Feature packages and one declaration per setting
@@ -66,8 +67,8 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 | Part | Go type | First user |
 |---|---|---|
 | Stop | `Stop(ctx context.Context)`, called in `shutdown` before the providers stop (`manager.go:712`) | Terminal |
-| Settings | `SettingsChanged(on bool)`, called after the save, without `m.mu` | Terminal |
-| Folder claim | `Core.HoldFolder(dir string) (release func(), err error)` | Terminal |
+| Settings | `SettingsChanged(on bool)`, called after each save, in the order of the saves, without `m.mu` | Terminal |
+| Folder claim | `Core.HoldFolder(claim func() (dir string, err error)) (release func(), err error)`: `claim` checks the folder while no worktree is being removed; it runs without `m.mu` | Terminal |
 | Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages, `Core.Broadcast(frame feature.Frame)` for all; the core sets the number | Cards, Backups |
 | Notice | `Notify(n feature.Notice)`, called for each notice of a Thread, under `m.mu` (rule 3) | Alerts |
 | Loop and stop | `Run()` in the Manager's loops; `Stop()`, called before the HTTP server waits for its requests | Alerts |
@@ -82,8 +83,8 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
    `routineState` already has this rule (`routines.go:70`). `Notify` is the one exception, because the notices
    must keep their order: it only puts the notice in a bounded queue, under a lock that the feature never holds
    while it calls the core.
-4. A feature tells the core what the core must know. The core does not ask. Today worktree removal reads the
-   Terminal's runs under `m.mu` (`worktree_cleanup.go:373`). `HoldFolder` replaces that read.
+4. A feature tells the core what the core must know. The core does not ask. A worktree removal knows the folders
+   of the Terminal's commands from `HoldFolder`; it does not read the runs.
 
 **Read a Thread:** a feature calls `Threads` and gets copies. `feature.Thread` gets a field when a feature
 reads it. **Change a Thread:** a feature asks for a whole action, such as create, send or cancel. The core
@@ -220,7 +221,7 @@ released. "Lines" is code plus tests.
 | 1 | Boundary and search | `features.go`, `feature/`, `search/` | +487 -270 | `TestSearchRoute`, `TestUAMSearch*`, `TestUAMReadSearch`, the route check | - |
 | 2 | 27 switches in one struct | `store.go`, `settings.go`, `types.go`, `server.go`, mock | -340, 60 test lines | all store tests, exact JSON in `TestGitHubMCPSetting` and `TestAutopilotSetting` | fixed defaults |
 | 3 | Rules for value settings | `settings.go`, `server.go` | 600 | settings, SDD, custom model and GitLab host tests | 2 |
-| 4 | Terminal | `terminal/`, `worktree_cleanup.go` | 496 + 517 | command runner and worktree clean-up tests | 1, 2, saved-data work |
+| 4 | Terminal (done) | `terminal/`, `worktree_cleanup.go` | 496 + 517 | command runner and worktree clean-up tests | 1, 2, saved-data work |
 | 5 | Backups | `backups/`, `restart.go`, `daemon.go` | 1,944 + 1,484 | all backup and restart tests | 4 |
 | 6 | GitLab and `gh` clients | `gitlab/` | 1,694 + 1,496 | GitLab client, auth, failure and backoff tests | 1, Ship |
 | 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
@@ -274,5 +275,6 @@ are not tried.
 - The steps move about 9,300 of 76,000 lines and 103 of 1,088 methods. The Manager stays large, but new
   features do not make it larger.
 - The compiler does not check rule 3 of the lock. A call to a feature under `m.mu` can stop the service. No
-  function with a name that ends in `Locked` may use `m.features`; step 4 adds a test for this.
+  function with a name that ends in `Locked` may use `m.features`, or call a function that does.
+  `TestLockedFunctionsCallNoFeature` checks this. `alert` is the one exception.
 - `core` can become a second Manager. A method stays in it only while a feature's `Core` names it.
