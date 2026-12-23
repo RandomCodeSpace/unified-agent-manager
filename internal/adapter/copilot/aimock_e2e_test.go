@@ -805,6 +805,39 @@ func TestAimockKeyVariableStaysInTheService(t *testing.T) {
 	}
 }
 
+// uam reads a session's journal from its one events.jsonl. With a rotation
+// limit in its environment the CLI would move the older part to numbered
+// files at a compaction, so uam starts it without one.
+func TestAimockJournalStaysWhole(t *testing.T) {
+	requireAimockE2E(t)
+	t.Setenv(journalRotation, "20000")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	mock := startAimock(t, []mockFixture{
+		reply("Please create a detailed summary", "<overview>Filled.</overview><checkpoint_title>Fill</checkpoint_title>"),
+		reply("filler", "Noted."),
+	})
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	for i := range 2 {
+		if turn := th.send(t, ctx, fmt.Sprintf("filler %d %s", i, strings.Repeat("lorem ipsum ", 3000))); turn.State != agentapi.TurnCompleted {
+			t.Fatalf("turn = %+v", turn)
+		}
+	}
+	mustOK(t, th.conv.RunCommand(ctx, "compact", agentapi.Prompt{}))
+	dir := filepath.Join(os.Getenv("HOME"), ".copilot", "session-state", th.conv.ID())
+	mustOK(t, th.conv.Close(ctx))
+	files, err := filepath.Glob(filepath.Join(dir, "events*"))
+	mustOK(t, err)
+	if want := []string{filepath.Join(dir, "events.jsonl")}; !slices.Equal(files, want) {
+		t.Fatalf("journal files = %q, want %q", files, want)
+	}
+	data, err := os.ReadFile(files[0])
+	mustOK(t, err)
+	if n := strings.Count(string(data), `"type":"user.message"`); n != 2 || !strings.Contains(string(data), `"type":"session.compaction_complete"`) {
+		t.Fatalf("the journal holds %d prompts, want 2 and the compaction", n)
+	}
+}
+
 func TestAimockCancelMidTurn(t *testing.T) {
 	requireAimockE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

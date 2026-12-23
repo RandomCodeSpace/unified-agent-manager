@@ -56,7 +56,8 @@ func installedCLI() (string, os.FileInfo, error) {
 // the custom model keys out of its environment (store.TakeCustomModelKeys)
 // and gives the CLI each key with the session (byom).
 func sdkClientAt(path string, export, skillNames bool) sdkClient {
-	env := append(withFeatureFlag(os.Environ(), "AUTO_APPROVAL"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, journalRotation+"=") })
+	env = append(withFeatureFlag(env, "AUTO_APPROVAL"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
 	env = withDefault(env, wsMaxAge, "15")
 	env = spectools.OpenSpecOffline(env)
 	if skillNames {
@@ -83,6 +84,12 @@ func sdkClientAt(path string, export, skillNames bool) sdkClient {
 	}
 	return a
 }
+
+// journalRotation is the size in bytes at which the CLI moves the older part
+// of a session's events.jsonl to numbered files beside it at a compaction.
+// uam reads the whole journal from events.jsonl, so it starts the CLI without
+// it: the CLI then never rotates (probed on CLI 1.0.127 and 1.0.129).
+const journalRotation = "COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES"
 
 // wsMaxAge caps the age (seconds) at which the CLI still reuses its model
 // WebSocket. A firewall or proxy that drops an idle tunnel without closing it

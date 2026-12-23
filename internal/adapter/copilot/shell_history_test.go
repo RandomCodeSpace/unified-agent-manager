@@ -257,8 +257,9 @@ func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 }
 
 // The CLI, and so every shell an agent runs, starts without the custom model
-// keys of the service's environment, which itself keeps them; uam's other
-// variables pass, for uam commands an agent runs.
+// keys and the journal rotation limit of the service's environment, which
+// itself keeps them; uam's other variables pass, for uam commands an agent
+// runs.
 func TestSDKCLIEnvironmentLeavesServiceVariablesOut(t *testing.T) {
 	t.Setenv("COPILOT_OTEL_ENABLED", "false")
 	sh, err := exec.LookPath("sh")
@@ -268,10 +269,11 @@ func TestSDKCLIEnvironmentLeavesServiceVariablesOut(t *testing.T) {
 	dir := t.TempDir()
 	key := store.CustomModelKeyPrefix + "LAB"
 	t.Setenv(key, "lab-key")
+	t.Setenv(journalRotation, "20000")
 	t.Setenv("UAM_CONFIG_DIR", dir)
 	t.Setenv("UAM_TEST_OUTPUT", filepath.Join(dir, "environment"))
 	t.Setenv("PATH", dir)
-	script := fmt.Sprintf("#!%s\nprintf '%%s %%s' \"${%s-unset}\" \"$UAM_CONFIG_DIR\" > \"$UAM_TEST_OUTPUT\"\n", sh, key)
+	script := fmt.Sprintf("#!%s\nprintf '%%s %%s %%s' \"${%s-unset}\" \"${%s-unset}\" \"$UAM_CONFIG_DIR\" > \"$UAM_TEST_OUTPUT\"\n", sh, key, journalRotation)
 	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o700))
 	store.TakeCustomModelKeys() // as the service does at start
 	client, err := newSDKClient()
@@ -283,7 +285,7 @@ func TestSDKCLIEnvironmentLeavesServiceVariablesOut(t *testing.T) {
 		t.Fatal("stub unexpectedly completed the SDK handshake")
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "environment"))
-	if want := "unset " + dir; err != nil || string(data) != want {
+	if want := "unset unset " + dir; err != nil || string(data) != want {
 		t.Fatalf("child environment = %q, %v; want %q", data, err, want)
 	}
 	if store.CustomModelKey(key) != "lab-key" {
