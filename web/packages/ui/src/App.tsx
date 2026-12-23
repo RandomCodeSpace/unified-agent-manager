@@ -37,7 +37,11 @@ import { NotifyOffer } from './components/NotifyOffer';
 import { NewTaskPalette } from './components/ProjectPicker';
 const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
-import { ConnectionWords, Sidebar, SidebarRail, SidebarToggle, type WorkspaceActions } from './components/Sidebar';
+import { Sidebar } from './components/Sidebar';
+import { ConnectionWords } from './components/sidebar/connection';
+import type { WorkspaceActions } from './components/sidebar/controls';
+import { SidebarRail } from './components/sidebar/rail';
+import { SidebarToggle } from './components/sidebar/toggle';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
 import {
