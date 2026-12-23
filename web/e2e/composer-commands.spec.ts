@@ -89,7 +89,8 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
   const env = output.getByRole('region', { name: 'Output of /env' });
   await expect(env.getByText('Custom Instructions', { exact: true })).toBeVisible();
   await expect(env.getByRole('listitem').first()).toBeVisible();
-  await output.getByRole('button', { name: 'Close command output' }).click();
+  // Each output has a tab of its own.
+  await output.getByRole('button', { name: 'Close all tabs' }).click();
   await expect(output).toBeHidden();
 
   // Commands add nothing to the conversation and ask the model nothing.
