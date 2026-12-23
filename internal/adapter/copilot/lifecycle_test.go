@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -168,4 +169,50 @@ func TestWebAbortKeepsTheRequestsOfBackgroundSubagents(t *testing.T) {
 	h.fs.onEvent(agentEv("p-last", "background", shellRequest("last")))
 	h.fs.onEvent(agentEv("stopped", "background", &rpc.SubagentCompletedData{ToolCallID: "call-background", Cancelled: option(true)}))
 	waitFor(t, "the answer after the stop", func() bool { return h.fs.answer("last") != nil })
+}
+
+// A request that ends while an answer to it is on its way, and fails, does
+// not stay as a card, and gets no second answer when the conversation closes.
+func TestWebRequestThatEndedDuringAFailedAnswerIsGone(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		end  copilot.SessionEvent
+		want agentapi.InteractionState
+	}{
+		"completed": {ev("completed", &rpc.PermissionCompletedData{RequestID: "p", Result: &rpc.PermissionApproved{}}), agentapi.InteractionAnswered},
+		"aborted":   {ev("aborted", &rpc.AssistantIdleData{Aborted: option(true)}), agentapi.InteractionExpired},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := openWeb(t)
+			startTurn(t, h)
+			h.fs.onEvent(ev("request", shellRequest("p")))
+			var answers []string
+			h.fs.respondHook = func(_ context.Context, _ string, d rpc.PermissionDecision) (bool, error) {
+				answers = append(answers, fmt.Sprintf("%T", d))
+				if len(answers) == 1 {
+					h.fs.onEvent(tc.end)
+				}
+				return false, errors.New("transport unavailable")
+			}
+			err := h.conv.Respond(context.Background(), "p", agentapi.Answer{Decision: "approve_once"})
+			if err == nil {
+				t.Fatal("the failed answer was reported as taken")
+			}
+			if ix := h.sink.interaction("p"); ix.State != tc.want {
+				t.Fatalf("the card stays: %+v", ix)
+			}
+			c := h.conv.(*conversation)
+			c.mu.Lock()
+			left := len(c.pending)
+			c.mu.Unlock()
+			if left != 0 {
+				t.Fatalf("%d requests are still pending, which keeps the stall guard off", left)
+			}
+			mustOK(t, h.conv.Close(context.Background()))
+			if len(answers) != 1 {
+				t.Fatalf("answers = %v", answers)
+			}
+		})
+	}
 }

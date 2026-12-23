@@ -23,9 +23,16 @@ type interaction struct {
 	reply     chan userReply                            // questions: releases the blocked SDK handler
 	planReply chan copilot.AttributedExitPlanModeResult // native review: one explicit owner response
 	answering bool                                      // a permission answer is in flight
+	ended     *ending                                   // set while answering once the CLI resolved the request without that answer
 	auto      bool                                      // Auto fallback needs a person's explicit Yes
 	accepts   bool                                      // the runtime's policy takes an acceptance of its review as one
 	requestID string                                    // questions and elicitations: the CLI's request ID from the callback
+}
+
+// ending is how a request ended.
+type ending struct {
+	state      agentapi.InteractionState
+	resolution string
 }
 
 type userReply struct {
@@ -115,10 +122,15 @@ func (c *conversation) Respond(ctx context.Context, id string, ans agentapi.Answ
 	if err != nil {
 		in.answering = false
 		c.p.poke()
-		return fmt.Errorf("copilot permission answer: %s", errText(err))
+		if in.ended == nil {
+			return fmt.Errorf("copilot permission answer: %s", errText(err))
+		}
+		applied = false // it ended without this answer: nothing is left to answer
 	}
 	delete(c.pending, id)
 	switch {
+	case !applied && in.ended != nil:
+		in.State, in.Resolution = in.ended.state, in.ended.resolution
 	case !applied:
 		in.State = agentapi.InteractionExpired
 	case ans.Decision == "reject":
