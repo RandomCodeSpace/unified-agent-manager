@@ -49,11 +49,11 @@ async function conversation() {
     measured.push(this);
     return DOMRect.fromRect({ x: 0, y: at * 100 - view.top + view.shift, width: view.width, height: 100 });
   });
-  /** Scrolls to `top`, as the reader does: the place is read on the next frame. */
-  const scrollTo = async (top: number) => {
+  /** Scrolls to `top`, as the reader does: the place is read once the scroll rests. */
+  const scrollTo = async (top: number, rest = 120) => {
     view.top = top;
     fireEvent.scroll(el);
-    await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+    await act(() => new Promise((r) => setTimeout(r, rest)));
   };
   /** The pane narrows: the rows above reflow by `shift`, and the scroller's observers run. */
   const narrow = (shift: number) => {
@@ -74,6 +74,17 @@ test('in the middle of a long conversation the first row in view keeps its place
   // Narrower, the text above it takes 40px more: the view follows it by as much.
   narrow(40);
   expect(view.top).toBe(190);
+});
+
+test('while the reader scrolls nothing is measured, and a width that changes then moves nothing', async () => {
+  const { view, measured, scrollTo, narrow } = await conversation();
+  await scrollTo(450);
+  measured.length = 0;
+  for (const top of [350, 250, 150]) await scrollTo(top, 20);
+  expect(measured).toEqual([]);
+  // The place at the last rest is not the reader's any more.
+  narrow(40);
+  expect(view.top).toBe(150);
 });
 
 test('at the bottom nothing is measured, and the view stays at the bottom', async () => {
