@@ -585,6 +585,7 @@ func (c *conversation) History(ctx context.Context) (agentapi.History, error) {
 	for _, ev := range evs {
 		c.subs.apply(ev)
 	}
+	c.subs.trim()
 	for _, sa := range c.subs.byID {
 		if sa.Status == agentapi.SubagentCancelled {
 			c.expireSubagentLocked(sa.ID)

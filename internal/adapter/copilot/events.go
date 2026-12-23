@@ -200,6 +200,9 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			if sa.Status == agentapi.SubagentCompleted && sa.Background {
 				c.expectWakeLocked()
 			}
+			if sa.Status.Terminal() {
+				c.subagentEndedLocked(sa.ID)
+			}
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 			if sa.Status == agentapi.SubagentCompleted {
 				c.watch[sa.ID] = time.Time{}

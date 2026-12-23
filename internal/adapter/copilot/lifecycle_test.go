@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -333,5 +334,79 @@ func TestWebStallContinuationAfterItsTimeOrTheConversation(t *testing.T) {
 			t.Error("the closed conversation watches for stalls again")
 		}
 		c.mu.Unlock()
+	}
+}
+
+// What a conversation keeps does not grow with its length: a subagent and a
+// call that ended leave only the records of the latest subagents.
+func TestWebALongThreadKeepsABoundedMemory(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	c := h.conv.(*conversation)
+	const agents = 3 * maxSubagentRecords
+	for i := range agents {
+		id := fmt.Sprint("agent-", i)
+		startTurn(t, h)
+		h.fs.onEvent(ev(id+"-ts", &rpc.AssistantTurnStartData{TurnID: id}))
+		h.fs.onEvent(ev(id+"-task", &rpc.ToolExecutionStartData{ToolCallID: "call-" + id, ToolName: taskTool, Arguments: map[string]any{"description": "Look at part " + id}}))
+		startAgent(h, id, "", false)
+		h.fs.onEvent(agentEv(id+"-a-ts", id, &rpc.AssistantTurnStartData{TurnID: "0"}))
+		h.fs.onEvent(agentEv(id+"-think", id, &rpc.AssistantReasoningDeltaData{ReasoningID: "r", DeltaContent: "hm"}))
+		h.fs.onEvent(agentEv(id+"-sql", id, &rpc.ToolExecutionStartData{ToolCallID: "sql-" + id, ToolName: "sql", Arguments: map[string]any{"query": "insert into todos values (1)"}}))
+		h.fs.onEvent(agentEv(id+"-msg", id, &rpc.AssistantMessageData{MessageID: "m-" + id, Content: "found", ReasoningText: option(strings.Repeat("why ", 100))}))
+		h.fs.onEvent(agentEv(id+"-end", id, &rpc.SubagentCompletedData{ToolCallID: "call-" + id, Cancelled: option(i%2 == 0)}))
+		h.fs.onEvent(ev(id+"-task-end", &rpc.ToolExecutionCompleteData{ToolCallID: "call-" + id, Success: i%2 != 0, Error: &rpc.ToolExecutionCompleteError{Message: "stopped"}}))
+		h.fs.onEvent(ev(id+"-idle", &rpc.AssistantIdleData{}))
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sizes := map[string]int{
+		"subagents": len(c.subs.byID), "order": len(c.subs.order), "calls": len(c.subs.byCall), "asked": len(c.subs.asked),
+		"live tool calls": len(c.subs.tools), "call errors": len(c.subs.callErr), "todo calls": len(c.subs.todoCalls), "wrote todos": len(c.subs.wroteTodos),
+		"streamed": len(c.streamed), "step starts": len(c.tr.stepStart), "reasoned": len(c.tr.reasoned), "stopped": len(c.stoppedSubagents), "stall watch": len(c.stall.subWait),
+	}
+	for what, n := range sizes {
+		if n > maxSubagentRecords {
+			t.Errorf("%d %s are kept after %d subagents", n, what, agents)
+		}
+	}
+	for _, what := range []string{"asked", "live tool calls", "streamed", "step starts", "reasoned", "todo calls"} {
+		if sizes[what] != 0 {
+			t.Errorf("%d %s are kept, and every call has ended", sizes[what], what)
+		}
+	}
+	// The latest records stay: a follow-up can run a finished subagent again.
+	last := fmt.Sprint("agent-", agents-1)
+	if sa := c.subs.byID[last]; sa == nil || sa.Description != "Look at part "+last {
+		t.Fatalf("the latest subagent = %+v", sa)
+	}
+}
+
+// A Copilot Fusion draft that is never committed leaves nothing: not after a
+// failed route, a completed one or an aborted turn.
+func TestWebFusionDraftsAreForgotten(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]copilot.SessionEvent{
+		"route failed": ev("failed", &rpc.SessionFusionRouteFailedData{}),
+		"completed":    ev("completed", &rpc.SessionFusionCompletedData{}),
+		"aborted":      ev("aborted", &rpc.AssistantIdleData{Aborted: option(true)}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := openWeb(t)
+			startTurn(t, h)
+			draft := ev("draft", &rpc.AssistantMessageData{MessageID: "m", Content: "draft", Fusion: &rpc.FusionAttribution{}})
+			draft.Ephemeral = option(true)
+			h.fs.onEvent(draft)
+			c := h.conv.(*conversation)
+			kept := func() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.tr.live) }
+			if kept() != 1 {
+				t.Fatalf("%d drafts before the end", kept())
+			}
+			h.fs.onEvent(end)
+			if kept() != 0 {
+				t.Fatalf("%d drafts are kept", kept())
+			}
+		})
 	}
 }

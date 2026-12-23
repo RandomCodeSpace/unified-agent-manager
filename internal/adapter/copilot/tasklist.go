@@ -253,6 +253,7 @@ func (c *conversation) applyTasksLocked(tasks []rpc.TaskInfo) {
 			c.expectWakeLocked()
 		}
 		c.endAgentPhaseLocked(id)
+		c.subagentEndedLocked(id)
 		if sa.EndedAt.IsZero() {
 			sa.EndedAt = time.Now()
 			if t.IdleSince != nil && t.Status == rpc.TaskStatusIdle {
