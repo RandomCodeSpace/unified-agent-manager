@@ -1,5 +1,5 @@
 // A Thread left above its end comes back at the row the reader was on: at once from what is held, else once the pages up to it are read.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode, useReducer, useRef, type ReactElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, type HistoryPage, type Item, type SessionDetail } from '../../src/api';
@@ -83,6 +83,7 @@ function Reader({
       data-testid="reader"
       data-seeking={history.seeking}
       data-jump={history.jump}
+      data-error={state.historyRequest?.error}
     >
       <button type="button" onClick={history.scrollToBottom}>
         Jump to bottom
@@ -259,6 +260,19 @@ test('a hit not reached when the reader leaves is not gone to at the next visit'
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(reads).not.toHaveBeenCalled();
   expect(seeking()).toBe(false);
+});
+
+test('a read that failed ends its own search, and not the next one, which does not wait either', async () => {
+  const { turn, newest, before, ways } = record(120);
+  vi.mocked(api.history).mockRejectedValueOnce(new Error('offline'));
+  openAtTurn('failed', turn);
+  render(<Reader id="failed" items={newest} before={before} />);
+  await waitFor(() => expect(turnTarget('failed')).toBeUndefined());
+  expect(view().dataset.error).toContain('offline');
+  expect(ways()).toEqual(['older']);
+  act(() => openAtTurn('failed', turn));
+  await waitFor(() => expect(flashed()).toBe('ask'));
+  expect(turnTarget('failed')).toBeUndefined();
 });
 
 test('a render that mounts the Thread twice still goes to the hit', async () => {

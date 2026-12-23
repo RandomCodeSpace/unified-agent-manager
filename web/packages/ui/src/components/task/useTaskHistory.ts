@@ -118,8 +118,8 @@ export function useTaskHistory({
   const [seeking, setSeeking] = useState(false);
   const sought =
     target && findTurn(session.items, target, { older: !!session.history_before, newer: !!session.history_after });
-  /** Which way to read on for it; a read that failed ends the search. */
-  const towards = historyRequest?.error ? undefined : sought?.read;
+  /** Which way to read on for it; a read of its own that failed ends the search. */
+  const towards = historyRequest?.error && target?.pages ? undefined : sought?.read;
   /** Whether the reader has moved this view: a scroll of its own (rows taking their height) is not a new place. */
   const moved = useRef(false);
   const atBottom = useRef(!places.has(session.id));
@@ -626,13 +626,14 @@ export function useTaskHistory({
   const goToTurn = useEffectEvent(async (current: () => boolean) => {
     returning.current = undefined;
     if (towards) {
+      // A read under way goes first: the render with its page goes on.
+      if (historyAbort.current) return;
+      // The wait after a failed read is not for a new search.
+      if (!target?.pages) historyRetryAt.current = 0;
+      const read = loadEarlier(towards === 'older' ? session.history_before : session.history_after, true, towards);
+      if (!historyAbort.current) return;
       turnPage(session.id, towards);
-      const page = await loadEarlier(
-        towards === 'older' ? session.history_before : session.history_after,
-        true,
-        towards,
-      );
-      if (page || !current() || historyAbort.current) return;
+      if ((await read) || !current() || historyAbort.current) return;
     }
     takeTurnTarget(session.id);
     if (sought?.id) await jumpToReply(sought.id);
