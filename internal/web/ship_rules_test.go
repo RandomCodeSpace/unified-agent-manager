@@ -214,6 +214,56 @@ func TestShipAsksForCommitsNotPushed(t *testing.T) {
 	}
 }
 
+// GitLab has a push on the branch some seconds before the request has it, and
+// its list of requests names the head before for hours. Neither costs a round
+// or holds the merge.
+func TestShipWaitsForGitLabToTakeInAPush(t *testing.T) {
+	t.Parallel()
+	fixed := func(t *testing.T) *shipHost {
+		h := newShipHost(t, false)
+		h.set(func(h *shipHost) { h.checks = "failed" })
+		h.ship(true)
+		h.openRequest()
+		h.pass()
+		h.turn(2, func() {
+			before := h.local()
+			h.push("work.txt", "fixed\n")
+			h.set(func(h *shipHost) { h.taken, h.listed, h.checks = before, before, "success" })
+		})
+		h.pass()
+		if v := h.view(); v.State != shipFixing || v.Round != 1 || len(sentTexts(h.conv)) != 2 {
+			t.Fatalf("while the push is taken in = %+v, messages %q", v, sentTexts(h.conv))
+		}
+		return h
+	}
+	t.Run("later", func(t *testing.T) {
+		t.Parallel()
+		h := fixed(t)
+		h.set(func(h *shipHost) { h.taken = "" })
+		h.want(shipMerged, "")
+		if h.merges() != 1 || len(sentTexts(h.conv)) != 2 {
+			t.Fatalf("%d merges, messages %q", h.merges(), sentTexts(h.conv))
+		}
+	})
+	t.Run("never", func(t *testing.T) {
+		t.Parallel()
+		h := fixed(t)
+		h.later(shipOpenWait)
+		h.want(shipFixing, shipCommits)
+	})
+	t.Run("a click", func(t *testing.T) {
+		t.Parallel()
+		h := newShipHost(t, false)
+		before := h.local()
+		h.push("work.txt", "work\n")
+		h.set(func(h *shipHost) { h.state, h.listed, h.checks = "opened", before, "running" })
+		h.ship(true)
+		if v := h.view(); v.State != shipChecks || len(sentTexts(h.conv)) != 0 {
+			t.Fatalf("the request is complete: %+v, messages %q", v, sentTexts(h.conv))
+		}
+	})
+}
+
 // An update uam asked for is the Thread's own; a commit on top of it, and on
 // GitHub a merge that holds more than its two sides, are not.
 func TestShipTellsAnUpdateFromOtherCommits(t *testing.T) {

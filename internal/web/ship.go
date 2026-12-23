@@ -867,6 +867,7 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 		SHA       string                  `json:"sha"`
 		Base      string                  `json:"target_branch"`
 		Status    string                  `json:"detailed_merge_status"`
+		Check     string                  `json:"merge_status"`
 		Conflicts bool                    `json:"has_conflicts"`
 		Pipeline  *gitLabPipelineResponse `json:"head_pipeline"`
 	}
@@ -903,6 +904,11 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 	case "mergeable":
 	case "conflict":
 		v.hold = holdConflict
+		// Until GitLab has tried the new head, this is the conflict of the one
+		// before.
+		if strings.HasPrefix(view.Check, "cannot_be_merged_recheck") {
+			v.hold = holdChecking
+		}
 	case "need_rebase":
 		v.hold = holdBehind
 	case "draft_status":
@@ -949,9 +955,10 @@ func (m *Manager) shipStep(ctx context.Context, id string, ship *store.WebShip, 
 		m.shipNeedsYou(id, ship, fmt.Sprintf("%s goes into %s, not into %s", ship.Ref, v.base, ship.Base))
 		return nil
 	}
-	if v.head != req.head {
+	if at.github && v.head != req.head {
 		return nil // pushed to between the two reads
 	}
+	req.head = v.head // GitLab's list can name an older one for hours
 	stale, ok, err := m.shipFollow(ctx, id, ship, at)
 	if err != nil || !ok {
 		return err
@@ -1018,11 +1025,7 @@ func (m *Manager) shipWithoutRequest(ctx context.Context, id string, ship *store
 			return err
 		}
 		if req == nil || req.head != strings.TrimSpace(head) || req.base != ship.Base {
-			m.mu.Lock()
-			s := m.sessions[id]
-			early := s != nil && m.now().Sub(s.updatedAt) < shipOpenWait
-			m.mu.Unlock()
-			if !early {
+			if !m.turnJustEnded(id) {
 				m.shipNeedsYou(id, ship, "no request was opened; the last reply says why")
 			}
 			return nil
@@ -1035,6 +1038,15 @@ func (m *Manager) shipWithoutRequest(ctx context.Context, id string, ship *store
 		m.shipEnded(ctx, id, ship, at, v)
 	}
 	return err
+}
+
+// turnJustEnded reports whether the host may still have to take in what the last
+// turn of the Thread id pushed or opened there.
+func (m *Manager) turnJustEnded(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	return s != nil && m.now().Sub(s.updatedAt) < shipOpenWait
 }
 
 var errNoShipRepo = errors.New("the thread's folder is in no repository")
@@ -1138,6 +1150,11 @@ func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip
 			return "", false, git.err
 		}
 		if local != ship.UpdateOf {
+			// GitLab has a push on the branch some seconds before the request
+			// shows it.
+			if git.ask("merge-base", "--is-ancestor", local, "FETCH_HEAD") && m.turnJustEnded(id) || git.err != nil {
+				return "", false, git.err
+			}
 			m.shipRound(id, ship, shipRound{
 				key: "push:" + local + ":" + ship.Head, state: shipFixing, reason: shipCommits, why: "does not have every commit",
 				stuck: "this branch and " + ship.Ref + " do not have the same commits",
@@ -1574,6 +1591,10 @@ func (m *Manager) shipEnded(ctx context.Context, id string, ship *store.WebShip,
 		return
 	}
 	before := m.summaryLocked(s)
+	// With the worktree goes what reads the request, so its last state is this.
+	if ship.Number != "" && ship.Number == strconv.FormatInt(s.mergeRequest.IID, 10) {
+		s.mergeRequest.State = v.state
+	}
 	if merged {
 		m.noteShipLocked(s, "", text+m.shipReviewNoteLocked(s, v.head, v.base))
 		m.setShipLocked(s, shipMerged, "")

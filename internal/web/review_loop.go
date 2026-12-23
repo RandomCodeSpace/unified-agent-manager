@@ -363,7 +363,21 @@ func (m *Manager) findRequest(ctx context.Context, dir, branch, base string, mer
 		state = requestMerged
 	}
 	reqs, err := m.requestsOf(ctx, dir, state, branch, false)
-	return pickRequest(reqs, base), err
+	req := pickRequest(reqs, base)
+	if err != nil || req == nil {
+		return nil, err
+	}
+	// GitLab keeps the rows of its list for hours, also one it made while it
+	// took in a push: the head there can be the one before. The request itself
+	// has the right one.
+	if gate, noGitLab := m.gitLabGate(ctx, dir); noGitLab == nil {
+		var view struct {
+			SHA string `json:"sha"`
+		}
+		_, err = gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests/"+req.number, &view)
+		req.head = view.SHA
+	}
+	return req, err
 }
 
 // pickRequest is the first of reqs into base, else the newest; nil for none.
@@ -674,10 +688,16 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 			SHA      string `json:"sha"`
 			Pipeline *struct {
 				Status string `json:"status"`
+				SHA    string `json:"sha"`
+				Ref    string `json:"ref"`
 			} `json:"head_pipeline"`
 		}
 		_, err := gitLabGetJSON(ctx, gate, project+"/merge_requests/"+req.number, &view)
-		req.green = err == nil && view.Status == "mergeable" && view.SHA == req.head && view.Pipeline != nil && view.Pipeline.Status == "success"
+		// After a push GitLab names the pipeline of the commit before until it
+		// starts one for the new head; one of the merged result has its own commit.
+		req.head = view.SHA
+		p := view.Pipeline
+		req.green = err == nil && view.Status == "mergeable" && p != nil && p.Status == "success" && (p.SHA == view.SHA || strings.HasSuffix(p.Ref, "/merge"))
 	}
 	return req, nil
 }

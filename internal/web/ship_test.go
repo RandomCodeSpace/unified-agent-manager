@@ -78,6 +78,9 @@ type shipHost struct {
 	second bool // the branch has another request, still open
 	unread bool // GitLab names no commit for that one yet
 	hidden bool // the list of all requests is too long to have that one
+	// taken is the head GitLab's request still has while a push is taken in, and
+	// listed the one its list of requests has, which it keeps for hours.
+	taken, listed string
 	// fail is what a command of that name answers with.
 	fail map[string]error
 }
@@ -371,7 +374,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		if h.merged {
 			ref = "refs/merge-requests/5/merge"
 		}
-		return map[string]any{"web_url": "https://gitlab.example.com/o/r/-/pipelines/91", "id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.head()), "ref": ref}
+		return map[string]any{"web_url": "https://gitlab.example.com/o/r/-/pipelines/91", "id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.taken, h.head()), "ref": ref}
 	}
 	switch {
 	case endpoint == project:
@@ -394,14 +397,14 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 			list = append(list, second)
 		}
 		if h.newer != "" && h.state == "opened" && strings.Contains(endpoint, "state=opened&") {
-			list = append(list, map[string]any{"iid": 6, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/6", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.newer})
+			list = append(list, map[string]any{"iid": 6, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/6", "sha": cmp.Or(h.listed, h.taken, h.head()), "source_project_id": 42, "target_project_id": 42, "target_branch": h.newer})
 		}
 		if h.state != "" && (strings.Contains(endpoint, "state="+h.state+"&") || strings.Contains(endpoint, "state=all&")) {
 			source := 42
 			if h.fork {
 				source = 43
 			}
-			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "state": h.state, "sha": h.head(), "source_project_id": source, "target_project_id": 42, "target_branch": h.base, "merge_commit_sha": h.landed})
+			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "state": h.state, "sha": cmp.Or(h.listed, h.taken, h.head()), "source_project_id": source, "target_project_id": 42, "target_branch": h.base, "merge_commit_sha": h.landed})
 		}
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests/5/discussions"):
@@ -419,7 +422,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(endpoint, project+"/members/all/"):
 		send(map[string]any{"access_level": 30})
 	case endpoint == project+"/merge_requests/5":
-		view := map[string]any{"state": h.state, "sha": h.head(), "target_branch": h.base, "detailed_merge_status": h.status}
+		view := map[string]any{"state": h.state, "sha": cmp.Or(h.taken, h.head()), "target_branch": h.base, "detailed_merge_status": h.status}
 		if h.checks != "" {
 			view["head_pipeline"] = pipeline()
 		}
@@ -562,10 +565,14 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 		if v := h.view(); v.Ref == "" || v.URL == "" {
 			t.Fatalf("the request is not named: %+v", v)
 		}
+		h.m.noteMergeRequest(h.id, []GitLabMergeRequest{{IID: 5, State: "opened"}})
 		h.set(func(h *shipHost) { h.checks = "success" })
 		h.later(shipGrace)
 		h.pass()
 		got := summaryOf(t, h.m, h.id)
+		if !h.github && got.MergeRequest.State != "merged" {
+			t.Fatalf("the request of the settled Thread is %+v", got.MergeRequest)
+		}
 		if got.Ship.State != shipMerged || got.Stage != StageSettled || got.SettledBy != settledByMerged || got.ShipBase != "" {
 			t.Fatalf("after the merge = %+v, stage %q by %q", got.Ship, got.Stage, got.SettledBy)
 		}
@@ -1963,6 +1970,8 @@ func TestReadGitLabShipStates(t *testing.T) {
 		`{"state":"opened","detailed_merge_status":"mergeable","sha":"a","head_pipeline":{"id":9,"status":"failed","sha":"b","ref":"refs/merge-requests/5/merge"}}`:  {state: "open", checks: checksFailed, failed: []string{"pipeline #9 failed"}},
 		`{"state":"locked","detailed_merge_status":"mergeable"}`:                                                                      {state: "open"},
 		`{"state":"opened","detailed_merge_status":"requested_changes","head_pipeline":{"id":9,"status":"manual"}}`:                   {state: "open", hold: shipDiscussions, checks: checksFailed, failed: []string{"pipeline #9 waits for a manual job"}},
+		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged","has_conflicts":true}`:                {state: "open", hold: holdConflict},
+		`{"state":"opened","detailed_merge_status":"conflict","merge_status":"cannot_be_merged_recheck","has_conflicts":false}`:       {state: "open", hold: holdChecking},
 		`{"state":"opened","detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}}`:                   {state: "open", hold: holdChecking, checks: checksRunning},
 		`{"state":"opened","detailed_merge_status":"not_approved","has_conflicts":true,"head_pipeline":{"id":9,"status":"canceled"}}`: {state: "open", hold: holdConflict, checks: checksFailed, failed: []string{"pipeline #9 canceled"}},
 		`{"state":"opened","detailed_merge_status":"security_policy_violations","head_pipeline":{"id":9,"status":"success"}}`:         {state: "open", hold: shipPolicy, checks: checksPassed},
