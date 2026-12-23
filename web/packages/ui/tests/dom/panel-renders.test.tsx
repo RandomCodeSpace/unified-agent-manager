@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { useResizable } from '../../src/lib/useResizable';
 import { seed } from '../../src/mock/data';
-import { log, openFromMenu, openTask, wide } from './render';
+import { changedRow, log, openFromMenu, openTask, wide } from './render';
 
 /** How often each panel, the rows of the diff and the code of a file were drawn. */
 const drawn = vi.hoisted(() => ({ count: {} as Record<string, number> }));
@@ -59,7 +59,7 @@ async function twoTabs() {
   const diffs = vi.spyOn(api, 'changeFile');
   await openFromMenu(user, /^Changes/);
   const changes = within(await screen.findByRole('complementary', { name: 'Changes' }));
-  await user.click(await changes.findByRole('button', { name: /^Go to internal\/vterm\/redraw_test\.go,/ }));
+  await user.click(await changedRow(path));
   await user.click(await changes.findByRole('button', { name: `Open ${path}` }));
   const file = await screen.findByRole('complementary', { name: 'Preview redraw_test.go' });
   await within(file).findByText(/^Change 1 of/);

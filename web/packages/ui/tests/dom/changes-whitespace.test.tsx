@@ -215,8 +215,7 @@ async function become(digest: string, patch?: string) {
 test('each line keeps the comment that is written for it, and the list says which files have one', async () => {
   const { user, sheet } = await changes();
   const text = (line: number) => sheet.getByRole<HTMLTextAreaElement>('textbox', { name: `Comment on line ${line}` });
-  const unfinished = async (path: string) =>
-    /Unfinished comment/.test((await row(sheet, path)).getAttribute('aria-label')!);
+  const unfinished = async (path: string) => (await row(sheet, path)).textContent!.includes('Unfinished comment');
   let view = await open(user, sheet, 'src/zed.ts');
   await user.click(view.getByRole('button', { name: 'Comment on line 1' }));
   expect(await unfinished('src/zed.ts')).toBe(false);

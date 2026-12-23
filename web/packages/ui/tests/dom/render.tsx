@@ -135,6 +135,21 @@ export async function openWork(
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
 }
 
+/** Opens a row of the work column beside the conversation; a panel that holds its place gives way to the column first. */
+export async function openFromColumn(user: User, name: string | RegExp) {
+  const column = await screen.findByRole('button', { name: 'Work column' });
+  if (column.getAttribute('aria-pressed') !== 'true') await user.click(column);
+  await user.click(workColumn().getByRole('button', { name }));
+}
+
+/** A changed file's row in Changes, by its path. */
+export const changedRow = (path: string) =>
+  waitFor(() => {
+    const row = document.querySelector<HTMLElement>(`button[data-change-file="${CSS.escape(path)}"]`);
+    expect(row).not.toBeNull();
+    return row!;
+  });
+
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
 export const composer = () => document.getElementById('composer-text') as HTMLTextAreaElement;
 

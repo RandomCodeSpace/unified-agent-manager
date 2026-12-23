@@ -73,7 +73,7 @@ test('a pane that holds much has an opaque background and nothing in it that com
   // Without a background of its own the browser draws the whole page again for each step of a scroll: 18 pictures a
   // second in place of 59 on a machine without a graphics card.
   assert.match(source('components/Sidebar.tsx'), /overflow-y-auto overscroll-contain bg-rail [^"]*">\s*\{body\}/);
-  assert.match(source('components/changes/openFile.tsx'), /data-diff-scroller="" className="[^"]*\bbg-canvas[ "]/);
+  assert.match(source('components/changes/openFile.tsx'), /data-diff-scroller=""\s+className="[^"]*\bbg-canvas[ "]/);
   assert.match(source('components/task/TaskConversation.tsx'), /\bbg-canvas overflow-x-hidden overflow-y-auto\b/);
   // Such a pane scrolls without the page's thread, which paints a skipped row or slice too late.
   assert.doesNotMatch(source('components/sidebar/row.tsx'), /content-visibility/);

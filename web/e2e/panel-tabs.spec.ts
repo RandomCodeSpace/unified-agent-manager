@@ -2,7 +2,7 @@
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
 import { conversation, expect, newThread, send, test, threadState, toPhone } from './harness';
-import { changedFile, changesPanel, openChanges, startYoloThread } from './workspace-helpers';
+import { changeRow, changedFile, changesPanel, openChanges, startYoloThread } from './workspace-helpers';
 
 const lines = (word: string) => Array.from({ length: 200 }, (_, i) => `${word} ${i + 1}\n`).join('');
 
@@ -122,12 +122,12 @@ test("two things opened from the work column stand side by side, and the column'
   const tab = page.getByRole('tab');
   const openIn = (name: RegExp) => column.getByRole('button', { name }).click();
 
-  await openIn(/^Open changes/);
+  await openIn(/^Changes .*Show them$/);
   await expect(page.getByRole('complementary', { name: 'Changes' })).toBeVisible();
   await expect(column).toBeHidden();
   await button.click();
   await expect(column).toBeVisible();
-  await openIn(/^Background command Count to 400, running/);
+  await openIn(/^Count to 400 .*background command, running/);
   const output = page.getByRole('region', { name: 'Output of seq 1 400; sleep 60' });
   await expect(output).toContainText('400');
   await expect(tab).toHaveText([/^Changes/, 'seq 1 400; sleep 60']);
@@ -157,7 +157,7 @@ test("two things opened from the work column stand side by side, and the column'
 
   // What is open already comes to the front; closing all of them gives the column back.
   await button.click();
-  await openIn(/^Open changes/);
+  await openIn(/^Changes .*Show them$/);
   await expect(tab).toHaveCount(2);
   await expect(page.getByRole('tab', { selected: true })).toHaveText(/^Changes/);
   await page.getByRole('button', { name: 'Close all tabs' }).click();
@@ -354,5 +354,21 @@ test.describe('on a touch screen', () => {
       await expect(sheet).toHaveCount(0);
       await expect(conv.getByText(/^Wrote/)).toBeVisible();
     }
+    // Changes on a chosen file (two entries in the history) gives way to that file whole: one Back closes it, no other
+    // panel comes in its place, and no entry is left.
+    const entries = () => page.evaluate(() => (history.state as { sheets?: number } | null)?.sheets ?? 0);
+    const thread = page.url();
+    await openChanges(page);
+    const changes = page.getByRole('dialog', { name: 'Changes' });
+    await changeRow(changes, names[0]).tap();
+    await expect.poll(entries).toBe(2);
+    await changes.getByRole('button', { name: `Open ${names[0]}` }).tap();
+    await expect(page.getByRole('dialog', { name: `Preview ${names[0]}` })).toContainText(`${names[0]} 200`);
+    await expect(changes).toHaveCount(0);
+    await expect.poll(entries).toBe(1);
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(entries).toBe(0);
+    expect(page.url()).toBe(thread);
   });
 });
