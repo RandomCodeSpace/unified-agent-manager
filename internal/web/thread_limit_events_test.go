@@ -296,6 +296,8 @@ func TestRoutineTimeCountsFromItsFirstTurn(t *testing.T) {
 	next.mu.Unlock()
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	waitWorks(t, next, other)
+	// Its own drain finds that no place is left, a moment after the turn ended.
+	waitUntil(t, "the rest of the run to wait", func() bool { return mustSummary(t, next, sum.ID).Waiting.Reason != "" })
 	wantWaiting(t, next, "limit", sum)
 	if over(began.Add(4*time.Minute)) || !over(began.Add(6*time.Minute)) {
 		t.Fatal("a later wait set the time again")

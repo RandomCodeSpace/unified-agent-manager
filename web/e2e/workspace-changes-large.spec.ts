@@ -198,11 +198,17 @@ test('a page without focus draws the rows that a wheel brings into view, and hei
     await expect.poll(middle).toBe('TR');
   }
 
+  /** The heights that slices out of view keep: those of the rows they had. */
   const kept = () =>
-    region.locator('.slice').evaluateAll((all) => all.filter((s) => (s as HTMLElement).style.minHeight).length);
-  await expect.poll(kept).toBeGreaterThan(0);
+    region
+      .locator('.slice')
+      .evaluateAll((all) => all.map((s) => parseFloat((s as HTMLElement).style.minHeight)).filter(Boolean));
+  await expect.poll(async () => (await kept()).length).toBeGreaterThan(0);
+  const narrow = Math.min(...(await kept()));
   await panel.getByRole('button', { name: 'Expand changes' }).click();
-  await expect.poll(kept).toBe(0);
+  // The lines wrap no more, so the rows are half as high. The wheel can still be turning: a slice that leaves the view
+  // at the new width keeps its height of that width.
+  await expect.poll(async () => Math.max(0, ...(await kept()))).toBeLessThan(narrow);
   await expect.poll(middle).toBe('TR');
 });
 

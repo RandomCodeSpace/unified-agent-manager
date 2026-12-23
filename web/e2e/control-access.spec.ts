@@ -4,7 +4,18 @@ import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { axeFaults, forcedEdges, reactions } from './access-helpers';
 import { attach, sendBy, toolsButton, uploadsDone } from './composer-helpers';
-import { askArgs, conversation, expect, openHome, send, startThread, test, threadState, type Model } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  toPhone,
+  type Model,
+} from './harness';
 import { autopilotOn, openSettings } from './settings-helpers';
 
 const PHONE = { width: 390, height: 844 };
@@ -15,18 +26,13 @@ const EXCEPTIONS: [name: RegExp, why: string][] = [
   [/^button "Comment on (removed )?line \d+"$/, 'a diff line is as high as its text; the whole line takes the tap'],
 ];
 
-/** Makes the open page a phone's, and waits until the sidebar has gone into its drawer. */
-async function toPhone(page: Page) {
-  await page.setViewportSize(PHONE);
-  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
-}
-
 /** Holds what is on screen in `root` to 44px for a finger and an edge in forced colours. */
 async function usable(page: Page, root: Locator): Promise<number> {
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
   // A control that still slides in or fades is measured once it stands. A popup that has just come is smaller and unseen
   // for a frame before its animation begins; Base UI marks it until then. A line that has just come (ui/collapse.tsx)
-  // stands closed for that frame, round content that is not hidden.
+  // stands closed for that frame, round content that is not hidden. A part that still loads is marked busy: its controls
+  // are to come.
   await expect(root).toBeVisible();
   await expect
     .poll(() =>
@@ -34,6 +40,11 @@ async function usable(page: Page, root: Locator): Promise<number> {
         () =>
           document.querySelectorAll(
             '[data-starting-style], [data-ending-style], [data-state="closing"], [data-state="closed"] > [aria-hidden="false"]',
+          ).length +
+          [...document.querySelectorAll('[aria-busy="true"]')].filter(
+            (e) =>
+              e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+              !e.closest('[inert], [aria-hidden="true"]'),
           ).length +
           document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length,
       ),

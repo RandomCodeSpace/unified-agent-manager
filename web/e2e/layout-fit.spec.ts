@@ -1,7 +1,18 @@
 // Layouts that must fit small and short windows, and hit areas that grow without changing what is drawn.
 import fs from 'node:fs';
 import type { Locator } from '@playwright/test';
-import { askArgs, conversation, expect, opened, openHome, openSearch, send, startThread, test } from './harness';
+import {
+  askArgs,
+  conversation,
+  expect,
+  opened,
+  openHome,
+  openSearch,
+  send,
+  startThread,
+  test,
+  toPhone,
+} from './harness';
 import { openSettings } from './settings-helpers';
 import { git, startWorktreeThread } from './workspace-helpers';
 
@@ -173,7 +184,7 @@ test('a phone keeps the Thread actions menu inside the screen when a label is lo
   model.reply('menu width', 'Menu reply.');
   await startThread(page, project, 'menu width');
   await expect(conversation(page).getByText('Menu reply.')).toBeVisible();
-  await page.setViewportSize({ width: 375, height: 667 });
+  await toPhone(page, { width: 375, height: 667 });
   await page.getByRole('button', { name: 'Thread actions' }).click();
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
@@ -376,7 +387,7 @@ test('a phone stacks a facts grid, each value under its label at the full width'
   await startThread(page, project, 'facts on a phone');
   const facts = conversation(page).locator('[data-reply] dl').first();
   await expect(facts.locator('dt')).toHaveText(['Branch', 'Owner', 'SDK']);
-  await page.setViewportSize({ width: 375, height: 667 });
+  await toPhone(page, { width: 375, height: 667 });
   const [label, value] = [
     (await facts.locator('dt').first().boundingBox())!,
     (await facts.locator('dd').first().boundingBox())!,

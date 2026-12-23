@@ -1,5 +1,5 @@
 // The composer's control row at narrowing widths (Composer.tsx, composer/ComposerToolbar.tsx).
-import { conversation, expect, startThread, test, threadState } from './harness';
+import { conversation, expect, startThread, test, threadState, toPhone } from './harness';
 
 test('the row keeps its controls in their places as the window narrows, never overflows, and leaves a Safe permission its shield on a phone', async ({
   page,
@@ -43,7 +43,7 @@ test('the row keeps its controls in their places as the window narrows, never ov
   }
 
   // A phone keeps the button: with nothing risky to say it is the shield alone.
-  await page.setViewportSize({ width: 390, height: 844 });
+  await toPhone(page);
   await expect(permission).not.toHaveText(/Safe/, { useInnerText: true });
   await fits();
   for (const b of [attach, modelButton, permission, sendButton])
