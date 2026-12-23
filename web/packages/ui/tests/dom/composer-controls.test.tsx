@@ -141,7 +141,7 @@ describe('settings in the toolbar', () => {
     const safe = await openMenu(user, /^Settings: (.+ · )?Safe$/);
     const allowAll = await safe.findByRole('menuitemradio', { name: /^Allow all/ });
     expect(allowAll.textContent).toBe(
-      'Allow allApproves eligible requests by itself. The main agent can also work across projects, create folders and register projects.',
+      'Allow allApproves eligible requests by itself. In threads you start, the main agent can also work across projects, create folders and register projects. It starts a new thread only at your request. Spending limits still apply.',
     );
     await user.click(allowAll);
     expect(await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all$/ })).toBeTruthy();

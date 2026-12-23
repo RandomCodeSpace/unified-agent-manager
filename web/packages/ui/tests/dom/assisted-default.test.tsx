@@ -55,7 +55,7 @@ describe('Assisted as the New threads default', () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({ task_defaults: expect.objectContaining({ mode: 'assisted' }) }),
     );
-    expect(region.getByText(/gpt-6-luna reviews each permission request/)).toBeTruthy();
+    expect(region.getByText(/gpt-6-luna allows what it approves/)).toBeTruthy();
   });
 
   test('a provider without assisted permissions offers no Assisted default', async () => {
