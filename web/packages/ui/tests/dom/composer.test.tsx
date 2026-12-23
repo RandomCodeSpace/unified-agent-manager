@@ -351,17 +351,39 @@ describe('sending', () => {
         request_id: 'uam-peer-late',
         text: '[uam] Message from thread "Ship notes" (t20). It comes from another agent, not from the owner.\n\n> Reply with the word late.',
         queued_at: task.queue![0].queued_at,
-        from: { pair: 'mp-late', message: 'm-late', from: 't20', from_name: 'Ship notes' },
+        from: { message: 'm-late', from: 't20', from_name: 'Ship notes' },
       },
     ];
     const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
     onTestFinished(() => spy.mockRestore());
     const { user } = await openTask('t1');
     await user.click(await screen.findByRole('button', { name: '2 waiting', expanded: false }));
-    await user.click(await screen.findByRole('button', { name: 'Cancel waiting message: Reply with the word late.' }));
+    const label = 'Message from Ship notes: Reply with the word late.';
+    await user.click(await screen.findByRole('button', { name: `Cancel waiting message: ${label}` }));
     const ask = within(await screen.findByRole('alertdialog', { name: 'Cancel this waiting message?' }));
-    expect(ask.getByText('Reply with the word late.')).toBeTruthy();
+    expect(ask.getByText(label)).toBeTruthy();
     expect(ask.queryByText(/\[uam\]/)).toBeNull();
+  });
+
+  test.each([
+    [undefined, 'Message from Ship notes: Reply with the word late.'],
+    [true, 'Reply from Ship notes: Reply with the word late.'],
+  ])("the closed line of another thread's waiting message names the thread (reply %s)", async (reply, line) => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.queue = [
+      {
+        request_id: 'uam-peer-late',
+        text: '[uam] Message from thread "Ship notes" (t20).\n\n> Reply with the word late.',
+        queued_at: task.queue![0].queued_at,
+        from: { message: 'm-late', from: 't20', from_name: 'Ship notes', reply },
+      },
+    ];
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    await openTask('t1');
+    expect(await screen.findByText(line)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '1 waiting', expanded: false })).toBeTruthy();
   });
 
   test('clearing the queue and cancelling one prompt are confirmed first', async () => {
