@@ -140,7 +140,7 @@ describe('answering from the composer', () => {
     const seed = vi.spyOn(data, 'seed').mockReturnValue(state);
     onTestFinished(() => seed.mockRestore());
     await openTask('t16');
-    const chip = await screen.findByRole('button', { name: /^Settings: (.+ · )?Allow all$/ });
+    const chip = await screen.findByRole('button', { name: /^Permissions: (.+ · )?Allow all$/ });
     expect(within(chip).getByText('Allow all').className).toContain('text-attention');
     expect(document.getElementById('composer-model')).toBeNull();
   });

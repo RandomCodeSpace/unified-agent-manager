@@ -60,6 +60,25 @@ export function effortLabel(effort: string): string {
   return EFFORTS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 }
 
+/** One effort of a model as a stop on its track; `reason` says why the account cannot select it. */
+export interface EffortStop {
+  effort: string;
+  reason?: string;
+}
+
+const EFFORT_ORDER = Object.keys(EFFORTS);
+
+/** A model's efforts in its own order, with the ones its account cannot select before the first that is higher. */
+export function effortStops(model: Pick<Model, 'efforts' | 'unavailable_efforts'> | undefined): EffortStop[] {
+  const stops: EffortStop[] = (model?.efforts ?? []).map((effort) => ({ effort }));
+  for (const { effort, reason } of model?.unavailable_efforts ?? []) {
+    const rank = EFFORT_ORDER.indexOf(effort);
+    const higher = rank < 0 ? -1 : stops.findIndex((s) => EFFORT_ORDER.indexOf(s.effort) > rank);
+    stops.splice(higher < 0 ? stops.length : higher, 0, { effort, reason: reason || 'Not available to your account.' });
+  }
+  return stops;
+}
+
 /** The Utility model's opt-out (`title_model` value `none`): the provider keeps its own title and UAM makes no AI call. */
 export const UTILITY_NONE = 'none';
 

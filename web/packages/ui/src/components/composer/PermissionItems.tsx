@@ -7,10 +7,17 @@ import { hintPath } from '../../lib/fileReferences';
 import { awaitsUser, type SessionGrant } from '../../lib/transcript';
 import { clockTime } from '../common';
 import { Menu } from '../ui/menu';
-import { MODE_TEXT, UNKNOWN_RISK, type Choice } from './shared';
+import { UNKNOWN_RISK, type Choice } from './shared';
 import type { NextSettings } from './useNextSettings';
 
-/** The settings menu's permissions, and under them what is allowed for this session. */
+/** Each permission in one line; the guide says the rest (docs/guide/approvals-and-safety.md). */
+const MODE_LINE = {
+  safe: 'Asks before risky actions',
+  assisted: 'A small model approves; the rest ask you',
+  yolo: 'Approves by itself, within spending limits',
+} as const;
+
+/** The permission menu's choices, and under them what is allowed for this session. */
 export function PermissionItems({
   session,
   settings: { mode, modeUnknown },
@@ -26,14 +33,14 @@ export function PermissionItems({
 }>) {
   const { assisted_permissions: assistedOffered, assisted_unavailable: assistedRefused } = session.capabilities;
   const choices: Choice[] = [
-    { value: 'safe', label: 'Safe', description: MODE_TEXT.safe },
+    { value: 'safe', label: 'Safe', description: MODE_LINE.safe },
     // Opt-in where the provider supports it; a Task already in it keeps showing it. A runtime that refused it shows why, disabled.
     ...(assistedOffered || mode === 'assisted' || assistedRefused
       ? [
           {
             value: 'assisted',
             label: 'Assisted',
-            description: assistedRefused ?? MODE_TEXT.assisted,
+            description: assistedRefused ?? MODE_LINE.assisted,
             disabled: !!assistedRefused && mode !== 'assisted',
           },
         ]
@@ -43,7 +50,7 @@ export function PermissionItems({
       label: 'Allow all',
       description: (
         <>
-          {MODE_TEXT.yolo}
+          {MODE_LINE.yolo}
           {mode !== 'yolo' && !modeUnknown && <AlsoAllowed session={session} />}
         </>
       ),

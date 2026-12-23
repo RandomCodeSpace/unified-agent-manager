@@ -17,14 +17,14 @@ vi.mock('../../src/components/Assist', async (importOriginal) => {
 });
 
 const toolbar = vi.hoisted(() => ({ renders: 0 }));
-vi.mock('../../src/components/composer/shared', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/components/composer/shared')>();
-  // In a Thread only the toolbar calls this, once each time it renders.
+vi.mock('../../src/components/composer/permissionFace', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/components/composer/permissionFace')>();
+  // Only the toolbar's permission button calls this, once each time it renders.
   return {
     ...actual,
-    effortReason: (...args: Parameters<typeof actual.effortReason>) => {
+    permissionFace: (...args: Parameters<typeof actual.permissionFace>) => {
       toolbar.renders++;
-      return actual.effortReason(...args);
+      return actual.permissionFace(...args);
     },
   };
 });

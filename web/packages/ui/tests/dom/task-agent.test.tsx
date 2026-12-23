@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
-import { composer, openMenu, openTool, renderApp, sidebar, type User } from './render';
+import { composer, openTool, renderApp, sidebar, type User } from './render';
 
 /** Opens Tools on its Agent tab, from the settings menu, and returns the panel. */
 async function agentTab(user: User) {
@@ -65,22 +65,19 @@ describe('custom agent', () => {
     );
   });
 
-  test('a task whose provider cannot select agents has no Agent row, and one with no tools has no Tools rows', async () => {
+  test('a task whose provider cannot select agents has no Agent tab, and one with no tools has no ring', async () => {
     const { user } = renderApp('#task=t4');
     await screen.findByRole('region', { name: 'Conversation' });
     // t4 offers none of the tools: no context report, native usage or custom agents.
-    const none = await openMenu(user, /^Settings:/);
-    expect(none.queryAllByRole('menuitem')).toEqual([]);
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await screen.findByRole('button', { name: /^Permissions:/ });
+    expect(document.getElementById('composer-tools')).toBeNull();
     history.pushState(null, '', '/#task=t7');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    // t7 reports its context but cannot select agents: the menu has the Context row alone.
+    // t7 reports its context but cannot select agents: the panel has the Context tab alone.
     // t7's turn runs: its composer is the one that guides it.
     await waitFor(() => expect(composer().placeholder).toBe('Guide this turn…'));
-    const menu = await openMenu(user, /^Settings:/);
-    expect(menu.getAllByRole('menuitem').map((i) => i.getAttribute('aria-label') ?? i.textContent)).toEqual([
-      expect.stringMatching(/^Context \d+% used/),
-    ]);
+    await user.click(screen.getByRole('button', { name: /^Context \d+% used$/ }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
+    expect(panel.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Context']);
   });
 });

@@ -28,6 +28,8 @@ export type Tool = 'context' | 'usage' | 'agent' | 'style' | 'skills' | 'folders
 /** What the panel's opener gets: the tabs the Task has, a way to open one, and where the panel anchors. */
 export interface ToolsTrigger {
   tools: Tool[];
+  /** The custom agent the Thread runs as, by its name; '' for the provider's own. */
+  agent: string;
   /** Opens the panel on `tool`, or on the tab it showed last. */
   open: (tool?: Tool) => void;
   anchor: (element: HTMLElement | null) => void;
@@ -48,7 +50,7 @@ export const TOOL_LABEL: Record<Tool, string> = {
 
 /**
  * The composer's Tools: the Task's context, usage and custom agent in one anchored reader (a bottom sheet on phones)
- * with a tab per tool, opened from a row of the settings chip's menu (`children`). A tool the Task cannot show has no
+ * with a tab per tool, opened from the ring on the composer's row (`children`). A tool the Task cannot show has no
  * tab (Agent shows only when the Project has a custom agent, the Task names one, the Thread
  * loaded skills, its sandbox is on or turned off for it, or a Spec Kit or OpenSpec offer is turned off for the
  * Thread or its Project), and a Task with none has no row. Each tab mounts its body only while shown, so a native read happens on open, again when
@@ -85,7 +87,7 @@ export function ComposerTools({
   onBudget?: (budget: { credits: number; quota_percent: number }) => void;
   subagent?: Subagent;
   ref?: Ref<ToolsHandle>;
-  /** What opens the panel (the composer's settings chip): its rows, its trigger as the panel's anchor. */
+  /** What opens the panel (the composer's ring), as the panel's anchor. */
   children: (trigger: ToolsTrigger) => ReactNode;
 }>) {
   const api = useApi();
@@ -108,6 +110,8 @@ export function ComposerTools({
   const [opens, setOpens] = useState(0);
   const { agents, error: agentsError } = useTaskAgents(session, !!session.capabilities.custom_agents, opens);
   const agentShown = !!(session.capabilities.custom_agents && (session.agent || agents?.length || agentsError));
+  const own = !subagent && session.agent ? agents?.find((a) => a.id === session.agent) : undefined;
+  const agent = subagent ? '' : own?.display_name || own?.name || session.agent || '';
   const skills = session.skills_loaded ?? [];
   const sandbox = sandboxLine(session.sandbox);
   const spec = useContext(SpecContext);
@@ -291,7 +295,7 @@ export function ComposerTools({
 
   return (
     <>
-      {children({ tools, open: show, anchor: setAnchor })}
+      {children({ tools, agent, open: show, anchor: setAnchor })}
       {reader && tab && (
         <AnchoredReader
           id={id}

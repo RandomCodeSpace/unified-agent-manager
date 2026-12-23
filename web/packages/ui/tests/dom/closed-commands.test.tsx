@@ -62,6 +62,6 @@ test('after a close the commands load again when the execution menu opens', asyn
   const { user, commands } = await slashDraft();
   await closeConversation(user);
   expect(commands).toHaveBeenCalledTimes(1);
-  await openMenu(user, /^Settings:/);
+  await openMenu(user, /^Permissions:/);
   await waitFor(() => expect(commands).toHaveBeenCalledTimes(2));
 });

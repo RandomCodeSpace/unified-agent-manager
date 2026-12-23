@@ -23,13 +23,13 @@ test('a subagent has an address: the URL opens it, and its composer stays, locke
   expect((document.getElementById('composer-text') as HTMLTextAreaElement).disabled).toBe(true);
   expect(
     screen
-      .getByRole('button', { name: /^Model: Claude Haiku 4\.5\. Set when the Thread spawned it/ })
+      .getByRole('button', { name: /^Model: Claude Haiku 4\.5 · Medium effort\. Set when the thread spawned it/ })
       .getAttribute('aria-disabled'),
   ).toBe('true');
-  // Its effort and the Thread's permissions are values in the settings menu, with why they cannot change.
-  const menu = await openMenu(user, 'Settings: Medium · Safe');
+  // The Thread's permissions are values in their menu, with why they cannot change.
+  const menu = await openMenu(user, 'Permissions: Safe');
   expect(menu.queryByRole('menuitemradio')).toBeNull();
-  expect(menu.getByText(/Permissions come from the Thread\./)).toBeTruthy();
+  expect(menu.getByText(/Permissions come from the thread\./)).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(screen.getByRole('button', { name: 'Send. Subagents take no messages' }).getAttribute('aria-disabled')).toBe(
     'true',
