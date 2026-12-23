@@ -101,6 +101,12 @@ type saveStatusEvent struct {
 	SaveError string `json:"save_error,omitempty"`
 }
 
+// providersEvent tells a browser to read GET /api/meta again: a provider is
+// Starting, or has answered.
+type providersEvent struct {
+	Seq uint64 `json:"seq"`
+}
+
 type usageEvent struct {
 	Seq   uint64       `json:"seq"`
 	Usage AccountUsage `json:"usage"`

@@ -170,16 +170,20 @@ func (p *webProvider) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	vctx, cancel := context.WithTimeout(ctx, webCheckTimeout)
-	defer cancel()
-	if _, err := cliVersion(vctx, path); err != nil {
-		return err
+	// A runtime that runs has answered.
+	if !p.running() {
+		if err := checkVersion(ctx, path); err != nil {
+			return err
+		}
 	}
 	// signedOut leaves start failures to the calls that need them, but a CLI
-	// too old to start is the provider's state, not a passing failure.
+	// too old to start is the provider's state, not a passing failure, and
+	// one still starting has not answered yet.
 	var old cliTooOld
 	if _, err := p.ensureStarted(ctx); errors.As(err, &old) {
 		return err
+	} else if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return noAnswer{}
 	}
 	if p.signedOut(ctx) {
 		return fmt.Errorf("copilot is not signed in: %w", agentapi.ErrSignedOut)

@@ -444,9 +444,14 @@ export default function App() {
   }, [noteOpener, setDrawerOpen]);
   // Providers that cannot work (signed out, or a CLI that is missing or too old): a banner over the pane says why until they can.
   const unavailable = useMemo(
-    () => (meta?.providers ?? []).filter((p) => p.signed_out || (!p.available && !p.account_mismatch && p.reason)),
+    () =>
+      (meta?.providers ?? []).filter(
+        (p) => p.signed_out || (!p.available && !p.starting && !p.account_mismatch && p.reason),
+      ),
     [meta],
   );
+  // One whose CLI has not answered yet: the service asks it again by itself.
+  const slowToStart = useMemo(() => (meta?.providers ?? []).filter((p) => p.starting), [meta]);
   // A provider signed in as another account than the one this server is linked to blocks the app: only Settings stays open.
   const mismatched = useMemo(() => (meta?.providers ?? []).find((p) => p.account_mismatch) ?? null, [meta]);
   /** Settings on the provider's account section, its title focused. */
@@ -1242,6 +1247,15 @@ export default function App() {
                           <ConnectionWords connection={connection} />
                         </output>
                       )}
+                      {slowToStart.map((p) => (
+                        <output
+                          key={p.name}
+                          className="flex items-center gap-2 bg-warning-wash px-4 py-1 text-caption text-warning animate-fade-in"
+                        >
+                          <Dot tone="warning" />
+                          {p.reason}
+                        </output>
+                      ))}
                       {unavailable.map((p) => (
                         <output
                           key={p.name}

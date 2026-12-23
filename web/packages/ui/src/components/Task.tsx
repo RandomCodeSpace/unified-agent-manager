@@ -951,6 +951,22 @@ export function NewTaskPane({
     history_truncated: false,
     last_submission: null,
   }));
+  // The defaults change once a provider that was slow to start has answered. What the owner chose meanwhile stays.
+  const [from, setFrom] = useState(defaults);
+  if (from !== defaults) {
+    setFrom(defaults);
+    setSession((d) => ({
+      ...d,
+      ...(d.model === from.model && {
+        provider: defaults.provider,
+        model: defaults.model,
+        effort: defaults.effort,
+        context_size: defaults.context_size,
+      }),
+      mode: d.mode === from.mode ? defaults.mode : d.mode,
+      capabilities: provider(meta, defaults.provider)?.capabilities ?? d.capabilities,
+    }));
+  }
   const onSettings = useCallback((s: SessionSummary) => setSession((d) => ({ ...d, ...s })), []);
   // The Project's spec tool: offered (or offered to set up) before the first message.
   const spec = useSpec({ projectId: project.id, projectName: project.name });

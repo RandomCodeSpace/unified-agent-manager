@@ -185,10 +185,10 @@ func CheckSetup(ctx context.Context) (problem string, fix []string) {
 				[]string{fmt.Sprintf("Install Node.js %d or newer: https://nodejs.org/en/download", minNodeMajor)}
 		}
 	}
-	installed, err := cliVersion(ctx, path)
+	installed, err := askVersion(ctx, path)
 	switch {
 	case err != nil:
-		return err.Error(), nil
+		return inTime(err).Error(), nil
 	case !belowMinimum(installed):
 		return "", nil
 	case fromNPM:

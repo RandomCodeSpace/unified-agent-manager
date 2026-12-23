@@ -280,6 +280,10 @@ export async function stopService(proc: ChildProcess) {
   }
 }
 
+/** Whether uam still waits for the first answer of the Copilot CLI (GET /api/meta). */
+export const copilotStarting = (meta: unknown) =>
+  (meta as { providers: { starting?: boolean }[] }).providers.some((p) => p.starting);
+
 let projects = 0;
 
 export const test = base.extend<{ workdir: string; project: Project; model: Model; journal: void }, { uam: Service }>({
@@ -360,6 +364,8 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
         ],
       });
       try {
+        // On a busy machine Copilot can answer later than uam waits at its start; uam then asks it again by itself.
+        await expect.poll(async () => copilotStarting(await api('GET', '/api/meta')), { timeout: 60_000 }).toBe(false);
         await use(svc);
       } finally {
         await stopService(proc);

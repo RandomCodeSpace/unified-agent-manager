@@ -22,7 +22,8 @@ func (p *webProvider) CLISetup(ctx context.Context) agentapi.CLISetup {
 		}
 	}
 	if out.Found {
-		out.Installed, out.Err = cliVersion(ctx, path)
+		out.Installed, out.Err = askVersion(ctx, path)
+		out.Err = inTime(out.Err)
 		out.TooOld = belowMinimum(out.Installed)
 	}
 	return out

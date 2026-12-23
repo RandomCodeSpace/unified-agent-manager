@@ -8,11 +8,75 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
+
+// slowCheckTimeout is the time a provider gets that did not answer its first
+// check; slowCheckWaits are the waits before it is asked again, the last one
+// for every later time. Tests shorten the waits.
+const slowCheckTimeout = time.Minute
+
+var slowCheckWaits = []time.Duration{5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute}
+
+// answer brings info in line with err, what p's check answered. No answer in
+// time does not make p unavailable: what its runtime said before stays. A
+// refusal from before it ran, such as a CLI that was not installed, is what
+// the owner may have just put right, so it gives way to Starting.
+func (info *ProviderInfo) answer(p agentapi.Provider, err error) {
+	if errors.Is(err, agentapi.ErrNoAnswer) {
+		if !info.Available && !info.SignedOut && !info.AccountMismatch {
+			info.Starting, info.CLITooOld, info.Reason = true, false, shortError(err)
+		}
+		return
+	}
+	info.Available, info.Starting = err == nil, false
+	info.Reason, info.SignedOut = "", false
+	info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
+	info.SignInRejected = errors.Is(err, agentapi.ErrSignInRevoked)
+	if err != nil {
+		info.Reason, info.SignedOut = unavailableReason(p, err)
+	}
+}
+
+// askAgainLocked checks a provider that is Starting again and again until it
+// answers, one goroutine for each. The caller holds mu.
+func (m *Manager) askAgainLocked(name string) {
+	if m.closed || m.asking[name] || !m.infos[name].Starting {
+		return
+	}
+	p := m.providers[name]
+	m.asking[name] = true
+	m.wg.Add(1)
+	go func() {
+		defer log.Recover("provider check", &m.mu)
+		defer m.wg.Done()
+		for i := 0; ; i++ {
+			select {
+			case <-m.ctx.Done():
+				return
+			case <-time.After(slowCheckWaits[min(i, len(slowCheckWaits)-1)]):
+			}
+			m.mu.Lock()
+			starting := m.infos[name].Starting
+			m.mu.Unlock()
+			if starting {
+				_ = m.checkAvailability(m.ctx, p, slowCheckTimeout)
+			}
+			m.mu.Lock()
+			if starting = m.infos[name].Starting; !starting {
+				delete(m.asking, name)
+			}
+			m.mu.Unlock()
+			if !starting {
+				return
+			}
+		}
+	}()
+}
 
 func (m *Manager) checkProviders(ctx context.Context) map[string]ProviderInfo {
 	infos := make(map[string]ProviderInfo, len(m.order))
@@ -24,15 +88,12 @@ func (m *Manager) checkProviders(ctx context.Context) map[string]ProviderInfo {
 		go func() {
 			defer log.Recover("provider check", &m.mu)
 			defer wg.Done()
-			info := ProviderInfo{Name: p.Name(), DisplayName: p.DisplayName(), Capabilities: p.Capabilities(), Available: true, Models: []agentapi.Model{}}
+			info := ProviderInfo{Name: p.Name(), DisplayName: p.DisplayName(), Models: []agentapi.Model{}}
 			checkCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 			err := p.Check(checkCtx)
 			cancel()
+			info.answer(p, err)
 			if err != nil {
-				info.Available = false
-				info.Reason, info.SignedOut = unavailableReason(p, err)
-				info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
-				info.SignInRejected = errors.Is(err, agentapi.ErrSignInRevoked)
 				log.Warn("web provider unavailable", "provider", name, "error", err)
 			}
 			// A signed-out provider still offers its custom models.
@@ -192,26 +253,23 @@ func (m *Manager) availableProvider(name, model string) (agentapi.Provider, erro
 		return prov, nil
 	}
 	// Re-check so installing or signing in to a provider does not need a
-	// service restart.
-	ctx, cancel := context.WithTimeout(m.ctx, checkTimeout)
-	err := prov.Check(ctx)
-	cancel()
-	m.mu.Lock()
-	info = m.infos[name] // Models may have refreshed during Check.
-	info.Available = err == nil
-	info.Reason, info.SignedOut = "", false
-	info.CLITooOld = errors.Is(err, agentapi.ErrCLITooOld)
-	info.SignInRejected = errors.Is(err, agentapi.ErrSignInRevoked)
-	if err != nil {
-		info.Reason, info.SignedOut = unavailableReason(prov, err)
+	// service restart. One still starting gets the time to answer.
+	limit := checkTimeout
+	if info.Starting {
+		limit = slowCheckTimeout
 	}
-	m.infos[name] = info
+	err := m.checkAvailability(m.ctx, prov, limit)
+	m.mu.Lock()
+	info = m.infos[name]
 	m.mu.Unlock()
 	if info.SignedOut && m.customModel(model) {
 		return prov, nil
 	}
 	if info.SignedOut {
 		return nil, &Error{Status: http.StatusConflict, Code: codeSignedOut, Message: info.Reason}
+	}
+	if info.Starting {
+		return nil, newError(http.StatusConflict, "%s Send this again when it is ready.", info.Reason)
 	}
 	if err != nil {
 		return nil, newError(http.StatusConflict, "%s is unavailable: %s", prov.DisplayName(), info.Reason)

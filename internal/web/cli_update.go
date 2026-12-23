@@ -391,7 +391,7 @@ func (m *Manager) restartCLI(p agentapi.Provider, u agentapi.CLIUpdater) error {
 		tooOld := m.infos[p.Name()].CLITooOld
 		m.mu.Unlock()
 		if tooOld {
-			m.checkAvailability(m.ctx, p)
+			_ = m.checkAvailability(m.ctx, p, checkTimeout)
 		}
 	}
 	return err

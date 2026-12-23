@@ -178,6 +178,8 @@ type Manager struct {
 	infos    map[string]ProviderInfo
 	modelsAt map[string]time.Time
 	fetching map[string]bool
+	// asking holds the providers askAgain asks until they answer.
+	asking   map[string]bool
 	projects map[string]*Project
 	settings Settings
 	// links holds the account each provider is linked to (store
@@ -358,6 +360,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		infos:          map[string]ProviderInfo{},
 		modelsAt:       map[string]time.Time{},
 		fetching:       map[string]bool{},
+		asking:         map[string]bool{},
 		projects:       map[string]*Project{},
 		sessions:       map[string]*webSession{},
 		dirty:          map[string]struct{}{},
@@ -515,6 +518,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		if info.Available {
 			m.modelsAt[name] = m.now()
 		}
+		m.askAgainLocked(name)
 	}
 	for id, p := range cfg.WebProjects {
 		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}

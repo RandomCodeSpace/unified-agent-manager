@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -616,5 +618,30 @@ func TestShutdownDuringRegistrationKeepsTheSavedFolder(t *testing.T) {
 	rec := cfg.Sessions[store.Key(prov.Name(), sum.ID)]
 	if rec.Workdir != sum.Workdir || !isDir(rec.Workdir) || prov.Last().Closes() != 1 {
 		t.Fatalf("saved folder = %q, created folder = %q, closes = %d", rec.Workdir, sum.Workdir, prov.Last().Closes())
+	}
+}
+
+// Like Add project, a restore gives no Project a folder of No Project, nor
+// one reached through a link.
+func TestRestoreRefusesNoProjectsFolder(t *testing.T) {
+	t.Parallel()
+	src := newBackupEnv(t, true, nil)
+	src.addThreads(t)
+	_, data := src.export(t, `{}`)
+	dst := newBackupEnv(t, true, nil)
+	id := dst.upload(t, data)
+	var p BackupPreview
+	noErr(t, json.Unmarshal(dst.ts.want(t, http.StatusOK, http.MethodPost, "/api/backups/"+id+"/preview", `{}`, dst.auth).Body.Bytes(), &p))
+	root, err := dst.m.scratchRoot()
+	noErr(t, err)
+	thread, link := filepath.Join(root, "thread-1"), filepath.Join(t.TempDir(), "link")
+	noErr(t, os.MkdirAll(thread, 0o700))
+	noErr(t, os.Symlink(thread, link))
+	for _, dir := range []string{root, thread, link} {
+		body := `{"remap":{"` + p.Projects[0].ID + `":"` + dir + `","` + p.Projects[1].ID + `":"skip"}}`
+		w := dst.ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/backups/"+id+"/restore", body, dst.auth)
+		if !strings.Contains(w.Body.String(), "belongs to No Project") {
+			t.Fatalf("restore into %s = %s", dir, w.Body.String())
+		}
 	}
 }

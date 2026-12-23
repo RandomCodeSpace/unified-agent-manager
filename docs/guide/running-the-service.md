@@ -55,6 +55,15 @@ The Settings icon has a red mark while UAM knows, without a check, that
 Copilot is signed out or its CLI is too old. With a custom model, Threads run
 without the sign-in and the mark stays away.
 
+### Copilot is slow to start
+
+On a busy machine the Copilot CLI can take longer to answer than UAM waits
+when it starts. The page and `uam web` then say **Copilot is slow to start.
+UAM tries again.** You have nothing to do: UAM asks again after 5, 15 and 30
+seconds and then every minute, gives the CLI more time, and the page follows
+by itself. A new Thread keeps the message you typed until then. A CLI that is
+missing, too old or broken still says so at once.
+
 ### Send a report
 
 **Download a report** shows a text file and then saves exactly that text.

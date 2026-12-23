@@ -103,7 +103,7 @@ func (m *Manager) agentProjectPath(ctx context.Context, call agentapi.HostToolCa
 	if !across && (!withinDir(home, path) || path == home) {
 		return dest, fmt.Errorf("uam adds new projects only inside the home folder %s unless this thread is in Allow all", home)
 	}
-	if root, err := m.scratchRoot(); err != nil || withinDir(resolvedPath(root), path) {
+	if m.inScratch(path) {
 		return dest, errors.New("this folder belongs to No Project")
 	}
 	if inSpecsRepo(path, repos) {
