@@ -145,10 +145,21 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
     const box = (await row.boundingBox())!;
     const finger = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
     const cdp = await context.newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
     const menu = page.getByRole('menu');
-    await expect(menu).toBeVisible();
-    // Pin, the menu's first item, is under the finger.
+    const pin = menu.getByRole('menuitem', { name: 'Pin', exact: true });
+    const press = async () => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+      await pin.click({ trial: true }); // the menu grows in: it is complete once it stands still
+      return (await pin.boundingBox())!;
+    };
+    const lift = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // The menu stands on the window's foot: in a window this much higher or lower, Pin, its first item, is under the finger.
+    const first = await press();
+    await lift();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await page.setViewportSize({ width: 390, height: Math.round(700 + finger.y - first.y - first.height / 2) });
+    await press();
     await expect
       .poll(() =>
         page.evaluate(
@@ -157,10 +168,10 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
         ),
       )
       .toBe('Pin');
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await lift();
 
     // The menu stays open; a new tap on Pin pins the Thread once.
-    await menu.getByRole('menuitem', { name: 'Pin', exact: true }).tap();
+    await pin.tap();
     await expect(menu).toBeHidden();
     const pinned = drawer.getByRole('list', { name: 'Pinned threads' });
     await expect(pinned.getByRole('button', { name: rowName({ title: 'Long press' }) })).toBeVisible();
