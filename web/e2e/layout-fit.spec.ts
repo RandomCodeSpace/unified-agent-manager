@@ -406,7 +406,7 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
   await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();
   await page.getByRole('button', { name: /^Show sidebar/ }).click();
-  await page.getByRole('button', { name: 'Search threads', exact: true }).click();
+  await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).click();
   const search = page.getByRole('dialog', { name: 'Search threads' });
   await expect(search.getByText(long)).toBeAttached();
   expect(await fits(search)).toEqual({ left: true, right: true, page: 375 });
@@ -418,7 +418,7 @@ test.describe('with a finger', () => {
   test("Search's rows and their icon buttons are 44px each way, side by side", async ({ page, project }) => {
     await openHome(page);
     await page.getByRole('button', { name: /^Show sidebar/ }).tap();
-    await page.getByRole('button', { name: 'Search threads', exact: true }).tap();
+    await page.getByRole('button', { name: /^Search threads( in .+)?$/ }).tap();
     const search = page.getByRole('dialog', { name: 'Search threads' });
     // Measured once the sheet stands still.
     const all = search.getByRole('button', { name: 'All projects' });

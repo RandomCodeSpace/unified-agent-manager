@@ -55,9 +55,7 @@ test('/ lists the real CLI catalogue; unsupported commands are dimmed with the r
   await expect(options.first()).toHaveAccessibleName(/^\/btw\. /);
   await expect(options.first()).toHaveAttribute('aria-selected', 'true');
   const share = list.getByRole('option', { name: /^\/share\. / });
-  await expect(share).toHaveAccessibleName(
-    '/share. Publishing and remote sessions are not supported by the web client',
-  );
+  await expect(share).toHaveAccessibleName(/\. Publishing and remote sessions are not supported by the web client$/);
   await expect(share).toHaveAttribute('aria-disabled', 'true');
   await expect(list.getByRole('option', { name: /^\/env\. / })).not.toHaveAttribute('aria-disabled', 'true');
 

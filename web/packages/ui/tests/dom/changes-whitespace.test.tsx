@@ -49,10 +49,14 @@ afterEach(() => {
 type Sheet = ReturnType<typeof within>;
 async function changes() {
   const { user } = await openTask('t1');
-  await openChanges(user, /^Open changes/);
+  await openChanges(user);
   return { user, sheet: within(await screen.findByRole('dialog', { name: 'Changes' })) };
 }
-const row = (sheet: Sheet, path: string) => sheet.findByRole('button', { name: new RegExp(`^Go to ${path},`) });
+/** A file's row in the list: its name begins with the file's own, and ends with its state and folder. */
+const row = (sheet: Sheet, path: string) => {
+  const [dir, name] = path.split('/');
+  return sheet.findByRole('button', { name: new RegExp(`^${name} .*, modified, in ${dir}`) });
+};
 const open = async (user: User, sheet: Sheet, path: string) => {
   await user.click(await row(sheet, path));
   const view = within(await sheet.findByRole('region', { name: path }));
@@ -76,8 +80,8 @@ test('hidden, a whitespace change reads as unchanged; the counts stay, and a fil
   expect(lines()).toEqual([' one', '-two', '+TWO', ' line 3', ' line 4', ' line 20', '-old', '+new', ' line 22']);
   expect(sheet.getByText('Whitespace changes hidden')).toBeTruthy();
   expect(sheet.getByText('15 lines, whitespace changes hidden')).toBeTruthy();
-  expect((await row(sheet, 'src/app.ts')).getAttribute('aria-label')).toContain('+4');
-  expect((await row(sheet, 'src/tabs.ts')).getAttribute('aria-label')).toContain('Only whitespace');
+  expect((await row(sheet, 'src/app.ts')).textContent).toContain('+4');
+  expect((await row(sheet, 'src/tabs.ts')).textContent).toContain('Only whitespace');
   const tabs = await open(user, sheet, 'src/tabs.ts');
   expect(await tabs.findByText('Only whitespace changed in src/tabs.ts.')).toBeTruthy();
   expect(localStorage.getItem('uam.changes.hideWhitespace')).toBe('true');

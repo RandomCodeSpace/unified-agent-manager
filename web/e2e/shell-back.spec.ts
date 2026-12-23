@@ -23,7 +23,7 @@ test('on a phone Back closes the top sheet before it leaves the Thread, and one 
   // On a desktop a dialog is no step of the history.
   const steps = () => desktop.evaluate(() => history.length);
   const before = await steps();
-  await desktop.getByRole('button', { name: 'Search threads', exact: true }).click();
+  await desktop.getByRole('button', { name: /^Search threads( in .+)?$/ }).click();
   await expect(desktop.getByRole('dialog', { name: 'Search threads' })).toBeVisible();
   expect(await steps()).toBe(before);
 
