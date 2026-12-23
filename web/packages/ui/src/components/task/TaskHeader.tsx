@@ -454,6 +454,8 @@ export const TaskHeader = memo(
                     </>
                   )}
                   , so this Thread has no Changes view.
+                  {noGit === 'not_installed' &&
+                    ' Install it there, for example with sudo apt install git or sudo dnf install git.'}
                 </Popover.Description>
                 {noGit === 'not_repository' && <SetUpGitButton session={session} onDone={onRefreshChanges} />}
               </Popover.Content>

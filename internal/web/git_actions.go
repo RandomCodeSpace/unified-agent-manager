@@ -371,7 +371,7 @@ func (m *Manager) GitInit(ctx context.Context, id string) (GitState, error) {
 	switch _, noGit := readBranch(ctx, t.projectDir); noGit {
 	case noGitRepository:
 	case noGitInstalled:
-		return GitState{}, newError(http.StatusConflict, "git is not installed in a standard location on the server")
+		return GitState{}, newError(http.StatusConflict, gitNotInstalled)
 	default:
 		return GitState{}, newError(http.StatusConflict, "this folder is already in a Git repository")
 	}
@@ -460,11 +460,14 @@ func runGitWriteEnv(ctx context.Context, dir string, stdin io.Reader, env []stri
 	return out, nil
 }
 
+// gitNotInstalled says what a host without git needs.
+const gitNotInstalled = "git is not installed in a standard location on the server. Install it there, for example with sudo apt install git or sudo dnf install git"
+
 // lookGit is the resolved git binary.
 func lookGit() (string, error) {
 	git, err := execpath.Resolve("git")
 	if err != nil {
-		return "", newError(http.StatusConflict, "git is not installed in a standard location on the server")
+		return "", newError(http.StatusConflict, gitNotInstalled)
 	}
 	return git, nil
 }
