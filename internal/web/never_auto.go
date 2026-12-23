@@ -490,7 +490,7 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 	for _, w := range words {
 		left -= 10 + len(w.text)
 	}
-	if left >= 0 && m.callsOwnAPI(words) {
+	if left >= 0 && (m.callsOwnAPI(words) || runsOwnCLI(words)) {
 		return neverAutoOwnAPI
 	}
 	// --env-file=.env and curl's name=@file name a file after the last =.
@@ -583,6 +583,29 @@ func (m *Manager) callsOwnAPI(words []shellWord) bool {
 		}
 		if open[i] || bare[i] && web || m.namesOwnAPI(w.text) || local[w.call] && m.ownPort != "" &&
 			slices.ContainsFunc(digits.FindAllString(w.text, -1), func(d string) bool { return strings.TrimLeft(d, "0") == m.ownPort }) {
+			return true
+		}
+	}
+	return false
+}
+
+// runsOwnCLI reports whether words run uam's own command line on this
+// service: uam thread and uam web sign in with its token file, and can start a
+// Thread in another mode, stop the service or print the token.
+func runsOwnCLI(words []shellWord) bool {
+	for i, w := range words[:max(len(words)-1, 0)] {
+		if next := words[i+1]; path.Base(w.text) != "uam" || next.call != w.call || next.text != "thread" && next.text != "web" {
+			continue
+		}
+		// It is the command, not a folder that has the name: after the wrappers
+		// and their options, the last of which can seem to take it as a value.
+		var call []string
+		for _, before := range words[:i+1] {
+			if before.call == w.call {
+				call = append(call, before.text)
+			}
+		}
+		if commandIndex(call) >= len(call)-1 || path.Base(call[0]) == "find" {
 			return true
 		}
 	}
