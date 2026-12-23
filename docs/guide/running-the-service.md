@@ -1,7 +1,7 @@
 ---
 id: guide/running-the-service
 kind: guide
-summary: Checking the service's health, browser notifications, alerts to a web address, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
+summary: Start, check, stop and restart the service, get notifications and alerts, sign out browsers, replace the access token, and open UAM from other machines.
 status: current
 topics: [service, health, report, notifications, alerts, webhook, ntfy, slack, teams, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
 covers:
@@ -31,105 +31,89 @@ covers:
 
 Part of [[guide/index]].
 
+UAM is a service in the background of your Linux machine. This page tells how to
+start, check, restart and protect it, how it tells you that a Thread needs you, and
+how to open it from other machines.
+
+| To | Do this |
+|---|---|
+| Start UAM, or see its address and token | `uam web` |
+| See if it runs, without the token | `uam web status` |
+| Stop it, with all work | `uam web stop` |
+| Start it again with a new version | [[#Restart UAM]] |
+| Find out why something does not work | [[#Health]] |
+| Get a message on your phone or computer | [[#Notifications]] |
+| Sign out a lost device | [[#Sign out all other browsers]] |
+
+You can close the shell and the browser after `uam web`. On most machines UAM also
+starts at boot. See [[guide/getting-started#Boot service]].
+
 ## Health
 
-Open **Settings → Server → Health** when something does not work. Each line
-is one check: **OK**, look at this, or **broken**, with what UAM found. A
-line that is not OK names the next step, or has a button for the Settings
-page that takes it. The checks run when the page opens and when you choose
-**Check again**, never by themselves. They only read: a look at the page
-starts and restarts nothing. A check that has not answered after 10 seconds
-says so.
+Open **Settings → Server → Health** when something does not work. Each line is one
+check: **OK**, **Look at this** or **Broken**. If a line is not OK, it tells the
+next step. The checks run when you open the page and when you choose **Check
+again**. They only read.
 
-- **UAM**, its version and whether an installed one waits for a restart.
-- **GitHub Copilot**: the CLI against the oldest release UAM accepts, the
-  sign-in, the runtime, and Node.js when the CLI needs it. While Copilot does
-  not run, the sign-in is the one UAM knew last.
-- **Git**, **GitHub CLI** and **GitLab**, one line for each GitLab host your
-  Projects use. A missing GitHub CLI needs a look only while a feature that
-  uses it is on.
-- **Proxy and certificates**: which of the
-  [[#Proxy and certificates|variables]] the running service has, by name only,
-  and which of them a start at boot does not get.
-- **Boot service**: whether UAM starts at boot.
-- **Disk**: the free space for the settings and the worktrees, and whether UAM
-  can write there.
-- **Alerts**, while [[#Alerts to a web address|alerts]] are on: when the last
-  one arrived, or why it did not.
-- The newest **Backup** or daily copy (a look after 30 days without either), the
-  size of the data and the log, and the **Last error** in the log.
+They cover UAM, the Copilot CLI and its sign-in, Git, the GitHub CLI, each GitLab
+host, [[#Proxy and certificates|proxy variables]], the boot service, the disk,
+[[#Alerts to a web address|alerts]], the last backup and the last error in the log.
 
-The Settings icon has a red mark while UAM knows, without a check, that
-Copilot is signed out or its CLI is too old. With a custom model, Threads run
-without the sign-in and the mark stays away.
+The Settings icon has a red mark when Copilot is signed out or its CLI is too old.
 
 ### Copilot is slow to start
 
-On a busy machine the Copilot CLI can take longer to answer than UAM waits
-when it starts. The page and `uam web` then say **Copilot is slow to start.
-UAM tries again.** You have nothing to do: UAM asks again after 5, 15 and 30
-seconds and then every minute, gives the CLI more time, and the page follows
-by itself. A new Thread keeps the message you typed until then. A CLI that is
-missing, too old or broken still says so at once.
+On a busy machine, UAM can show **Copilot is slow to start. UAM tries again.** You
+do not have to do anything. UAM asks again after 5, 15 and 30 seconds and then each
+minute. A new Thread keeps your message until then.
 
 ### Send a report
 
-**Download a report** shows a text file and then saves exactly that text.
-It holds the versions, the system and its kernel, the checks, the settings
-that are switches or numbers, how many Projects and Threads there are, and
-the last 200 lines of the log. A log line has its time, level, message and
-the fields known to be safe. The report leaves out everything else: names,
-paths, hosts, accounts, prompts, addresses, keys and values of variables.
+**Download a report** makes a text file for a person who helps you. It has the
+versions, the checks, settings that are switches or numbers, and the last 200 lines
+of the log. It leaves out names, paths, hosts, accounts, messages, addresses and
+keys. You see the whole text before you save it.
 
 ## Notifications
 
-In **Settings → This browser → Appearance & notifications**, turn on **Notify me
-when a thread needs me or finishes** and allow notifications. On iPhone
-or iPad, [[guide/getting-started#Install as an app|add UAM to the Home Screen]],
-then sign in and enable notifications there.
+Your browser can tell you when a Thread needs an answer or a permission, failed or
+finished.
 
-When a Thread first needs you or finishes while the page is in the
-background, UAM offers this once at the top of the page. **Turn on** asks
-the browser for permission. **Not now** ends the offer; the switch stays
-in Settings. In an iPhone or iPad tab the offer says to install the app
-first.
+1. Open **Settings → This browser → Appearance & alerts**.
+2. Turn on **Notify me when a thread needs me or finishes**.
+3. Allow notifications when the browser asks.
 
-An alert opens the Thread that needs an answer or permission, failed,
-or finished working. It shows the Thread name and, for a question, its
-text. For a permission it shows the kind and the command's first words,
-such as `git push`; open the Thread for arguments, paths and addresses.
-A Thread visible on any of your devices suppresses push alerts for it
-everywhere.
+Do this in each browser. On an iPhone or iPad, first
+[[guide/getting-started#Install as an app|add UAM to the Home Screen]] and sign in
+there. A phone needs an HTTPS address.
 
-Web Push works with UAM closed if the server can reach the browser's
-push service over HTTPS. If push setup fails, keep a tab open for alerts.
-If permission is blocked, check browser or organisation settings.
-Turning the switch off unsubscribes this browser.
+Notifications come also when UAM is closed, if the server can reach the push service
+of the browser. If this does not work, keep a tab open. You get none for a Thread
+that is open on a screen of yours.
+
+A notification has the name of the Thread and the question. For a permission, it
+has only the first words of the command, such as `git push`.
 
 ## Alerts to a web address
 
-UAM can also send its notices to one web address, for example when browser
-notifications do not reach you on each computer. The address can be an ntfy
-topic, a Slack or Teams webhook, or a script of yours. This is off by default
-and applies to the server, not to one browser.
+UAM can also send its notices to one web address: an ntfy topic, a Slack or Teams
+webhook, or a script. Use this when browser notifications do not reach you. It is
+off by default and applies to the whole server.
 
-1. Open **Settings → Server → Alerts to a web address**, enter the **Address** and choose
-   **Save**. It must start with `https://`. `http://` works only for the
-   computer that UAM runs on, such as `http://localhost:9000/`.
-2. Choose the **Format**. **Slack/Teams text** sends JSON with one field,
-   `text`. A Teams workflow must read that field. **ntfy** sends the state as
-   the message, with the title and the link in ntfy's headers.
-3. Choose **Send a test**. The page says if the address took it.
-4. Turn on **Send alerts to a web address** and choose which notices to send.
+1. Open **Settings → Server → Alerts**. Enter the **Address** and choose **Save**.
+   It must start with `https://`. `http://` works only for the machine of UAM, such
+   as `http://localhost:9000/`.
+2. Choose the **Format**: **Plain JSON**, **Slack/Teams text** (JSON with one field,
+   `text`) or **ntfy**.
+3. Choose **Send a test**. The page tells if the address took it.
+4. Turn on **Send alerts to a web address** and choose the notices.
 
-An alert has the Thread's title, its state and its address, which is the
-[[#Same-host HTTPS reverse proxy|public address]] if one is set. It has no text
-from the conversation, no file names and no prompt. But a title can repeat
-words of your first message. [[guide/threads#Names and titles|Rename the Thread]]
-if that is a problem. An alert is sent also while a page shows the Thread.
+An alert has the Thread's title, its state and its address. It has no text from the
+conversation. **The title can repeat words of your first message.**
+[[guide/threads#Names and titles|Rename the Thread]] if that is a problem.
 
-**Plain JSON** has these fields. `kind` is `question`, `permission`, `failed`,
-`finished` or `disk`, and `test` for a test. `key` is the same if UAM sends one notice again.
+**Plain JSON** looks like this. `kind` is `question`, `permission`, `failed`,
+`finished` or `test`. When UAM sends a notice again, `key` is the same.
 
 ```json
 {
@@ -141,32 +125,21 @@ if that is a problem. An alert is sent also while a page shows the Thread.
 }
 ```
 
-The address can hold a secret. After you save it, UAM shows only its host. The
-log and the report never have it. It is stored encrypted, and a
-[[guide/backups#Make a backup|backup]] has it only with a passphrase.
+UAM treats the address as a secret. It stores it encrypted and shows only its host.
 
-UAM sends each notice once. If the address does not answer in 15 seconds or has
-a problem of its own, UAM tries at most three times. UAM does not follow a
-redirect. Alerts go one after the other, in the order of the notices. When an
-address is slow, up to 20 alerts wait, and UAM leaves out the rest. When you
-change the address or turn alerts off, UAM drops what waits. A failure changes nothing in the Thread. [[#Health]] shows the last one
-with its reason until the next alert arrives.
+If the address does not answer in 15 seconds, UAM tries at most three times. Up to
+20 alerts wait, and UAM leaves out the rest. A failure changes nothing in the
+Thread. [[#Health]] shows the reason.
 
 ## Disconnect and reconnect
 
-Agent work continues while the service runs. You can close the browser
-or SSH tunnel. Check [[guide/limitations]] for Linux logout policies
-and [[guide/approvals-and-safety#Terminal]] for commands that end on
-disconnect.
+Work continues when you close the browser or the SSH tunnel. Open the same address
+again to continue. The page shows the Thread that this browser showed last, and
+sends nothing by itself.
 
-Reopen the [[guide/getting-started#Connect from Windows|SSH tunnel]]
-if needed and return to the same URL. Opening the UAM address without a
-Thread in it, as the installed app does, returns to the view this browser
-showed last. The page catches up without sending a prompt. It retries stalled connections automatically.
-While the connection is down, a line at the top says so. On a phone it
-reads **Reconnecting. Work continues.** If
-updates keep stalling, check for proxy buffering. One sign-in can hold 64
-event streams open, enough for some 30 pages; one more ends the oldest. HTTPS uses event
+When the connection is lost, a line at the top says so, and the page connects again
+by itself. If the page stays behind, look for a proxy that holds back the data. See
+[[#Same-host HTTPS reverse proxy]]. One sign-in can have about 30 pages open. HTTPS uses event
 streams. Plain HTTP tries WebSockets first and falls back to event
 streams, which can exhaust the browser's connection limit across tabs.
 
@@ -189,32 +162,25 @@ alone, so it can ask for a look earlier.
 
 ## When Threads cannot be saved
 
-**Threads could not be saved** shows the cause. For a temporary error,
-such as a full disk, fix the problem. UAM tries again after 30 seconds and
-with each change; check that the warning clears. Until then, changes may be
-lost on restart, and UAM starts no turn that it cannot save. If UAM started
-while the disk was full, the interrupted threads continue once it can save.
+**Threads could not be saved** shows the reason, for example a full disk. Correct it.
+**Until the warning goes away, a restart can lose the last changes.**
 
-If UAM moved a broken `sessions.json` to `sessions.json.bak.<number>`,
-saving stays disabled until restart. Preserve any new work separately.
-Stop UAM and keep a copy of the backup. To recover the previous state,
-repair or restore a valid copy as `sessions.json` before starting UAM.
-UAM keeps [[guide/backups#Daily copies|a copy of each of the last seven days]]
-it changed. Restarting without that file starts empty.
+**A broken file.** If UAM cannot read `sessions.json`, it renames it to
+`sessions.json.bak.<number>` and saves nothing until the next start.
 
-If UAM can read the file but skips an invalid Thread, the other Threads
-load without a banner. Look in the log for a `sessions.json.dropped.<hash>`
-file beside `sessions.json`. Stop UAM, back up the current file, correct
-the saved record and put it back under `sessions`, then start UAM.
+1. Copy new work that you need to another place.
+2. Run `uam web stop`.
+3. Put a good copy at the place of `sessions.json`. UAM keeps
+   [[guide/backups#Daily copies|a copy of each of the last seven days]] on which it
+   changed. Without a file, UAM starts empty.
+4. Run `uam web`.
 
-After you go back to an earlier version, that version can find saved
-entries it cannot use, such as a routine with a new kind of schedule or a
-custom model with a new option. The same goes for Projects, trusted domains
-and the other saved lists. UAM keeps these entries in `sessions.json`
-unchanged and works without them. A notice says once how many there are,
-and the log names each one with the reason. Update UAM to use them again.
-The Threads of such a Project keep their place in it. They are not in the
-lists until you update.
+**One broken Thread.** UAM leaves it out and starts with the others. The log names a
+file `sessions.json.dropped.<hash>` with its record.
+
+**An older version of UAM** can find entries that it does not know, such as a new
+kind of routine. It keeps them in the file and works without them. A notice tells how
+many there are. They work again after an update.
 
 ## Stop
 
@@ -294,219 +260,172 @@ status and continue manually.
 
 ## Restart UAM
 
-Choose **Restart UAM** in **Settings → Server → UAM and access** or from the
-UAM logo's right-click (or long-press) menu to start the installed binary
-again with the same flags, environment, PID and sign-ins. When you install a
-new binary at the path UAM resolved at startup (for example with
-`make install`), both controls read **Restart onto \<version\>** instead. If
-UAM cannot read the installed binary's version, check the reported error and
-the file at that path; UAM checks again automatically.
+A restart keeps the address, the flags and all sign-ins. Use it after you installed a
+new version.
 
-When no Thread is busy, the restart starts at once. When Threads are working
-or waiting, UAM lists them and asks how to proceed:
+1. Choose **Restart UAM** in **Settings → Server → UAM and access**, or in the menu
+   of the UAM logo (right-click or long-press). After an update, the button reads
+   **Restart onto \<version\>**.
+2. If Threads work, choose how to continue:
+   - **Restart now** stops them. They are **Interrupted**. Send a message to
+     continue them.
+   - **Restart when idle** waits until no Thread works, waits for you or has a
+     message in the queue. **Cancel restart** ends the wait.
 
-- **Restart now** stops the busy Threads, with their subagents and background
-  commands, and restarts at once. They return as **Interrupted** after the
-  restart and are not automatically resumed; send
-  their message again afterwards. A Copilot CLI update in progress still holds
-  the restart back until it finishes.
-- **Restart when idle** waits until no Thread has an active turn, pending
-  answer or permission, queued prompt, running subagent or background work,
-  no [[guide/backups|backup]] runs and no Copilot CLI update is installing. A Thread that only
-  [[guide/threads#Threads that wait to start|waits to start]] does not hold
-  the restart: it stays in its place and starts after it. While waiting, both
-  Settings and the logo menu list what holds the restart back and offer
-  **Restart now** and **Cancel restart**.
-
-Open pages reconnect after the restart (or reload onto a new version, or
-offer **Reload** when you have unsaved work) and **UAM and access** reports
-the restarted version and any Threads stopped by **Restart now**. If the
-installed binary fails to start, check the log, fix the installation and run
-`uam web` again.
-
-## Proxy and certificates
-
-UAM and the programs it starts use the proxy and certificate variables of
-the shell you ran `uam web` in. UAM also keeps them for the
-[[guide/getting-started#Boot service|boot service]], so they are there after
-a reboot:
-
-- `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `ALL_PROXY`, and the same
-  names in lower case
-- `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `SSL_CERT_DIR`
-
-They go into the owner-only `boot-service.env` beside the token, because a
-proxy address can hold a password. `uam web status` names, without its
-value, each one that the running service has and that file lacks, for
-example after an update from a version that did not keep them. To save or
-change them, run `uam web stop`, then `uam web` in a shell that has them
-set.
-
-## When memory runs out
-
-When the host runs out of memory, the Linux kernel ends one process, often
-a large test run or build that an agent started. The
-[[guide/getting-started#Boot service|boot service]] keeps UAM and the other
-Threads running. Only the command that was ended fails, and the agent sees
-that failure. If the kernel ends UAM itself, the boot service starts it
-again after ten seconds. A boot service from an earlier version gets this
-the next time you run `uam web stop`, then `uam web`. Until then, one ended
-command stops UAM and interrupts every Thread.
-
-## One service per settings folder
-
-One UAM service at a time can use a settings folder. A second one, for
-example from a shell with another temp folder, does not start and changes
-nothing. The error names the process that uses the folder. Stop that
-process, or set `UAM_CONFIG_DIR` to another folder for the second service.
-A crash or a power loss does not block the next start.
+Open pages connect again or reload by themselves. If you have unsaved work, they
+offer **Reload**. If the new version does not start, read the log, correct the
+installation and run `uam web`.
 
 ## Access token and sign-ins
 
-Each browser signs in with the access token that `uam web` prints and then
-stays signed in for 30 days. Sign-in is required even on loopback. Too many
-wrong tokens from one address, or in total, block sign-in for up to ten
-minutes. A browser that signed in before has its own limit, so other
-people's wrong tries do not block it. UAM knows it by a second cookie,
-which gives no access. It lasts a year from the sign-in, also after Log
-out. It ends when you sign out all other browsers or make a new token, in
-every browser until its next sign-in.
+Each browser signs in with the access token. `uam web` on the server prints it. The
+browser then stays signed in for 30 days.
 
-If `uam web status` reports an unauthenticated legacy service, run
-`uam web stop`, then `uam web`. UAM refuses to reuse that service.
+Too many wrong tokens block sign-in for up to ten minutes. A browser that signed in
+before has its own limit, so wrong tries of others do not block it.
 
-When other local web services run on the computer you browse from, open UAM
-through its [[#Same-host HTTPS reverse proxy|HTTPS address]] or in a browser
-profile used only for UAM.
+If other web services run on the computer where you browse, open UAM over
+[[#Same-host HTTPS reverse proxy|HTTPS]] or in a browser profile that you use only
+for UAM.
+
+If `uam web status` reports a service without authentication, run `uam web stop`, then
+`uam web`.
 
 ### Log out
 
-**Settings → Server → UAM and access → Log out** ends this browser's
-sign-in, with all copies of its cookie and its file views. Its open pages
-stop updating and its running [[guide/approvals-and-safety#Terminal|Terminal]]
-commands end. Agents keep working and other browsers stay signed in. The
-log-out survives restarts unless UAM cannot save
-`web-signed-out.json`. If the log reports that failure, fix the storage
-problem. Then [[#Replace the access token|replace the token]] to sign out
-all other browsers.
+**Settings → Server → UAM and access → Log out** ends the sign-in of this browser. Its
+open pages stop, and its [[guide/approvals-and-safety#Terminal|Terminal]] commands
+end. Agents continue to work.
 
 ### Sign out all other browsers
 
-**If you lose a device, sign it out at once.** On the same page, choose
-**Sign out all other browsers**. It ends every other sign-in, with its open
-pages, file links, notifications and Terminal commands. This browser stays
-signed in, also on the file links it opened. Threads keep running and UAM
-does not restart. The other browsers can sign in again with the access token.
+**If you lose a device, do this at once.** On the same page, choose **Sign out all
+other browsers**. It ends all other sign-ins with their pages, file links,
+notifications and Terminal commands. This browser stays signed in, and the Threads
+continue. The others can sign in again with the token.
 
 ### Replace the access token
 
-**If the token leaks, replace it at once.** On the same page, choose **Make a
-new access token**. It signs out all other browsers and makes the old token
-useless. The page shows the new token once, with a copy button. `uam web` on
-the server prints it again.
+**If somebody else knows the token, replace it at once.** On the same page, choose
+**Make a new access token**. The old token stops, and all other browsers are signed
+out. The page shows the new token once.
 
-To choose the token yourself, or when you cannot sign in, use the server.
-This signs out every browser and interrupts active turns.
+If you cannot sign in, or want a token of your own, use the server. This signs out
+every browser and interrupts the work.
 
 1. Run `uam web stop`.
-2. Run `uam web token set` and type the token at the hidden prompt. The
-   command also reads a private file. For a random token, remove
-   `~/.config/uam/web-token` (or `$UAM_CONFIG_DIR/web-token`) instead.
-3. Run `uam web`. It prints the token.
+2. Run `uam web token set` and type the token. For a random one, delete
+   `~/.config/uam/web-token` instead.
+3. Run `uam web`.
 
-```sh
-uam web token set < my-token-file
-```
-
-Use 24 to 256 printable ASCII characters without spaces. UAM reads the first
-line and keeps the old token if the new one is not valid. Keep the token out
-of command arguments, shell history and the environment agents inherit.
+A token has 24 to 256 printable ASCII characters without spaces. The command also
+reads a private file: `uam web token set < my-token-file`. Do not write the token in
+a command: other programs can see it there.
 
 ### File links
 
-**Treat file links as private.** Over HTTP, anyone with a signed link can use
-it without signing in, until it expires or access is revoked. A link of a
-Thread covers that Thread's files for 12 hours. A temporary link covers one
-file for five minutes. Over HTTPS, the browser also needs a valid cookie for
-that host and that file or Thread. For remote access, use an SSH tunnel or
-the [[#Same-host HTTPS reverse proxy|HTTPS address]].
+**A link to a file of UAM is a secret.** Over HTTP, each person with the link can
+open it without a sign-in. The link of a Thread covers its files for 12 hours. A
+temporary link covers one file for five minutes. Over HTTPS, the browser also needs
+its sign-in.
 
 ## Listen beyond loopback
 
-Prefer the default loopback listener with SSH forwarding or HTTPS.
-For direct access on a trusted LAN, start with the host's LAN address.
+UAM listens only on its own machine. From another computer, use an
+[[guide/getting-started#Connect from Windows|SSH tunnel]] or
+[[#Same-host HTTPS reverse proxy|HTTPS]]. In a network that you trust, UAM can also
+listen on the address of the machine:
 
 ```sh
 uam web --listen 192.168.1.20:8260
 ```
 
-Replace the example IP with yours. Other machines open
-`http://192.168.1.20:8260/` and sign in. To listen on every IPv4
-interface use `uam web --listen 0.0.0.0:8260`. Use the host's reachable
-address from other machines even if UAM prints a loopback URL locally.
+Replace the address with yours. `0.0.0.0:8260` listens on all addresses.
 
-**Direct HTTP exposes the token, session cookie and file links in
-transit.** Anyone who can reach the port can attempt sign-in. Restrict
-access to trusted clients. When other web services run on this host, open
-UAM through [[#Same-host HTTPS reverse proxy|HTTPS]] or in a browser
-profile used only for UAM.
+**Direct HTTP shows the token, the sign-in and file links to the network.** Each
+person who can reach the port can try to sign in. Allow only machines that you trust.
+
+## Same-host HTTPS reverse proxy
+
+A proxy gives UAM an HTTPS address. You need this for a phone. UAM stays on its own
+machine.
+
+1. Start UAM with its public address. UAM uses it in alerts and links.
+
+   ```sh
+   uam web --public-origin https://uam.example.com
+   ```
+
+2. Set up the proxy on the same machine. This is an example for Caddy.
+
+   ```caddyfile
+   uam.example.com {
+       reverse_proxy 127.0.0.1:8260 {
+           flush_interval -1
+           transport http {
+               read_timeout 24h
+           }
+       }
+   }
+   ```
+
+Another proxy must do these things:
+
+- keep the `Host` header and send `X-Forwarded-Proto: https`;
+- add the address of the client to `X-Forwarded-For`;
+- not hold back event streams;
+- pass on `Sec-Fetch-Site` and `Sec-Fetch-Dest`;
+- not set `Cross-Origin-Resource-Policy` to `same-origin` or `same-site`, because
+  this blocks file previews and published pages.
+
+A proxy on another machine works too, but then all new browsers share one
+[[#Access token and sign-ins|sign-in limit]].
+
+Over HTTPS, UAM sends `Strict-Transport-Security` for one year. The browser then uses
+only HTTPS for this name.
+
+**A public address shows the sign-in page to everyone.** Keep the token private, and
+[[#Replace the access token|replace it if it leaks]].
+
+## Proxy and certificates
+
+UAM and the programs that it starts use these variables of the shell in which you run
+`uam web`:
+
+- `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `ALL_PROXY`, also in lower case;
+- `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+
+To change them, run `uam web stop`, set them, and run `uam web`.
+
+UAM also keeps them for the start at boot, in the file `boot-service.env` beside the
+token. Only your user can read it, because a proxy address can have a password.
+`uam web status` names the variables that this file does not have.
+
+## When memory runs out
+
+When the machine has no more memory, Linux ends one process, often a large test run.
+With the [[guide/getting-started#Boot service|boot service]], only that command fails.
+UAM and the other Threads continue. If Linux ends UAM itself, it starts again after
+ten seconds.
+
+If your boot service comes from an earlier version, run `uam web stop`, then `uam web`
+once. Until then, one ended command stops UAM and all Threads.
+
+## One service per settings folder
+
+Only one UAM can use a settings folder. A second one does not start and names the
+process that uses it. Stop that process, or set `UAM_CONFIG_DIR` to another folder for
+the second one.
 
 ## Log request headers
 
-For debugging, start with `uam web --log-headers`. Confirm with
-`uam web status`. This command filters the default log to web requests.
+To look for a problem with a proxy, start UAM with `uam web --log-headers`. Then read
+the requests:
 
 ```sh
 grep '"msg":"web request"' ~/.cache/uam/uam.log
 ```
 
-If configured, look under `$UAM_CACHE_DIR` or `$XDG_CACHE_HOME/uam`.
-Request bodies are omitted and common credential headers redacted.
-Other headers, paths and queries may contain secrets. Keep logs private.
-Logging defaults to off. Stop and start again without the flag when done.
-
-## Same-host HTTPS reverse proxy
-
-Keep UAM on loopback and terminate HTTPS at the proxy. You can register
-the external origin at startup.
-
-```sh
-uam web --public-origin https://uam.example.com
-```
-
-For example, configure Caddy on the same host.
-
-```caddyfile
-uam.example.com {
-    reverse_proxy 127.0.0.1:8260 {
-        flush_interval -1
-        transport http {
-            read_timeout 24h
-        }
-    }
-}
-```
-
-Preserve the original `Host`, forward the HTTPS scheme and disable event
-stream buffering. UAM trusts `X-Forwarded-Proto` and the last
-`X-Forwarded-For` address from loopback, so the proxy must add the
-client's address itself. Behind a proxy on another machine, UAM sees one
-address: all browsers that never signed in share its
-[[#Access token and sign-ins|sign-in limit]].
-
-A request counts as HTTPS when its `Host` is an HTTPS public origin you
-registered, or when a proxy on loopback forwards the HTTPS scheme. UAM
-then sends `Strict-Transport-Security` with a one-year `max-age`, and
-the browser keeps using HTTPS for that host name. Every response
-carries a `Permissions-Policy` that turns off the camera, microphone,
-location and other device features. It allows clipboard writes on
-UAM's own pages for the copy buttons. UAM sends no
-`Cross-Origin-Resource-Policy` or `Cross-Origin-Opener-Policy`. File
-previews and published pages are sandboxed pages, and a
-`Cross-Origin-Resource-Policy` of `same-origin` or `same-site` at the
-proxy blocks the files they load from UAM. Pass the browser's
-`Sec-Fetch-Site` and `Sec-Fetch-Dest` headers on: with them UAM gives
-scripts and style sheets of a Thread's folder only to their own page.
-
-A public proxy exposes UAM's sign-in page to the internet. Protect the
-token and [[#Replace the access token|replace it if it leaks]].
+The log has no bodies and hides the usual password headers. **Other headers and
+addresses can still have secrets.** Stop UAM and start it without the flag when you
+are done. If you set `UAM_CACHE_DIR` or `XDG_CACHE_HOME`, the log is there.
