@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,7 +26,10 @@ import (
 // decide. The policy's two permissions are apart: Allow all needs the host's
 // own answer, Assisted needs the acceptance of the review.
 func TestEachModeFollowsTheApprovalPolicy(t *testing.T) {
-	t.Parallel()
+	// The service creates a Thread only with a copilot on PATH.
+	dir := t.TempDir()
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte("#!/bin/sh\necho 'GitHub Copilot CLI "+minCLIVersion+".'\n"), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	policies := map[string]*rpc.PermissionApprovalPolicy{
 		"no policy":       nil,
 		"host and review": {HostAutoApprovalAllowed: true, CanAcceptAssistedApproval: true},
