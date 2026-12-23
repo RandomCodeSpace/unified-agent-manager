@@ -1,0 +1,296 @@
+package web
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	signOutOthersPath  = "/api/logout/others"
+	newAccessTokenPath = "/api/access-token"
+	testHost           = "127.0.0.1:8260"
+)
+
+// restarted is ts after a service restart with token.
+func (ts *testServer) restarted(t *testing.T, token string) *testServer {
+	t.Helper()
+	srv, err := NewServer(ServerConfig{Manager: ts.m, Token: token, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	return &testServer{srv: srv, m: ts.m, prov: ts.prov}
+}
+
+// fileLink opens notes.md of Task id under session and returns the link.
+func (ts *testServer) fileLink(t *testing.T, id string, session reqOpt) string {
+	t.Helper()
+	return ts.want(t, http.StatusFound, http.MethodGet, viewURL(id, "notes.md"), "", session).Header().Get("Location")
+}
+
+// newToken makes a new access token as session.
+func (ts *testServer) newToken(t *testing.T, session reqOpt) string {
+	t.Helper()
+	w := ts.want(t, http.StatusOK, http.MethodPost, newAccessTokenPath, "{}", session)
+	var body struct {
+		Token string `json:"token"`
+	}
+	noErr(t, json.Unmarshal(w.Body.Bytes(), &body))
+	noErr(t, ValidateToken(body.Token))
+	return body.Token
+}
+
+// Signing out all other browsers ends every other cookie and file link at
+// once and across a restart. The browser that asked keeps its cookie and the
+// file links it opened before and between two of them, and the token still
+// signs in.
+func TestSignOutOthersKeepsOnlyTheBrowserThatAsked(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := viewTask(t, ts)
+	mine, other := ts.login(t, testHost), ts.login(t, testHost)
+	links := map[string]string{"mine before": ts.fileLink(t, sum.ID, mine), "other": ts.fileLink(t, sum.ID, other)}
+
+	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+	links["mine between"] = ts.fileLink(t, sum.ID, mine)
+	later := ts.login(t, testHost)
+	links["later"] = ts.fileLink(t, sum.ID, later)
+	ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", later)
+	// The refused browser cannot sign the others out in turn.
+	ts.want(t, http.StatusUnauthorized, http.MethodPost, signOutOthersPath, "{}", other)
+	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+
+	for name, ts := range map[string]*testServer{"now": ts, "after a restart": ts.restarted(t, testToken)} {
+		ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", mine)
+		for _, out := range []reqOpt{other, later} {
+			ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", out)
+		}
+		for link, code := range map[string]int{"mine before": 200, "mine between": 200, "other": 401, "later": 401} {
+			if w := ts.do(http.MethodGet, links[link], ""); w.Code != code {
+				t.Errorf("%s: file link %q = %d, want %d", name, link, w.Code, code)
+			}
+		}
+	}
+
+	// Log out still ends the browser that was kept, with its links.
+	ts.want(t, http.StatusNoContent, http.MethodPost, "/api/logout", "", mine)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", mine)
+	ts.want(t, http.StatusUnauthorized, http.MethodGet, links["mine before"], "")
+}
+
+// A new access token replaces the old one at once: it is in the token file
+// uam web prints, only it signs in, and only the browser that made it stays.
+func TestNewAccessTokenReplacesTheOldOneWithoutARestart(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := viewTask(t, ts)
+	mine, other := ts.login(t, testHost), ts.login(t, testHost)
+	link, otherLink := ts.fileLink(t, sum.ID, mine), ts.fileLink(t, sum.ID, other)
+	token := ts.newToken(t, mine)
+	if token == testToken {
+		t.Fatal("the new token is the old one")
+	}
+	stored, err := LoadOrCreateToken(filepath.Join(ts.m.configDir(), tokenFileName))
+	noErr(t, err)
+	if stored != token {
+		t.Fatal("the token file does not hold the new token")
+	}
+	for name, ts := range map[string]*testServer{"now": ts, "after a restart": ts.restarted(t, token)} {
+		ts.want(t, http.StatusUnauthorized, http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`)
+		ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", `{"token":"`+token+`"}`)
+		ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", mine)
+		ts.want(t, http.StatusOK, http.MethodGet, link, "")
+		ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", other)
+		if w := ts.do(http.MethodGet, otherLink, ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: another browser's file link = %d, want 401", name, w.Code)
+		}
+	}
+	// uam web token set while the service is stopped signs out every browser,
+	// the kept one too.
+	ts.restarted(t, "another-token-of-24-chars-plus").want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", mine)
+}
+
+// Every open stream of another browser ends at once: the event stream over
+// HTTP and over the socket, and a terminal command. This browser's stream and
+// a Thread's running turn go on.
+func TestSignOutOthersEndsOnlyTheirOpenStreams(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{signOutOthersPath, newAccessTokenPath} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestServer(t, ServerConfig{})
+			sum, conv := createSession(t, ts.m, ts.prov)
+			on := true
+			_, err := ts.m.UpdateSettings(SettingsPatch{Terminal: &on})
+			noErr(t, err)
+			_, err = ts.m.Submit(sum.ID, PromptRequest{Text: "work", RequestID: mustUUID(t)})
+			noErr(t, err)
+			waitUntil(t, "a running turn", func() bool { s, _ := ts.m.Summary(sum.ID); return s.State == StateWorking })
+			httpSrv := httptest.NewServer(ts.srv)
+			t.Cleanup(httpSrv.Close)
+			host := httpSrv.Listener.Addr().String()
+			mine, other := validCookie(ts.srv, host), validCookie(ts.srv, host)
+			call := func(cookie, method, target, body string) *http.Response {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				t.Cleanup(cancel)
+				r, err := http.NewRequestWithContext(ctx, method, httpSrv.URL+target, strings.NewReader(body))
+				noErr(t, err)
+				r.Header.Set("Content-Type", "application/json")
+				r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
+				resp, err := http.DefaultClient.Do(r)
+				noErr(t, err)
+				t.Cleanup(func() { _ = resp.Body.Close() })
+				return resp
+			}
+			theirs := map[string]io.Reader{
+				"event stream": call(other, http.MethodGet, "/api/events", "").Body,
+				"command":      call(other, http.MethodPost, "/api/projects/"+sum.ProjectID+"/terminal/run", `{"command":"echo started; sleep 60"}`).Body,
+			}
+			conn, _, err := dialEventSocket(t, httpSrv, "/api/events", false, http.Header{"Cookie": {cookieName + "=" + other}})
+			noErr(t, err)
+			defer func() { _ = conn.CloseNow() }()
+			if _, status := readSocket(t, conn); status != "200" {
+				t.Fatalf("socket status = %q", status)
+			}
+			kept := bufio.NewReader(call(mine, http.MethodGet, "/api/events", "").Body)
+			for name, body := range theirs {
+				if _, err := io.ReadFull(body, make([]byte, 8)); err != nil {
+					t.Fatalf("%s did not start: %v", name, err)
+				}
+			}
+
+			if resp := call(mine, http.MethodPost, path, "{}"); resp.StatusCode/100 != 2 {
+				t.Fatalf("POST %s = %d", path, resp.StatusCode)
+			}
+			ended := make(chan string, 3)
+			for name, body := range theirs {
+				go func() { _, _ = io.Copy(io.Discard, body); ended <- name }()
+			}
+			go func() {
+				for {
+					if _, _, err := conn.Read(context.Background()); err != nil {
+						ended <- "event socket"
+						return
+					}
+				}
+			}()
+			limit := time.After(5 * time.Second)
+			for range 3 {
+				select {
+				case <-ended:
+				case <-limit:
+					t.Fatal("another browser's stream is still open")
+				}
+			}
+			// The kept stream carries what happens afterwards.
+			_, err = ts.m.Rename(sum.ID, "after the sign-out")
+			noErr(t, err)
+			for {
+				line, err := kept.ReadString('\n')
+				if err != nil {
+					t.Fatalf("this browser's stream ended: %v", err)
+				}
+				if strings.Contains(line, "after the sign-out") {
+					break
+				}
+			}
+			if s, _ := ts.m.Summary(sum.ID); s.State != StateWorking || conv.Cancels() != 0 {
+				t.Fatalf("the running turn is %q after the sign-out", s.State)
+			}
+		})
+	}
+}
+
+// A request that is open when its sign-in ends sends nothing more, also one
+// that came in with a file link and carries no cookie.
+func TestEndedSignInStopsItsOpenRequests(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := viewTask(t, ts)
+	mine, other := ts.login(t, testHost), ts.login(t, testHost)
+	for name, target := range map[string]string{"file link": ts.fileLink(t, sum.ID, other), "own file link": ts.fileLink(t, sum.ID, mine)} {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		r.Host = testHost
+		held, done := ts.srv.holdOpen(httptest.NewRecorder(), r)
+		ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+		if ended := held.Context().Err() != nil; ended != (name == "file link") {
+			t.Errorf("%s ended = %v", name, ended)
+		}
+		done()
+	}
+	if n := len(ts.srv.open.by); n != 0 {
+		t.Fatalf("%d requests are still held", n)
+	}
+}
+
+// When the new key or token cannot be saved nothing changes: the others stay
+// signed in and the token stays, now and after a restart.
+func TestSignOutOthersThatCannotBeSavedChangesNothing(t *testing.T) {
+	t.Parallel()
+	for path, file := range map[string]string{signOutOthersPath: signingKeyFileName, newAccessTokenPath: tokenFileName} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestServer(t, ServerConfig{})
+			mine, other := ts.login(t, testHost), ts.login(t, testHost)
+			// The first one keeps mine, so its record must survive the failure.
+			ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+			ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", other)
+			other = ts.login(t, testHost)
+			target := filepath.Join(ts.m.configDir(), file)
+			saved, _ := os.ReadFile(target)
+			_ = os.Remove(target)
+			noErr(t, os.MkdirAll(filepath.Join(target, "in the way"), 0o700))
+			w := ts.want(t, http.StatusInternalServerError, http.MethodPost, path, "{}", other)
+			if strings.Contains(w.Body.String(), "token\":\"") {
+				t.Fatalf("a failed change answered a token: %s", w.Body)
+			}
+			noErr(t, os.RemoveAll(target))
+			if saved != nil {
+				noErr(t, os.WriteFile(target, saved, 0o600))
+			}
+			for _, ts := range []*testServer{ts, ts.restarted(t, testToken)} {
+				for _, session := range []reqOpt{mine, other} {
+					ts.want(t, http.StatusOK, http.MethodGet, "/api/sessions", "", session)
+				}
+				ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`)
+			}
+		})
+	}
+	// A kept record that cannot be read signs that browser out, no more.
+	ts := newTestServer(t, ServerConfig{})
+	mine := ts.login(t, testHost)
+	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, "{}", mine)
+	noErr(t, os.WriteFile(filepath.Join(ts.m.configDir(), keptSignInFileName), []byte("not JSON"), 0o600))
+	ts.restarted(t, testToken).want(t, http.StatusUnauthorized, http.MethodGet, "/api/sessions", "", mine)
+}
+
+// The signed-out browsers get no more notifications: only the subscription
+// this browser names stays.
+func TestSignOutOthersEndsTheirNotifications(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	mine := ts.login(t, testHost)
+	_, err := ts.m.push.publicKey()
+	noErr(t, err)
+	browser := newPushReceiver(t)
+	for _, name := range []string{"mine", "phone"} {
+		noErr(t, ts.m.push.subscribe(pushSubscription{Subscription: browser.subscription("https://push.example/" + name)}))
+	}
+	ts.want(t, http.StatusNoContent, http.MethodPost, signOutOthersPath, `{"push_endpoint":"https://push.example/mine"}`, mine)
+	ts.m.push.mu.Lock()
+	subs := ts.m.push.file.Subscriptions
+	ts.m.push.mu.Unlock()
+	if len(subs) != 1 || subs[0].Endpoint != "https://push.example/mine" {
+		t.Fatalf("subscriptions after the sign-out = %d, want only this browser's", len(subs))
+	}
+	ts.want(t, http.StatusBadRequest, http.MethodPost, signOutOthersPath, `[]`, mine)
+	ts.want(t, http.StatusBadRequest, http.MethodPost, newAccessTokenPath, `[]`, mine)
+}

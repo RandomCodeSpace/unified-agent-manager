@@ -120,9 +120,20 @@ type Server struct {
 	probeMu      sync.Mutex
 	probeTargets [16]probeTarget
 
-	m         *Manager
-	token     string
-	signKey   []byte // signs cookies and file keys (signingKey)
+	m *Manager
+	// keyMu guards what sign-ins are checked against, which signOutOthers
+	// replaces: the access token, the signing secret, the key made of both
+	// that signs cookies and file keys (signingKey), and the sign-in kept
+	// with the key before it.
+	keyMu      sync.RWMutex
+	token      string
+	signSecret string
+	signKey    []byte
+	kept       keptSignIn
+	// signOutMu admits one signOutOthers at a time.
+	signOutMu sync.Mutex
+	// open are the API requests being answered, for signOutOthers to end.
+	open      openRequests
 	headerLog bool
 	csrf      *http.CrossOriginProtection
 	assets    fs.FS
@@ -196,7 +207,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("signing key: %w", err)
 	}
-	s.signKey = signingKey(signingSecret, s.token)
+	s.signSecret, s.signKey = signingSecret, signingKey(signingSecret, s.token)
+	s.kept = readKeptSignIn(filepath.Join(filepath.Dir(s.m.store.Path()), keptSignInFileName), s.signKey)
 	s.revoked, err = openRevokedSessions(filepath.Join(filepath.Dir(s.m.store.Path()), signedOutFileName))
 	if err != nil {
 		return nil, err
@@ -222,6 +234,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/auth", s.handleAuth)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	mux.HandleFunc("POST /api/logout/others", s.handleSignOutOthers)
+	mux.HandleFunc("POST /api/access-token", s.handleNewAccessToken)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/projects", s.handleProjects)
 	mux.HandleFunc("POST /api/projects", s.handleAddProject)
@@ -457,6 +471,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
+	if api {
+		var done func()
+		r, done = s.holdOpen(w, r)
+		defer done()
+	}
 	// The event socket serves its stream through ServeHTTP, which checks that
 	// request; it carries a refusal as the stream's status, as EventSource
 	// sees it.
@@ -656,14 +675,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// Compare digests: ConstantTimeCompare returns early on a length
 	// mismatch, and an owner-set token's length is part of the secret.
-	given, want := sha256.Sum256([]byte(strings.TrimSpace(body.Token))), sha256.Sum256([]byte(s.token))
+	token, key := s.accessToken()
+	given, want := sha256.Sum256([]byte(strings.TrimSpace(body.Token))), sha256.Sum256([]byte(token))
 	if subtle.ConstantTimeCompare(given[:], want[:]) != 1 {
 		log.Warn("web login rejected", "remote", r.RemoteAddr, "client", signInClient(r))
 		writeError(w, http.StatusUnauthorized, "invalid access token")
 		return
 	}
 	s.signIns.succeeded(r)
-	s.setCookie(w, r, sessionCookie(s.signKey, r.Host, time.Now().Add(cookieMaxAge*time.Second).Unix()), cookieMaxAge)
+	s.setCookie(w, r, sessionCookie(key, r.Host, time.Now().Add(cookieMaxAge*time.Second).Unix()), cookieMaxAge)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1456,11 +1476,11 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 	} else {
 		exp := time.Now().Add(fileKeyTTL).Unix()
 		session := s.requestFileSession(r)
-		key := fileKey(s.signKey, r.Host, session, id, exp)
+		key := fileKey(s.keyFor(session), r.Host, session, id, exp)
 		prefix := "/api/sessions/" + url.PathEscape(id) + "/files/key/"
 		target := prefix + key + "/" + viewPath(r.PathValue("path"))
 		if s.secureRequest(r) {
-			setFileCookie(w, fileCookie(s.signKey, r.Host, session, id, exp), prefix, int(fileKeyTTL/time.Second))
+			setFileCookie(w, fileCookie(s.keyFor(session), r.Host, session, id, exp), prefix, int(fileKeyTTL/time.Second))
 		}
 		query := url.Values{}
 		for _, name := range []string{"download", "specs"} {

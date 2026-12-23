@@ -482,6 +482,22 @@ func (p *pushStore) unsubscribe(endpoint string) error {
 	return p.saveLocked()
 }
 
+// keepOnly forgets every subscription but the one at endpoint: the browsers
+// signOutOthers ended are not told about Threads any more.
+func (p *pushStore) keepOnly(endpoint string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.loadLocked(); err != nil {
+		return err
+	}
+	n := len(p.file.Subscriptions)
+	p.file.Subscriptions = slices.DeleteFunc(p.file.Subscriptions, func(s pushSubscription) bool { return s.Endpoint != endpoint })
+	if len(p.file.Subscriptions) == n {
+		return nil
+	}
+	return p.saveLocked()
+}
+
 // send pushes payload to every subscription, one at a time, and forgets
 // the ones the push service says are gone (404, 410). Failures are logged
 // without the endpoint, which is a capability URL. It reports whether a

@@ -37,6 +37,8 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/routines/{id}/run": "uses the routine's daily run limit, which the scheduled runs need",
 	"POST /api/login":             "sign-in",
 	"POST /api/logout":            "sign-out",
+	"POST /api/logout/others":     "sign-out",
+	"POST /api/access-token":      "replaces the token browsers sign in with",
 	"POST /api/viewing":           "the owner's viewing presence",
 	"POST /api/read":              "what the owner has read",
 	"POST /api/events/watch":      "points the owner's event stream at another Thread",
