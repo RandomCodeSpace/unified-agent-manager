@@ -2957,7 +2957,7 @@ describe('history', () => {
     const line = conversation().querySelector<HTMLElement>('[data-turn-end].animate-flash')!;
     expect(line.dataset.historyItems).toContain('h-audit');
     const chip = within(line.closest('[data-reply]') as HTMLElement).getByRole('button', {
-      name: /^1 subagent · [\d.]+M tokens · 1 done/,
+      name: /^1 subagent · [\d.]+M tokens · 1 finished/,
     });
     expect(chip.dataset.subagentItems).toContain('h-audit');
   });

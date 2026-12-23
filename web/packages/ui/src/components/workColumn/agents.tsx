@@ -5,10 +5,17 @@ import { describeError, modelName, type SessionDetail, type Subagent } from '../
 import { cn } from '../../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../../lib/fusion';
 import { formatMs, uamCallText } from '../../lib/transcript';
-import { backgroundCommands, commandRunning, subagentName, type BackgroundCommand } from '../../lib/subagents';
+import {
+  backgroundCommands,
+  commandRunning,
+  countParts,
+  countSubagents,
+  subagentName,
+  type BackgroundCommand,
+} from '../../lib/subagents';
 import { firstLine } from '../../lib/todos';
 import { useApp, useOffScreen, useSecond } from '../common';
-import { rowSummary, useActions, useScope } from '../Subagents';
+import { rowSummary, STATUS_WORD, useActions, useScope } from '../Subagents';
 import { plural } from '../TimeSplit';
 import { Button } from '../ui/button';
 import { AlertDialog, useConfirm } from '../ui/dialog';
@@ -61,7 +68,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
   const running = commandRunning(c);
   const status = running ? 'running' : (c.status as Subagent['status']);
   const name = c.description || c.command;
-  const label = `Background command ${name}, ${status === 'cancelled' ? 'stopped' : status}`;
+  const label = `Background command ${name}, ${STATUS_WORD[status] ?? status}`;
   const stoppable = running && !locked && !c.stop_refused;
   const kill = async () => {
     // The stopped command leaves for the finished ones: focus stays in the section.
@@ -214,7 +221,7 @@ export const AgentsSection = memo(function AgentsSection({
           <button
             type="button"
             className={ROW}
-            aria-label={`${subagentName(s)}, ${status === 'cancelled' ? 'stopped' : status}. Show it`}
+            aria-label={`${subagentName(s)}, ${STATUS_WORD[status]}. Show it`}
             // What it does, asks or failed on: read after its name.
             aria-describedby={status === 'running' || status === 'failed' ? `${rowId}-${s.id}` : undefined}
             onClick={() => actions.show(s.id)}
@@ -294,7 +301,12 @@ export const AgentsSection = memo(function AgentsSection({
         <ul className="flex flex-col">{[...running, ...failed].map(row)}</ul>
       )}
       {finished.length > 0 && (
-        <KeptFold label={`${finished.length} finished`} storageKey={`${sessionId}:agents`}>
+        <KeptFold
+          label={countParts(countSubagents(finished.map((a) => ({ status: agentStatus(a) }))))
+            .map((p) => p.text)
+            .join(' · ')}
+          storageKey={`${sessionId}:agents`}
+        >
           <ul className="flex flex-col">{finished.map(row)}</ul>
         </KeptFold>
       )}

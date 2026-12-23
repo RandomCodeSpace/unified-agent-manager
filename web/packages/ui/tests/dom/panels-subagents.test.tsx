@@ -48,7 +48,7 @@ describe('subagents', () => {
     expect(index.getByRole('button', { pressed: true }).textContent).toBe('Running 3');
     expect(index.getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual([
       'Failed 1',
-      'Done 1',
+      'Finished 1',
       'All 5',
     ]);
     await user.click(index.getByRole('button', { name: 'Failed 1' }));
@@ -94,7 +94,7 @@ describe('subagents', () => {
     const { user } = await openTask('t8');
     const button = await screen.findByRole('button', { name: /Show the subagents$/ });
     const index = await openSubagentIndex(user);
-    const rows = index.getAllByRole('button', { name: /, (running|failed|completed|idle|stopped)/ });
+    const rows = index.getAllByRole('button', { name: /, (running|failed|finished|idle|stopped)/ });
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(rows[1]);
@@ -126,7 +126,7 @@ describe('subagents', () => {
   test("with no room beside the sheet, a row's reader takes the list's place; Back and Esc return to the row", async () => {
     const { user } = await openTask('t8');
     const index = await openSubagentIndex(user);
-    const rows = index.getAllByRole('button', { name: /, (running|failed|completed|idle|stopped)/ });
+    const rows = index.getAllByRole('button', { name: /, (running|failed|finished|idle|stopped)/ });
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     await user.keyboard('{ArrowDown}{Enter}');
     const name = rows[1].getAttribute('aria-label')!.split(',')[0];
@@ -262,18 +262,18 @@ describe('subagents', () => {
     expect(within(fromStrip).queryByRole('button', { name: /^From / })).toBeNull();
     await closed();
     // The chip, in the turn's details: the same sheet on the list filtered to its reply, until "From … ×" lifts it.
-    await user.click(await chip(user, /^5 subagents · [\d.]+M tokens · 1 done · 1 failed · 3 running/));
+    await user.click(await chip(user, /^5 subagents · [\d.]+M tokens · 1 finished · 1 failed · 3 running/));
     const fromChip = await opened();
     expect(fromChip.id).toBe(fromStrip.id);
     const filter = within(fromChip).getByRole('button', { name: /^From .*show every message's subagents$/ });
     await user.click(within(fromChip).getByRole('button', { name: 'All 5' }));
-    expect(within(fromChip).getAllByRole('button', { name: /, (running|failed|completed)/ })).toHaveLength(5);
+    expect(within(fromChip).getAllByRole('button', { name: /, (running|failed|finished)/ })).toHaveLength(5);
     await user.click(filter);
     expect(within(fromChip).queryByRole('button', { name: /^From / })).toBeNull();
   });
   test("an earlier reply's chip opens the sheet on its list; a row opens the subagent, whose Thread crumb leads to where it was spawned", async () => {
     const { user } = await openTask('t22');
-    const held = await chip(user, /^12 subagents · [\d.]+M tokens · 11 done · 1 running/);
+    const held = await chip(user, /^12 subagents · [\d.]+M tokens · 11 finished · 1 running/);
     expect(held.getAttribute('aria-expanded')).toBeNull();
     await user.click(held);
     const list = await sheet();
@@ -283,11 +283,11 @@ describe('subagents', () => {
     const rows = list.getAllByRole('button', { name: /^Audit package / });
     expect(rows).toHaveLength(12);
     expect(rows[0].getAttribute('aria-label')).toMatch(/^Audit package internal\/store, running/);
-    await user.click(list.getByRole('button', { name: /^Audit package internal\/web, completed/ }));
+    await user.click(list.getByRole('button', { name: /^Audit package internal\/web, finished/ }));
     await asConversation(user);
     const transcript = within(await view('Audit package internal/web'));
     // Read as a conversation: what it was asked first, its work, and what went back to the thread at the end, green.
-    expect(within(bar()).getByText('Done')).toBeTruthy();
+    expect(within(bar()).getByText('Finished')).toBeTruthy();
     const result = await transcript.findByRole('region', { name: 'Result' });
     expect(result.textContent).toContain('returned to');
     const said = result.querySelector('p')!.textContent!;
@@ -470,10 +470,10 @@ describe('subagents', () => {
 
   test("a long reply's list takes a search by name or result; no subagent takes a follow-up", async () => {
     const { user } = await openTask('t22');
-    await user.click(await chip(user, /^22 subagents · [\d.]+M tokens · 20 done · 2 failed/));
+    await user.click(await chip(user, /^22 subagents · [\d.]+M tokens · 20 finished · 2 failed/));
     const list = await sheet();
     await user.type(list.getByRole('searchbox', { name: 'Search agents and commands' }), 'TOOL9');
-    const idle = await list.findByRole('button', { name: /^Audit package cmd\/tool9, idle/ });
+    const idle = await list.findByRole('button', { name: /^Audit package cmd\/tool9, finished/ });
     expect(list.getAllByRole('button', { name: /^Audit package / })).toHaveLength(1);
     await user.click(idle);
     await asConversation(user);
@@ -507,7 +507,7 @@ describe('subagents', () => {
   });
   test("a reply's list offers no older subagents (they would join no reply); the whole list does", async () => {
     const { user } = await openTask('t15');
-    await user.click(await chip(user, /^1 subagent · [\d.]+M tokens · 1 done/));
+    await user.click(await chip(user, /^1 subagent · [\d.]+M tokens · 1 finished/));
     const list = await sheet();
     expect(await list.findByRole('button', { name: /^From .*show every message's subagents$/ })).toBeTruthy();
     // Nothing runs: it opens on All.
@@ -520,8 +520,8 @@ describe('subagents', () => {
   test('with a search and a status filter the first message still shown shows all its rows', async () => {
     const { user } = await openTask('t22');
     const index = await openSubagentIndex(user);
-    // Done ones named cmd/tool…: none in the newest message, so the one before it leads, uncapped.
-    await user.click(index.getByRole('button', { name: 'Done 33' }));
+    // Finished ones named cmd/tool…: none in the newest message, so the one before it leads, uncapped.
+    await user.click(index.getByRole('button', { name: 'Finished 33' }));
     await user.type(index.getByRole('searchbox', { name: 'Search agents and commands' }), 'cmd/tool');
     expect(index.queryByRole('region', { name: /^“Retry the failed ones/ })).toBeNull();
     const first = within(index.getByRole('region', { name: /^“Yes, run the rest/ }));

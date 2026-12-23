@@ -339,12 +339,25 @@ describe('the Task list', () => {
     await sidebar();
     expect(names()).toEqual(new Set(['unified-agent-manager', 'notes-site']));
     second.unmount();
-    // The default badge names nothing; a picture from the Project's folder does.
+    // A picture from the Project's folder tells it apart, and so does the symbol a Project gets when nobody chose one.
     badge('p3', { image: { path: 'icon.png', url: '/icon.png' } });
-    delete state.projects.find((p) => p.id === 'p2')!.badge.icon;
+    for (const id of ['p1', 'p2']) delete state.projects.find((p) => p.id === id)!.badge.icon;
+    badge('p1', { text: 'UM' });
+    badge('p2', { text: 'DF' });
+    const third = renderApp();
+    await sidebar();
+    const drawn = () =>
+      [...document.querySelectorAll('[data-task-row] [data-project-icon]')].map((n) =>
+        n.getAttribute('data-project-icon'),
+      );
+    expect(new Set(drawn())).toEqual(new Set(['book', 'git-branch', 'project']));
+    expect(names()).toEqual(new Set());
+    third.unmount();
+    // The same letters in the same colour draw the same symbol: both names show.
+    badge('p2', { text: 'UM' });
     renderApp();
     await sidebar();
-    expect(names()).toEqual(new Set(['dotfiles']));
+    expect(names()).toEqual(new Set(['unified-agent-manager', 'dotfiles']));
     // A screen reader hears the Project once, from the name every row has.
     expect(document.querySelector('[data-project-name]')!.getAttribute('aria-hidden')).toBe('true');
   });

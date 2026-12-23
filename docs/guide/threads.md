@@ -196,6 +196,10 @@ Home answers two questions: what needs you, and what is ready.
 **Needs you** lists the Threads that ask a question or a permission, hold
 a message, have a stuck Ship, or stopped with an error you have not seen.
 
+When you answer or allow a request and more Threads wait, a line above the
+message box names the next one, in the order of **Needs you**. Press it to open
+that Thread. The line goes away when you type or scroll.
+
 **Ready for you** lists the Threads whose last turn ended while you did not
 look, newest first. A row shows how the turn ended, failed tests, the changed
 files and, when UAM has read it, the state of the GitLab merge request. Open a

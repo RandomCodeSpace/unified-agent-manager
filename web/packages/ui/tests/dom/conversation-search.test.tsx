@@ -37,6 +37,16 @@ test('a Thread the names above already list is not listed again; when all are, t
   await waitFor(() => expect(hits()).toBeNull());
 });
 
+test('the example data shows a passage as text, as the service does', async () => {
+  const { user } = renderApp();
+  const { box, dialog } = await openSearch(user);
+  await user.type(box, 'independent');
+  const found = within(await dialog.findByRole('region', { name: 'In conversations' }));
+  const hit = await found.findByRole('button', { name: /Accessibility pass on the post template/ });
+  expect(hit.textContent).toContain('Split the audit');
+  expect(hit.textContent).not.toMatch(/[*`#]/);
+});
+
 test('short words search names only', async () => {
   const { user } = renderApp();
   const { box, dialog } = await openSearch(user);

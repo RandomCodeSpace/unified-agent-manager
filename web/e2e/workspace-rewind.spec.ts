@@ -246,7 +246,7 @@ test('Rewind is offered only while the Thread is idle: not while it works, waits
   await offered(false);
   await agents.getByRole('button', { name: 'Stop background command: Sleeper' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
-  await agents.getByRole('button', { name: /^\d+ finished$/ }).click();
+  await agents.getByRole('button', { name: /^\d+ stopped$/ }).click();
   await expect(agents.getByRole('button', { name: /^Background command Sleeper, stopped/ })).toBeVisible();
   await offered(true);
 });

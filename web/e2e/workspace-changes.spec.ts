@@ -232,14 +232,14 @@ test("in a low window Changes opens expanded, and the owner's own choice there w
       );
 
   await openChanges();
-  await expect(panel.getByRole('button', { name: 'Back to thread' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Show beside the thread' })).toBeVisible();
   expect(await diffHeight()).toBeGreaterThan(450);
   await panel.getByRole('button', { name: 'Close changes' }).click();
   await expect(panel).toHaveCount(0);
 
-  // Closing it is no choice; Back to thread is one, and holds the next time.
+  // Closing it is no choice; Show beside the thread is one, and holds the next time.
   await openChanges();
-  await panel.getByRole('button', { name: 'Back to thread' }).click();
+  await panel.getByRole('button', { name: 'Show beside the thread' }).click();
   await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
   await expect(conversation(page).getByText('Long file written.')).toBeVisible();
   await panel.getByRole('button', { name: 'Close changes' }).click();

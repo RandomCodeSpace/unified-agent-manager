@@ -110,7 +110,7 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   await newThread(page, project);
   await pickMode(page, 'Allow all');
   await send(page, 'delegate two jobs');
-  // Once the quick one is back: one runs, one is done. The Agents head opens the sheet.
+  // Once the quick one is back: one runs, one is finished. The Agents head opens the sheet.
   await expect(agentRow(page, 'Run sleeper', 'running')).toBeVisible();
   await expect(agentsSection(page).getByRole('button', { name: '1 finished' })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: 'Agents, 1 running. Show the subagents' }).click();
@@ -126,13 +126,13 @@ test('the subagent sheet groups by reply, filters by state, and reads a subagent
   ).toBeVisible();
 
   // Running leads; All comes last.
-  await expect(filters.getByRole('button')).toHaveText(['Running 1', 'Done 1', 'All 2']);
+  await expect(filters.getByRole('button')).toHaveText(['Running 1', 'Finished 1', 'All 2']);
   await filters.getByRole('button', { name: 'Running 1' }).click();
   await expect(
     group.getByRole('button', { name: /^Run sleeper \(sleeper\) in the background, running/ }),
   ).toBeVisible();
   await expect(group.getByRole('button', { name: /^Run quick \(quick\) in the background, / })).toHaveCount(0);
-  await filters.getByRole('button', { name: 'Done 1' }).click();
+  await filters.getByRole('button', { name: 'Finished 1' }).click();
   await expect(group.getByRole('button', { name: /^Run quick \(quick\) in the background, / })).toBeVisible();
   await expect(group.getByRole('button', { name: /^Run sleeper \(sleeper\) in the background, / })).toHaveCount(0);
   await filters.getByRole('button', { name: 'All 2' }).click();
@@ -226,7 +226,7 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await expect(conv.getByText('Napper is at work.')).toBeVisible();
   // Agents keeps it with the ended ones, stopped; nothing runs.
   await expect(agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
-  await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
+  await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run napper', 'stopped')).toBeVisible();
 });
 
@@ -357,6 +357,72 @@ test('Stop while a background subagent waits on permission finishes the Thread w
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(threadState(page, 'Working')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Stop (turn|thread)$/ })).toHaveCount(0);
-  await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
+  await agentsSection(page).getByRole('button', { name: '1 stopped' }).click();
   await expect(agentRow(page, 'Run guard', 'stopped')).toBeVisible();
+});
+
+test('at 1280 px the bar of a subagent shows its whole name: the thread gives way first, then the type and the time', async ({
+  page,
+  project,
+  model,
+}) => {
+  // The service keeps a description this long out of the name, so the name is Copilot's own.
+  const name = 'survey-every-template-for-missing-alt-text';
+  delegate(
+    model,
+    { userMessage: 'delegate the survey' },
+    [
+      [
+        {
+          id: 'call_survey',
+          name: 'task',
+          arguments: {
+            name,
+            description: 'Survey every template of the site for missing alt text and labels',
+            prompt: 'Survey them',
+            agent_type: 'general-purpose',
+          },
+        },
+      ],
+      'The survey runs.',
+    ],
+    name,
+    'Survey back.',
+  );
+  script(
+    model,
+    subagentAsked('Survey them'),
+    [
+      [{ id: 'call_sub_wait', name: 'bash', arguments: { command: 'sleep 90', description: 'Wait' } }],
+      'Nothing is missing.',
+    ],
+    {},
+    'survey',
+  );
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await openHome(page);
+  await newThread(page, project);
+  await pickMode(page, 'Allow all');
+  await send(page, 'delegate the survey');
+  await agentRow(page, name, 'running').click();
+  const trail = page.getByRole('navigation', { name: 'Trail' });
+  const own = trail.locator('[aria-current="page"] .truncate');
+  await expect(own).toHaveText(name);
+  await expect(page.getByRole('button', { name: `Stop subagent ${name}` })).toBeVisible();
+  // Not rounded: a fraction of a pixel too little already cuts the name.
+  const cut = () =>
+    own.evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return text.getBoundingClientRect().width - el.getBoundingClientRect().width;
+    });
+  // The thread's name is the one that gives way.
+  await expect(trail.getByRole('button').first()).toBeVisible();
+  expect(await cut()).toBeLessThan(0.01);
+  // The type and the time are back where the bar has the room.
+  const bar = page.getByRole('group', { name: 'State: Running' });
+  await expect(bar.getByText('general-purpose')).toBeHidden();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(bar.getByText('general-purpose')).toBeVisible();
+  expect(await cut()).toBeLessThan(0.01);
 });

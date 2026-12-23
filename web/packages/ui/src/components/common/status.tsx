@@ -318,20 +318,20 @@ export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; clas
   );
 }
 
-/** What tells a Project's badge from another's; undefined for the default badge, whose symbol nobody chose. */
-function badgeLook(badge: Badge): string | undefined {
+/** What a Project's badge draws (ProjectBadge): its picture, else its symbol, chosen or not, in its colour. */
+function badgeLook(badge: Badge): string {
   if (badge.image && !badge.pinned) return badge.image.url;
-  return badge.icon && `${projectIcon(badge)[0]} ${BADGE_TEXT[badge.color]}`;
+  return `${projectIcon(badge)[0]} ${BADGE_TEXT[badge.color]}`;
 }
 
-/** The Projects a badge alone does not name: one with the default badge, or with the symbol and colour of another in `projects`. */
+/** The Projects a badge alone does not name: those whose badge looks the same as another's in `projects`. */
 export function unclearBadges(projects: Iterable<Project>): ReadonlySet<string> {
-  const byLook = new Map<string | undefined, Set<string>>();
+  const byLook = new Map<string, Set<string>>();
   for (const { id, badge } of projects) {
     const look = badgeLook(badge);
     byLook.set(look, (byLook.get(look) ?? new Set<string>()).add(id));
   }
-  return new Set([...byLook].flatMap(([look, ids]) => (!look || ids.size > 1 ? [...ids] : [])));
+  return new Set([...byLook.values()].flatMap((ids) => (ids.size > 1 ? [...ids] : [])));
 }
 
 export const DOT_TONE: Record<BlockTone, Tone> = {

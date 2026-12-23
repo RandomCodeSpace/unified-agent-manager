@@ -88,7 +88,7 @@ export async function pickMode(page: Page, item: string) {
 export const agentsSection = (page: Page) =>
   page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Agents' });
 
-/** A subagent's row in the Agents section; `status` is a word or a pattern ("running", /^(completed|stopped)$/). */
+/** A subagent's row in the Agents section; `status` is a word or a pattern ("running", /^(finished|stopped)$/). */
 export const agentRow = (page: Page, name: string, status: string | RegExp = /\w+/) =>
   agentsSection(page).getByRole('button', {
     name: new RegExp(

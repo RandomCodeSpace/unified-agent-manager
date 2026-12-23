@@ -6,7 +6,7 @@ import { ModelIcon } from '../ModelIcon';
 import { useApp } from '../common';
 import { Tip } from '../ui/tooltip';
 import { Picker } from './Picker';
-import { PriceCells, PriceHead, costNotes } from './modelPrices';
+import { PriceCells, PriceHead, costNotes, hasPrice } from './modelPrices';
 import { ModelSettings } from './ModelSettings';
 import { SPAWNED, sizeWords, type Choice, type ComposerTask } from './shared';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
@@ -42,8 +42,11 @@ export function ModelPicker({
     : models;
   // The models hidden in Settings are not in the menu: its last row counts them and opens Settings on Models.
   const hiddenCount = subagent ? 0 : catalog.length - models.length;
-  // Prices in aligned columns under one unit, where the provider reports usage.
-  const priced = !!session.capabilities.usage;
+  // What a model costs, where the provider reports usage. A custom provider bills on its own, as in Settings, Models.
+  const customOf = (m: Model) => appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
+  const billed = (m: Model) => !!session.capabilities.usage && !customOf(m);
+  // Prices in aligned columns under one unit, once one listed model has a price: columns of "Unknown" say nothing.
+  const priced = listed.some((m) => billed(m) && hasPrice(m));
   const recentRoute =
     session.model === 'auto' && session.last_model ? models.find((m) => m.id === session.last_model) : undefined;
   const effort = subagent ? (subagent.effort ?? '') : selection.effort;
@@ -51,10 +54,8 @@ export function ModelPicker({
 
   function choice(m: Model): Choice {
     const estimate = estimateTurnCost(m, session.context, selection.context_size);
-    const group = appSettings.custom_models?.find((c) => `${c.name}/${c.model_id}` === m.id)?.name;
     const starred = m.id === favorite;
-    // A custom provider bills on its own, as in Settings, Models: no AI credit cells or notes.
-    const billed = priced && !group;
+    const costs = billed(m);
     return {
       value: m.id,
       label: (
@@ -68,14 +69,14 @@ export function ModelPicker({
             <span className="truncate">{m.name}</span>
             {starred && <Star aria-hidden="true" className="!size-3 shrink-0 fill-current !text-attention" />}
           </span>
-          {billed && <PriceCells model={m} />}
+          {priced && costs && <PriceCells model={m} />}
         </span>
       ),
-      group,
+      group: customOf(m),
       description: [
         starred ? 'Default for new threads' : '',
-        ...(billed ? costNotes(m, m.id === selection.model ? effort : '', recentRoute) : []),
-        billed && estimate !== null
+        ...(costs ? costNotes(m, m.id === selection.model ? effort : '', recentRoute) : []),
+        costs && estimate !== null
           ? `Estimate: ≈ ${formatCredits(estimate)} AI credits per model request, input only`
           : '',
       ]

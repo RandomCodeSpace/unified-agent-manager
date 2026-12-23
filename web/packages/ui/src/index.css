@@ -790,6 +790,19 @@
     height: 1px;
     background: linear-gradient(to right, transparent, var(--color-hairline) 12%, var(--color-hairline) 88%, transparent);
   }
+  /* More of the body lies under it: the head's fade, upside down. */
+  .panel-foot[data-more]::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: 28px;
+    pointer-events: none;
+    background:
+      linear-gradient(to top, color-mix(in srgb, var(--color-ink) 9%, transparent), transparent 70%),
+      linear-gradient(to top, var(--color-raised), transparent);
+  }
   /* The locate flash (FLASH_MS): an `accent-wash` overlay behind the row's content fades out cleanly on its opacity; the row's own background never animates. */
   .animate-flash {
     position: relative;

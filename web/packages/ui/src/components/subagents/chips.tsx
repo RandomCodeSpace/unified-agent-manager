@@ -12,7 +12,7 @@ const KINDS: { key: Exclude<RowKind, 'all'>; label: string }[] = [
 const FILTERS: { key: IndexFilter; label: string; tone: string }[] = [
   { key: 'running', label: 'Running', tone: 'text-activity' },
   { key: 'failed', label: 'Failed', tone: 'text-error' },
-  { key: 'done', label: 'Done', tone: 'text-body' },
+  { key: 'done', label: 'Finished', tone: 'text-body' },
   { key: 'stopped', label: 'Stopped', tone: 'text-muted' },
   { key: 'all', label: 'All', tone: 'text-body' },
 ];

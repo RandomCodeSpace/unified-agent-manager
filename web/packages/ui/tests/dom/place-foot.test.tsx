@@ -68,6 +68,8 @@ describe('a draft Thread', () => {
     expect(menu.getByText('Fix re-attach redraw regression').closest('p')!.textContent).toBe(
       'Fix re-attach redraw regression is working. The branch can change when it finishes.',
     );
+    // The composer cuts a long name; the menu has all of it, where a phone has no tooltip.
+    expect(menu.getByText(FOLDER)).toBeTruthy();
     // No branch can be chosen while it works, so none is listed.
     expect(menu.queryAllByRole('option')).toEqual([]);
     expect(menu.queryByText('Local')).toBeNull();

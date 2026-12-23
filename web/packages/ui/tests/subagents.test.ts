@@ -29,7 +29,7 @@ const agent = (id, parent, status = 'completed', extra = {}) => ({
   ...extra,
 });
 
-test('a reply counts its subagents: done is completed or idle, stopped is cancelled, only the parts that are not zero', () => {
+test('a reply counts its subagents: finished is completed or idle, stopped is cancelled, only the parts that are not zero', () => {
   const c = countSubagents([
     agent('a', 'c1'),
     agent('b', 'c2', 'idle'),
@@ -39,12 +39,12 @@ test('a reply counts its subagents: done is completed or idle, stopped is cancel
   ]);
   assert.deepEqual(c, { total: 5, running: 1, done: 2, failed: 1, stopped: 1 });
   assert.deepEqual(countParts(c), [
-    { text: '2 done', tone: 'success' },
+    { text: '2 finished', tone: 'success' },
     { text: '1 failed', tone: 'error' },
     { text: '1 running', tone: 'accent' },
     { text: '1 stopped', tone: 'muted' },
   ]);
-  assert.deepEqual(countParts(countSubagents([agent('a', 'c1')])), [{ text: '1 done', tone: 'success' }]);
+  assert.deepEqual(countParts(countSubagents([agent('a', 'c1')])), [{ text: '1 finished', tone: 'success' }]);
 });
 
 test('one call shared by two subagent records keeps the later', () => {

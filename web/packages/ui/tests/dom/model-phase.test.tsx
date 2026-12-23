@@ -7,6 +7,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Item, Phase, SessionDetail, SnapshotData } from '../../src/api';
 import { CountLine, liveClock, liveLine, statusLine } from '../../src/components/StatusLine';
+import { liveNow } from '../../src/components/transcript/liveLine';
 import { initialState, reducer } from '../../src/state';
 import { openTask } from './render';
 
@@ -110,6 +111,16 @@ describe('the live line', () => {
       phase: 'Waiting on you',
       since: ago(72),
     });
+    // Allowed, the thread works again: a waiting phase the service has not replaced yet says nothing more.
+    const allowed = {
+      ...you,
+      state: 'working',
+      interactions: you.interactions.map((i) => ({ ...i, state: 'answered' as const })),
+    } as SessionDetail;
+    expect(liveLine(allowed, false)).toBeNull();
+    expect(liveNow(allowed, false)).toMatchObject({ verb: 'Thinking', tone: 'activity' });
+    // While the thread still waits (a plan review), it does.
+    expect(liveLine({ ...allowed, state: 'awaiting_answer' }, false)?.phase).toBe('Needs answer');
     // A subagent's question waits on you while the main agent works: the line names who asks, not Working.
     const sub = task({ kind: 'model', since: ago(5), calls: 1, subagents: 1 }, {
       state: 'working',

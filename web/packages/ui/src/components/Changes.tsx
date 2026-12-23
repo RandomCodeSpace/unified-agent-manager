@@ -111,21 +111,28 @@ export function ChangesSheet({
         {onExpand && (
           <Button
             size={expanded ? 'md' : 'icon-md'}
-            aria-label={expanded ? 'Back to thread' : 'Expand changes'}
-            title={expanded ? 'Back to thread (Esc)' : 'Expand changes'}
+            aria-label={expanded ? 'Show beside the thread' : 'Expand changes'}
+            title={expanded ? 'Show beside the thread (Esc)' : 'Expand changes'}
             className="text-muted"
             onClick={() => onExpand(!expanded)}
           >
             {expanded ? (
               <>
-                <Minimize2 /> Back to thread <kbd className="text-caption">Esc</kbd>
+                <Minimize2 /> Show beside the thread <kbd className="text-caption">Esc</kbd>
               </>
             ) : (
               <Maximize2 />
             )}
           </Button>
         )}
-        <Button ref={closeRef} size="icon-md" aria-label="Close changes" className="text-muted" onClick={onClose}>
+        <Button
+          ref={closeRef}
+          size="icon-md"
+          aria-label="Close changes"
+          title={expanded ? 'Close changes' : 'Close changes (Esc)'}
+          className="text-muted"
+          onClick={onClose}
+        >
           <X />
         </Button>
       </PanelHeader>

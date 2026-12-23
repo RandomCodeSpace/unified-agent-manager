@@ -31,6 +31,6 @@ test('a phase says what it does, a reviewer its verdict, and a failure its reaso
   assert.equal(phaseCaption({ kind: 'judge', status: 'succeeded', verdict: 'revise' }), 'Asked for changes');
   // A Cascade Judge that approves says "accept".
   assert.equal(phaseCaption({ kind: 'judge', status: 'succeeded', verdict: 'accept' }), 'Approved');
-  assert.equal(phaseCaption({ kind: 'draft', status: 'succeeded' }), 'Done');
+  assert.equal(phaseCaption({ kind: 'draft', status: 'succeeded' }), 'Finished');
   assert.equal(phaseCaption({ kind: 'critic', status: 'failed', note: 'timeout' }), 'timeout');
 });

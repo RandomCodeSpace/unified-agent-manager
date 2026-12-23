@@ -447,3 +447,26 @@ test('one-time routines whose time came while UAM was off: one runs at the start
     await own.stop();
   }
 });
+
+test('in a low window the routine form shows that more fields follow, until its end is in view', async ({
+  page,
+  project,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await openHome(page);
+  await openRoutines(page);
+  await page.getByRole('button', { name: 'New routine', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New routine' });
+  const foot = dialog.locator('.panel-foot');
+  await expect(foot).toHaveAttribute('data-more', 'true');
+  expect(project.name).not.toBe('');
+  // The next field shows in part above the foot.
+  const at = dialog.getByLabel('At', { exact: true });
+  const under = async (box: Locator) => (await foot.boundingBox())!.y - (await box.boundingBox())!.y;
+  expect(await under(at)).toBeGreaterThan(0);
+  expect(await under(at)).toBeLessThan((await at.boundingBox())!.height);
+  await dialog.getByRole('spinbutton', { name: /^Budget for each run/ }).scrollIntoViewIfNeeded();
+  await dialog.getByRole('spinbutton', { name: /^Budget for each run/ }).press('End');
+  await dialog.locator('form').evaluate((el) => el.parentElement!.scrollTo({ top: el.parentElement!.scrollHeight }));
+  await expect(foot).not.toHaveAttribute('data-more');
+});

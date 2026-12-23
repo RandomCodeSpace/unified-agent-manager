@@ -58,6 +58,7 @@ import { StartPicker } from './StartPicker';
 import { Schedules } from './Schedules';
 import { CountLine, statusLine, type WorkCounts, type WorkSection } from './StatusLine';
 import { SubagentScope } from './Subagents';
+import { NextThread } from './NextThread';
 import { WaitingLine } from './WaitingLine';
 import { AgentsSection, hasAgents } from './workColumn/agents';
 import { TodosSection } from './workColumn/todos';
@@ -323,10 +324,14 @@ export const Task = memo(
     const plan = session.capabilities.plan
       ? session.interactions.find((i) => awaitsUser(i) && i.kind === 'plan_review' && i.plan)
       : undefined;
+    // The owner's last reply from here, until they work on in this Thread: then the way to the next one that waits shows.
+    const [replied, setReplied] = useState(false);
+    const workOn = useCallback(() => setReplied(false), []);
     // Answering from the composer starts a new turn: "Since you left" is about the visit before it.
     const onAnswered = useCallback(
       (i: Interaction) => {
         setSinceMark(undefined);
+        setReplied(true);
         onInteractionUpdate(session.id, i);
       },
       [onInteractionUpdate, session.id, setSinceMark],
@@ -335,6 +340,7 @@ export const Task = memo(
     const onCardDecided = useCallback(
       (id: string, i: Interaction) => {
         setSinceMark(undefined);
+        setReplied(true);
         onInteractionUpdate(id, i);
       },
       [onInteractionUpdate, setSinceMark],
@@ -709,10 +715,11 @@ export const Task = memo(
                               {/* A press here leaves the side panels open: the next message or command about them is typed here. */}
                               <div
                                 ref={dock}
+                                onInput={workOn}
                                 className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-3 sm:px-4 md:px-6"
                               >
                                 {/* The count line sits just above the composer, in the overlap, so it moves neither; "Jump to bottom" is an arrow at its end. */}
-                                <div className="pointer-events-none absolute inset-x-0 top-0 flex h-8 items-center gap-2 px-3 sm:px-4 md:px-6 pointer-coarse:-top-1 pointer-coarse:h-11 *:pointer-events-auto">
+                                <div className="pointer-events-none absolute inset-x-0 top-0 flex h-8 items-center gap-2 px-3 sm:px-4 md:px-6 pointer-coarse:-top-1 pointer-coarse:h-11 *:pointer-events-auto max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
                                   <CountLine
                                     line={line}
                                     session={session}
@@ -724,6 +731,9 @@ export const Task = memo(
                                     onJump={history.jumpToBottom}
                                     onOpen={openSection}
                                   />
+                                  {replied && !viewed && !session.interactions.some(awaitsUser) && (
+                                    <NextThread after={session.id} scroller={scroller} onWork={workOn} />
+                                  )}
                                   <Schedules snapshot={session.schedules} open={session.open} />
                                 </div>
                                 {history.locateError && (

@@ -177,6 +177,8 @@ test('Send now identifies the sending Thread in the receiver transcript after re
     await page.goto(senderUrl);
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.goto(receiverUrl);
+    // The sender has the same button: press it only once the receiver shows.
+    await expect(threadState(page, 'Needs answer')).toBeVisible();
     await page.getByRole('button', { name: 'Linked threads, 1, 1 waiting' }).click();
     const reader = page.getByRole('dialog', { name: 'Linked threads' });
     await reader.getByRole('button', { name: /^Allow \d+/ }).click();
@@ -221,9 +223,9 @@ test('Stop ends a background shell after the foreground turn finishes', async ({
   ).toBeVisible();
   await page.getByRole('button', { name: 'Stop thread' }).click();
   await expect(agents.getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
-  await agents.getByRole('button', { name: '1 finished' }).click();
+  await agents.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
   await expect(
-    agents.getByRole('button', { name: /^Background command Sleeper, (stopped|failed|completed): show its output$/ }),
+    agents.getByRole('button', { name: /^Background command Sleeper, (stopped|failed|finished): show its output$/ }),
   ).toBeVisible();
 });
 

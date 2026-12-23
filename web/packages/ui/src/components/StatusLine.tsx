@@ -139,6 +139,8 @@ export function liveLine(session: SessionDetail, compacting: boolean): Live | nu
       since: phase?.kind === 'waiting' ? phase.since : asking.since,
     };
   if (phase?.kind === 'waiting') {
+    // Answered or allowed, the Thread works again before the service names the turn's next phase.
+    if (!ATTENTION.includes(session.state)) return null;
     // Only a plan review is left to wait on here, and it is an answer.
     const permission = session.state === 'awaiting_permission' && !session.interactions.some(awaitsUser);
     return {
@@ -326,6 +328,7 @@ export const CountLine = memo(
               {/* What the owner must see keeps its room; on a phone the counts beside it scroll. */}
               {shown && (
                 <span
+                  data-status=""
                   className={cn(
                     'flex h-8 min-w-0 items-center gap-2 px-1.5 text-caption text-muted pointer-coarse:h-11',
                     any && 'max-w-3/5 shrink-0',
@@ -338,7 +341,7 @@ export const CountLine = memo(
                 </span>
               )}
               {any && (
-                <div className="flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none]">
+                <div data-counts="" className="flex min-w-0 items-center gap-3 overflow-x-auto [scrollbar-width:none]">
                   {todos && (
                     <button
                       type="button"

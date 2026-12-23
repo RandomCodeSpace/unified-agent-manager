@@ -1,5 +1,5 @@
 import { useApi } from '../ApiContext';
-import { ChevronRight, Clock, Ellipsis, History, Pause, Pencil, Play, Plus, Trash2, X, Zap } from 'lucide-react';
+import { ChevronRight, Clock, Ellipsis, History, Pause, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -52,6 +52,7 @@ import {
   useMinuteTick,
   useScrolled,
 } from './common';
+import { RISKS } from './composer/shared';
 import { DraftPlaceFoot } from './PlacePicker';
 import { RoutinesProjectPicker } from './ProjectPicker';
 import { Field, choiceLabel } from './TaskDefaults';
@@ -365,6 +366,8 @@ function RoutineRow({
   const model = modelCatalog(meta, r.provider).find((m) => m.id === r.model)?.name ?? r.model;
   // A mode that asks for attention is a mark beside the name, and is not said again after the model.
   const marked = r.mode === 'yolo' || r.autopilot;
+  // The composer's shield for the same permission.
+  const Shield = RISKS[(r.mode === 'yolo' ? 2 : 0) + (r.autopilot ? 1 : 0)].Icon;
   const titleId = `routine-${r.id}-title`;
   const detailsId = `routine-${r.id}-details`;
   // Closed, a line is cut to keep every row two lines high; open, it shows whole.
@@ -446,7 +449,7 @@ function RoutineRow({
             {!r.enabled && !r.done_run && <Chip fill="outline">Paused</Chip>}
             {marked && (
               <Chip tone="warning" fill="well">
-                <Zap className="size-3" />
+                <Shield aria-hidden="true" className="size-3" />
                 {routineModeLabel(r)}
               </Chip>
             )}
@@ -742,7 +745,8 @@ function RoutineDialog({
           <Textarea
             id="routine-prompt"
             required
-            className="min-h-28"
+            // In a low window the next field shows under it, so the form reads as longer than the dialog.
+            className="min-h-28 [@media(height<700px)]:min-h-20"
             placeholder="Check the dependencies for updates and write a short summary of what changed."
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}

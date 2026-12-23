@@ -528,22 +528,23 @@ export const PART_TONE: Record<CountPart['tone'], string> = {
   error: 'text-error',
   accent: 'text-activity',
 };
-const STATUS_WORD: Record<SubagentStatus, string> = {
+/** A subagent's state in one word, the same wherever it shows. One that ended its work and waits idle for its agent is finished, as in the counts. */
+export const STATUS_WORD: Record<SubagentStatus, string> = {
   running: 'running',
-  idle: 'idle',
-  completed: 'completed',
+  idle: 'finished',
+  completed: 'finished',
   failed: 'failed',
   cancelled: 'stopped',
 };
 export const STATUS_LABEL: Record<SubagentStatus, string> = {
   running: 'Running',
-  idle: 'Idle',
-  completed: 'Done',
+  idle: 'Finished',
+  completed: 'Finished',
   failed: 'Failed',
   cancelled: 'Stopped',
 };
 
-/** "3 subagents · 2 done · 1 failed", with each count in its tone. */
+/** "3 subagents · 2 finished · 1 failed", with each count in its tone. */
 export function Counts({ c, lead }: Readonly<{ c: SubagentCounts; lead?: ReactNode }>) {
   return (
     <>

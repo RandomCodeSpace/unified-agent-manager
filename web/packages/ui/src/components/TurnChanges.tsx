@@ -7,9 +7,9 @@ import { PanelFoot, PanelHead } from './ui/panel';
 import { AnchoredReader } from './ui/reader';
 
 const REASON = {
-  unknown: 'The provider could not prove this turn’s captured changes before another activity began.',
-  busy: 'Native captures were still busy when this turn ended. No historical counts were guessed.',
-  unsupported: 'Native file captures were unavailable for this turn.',
+  unknown: 'Other work began before UAM knew what this turn changed.',
+  busy: 'Copilot still wrote the files of this turn when it ended, so UAM does not know what it changed.',
+  unsupported: 'UAM cannot see which files this turn changed.',
 };
 
 /** A captured path as the Thread sees it: relative to its folder when inside it, able to wrap only after a `/` (wbr:
@@ -77,9 +77,7 @@ export function TurnChangesReader({
           </h2>
           {close}
         </div>
-        <p className="text-caption text-muted">
-          As this turn left it. Native captured changes kept when the turn ended.
-        </p>
+        <p className="text-caption text-muted">The files that this turn changed, as they were when it ended.</p>
         {counts?.status === 'available' && (
           <p className="mt-1 text-ui tabular-nums text-body">
             {counts.files ?? 0} {(counts.files ?? 0) === 1 ? 'file' : 'files'}{' '}
@@ -96,10 +94,10 @@ export function TurnChangesReader({
           </p>
         ) : !rows ? (
           <p role="status" className="text-ui text-muted">
-            Loading captured files…
+            Loading the files…
           </p>
         ) : rows.length === 0 ? (
-          <p className="text-ui text-muted">No captured file changes.</p>
+          <p className="text-ui text-muted">This turn changed no files.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {rows.map((file) => (
@@ -116,11 +114,10 @@ export function TurnChangesReader({
           </ul>
         )}
         {!!counts?.omitted && (
-          <p className="mt-2 text-caption text-muted">{counts.omitted} more captured files not shown.</p>
+          <p className="mt-2 text-caption text-muted">{counts.omitted} more files are not shown.</p>
         )}
         <p className="mt-3 text-caption text-muted">
-          These are historical facts. The files may have changed since. Individual edit patches are available from their
-          tool rows when recorded.
+          They can be different now. To see the lines of one edit, open its step in the turn.
         </p>
       </div>
       {onThreadChanges && (

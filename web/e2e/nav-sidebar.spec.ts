@@ -269,9 +269,18 @@ test('a Thread is one line of 31px that no state, hover or name moves: 14 fit at
     });
   expect(await parts(asking)).toMatchObject({ apart: true, slotIn: true });
 
-  // The Project has the default badge, so its name follows a short title and leaves a long one its 120px.
+  // A badge of its own tells the Project. With one that looks the same as another's, the name follows a short title
+  // and leaves a long one its 120px.
   const short = rowOf(page, 'Row 17');
-  expect((await parts(short)).name).toBe(true);
+  const badge = (id: string) => uam.api('PATCH', `/api/projects/${id}`, { badge: { icon: 'shield', color: 'lime' } });
+  await badge(project.id);
+  await expect.poll(async () => (await parts(short)).name).toBe(false);
+  const dir = path.join(uam.home, 'projects', `twin-${Math.random().toString(36).slice(2, 8)}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const twin = (await uam.api('POST', '/api/projects', { dir })) as Project;
+  await badge(twin.id);
+  await idleThread(uam.api, twin, 'Row of the twin');
+  await expect.poll(async () => (await parts(short)).name).toBe(true);
   const cut = rowOf(page, long);
   await cut.scrollIntoViewIfNeeded();
   const { title, name } = await parts(cut);

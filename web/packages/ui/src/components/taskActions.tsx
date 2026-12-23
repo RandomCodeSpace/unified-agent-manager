@@ -105,6 +105,8 @@ export const useTaskActions = () => useContext(TaskActionsContext);
 export interface TaskListValue {
   sessions: SessionSummary[];
   projects: Project[];
+  /** The Project chosen in the sidebar. */
+  filter?: string | null;
   openTask: (id: string) => void;
 }
 

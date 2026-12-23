@@ -33,10 +33,10 @@ export interface CountPart {
   tone: 'muted' | 'success' | 'error' | 'accent';
 }
 
-/** "2 done · 1 failed · 3 running · 1 stopped", only the parts that are not zero. */
+/** "2 finished · 1 failed · 3 running · 1 stopped", only the parts that are not zero. */
 export function countParts(c: SubagentCounts): CountPart[] {
   const parts: CountPart[] = [];
-  if (c.done > 0) parts.push({ text: `${c.done} done`, tone: 'success' });
+  if (c.done > 0) parts.push({ text: `${c.done} finished`, tone: 'success' });
   if (c.failed > 0) parts.push({ text: `${c.failed} failed`, tone: 'error' });
   if (c.running > 0) parts.push({ text: `${c.running} running`, tone: 'accent' });
   if (c.stopped > 0) parts.push({ text: `${c.stopped} stopped`, tone: 'muted' });

@@ -38,14 +38,14 @@ test('only a command whose output can be read opens it; a snapshot without the f
   const { user } = await openTask('t1');
   const section = await agents(user);
   // The mock's lint shell is attached: listed, and its row opens nothing.
-  expect(section.getByRole('group', { name: 'Background command Lint the web package, completed' })).toBeTruthy();
+  expect(section.getByRole('group', { name: 'Background command Lint the web package, finished' })).toBeTruthy();
   expect(section.queryByRole('button', { name: /Lint the web package/ })).toBeNull();
   // The other two carry no field, as from an older server.
   expect(
     section.getByRole('button', { name: 'Background command Repeat the redraw tests, running: show its output' }),
   ).toBeTruthy();
   expect(
-    section.getByRole('button', { name: 'Background command Serve the docs preview, completed: show its output' }),
+    section.getByRole('button', { name: 'Background command Serve the docs preview, finished: show its output' }),
   ).toBeTruthy();
 });
 

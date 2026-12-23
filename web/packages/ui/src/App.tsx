@@ -434,8 +434,8 @@ export default function App() {
     setRoutinesFor,
   });
   const taskList = useMemo(
-    () => ({ sessions: state.sessions, projects: state.projects, openTask }),
-    [state.sessions, state.projects, openTask],
+    () => ({ sessions: state.sessions, projects: state.projects, filter, openTask }),
+    [state.sessions, state.projects, filter, openTask],
   );
   /** Open Settings over the workspace, keeping the selected Thread or new Thread draft mounted. */
   const showSettings = useCallback(() => {
