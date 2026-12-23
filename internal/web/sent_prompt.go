@@ -240,6 +240,9 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 // publishes the change.
 func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 	s.forgetRequestLocked(p.RequestID)
+	if s.sent != nil && s.sent.RequestID == p.RequestID {
+		s.sent = nil // else the next start puts it back again
+	}
 	p.back = true
 	// The continuation of what the restart stopped goes before it.
 	at := 0
