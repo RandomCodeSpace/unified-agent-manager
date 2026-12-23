@@ -414,7 +414,7 @@ const LOOKS = [
   ],
   [
     'components/ui/button.tsx',
-    /sm: 'h-7 [^']*\bpointer-coarse:after:-inset-y-2\b/,
+    /coarseHit = 'pointer-coarse:after:inset-\[min\(0px,calc\(50%-22px\)\)\]';[^]*?sm: `h-7 [^`]*\$\{coarseHit\}`/,
     'a small button is 28px tall and 44px to a touch',
   ],
   [

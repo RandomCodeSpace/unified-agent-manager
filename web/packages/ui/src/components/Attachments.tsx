@@ -131,7 +131,14 @@ export function UploadChip({
           </Button>
         </Tip>
       )}
-      <Button size="icon" variant="subtle" className="text-muted" aria-label={`Remove ${item.name}`} onClick={onRemove}>
+      {/* The chip clips at its right edge, so on a coarse pointer the hit area grows to the left, over the name. */}
+      <Button
+        size="icon"
+        variant="subtle"
+        className="text-muted pointer-coarse:after:-left-3.5"
+        aria-label={`Remove ${item.name}`}
+        onClick={onRemove}
+      >
         <X />
       </Button>
       {item.status === 'uploading' && (
@@ -315,7 +322,7 @@ export function ItemAttachments({
     <>
       <ImageThumbs sessionId={sessionId} images={images} />
       {rest.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5 pointer-coarse:gap-y-3">
           {rest.map((a, i) => (
             <FileChip key={a.id ?? `${a.name}-${i}`} sessionId={sessionId} attachment={a} />
           ))}
@@ -401,7 +408,7 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
       </span>
     </>
   );
-  const cls = 'inline-flex h-8 max-w-full items-center gap-1.5 rounded-sm bg-tint-well px-2 text-ui text-ink';
+  const cls = 'relative inline-flex h-8 max-w-full items-center gap-1.5 rounded-sm bg-tint-well px-2 text-ui text-ink';
   if (!a.id) {
     return (
       <span className={cn(cls, 'opacity-80')} title="No stored copy of this file">
@@ -414,7 +421,10 @@ function FileChip({ sessionId, attachment: a }: Readonly<{ sessionId: string; at
       href={api.attachmentUrl(sessionId, a.id)}
       target="_blank"
       rel="noopener noreferrer"
-      className={cn(cls, 'hover:bg-sunken')}
+      className={cn(
+        cls,
+        "hover:bg-sunken forced-edge after:absolute after:inset-0 after:content-[''] pointer-coarse:after:-inset-y-1.5",
+      )}
       title={`Open ${a.name}`}
       onClick={(event) => {
         if (preview && a.id && previewClick(event)) {

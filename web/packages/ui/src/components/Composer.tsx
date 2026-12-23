@@ -1031,7 +1031,7 @@ function ComposerView({
   }
 
   // In the answer row the text's line sits level with Decline and Answer.
-  const pad = answering ? 'min-h-0 pt-2 pb-1' : 'pt-3 pb-2';
+  const pad = answering ? 'min-h-0 pt-2 pb-1 pointer-coarse:min-h-11' : 'pt-3 pb-2';
 
   const toolbarHandlers = useStableHandlers({
     onReopen: reopen,

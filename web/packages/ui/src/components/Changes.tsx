@@ -1021,7 +1021,7 @@ function OpenFile({
             </Tip>
           )}
           {/* Viewed, Open and the menu wrap as one group, so "⋯" never lands on a line alone. */}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
             <div className="flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1 hover:bg-fill-hover pointer-coarse:min-h-11">
               <Checkbox
                 id={viewedId}
@@ -1514,7 +1514,7 @@ function renderHunk(
       <tr key={`h${hi}`} className="hunk">
         <td colSpan={3}>
           {notes?.revert || notes?.open ? (
-            <span className="sticky left-3 flex items-center gap-2 pr-3 font-sans">
+            <span className="sticky left-3 z-[1] flex items-center gap-2 pr-3 font-sans pointer-coarse:py-2">
               <span className="w-0 min-w-0 flex-1 truncate">
                 {skipped > 0
                   ? `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}`

@@ -110,9 +110,12 @@ export function ComposerQueue({
               </>
             }
           >
-            <ol aria-label="Queued messages" className="flex flex-col gap-3 pb-1">
+            <ol aria-label="Queued messages" className="flex flex-col gap-3 pb-1 pointer-coarse:gap-0">
               {shownQueue.map((q, i) => (
-                <li key={q.request_id} className="flex items-start gap-2 text-ui text-body">
+                <li
+                  key={q.request_id}
+                  className="flex items-start gap-2 text-ui text-body pointer-coarse:gap-5 pointer-coarse:py-2.5"
+                >
                   <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {/* Edited where it waits: its place, files and settings stay; only the words change. */}
@@ -229,7 +232,8 @@ export function ComposerQueue({
 
 /**
  * The queue as one line on the composer's surface: the first waiting message and how many wait. The count opens the
- * list, where each message can be edited or cancelled.
+ * list, where each message can be edited or cancelled. On a coarse pointer the line keeps the room its 44px buttons
+ * need free of the text field under it.
  */
 function QueueStrip({
   count,
@@ -239,7 +243,7 @@ function QueueStrip({
   children,
 }: Readonly<{ count: number; first: string; editing: boolean; controls: ReactNode; children: ReactNode }>) {
   return (
-    <div className="flex min-w-0 items-center gap-2 px-3.5 pt-2 text-caption text-muted">
+    <div className="flex min-w-0 items-center gap-2 px-3.5 pt-2 text-caption text-muted pointer-coarse:pb-2.5">
       <ListEnd aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 truncate text-body" title={first}>
         {first}

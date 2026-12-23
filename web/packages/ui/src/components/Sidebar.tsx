@@ -2261,7 +2261,7 @@ export const Sidebar = memo(function Sidebar({
     <nav aria-label="Threads" className="flex h-full min-h-0 flex-col bg-rail text-body">
       {/* Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up. */}
       <header className={cn(BAR_ROW, '@container max-sm:h-auto max-sm:py-1')}>
-        <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 @max-[19rem]:gap-0 @max-[19rem]:px-0 @max-[16rem]:[&_button.size-7]:w-6 max-sm:h-auto max-sm:flex-wrap max-sm:py-1">
+        <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 @max-[19rem]:gap-0 @max-[19rem]:px-0 @max-[16rem]:[&_button.size-7]:w-6 max-sm:h-auto max-sm:flex-wrap max-sm:py-1 pointer-coarse:gap-x-3">
           <SidebarToggle
             id="sidebar-hide"
             activity={activity}
@@ -2374,7 +2374,7 @@ export const Sidebar = memo(function Sidebar({
       {/* Connection problems appear above. The footer keeps Settings, activity and the installed version. */}
       <footer className="flex shrink-0 flex-col gap-1 px-2 pb-2">
         <div className="fade-rule mx-1 mb-1" aria-hidden="true" />
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1 pointer-coarse:gap-2">
           <SettingsButton actions={actions} />
           <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
           <span className="flex-1" />

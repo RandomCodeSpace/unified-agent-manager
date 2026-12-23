@@ -78,7 +78,8 @@ export function Segmented({
           value={it.value}
           disabled={it.disabled}
           className={cn(
-            'flex h-full cursor-pointer items-center justify-center px-2.5 text-center text-caption font-medium whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-checked:text-ink data-disabled:cursor-not-allowed data-disabled:opacity-45',
+            // 40px inside the track's padding: the hit area takes the track's whole 44px.
+            "relative flex h-full after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] cursor-pointer items-center justify-center px-2.5 text-center text-caption font-medium whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-checked:text-ink data-disabled:cursor-not-allowed data-disabled:opacity-45",
             corner.xs,
           )}
         >

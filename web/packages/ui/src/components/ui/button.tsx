@@ -38,11 +38,14 @@ export const rowClass = `relative flex w-full min-w-0 items-center gap-2 ${corne
  * rest. Each steps up its own ramp on hover and press, at once (fills never transition).
  * Every button answers a press on its scale: 0.97, an icon button 0.92, in over `fast` and back out on the spring.
  * Sizes: xs 24 (`caption`), sm 28, md 32, lg 36.
- * The small sizes keep their look and grow an invisible hit area instead (`after:`):
- * 32px on a fine pointer, 44px on a coarse one; md and lg grow to 44px themselves.
+ * The small sizes keep their look and grow an invisible hit area instead (`after:`): 32px high on a fine pointer; on a
+ * coarse one 44px each way, whatever height or width the caller gives. md and lg grow to 44px themselves. The room
+ * around the button is the caller's: what follows it in the page takes the presses where the two overlap.
  * `aria-disabled` looks disabled but keeps its tooltip (the reason stays reachable).
  * `link` is a 24px `caption` action in words, the same at every size; it does not scale.
  */
+/** An `after:` hit area on a coarse pointer: 44px each way, never smaller than the box. */
+export const coarseHit = 'pointer-coarse:after:inset-[min(0px,calc(50%-22px))]';
 const pressIcon = 'not-aria-disabled:active:scale-[0.92]';
 
 export const buttonVariants = cva(
@@ -72,12 +75,12 @@ export const buttonVariants = cva(
         link: '',
       },
       size: {
-        xs: 'h-6 px-1.5 text-caption after:inset-x-0 after:-inset-y-1 pointer-coarse:after:-inset-y-2.5 [&_svg]:size-3.5',
-        sm: 'h-7 px-2 after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-2',
-        md: 'h-8 px-3 pointer-coarse:min-h-11',
-        lg: 'h-9 px-3.5 pointer-coarse:min-h-11',
-        'icon-sm': `size-6 ${pressIcon} after:-inset-1 pointer-coarse:after:-inset-2.5`,
-        icon: `size-7 ${pressIcon} after:-inset-0.5 pointer-coarse:after:-inset-2`,
+        xs: `h-6 px-1.5 text-caption after:inset-x-0 after:-inset-y-1 ${coarseHit} [&_svg]:size-3.5`,
+        sm: `h-7 px-2 after:inset-x-0 after:-inset-y-0.5 ${coarseHit}`,
+        md: `h-8 px-3 pointer-coarse:min-h-11 ${coarseHit}`,
+        lg: `h-9 px-3.5 pointer-coarse:min-h-11 ${coarseHit}`,
+        'icon-sm': `size-6 ${pressIcon} after:-inset-1 ${coarseHit}`,
+        icon: `size-7 ${pressIcon} after:-inset-0.5 ${coarseHit}`,
         'icon-md': `size-8 ${pressIcon} pointer-coarse:size-11`,
       },
       loading: {
@@ -89,8 +92,7 @@ export const buttonVariants = cva(
     compoundVariants: [
       {
         variant: 'link',
-        className:
-          'h-6 gap-1 rounded-xs px-0 text-caption font-normal text-link not-aria-disabled:active:scale-100 hover:underline after:inset-x-0 after:-inset-y-1 pointer-coarse:min-h-0 pointer-coarse:after:-inset-y-2.5 [&_svg]:size-3',
+        className: `h-6 gap-1 rounded-xs px-0 text-caption font-normal text-link not-aria-disabled:active:scale-100 hover:underline after:inset-x-0 after:-inset-y-1 pointer-coarse:min-h-0 ${coarseHit} [&_svg]:size-3 [--forced-edge:0px] forced-colors:underline`,
       },
     ],
     defaultVariants: { variant: 'ghost', size: 'md' },
