@@ -7,38 +7,16 @@
  * nested Cards flat, a title line, packed short
  * rows, template rows as one grid, media at the column's width.
  */
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../ApiContext';
-import {
-  ApiError,
-  describeError,
-  isStatus,
-  newRequestId,
-  type Surface,
-  type Submission,
-  type SurfaceAction,
-  type SurfaceComponent,
-} from '../api';
+import { describeError, isStatus, type Surface, type Submission, type SurfaceAction } from '../api';
 import { cn } from '../lib/cn';
-import {
-  actionContext,
-  boundPath,
-  cardTitle,
-  drawnCount,
-  failedChecks,
-  isHeading,
-  keyPath,
-  rememberSurface,
-  set,
-  stableKey,
-  SurfaceRefresh,
-  SurfaceVersions,
-} from '../lib/surface';
+import { cardTitle, drawnCount, isHeading, rememberSurface, SurfaceRefresh, SurfaceVersions } from '../lib/surface';
 import { Note, Skeleton } from './common';
 import { useConnectedLists } from './ConnectedSurfaceList';
 import { Button } from './ui/button';
-import { type Model, type Reads, type Shared, type Ctx, instance, KEPT } from './surface/shared';
-import { NONE, NO_BLOCKS, type Local, CLEAN, merge, ownReads } from './surface/useSurface';
+import { type Shared, type Ctx } from './surface/shared';
+import { useSurface } from './surface/useSurface';
 import { Node } from './surface/node';
 
 /** A card the renderer stops drawing past this many components (a shared child counts per reference, a template per item). */
@@ -143,202 +121,17 @@ export function SurfaceView({
   /** The Thread, so a connected list's view and selection are remembered per Thread. */
   sessionId?: string;
 }>) {
-  const [local, setLocal] = useState<Local>(() => ({
-    model: surface.data_model,
-    dirty: CLEAN,
-    edits: 0,
-    updated: NONE,
-    server: surface.data_model,
-    seen: surface.version,
-  }));
-  const [sending, setSending] = useState<string | null>(null);
-  const [sent, setSent] = useState<string | null>(null);
-  const [failed, setFailed] = useState('');
-  // The server's word on a press of a card that had changed since it was drawn.
-  const [changed, setChanged] = useState('');
-  // The Button instances whose press a check blocked, each with its item's stable key; their failures mark fields until they pass.
-  const [pressed, setPressed] = useState<ReadonlyMap<string, { id: string; at: string }>>(new Map());
-  if (local.seen !== surface.version) setLocal(merge(local, surface));
-  const { model } = local;
-  // Read by the action at press time, after the render that showed it.
-  const latest = useRef(local);
-  const shown = useRef(surface.components);
-  useLayoutEffect(() => {
-    latest.current = local;
-    shown.current = surface.components;
-  });
-  // One action in flight per card, taken before the request so a second press in the same tick finds it.
-  const busy = useRef(false);
-  // The last press and its request id, kept until the server answers it, so pressing again retries it under the same id.
-  const retry = useRef<{ key: string; sent: string; body: SurfaceAction } | null>(null);
-
-  const byId = useMemo(() => new Map(surface.components.map((c) => [c.id, c])), [surface.components]);
-  const reads = useMemo(() => {
-    const known = new Map<string, Reads>();
-    const of = (id: string): Reads => {
-      const hit = known.get(id);
-      if (hit) return hit;
-      // A cycle reads as anything until it resolves, which only re-renders more.
-      known.set(id, 'absolute');
-      const c = byId.get(id);
-      let r: Reads = c ? ownReads(c) : 'none';
-      const next = c
-        ? [
-            c.children,
-            c.child,
-            c.trigger,
-            c.content,
-            ...(Array.isArray(c.tabs) ? c.tabs.map((t: { child?: unknown }) => t?.child) : []),
-          ]
-        : [];
-      const ids = next.flatMap((k) =>
-        typeof k === 'string'
-          ? [k]
-          : Array.isArray(k)
-            ? k.map(String)
-            : k && typeof k === 'object' && typeof (k as { componentId?: unknown }).componentId === 'string'
-              ? [String((k as { componentId: string }).componentId)]
-              : [],
-      );
-      for (const k of ids) {
-        if (r === 'absolute') break;
-        const child = of(k);
-        if (child !== 'none') r = child;
-      }
-      known.set(id, r);
-      return r;
-    };
-    return of;
-  }, [byId]);
+  const { model, updated, byId, reads, write, act, sending, sent, failed, changed, invalid, blocked } = useSurface(
+    surface,
+    onAction,
+  );
   const count = useMemo(() => drawnCount(byId, model, NODE_BUDGET), [byId, model]);
   const title = cardTitle({ components: surface.components, data_model: model });
   const titleId = title && !isHeading(byId.get(title.id)) ? title.id : null;
 
-  const write = useCallback(
-    (path: string, value: unknown) =>
-      setLocal((s) => {
-        const updated = s.updated.has(path) ? new Set([...s.updated].filter((p) => p !== path)) : s.updated;
-        return {
-          ...s,
-          model: set(s.model, path, value),
-          dirty: new Map(s.dirty).set(path, s.edits + 1),
-          edits: s.edits + 1,
-          updated,
-        };
-      }),
-    [],
-  );
-  const act = useCallback(
-    (component: SurfaceComponent, base: string) => {
-      const event = (component.action as { event?: { name?: string; context?: unknown } } | undefined)?.event;
-      if (!event?.name || busy.current) return;
-      const now = latest.current;
-      const components = shown.current;
-      // The pressed row by its item's id where it has one, so the press state stays with it when the agent reorders the list.
-      const at = stableKey(now.model, base);
-      const key = instance(component.id, at);
-      if (failedChecks(component, now.model, base).length) {
-        setPressed((m) => new Map(m).set(key, { id: component.id, at }));
-        return;
-      }
-      busy.current = true;
-      setSending(key);
-      setFailed('');
-      setChanged('');
-      const press = {
-        surface_id: surface.surface_id,
-        name: event.name,
-        source_component_id: component.id,
-        context: actionContext(event.context, now.model, base),
-        base_path: base,
-      };
-      // The same press again after a lost answer is sent as it was, id and version included, so the server
-      // answers it once even if the card moved on since; different words or values make it a new press.
-      // The same row is the same item, wherever the agent moved it.
-      const sent = JSON.stringify({ ...press, base_path: at });
-      const body =
-        retry.current?.key === key && retry.current.sent === sent
-          ? retry.current.body
-          : { ...press, version: now.seen, request_id: newRequestId() };
-      retry.current = { key, sent, body };
-      onAction(body)
-        .then(
-          (sub) => {
-            if (sub && sub.status !== 'accepted' && sub.status !== 'queued') {
-              // Not taken: the owner's values stay as they are; only an uncertain outcome is worth the same id again.
-              if (sub.status !== 'uncertain') retry.current = null;
-              // This Button's earlier taken press no longer stands for its latest one.
-              setSent((s) => (s === key ? null : s));
-              setFailed(
-                sub.status === 'uncertain'
-                  ? 'it is not known whether the agent got it; check the conversation before pressing again'
-                  : sub.error || 'the thread did not take it',
-              );
-              return;
-            }
-            retry.current = null;
-            setSent(key);
-            setPressed(new Map());
-            // An edit made while the press was in flight is not in what was sent, so it stays protected.
-            // The server keeps a sent value at its path, without a new version, when the card is still at the
-            // version pressed and the first component bound at that path is an input. The next version then
-            // counts as the agent's change there only where it differs from the value sent.
-            setLocal((s) => {
-              let server = s.server;
-              if (s.seen === body.version)
-                for (const [k, v] of Object.entries(body.context)) {
-                  const p = boundPath((event.context as Model)[k], base);
-                  if (!p) continue;
-                  const first = components.find((c) => boundPath(c.value, base) === p);
-                  if (first && KEPT.has(first.component)) server = set(server, p, v);
-                }
-              // An edit is known by its count, which stays the same when a newer version moved it to another index.
-              const sentEdits = new Set(now.dirty.values());
-              return { ...s, dirty: new Map([...s.dirty].filter(([, n]) => !sentEdits.has(n))), server };
-            });
-          },
-          (err: unknown) => {
-            // A refusal is final, so the next press is a new one; a lost answer may have queued it, so that id is kept.
-            // A status of 0 is a request that got no answer at all.
-            if (err instanceof ApiError && err.status > 0 && err.status < 500) retry.current = null;
-            setSent((s) => (s === key ? null : s));
-            if (isStatus(err, 409)) setChanged(describeError(err));
-            else setFailed(describeError(err));
-          },
-        )
-        .finally(() => {
-          busy.current = false;
-          setSending(null);
-        });
-    },
-    [onAction, surface.surface_id],
-  );
-
-  // The failures of the blocked presses, as a key, so the sets below change only when the failures do.
-  const failures = JSON.stringify(
-    [...pressed].map(([key, { id, at }]) => {
-      const c = byId.get(id);
-      // A row the agent removed has nothing left to mark.
-      const base = keyPath(model, at);
-      const failed = c && base !== null ? failedChecks(c, model, base) : [];
-      return [
-        key,
-        failed.flatMap((f) => (f.path ? [f.path] : [])),
-        failed.length ? failed.find((f) => f.message)?.message || 'Fill in the required fields' : '',
-      ] as const;
-    }),
-  );
-  const { invalid, blocked } = useMemo(() => {
-    const list = JSON.parse(failures) as [string, string[], string][];
-    if (!list.length) return { invalid: NONE, blocked: NO_BLOCKS };
-    return {
-      invalid: new Set(list.flatMap(([, paths]) => paths)),
-      blocked: new Map(list.filter(([, , m]) => m).map(([key, , m]) => [key, m])),
-    };
-  }, [failures]);
   const shared = useMemo<Shared>(
-    () => ({ byId, title: titleId, write, act, media, sending, sent, invalid, blocked, updated: local.updated, reads }),
-    [byId, titleId, write, act, media, sending, sent, invalid, blocked, local.updated, reads],
+    () => ({ byId, title: titleId, write, act, media, sending, sent, invalid, blocked, updated, reads }),
+    [byId, titleId, write, act, media, sending, sent, invalid, blocked, updated, reads],
   );
   const connected = useConnectedLists(surface.components, model);
   const ctx: Ctx = { ...shared, shared, model, connected, sessionId, callId: surface.call_id };
@@ -369,7 +162,7 @@ export function SurfaceView({
       )}
       {/* Mounted with the card, so a screen reader hears when the agent changes a value the owner had edited. */}
       <p role="status" className="sr-only">
-        {local.updated.size ? 'Updated by the agent' : ''}
+        {updated.size ? 'Updated by the agent' : ''}
       </p>
     </section>
   );

@@ -2,16 +2,15 @@
 import { createContext, memo, useContext, useState, type CSSProperties, type ReactNode } from 'react';
 import type { SurfaceComponent } from '../../api';
 import { cn } from '../../lib/cn';
-import { children, get, isHeading, leadTitle, MAX_DEPTH, resolve, rowName, stableKey, text } from '../../lib/surface';
+import { sameProps } from '../../lib/sameProps';
+import { children, get, isHeading, leadTitle, MAX_DEPTH, rowName, stableKey, text } from '../../lib/surface';
 import { ConnectedSurfaceList } from '../ConnectedSurfaceList';
 import { Button } from '../ui/button';
-import { Chip } from '../ui/chip';
 import { Dialog } from '../ui/dialog';
-import { Meter } from '../ui/meter';
 import { Segmented } from '../ui/segmented';
 import { type Ctx, instance, type Place, INPUTS, type Part } from './shared';
-import { repeats, SurfaceImage } from './media';
-import { TONE, ICONS, SVG_PATH } from './signs';
+import { SurfaceAudio, SurfaceImage, SurfaceVideo } from './media';
+import { SurfaceIcon, SurfaceProgress, SurfaceStatus } from './signs';
 import { SurfaceField, SurfaceSlider, SurfaceCheck, SurfaceChoice, SurfaceDateTime } from './inputs';
 
 const JUSTIFY: Record<string, string> = {
@@ -318,113 +317,18 @@ export const Node = memo(
         return <SurfaceSlider ctx={ctx} c={c} base={base} weight={weight} place={place} name={name} />;
       case 'ChoicePicker':
         return <SurfaceChoice ctx={ctx} c={c} base={base} weight={weight} place={place} name={name} />;
-      case 'Status': {
-        const tone = TONE[String(resolve(c.tone, model, base)) as keyof typeof TONE] ?? TONE.neutral;
-        const Icon = tone.Icon;
-        return (
-          <Chip style={weight} tone={tone.chip} className="px-0">
-            {Icon ? (
-              <Icon aria-hidden="true" className="size-3.5" />
-            ) : (
-              <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-accent" />
-            )}
-            {text(c.label, model, base)}
-          </Chip>
-        );
-      }
-      case 'Progress': {
-        const raw = resolve(c.value, model, base);
-        // No value is not zero: a skipped or not yet reported job shows an empty track and a dash, never 0%.
-        const value = typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
-        const known = Number.isFinite(value);
-        const top = Number(resolve(c.max, model, base));
-        const max = top > 0 ? top : 100;
-        const own = text(c.label, model, base).trim();
-        // The component's own name is no label: the bar shows its share instead of repeating "Progress" on every row.
-        const label = own.toLowerCase() === 'progress' ? '' : own;
-        const share = known ? Math.min(1, Math.max(0, value / max)) : 0;
-        const shown = label || (known ? `${Math.round(share * 100)}%` : '—');
-        return (
-          <div
-            style={weight}
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={max}
-            aria-valuenow={known ? share * max : undefined}
-            aria-valuetext={known ? shown : label ? `${label}, no value` : 'No value'}
-            aria-label={label || 'Progress'}
-            className="flex min-w-24 flex-1 items-center gap-2.5"
-          >
-            <Meter share={share} fill={share >= 1 ? 'bg-success' : 'bg-accent'} className="flex-1" />
-            <span
-              className={cn(
-                'shrink-0 text-right text-caption text-muted tabular-nums',
-                label ? 'max-w-32 truncate' : 'w-9',
-              )}
-            >
-              {shown}
-            </span>
-          </div>
-        );
-      }
-      case 'Icon': {
-        const name =
-          c.name && typeof c.name === 'object' && !('@path' in c.name) ? c.name : resolve(c.name, model, base);
-        const svgPath = name && typeof name === 'object' ? (name as { svgPath?: unknown }).svgPath : undefined;
-        if (typeof svgPath === 'string' && SVG_PATH.test(svgPath)) {
-          return (
-            <svg
-              style={weight}
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="size-4 shrink-0 text-muted"
-            >
-              <path d={svgPath} />
-            </svg>
-          );
-        }
-        const Icon = typeof name === 'string' && Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
-        return Icon ? <Icon style={weight} aria-hidden="true" className="size-4 shrink-0 text-muted" /> : null;
-      }
+      case 'Status':
+        return <SurfaceStatus ctx={ctx} c={c} base={base} weight={weight} />;
+      case 'Progress':
+        return <SurfaceProgress ctx={ctx} c={c} base={base} weight={weight} />;
+      case 'Icon':
+        return <SurfaceIcon ctx={ctx} c={c} base={base} weight={weight} />;
       case 'Image':
         return <SurfaceImage ctx={ctx} c={c} base={base} weight={weight} />;
-      case 'Video': {
-        const url = text(c.url, model, base);
-        const poster = text(c.posterUrl, model, base);
-        // An agent's clip has no captions to offer, as in the file preview (common.tsx).
-        // At the clip's own shape (no bars beside it), up to the column's width and 320px high.
-        return url ? (
-          // eslint-disable-next-line jsx-a11y/media-has-caption
-          <video
-            style={weight}
-            controls
-            preload="metadata"
-            src={ctx.media(url)}
-            poster={poster ? ctx.media(poster) : undefined}
-            className="block max-h-80 w-auto max-w-full min-w-0 self-start rounded-md bg-sunken"
-          />
-        ) : null;
-      }
-      case 'AudioPlayer': {
-        const url = text(c.url, model, base);
-        const description = text(c.description, model, base);
-        // A description that repeats the caption just above says it once.
-        const shown = description && !(name && repeats(name, description)) ? description : '';
-        return url ? (
-          <div style={weight} className="flex min-w-0 flex-col gap-1">
-            {shown && <span className="text-caption text-muted">{shown}</span>}
-            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-            <audio
-              controls
-              preload="metadata"
-              src={ctx.media(url)}
-              aria-label={description || name || 'Audio'}
-              className="h-10 w-full min-w-0"
-            />
-          </div>
-        ) : null;
-      }
+      case 'Video':
+        return <SurfaceVideo ctx={ctx} c={c} base={base} weight={weight} />;
+      case 'AudioPlayer':
+        return <SurfaceAudio ctx={ctx} c={c} base={base} weight={weight} name={name} />;
       case 'Modal':
         return <SurfaceModal ctx={ctx} c={c} base={base} depth={depth} weight={weight} />;
       case 'DateTimeInput':
@@ -433,14 +337,8 @@ export const Node = memo(
         return null;
     }
   },
-  (a, b) =>
-    a.id === b.id &&
-    a.base === b.base &&
-    a.depth === b.depth &&
-    a.place === b.place &&
-    a.name === b.name &&
-    a.ctx.shared === b.ctx.shared &&
-    scope(a) === scope(b),
+  // The context is new with every keystroke: what a node draws from it is the shared part and its own scope of the model.
+  (a, b) => sameProps(a, b, { ctx: (x, y) => x.shared === y.shared && scope(a) === scope(b) }),
 );
 
 /**

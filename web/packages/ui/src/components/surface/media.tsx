@@ -6,7 +6,7 @@ import { Note } from '../common';
 import type { Part } from './shared';
 
 /** Two lines that say the same thing: every word of one is in the other ("Voice note", "Release voice note"). */
-export function repeats(a: string, b: string) {
+function repeats(a: string, b: string) {
   const words = (s: string) =>
     s
       .toLowerCase()
@@ -53,4 +53,46 @@ export function SurfaceImage({ ctx, c, base, weight }: Part) {
       className={cn('block h-auto min-w-0 rounded-md bg-sunken', IMAGE_SIZE[variant], fit)}
     />
   );
+}
+
+/** A clip with its own controls. */
+export function SurfaceVideo({ ctx, c, base, weight }: Part) {
+  const { model } = ctx;
+  const url = text(c.url, model, base);
+  const poster = text(c.posterUrl, model, base);
+  // An agent's clip has no captions to offer, as in the file preview (common.tsx).
+  // At the clip's own shape (no bars beside it), up to the column's width and 320px high.
+  return url ? (
+    // eslint-disable-next-line jsx-a11y/media-has-caption
+    <video
+      style={weight}
+      controls
+      preload="metadata"
+      src={ctx.media(url)}
+      poster={poster ? ctx.media(poster) : undefined}
+      className="block max-h-80 w-auto max-w-full min-w-0 self-start rounded-md bg-sunken"
+    />
+  ) : null;
+}
+
+/** A sound with its description, unless the caption above says it. */
+export function SurfaceAudio({ ctx, c, base, weight, name }: Part) {
+  const { model } = ctx;
+  const url = text(c.url, model, base);
+  const description = text(c.description, model, base);
+  // A description that repeats the caption just above says it once.
+  const shown = description && !(name && repeats(name, description)) ? description : '';
+  return url ? (
+    <div style={weight} className="flex min-w-0 flex-col gap-1">
+      {shown && <span className="text-caption text-muted">{shown}</span>}
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+      <audio
+        controls
+        preload="metadata"
+        src={ctx.media(url)}
+        aria-label={description || name || 'Audio'}
+        className="h-10 w-full min-w-0"
+      />
+    </div>
+  ) : null;
 }
