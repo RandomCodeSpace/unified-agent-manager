@@ -13,7 +13,6 @@ import {
   createContext,
   memo,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -62,7 +61,7 @@ import {
   type SubagentCounts,
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
-import { Num, StepDots, SubagentIdleIcon, clockTime, useApp } from './common';
+import { Num, StepDots, SubagentIdleIcon, clockTime, useApp, useSecond } from './common';
 import { SubagentRetry } from './StatusLine';
 import { Blocks } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
@@ -585,24 +584,13 @@ export function rowSummary(d: Summaries, s: Subagent, interactions: readonly Int
 }
 export const needsYou = (caption: string) => caption.startsWith('Needs ');
 
-/** The time now, every second while `on`. */
-function useNow(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [on]);
-  return now;
-}
-
 /** How long it (a subagent or one of its runs) took, or, while it runs, how long it has been running (in `activity`). */
 export function Took({
   subagent: s,
   className,
 }: Readonly<{ subagent: Pick<Subagent, 'status' | 'started_at' | 'ended_at'>; className?: string }>) {
   const running = s.status === 'running';
-  const now = useNow(running && !!s.started_at);
+  const now = useSecond(running && !!s.started_at);
   let text = s.started_at && s.ended_at ? duration(s.started_at, s.ended_at) : null;
   // A running clock counts whole seconds, as the strip's live line does (`liveClock`): the two agree on one command.
   if (running && s.started_at) text = formatMs(Math.floor(Math.max(0, now - ms(s.started_at)) / 1000) * 1000);

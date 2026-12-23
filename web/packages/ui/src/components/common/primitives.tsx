@@ -214,6 +214,17 @@ export function useLate(active: boolean, ms: number): boolean {
   return active && late;
 }
 
+/** The time now, again each second while `on`. */
+export function useSecond(on = true): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [on]);
+  return now;
+}
+
 /** Re-renders once a minute so relative times stay honest. */
 export function useMinuteTick(): number {
   const [tick, setTick] = useState(0);

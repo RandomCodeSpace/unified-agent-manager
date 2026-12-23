@@ -544,13 +544,11 @@ func TestNoProjectRefusesGitInit(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	a, b := newScratchThread(t, m, prov), newScratchThread(t, m, prov)
-	before, err := m.GitState(t.Context(), a.ID)
+	initErr := m.GitInit(t.Context(), a.ID)
+	repo, _, err := openRepo(t.Context(), b.Workdir)
 	noErr(t, err)
-	_, initErr := m.GitInit(t.Context(), a.ID)
-	after, err := m.GitState(t.Context(), b.ID)
-	noErr(t, err)
-	if before.CanInit || statusOf(initErr) != http.StatusConflict || after.Repo {
-		t.Fatalf("can init = %v, init error = %v, sibling in repository = %v", before.CanInit, initErr, after.Repo)
+	if statusOf(initErr) != http.StatusConflict || repo != nil {
+		t.Fatalf("init error = %v, sibling in repository = %v", initErr, repo != nil)
 	}
 }
 

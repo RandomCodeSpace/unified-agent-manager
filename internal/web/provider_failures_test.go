@@ -535,24 +535,6 @@ func TestCommandRefusedWhenTheProviderCannotRunIt(t *testing.T) {
 	}
 }
 
-// A follow-up to a subagent whose conversation the provider closed is
-// refused and not recorded, so a retry asks the provider again.
-func TestSubagentFollowUpToAClosedConversationIsRefused(t *testing.T) {
-	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	sum, conv := idleSubagent(t, m, prov)
-	conv.SetPromptSubagentHook(func(context.Context, string, string) error { return agentapi.ErrClosed })
-	rid := mustUUID(t)
-	for range 2 {
-		if _, err := m.PromptSubagent(sum.ID, "target", "more", rid); statusOf(err) != http.StatusConflict || err.Error() != "the provider conversation is closed" {
-			t.Fatalf("follow-up = %v", err)
-		}
-	}
-	if prompts := conv.SubagentPrompts(); len(prompts) != 2 {
-		t.Fatalf("provider follow-ups = %+v", prompts)
-	}
-}
-
 // A permission request raised by a runtime that then failed to open waits
 // with no conversation to take it: a steer is rejected, and answering
 // expires the request instead.

@@ -53,7 +53,7 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldP
 	if oldPath != "" {
 		paths = append(paths, oldPath)
 	}
-	mine, _, _ := m.taskFiles(t.session, repo.top)
+	mine, _ := m.taskFiles(t.session, repo.top)
 	sources := map[string]string{}
 	for _, p := range paths {
 		if !mine[p] {
@@ -75,7 +75,7 @@ func (m *Manager) RevertChange(ctx context.Context, id, path, hunk, digest, oldP
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because uam could not read what another thread in this folder edited; revert one hunk instead"}
 		}
-		if _, others, _ := m.taskFiles(t.session, repo.top); slices.ContainsFunc(paths, func(p string) bool { return others[p] }) {
+		if _, others := m.taskFiles(t.session, repo.top); slices.ContainsFunc(paths, func(p string) bool { return others[p] }) {
 			return &Error{Status: http.StatusConflict, Code: codeSharedFolder,
 				Message: "cannot revert the whole file because another thread in this folder also edited it; revert one hunk instead"}
 		}

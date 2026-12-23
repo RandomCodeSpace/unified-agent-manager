@@ -45,7 +45,6 @@ type conversation struct {
 	links            requestLinks
 	stoppedSubagents map[string]bool
 	assistedModel    string // the reviewer of the assisted mode last applied, "" in manual
-	prompting        string // the agent PromptSubagent is sending a follow-up to
 	tr               *transcript
 	subs             *subagentLog
 	turnErr          string

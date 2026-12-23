@@ -49,6 +49,7 @@ import { Picker } from './Picker';
 import { PriceCells, PriceHead, costNotes } from './modelPrices';
 import {
   ASSISTED_RISKS,
+  MODE_TEXT,
   CHOICE_ICON,
   CHOICE_LABEL,
   LIMITS_TEXT,
@@ -68,12 +69,6 @@ import {
   type NewTask,
 } from './shared';
 
-/** What each permission lets through, in the settings menu: also what the owner cannot guess from its name. */
-const MODE_LINE = {
-  safe: 'Asks before risky actions.',
-  assisted: 'gpt-6-luna allows what it approves; the rest ask you. Each review is a model call.',
-  yolo: 'Approves eligible requests by itself. The main agent can also work across projects, create folders and register projects.',
-} as const;
 /** The tone of a permission that lets something through without asking; Safe has none. */
 const PERMISSION_TONE: Partial<Record<PermissionMode | 'unknown', string>> = {
   unknown: 'text-warning',
@@ -292,7 +287,7 @@ function ComposerToolbarView({
         );
   const yoloDescription = allowedOnSwitch.length ? (
     <>
-      {MODE_LINE.yolo}
+      {MODE_TEXT.yolo}
       <span className="mt-1 flex items-start gap-1 text-warning">
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
         Also allows {allowedOnSwitch.length === 1 ? '1 waiting request' : `${allowedOnSwitch.length} waiting requests`}
@@ -304,20 +299,20 @@ function ComposerToolbarView({
       ))}
     </>
   ) : (
-    MODE_LINE.yolo
+    MODE_TEXT.yolo
   );
   // "Allow for this session" grants bypass Safe and Assisted; in Allow all they allow nothing more, so they are not listed.
   const grants =
     newTask || subagent || mode === 'yolo' ? [] : sessionGrants(session.interactions, session.grants_cleared_at);
   const modeChoices: Choice[] = [
-    { value: 'safe', label: 'Safe', description: MODE_LINE.safe },
+    { value: 'safe', label: 'Safe', description: MODE_TEXT.safe },
     // Opt-in where the provider supports it; a Task already in it keeps showing it. A runtime that refused it shows why, disabled.
     ...(session.capabilities.assisted_permissions || mode === 'assisted' || session.capabilities.assisted_unavailable
       ? [
           {
             value: 'assisted',
             label: 'Assisted',
-            description: session.capabilities.assisted_unavailable ?? MODE_LINE.assisted,
+            description: session.capabilities.assisted_unavailable ?? MODE_TEXT.assisted,
             disabled: !!session.capabilities.assisted_unavailable && mode !== 'assisted',
           },
         ]

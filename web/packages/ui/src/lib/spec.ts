@@ -6,7 +6,6 @@ import type {
   Settings,
   SpecFeature,
   SpecIssue,
-  SpecHook,
   SpecNext,
   SpecProblem,
   SpecSetup,
@@ -448,14 +447,6 @@ export function commandWord(command: string): string {
   if (Object.hasOwn(COMMAND_WORDS, name)) return COMMAND_WORDS[name];
   const words = name.replaceAll('-', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/**
- * The optional extension hooks offered at the Thread's current step boundary, which auto-run leaves for the owner to
- * run from More steps; none with Settings → SDD's extension steps off or before the service reads them.
- */
-export function offeredHooks(state: SpecState | null): SpecHook[] {
-  return state?.feature?.offered ?? [];
 }
 
 /**

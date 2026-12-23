@@ -1,8 +1,6 @@
 package copilot
 
 import (
-	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -50,75 +48,6 @@ func TestWebSubagentRunsSpawnThenComplete(t *testing.T) {
 	recorded := history([]copilot.SessionEvent{start, agentEv("done", "agent-1", &rpc.SubagentFailedData{ToolCallID: "call_1", Error: "boom"})})
 	if runs := recorded.Subagents[0].Runs; len(runs) != 1 || runs[0].Status != agentapi.SubagentFailed || runs[0].Trigger != agentapi.SubagentTriggerSpawn {
 		t.Fatalf("recorded runs = %+v", runs)
-	}
-}
-
-func TestWebSubagentFollowUpsAddUserRuns(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	h := openWeb(t)
-	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-	if got := runsOf(t, h); got != "spawn:idle" {
-		t.Fatalf("runs = %s", got)
-	}
-	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeSync))
-	before := time.Now()
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "again"); err != nil {
-		t.Fatal(err)
-	}
-	sa := h.sink.subagent("agent-1")
-	if got := runsOf(t, h); got != "spawn:idle,user:running" || sa.Runs[1].StartedAt.Before(before) {
-		t.Fatalf("runs = %s, %+v", got, sa.Runs)
-	}
-	// The follow-up's own turn is not another run.
-	turn := agentEv("f2", "agent-1", &rpc.AssistantTurnStartData{TurnID: "1"})
-	turn.Timestamp = time.Now().Add(time.Second)
-	h.fs.onEvent(turn)
-	settleTasks(t, h, 2)
-	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-	h.fs.onEvent(ev("bg", &rpc.SessionBackgroundTasksChangedData{}))
-	settleTasks(t, h, 3)
-	if got := runsOf(t, h); got != "spawn:idle,user:idle" {
-		t.Fatalf("runs = %s", got)
-	}
-	// An uncertain follow-up may have arrived: it runs too.
-	h.fs.subMessageErr = errors.New("connection reset")
-	h.fs.setTasks(agentTaskInfo("agent-1", rpc.TaskStatusRunning, rpc.TaskExecutionModeSync))
-	if err := h.conv.PromptSubagent(ctx, "agent-1", "third"); !errors.Is(err, agentapi.ErrSubmissionUncertain) {
-		t.Fatalf("PromptSubagent = %v", err)
-	}
-	settleTasks(t, h, 4)
-	if got := runsOf(t, h); got != "spawn:idle,user:idle,user:running" {
-		t.Fatalf("runs = %s", got)
-	}
-	// A refused follow-up adds none.
-	h2 := openWeb(t)
-	finish(t, h2, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-	refused := "not accepting"
-	h2.fs.subMessageResult = &rpc.TasksSendMessageResult{Error: &refused}
-	if err := h2.conv.PromptSubagent(ctx, "agent-1", "hi"); err == nil {
-		t.Fatal("refused follow-up succeeded")
-	}
-	if got := runsOf(t, h2); got != "spawn:idle" {
-		t.Fatalf("runs after a refusal = %s", got)
-	}
-}
-
-// The subagent's turn can start before PromptSubagent hears back from the
-// CLI. That run is still the follow-up's.
-func TestWebSubagentTurnDuringFollowUpSendIsUserRun(t *testing.T) {
-	t.Parallel()
-	h := openWeb(t)
-	finish(t, h, agentTaskInfo("agent-1", rpc.TaskStatusIdle, rpc.TaskExecutionModeSync))
-	turn := agentEv("f1", "agent-1", &rpc.AssistantTurnStartData{TurnID: "0"})
-	turn.Timestamp = time.Now().Add(time.Second)
-	h.fs.subMessageHook = func() { h.fs.onEvent(turn) }
-	if err := h.conv.PromptSubagent(context.Background(), "agent-1", "again"); err != nil {
-		t.Fatal(err)
-	}
-	settleTasks(t, h, 2)
-	if got, sa := runsOf(t, h), h.sink.subagent("agent-1"); got != "spawn:idle,user:running" || !sa.Runs[1].StartedAt.Equal(turn.Timestamp) {
-		t.Fatalf("runs = %s, %+v", got, sa.Runs)
 	}
 }
 

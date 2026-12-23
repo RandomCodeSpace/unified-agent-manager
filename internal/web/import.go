@@ -138,47 +138,6 @@ func (m *Manager) Previous(projectID string) ([]PreviousConversation, error) {
 	return out[:min(len(out), maxPrevious)], nil
 }
 
-// PreviousCounts lists each provider once without holder checks. Counts use
-// the same cap and linked-conversation exclusions as the Project list.
-func (m *Manager) PreviousCounts(ctx context.Context) (map[string]int, error) {
-	m.mu.Lock()
-	names := m.importersLocked()
-	projects := make(map[string]string, len(m.projects))
-	for id, p := range m.projects {
-		if !p.Scratch { // No Project refuses imports.
-			projects[id] = p.Dir
-		}
-	}
-	m.mu.Unlock()
-	out := make(map[string]int, len(projects))
-	for id := range projects {
-		out[id] = 0
-	}
-	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
-	defer cancel()
-	for _, name := range names {
-		listed, err := m.listPrevious(ctx, m.providers[name], "")
-		if err != nil {
-			return nil, err
-		}
-		m.mu.Lock()
-		seen := map[string]bool{}
-		for _, c := range listed {
-			if seen[c.ID] || !store.ValidProviderSessionID(c.ID) || m.linkedLocked(name, c.ID) {
-				continue
-			}
-			seen[c.ID] = true
-			for id, dir := range projects {
-				if c.Workdir == dir && out[id] < maxPrevious {
-					out[id]++
-				}
-			}
-		}
-		m.mu.Unlock()
-	}
-	return out, nil
-}
-
 // previousOf lists at most maxPrevious previous sessions of one provider for
 // dir, with their in-use marks.
 func (m *Manager) previousOf(name, dir string) ([]PreviousConversation, error) {

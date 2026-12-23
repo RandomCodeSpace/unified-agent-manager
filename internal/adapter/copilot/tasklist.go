@@ -19,13 +19,6 @@ import (
 // again. Tests shorten it.
 var webTasksRetry = 15 * time.Second
 
-// watchLocked has the task list settle agentID from now on. A non-zero sent
-// ignores task-list entries that ended before that follow-up.
-func (c *conversation) watchLocked(agentID string, sent time.Time) {
-	c.watch[agentID] = sent
-	c.checkTasksLocked()
-}
-
 // checkTasksLocked reads background shells and watched agents on its own
 // goroutine: a request made on the event goroutine stalls the connection its
 // answer arrives on. One read runs at a time; asking during it adds one more.

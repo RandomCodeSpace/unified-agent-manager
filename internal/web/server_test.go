@@ -472,7 +472,6 @@ func TestJSONRoutesRefuseMalformedBodies(t *testing.T) {
 		{http.MethodPatch, task},
 		{http.MethodPost, task + "/prompt"},
 		{http.MethodPost, task + "/command"},
-		{http.MethodPost, task + "/subagents/helper/prompt"},
 		{http.MethodPost, task + "/interactions/p1"},
 	} {
 		for _, body := range []string{`{"name":`, `{"name":"x"} {}`} {
@@ -525,16 +524,16 @@ func TestRoutesReportFailures(t *testing.T) {
 		t.Fatalf("unreadable upload = %d %s", w.Code, w.Body)
 	}
 
-	// A provider that cannot list its previous sessions fails the counts.
-	m, prov, _, _ := importManager(t)
+	// A provider that cannot list its previous sessions fails the list.
+	m, prov, _, p := importManager(t)
 	imp, err := NewServer(ServerConfig{Manager: m, Token: testToken, Assets: fstest.MapFS{"index.html": {Data: []byte("app")}}})
 	noErr(t, err)
 	t.Cleanup(imp.Close)
 	prov.SetPrevious(nil, errors.New("listing failed"))
 	its := &testServer{srv: imp, m: m, prov: prov}
-	w = its.do(http.MethodGet, "/api/previous/counts", "", withCookie(its))
+	w = its.do(http.MethodGet, "/api/projects/"+p.ID+"/previous", "", withCookie(its))
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "could not list previous") {
-		t.Fatalf("previous counts = %d %s", w.Code, w.Body)
+		t.Fatalf("previous = %d %s", w.Code, w.Body)
 	}
 
 	// Once the service shuts down, no event stream starts.

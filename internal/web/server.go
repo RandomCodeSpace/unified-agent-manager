@@ -305,7 +305,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/projects/{id}/step-agents", s.handleStepAgents)
 	mux.HandleFunc("GET /api/step-agents", s.handleStepAgents)
 	mux.HandleFunc("GET /api/projects/{id}/skills", s.handleSkillOptions)
-	mux.HandleFunc("GET /api/previous/counts", s.handlePreviousCounts)
 	mux.HandleFunc("POST /api/projects/{id}/previous/{conversation_id}/import", s.handleImport)
 	mux.HandleFunc("GET /api/sessions", s.handleList)
 	mux.HandleFunc("POST /api/sessions", s.handleCreate)
@@ -319,7 +318,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/subagents/{agent_id}/cancel", s.handleCancelSubagent)
 	mux.HandleFunc("POST /api/sessions/{id}/background-tasks/{task_id}/cancel", s.handleCancelBackgroundTask)
 	mux.HandleFunc("GET /api/sessions/{id}/background-tasks/{task_id}/output", s.handleBackgroundOutput)
-	mux.HandleFunc("POST /api/sessions/{id}/subagents/{agent_id}/prompt", s.handlePromptSubagent)
 	mux.HandleFunc("POST /api/sessions/{id}/prompt", s.handlePrompt)
 	mux.HandleFunc("POST /api/sessions/{id}/command", s.handleCommand)
 	mux.HandleFunc("GET /api/sessions/{id}/commands", s.handleCommands)
@@ -386,7 +384,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/changes/file", s.handleFileChange)
 	mux.HandleFunc("POST /api/sessions/{id}/changes/revert", s.handleRevertChange)
 	s.registerGitLabRoutes(mux)
-	mux.HandleFunc("GET /api/sessions/{id}/git", s.handleGitState)
 	mux.HandleFunc("POST /api/sessions/{id}/git/init", s.handleGitInit)
 	mux.HandleFunc("POST /api/sessions/{id}/git/branch", s.handleSwitchBranch)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
@@ -1031,10 +1028,6 @@ func (s *Server) handlePrevious(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK)(s.m.Previous(r.PathValue("id")))
 }
 
-func (s *Server) handlePreviousCounts(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(s.m.PreviousCounts(r.Context()))
-}
-
 // handleImport imports a previous conversation as a Task. The body, if any,
 // is ignored.
 func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -1469,17 +1462,6 @@ func writeNoContent(w http.ResponseWriter, err error) {
 
 func (s *Server) handleCancelSubagent(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK)(s.m.CancelSubagent(r.PathValue("id"), r.PathValue("agent_id")))
-}
-
-func (s *Server) handlePromptSubagent(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Text      string `json:"text"`
-		RequestID string `json:"request_id"`
-	}
-	if !decodeBody(w, r, &body) {
-		return
-	}
-	respond(w, http.StatusAccepted)(s.m.PromptSubagent(r.PathValue("id"), r.PathValue("agent_id"), body.Text, body.RequestID))
 }
 
 func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {

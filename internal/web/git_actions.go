@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -35,40 +34,6 @@ const (
 
 	codeGitBusy = "git_busy"
 )
-
-// GitFile is a changed file of the repository. Mine is set when this Task's
-// edit tools touched it; OtherTask when another Task's did and this one's
-// did not. Both come from the Tasks' edit records (task_changes.go).
-type GitFile struct {
-	ChangedFile
-	Mine      bool `json:"mine,omitempty"`
-	OtherTask bool `json:"other_task,omitempty"`
-}
-
-// GitState is what the commit panel shows for a Task's repository.
-type GitState struct {
-	// Repo is false when the Task's directory is in no repository; Reason
-	// then says why, and CanInit whether "Set up git here" may run.
-	Repo    bool   `json:"repo"`
-	Reason  string `json:"reason,omitempty"`
-	CanInit bool   `json:"can_init,omitempty"`
-	// Branch is empty when HEAD is detached. Upstream is the branch's
-	// upstream, such as origin/main; Ahead and Behind count commits against
-	// it as last fetched. Remote is whether Push has somewhere to go.
-	Branch   string `json:"branch,omitempty"`
-	Upstream string `json:"upstream,omitempty"`
-	Ahead    int    `json:"ahead"`
-	Behind   int    `json:"behind"`
-	Remote   bool   `json:"remote"`
-	// HasCommits is false before the first commit.
-	HasCommits bool      `json:"has_commits"`
-	Files      []GitFile `json:"files"`
-	// TaskFilesKnown is false when this Task's edits from before its history
-	// was read may be missing (after a restart), so Mine may be incomplete.
-	TaskFilesKnown bool `json:"task_files_known"`
-	// Busy says why write actions are refused now; empty when they may run.
-	Busy string `json:"busy,omitempty"`
-}
 
 // gitTarget is a Task's directory and Project for a git action.
 type gitTarget struct {
@@ -94,94 +59,11 @@ func (m *Manager) gitTarget(id string) (gitTarget, error) {
 	return t, nil
 }
 
-// GitState reads the Task's repository: its branch, its changed files with
-// whose they are, and whether write actions may run now.
-func (m *Manager) GitState(ctx context.Context, id string) (GitState, error) {
-	t, err := m.gitTarget(id)
-	if err != nil {
-		return GitState{}, err
-	}
-	out := GitState{Files: []GitFile{}}
-	repo, reason, err := openRepo(ctx, t.workdir)
-	if err != nil {
-		return out, err
-	}
-	if repo == nil {
-		out.Reason = reason
-		if t.scratch {
-			return out, nil
-		}
-		_, noGit := readBranch(ctx, t.projectDir)
-		out.CanInit = noGit == noGitRepository
-		out.Busy = m.repoBusy(t.projectDir)
-		return out, nil
-	}
-	out.Repo, out.HasCommits = true, repo.hasHead
-	if err := repo.branchState(ctx, &out); err != nil {
-		return out, err
-	}
-	changes, err := repo.listing(ctx)
-	if err != nil {
-		return out, err
-	}
-	mine, others, known := m.taskFiles(t.session, repo.top)
-	out.TaskFilesKnown = known
-	for _, f := range changes.Files {
-		out.Files = append(out.Files, GitFile{ChangedFile: f, Mine: mine[f.Path], OtherTask: !mine[f.Path] && others[f.Path]})
-	}
-	out.Busy = m.repoBusy(repo.top)
-	return out, nil
-}
-
-// branchState fills the branch, its upstream, how far apart they are, and
-// whether there is a remote to push to.
-func (r *gitRepo) branchState(ctx context.Context, out *GitState) error {
-	// The headers come first; the tracked changes after them are not read.
-	status, code, stderr, err := runGit(ctx, r.git, r.top, 64<<10, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no")
-	if err != nil {
-		return err
-	}
-	if code != 0 {
-		return newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
-	}
-	for _, rec := range strings.Split(string(status), "\x00") {
-		header, ok := strings.CutPrefix(rec, "# branch.")
-		if !ok {
-			continue
-		}
-		key, value, _ := strings.Cut(header, " ")
-		switch key {
-		case "head":
-			if value != "(detached)" {
-				out.Branch = clipRunes(displaytext.Sanitize(value), maxNameRunes)
-			}
-		case "upstream":
-			out.Upstream = clipRunes(displaytext.Sanitize(value), maxNameRunes)
-		case "ab":
-			for f := range strings.FieldsSeq(value) {
-				n, _ := strconv.Atoi(f[1:])
-				if f[0] == '+' {
-					out.Ahead = n
-				} else {
-					out.Behind = n
-				}
-			}
-		}
-	}
-	remotes, code, _, err := runGit(ctx, r.git, r.top, 64<<10, "remote")
-	if err != nil {
-		return err
-	}
-	out.Remote = out.Upstream != "" || code == 0 && slices.Contains(strings.Fields(string(remotes)), "origin")
-	return nil
-}
-
-// taskFiles returns the repository paths the Task s's edit tools touched,
-// those other Tasks' touched, and whether s's edits are known in full. They
-// come from the Tasks' edit records, which outlive trimmed and evicted
-// transcripts; archived Tasks and branches that ran no turn of their own
+// taskFiles returns the repository paths the Task s's edit tools touched and
+// those other Tasks' touched. They come from the Tasks' edit records, which
+// outlive trimmed and evicted transcripts; archived Tasks and branches that ran no turn of their own
 // (inheritedOnly) do not count as others.
-func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]bool, known bool) {
+func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]bool) {
 	type work struct {
 		dir   string
 		paths []string
@@ -189,7 +71,6 @@ func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]
 	var own work
 	var rest []work
 	m.mu.Lock()
-	known = s.editsKnown
 	for _, o := range m.sessions {
 		if o.removed || len(o.edits) == 0 || o != s && (o.stage == StageArchived || o.inheritedOnly()) {
 			continue
@@ -215,7 +96,7 @@ func (m *Manager) taskFiles(s *webSession, top string) (mine, others map[string]
 	for _, w := range rest {
 		resolve(w.dir, w.paths, others)
 	}
-	return mine, others, known
+	return mine, others
 }
 
 // tasksIn returns the Tasks, not removed, for which pick holds and whose
@@ -360,33 +241,33 @@ func (m *Manager) openWriteRepo(ctx context.Context, id string) (gitTarget, *git
 }
 
 // GitInit sets up a repository in the Task's Project directory, only when
-// git says that directory is in none, and re-reads the Project's git state.
-func (m *Manager) GitInit(ctx context.Context, id string) (GitState, error) {
+// git says that directory is in none, and re-reads the Project's branch.
+func (m *Manager) GitInit(ctx context.Context, id string) error {
 	t, err := m.gitTarget(id)
 	if err != nil {
-		return GitState{}, err
+		return err
 	}
 	if t.scratch {
-		return GitState{}, newError(http.StatusConflict, "git cannot be set up in No Project")
+		return newError(http.StatusConflict, "git cannot be set up in No Project")
 	}
 	switch _, noGit := readBranch(ctx, t.projectDir); noGit {
 	case noGitRepository:
 	case noGitInstalled:
-		return GitState{}, newError(http.StatusConflict, gitNotInstalled)
+		return newError(http.StatusConflict, gitNotInstalled)
 	default:
-		return GitState{}, newError(http.StatusConflict, "this folder is already in a Git repository")
+		return newError(http.StatusConflict, "this folder is already in a Git repository")
 	}
 	unlock, err := m.beginWrite(t.projectDir)
 	if err != nil {
-		return GitState{}, err
+		return err
 	}
 	defer unlock()
 	if _, err := runGitWrite(ctx, t.projectDir, nil, "init"); err != nil {
-		return GitState{}, gitFailed("git init failed", err)
+		return gitFailed("git init failed", err)
 	}
 	log.Info("git repository initialised from the web", "session", id, "project", t.projectID)
 	m.refreshBranches(ctx, true, t.projectID)
-	return m.GitState(ctx, id)
+	return nil
 }
 
 func plural(n int, one, many string) string {
@@ -475,15 +356,11 @@ func lookGit() (string, error) {
 
 // The handlers.
 
-func (s *Server) handleGitState(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(s.m.GitState(r.Context(), r.PathValue("id")))
-}
-
 func (s *Server) handleGitInit(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptionalBody(w, r, &struct{}{}) {
 		return
 	}
-	respond(w, http.StatusOK)(s.m.GitInit(r.Context(), r.PathValue("id")))
+	writeNoContent(w, s.m.GitInit(r.Context(), r.PathValue("id")))
 }
 
 // tailBuffer keeps the last limit bytes written to it.

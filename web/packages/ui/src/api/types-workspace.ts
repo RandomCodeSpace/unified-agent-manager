@@ -305,49 +305,6 @@ export interface TurnEvidence {
   since?: { text: string; ids: string[] };
 }
 
-/** A changed file of the Task's repository, with whose edit tools touched it. */
-export interface GitFile extends ChangeFile {
-  /** This Task's edit tools touched it. */
-  mine?: boolean;
-  /** Another Task's edit tools touched it and this Task's did not. */
-  other_task?: boolean;
-}
-
-/** The Task's repository as the commit panel shows it (`GET /api/sessions/{id}/git`). */
-export interface GitState {
-  /** False when the Task's folder is in no repository: `reason` says why, `can_init` whether "Set up git here" may run. */
-  repo: boolean;
-  reason?: string;
-  can_init?: boolean;
-  /** Absent when HEAD is detached. */
-  branch?: string;
-  /** The branch's upstream, e.g. `origin/main`; ahead/behind count against it as last fetched. */
-  upstream?: string;
-  ahead: number;
-  behind: number;
-  /** Whether Push has somewhere to go: an upstream, or a remote named origin. */
-  remote: boolean;
-  has_commits: boolean;
-  files: GitFile[];
-  /** False when edits from before the Task's history was read may be unknown (after a restart), so `mine` may be incomplete. */
-  task_files_known: boolean;
-  /** Why commit, push, pull and set-up are refused now (a Task in the repository could still be writing); absent when they may run. */
-  busy?: string;
-}
-
-export interface GitResult {
-  summary: string;
-  commit?: string;
-  output?: string;
-}
-
-/** A commit message the Utility model drafted; `conventional` says the repository's recent subjects use Conventional Commits. */
-export interface CommitDraft {
-  message: string;
-  conventional: boolean;
-  model: string;
-}
-
 export interface FileDiff {
   counts_unknown?: boolean;
   binary?: boolean;

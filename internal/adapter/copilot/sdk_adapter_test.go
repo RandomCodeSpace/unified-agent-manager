@@ -318,13 +318,10 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 		t.Fatal("Quota hid a failure")
 	}
 
-	// A workdir filters the listing by working directory; none lists all.
+	// The listing is filtered by working directory.
 	rt.set("session.list", `{"sessions":[{"sessionId":"s-9","startTime":"2026-09-01T00:00:00Z","modifiedTime":"2026-09-01T00:00:00Z","isRemote":false}]}`)
-	if listed, err := a.ListSessions(ctx, ""); err != nil || len(listed) != 1 || listed[0].SessionID != "s-9" || rt.last("session.list")["filter"] != nil {
-		t.Fatalf("ListSessions all = %+v, %v, params %v", listed, err, rt.last("session.list"))
-	}
-	if _, err := a.ListSessions(ctx, "/work"); err != nil || !reflect.DeepEqual(rt.last("session.list")["filter"], map[string]any{"cwd": "/work"}) {
-		t.Fatalf("ListSessions /work err %v, params %v", err, rt.last("session.list"))
+	if listed, err := a.ListSessions(ctx, "/work"); err != nil || len(listed) != 1 || listed[0].SessionID != "s-9" || !reflect.DeepEqual(rt.last("session.list")["filter"], map[string]any{"cwd": "/work"}) {
+		t.Fatalf("ListSessions = %+v, %v, params %v", listed, err, rt.last("session.list"))
 	}
 
 	rt.set("sessions.checkInUse", `{"inUse":["s-9"]}`)
@@ -409,15 +406,6 @@ func TestSDKSessionAdapterRequests(t *testing.T) {
 		t.Fatalf("refused ReadTaskOutput = %v, want a rejection", err)
 	}
 
-	// A JSON-RPC error answer is a refusal: nothing was accepted.
-	rt.set("session.tasks.sendMessage", `{"sent":true}`)
-	if res, err := s.MessageSubagent(ctx, "agent-1", "more"); err != nil || !res.Sent || rt.last("session.tasks.sendMessage")["message"] != "more" {
-		t.Fatalf("MessageSubagent = %+v, %v", res, err)
-	}
-	rt.fail("session.tasks.sendMessage", "agent is done")
-	if _, err := s.MessageSubagent(ctx, "agent-1", "more"); !errors.As(err, &rejected) {
-		t.Fatalf("refused MessageSubagent err = %v", err)
-	}
 	rt.set("session.send", `{"messageId":"m-1"}`)
 	if id, err := s.Send(ctx, copilot.MessageOptions{Prompt: "hi"}); err != nil || id != "m-1" || rt.last("session.send")["prompt"] != "hi" {
 		t.Fatalf("Send = %q, %v", id, err)

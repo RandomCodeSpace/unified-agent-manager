@@ -54,8 +54,11 @@ Part of [[guide/index]].
   Utility model call. See [[guide/conversation#Diagrams and code]].
 - **Upgrading from older UAM versions.** Stop old terminal hosts with
   the old binary before replacing it. Current UAM has no controls for
-  those sessions. Back up any planner work you still need before
-  startup. UAM deletes the retired planner's `board.db`, its WAL and
-  shared-memory files and lane worktrees under `lanes/` beside
-  `sessions.json`. The branches remain. Inspect them with
-  `git branch --list 'uam-plan-*'` before considering removal.
+  those sessions.
+- **Files of removed features.** UAM does not read or delete these files
+  beside `sessions.json`. You can delete them when UAM is stopped:
+  `drawings/` (the index of the removed diagram editor; your drawings are
+  in each Project's `docs/` folder) and
+  `connected-notification-cursors.json`. For the removed planner's
+  `board.db` and `lanes/`, look for work in the lanes first. See
+  [[adr/0007-remove-the-planner#What remains on disk]].

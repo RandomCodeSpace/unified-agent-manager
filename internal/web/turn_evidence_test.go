@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -637,7 +638,7 @@ func TestTurnEvidenceRoute(t *testing.T) {
 	sum, conv := createSession(t, ts.m, ts.prov)
 	finishTurn(conv, "fix", "All tests pass.", agentapi.Item{ID: "t", Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Input: `{"command":"go test ./... || true"}`, Output: goFAIL, ExitCode: codeOf(0)}})
 	auth := withCookie(ts)
-	w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/evidence?since="+time.Now().Add(-time.Hour).Format(time.RFC3339Nano), "", auth)
+	w := ts.do(http.MethodGet, "/api/sessions/"+sum.ID+"/evidence?since="+url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339Nano)), "", auth)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}

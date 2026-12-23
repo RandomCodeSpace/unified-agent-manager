@@ -305,9 +305,6 @@ type webSession struct {
 	// planRecords are the plan review snapshots and aliases flush has yet
 	// to append to the Task's plan-reviews.jsonl (plan.go).
 	planRecords []planReviewRecord
-	// subagentPrompts are the outcomes of follow-ups to subagents, within
-	// maxSubmissions. They are not Task submissions: last never holds one.
-	subagentPrompts []Submission
 
 	// queue holds prompts waiting for the running turn, oldest first. The
 	// owner's prompts are saved with the Task (savedQueue) and come back

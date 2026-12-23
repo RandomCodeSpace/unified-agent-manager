@@ -33,10 +33,10 @@ func TestSubagentRunsKeepTheFirstAndTheNewest(t *testing.T) {
 func TestSubagentStartRunRestoresAMissingSpawnRun(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	sa := Subagent{ID: "a", Status: SubagentCompleted, StartedAt: t0, EndedAt: t0.Add(time.Second)}
-	sa.StartRun(t0.Add(2*time.Second), SubagentTriggerUser)
+	sa.StartRun(t0.Add(2*time.Second), SubagentTriggerAgent)
 	want := []SubagentRun{
 		{StartedAt: t0, EndedAt: t0.Add(time.Second), Status: SubagentCompleted, Trigger: SubagentTriggerSpawn},
-		{StartedAt: t0.Add(2 * time.Second), Status: SubagentRunning, Trigger: SubagentTriggerUser},
+		{StartedAt: t0.Add(2 * time.Second), Status: SubagentRunning, Trigger: SubagentTriggerAgent},
 	}
 	if len(sa.Runs) != 2 || sa.Runs[0] != want[0] || sa.Runs[1] != want[1] {
 		t.Fatalf("runs = %+v", sa.Runs)

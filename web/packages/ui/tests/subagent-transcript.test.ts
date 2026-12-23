@@ -101,6 +101,7 @@ const modules = {
   './AskAside': { AsideChip: () => null, useTurnHasAsides: () => false },
   './Attachments': { ImageThumbs: () => null, ItemAttachments: () => null },
   './common': {
+    useSecond: () => Date.now(),
     CodeBlock: element('pre'),
     Markdown: ({ text }) => React.createElement('p', null, text),
     PlainText: ({ text }) => React.createElement('p', null, text),

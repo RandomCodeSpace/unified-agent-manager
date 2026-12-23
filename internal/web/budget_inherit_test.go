@@ -533,9 +533,9 @@ func TestSendThatWaitedStartsNoTurnPastAReachedBudget(t *testing.T) {
 	}
 }
 
-// At a reached budget an aside and a follow-up to a subagent are refused
-// before the provider is called, as a send is.
-func TestBudgetReachedRefusesAsidesAndSubagentFollowUps(t *testing.T) {
+// At a reached budget an aside is refused before the provider is called, as
+// a send is.
+func TestBudgetReachedRefusesAsides(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
 	sum, conv := idleSubagent(t, m, prov)
@@ -548,18 +548,12 @@ func TestBudgetReachedRefusesAsidesAndSubagentFollowUps(t *testing.T) {
 	if _, err := m.AskAside(t.Context(), sum.ID, "what is left?", ""); !reached(err) {
 		t.Fatalf("aside at the budget = %v", err)
 	}
-	if _, err := m.PromptSubagent(sum.ID, "target", "carry on", mustUUID(t)); !reached(err) {
-		t.Fatalf("subagent follow-up at the budget = %v", err)
+	if len(asker.asked()) != 0 {
+		t.Fatalf("a refusal reached the provider: %q", asker.asked())
 	}
-	if len(asker.asked()) != 0 || len(conv.SubagentPrompts()) != 0 {
-		t.Fatalf("a refusal reached the provider: asides %q, follow-ups %v", asker.asked(), conv.SubagentPrompts())
-	}
-	// A budget with room refuses neither.
+	// A budget with room does not refuse it.
 	setSession(m, sum.ID, func(s *webSession) { s.budget = store.Budget{Credits: 1} })
 	if _, err := m.AskAside(t.Context(), sum.ID, "what is left?", ""); err != nil {
 		t.Fatalf("aside under the budget = %v", err)
-	}
-	if sub, err := m.PromptSubagent(sum.ID, "target", "carry on", mustUUID(t)); err != nil || sub.Status != SubmissionAccepted {
-		t.Fatalf("subagent follow-up under the budget = %+v, %v", sub, err)
 	}
 }

@@ -74,7 +74,7 @@ import {
   turnList,
   type TodoTurn,
 } from '../lib/todos';
-import { clockTime, useApp, useOffScreen } from './common';
+import { clockTime, useApp, useOffScreen, useSecond } from './common';
 import {
   GitLabItemsContext,
   KindGlyph,
@@ -673,13 +673,7 @@ function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: strin
   const [el, setEl] = useState<HTMLSpanElement | null>(null);
   const covered = useContext(CoveredContext);
   const off = useOffScreen(el) || covered;
-  const [now, setNow] = useState(() => Date.now());
-  const ticking = running && !!start && !off;
-  useEffect(() => {
-    if (!ticking) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [ticking]);
+  const now = useSecond(running && !!start && !off);
   const from = start ? Date.parse(start) : Number.NaN;
   const to = running ? now : end ? Date.parse(end) : Number.NaN;
   const ms = to - from;

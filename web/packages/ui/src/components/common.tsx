@@ -42,6 +42,7 @@ export {
   useLate,
   useMedia,
   useMinuteTick,
+  useSecond,
   useOffScreen,
   useScrolled,
   type AppContextValue,
