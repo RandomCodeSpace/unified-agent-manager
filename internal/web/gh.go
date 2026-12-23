@@ -46,7 +46,7 @@ func runGH(ctx context.Context, dir string, args ...string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- resolved gh, fixed subcommands, no shell.
+	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 G702 -- resolved gh, fixed subcommands, no shell.
 	cmd.Dir, cmd.Env = dir, append(append(os.Environ(), "NO_COLOR=1", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1"), keyringEnv()...)
 	cmd.WaitDelay = time.Second
 	out := &tailBuffer{limit: glabOutputLimit}

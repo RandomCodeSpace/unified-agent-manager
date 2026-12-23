@@ -467,7 +467,7 @@ func readDisk(dir string) diskState {
 // existingParent is dir, or its nearest parent that exists.
 func existingParent(dir string) string {
 	for {
-		if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir {
+		if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir { // #nosec G703 -- a folder that UAM uses; only its presence is read.
 			return dir
 		}
 		dir = filepath.Dir(dir)
@@ -546,7 +546,7 @@ func (m *Manager) worktreeFolders() []string {
 // on one filesystem.
 func sameDisk(a, b string) bool {
 	device := func(dir string) (uint64, bool) {
-		fi, err := os.Stat(existingParent(dir))
+		fi, err := os.Stat(existingParent(dir)) // #nosec G703 -- as above; only its disk is read.
 		if err != nil {
 			return 0, false
 		}
