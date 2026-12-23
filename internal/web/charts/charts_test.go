@@ -558,6 +558,13 @@ func TestChartFilesGone(t *testing.T) {
 	if err != nil || !strings.Contains(got.Error, "the shell did not start") || len(got.Labels) != 1 {
 		t.Errorf("a refresh without the folder = %+v, %v", got, err)
 	}
+	// Also when the rows are gone too.
+	noErr(t, os.Remove(f.pinFile(id)))
+	core.at = core.at.Add(time.Hour)
+	got, err = f.Refresh(t.Context(), "p1", id, false)
+	if err != nil || !strings.Contains(got.Error, "the shell did not start") || got.ErrorAt.IsZero() || got.Labels == nil || len(got.Labels) != 0 {
+		t.Errorf("a refresh without the folder and the rows = %+v, %v", got, err)
+	}
 	if _, err := f.Pinned("p2"); statusOf(err) != http.StatusNotFound {
 		t.Errorf("the charts of an unknown Project = %v", err)
 	}

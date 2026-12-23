@@ -96,8 +96,11 @@ func Shown(charts []store.WebChart) int {
 func (f *Feature) pinned(projectID string, c store.WebChart) PinnedChart {
 	out := PinnedChart{ID: c.ID, ProjectID: projectID, PinnedAt: c.PinnedAt, ChartSpec: pinSpec(c), ByOwner: c.ByOwner}
 	var d pinData
-	if data, err := os.ReadFile(f.pinFile(c.ID)); err == nil && json.Unmarshal(data, &d) == nil && len(d.Series) == len(c.Y) {
-		out.ChartData, out.Error, out.ErrorAt = d.ChartData, d.Error, d.ErrorAt
+	if data, err := os.ReadFile(f.pinFile(c.ID)); err == nil && json.Unmarshal(data, &d) == nil {
+		out.Error, out.ErrorAt = d.Error, d.ErrorAt
+		if len(d.Series) == len(c.Y) {
+			out.ChartData = d.ChartData
+		}
 	}
 	if out.Labels == nil {
 		out.Labels, out.Series = []string{}, []ChartSeries{}
