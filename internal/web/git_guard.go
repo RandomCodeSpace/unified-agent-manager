@@ -54,17 +54,20 @@ var wrapperSpecs = map[string]wrapperSpec{
 // shellCall is one command of a script: its words, the variables set for it
 // as NAME=value, and the folder it runs in, which moved says the script
 // changed to. A folder the script does not spell out leaves dir as it was.
+// left is the work the script may still take to read.
 type shellCall struct {
 	words, env []string
 	dir, back  string
 	moved      bool
+	left       *int
 }
 
 // walkShellCalls gives fn each command of a shell call that starts in dir,
 // and of the keys a write_bash call sends to a running shell, until fn
-// refuses one.
+// refuses one. A script over maxReading is not read to its end.
 func walkShellCalls(use agentapi.ToolUse, dir string, fn func(shellCall) string) string {
-	return walkShellScript(shellText(use), 2, shellCall{dir: dir, back: dir}, fn)
+	left := maxReading
+	return walkShellScript(shellText(use), 2, shellCall{dir: dir, back: dir, left: &left}, fn)
 }
 
 // shellText is the text a shell reads of a shell call, or of the keys a
@@ -87,23 +90,44 @@ type shellPart struct {
 	file *syntax.File
 }
 
-// shellParts are text whole, or each line of it when it does not parse: a
-// shell runs the lines before and, at a prompt, after one it cannot read.
-func shellParts(text string) []shellPart {
+// shellParts are text whole, or its lines that parse and the others when it
+// does not: a shell runs the lines before and, at a prompt, after one it
+// cannot read. read is false when that takes more steps than are left.
+func shellParts(text string, left *int) (parts []shellPart, read bool) {
+	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
 	parse := func(text string) *syntax.File {
-		if f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(text), ""); err == nil {
+		if f, err := parser.Parse(strings.NewReader(text), ""); err == nil {
 			return f
 		}
 		return nil
 	}
+	if *left -= len(text); *left < 0 {
+		return nil, false
+	}
 	if f := parse(text); f != nil {
-		return []shellPart{{text, f}}
+		return []shellPart{{text, f}}, true
 	}
-	var parts []shellPart
+	var lines, others []string
 	for line := range strings.SplitSeq(text, "\n") {
-		parts = append(parts, shellPart{line, parse(line)})
+		if *left -= lineSteps; *left < 0 {
+			return nil, false
+		}
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if parse(line) != nil {
+			lines = append(lines, line)
+		} else {
+			others = append(others, line)
+		}
 	}
-	return parts
+	if text := strings.Join(lines, "\n"); text != "" {
+		parts = append(parts, shellPart{text, parse(text)})
+	}
+	if len(others) > 0 {
+		parts = append(parts, shellPart{strings.Join(others, "\n"), nil})
+	}
+	return parts, true
 }
 
 // keysWithLine is a write_bash call with the text earlier calls left on its
@@ -165,13 +189,14 @@ func walkShellScript(script string, depth int, at shellCall, fn func(shellCall) 
 		// Keep literal commands on either side of an expansion, just as the
 		// permission check reads the script.
 		arg := c.Args[len(c.Args)-len(inner)+script]
-		for _, text := range wordTexts(arg.Parts, nil, new(bool)) {
+		for _, text := range (&shellValues{left: at.left}).wordTexts(arg.Parts, new(bool)) {
 			if deny == "" {
 				deny = walkShellScript(text, depth-1, call, fn)
 			}
 		}
 	}
-	for _, part := range shellParts(script) {
+	parts, _ := shellParts(script, at.left)
+	for _, part := range parts {
 		if part.file == nil {
 			continue
 		}
@@ -195,6 +220,8 @@ func walkShellScript(script string, depth int, at shellCall, fn func(shellCall) 
 				own = n.Op == syntax.Pipe || n.Op == syntax.PipeAll
 			case *syntax.DeclClause:
 				at.changes(nil, n.Args)
+			case *syntax.CallExpr:
+				*at.left -= callSteps * (1 + len(n.Args))
 			}
 			if own {
 				before := at
@@ -203,10 +230,11 @@ func walkShellScript(script string, depth int, at shellCall, fn func(shellCall) 
 			if c, ok := n.(*syntax.CallExpr); ok && deny == "" {
 				read(c)
 			}
-			if deny == "" {
+			if *at.left--; deny == "" && *at.left >= 0 {
 				around = append(around, keep)
+				return true
 			}
-			return deny == ""
+			return false
 		})
 	}
 	return deny

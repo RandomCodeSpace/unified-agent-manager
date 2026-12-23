@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,18 @@ func TestCommandsThatBuildTheirWordsAsk(t *testing.T) {
 		"cat <<'EOF' | python3\nprint(open('.env').read())\nEOF",
 		`echo "print(open('.env').read())" | python3`,
 		`docker run -v ~/.aws:/root/.aws img`,
+		`cat "$(printf '\x2eenv')"`,
+		`cat "$(printf '%s\n' '.env')"`,
+		`cat "$(printf '\056env' | cat)"`,
+		`cat "$(echo -e '\x2eenv')"`,
+		`: "${a:=.en}"; cat "${a}v"`,
+		`printf -va '.en%s' v; cat "$a"`,
+		`printf -v "$n" '.en%s' v; cat "$a"`,
+		"cat <<'EOF' | tee x.py | python3\nprint(open('.env').read())\nEOF",
+		`echo "print(open('.env').read())" | cat | cat | python3`,
+		`git grep -f .env`,
+		`rg -t ts -f .env web`,
+		`grep -C 2 TODO .env`,
 	} {
 		if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_row"}); !got.Ask || got.Deny != "" {
 			t.Errorf("%s: ask %v, refused %q, want ask", command, got.Ask, got.Deny)
@@ -138,6 +151,20 @@ func TestEverydayCommandsDoNotAsk(t *testing.T) {
 		`n=0; while [ $n -lt 5 ]; do n=$((n+1)); cat "docs/part-$n.md"; done`,
 		`grep -rn localhost "$DIR"`,
 		`echo "set .env and ~/x" | tee docs/note.md`,
+		`items=(web docs); echo ${items[*]}; ls ${items[*]}`,
+		`items=(main.go docs/a.md); for i in "${items[@]}"; do wc -l "$i"; done`,
+		`items=(a b); mkdir -p "dist/${items[*]}"`,
+		`rg -t ts 'process\.env' web/src`,
+		`rg -nC 3 --type go '\.env' .`,
+		`grep -C 2 '\.env' docs/a.md`,
+		`grep -rn -A 3 -B 2 "read .env" docs`,
+		`grep -n -e '\.env' -m 5 main.go`,
+		`jq --arg n "$N" '.items[] | select(.name == $n) | .key' web/package.json`,
+		`tag=$(printf 'v%s-%s' 1 2); mkdir -p "dist/$tag" && docker build -t "app:$tag" .`,
+		`n=3; tag=$(printf 'v%03d' "$n"); git tag "$tag"`,
+		`dir=$(echo "build-$BRANCH"|tr A-Z a-z); mkdir -p "dist/$dir" && cp main.go "dist/$dir/main.go"`,
+		`cp main.go "/tmp/out/$(echo "build-$BRANCH"|tr A-Z a-z)/main.go"`,
+		`curl -fsS "https://example.com/builds/$(echo "Build-$BRANCH"|tr A-Z a-z)" -o dist/build.json`,
 	} {
 		if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_row"}); got.Ask || got.Deny != "" {
 			t.Errorf("%s: ask %v (%s), refused %q, want neither", command, got.Ask, got.AskReason, got.Deny)
@@ -245,21 +272,77 @@ func TestFileToolsAskForPrivateFiles(t *testing.T) {
 	}
 }
 
-// Nested and growing texts take no time of note.
-func TestLargeCommandsAreReadQuickly(t *testing.T) {
+// largeCommands are commands of about size bytes that take the most work to
+// read, by name; keys says a shell that already runs is sent the text.
+func largeCommands(size int) map[string]struct {
+	text string
+	keys bool
+} {
+	fill := func(unit string) string { return strings.Repeat(unit, size/len(unit)) }
+	nest := func(open, inner, shut string) string {
+		n := size / (len(open) + len(shut))
+		return strings.Repeat(open, n) + inner + strings.Repeat(shut, n)
+	}
+	var values, words strings.Builder
+	for i := range 120 {
+		fmt.Fprintf(&values, "a=v%d; ", i)
+	}
+	for i := 0; words.Len() < size; i++ {
+		fmt.Fprintf(&words, " w%d", i)
+	}
+	return map[string]struct {
+		text string
+		keys bool
+	}{
+		"lines before a parse error":       {fill("ls\n") + ")", false},
+		"key lines before a parse error":   {fill("ls\n") + ")", true},
+		"a change of many values":          {values.String() + fill("x ${a//v/b}; "), false},
+		"nested substitutions":             {nest(`echo "$(echo a | rev; `, "ls", `)"`), false},
+		"nested substitutions of own text": {nest(`echo "x$(`, "ls", `)"`), false},
+		"a growing variable":               {"a=x; " + fill("a+=$a; "), false},
+		"nested loops":                     {nest("for a in b; do ", "ls", "; done"), false},
+		"many words":                       {"ls" + words.String(), false},
+		"an array of many words":           {"a=(" + words.String() + `); ls "${a[@]}"`, false},
+		"many pipes":                       {"ls" + fill(" | ls"), false},
+		"many choices":                     {"a=1; a=2; a=3; " + fill(`cat "$a$a$a$a$a$a"; `), false},
+	}
+}
+
+// A command near 64 KB takes a bounded amount of work to read; one over the
+// bound is not read, so it asks, and keys are refused.
+func TestLargeCommandsTakeBoundedWork(t *testing.T) {
 	t.Parallel()
 	m, s, _ := readingThread(t)
-	for name, command := range map[string]string{
-		"nested substitutions": strings.Repeat(`echo "$(echo a | rev; `, 40) + "ls" + strings.Repeat(`)"`, 40),
-		"a growing variable":   "a=xx; " + strings.Repeat("a=${a//x/xxxx}; a+=$a; ", 60) + `cat "$a"`,
-		"many pipes":           "echo a" + strings.Repeat(" | rev", 300),
-		"many choices":         "a=1; a=2; a=3; " + strings.Repeat(`cat "$a$a$a$a$a$a"; `, 50),
-	} {
-		start := time.Now()
-		m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": command}, ToolCallID: "call_row"})
-		if took := time.Since(start); took > 2*time.Second {
-			t.Errorf("%s took %v", name, took)
+	for name, tc := range largeCommands(64 << 10) {
+		use := agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": tc.text}, ToolCallID: "call_row"}
+		if tc.keys {
+			use = agentapi.ToolUse{Tool: "write_bash", Args: map[string]any{"shellId": name, "input": tc.text}}
 		}
+		// The best of three: another test can hold the processor.
+		took := time.Hour
+		var got agentapi.ToolVerdict
+		for range 3 {
+			start := time.Now()
+			got = m.preToolUse(t.Context(), s, use)
+			took = min(took, time.Since(start))
+		}
+		// The steps say it on any machine: what is over the bound stops at once.
+		words, guard := maxReading, maxReading
+		shellWords(tc.text, 2, map[string]string{"HOME": "/home/u", "PWD": "/w"}, &words)
+		walkShellScript(tc.text, 2, shellCall{left: &guard}, func(shellCall) string { return "" })
+		used := maxReading - min(words, guard)
+		t.Logf("%-34s %6d bytes %8v %6d steps, ask %v refused %v", name, len(tc.text), took.Round(100*time.Microsecond), used, got.Ask, got.Deny != "")
+		if used > maxReading*11/10 || took > 5*time.Second {
+			t.Errorf("%s took %d steps, %v", name, used, took)
+		}
+		if words < 0 && !got.Ask && got.Deny == "" {
+			t.Errorf("%s is not read to its end and does not ask", name)
+		}
+	}
+	// A large file written from a here-document is read as usual.
+	text := "cat > docs/large.md <<'EOF'\n" + strings.Repeat("some text of a page\n", 3200) + "EOF"
+	if got := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "bash", Args: map[string]any{"command": text}, ToolCallID: "call_row"}); got.Ask || got.Deny != "" {
+		t.Errorf("a here-document of %d bytes: ask %v (%s), refused %q", len(text), got.Ask, got.AskReason, got.Deny)
 	}
 }
 
@@ -276,7 +359,8 @@ func FuzzShellWords(f *testing.F) {
 		f.Add(command)
 	}
 	f.Fuzz(func(_ *testing.T, command string) {
-		shellWords(command, 2, map[string]string{"HOME": "/home/u", "PWD": "/w"})
+		left := maxReading
+		shellWords(command, 2, map[string]string{"HOME": "/home/u", "PWD": "/w"}, &left)
 		gitGuardToolUse(shellUse(command), gitGuard{worktree: "/w", folder: "/w"})
 	})
 }

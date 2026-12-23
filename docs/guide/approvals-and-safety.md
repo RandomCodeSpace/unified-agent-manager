@@ -211,8 +211,10 @@ Repeated policy refusals can also block a whole kind of action. For
 example, if provider rules deny two shell requests, UAM refuses further
 shell attempts in that Thread. Check the rules before retrying.
 
-These checks inspect command text. They cannot predict everything a
-shell will do or isolate it from your account.
+These checks inspect command text to stop accidents and careless
+commands; they are not a sandbox, and a script that UAM cannot follow, or
+that takes too much work to read, counts as not read and asks you. They
+cannot predict everything a shell will do or isolate it from your account.
 
 ## Execution mode
 
