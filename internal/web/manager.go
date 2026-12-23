@@ -244,6 +244,10 @@ type Manager struct {
 	// saveError is why the latest flush failed, "" once one succeeds; the
 	// snapshot and save_status frames carry it to the browser.
 	saveError string
+	// diskLow is the disk that is nearly full, nil while there is space, and
+	// disk what its check remembers (disk_low.go).
+	diskLow *DiskLow
+	disk    diskWatch
 	// quotaKick asks the usage loop for a read; quotaTick is how often the
 	// loop checks for a due one (tests set it before Start).
 	quotaKick chan struct{}
@@ -365,6 +369,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		creating:       map[string]chan struct{}{},
 		subs:           map[*Subscriber]struct{}{},
 		now:            time.Now,
+		disk:           diskWatch{read: readFolderDisk, first: diskFirst},
 		pick:           randomPick,
 		branchAt:       map[string]time.Time{},
 		quota:          map[string]*quotaCache{},
@@ -661,13 +666,14 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.wakeCreatorLocked(s)
 	}
 	m.mu.Unlock()
-	m.wg.Add(7)
+	m.wg.Add(8)
 	go m.supervise("gitlab loop", m.gitlabLoop)
 	go m.supervise("github loop", m.githubLoop)
 	go m.supervise("persist loop", m.persistLoop)
 	go m.supervise("sweep loop", m.sweepLoop)
 	go m.supervise("routine loop", m.routineLoop)
 	go m.supervise("alert loop", m.features.alerts.Run)
+	go m.supervise("disk loop", m.diskLoop)
 	if usage {
 		m.wg.Add(1)
 		go m.supervise("usage loop", m.usageLoop)

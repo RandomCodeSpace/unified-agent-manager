@@ -11,6 +11,7 @@ covers:
   - internal/web/health.go
   - internal/web/health_report.go
   - internal/web/alerts/
+  - internal/web/disk_low.go
   - internal/web/sign_ins.go
   - internal/web/resume.go
   - internal/web/sent_prompt.go
@@ -18,10 +19,12 @@ covers:
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
   - web/packages/ui/src/components/settings/health.tsx
+  - web/packages/ui/src/components/DiskNotice.tsx
   - web/e2e/act-restart.spec.ts
   - web/e2e/settings-alerts.spec.ts
   - web/e2e/settings-health.spec.ts
   - web/e2e/shell-restart.spec.ts
+  - web/e2e/shell-disk-low.spec.ts
 ---
 
 # Running the service
@@ -166,6 +169,22 @@ updates keep stalling, check for proxy buffering. One sign-in can hold 64
 event streams open, enough for some 30 pages; one more ends the oldest. HTTPS uses event
 streams. Plain HTTP tries WebSockets first and falls back to event
 streams, which can exhaust the browser's connection limit across tabs.
+
+## When the disk is nearly full
+
+UAM reads the free space of its settings folder and of the worktrees
+folders every five minutes. With less than 10% and less than 10 GB free, a
+line at the top of every page says how much is left, for example "The disk
+of the worktrees has 1.8 GB left". **Remove old worktrees** opens
+**Settings → Threads → Projects & worktrees**. Below 100 MB the line turns
+red, and browsers with [[#Notifications]] on get one alert for this disk
+until it has space again. While a UAM page is visible on any of your
+devices, its line is enough and no alert goes. UAM stops and holds nothing.
+
+The line goes from 12% or 12 GB free. If you close it, it comes back in this
+browser only when less than 100 MB is left, or after there was space again.
+A disk that cannot be read keeps its line. [[#Health]] looks at the share
+alone, so it can ask for a look earlier.
 
 ## When Threads cannot be saved
 

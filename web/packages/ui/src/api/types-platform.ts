@@ -547,6 +547,13 @@ export interface ServiceStatus {
   busy_total?: number;
 }
 
+/** A disk UAM writes to that is nearly full: what UAM keeps on it, and `broken` once saving is about to fail. */
+export interface DiskLow {
+  of: 'settings' | 'worktrees' | 'settings and worktrees';
+  state: 'look' | 'broken';
+  free_bytes: number;
+}
+
 export interface DiskInfo {
   free_bytes: number;
   total_bytes: number;

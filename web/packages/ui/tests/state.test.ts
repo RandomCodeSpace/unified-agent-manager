@@ -326,6 +326,19 @@ test('a failed save follows snapshots and save_status frames until one clears it
   assert.equal(state.unreadable, '');
 });
 
+test('a nearly full disk follows snapshots and disk_status frames until there is space', () => {
+  const disk = { of: 'worktrees', state: 'look', free_bytes: 5 };
+  let state = reducer(initialState, {
+    type: 'snapshot',
+    data: { seq: 10, projects: [], sessions: [], session: null, disk_low: disk },
+  });
+  assert.deepEqual(state.diskLow, disk);
+  state = update(state, { name: 'disk_status', seq: 11, disk_low: { ...disk, state: 'broken' } });
+  assert.equal(state.diskLow.state, 'broken');
+  state = update(state, { name: 'disk_status', seq: 12 });
+  assert.equal(state.diskLow, null);
+});
+
 test('a summary without usage clears the previous task estimate', () => {
   let state = {
     ...initialState,

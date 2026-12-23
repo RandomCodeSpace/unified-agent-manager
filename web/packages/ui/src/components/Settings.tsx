@@ -130,6 +130,7 @@ export function SettingsView({
   focusAccount,
   focusModels = false,
   focusSdd,
+  focusPage,
 }: Readonly<{
   onClose: () => void;
   onLogout?: () => void;
@@ -139,6 +140,8 @@ export function SettingsView({
   focusModels?: boolean;
   /** Opened on SDD with its extensions list on this Project (Manage in the Feature panel and Project settings). */
   focusSdd?: string;
+  /** Opened on this page (the full disk line's link). */
+  focusPage?: SettingsPage;
 }>) {
   const { settings, meta, loaded } = useApp();
   const { saving, error, save, saveList, saveChecked } = useSettingsSave();
@@ -166,7 +169,7 @@ export function SettingsView({
     // A custom provider's key is in Custom providers (lib/failure recovery `providers`).
     if (focusAccount) return focusAccount === 'providers' ? 'providers' : 'copilot';
     if (focusSdd) return 'sdd';
-    return null;
+    return focusPage ?? null;
   });
   // A page this server cannot fill (SDD, Backups, an account) leaves the rail; a link to it, or its open page, shows
   // Features instead.

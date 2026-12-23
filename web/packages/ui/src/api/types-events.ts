@@ -8,7 +8,7 @@ import type {
   TurnPeer,
   TurnTiming,
 } from './types-interactions.ts';
-import type { AccountUsage, Settings } from './types-platform.ts';
+import type { AccountUsage, DiskLow, Settings } from './types-platform.ts';
 import type {
   BackgroundTasks,
   Item,
@@ -85,6 +85,8 @@ export interface SnapshotData extends Representation {
   save_error?: string;
   /** Saved entries this version keeps but cannot use, such as "1 routine and 2 custom models"; absent for none. */
   unreadable?: string;
+  /** The disk that is nearly full; absent while there is space. */
+  disk_low?: DiskLow;
   sessions: SessionSummary[];
   session: SessionDetail | null;
   /** Names the stream for watchEvents; absent from a service older than it, which reopens the stream on a Thread switch. */
@@ -120,6 +122,7 @@ export type UpdateData =
   | { name: 'model_calls'; seq: number; model_calls: ModelCalls }
   | { name: 'message_pairs'; seq: number; message_pairs: MessagePair[]; message_outcomes?: PeerMessage[] }
   | { name: 'save_status'; seq: number; save_error?: string }
+  | { name: 'disk_status'; seq: number; disk_low?: DiskLow }
   | { name: 'item'; seq: number; session_id: string; item: Item; agent_id?: string; append?: boolean }
   | { name: 'tool_output'; seq: number; session_id: string; item_id: string; text: string; agent_id?: string }
   | {
@@ -166,6 +169,7 @@ export const UPDATE_EVENTS = [
   'model_calls',
   'message_pairs',
   'save_status',
+  'disk_status',
   'item',
   'delta',
   'tool_output',

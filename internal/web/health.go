@@ -30,7 +30,7 @@ import (
 // Health (Settings → Server → Health) runs a fixed list of checks when the
 // page asks for them, never by itself, and says for each one what it found
 // and what to do about it. A check only reads: it starts, restarts and
-// changes nothing.
+// changes nothing. The free space alone is also read in between (disk_low.go).
 
 // Health states, as the page and the report show them.
 const (

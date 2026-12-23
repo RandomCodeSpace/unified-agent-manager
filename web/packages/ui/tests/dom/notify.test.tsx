@@ -153,6 +153,27 @@ describe('notifications', () => {
     }
   });
 
+  test('a full disk is announced by a hidden page only: a visible one has the line', async () => {
+    const { shown, FakeNotification } = fakeNotifications('granted');
+    FakeNotification.permission = 'granted';
+    localStorage.setItem(NOTIFY_KEY, 'page');
+    const full = (seq: number) =>
+      notice({
+        seq,
+        session_id: 'disk-worktrees',
+        kind: 'disk',
+        title: 'Disk nearly full: 90 MB left',
+        body: undefined,
+      });
+    await handleNotice(full(1));
+    expect(shown).toHaveLength(0);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await handleNotice(full(2));
+    expect(shown.map((n) => n.title)).toEqual(['Disk nearly full: 90 MB left']);
+    expect(shown[0].options?.tag).toBe('uam-disk-worktrees');
+    expect(shown[0].options?.data).not.toHaveProperty('task');
+  });
+
   test('a Task opened while its notice waits for the push is not announced', async () => {
     const { shown, FakeNotification } = fakeNotifications('granted');
     FakeNotification.permission = 'granted';
@@ -186,13 +207,14 @@ describe('notifications', () => {
     expect(shown.map((n) => n.title)).toEqual(['Fix it: Needs answer']);
   });
   test('the service hears what the tab shows once its stream is open, and again only when that changes', async () => {
-    const posts: string[] = [];
-    vi.stubGlobal('fetch', async (input: string) => {
-      posts.push(input);
+    const posts: unknown[] = [];
+    vi.stubGlobal('fetch', async (_input: string, init: RequestInit) => {
+      const { task, visible } = JSON.parse(init.body as string) as Record<string, unknown>;
+      posts.push({ task, visible });
       return new Response(null, { status: 204 });
     });
     const stop = startNotifications();
-    const settled = async (expected: string[]) => {
+    const settled = async (expected: unknown[]) => {
       await new Promise((r) => setTimeout(r, 0));
       expect(posts.splice(0)).toEqual(expected);
     };
@@ -201,11 +223,20 @@ describe('notifications', () => {
       setViewing('task-a');
       await settled([]);
       streamOpened();
-      await settled(['/api/viewing']);
+      await settled([{ task: 'task-a', visible: true }]);
       setViewing('task-b');
-      await settled(['/api/viewing']);
+      await settled([{ task: 'task-b', visible: true }]);
       setViewing('task-b');
       await settled([]);
+      // A visible page without a Thread is not a hidden one.
+      setViewing(null);
+      await settled([{ task: '', visible: true }]);
+      const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settled([{ task: '', visible: false }]);
+      state.mockRestore();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settled([{ task: '', visible: true }]);
     } finally {
       stop();
     }

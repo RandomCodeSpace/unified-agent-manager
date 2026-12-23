@@ -135,6 +135,21 @@ test('a duplicate push still shows visibly but does not request a repeated alert
   );
 });
 
+test('a full disk is shown with no Task to open: a click opens the app', async () => {
+  const sw = worker([]);
+  await sw.push({
+    title: 'Disk nearly full: 90 MB left',
+    task: 'disk-settings',
+    kind: 'disk',
+    key: 'disk-settings:disk:4',
+    badge: 0,
+  });
+  assert.equal(sw.shown[0].title, 'Disk nearly full: 90 MB left');
+  assert.equal(sw.shown[0].options.tag, 'uam-disk-settings');
+  await sw.click(sw.shown[0].options.data);
+  assert.deepEqual(sw.opened, ['/']);
+});
+
 test('a click opens its Task, and one without a Task opens the app', async () => {
   const sw = worker([]);
   await sw.click({ task: 'old-task' });

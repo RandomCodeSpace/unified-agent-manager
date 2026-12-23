@@ -216,8 +216,8 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     pushKey: () => call<{ public_key: string }>('GET', '/api/push'),
     pushSubscribe: (subscription: PushSubscriptionJSON) => call<void>('POST', '/api/push/subscribe', subscription),
     pushUnsubscribe: (endpoint: string) => call<void>('POST', '/api/push/unsubscribe', { endpoint }),
-    /** The Task this tab shows while it is visible ("" for none): the service marks it read and pushes no notice for it. */
-    viewing: (task: string) => call<void>('POST', '/api/viewing', { page: PAGE_ID, task }),
+    /** The Task this tab shows while it is visible ("" for none): the service marks it read and pushes no notice for it. A visible tab also has the line of a full disk. */
+    viewing: (task: string, visible: boolean) => call<void>('POST', '/api/viewing', { page: PAGE_ID, task, visible }),
     /** Marks these Threads as read in every browser; opening one does so by itself (`viewing`). */
     markRead: (tasks: string[]) => call<void>('POST', '/api/read', { tasks }),
 
