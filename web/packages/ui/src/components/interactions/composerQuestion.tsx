@@ -190,11 +190,11 @@ export function ComposerQuestion({
       </div>
     </>
   );
-  // The block takes the height its question needs up to 22rem (or 40% of a tall window), as long as the header, the
+  // The block takes the height its question needs up to 22rem (or 40% of a tall pane), as long as the header, the
   // answer row and a few lines of the conversation keep theirs: the options scroll inside it. On a phone the block and
-  // the answer row take half of the screen.
+  // the answer row take half of the pane. Of the pane, not of the window: bars over it take from every part.
   const block =
-    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[max(40dvh-3.5rem,min(22rem,75dvh-7rem))] max-sm:max-h-[calc(50dvh-3.5rem)]';
+    'flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 max-h-[max(40cqh-3.5rem,min(22rem,94cqh-10rem))] max-sm:max-h-[calc(50cqh-3.5rem)]';
   if (!several) return <div className={block}>{body}</div>;
   const done = marks.filter((m) => m === 'answered').length;
   return (

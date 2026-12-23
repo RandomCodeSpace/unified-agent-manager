@@ -1362,7 +1362,8 @@ export default function App() {
                       </Button>
                     </p>
                   )}
-                  <div className="relative flex min-h-0 flex-1 flex-col">
+                  {/* A container, so that what is in it can take a part of the height that the bars above leave (cqh). */}
+                  <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
                     {/* Notices float over the pane under the header bar, so nothing above them moves. */}
                     <div className="pointer-events-none absolute top-14 left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto">
                       {updated && (
