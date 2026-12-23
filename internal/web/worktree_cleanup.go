@@ -806,6 +806,9 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 		return
 	}
 	put := threadPutAway{place: *s.clonedPlace(), deleted: s.removed}
+	if !put.deleted {
+		put.place.PortBase = 0 // the Thread has its ports, and can have others by then
+	}
 	if p := m.projects[s.projectID]; p != nil && !put.place.Existing {
 		put.dir = p.Dir
 	}
@@ -857,7 +860,7 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	m.measureOnce(path)
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
-	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+	if info, err := lstatInParent(path); err != nil || !info.IsDir() {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return true
 		}
@@ -889,6 +892,17 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 		put.deleted && m.removeThreadBranch(put.dir, path, branch)
 	m.logRemoved(removed)
 	return true
+}
+
+// lstatInParent is os.Lstat of path, which cannot name a place outside its
+// parent folder.
+func lstatInParent(path string) (fs.FileInfo, error) {
+	parent, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.Close() }()
+	return parent.Lstat(filepath.Base(path))
 }
 
 // removeThreadBranch deletes branch, which uam made for a Thread now deleted,
