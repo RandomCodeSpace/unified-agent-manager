@@ -197,8 +197,13 @@ async function notifyingContext(context: BrowserContext) {
     Object.defineProperty(window, 'Notification', { configurable: true, value: Recorded });
   });
 }
+/** The titles of the notices for this case's threads: one that an earlier case left can finish now, too. */
 const shown = (page: Page) =>
-  page.evaluate(() => (window as unknown as { shown: { title: string }[] }).shown.map((n) => n.title));
+  page.evaluate(() =>
+    (window as unknown as { shown: { title: string }[] }).shown
+      .map((n) => n.title)
+      .filter((title) => title.startsWith('Notify ')),
+  );
 const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: number }).asked);
 
 test('notifications: permission is asked only when turned on; a Thread finishing off screen is announced once across tabs, never while on screen; clicking opens it', async ({
@@ -263,7 +268,9 @@ test('notifications: permission is asked only when turned on; a Thread finishing
     // A click on the notice opens its Thread in the tab that showed it.
     const holder = (await shown(a)).length ? a : b;
     await holder.evaluate(() =>
-      (window as unknown as { shown: { note: { onclick: () => void } }[] }).shown[0].note.onclick(),
+      (window as unknown as { shown: { title: string; note: { onclick: () => void } }[] }).shown
+        .find((n) => n.title.startsWith('Notify target'))!
+        .note.onclick(),
     );
     await expect(holder).toHaveURL(url);
     await expect(holder.getByRole('heading', { level: 1, name: 'Notify target' })).toBeVisible();

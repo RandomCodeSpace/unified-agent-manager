@@ -189,7 +189,7 @@ test.describe('to a finger', () => {
         spawn('call_port', project.id, 'find the port', 'Port helper'),
         'Helper started.',
       ]);
-      model.reply('find the port', 'Port 8080.');
+      model.reply('find the port', 'Port 8080.').title('start a port helper', 'Port coordinator');
       await startThread(page, project, 'start a port helper');
       await startLaunched(page);
       await expect(conversation(page).getByText('Helper started.')).toBeVisible();
@@ -207,7 +207,7 @@ test.describe('to a finger', () => {
 
       await page.getByRole('button', { name: /^Show sidebar/ }).tap();
       const drawer = page.getByRole('dialog', { name: 'Threads' });
-      await expect(drawer.getByRole('button', { name: /^Collapse child threads of / })).toBeVisible();
+      await expect(drawer.getByRole('button', { name: 'Collapse child threads of Port coordinator' })).toBeVisible();
       await accessible(page, drawer);
       // No price for the mock's model, so the foot offers Add prices beside Estimates.
       await drawer.getByRole('button', { name: /^Usage/ }).tap();
