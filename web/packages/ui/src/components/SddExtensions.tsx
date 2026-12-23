@@ -427,7 +427,7 @@ function SuggestSwitch({
         id="sdd-suggest-extensions"
         label={label}
         helpVisible
-        help="For Projects with Spec Kit set up. UAM matches extensions to the git host, CI files, issue templates, languages and what the Project's Threads did; the Utility model ranks the matches and writes the reasons. Runs once per Project after a catalog change."
+        help="Suggests extensions for Projects with Spec Kit set up. UAM matches extensions to the git host, CI files, issue templates, languages and what the Project's Threads did; the Utility model ranks the matches and writes the reasons. Runs once per Project after a catalog change."
       >
         <Switch
           aria-label={label}

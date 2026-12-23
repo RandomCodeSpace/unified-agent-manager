@@ -204,7 +204,7 @@ export function FeaturesPage({
             id="check-gate"
             label="Check gate"
             helpVisible
-            help="After a turn that edited files, UAM runs the Project's check command in the Thread's folder and sends the failures back to the agent, at most twice per message. It runs without asking, so only in Allow all Threads. Off by default."
+            help="After a turn that edited files, UAM runs the Project's check command and sends failures back to the agent. It does this in the Thread's folder, at most twice per message. It runs without asking, so only in Allow all Threads. Off by default."
             checked={!!settings.check_gate}
             disabled={saving}
             onChange={(check_gate) => void save({ check_gate })}
@@ -237,7 +237,7 @@ export function FeaturesPage({
             id="routine-events"
             label="Event triggers for routines"
             helpVisible
-            help="Routines can also start when an issue gets a label, a pull request or merge request opens, or a pipeline fails on the default branch. Each such routine is checked every 5 minutes with gh or glab for its Project's repository, and runs once for each new event. Off, the choices are hidden and stored event routines do not run."
+            help="Routines can also start on an event: an issue gets a label, a pull or merge request opens, or a pipeline fails. A pipeline counts on the default branch. Each such routine is checked every 5 minutes with gh or glab for its Project's repository, and runs once for each new event. Off, the choices are hidden and stored event routines do not run."
             checked={!!settings.routine_events}
             disabled={saving}
             onChange={(routine_events) => void save({ routine_events })}
@@ -248,7 +248,7 @@ export function FeaturesPage({
             id="terminal"
             label="Terminal"
             helpVisible
-            help="High risk. Run shell commands in the project folder from a Thread's header. Anyone signed in can then run them on this machine as the uam user, without the agent's permission prompts. Turning this off ends every open shell."
+            help="High risk: anyone signed in can run shell commands on this machine as the uam user. A Thread's header opens the terminal in the project folder. No command asks for permission. Turning this off ends every open shell."
             checked={!!settings.terminal}
             disabled={saving}
             onChange={(terminal) => void save({ terminal })}

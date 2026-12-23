@@ -1271,7 +1271,7 @@ describe('settings', () => {
     const { user, card: features } = await openSettings('Features');
     const terminal = features.getByRole('switch', { name: 'Terminal' });
     expect(document.getElementById(terminal.getAttribute('aria-describedby')!)?.textContent).toMatch(
-      /^High risk\. .*Anyone signed in can then run them on this machine/,
+      /^High risk: anyone signed in can run shell commands on this machine/,
     );
     await user.click(terminal);
     await waitFor(() => expect(terminal.getAttribute('aria-checked')).toBe('false'));

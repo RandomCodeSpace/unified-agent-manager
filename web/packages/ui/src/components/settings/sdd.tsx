@@ -358,7 +358,7 @@ function ExtensionStepsSwitch({
         id="sdd-extension-steps"
         label="Show extension hooks and commands"
         helpVisible
-        help="A Spec Kit Thread lists the hooks its extensions add to a step in the turn's steps, not in the reply, and More steps next to the next step runs an offered hook or an extension's own commands. Off by default."
+        help="The hooks that Spec Kit extensions add to a step are in the turn's steps, not in the reply. More steps, beside the next step, runs an offered hook or an extension's own commands. Off by default."
         checked={on}
         disabled={saving}
         onChange={change}

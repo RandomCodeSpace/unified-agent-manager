@@ -169,11 +169,12 @@ test('on a phone a page shows its title once, in the head, and a switch sits on 
   // A switch with a number beside it when it is on sits there too.
   const limit = within(page).getByRole('switch', { name: 'Limit the threads that work at the same time' });
   expect(limit.closest('[data-setting]')!.className).toContain('max-sm:flex-nowrap');
-  // The hidden title leaves no empty line, and a page with help says it in words: its tip went with the title.
+  // The hidden title leaves no empty line, and a page with help says its first sentence instead, the whole behind its tip.
   expect(title!.closest('[data-page-head]')).not.toBeNull();
   await user.click(screen.getByRole('button', { name: 'All settings' }));
   await user.click(rail().getByRole('button', { name: /^Models/ }));
   const models = await screen.findByRole('region', { name: 'Models' });
-  expect(models.querySelector('[data-page-help]')?.textContent).toMatch(/^Hidden models leave the selection menus\./);
+  expect(models.querySelector('[data-page-help]')?.textContent).toBe('Hidden models leave the selection menus.');
+  expect(within(models).getByRole('button', { name: 'About Models' })).toBeTruthy();
   expect(models.querySelector('[data-page-head]')).toBeNull();
 });

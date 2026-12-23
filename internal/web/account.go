@@ -600,7 +600,7 @@ func (m *Manager) refuseOtherAccount(ctx context.Context, p agentapi.Provider, a
 }
 
 func mismatchReason(p agentapi.Provider, acct agentapi.Account, link store.AccountLink) string {
-	return fmt.Sprintf("%s is signed in as %s, but this server is linked to %s. Sign in as %s, or unlink the account in Settings.", p.DisplayName(), acct.Login, link.Login, link.Login)
+	return fmt.Sprintf("%s is signed in as %s, but this server is linked to %s. Sign in as %s, or change the account in Settings.", p.DisplayName(), acct.Login, link.Login, link.Login)
 }
 
 // verifyAccount reads the provider's account, unless read in the last

@@ -211,7 +211,8 @@ export function UamPage({
           <Section
             id="trusted-domains"
             title="Trusted domains"
-            subtitle="Pages that agents make (published pages, opened HTML files and diagrams) can load images, fonts, scripts and data from these domains, and can send data to them. With no domains, those pages load only their own files."
+            subtitle="Pages that agents make can load files from these domains, and can send data to them."
+            help="This is for published pages, opened HTML files and diagrams: their images, fonts, scripts and data. With no domains, those pages load only their own files."
           >
             <TrustedDomains
               domains={settings.trusted_domains ?? []}

@@ -72,7 +72,7 @@ export function accountMock(meta: Meta) {
   const copilot = meta.providers.find((p) => p.name === 'copilot');
   if (copilot) copilot.capabilities = { ...copilot.capabilities, account: true, device_sign_in: deviceMode !== 'off' };
   const mismatchReason = () =>
-    `GitHub Copilot is signed in as ${account.login}, but this server is linked to ${linked?.login}. Sign in as ${linked?.login}, or unlink the account in Settings.`;
+    `GitHub Copilot is signed in as ${account.login}, but this server is linked to ${linked?.login}. Sign in as ${linked?.login}, or change the account in Settings.`;
   function sync() {
     if (!copilot) return;
     const mismatch = other(account);
