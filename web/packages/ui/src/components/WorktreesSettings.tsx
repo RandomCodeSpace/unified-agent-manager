@@ -494,7 +494,6 @@ function WorktreeList({
                   {offers(w, 'remove') && (
                     <Button
                       size="sm"
-                      variant="danger"
                       aria-label={`Remove worktree ${w.branch || w.path}`}
                       disabled={busy !== null}
                       onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}

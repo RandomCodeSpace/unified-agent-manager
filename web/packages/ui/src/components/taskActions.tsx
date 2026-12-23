@@ -290,7 +290,6 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       key: 'delete',
       label: 'Delete',
       icon: <Trash2 />,
-      danger: true,
       disabled: busy,
       onSelect: () => a.remove(s.id),
       separator: true,

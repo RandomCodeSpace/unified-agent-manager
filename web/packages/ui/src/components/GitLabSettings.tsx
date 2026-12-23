@@ -132,12 +132,7 @@ function GitLabHosts({
                   <Button size="sm" disabled={saving} onClick={() => edit(r.key, { replacing: true })}>
                     Replace
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={saving}
-                    onClick={() => edit(r.key, { clear: true, token: '' })}
-                  >
+                  <Button size="sm" disabled={saving} onClick={() => edit(r.key, { clear: true, token: '' })}>
                     Clear
                   </Button>
                 </div>
@@ -171,7 +166,6 @@ function GitLabHosts({
             <div className="flex justify-end">
               <Button
                 size="sm"
-                variant="danger"
                 disabled={saving}
                 aria-label={`Remove ${r.host.trim() || 'host'}`}
                 onClick={() => setDraft(rows.filter((o) => o.key !== r.key))}

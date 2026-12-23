@@ -875,7 +875,6 @@ function ItemRow({
                 key: 'delete',
                 label: 'Delete…',
                 icon: <Trash2 />,
-                danger: true,
                 disabled: locked,
                 reason: lockedReason,
                 onSelect: onDelete,
@@ -1183,8 +1182,8 @@ function ImportPreview({
         <Button disabled={busy} onClick={onBack}>
           Cancel
         </Button>
-        <Button variant="destructive" disabled={!!blocked || busy} onClick={() => replace.ask(true)}>
-          Replace <Uam /> data
+        <Button variant="secondary" disabled={!!blocked || busy} onClick={() => replace.ask(true)}>
+          Replace UAM data
         </Button>
       </div>
       {error && (

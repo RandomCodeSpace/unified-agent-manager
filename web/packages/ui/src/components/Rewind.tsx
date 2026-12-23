@@ -341,7 +341,7 @@ export function RewindHold({ session }: Readonly<{ session: SessionSummary }>) {
           <Note tone="warn" className="basis-full">
             {RELEASE_REWIND}
           </Note>
-          <Button size="sm" variant="danger" onClick={() => run(api.releaseRewind)} loading={busy}>
+          <Button size="sm" variant="secondary" onClick={() => run(api.releaseRewind)} loading={busy}>
             Release thread
           </Button>
         </>

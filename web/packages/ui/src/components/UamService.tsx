@@ -566,7 +566,7 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
-                variant="danger"
+                variant="secondary"
                 loading={action === 'now'}
                 disabled={!!action}
                 onClick={() => void runRestart(true, 'now')}

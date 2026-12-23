@@ -517,7 +517,6 @@ function CustomModels({
             </Button>
             <Button
               size="sm"
-              variant="danger"
               disabled={busy}
               aria-label={`Remove provider ${p.name}`}
               onClick={() => removal.ask({ provider: p })}
@@ -536,7 +535,6 @@ function CustomModels({
               {m.role && <Chip>{m.role === 'decision' ? 'Decision only' : 'Chat and decision'}</Chip>}
               <Button
                 size="sm"
-                variant="danger"
                 disabled={busy}
                 aria-label={`Remove ${p.name}/${m.model_id}`}
                 onClick={() => removal.ask({ provider: p, model: m.model_id })}
@@ -683,7 +681,6 @@ function CustomModels({
             </Button>
             <Button
               size="sm"
-              variant="danger"
               disabled={busy || !draft.selected.length}
               onClick={() =>
                 setDraft({
@@ -988,13 +985,7 @@ function TrustedDomains({
             <li key={domain} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2 sm:flex-nowrap">
               <span className="min-w-0 shrink-0 break-all text-ui font-medium text-ink sm:w-56">{domain}</span>
               <span className="min-w-0 flex-1 text-caption text-muted">{describeTrustedDomain(domain)}</span>
-              <Button
-                size="sm"
-                variant="danger"
-                disabled={busy}
-                aria-label={`Remove ${domain}`}
-                onClick={() => void remove(domain)}
-              >
+              <Button size="sm" disabled={busy} aria-label={`Remove ${domain}`} onClick={() => void remove(domain)}>
                 Remove
               </Button>
             </li>
@@ -2695,7 +2686,6 @@ export function SettingsView({
                           {!offered && !shown && (
                             <Button
                               size="sm"
-                              variant="danger"
                               disabled={saving}
                               aria-label={`Remove ${m.name} from hidden models`}
                               onClick={() =>

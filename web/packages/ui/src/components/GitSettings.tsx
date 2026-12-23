@@ -124,7 +124,6 @@ function Instructions({
         </Button>
         <Button
           type="button"
-          variant="danger"
           disabled={saving || (!saved && !value)}
           onClick={() => {
             setDraft(null);

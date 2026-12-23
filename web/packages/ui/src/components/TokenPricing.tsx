@@ -106,7 +106,7 @@ function PriceForm({ row, onSaved }: Readonly<{ row: TokenPriceCatalog['models']
           Save token prices
         </Button>
         {row.source === 'manual' && (
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => void save(null)}>
+          <Button size="sm" disabled={busy} onClick={() => void save(null)}>
             Remove override
           </Button>
         )}

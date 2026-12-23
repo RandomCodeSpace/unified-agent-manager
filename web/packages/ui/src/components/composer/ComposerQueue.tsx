@@ -2,7 +2,6 @@ import { ChevronDown, ListEnd, Pencil, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
-import { cn } from '../../lib/cn';
 import { effortLabel } from '../../lib/composer';
 import { peerText } from '../../lib/transcript';
 import { QueuedExtras } from '../Attachments';
@@ -14,10 +13,6 @@ import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
 import { ownQueued, queuedLabel, sizeWords } from './shared';
 import { QueuedText } from './UamMentions';
-
-/** Removing a waiting message loses it: red text that warms to the error tint on hover, confirmed first. */
-const REMOVE =
-  'text-error not-aria-disabled:hover:bg-error-tint not-aria-disabled:hover:text-error not-aria-disabled:active:bg-error-tint-press';
 
 export function ComposerQueue({
   session,
@@ -101,7 +96,7 @@ export function ComposerQueue({
                 <Button
                   size="sm"
                   variant="subtle"
-                  className={cn('h-6', REMOVE)}
+                  className="h-6"
                   disabled={!!busy || locked}
                   onClick={() => discard.ask({ kind: 'all', count: shownQueue.length })}
                 >
@@ -194,7 +189,7 @@ export function ComposerQueue({
                   <Button
                     size="icon-sm"
                     variant="subtle"
-                    className={REMOVE}
+                    className="text-muted"
                     aria-label={`Cancel waiting message: ${queuedLabel(q)}`}
                     disabled={!!busy || locked}
                     onClick={() => discard.ask({ kind: 'one', id: q.request_id, text: q.text, label: queuedLabel(q) })}

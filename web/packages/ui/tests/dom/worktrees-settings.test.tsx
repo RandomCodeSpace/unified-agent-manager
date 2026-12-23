@@ -51,8 +51,6 @@ describe('Settings → Worktrees', () => {
     const unsaved = rowOf(list, /Fix re-attach/).getByRole('button', {
       name: 'Remove worktree uam/fix-reattach-redraw',
     });
-    expect(unsaved.classList.contains('text-error')).toBe(true);
-    expect(saved.classList.contains('text-error')).toBe(true);
 
     await user.click(saved);
     await waitFor(() => expect(list.queryByText('Doctor: add terminal line')).toBeNull());

@@ -732,7 +732,7 @@ export function EditProjectDialog({
           )}
           {!project.scratch && (
             <Button
-              variant="danger"
+              variant="secondary"
               onClick={() => {
                 setRemoving(true);
                 setRemoveOpen(true);

@@ -423,7 +423,6 @@ export function SidebarToggle({
                   key: 'restart-now',
                   label: restartStopLabel(busyTotal),
                   icon: <RotateCw />,
-                  danger: true,
                   onSelect: () => void runRestart(service, true, 'now'),
                 },
                 {

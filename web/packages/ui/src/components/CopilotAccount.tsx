@@ -336,7 +336,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
   const unlinkButton = linked && (
     <Button
       size={account.signed_in && !mismatch ? 'md' : 'sm'}
-      variant="danger"
+      variant="secondary"
       disabled={busy}
       onClick={() => unlink.ask({ login: linked.login, signsOut: unlinkSignsOut, text: unlinkText })}
     >
@@ -408,7 +408,7 @@ export function CopilotAccount({ provider }: Readonly<{ provider: ProviderInfo }
             </Button>
           )}
           {account.signed_in && account.source === 'stored' && !env && (
-            <Button size="md" variant="danger" disabled={busy} onClick={() => signOut.ask(true)}>
+            <Button size="md" variant="secondary" disabled={busy} onClick={() => signOut.ask(true)}>
               Sign out
             </Button>
           )}

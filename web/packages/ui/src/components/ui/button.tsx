@@ -35,7 +35,8 @@ export const rowClass = `relative flex w-full min-w-0 items-center gap-2 ${corne
  * DESIGN.md buttons (Tactile): 8px continuous rectangles at every size, `ui` 13/500. Primary is the `accent-fill`
  * with a top highlight; `ink` is the neutral strong fill; secondary is the grey tonal `fill`
  * under the tonal highlight; `tinted` and `danger` are the accent and error tints; ghost and subtle have no fill at
- * rest. Each steps up its own ramp on hover and press, at once (fills never transition).
+ * rest. Each steps up its own ramp on hover and press, at once (fills never transition). Red (`destructive`, `danger`)
+ * is a confirm step's own button and Stop's; a button that opens one, or that removes a thing, looks as those beside it.
  * Every button answers a press on its scale: 0.97, an icon button 0.92, in over `fast` and back out on the spring.
  * Sizes: xs 24 (`caption`), sm 28, md 32, lg 36.
  * The small sizes keep their look and grow an invisible hit area instead (`after:`): 32px high on a fine pointer; on a
