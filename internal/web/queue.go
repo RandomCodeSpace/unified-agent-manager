@@ -30,6 +30,17 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	if h := s.takenHead(); h != nil {
 		queue = append(queue, *h)
 	}
+	// Of the steers no record holds yet, one is saved as sent
+	// (savedSentPrompt). After a crash the others wait for the owner.
+	saved := s.savedSentPrompt()
+	for _, p := range s.steered {
+		q := p.QueuedPrompt
+		if saved != nil && saved.RequestID == q.RequestID {
+			continue
+		}
+		q.Unchecked = true
+		queue = append(queue, q)
+	}
 	kept := s.keptMessage()
 	for _, q := range append(queue, s.queue...) {
 		// A spec step uam queued by itself is not kept: it was planned
@@ -448,7 +459,8 @@ func isSteerablePeer(reqID string) bool {
 }
 
 // SteerQueued starts the queued prompt reqID when s waits to start with it
-// (Start now), or steers it, a peer prompt, into s's running turn (Send now).
+// (Start now), or steers it, the owner's or a peer's, into s's running turn
+// (Send now).
 func (m *Manager) SteerQueued(id, reqID string) error {
 	s, err := m.lookup(id)
 	if err != nil {
@@ -457,12 +469,128 @@ func (m *Manager) SteerQueued(id, reqID string) error {
 	if started, err := m.startNow(s, reqID); started || err != nil {
 		return err
 	}
-	if !isSteerablePeer(reqID) {
-		return newError(http.StatusBadRequest, "only a message that waits to start, or one from another thread, can be sent now")
-	}
 	s.op.Lock()
 	defer s.op.Unlock()
-	return m.steerQueued(s, reqID, false)
+	if isSteerablePeer(reqID) {
+		return m.steerQueued(s, reqID, false)
+	}
+	return m.sendNow(s, reqID)
+}
+
+// sendNow gives the owner's queued message reqID to s's running turn, past
+// what waits before it. It leaves the queue as the drain's head does and goes
+// the way of a steer, so it arrives once: one the turn does not take is back at
+// its place, one a stop or a failure drops is back at the front (steerSeen),
+// and one uam's end cuts off is decided by the next start (checkSent). When the
+// turn ended first, the message starts the next one. A paused queue stays
+// paused for the rest. The caller holds s.op.
+func (m *Manager) sendNow(s *webSession, reqID string) error {
+	m.awaitConfirmed(s)
+	m.mu.Lock()
+	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
+	if m.closed || s.removed || s.stage != StageActive || i < 0 {
+		defer m.mu.Unlock()
+		sub, known := s.findRequest(reqID)
+		switch {
+		case m.closed:
+			return errShuttingDown
+		case s.removed:
+			return newError(http.StatusNotFound, msgSessionNotFound)
+		case s.stage != StageActive:
+			return s.readOnlyLocked()
+		case known && sub.Status != SubmissionCancelled:
+			return nil // the turn ended, and the drain was first
+		}
+		return newError(http.StatusNotFound, "queued prompt not found")
+	}
+	if !turnRunning(s.state()) || s.conv == nil {
+		defer m.mu.Unlock()
+		return m.sendNextLocked(s, i)
+	}
+	if err := m.sendNowRefusedLocked(s, &s.queue[i]); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	q := s.queue[i]
+	in := turnInput{text: q.Text, files: q.Files, owner: true, queued: true}
+	for _, a := range q.Attachments {
+		in.attachments = append(in.attachments, a.ID)
+	}
+	uploads, err := m.checkUploadsLocked(s, in.attachments)
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	defer m.holdUploadsLocked(uploads)()
+	defer m.markChangeLocked()()
+	conv, before := s.conv, m.summaryLocked(s)
+	s.queueSending = &q
+	s.queue = slices.Delete(s.queue, i, i+1)
+	s.queueChanged = true
+	m.changedLocked(s, before)
+	m.mu.Unlock()
+	m.count("prompt_steered")
+
+	_, err = m.steer(s, conv, in, uploads, reqID)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before = m.summaryLocked(s)
+	s.queueSending = nil
+	defer m.startWaitingLocked()
+	defer m.changedLocked(s, before)
+	if err != nil && !s.removed {
+		s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
+		s.queueChanged = true
+	}
+	if len(s.queue) == 0 {
+		s.queuePaused = false
+	}
+	// The turn may have ended meanwhile, with no drain for what is left.
+	if !busy(s.state()) {
+		m.kickDrainLocked(s)
+	}
+	return err
+}
+
+// sendNextLocked moves s's queued message i, which was to join a turn that
+// ended meanwhile, to the front: it starts the next one. The caller holds mu.
+func (m *Manager) sendNextLocked(s *webSession, i int) error {
+	if s.queuePaused {
+		return newError(http.StatusConflict, "no turn is running, and the queue is paused; resume it to send this message")
+	}
+	if i > 0 && s.queue[0].resume == nil && s.queue[0].spec == nil && !s.queue[0].Waits {
+		before := m.summaryLocked(s)
+		q := s.queue[i]
+		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
+		s.queueChanged = true
+		m.changedLocked(s, before)
+	}
+	if !busy(s.state()) {
+		m.kickDrainLocked(s)
+	}
+	return nil
+}
+
+// sendNowRefusedLocked is why the queued prompt q cannot join s's running
+// turn, or nil. The caller holds mu.
+func (m *Manager) sendNowRefusedLocked(s *webSession, q *QueuedPrompt) error {
+	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
+	wants := q.Settings
+	wants.ContextSize = cmp.Or(wants.ContextSize, "default")
+	switch {
+	case !q.wellFormed():
+		return newError(http.StatusBadRequest, "only your own message, or one from another thread, can be sent now")
+	case q.CompactFirst || q.step != nil || q.spec != nil || q.resume != nil:
+		return newError(http.StatusConflict, "this message starts a turn of its own")
+	case wants != current:
+		return newError(http.StatusConflict, "this message has another model, effort or context size than the running turn; it is sent after it")
+	case s.stopping():
+		return newError(http.StatusConflict, "the turn is being stopped")
+	case s.budget.Reached:
+		return errBudgetReached
+	}
+	return cmp.Or(m.refuseHeldLocked(), s.rewindHoldLocked())
 }
 
 // steerQueued steers the queued peer prompt reqID into s's running turn. It

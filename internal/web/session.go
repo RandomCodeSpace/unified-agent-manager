@@ -256,7 +256,10 @@ type webSession struct {
 	sent, unconfirmed *sentPrompt
 	// handed is the last message handed to the provider, for as long as its
 	// outcome may not be known (arrivedLocked). It is not saved.
-	handed             *sentPrompt
+	handed *sentPrompt
+	// steered are the owner's messages the running turn took from the queue
+	// (sendNow) and no record of the conversation holds yet.
+	steered            []*sentPrompt
 	commandSubmissions []Submission
 	commandLedger      string
 	stopSeq            uint64

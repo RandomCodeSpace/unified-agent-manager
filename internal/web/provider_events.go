@@ -67,6 +67,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 			if it.Kind == agentapi.ItemUser {
 				m.arrivedLocked(s)
 			}
+			m.steerSeenLocked(s, it)
 			m.wrapItemLocked(s, it)
 			if s.noteEdits(it) {
 				m.kickDiffLocked(s)

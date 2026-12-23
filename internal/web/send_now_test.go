@@ -1,0 +1,332 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+)
+
+// sendNowSession is a Thread whose turn runs, with the owner's messages texts
+// in its queue; it returns their request IDs.
+func sendNowSession(t *testing.T, m *Manager, prov *agenttest.Provider, texts ...string) (SessionSummary, *agenttest.Conversation, []string) {
+	t.Helper()
+	sum, conv := busySession(t, m, prov)
+	var ids []string
+	for _, text := range texts {
+		ids = append(ids, mustUUID(t))
+		mustSubmit(t, m, sum.ID, text, ids[len(ids)-1], ModeQueue, SubmissionQueued)
+	}
+	return sum, conv, ids
+}
+
+// heardOf counts how often the agent was given text, as a prompt or a steer.
+func heardOf(conv *agenttest.Conversation, text string) int {
+	n := 0
+	for _, got := range slices.Concat(conv.Sends(), conv.Steers()) {
+		if got == text {
+			n++
+		}
+	}
+	return n
+}
+
+// Send now takes the owner's message from the queue, with its attachment and
+// file, and gives it to the running turn once. What waits stays as it was, and
+// goes after the turn.
+func TestSendNowJoinsTheRunningTurn(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	m := ts.m
+	sum, conv, ids := sendNowSession(t, m, ts.prov, "a")
+	writeFile(t, sum.Workdir+"/notes.md", "n")
+	att := mustUpload(t, m, sum.ID, "log.txt", []byte("LOG"))
+	b := mustUUID(t)
+	if sub, err := m.Submit(sum.ID, PromptRequest{Text: "b", RequestID: b, Mode: ModeQueue, Attachments: []string{att.ID}, Files: []string{"notes.md"}}); err != nil || sub.Status != SubmissionQueued {
+		t.Fatalf("queue b = %+v, %v", sub, err)
+	}
+	path := "/api/sessions/" + sum.ID + "/queue/" + b + "/steer"
+	ts.want(t, http.StatusNoContent, http.MethodPost, path, "", withCookie(ts))
+	p := conv.SteerPrompts()
+	if len(p) != 1 || p[0].Text != "b" || len(p[0].Files) != 1 || len(p[0].Attachments) != 1 || string(p[0].Attachments[0].Data) != "LOG" {
+		t.Fatalf("steers = %+v", p)
+	}
+	d := detail(t, m, sum.ID)
+	if queueTexts(d) != "a" || d.QueuePaused || d.State != StateWorking || d.LastSubmission.RequestID != b || d.LastSubmission.Status != SubmissionAccepted {
+		t.Fatalf("after Send now: queue %q, paused %t, %s, last %+v", queueTexts(d), d.QueuePaused, d.State, d.LastSubmission)
+	}
+	// A second press, and a page that lost the answer, send nothing.
+	ts.want(t, http.StatusNoContent, http.MethodPost, path, "", withCookie(ts))
+	mustSubmit(t, m, sum.ID, "b", b, ModeQueue, SubmissionAccepted)
+	ts.want(t, http.StatusNotFound, http.MethodPost, "/api/sessions/"+sum.ID+"/queue/"+mustUUID(t)+"/steer", "", withCookie(ts))
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "a after the turn", func() bool { return heardOf(conv, "a") == 1 })
+	quiet(m, sum.ID)
+	if heardOf(conv, "b") != 1 || conv.Sends()[1] != "a" {
+		t.Fatalf("sends %q, steers %q", conv.Sends(), conv.Steers())
+	}
+	_ = ids
+}
+
+// A paused queue stays paused for the rest, until nothing is left in it.
+func TestSendNowKeepsTheQueuePaused(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b")
+	setSession(m, sum.ID, func(s *webSession) { s.queuePaused = true })
+	noErr(t, m.SteerQueued(sum.ID, ids[1]))
+	if d := detail(t, m, sum.ID); queueTexts(d) != "a" || !d.QueuePaused {
+		t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+	}
+	noErr(t, m.SteerQueued(sum.ID, ids[0]))
+	if d := detail(t, m, sum.ID); queueTexts(d) != "" || d.QueuePaused {
+		t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+	}
+	if got := conv.Steers(); strings.Join(got, ",") != "b,a" {
+		t.Fatalf("steers = %q", got)
+	}
+}
+
+// What cannot join the turn stays where it waits, with the reason.
+func TestSendNowRefusals(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change func(s *webSession)
+		code   int
+		want   string
+	}{
+		"another model":   {func(s *webSession) { s.queue[1].Settings.Model = "other" }, http.StatusConflict, "another model, effort or context size"},
+		"another effort":  {func(s *webSession) { s.queue[1].Settings.Effort = "low" }, http.StatusConflict, "another model, effort or context size"},
+		"another context": {func(s *webSession) { s.queue[1].Settings.ContextSize = "long_context" }, http.StatusConflict, "another model, effort or context size"},
+		"uam's own": {func(s *webSession) {
+			s.queue[1].CI = &store.TurnCI{}
+			s.queue[1].RequestID = ciRequestPrefix + s.queue[1].RequestID
+		}, http.StatusBadRequest, "only your own message"},
+		"a guided step": {func(s *webSession) { s.queue[1].step = &specStep{} }, http.StatusConflict, "a turn of its own"},
+		"a stop": {func(s *webSession) {
+			s.ownerStop, s.provRunning, s.provGen, s.provTurn, s.stopTurn = 1, true, s.gen, 1, 1
+		}, http.StatusConflict, "being stopped"},
+		"the budget":       {func(s *webSession) { s.budget.Reached = true }, http.StatusConflict, "budget"},
+		"no turn, paused":  {func(s *webSession) { s.queuePaused = true; s.setBase(StateFailed, "") }, http.StatusConflict, "resume it to send this message"},
+		"a missing upload": {func(s *webSession) { s.queue[1].Attachments = []agentapi.Attachment{{ID: "gone"}} }, http.StatusBadRequest, "is not an upload"},
+		"a missing file":   {func(s *webSession) { s.queue[1].Files = []string{"gone.md"} }, http.StatusBadRequest, "gone.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			sum, conv, ids := sendNowSession(t, m, prov, "a", "b", "c")
+			setSession(m, sum.ID, c.change)
+			id := ids[1]
+			if name == "uam's own" {
+				id = ciRequestPrefix + id
+			}
+			if err := m.SteerQueued(sum.ID, id); statusOf(err) != c.code || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Send now = %v (%d), want %d with %q", err, statusOf(err), c.code, c.want)
+			}
+			if d := detail(t, m, sum.ID); queueTexts(d) != "a,b,c" || len(conv.Steers()) != 0 {
+				t.Fatalf("queue %q, steers %q", queueTexts(d), conv.Steers())
+			}
+		})
+	}
+}
+
+// A message the running turn refuses is back at its place, and goes later as
+// if it had never left.
+func TestSendNowRefusedByTheTurnGoesLater(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b", "c")
+	conv.SetSteerHook(func(context.Context, string) error { return errors.New("not now") })
+	if err := m.SteerQueued(sum.ID, ids[1]); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "not now") {
+		t.Fatalf("Send now = %v", err)
+	}
+	conv.SetSteerHook(func(context.Context, string) error { return agentapi.ErrUnsupported })
+	if err := m.SteerQueued(sum.ID, ids[1]); statusOf(err) != http.StatusConflict {
+		t.Fatalf("Send now = %v", err)
+	}
+	if d := detail(t, m, sum.ID); queueTexts(d) != "a,b,c" || d.QueuePaused {
+		t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+	}
+	for i, want := range []string{"a", "b", "c"} {
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		waitUntil(t, want, func() bool { return len(conv.Sends()) == i+2 })
+		quiet(m, sum.ID)
+		if got := conv.Sends()[i+1]; got != want {
+			t.Fatalf("sends = %q", conv.Sends())
+		}
+		conv.EmitTurn(agentapi.TurnWorking, "")
+	}
+	// One uncertain is not sent again.
+	d := mustUUID(t)
+	mustSubmit(t, m, sum.ID, "d", d, ModeQueue, SubmissionQueued)
+	conv.SetSteerHook(func(context.Context, string) error { return agentapi.ErrSubmissionUncertain })
+	noErr(t, m.SteerQueued(sum.ID, d))
+	if got := detail(t, m, sum.ID); queueTexts(got) != "" || got.LastSubmission.Status != SubmissionUncertain {
+		t.Fatalf("queue %q, last %+v", queueTexts(got), got.LastSubmission)
+	}
+}
+
+// The turn can end at any moment around Send now: before it, with the drain on
+// its way, or while the provider takes the message. Each message still reaches
+// the agent once.
+func TestSendNowAsTheTurnEnds(t *testing.T) {
+	t.Parallel()
+	for range 20 {
+		m, prov, _ := newTestManager(t)
+		sum, conv, ids := sendNowSession(t, m, prov, "a", "b")
+		done := make(chan error, 1)
+		go func() { done <- m.SteerQueued(sum.ID, ids[1]) }()
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		noErr(t, <-done)
+		waitUntil(t, "both messages", func() bool {
+			quiet(m, sum.ID)
+			if heardOf(conv, "a") == 0 || heardOf(conv, "b") == 0 {
+				conv.EmitTurn(agentapi.TurnWorking, "")
+				conv.EmitTurn(agentapi.TurnCompleted, "")
+				return false
+			}
+			return true
+		})
+		quiet(m, sum.ID)
+		if heardOf(conv, "a") != 1 || heardOf(conv, "b") != 1 || queueTexts(detail(t, m, sum.ID)) != "" {
+			t.Fatalf("sends %q, steers %q", conv.Sends(), conv.Steers())
+		}
+	}
+
+	// Sent now after the turn, before the drain got to it: it starts the next.
+	m, prov, _ := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b")
+	s := mustLookup(t, m, sum.ID)
+	s.op.Lock()
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	m.mu.Lock()
+	err := m.sendNextLocked(s, 1)
+	m.mu.Unlock()
+	s.op.Unlock()
+	noErr(t, err)
+	waitUntil(t, "the next turn", func() bool { return len(conv.Sends()) == 2 })
+	if got := conv.Sends()[1]; got != "b" {
+		t.Fatalf("the next turn began with %q", got)
+	}
+	_ = ids
+
+	// The turn ends while the provider takes it: the provider starts a turn
+	// with it, and what waits follows.
+	m, prov, _ = newTestManager(t)
+	sum, conv, ids = sendNowSession(t, m, prov, "a", "b")
+	conv.SetSteerHook(func(context.Context, string) error {
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		return nil
+	})
+	noErr(t, m.SteerQueued(sum.ID, ids[1]))
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "a", func() bool { return heardOf(conv, "a") == 1 })
+	quiet(m, sum.ID)
+	if heardOf(conv, "b") != 1 {
+		t.Fatalf("sends %q, steers %q", conv.Sends(), conv.Steers())
+	}
+}
+
+// takesAs has the fake provider take each steer as its message "m-<text>".
+func takesAs(conv *agenttest.Conversation) {
+	conv.SetSteerHook(func(_ context.Context, text string) error {
+		prompts := conv.SteerPrompts()
+		if accepted := prompts[len(prompts)-1].SteerAccepted; accepted != nil {
+			accepted("m-" + text)
+		}
+		conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerAccepted})
+		return nil
+	})
+}
+
+// A message the turn took but did not use before the owner's Stop, or its
+// failure, is back at the front of the paused queue, and goes once.
+func TestSendNowDroppedByAStopIsBackInTheQueue(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b", "c", "d")
+	takesAs(conv)
+	for _, id := range ids[1:] {
+		noErr(t, m.SteerQueued(sum.ID, id))
+	}
+	// The turn used b before the stop.
+	conv.EmitItem(agentapi.Item{ID: "m-b", Kind: agentapi.ItemUser, Text: "b", Delivery: agentapi.DeliverySteer})
+	for _, text := range []string{"c", "d"} {
+		conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+	}
+	conv.EmitTurn(agentapi.TurnCancelled, "")
+	d := detail(t, m, sum.ID)
+	if queueTexts(d) != "c,d,a" || !d.QueuePaused || d.Queue[0].RequestID != ids[2] {
+		t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+	}
+	conv.SetSteerHook(nil)
+	noErr(t, m.ResumeQueue(sum.ID))
+	for i, want := range []string{"c", "d", "a"} {
+		waitUntil(t, want, func() bool { return len(conv.Sends()) == i+2 })
+		quiet(m, sum.ID)
+		if got := conv.Sends()[i+1]; got != want {
+			t.Fatalf("sends = %q", conv.Sends())
+		}
+		conv.EmitTurn(agentapi.TurnWorking, "")
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+	}
+	if heardOf(conv, "b") != 1 {
+		t.Fatalf("steers = %q", conv.Steers())
+	}
+}
+
+// The provider took the messages, and uam dies before the conversation holds
+// them. The next start looks: one that is there has arrived, one that is not
+// waits in the paused queue. With several, only the last can be looked up; the
+// others wait marked as unchecked.
+func TestSendNowTakenAndThenARestart(t *testing.T) {
+	t.Parallel()
+	for _, took := range []bool{true, false} {
+		m, prov, st := newTestManager(t)
+		sum, conv, ids := sendNowSession(t, m, prov, "A", "B", "C")
+		takesAs(conv)
+		noErr(t, m.SteerQueued(sum.ID, ids[1]))
+		noErr(t, m.flush())
+		crashed := crashCopy(t, st)
+		p := agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(sum.ConversationID, journal(took))
+		next := startManager(t, crashed, p)
+		want := "B,A,C"
+		if took {
+			want = "A,C"
+		}
+		waitUntil(t, want, func() bool { return queueTexts(detail(t, next, sum.ID)) == want })
+		if d := detail(t, next, sum.ID); !d.QueuePaused || d.Queue[0].Unchecked {
+			t.Fatalf("took %t: paused %t, first %+v", took, d.QueuePaused, d.Queue[0])
+		}
+
+		// Two of them: the last is looked up, the other is the owner's to decide.
+		noErr(t, m.SteerQueued(sum.ID, ids[2]))
+		noErr(t, m.flush())
+		crashed = crashCopy(t, st)
+		p = agenttest.NewProvider("fake", allCaps)
+		p.AddConversation(sum.ConversationID, journal(false))
+		next = startManager(t, crashed, p)
+		waitUntil(t, "both are back", func() bool { return queueTexts(detail(t, next, sum.ID)) == "C,B,A" })
+		if q := detail(t, next, sum.ID).Queue; q[0].Unchecked || !q[1].Unchecked || q[2].Unchecked {
+			t.Fatalf("queue = %+v", q)
+		}
+
+		// Once the conversation holds them a restart looks for nothing.
+		for _, text := range []string{"B", "C"} {
+			conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer})
+		}
+		noErr(t, m.flush())
+		rec, _ := loadRecord(t, st, prov.Name(), sum.ID)
+		if len(rec.Web.SentPrompt) != 0 || strings.Contains(string(rec.Web.Queue), `"B"`) {
+			t.Fatalf("saved %s and queue %s", rec.Web.SentPrompt, rec.Web.Queue)
+		}
+	}
+}

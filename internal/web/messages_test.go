@@ -1279,7 +1279,7 @@ func TestSendNowRoute(t *testing.T) {
 	}
 	steer(peerRequestPrefix+msg, http.StatusConflict) // no turn runs
 	cb.EmitTurn(agentapi.TurnWorking, "")
-	steer(mustUUID(t), http.StatusBadRequest)
+	steer(mustUUID(t), http.StatusNotFound)
 	steer(peerRequestPrefix+"nope", http.StatusNotFound)
 	cb.SetSteerHook(func(context.Context, string) error { return agentapi.ErrUnsupported })
 	steer(peerRequestPrefix+msg, http.StatusConflict)

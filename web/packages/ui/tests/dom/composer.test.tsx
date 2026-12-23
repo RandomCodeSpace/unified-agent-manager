@@ -266,6 +266,59 @@ describe('sending', () => {
     expect(list.getAllByText(mark).length).toBe(1);
   });
 
+  test('Send now gives a waiting message to the running turn; one with other settings is off and says why', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    const own = { queued_at: task.queue![0].queued_at };
+    const settings = { model: task.model, effort: task.effort ?? '', context_size: 'default' };
+    task.queue = [
+      {
+        ...own,
+        request_id: 'q-other',
+        text: 'With another model',
+        settings: { ...settings, model: 'gpt-x', effort: 'low' },
+      },
+      { ...own, request_id: 'q-same', text: 'With the same settings', settings },
+      { ...own, request_id: 'uam-ci-1', text: '[uam] The pipeline failed.' },
+    ];
+    task.queue_paused = true;
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    const steer = vi.spyOn(api, 'steerQueued');
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: '3 waiting', expanded: false }));
+    const list = within(await screen.findByRole('dialog', { name: 'Queued messages' }));
+    expect(list.getAllByRole('button', { name: /^Send now/ })).toHaveLength(2);
+
+    const why = 'It has another model and effort than the running turn, so it goes after it.';
+    const off = list.getByRole('button', { name: `Send now: With another model. ${why}` });
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    await user.click(off);
+    expect(await screen.findByText(why)).toBeTruthy();
+    expect(steer).not.toHaveBeenCalled();
+
+    await user.click(list.getByRole('button', { name: 'Send now: With the same settings' }));
+    expect(steer).toHaveBeenCalledWith('t1', 'q-same');
+    expect(await log().findByText('With the same settings')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '2 waiting' })).toBeTruthy();
+    // The rest stays paused.
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+  });
+
+  test('Send now is not offered while no turn runs', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.state = 'failed';
+    task.queue_paused = true;
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    const { user } = await openTask('t1');
+    await user.click(await screen.findByRole('button', { name: '1 waiting' }));
+    const list = within(await screen.findByRole('dialog', { name: 'Queued messages' }));
+    expect(list.getByRole('button', { name: /^Edit waiting message/ })).toBeTruthy();
+    expect(list.queryByRole('button', { name: /^Send now/ })).toBeNull();
+  });
+
   test("a turn uam queued itself has no Edit: only the owner's waiting messages are reworded", async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;

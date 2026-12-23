@@ -24,6 +24,9 @@ type turnInput struct {
 	settings           *PromptSettings
 	// peer is the peer message the prompt delivers (messages.go).
 	peer *store.TurnPeer
+	// queued marks a steer taken from the queue (sendNow), which goes back
+	// there when the turn does not take it.
+	queued bool
 	// resume identifies a startup continuation, which an intervening turn cancels.
 	resume *interruptedTurn
 	// resend is resume for the owner's message a stop kept from the agent,
@@ -730,8 +733,12 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		m.specDropPendingLocked(s)
 	}
 	m.mu.Unlock()
+	prompt := agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()}
+	if in.queued && saved {
+		prompt.SteerAccepted = func(id string) { m.steerTaken(s, sent, id) }
+	}
 	ctx, cancel := context.WithTimeout(m.ctx, sendTimeout)
-	err = conv.Steer(ctx, agentapi.Prompt{Text: in.text, Files: files, Attachments: blobs, NoAutopilot: !m.autopilotOn()})
+	err = conv.Steer(ctx, prompt)
 	cancel()
 	if err == nil || errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		m.markUsed(s, uploads)
@@ -742,6 +749,10 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	case errors.Is(err, agentapi.ErrUnsupported):
 		m.unreserve(s, reqID)
 		return Submission{}, newError(http.StatusConflict, "this provider cannot steer a running turn")
+	}
+	if in.queued && !errors.Is(err, agentapi.ErrSubmissionUncertain) && !m.isClosed() {
+		m.unreserve(s, reqID)
+		return Submission{}, newError(http.StatusConflict, "the running turn did not take it: %s", shortError(err))
 	}
 	log.Warn("web steer submission failed", "session", s.id, "error", err)
 	if errors.Is(err, agentapi.ErrSubmissionUncertain) {

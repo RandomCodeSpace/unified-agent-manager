@@ -47,6 +47,8 @@ type sentPrompt struct {
 	Work *store.WebWork `json:"work,omitempty"`
 	// UpdatedAt is the Thread's at the save (loadedSentPrompt).
 	UpdatedAt time.Time `json:"updated_at"`
+	// itemID is the provider's ID of a steer it took (steerTaken).
+	itemID string
 	// checked is closed once the start's check ended, and back set when the
 	// message then went back to the queue; guarded by mu.
 	checked chan struct{}
@@ -261,6 +263,42 @@ func (m *Manager) backInQueueLocked(s *webSession, p *sentPrompt) {
 	m.broadcastSubmissionLocked(s, Submission{RequestID: p.RequestID, Status: SubmissionQueued, Time: m.now()})
 }
 
+// steerTaken notes that the provider holds p, a steer from the queue, as its
+// message id. It arrives only with the turn's next step: until the
+// conversation has it, a stop can drop it and a restart can lose it.
+func (m *Manager) steerTaken(s *webSession, p *sentPrompt, id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	arrived := slices.ContainsFunc(s.items, func(it agentapi.Item) bool { return it.ID == id && it.AgentID == "" && it.SteerStatus == "" })
+	if id == "" || arrived || s.removed {
+		return
+	}
+	p.itemID = id
+	s.steered = append(s.steered, p)
+	m.persistLocked(s)
+}
+
+// steerSeenLocked follows the messages steerTaken noted: one the conversation
+// now holds has arrived. A turn that a stop or a failure ended drops all it did
+// not use, and they are back at the front of the queue, paused. The caller
+// holds mu and publishes the change.
+func (m *Manager) steerSeenLocked(s *webSession, it agentapi.Item) {
+	i := slices.IndexFunc(s.steered, func(p *sentPrompt) bool { return p.itemID == it.ID && it.AgentID == "" })
+	switch {
+	case i < 0 || it.SteerStatus == agentapi.SteerAccepted:
+		return
+	case it.SteerStatus == "":
+		s.steered = slices.Delete(s.steered, i, i+1)
+	default:
+		dropped := s.steered
+		s.steered = nil
+		for _, p := range slices.Backward(dropped) {
+			m.backInQueueLocked(s, p)
+		}
+	}
+	m.persistLocked(s)
+}
+
 // awaitConfirmed waits for the start's check of s's last message, when it
 // still runs, and reports whether that message then went back to the queue,
 // or is there and uam is about to send it (resumeTurn): nothing goes before
@@ -327,6 +365,9 @@ func (s *webSession) savedResumeTurn() string {
 // again by the next start (resend).
 func (s *webSession) savedSentPrompt() *sentPrompt {
 	p := cmp.Or(s.sent, s.unconfirmed, s.keptMessage())
+	if n := len(s.steered); p == nil && n > 0 {
+		p = s.steered[n-1]
+	}
 	if p == nil {
 		return nil
 	}
