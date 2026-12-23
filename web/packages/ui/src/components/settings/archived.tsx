@@ -1,13 +1,13 @@
 import { Ellipsis } from 'lucide-react';
 import { useContext, useState } from 'react';
-import { taskName, type SessionSummary } from '../api';
-import { cn } from '../lib/cn';
-import { matchesTask } from '../lib/tasks';
-import { Note, ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from './common';
-import { TaskList, taskMenuItems, useTaskActions } from './taskActions';
-import { Button, rowClass } from './ui/button';
-import { Input } from './ui/input';
-import { Menu } from './ui/menu';
+import { taskName, type SessionSummary } from '../../api';
+import { cn } from '../../lib/cn';
+import { matchesTask } from '../../lib/tasks';
+import { Note, ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from '../common';
+import { TaskList, taskMenuItems, useTaskActions } from '../taskActions';
+import { Button, rowClass } from '../ui/button';
+import { Input } from '../ui/input';
+import { Menu } from '../ui/menu';
 
 /** The filter box shows once the list is longer than this. */
 const FILTER_FROM = 8;

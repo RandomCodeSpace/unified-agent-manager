@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { api, type GitLabHostSetting, type GitLabStatus } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
-import { forgetGitLabStatus, GitLabSettings } from '../../src/components/GitLabSettings';
+import { forgetGitLabStatus, GitLabSettings } from '../../src/components/settings/gitlab';
 import { renderApp } from './render';
 
 // Each test starts as a fresh page, with no earlier GitLab check to show.

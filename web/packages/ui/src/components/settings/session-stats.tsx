@@ -1,14 +1,14 @@
 import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useApi } from '../ApiContext';
-import { describeError, type SessionStats } from '../api';
-import { useCopied } from '../lib/clipboard';
-import { formatCount } from '../lib/cost';
-import { Note, Skeleton } from './common';
-import { cn } from '../lib/cn';
-import { Button } from './ui/button';
-import { Dialog } from './ui/dialog';
-import { Segmented } from './ui/segmented';
+import { useApi } from '../../ApiContext';
+import { describeError, type SessionStats } from '../../api';
+import { useCopied } from '../../lib/clipboard';
+import { formatCount } from '../../lib/cost';
+import { Note, Skeleton } from '../common';
+import { cn } from '../../lib/cn';
+import { Button } from '../ui/button';
+import { Dialog } from '../ui/dialog';
+import { Segmented } from '../ui/segmented';
 
 /** A key that may wrap after each `_` or `-` (wbr: copied text stays the key). */
 function breakable(name: string) {

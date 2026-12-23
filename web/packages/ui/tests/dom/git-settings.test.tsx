@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { api, DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../src/api';
-import { GitSettings } from '../../src/components/GitSettings';
+import { GitSettings } from '../../src/components/settings/git';
 import { renderApp } from './render';
 
 async function openPage() {

@@ -39,17 +39,17 @@ import {
   type SettingsPatch,
 } from '../api';
 import { AccessSettings } from './AccessSettings';
-import { ArchivedTasks } from './ArchivedTasks';
-import { BackgroundAI } from './BackgroundAI';
-import { BACKUPS_SUBTITLE, BackupsSettings } from './BackupsSettings';
+import { ArchivedTasks } from './settings/archived';
+import { BackgroundAI } from './settings/background-ai';
+import { BACKUPS_SUBTITLE, BackupsSettings } from './settings/backups';
 import { CopilotAccount } from './CopilotAccount';
 import { CopilotCli } from './CopilotCli';
-import { GitLabSettings } from './GitLabSettings';
-import { GitSettings } from './GitSettings';
-import { HealthSettings } from './HealthSettings';
+import { GitLabSettings } from './settings/gitlab';
+import { GitSettings } from './settings/git';
+import { HealthSettings } from './settings/health';
 import { OutputStyleSettings } from './OutputStyles';
 import { restartOffered, UamService } from './UamService';
-import { SddSettings } from './SddSettings';
+import { SddSettings } from './settings/sdd';
 import {
   BAR_BOX,
   Note,
@@ -100,8 +100,8 @@ import {
 } from '../lib/customModels';
 import { MODEL_PRICE_UNIT, modelCostLine } from '../lib/cost';
 import { TokenPricing } from './TokenPricing';
-import { SessionStatsSettings } from './SessionStatsSettings';
-import { BranchPrefixField, WorktreesSettings } from './WorktreesSettings';
+import { SessionStatsSettings } from './settings/session-stats';
+import { BranchPrefixField, WorktreesSettings } from './settings/worktrees';
 import { diskLowText, percentFree, sizeText } from '../lib/worktrees';
 import { purposeLabel, resumeText } from '../lib/utility';
 import { byModelName, cheapestLabel, effortLabel, modelChoices, UTILITY_NONE } from '../lib/models';

@@ -1,7 +1,7 @@
-import { useApi } from '../ApiContext';
+import { useApi } from '../../ApiContext';
 import { ChevronRight } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { describeError, taskName, type UtilityCall, type UtilityLog } from '../api';
+import { describeError, taskName, type UtilityCall, type UtilityLog } from '../../api';
 import {
   byDay,
   clockText,
@@ -15,18 +15,18 @@ import {
   resumeText,
   sizeText,
   tokenText,
-} from '../lib/utility';
-import { cn } from '../lib/cn';
-import { formatCredits } from '../lib/cost';
-import { Note, Num, Skeleton } from './common';
-import { Row } from './TaskDefaults';
-import { TaskList } from './taskActions';
-import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import { Collapse } from './ui/collapse';
-import { Input } from './ui/input';
-import { Switch } from './ui/switch';
-import { HelpTip } from './ui/tooltip';
+} from '../../lib/utility';
+import { cn } from '../../lib/cn';
+import { formatCredits } from '../../lib/cost';
+import { Note, Num, Skeleton } from '../common';
+import { Row } from '../TaskDefaults';
+import { TaskList } from '../taskActions';
+import { Button } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { Collapse } from '../ui/collapse';
+import { Input } from '../ui/input';
+import { Switch } from '../ui/switch';
+import { HelpTip } from '../ui/tooltip';
 
 /** How often the open section reads today's count and the newest calls again. */
 const REFRESH_MS = 15000;

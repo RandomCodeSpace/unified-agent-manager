@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../api';
-import { Note } from './common';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Switch } from './ui/switch';
-import { Textarea } from './ui/textarea';
+import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../api';
+import { Note } from '../common';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Switch } from '../ui/switch';
+import { Textarea } from '../ui/textarea';
 
 type GitPatch = Pick<Settings, 'commit_prompt' | 'gitlab_mr_prompt' | 'coauthor'>;
 type SaveResult = boolean | void | Promise<boolean | void>;

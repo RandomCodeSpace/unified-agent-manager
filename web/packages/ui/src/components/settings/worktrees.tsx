@@ -1,6 +1,6 @@
 import { ArrowUp, Check, CircleDot, TriangleAlert } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useApi } from '../ApiContext';
+import { useApi } from '../../ApiContext';
 import {
   ApiError,
   describeError,
@@ -10,17 +10,17 @@ import {
   type Project,
   type WorktreeEntry,
   type Worktrees,
-} from '../api';
-import { cn } from '../lib/cn';
-import { percentFree, sizeText } from '../lib/worktrees';
-import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from './common';
-import { Field } from './TaskDefaults';
-import { TaskList, useTaskActions } from './taskActions';
-import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import { AlertDialog, useConfirm } from './ui/dialog';
-import { Input } from './ui/input';
-import { HelpTip } from './ui/tooltip';
+} from '../../api';
+import { cn } from '../../lib/cn';
+import { percentFree, sizeText } from '../../lib/worktrees';
+import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from '../common';
+import { Field } from '../TaskDefaults';
+import { TaskList, useTaskActions } from '../taskActions';
+import { Button } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { AlertDialog, useConfirm } from '../ui/dialog';
+import { Input } from '../ui/input';
+import { HelpTip } from '../ui/tooltip';
 
 const RULE =
   'Settling, archiving or deleting a Thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the Thread removes it, and so does the hourly check once the work is on the default branch, which settles the Thread too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';

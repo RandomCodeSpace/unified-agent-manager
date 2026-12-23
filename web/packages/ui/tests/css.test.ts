@@ -484,7 +484,7 @@ const LOOKS = [
     "the Usage footer's Estimates takes a 24px press, 44px to a touch",
   ],
   [
-    'components/WorktreesSettings.tsx',
+    'components/settings/worktrees.tsx',
     /className="relative flex min-w-0 [^"]*\bafter:-inset-y-1 [^"]*pointer-coarse:after:-inset-y-3"[^]*?<span className="min-w-0 truncate">\{w\.thread \|\| 'New thread'\}/,
     "a worktree's Thread link takes a 24px press, 44px to a touch, its name truncating inside so the hit area is not clipped",
   ],
@@ -576,7 +576,7 @@ const LOOKS = [
     "the conversation's focus mark shows only for keyboard focus, as a 1px line inside its box, so the header and the pane edge do not clip it",
   ],
   [
-    'components/WorktreesSettings.tsx',
+    'components/settings/worktrees.tsx',
     /const card = '(?![^']*(?:bg-raised|shadow-|border))[^']*'/,
     'Projects & worktrees draws no card of its own inside the dialog, as the other Settings pages',
   ],

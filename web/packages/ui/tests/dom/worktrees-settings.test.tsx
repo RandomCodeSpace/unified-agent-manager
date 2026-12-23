@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type Worktrees } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { TaskList } from '../../src/components/taskActions';
-import { WorktreesSettings } from '../../src/components/WorktreesSettings';
+import { WorktreesSettings } from '../../src/components/settings/worktrees';
 import { renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());

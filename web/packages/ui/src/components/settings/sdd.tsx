@@ -1,15 +1,15 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../api';
-import { FIRST_KEY, specToolAvailable } from '../lib/spec';
-import { OrgSourceChip } from './spec/OrgFiles';
-import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from './spec/StepAgents';
-import { Note } from './common';
-import { SddExtensions } from './SddExtensions';
-import { Row } from './TaskDefaults';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Switch } from './ui/switch';
-import { Textarea } from './ui/textarea';
+import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../../api';
+import { FIRST_KEY, specToolAvailable } from '../../lib/spec';
+import { OrgSourceChip } from '../spec/OrgFiles';
+import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from '../spec/StepAgents';
+import { Note } from '../common';
+import { SddExtensions } from '../SddExtensions';
+import { Row } from '../TaskDefaults';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Switch } from '../ui/switch';
+import { Textarea } from '../ui/textarea';
 
 type SddKey = 'sdd_speckit_constitution' | 'sdd_speckit_catalogs' | 'sdd_openspec_config';
 

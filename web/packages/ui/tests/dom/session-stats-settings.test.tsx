@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type SessionStats } from '../../src/api';
-import { SessionStatsSettings } from '../../src/components/SessionStatsSettings';
+import { SessionStatsSettings } from '../../src/components/settings/session-stats';
 import { renderApp } from './render';
 
 describe('Settings → Session stats', () => {

@@ -1,13 +1,13 @@
 import { Check, CircleX, Download, RefreshCw, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useApi } from '../ApiContext';
-import { describeError, type Health, type HealthCheck } from '../api';
-import { saveBlob } from '../lib/assist';
-import { cn } from '../lib/cn';
-import { Note, Skeleton, dateTime, timeAgo } from './common';
-import { SETTINGS_PAGES, type SettingsPage } from './SettingsNav';
-import { Button } from './ui/button';
-import { Dialog } from './ui/dialog';
+import { useApi } from '../../ApiContext';
+import { describeError, type Health, type HealthCheck } from '../../api';
+import { saveBlob } from '../../lib/assist';
+import { cn } from '../../lib/cn';
+import { Note, Skeleton, dateTime, timeAgo } from '../common';
+import { SETTINGS_PAGES, type SettingsPage } from '../SettingsNav';
+import { Button } from '../ui/button';
+import { Dialog } from '../ui/dialog';
 
 const STATES: Record<HealthCheck['state'], { label: string; icon: LucideIcon; tone: string }> = {
   ok: { label: 'OK', icon: Check, tone: 'text-success' },
