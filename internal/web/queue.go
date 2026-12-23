@@ -1,9 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -579,16 +581,79 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 // contacts the provider. Cancelling it again succeeds; a prompt already sent
 // is refused with 409.
 func (m *Manager) CancelQueued(id, reqID string) error {
+	return m.removeQueued(id, func() error { return m.cancelQueuedLocked(id, reqID) })
+}
+
+// removeQueued runs remove, which takes prompts out of the Task's queue under
+// mu, and saves the queue before it is reported. When the save fails they are
+// back in it: a restart would bring them back too.
+func (m *Manager) removeQueued(id string, remove func() error) error {
 	m.mu.Lock()
-	err := m.cancelQueuedLocked(id, reqID)
+	restore, err := m.takeQueuedLocked(m.sessions[id], remove)
 	m.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	if err := m.saveState(); err != nil {
-		return newError(http.StatusServiceUnavailable, "could not save the queue: %s", shortError(err))
+		m.mu.Lock()
+		restore()
+		m.mu.Unlock()
+		return newError(http.StatusServiceUnavailable, "the queue is as it was: uam could not save the change: %s", shortError(err))
 	}
 	return nil
+}
+
+// takeQueuedLocked runs remove, which takes prompts out of s's queue. restore
+// puts them back, each at its place, with what their removal ended. The caller
+// holds mu, also for restore.
+func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore func(), err error) {
+	if s == nil {
+		return nil, remove()
+	}
+	queue, paused, placed, after := slices.Clone(s.queue), s.queuePaused, s.placed, s.startAfter
+	resume, notes, pairs := resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, slices.Clone(s.childNotes), maps.Clone(m.pairs)
+	if err := remove(); err != nil {
+		return nil, err
+	}
+	gone := make([]bool, len(queue))
+	for i, q := range queue {
+		gone[i] = !slices.ContainsFunc(s.queue, func(k QueuedPrompt) bool { return k.RequestID == q.RequestID })
+	}
+	return func() {
+		if m.closed || s.removed || s.stage != StageActive || !slices.Contains(gone, true) {
+			return
+		}
+		before := m.summaryLocked(s)
+		for i, q := range queue {
+			if !gone[i] {
+				continue
+			}
+			s.submissions = slices.DeleteFunc(s.submissions, func(sub Submission) bool { return sub.RequestID == q.RequestID })
+			s.ledgerLocked(q.RequestID, nil)
+			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
+			switch {
+			case q.resume != nil:
+				s.resumeTurn, s.stoppedWork, s.resuming = resume.turn, resume.work, resume.of
+			case q.From != nil:
+				m.peerWaitsAgainLocked(q.From, pairs[q.From.Pair])
+			case strings.HasPrefix(q.RequestID, wakeRequestPrefix):
+				for n := range s.childNotes {
+					note := &s.childNotes[n]
+					note.Wake = note.Wake || slices.ContainsFunc(notes, func(k store.WebChildNote) bool { return k.Wake && k.Key == note.Key })
+				}
+			}
+		}
+		s.queuePaused = s.queuePaused || paused
+		if gone[0] {
+			s.placed, s.startAfter = placed, cmp.Or(s.startAfter, after)
+		}
+		m.lineUsed, s.queueChanged = true, true
+		m.persistLocked(s)
+		m.changedLocked(s, before)
+		if !busy(s.state()) {
+			m.kickDrainLocked(s)
+		}
+	}, nil
 }
 
 func (m *Manager) cancelQueuedLocked(id, reqID string) error {
@@ -712,16 +777,7 @@ func (m *Manager) setQueuedText(id, reqID, text string) (*webSession, string, er
 
 // ClearQueue removes every queued prompt, as CancelQueued does one.
 func (m *Manager) ClearQueue(id string) error {
-	m.mu.Lock()
-	err := m.clearQueueLocked(id)
-	m.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	if err := m.saveState(); err != nil {
-		return newError(http.StatusServiceUnavailable, "could not save the queue: %s", shortError(err))
-	}
-	return nil
+	return m.removeQueued(id, func() error { return m.clearQueueLocked(id) })
 }
 
 func (m *Manager) clearQueueLocked(id string) error {

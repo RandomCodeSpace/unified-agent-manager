@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -112,6 +113,139 @@ func TestARunsThreadIsSavedOnceThereIsSpace(t *testing.T) {
 	m.checkRoutines()
 	if saved() == "" {
 		t.Fatal("the link was not saved once there was space")
+	}
+}
+
+// Messages whose removal from the queue cannot be saved are back in it, and
+// go as they would have.
+func TestAQueueRemovalThatCannotBeSavedIsUndone(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	a, b := mustUUID(t), mustUUID(t)
+	mustSubmit(t, m, sum.ID, "A", a, ModeQueue, SubmissionQueued)
+	mustSubmit(t, m, sum.ID, "B", b, ModeQueue, SubmissionQueued)
+	want := queueJSON(t, detail(t, m, sum.ID).Queue)
+	free := fillDisk(t, st)
+	for what, remove := range map[string]func() error{
+		"Remove the first": func() error { return m.CancelQueued(sum.ID, a) },
+		"Remove the last":  func() error { return m.CancelQueued(sum.ID, b) },
+		"Clear":            func() error { return m.ClearQueue(sum.ID) },
+	} {
+		err := remove()
+		wantNoSpace(t, what, err)
+		if statusOf(err) != 503 {
+			t.Errorf("%s = %d", what, statusOf(err))
+		}
+		if d := detail(t, m, sum.ID); queueJSON(t, d.Queue) != want || d.QueuePaused {
+			t.Fatalf("%s: queue %q, paused %t", what, queueTexts(d), d.QueuePaused)
+		}
+	}
+	// A page that lost the answer sends A again: it is not taken for removed.
+	mustSubmit(t, m, sum.ID, "A", a, ModeQueue, SubmissionQueued)
+	free()
+	noErr(t, m.CancelQueued(sum.ID, a))
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the other message", func() bool { return strings.Join(conv.Sends(), ",") == "first,B" })
+}
+
+// What a removal of a waiting message ends goes on too when it cannot be
+// saved: the Thread it starts after, and what it paused.
+func TestAnUndoneQueueRemovalKeepsWhatTheMessageWaitsFor(t *testing.T) {
+	t.Parallel()
+	m, prov, st, project := limited(t, 0)
+	first := launchNamed(t, m, project, "first", nil)
+	waitWorks(t, m, first)
+	after := launchNamed(t, m, project, "after", func(r *CreateRequest) { r.StartAfter = first.ID })
+	id := detail(t, m, after.ID).Queue[0].RequestID
+	free := fillDisk(t, st)
+	wantNoSpace(t, "Remove", m.CancelQueued(after.ID, id))
+	if got := mustSummary(t, m, after.ID); got.Waiting.Reason != "thread" || got.Waiting.Thread != first.ID {
+		t.Fatalf("waiting = %+v", got.Waiting)
+	}
+	free()
+	convOf(t, prov, first).EmitTurn(agentapi.TurnWorking, "")
+	convOf(t, prov, first).EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the message", func() bool { return strings.Join(sentIn(prov, after), ",") == "after" })
+}
+
+// Another Thread's message whose removal cannot be saved still waits for its
+// receiver, and its place in the pair's limit is still taken.
+func TestAnUndoneQueueRemovalKeepsAnotherThreadsMessage(t *testing.T) {
+	t.Parallel()
+	m, _, st, _, ca, b, _ := twoThreads(t)
+	m.mu.Lock()
+	m.sessions[b.ID].queuePaused = true
+	m.mu.Unlock()
+	sendTo(t, ca, "c1", b.ID, "one")
+	_, err := m.MessagePairAction(onlyPair(t, m).ID, "allow", false, nil)
+	noErr(t, err)
+	waitUntil(t, "queued", func() bool { return mustSummary(t, m, b.ID).Queued == 1 })
+	want, id := onlyPair(t, m), detail(t, m, b.ID).Queue[0].RequestID
+	free := fillDisk(t, st)
+	wantNoSpace(t, "Remove", m.CancelQueued(b.ID, id))
+	if got := onlyPair(t, m); !reflect.DeepEqual(got.Messages, want.Messages) || got.Used != want.Used {
+		t.Fatalf("pair = %+v, want %+v", got, want)
+	}
+	free()
+	noErr(t, m.CancelQueued(b.ID, id))
+	if p := onlyPair(t, m); lastStatus(p) != peerCancelled {
+		t.Fatalf("after a saved removal = %+v", p)
+	}
+}
+
+// The turn that takes news to a creator still goes when its removal cannot be
+// saved.
+func TestAnUndoneQueueRemovalKeepsTheNewsToTake(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv := busySession(t, m, prov)
+	id := wakeRequestPrefix + mustUUID(t)
+	m.mu.Lock()
+	s := m.sessions[sum.ID]
+	s.childNotes = []store.WebChildNote{{Key: "k", Text: "news", Wake: true}, {Key: "seen", Text: "old"}}
+	s.queue = append(s.queue, QueuedPrompt{RequestID: id, Text: wakePrompt, QueuedAt: m.now(),
+		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: "default"}})
+	m.mu.Unlock()
+	free := fillDisk(t, st)
+	wantNoSpace(t, "Remove", m.CancelQueued(sum.ID, id))
+	free()
+	m.mu.Lock()
+	notes := slices.Clone(s.childNotes)
+	m.mu.Unlock()
+	if !notes[0].Wake || notes[1].Wake {
+		t.Fatalf("notes = %+v", notes)
+	}
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the news", func() bool { return len(conv.Sends()) == 2 })
+}
+
+// Each request that a full disk refuses tells the page the reason, and what
+// the owner can do.
+func TestAFullDiskAnswersWithTheReason(t *testing.T) {
+	t.Parallel()
+	m, prov, _, project := newRoutineManager(t)
+	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	ts := &testServer{srv: srv, m: m, prov: prov}
+	sum, _ := busySession(t, m, prov)
+	r := mustRoutine(t, m, project, hourly("Night check"))
+	mustSubmit(t, m, sum.ID, "A", mustUUID(t), ModeQueue, SubmissionQueued)
+	auth := withCookie(ts)
+	fillDisk(t, m.store)
+	for _, q := range []struct{ method, path, body string }{
+		{"PATCH", "/api/settings", `{"thread_limit":5}`},
+		{"PATCH", "/api/routines/" + r.ID, `{"name":"Day check"}`},
+		{"DELETE", "/api/routines/" + r.ID, ""},
+		{"POST", "/api/sessions/" + sum.ID + "/queue/clear", ""},
+		{"POST", "/api/sessions/" + sum.ID + "/prompt", `{"text":"B","mode":"queue","request_id":"` + mustUUID(t) + `"}`},
+		{"POST", "/api/sessions", `{"provider":"fake","project_id":"` + project + `","prompt":"new","request_id":"` + mustUUID(t) + `"}`},
+	} {
+		w := ts.want(t, 503, q.method, q.path, q.body, auth)
+		if body := w.Body.String(); !strings.Contains(body, "no space left") {
+			t.Errorf("%s %s = %s", q.method, q.path, body)
+		}
 	}
 }
 
