@@ -96,7 +96,7 @@ function AlsoAllowed({ session }: Readonly<{ session: SessionDetail }>) {
 }
 
 /**
- * The "Allow for this session" grants, under the permissions they bypass: each with the request that gave it and
+ * The session grants, under the permissions they bypass: each with the request that gave it and
  * when. Copilot clears its session grants only all at once, so Revoke on one clears them all, and says so.
  */
 function SessionGrantItems({

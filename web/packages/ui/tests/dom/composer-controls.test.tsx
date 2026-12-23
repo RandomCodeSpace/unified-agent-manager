@@ -849,18 +849,18 @@ describe('changing the execution mode', () => {
 });
 
 describe('the permissions picker and the requests it bypasses', () => {
-  const grant = (id: string, hint: string, detail: string, time: string) => ({
+  const grant = (id: string, hint: string, detail: string, time: string, label = 'Allow for this session') => ({
     id,
     kind: 'permission' as const,
     title: 'Run shell command',
     detail,
     state: 'answered' as const,
-    resolution: 'Allow for this session',
+    resolution: label,
     time,
     decided_at: time,
     options: [
       { id: 'approve_once', label: 'Allow once', allow_once: true },
-      { id: 'approve_session', label: 'Allow for this session', hint },
+      { id: 'approve_session', label, hint },
       { id: 'reject', label: 'Deny', reject: true },
     ],
   });
@@ -882,6 +882,7 @@ describe('the permissions picker and the requests it bypasses', () => {
         'Allows every mkdir or touch command without asking until this Copilot session ends.',
         'mkdir -p tmp',
         at,
+        'Allow all mkdir, touch commands in this session',
       ),
       grant('g3', 'Allows every file write without asking until this Copilot session ends.', 'b.txt\n\ndiff', at),
       waiting,

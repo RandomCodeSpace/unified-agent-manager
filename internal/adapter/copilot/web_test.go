@@ -1429,8 +1429,8 @@ func TestWebPermissionWaitsForRespond(t *testing.T) {
 	if strings.Join(ids, ",") != "approve_once,approve_session,reject" || !in.Options[2].Reject {
 		t.Fatalf("options = %+v", in.Options)
 	}
-	if want := "Allows every rm command without asking until this Copilot session ends."; in.Options[1].Hint != want {
-		t.Fatalf("session hint = %q, want %q", in.Options[1].Hint, want)
+	if want := "Allows every rm command without asking until this Copilot session ends."; in.Options[1].Hint != want || in.Options[1].Label != "Allow all rm commands in this session" {
+		t.Fatalf("session option = %+v, want the hint %q", in.Options[1], want)
 	}
 	if h.fs.answer("p1") != nil {
 		t.Fatal("permission answered before Respond")
@@ -1448,7 +1448,7 @@ func TestWebPermissionWaitsForRespond(t *testing.T) {
 	if a, ok := d.Approval.(*rpc.PermissionDecisionApproveForSessionApprovalCommands); !ok || strings.Join(a.CommandIdentifiers, ",") != "rm" {
 		t.Fatalf("session approval = %+v", d.Approval)
 	}
-	if in := h.sink.interaction("p1"); in.State != agentapi.InteractionAnswered || in.Resolution != "Allow for this session" {
+	if in := h.sink.interaction("p1"); in.State != agentapi.InteractionAnswered || in.Resolution != "Allow all rm commands in this session" {
 		t.Fatalf("answered interaction = %+v", in)
 	}
 	if err := h.conv.Respond(ctx, "p1", agentapi.Answer{Decision: "approve_once"}); !errors.Is(err, agentapi.ErrInteractionGone) {

@@ -196,10 +196,10 @@ export function askedOn(
   );
 }
 
-/** The resolution a permission gets when the owner chose its "Allow for this session" option (the option's label). */
-const SESSION_GRANT = 'Allow for this session';
+/** The option that allows more than its request, for the rest of the Copilot session; its label names what. */
+const SESSION_GRANT = 'approve_session';
 
-/** One "Allow for this session" grant: what it allows ("Every file write"), the request that gave it, and when. */
+/** One session grant: what it allows ("Every file write"), the request that gave it, and when. */
 export interface SessionGrant {
   id: string;
   what: string;
@@ -208,18 +208,18 @@ export interface SessionGrant {
 }
 
 /**
- * The grants the owner gave with "Allow for this session" since they last cleared them, oldest first, one per kind
+ * The session grants the owner gave since they last cleared them, oldest first, one per kind
  * of grant (two grants of every file write are one). What each allows comes from the option's own hint ("Allows every
  * rm command without asking until this Copilot session ends."); a grant without one says the request's title.
  */
 export function sessionGrants(interactions: readonly Interaction[], clearedAt?: string): SessionGrant[] {
   const out: SessionGrant[] = [];
   for (const ix of interactions) {
-    if (ix.kind !== 'permission' || ix.state !== 'answered' || ix.resolution !== SESSION_GRANT) continue;
+    const option = ix.options?.find((o) => o.id === SESSION_GRANT);
+    if (ix.kind !== 'permission' || ix.state !== 'answered' || !option || ix.resolution !== option.label) continue;
     const at = ix.decided_at ?? ix.time;
     if (clearedAt && at <= clearedAt) continue;
-    const hint = ix.options?.find((o) => o.label === SESSION_GRANT)?.hint ?? '';
-    const allows = /^Allows (.+?) without asking/.exec(hint)?.[1];
+    const allows = /^Allows (.+?) without asking/.exec(option.hint ?? '')?.[1];
     const what = allows ? allows.charAt(0).toUpperCase() + allows.slice(1) : ix.title;
     if (out.some((g) => g.what === what)) continue;
     const first =

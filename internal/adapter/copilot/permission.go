@@ -55,8 +55,8 @@ func (a sdkSessionAdapter) GrantDirectory(ctx context.Context, dir string) error
 	return nil
 }
 
-// ResetSessionApprovals clears the tool grants "Allow for this session"
-// made. Location grants and the Thread's directory grants stay.
+// ResetSessionApprovals clears the tool grants that sessionApproval offers.
+// Location grants and the Thread's directory grants stay.
 func (c *conversation) ResetSessionApprovals(ctx context.Context) error {
 	if c.isClosed() {
 		return agentapi.ErrClosed
@@ -137,8 +137,8 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 		in.decisions[opt.ID] = dec
 	}
 	add(agentapi.Option{ID: approveOnce, Label: "Allow once", AllowOnce: hostMayAllow(d)}, &rpc.PermissionDecisionApproveOnce{ApprovedInteractively: copilot.Bool(true)})
-	if dec, hint := sessionApproval(d.PromptRequest); dec != nil {
-		add(agentapi.Option{ID: "approve_session", Label: "Allow for this session", Hint: hint}, dec)
+	if dec, label, hint := sessionApproval(d.PromptRequest); dec != nil {
+		add(agentapi.Option{ID: "approve_session", Label: label, Hint: hint}, dec)
 	}
 	add(agentapi.Option{ID: "reject", Label: "Deny", Reject: true}, &rpc.PermissionDecisionReject{})
 	c.pending[d.RequestID] = in
@@ -212,24 +212,25 @@ func (c *conversation) permissionCompletedLocked(d *rpc.PermissionCompletedData)
 // sessionApproval builds the "allow for this session" decision the same way
 // the CLI's own prompt does, for the prompt kinds where that is unambiguous.
 // URL (origin pattern computed natively), path, hook, workflow and extension
-// prompts get no session option. The hint names what the approval covers.
-func sessionApproval(pr rpc.PermissionPromptRequest) (rpc.PermissionDecision, string) {
+// prompts get no session option. The label and the hint name what the approval
+// covers, from the approval itself.
+func sessionApproval(pr rpc.PermissionPromptRequest) (dec rpc.PermissionDecision, label, hint string) {
 	var approval rpc.PermissionDecisionApproveForSessionApproval
-	var what string
+	var all, what string
 	switch r := pr.(type) {
 	case *rpc.PermissionPromptRequestCommands:
 		if r.CanOfferSessionApproval && len(r.CommandIdentifiers) > 0 {
 			approval = &rpc.PermissionDecisionApproveForSessionApprovalCommands{CommandIdentifiers: r.CommandIdentifiers}
-			what = "every " + strings.Join(r.CommandIdentifiers, " or ") + " command"
+			all, what = "all "+strings.Join(r.CommandIdentifiers, ", ")+" commands", "every "+strings.Join(r.CommandIdentifiers, " or ")+" command"
 		}
 	case *rpc.PermissionPromptRequestWrite:
 		if r.CanOfferSessionApproval {
 			approval = &rpc.PermissionDecisionApproveForSessionApprovalWrite{}
-			what = "every file write"
+			all, what = "all writing of files", "every file write"
 		}
 	case *rpc.PermissionPromptRequestRead:
 		approval = &rpc.PermissionDecisionApproveForSessionApprovalRead{}
-		what = "every file read"
+		all, what = "all reading of files", "every file read"
 	case *rpc.PermissionPromptRequestMCP:
 		approval = &rpc.PermissionDecisionApproveForSessionApprovalMCP{ServerName: r.ServerName, ToolName: &r.ToolName}
 		what = "the MCP tool " + r.ServerName + "/" + r.ToolName
@@ -241,9 +242,12 @@ func sessionApproval(pr rpc.PermissionPromptRequest) (rpc.PermissionDecision, st
 		what = "the tool " + r.ToolName
 	}
 	if approval == nil {
-		return nil, ""
+		return nil, "", ""
 	}
-	return &rpc.PermissionDecisionApproveForSession{Approval: approval}, "Allows " + what + " without asking until this Copilot session ends."
+	// The names in it are the agent's own words.
+	label = displaytext.Sanitize("Allow " + cmp.Or(all, what) + " in this session")
+	hint = displaytext.Sanitize("Allows " + what + " without asking until this Copilot session ends.")
+	return &rpc.PermissionDecisionApproveForSession{Approval: approval}, label, hint
 }
 
 func describePermission(d *rpc.PermissionRequestedData) (title, detail string) {

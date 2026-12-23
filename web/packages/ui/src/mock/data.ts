@@ -1062,7 +1062,11 @@ export function seed(): MockState {
     time: ago(3),
     options: [
       { id: 'once', label: 'Allow once' },
-      { id: 'session', label: 'Allow for this thread' },
+      {
+        id: 'approve_session',
+        label: 'Allow all chmod, rm commands in this session',
+        hint: 'Allows every chmod or rm command without asking until this Copilot session ends.',
+      },
       { id: 'deny', label: 'Deny', reject: true },
     ],
   };
@@ -2631,7 +2635,11 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           tool_call_id: 'c14',
           options: [
             { id: 'once', label: 'Allow once' },
-            { id: 'session', label: 'Allow for this thread' },
+            {
+              id: 'approve_session',
+              label: 'Allow all chmod commands in this session',
+              hint: 'Allows every chmod command without asking until this Copilot session ends.',
+            },
             { id: 'deny', label: 'Deny', reject: true },
           ],
         },

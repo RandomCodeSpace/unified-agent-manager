@@ -19,9 +19,9 @@ func (s *Server) sessionGrantRoutes(mux *http.ServeMux) {
 	})
 }
 
-// ClearSessionGrants drops every "Allow for this session" grant of the
-// Thread's open conversation. The provider cannot drop one grant alone, so
-// Revoke on any grant clears them all. The grants given before the clear no
+// ClearSessionGrants drops every session grant ("Allow all … in this session")
+// of the Thread's open conversation. The provider cannot drop one grant alone,
+// so Revoke on any grant clears them all. The grants given before the clear no
 // longer show (GrantsClearedAt).
 func (m *Manager) ClearSessionGrants(id string) (SessionSummary, error) {
 	m.mu.Lock()

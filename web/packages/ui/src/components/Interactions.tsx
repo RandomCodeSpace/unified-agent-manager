@@ -213,9 +213,7 @@ export function InteractionCard({
             <div className="mt-2 flex flex-col gap-0.5 text-caption text-muted">
               {once && <p>{once.label} applies to this request only.</p>}
               {wider.map((o) => (
-                <p key={o.id}>
-                  <span className="font-medium text-warning">{o.label}</span>: {o.hint}
-                </p>
+                <p key={o.id}>{o.hint}</p>
               ))}
             </div>
           )}
@@ -229,7 +227,11 @@ export function InteractionCard({
                   <Button
                     key={o.id}
                     variant={risk && variant === 'warning' ? 'secondary' : variant}
-                    className={o.reject ? 'sm:mr-auto' : undefined}
+                    className={cn(
+                      o.reject && 'sm:mr-auto',
+                      // A wider grant names what it allows, which can take more than one line.
+                      o.hint && 'h-auto min-h-8 max-w-full shrink py-1 whitespace-normal max-sm:basis-full!',
+                    )}
                     loading={busy === o.id}
                     disabled={!!busy}
                     onClick={() => respond({ decision: o.id }, o.id)}

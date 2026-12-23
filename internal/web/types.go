@@ -508,8 +508,7 @@ type SessionSummary struct {
 	// last turn with no reply (deniedLast); omitted otherwise.
 	Denied string `json:"denied,omitempty"`
 	// GrantsClearedAt is when the owner last cleared the conversation's
-	// "Allow for this session" grants; grants given before it no longer
-	// hold. Not persisted.
+	// session grants; grants given before it no longer hold. Not persisted.
 	GrantsClearedAt time.Time `json:"grants_cleared_at,omitzero"`
 	// EventAt is when the provider last reported anything for the open
 	// conversation, to the minute, so a quiet Task can say how long it has
