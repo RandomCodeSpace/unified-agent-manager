@@ -470,6 +470,12 @@ type webSession struct {
 	// shipReviewRun the one that runs now, nil when none does.
 	shipReview    *store.WebShipReview
 	shipReviewRun *shipReviewRun
+	// shipAsked has the request read at the next pass, shipClicked as the owner's
+	// own question, and shipWatch plans the reads of one on GitLab
+	// (gitlab_requests.go). gitLabReviewed is what the review loop read of it.
+	shipAsked, shipClicked bool
+	shipWatch              gitLabWatch
+	gitLabReviewed         gitLabReviewed
 	// shipDropped is the request ID of a stopped Ship's message that was on
 	// its way: it is not sent (send).
 	shipDropped string

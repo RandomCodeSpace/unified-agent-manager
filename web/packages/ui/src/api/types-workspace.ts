@@ -486,6 +486,8 @@ export interface GitLabPipelineState {
   can_investigate: boolean;
   reason?: string;
   checked_at?: string;
+  /** When UAM asks this GitLab by itself again; absent while it does not wait. */
+  waits_until?: string;
   error?: string;
   /** The Thread's signed-in GitLab project: its items in the conversation link to it. */
   origin?: { host: string; path: string; web_url: string };

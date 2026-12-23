@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
+import { clockTime } from '../../src/components/common/primitives';
 import { api, type GitLabPipelineState } from '../../src/api';
 import { GitLabItemsContext, useGitLabOrigin } from '../../src/components/GitLabStrip';
 import { LinksSection } from '../../src/components/workColumn/links';
@@ -235,6 +236,21 @@ test('Refresh reads the pipeline again and hands the new state up', async () => 
   await user.click(panel.getByRole('button', { name: 'Refresh pipeline' }));
   await waitFor(() => expect(update).toHaveBeenCalledWith(next));
   expect(refresh).toHaveBeenCalledWith('thread');
+});
+
+test('the pipeline says when it was checked, and until when UAM asks nothing by itself', async () => {
+  const now = Date.now();
+  const checked = (minutes: number, extra: Partial<GitLabPipelineState> = {}) =>
+    failedPipeline({ checked_at: new Date(now - minutes * 60_000).toISOString(), ...extra });
+  const later = checked(2);
+  const read = vi.spyOn(api, 'gitlabPipeline').mockResolvedValue(later);
+  const waits_until = '2026-12-23T15:04:00';
+  const { update } = show(checked(62, { waits_until }));
+  const { panel } = await openPipeline();
+  expect(panel.getByText(/^Checked/).textContent).toBe(`Checked 1h ago · waits until ${clockTime(waits_until)}`);
+  // The service may have checked it since the page heard of a change.
+  await waitFor(() => expect(update).toHaveBeenCalledWith(later));
+  expect(read).toHaveBeenCalledTimes(1);
 });
 
 test('a GitLab read error keeps the last pipeline open for a retry', async () => {

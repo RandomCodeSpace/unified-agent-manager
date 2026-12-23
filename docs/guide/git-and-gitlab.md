@@ -371,9 +371,9 @@ archiving and turning the setting off also end it.
 **Never**. If UAM cannot tell whether its last message arrived, the message waits in the
 [[guide/conversation#Paused queue|paused queue]] for you.
 
-UAM looks at the request each minute. While a person must act, it looks every two minutes,
-and after an hour every ten. After an error of the host it waits longer, up to 15 minutes.
-On GitLab, **Refresh** beside the pipeline looks at once. Also without a Ship, UAM asks
+On GitHub, UAM looks at the request each minute. While a person must act, it looks every two
+minutes, and after an hour every ten. After an error it waits longer, up to 15 minutes. On
+GitLab, it asks less often: see [[#When UAM asks GitLab]]. Also without a Ship, UAM asks
 each hour if the request of a pushed Thread was merged, and then fetches its base branch.
 
 ## No Git
@@ -442,10 +442,6 @@ job, or choose **Investigate** to start a Thread that looks for the cause.
 Check the commit before you act: the pipeline can belong to a commit that the
 Thread did not make. **No pipeline** tells why none shows.
 
-UAM asks for a pipeline each minute until it ends. When a commit has none, UAM asks
-each ten minutes after a while, and each hour after an hour. A push or **Refresh**
-asks at once.
-
 Two switches in **Settings → Threads → Pipelines & reviews** act on a failure
 by themselves. Both are off by default and cost credits.
 
@@ -453,6 +449,32 @@ by themselves. Both are off by default and cost credits.
   does not start one when only the runner failed.
 - **Send failed pipelines back to the thread** sends the failed jobs to the
   Thread that pushed. See [[guide/agents-and-automation#Failed pipelines]].
+
+### When UAM asks GitLab
+
+UAM asks about a Thread only while a page shows it, or while something automatic works for
+it: a Ship, failed pipelines, investigations, review comments or **Merge when green**.
+
+| When | What UAM asks |
+|---|---|
+| You open the Thread | Once, but not again within a minute. A page that connects again after a break asks nothing |
+| You select **Refresh** | At once |
+| A push, or a turn that pushed | At once. Without a pipeline, again after one and after five minutes, then not until the next push |
+| UAM starts | Its first questions are spread over two minutes. A Ship goes first |
+| The pipeline runs, or a Ship waits | After 30 seconds, one minute and two minutes, then every five minutes |
+| The pipeline ended, or waits for a person | Once more after five minutes, then not again |
+| Nothing changed for 24 hours | Nothing more. The Thread says so |
+| Review comments go back to the Thread, or **Merge when green** | Every six minutes, one question for all Threads of a Project. A merge request that changed is read, and once more after five minutes |
+| GitLab does not show the Project | Again after 1, 5 and 30 minutes, then not until you select **Refresh**, check access or change the GitLab settings. If the host is not a GitLab, once |
+| Merged branches | Each hour, one question for all Threads of a Project, and one for each branch whose request changed |
+| [[guide/agents-and-automation#Routines|Routines]] that wait for GitLab | Every five minutes, one question for each kind of event of a Project |
+
+What UAM asks by itself has a limit for each GitLab host: 120 requests an hour, one at a
+time. Over the limit it waits. What you select does not wait. UAM also waits as long as
+GitLab tells it to, and after errors of the host for 1, 2, 4 and up to 30 minutes. The
+pipeline of the Thread shows when UAM checked it, and until when it waits.
+**Settings → Server → Health** shows the requests of the last hour and of today, the last
+error and how long UAM waits. Commands of `glab` and `git` are not in these numbers.
 
 ## Threads from open issues
 

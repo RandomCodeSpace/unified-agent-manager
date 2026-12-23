@@ -17,13 +17,13 @@ import (
 const glabTimeout = 20 * time.Second
 const glabOutputLimit = 1 << 20
 
-// gitLabWebRetry is when a project web address GitLab did not give is asked
-// for again, and gitLabBusyRetry when GitLab did not answer or was busy;
-// changing GitLab settings asks at once.
-const (
-	gitLabWebRetry  = time.Minute
-	gitLabBusyRetry = 5 * time.Second
-)
+// gitLabLookups are the waits before uam looks by itself again for a project
+// that GitLab does not show; after them it does not. A click looks again after
+// gitLabClickAgain, which is for the many questions of one click, and changed
+// GitLab settings at once.
+var gitLabLookups = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute}
+
+const gitLabClickAgain = 5 * time.Second
 
 // gitLabNoAuthBackoff is how long background monitor polling skips a host
 // after credential resolution reports errGitLabNoCredentials, avoiding a
@@ -119,8 +119,13 @@ func (g glabGate) client() *gitLabClient {
 
 type glabWeb struct {
 	found gitLabFound
-	// until is when a project that was not found is looked for again.
-	until time.Time
+	// err is why it was not found at at, after fails times in a row, and until when
+	// uam looks for it again by itself. tried is set once the other places than its
+	// own address do not have it.
+	err       error
+	at, until time.Time
+	fails     int
+	tried     bool
 }
 
 // glabGovernor owns GitLab's client, its web address cache, and its
@@ -200,13 +205,16 @@ func (g *glabGovernor) noAuthActive(host string, now time.Time) bool {
 }
 
 // rememberNoAuth backs off background monitor polling for host until
-// now + gitLabNoAuthBackoff.
+// now + gitLabNoAuthBackoff, unless it is backed off already.
 func (g *glabGovernor) rememberNoAuth(host string, now time.Time) {
 	if host == "" {
 		return
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.noAuthUntil[host].After(now) {
+		return
+	}
 	if g.noAuthUntil == nil {
 		g.noAuthUntil = make(map[string]time.Time)
 	}
@@ -242,28 +250,58 @@ func glabOriginFromRemote(dir, remote string) (glabGate, bool) {
 	return glabGate{Host: host, Path: path, Dir: dir, remote: strings.TrimSpace(remote), base: gitLabAPIBase(remote)}, true
 }
 
-// withWeb sets gate.Web to the project's web address, and the address of its
-// GitLab when the remote does not say it (findGitLabProject), read once per
-// origin remote URL, so a new remote reads it again. A failed read leaves both
-// as they are and is tried again after gitLabWebRetry or gitLabBusyRetry.
-func (g *glabGovernor) withWeb(ctx context.Context, gate glabGate) glabGate {
+// known is gate at the address where its project was found, without a question.
+func (g *glabGovernor) known(gate glabGate) glabGate {
 	g.mu.Lock()
-	e, cached := g.webs[gate.remote]
+	defer g.mu.Unlock()
+	return g.webs[gate.remote].found.on(gate)
+}
+
+// withWeb is gate with the project's web address, and that of its GitLab when
+// the remote does not say it (findGitLabProject). It is read once per origin
+// remote URL, so a new remote reads it again. When it is not found, gate stays as
+// it is, and the error counts until it is looked for again (gitLabLookups).
+func (g *glabGovernor) withWeb(ctx context.Context, gate glabGate) (glabGate, error) {
+	c := gate.client()
+	now, own := c.now(), isByItself(ctx)
+	g.mu.Lock()
+	e := g.webs[gate.remote]
 	g.mu.Unlock()
-	if cached && (e.found.web != "" || time.Now().Before(e.until)) {
-		return e.found.on(gate)
+	if e.found.host != "" {
+		return e.found.on(gate), nil
 	}
-	found, retry := findGitLabProject(ctx, gate)
-	if ctx.Err() != nil {
-		return gate
+	recent := now.Sub(e.at) < gitLabClickAgain
+	if own && now.Before(e.until) || !own && recent && !errors.Is(e.err, errGitLabNoCredentials) {
+		return gate, e.err
 	}
+	if !own && !recent {
+		e = glabWeb{}
+	}
+	found, lost := findGitLabProject(ctx, gate, !e.tried)
+	var waits *gitLabWaits
+	if ctx.Err() != nil || errors.As(lost.err, &waits) {
+		return gate, cmp.Or(lost.err, ctx.Err())
+	}
+	e.found, e.err, e.at, e.tried = found, lost.err, now, !lost.passes
+	rest := c.waits(gate)
+	switch {
+	case lost.err == nil || errors.Is(lost.err, errGitLabNoCredentials) && !lost.passes: // which asks nothing (gitLabAt)
+	case lost.passes && !rest.IsZero():
+		e.until = rest // which gets longer with each error
+	case !lost.passes && (lost.other || e.fails >= len(gitLabLookups)):
+		e.until = now.AddDate(10, 0, 0)
+	default:
+		e.until = now.Add(gitLabLookups[min(e.fails, len(gitLabLookups)-1)])
+		e.fails++
+	}
+	e.until = later(e.until, now.Add(lost.after))
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	if g.webs == nil {
 		g.webs = make(map[string]glabWeb)
 	}
-	g.webs[gate.remote] = glabWeb{found: found, until: time.Now().Add(retry)}
-	g.mu.Unlock()
-	return found.on(gate)
+	g.webs[gate.remote] = e
+	return found.on(gate), lost.err
 }
 
 // glabWebURL checks a project's web_url: http(s) with a host, no user,

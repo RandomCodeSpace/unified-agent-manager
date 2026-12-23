@@ -25,10 +25,20 @@ import (
 // sessions.json, or else the branch's HEAD commit, so any branch shows its
 // pipeline. Only UAM commits are investigated automatically.
 type gitLabMonitor struct {
-	work    sync.Mutex // serializes refresh and task reservation; never held with m.mu
+	work    sync.Mutex // serializes task reservation; never held with m.mu
 	mu      sync.Mutex
 	cache   map[string]GitLabPipelineState
-	retryAt map[string]time.Time // guarded by work; respects GitLab Retry-After
+	retryAt map[string]time.Time // guarded by work; by commit, of an investigation that did not start
+	// follow is when each Thread's pipeline is read next; guarded by mu.
+	follow map[string]*gitLabFollow
+	// asked are the Threads to look at now, true for one that was opened;
+	// guarded by the Manager's mu. wake has the loop do it.
+	asked map[string]bool
+	wake  chan struct{}
+	// pages is the Thread each page said last that it shows, "" while it is
+	// hidden; guarded by the Manager's mu.
+	pages map[string]string
+	start time.Time // of the loop (gitLabStart); guarded by mu
 	// failures are the failed jobs classified (gitlab_failure.go), by
 	// gitLabFailureKey; guarded by mu.
 	failures map[string]store.WebGitLabFailure
@@ -61,25 +71,21 @@ type GitLabPipelineState struct {
 	Reason              string               `json:"reason,omitempty"`
 	CheckedAt           *time.Time           `json:"checked_at,omitempty"`
 	Error               string               `json:"error,omitempty"`
+	// WaitsUntil is when UAM asks this GitLab by itself again.
+	WaitsUntil *time.Time `json:"waits_until,omitempty"`
 	// Origin is the Thread's GitLab project; its items in the conversation
 	// link to GitLab.
 	Origin    *GitLabOrigin `json:"origin,omitempty"`
 	projectID int64
 	// head is set when Commit is the branch's HEAD, not a UAM commit.
-	head bool
-	// held is set when a backup or restore kept the automatic investigation
-	// from starting; the monitor's next pass starts it.
-	held bool
+	head  bool
+	began time.Time // when it was asked for (keepGitLabState)
 	// pipelineID is set only when this view is a registered investigation.
 	// It pins the original event and prevents creating another investigation.
 	pipelineID int64
 	// into is the base a Ship's pipeline of the merged result ran with
 	// (ciFailure.into).
 	into string
-	// noneSince is when reads of this commit began to find no pipeline, with
-	// origin's copy of its branch at pushed (gitLabQuiet).
-	noneSince time.Time
-	pushed    string
 }
 
 type GitLabOrigin struct {
@@ -218,7 +224,7 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 			selected = store.WebGitLabCommit{TaskID: id, ProjectID: t.projectID, Host: gate.Host, Path: gate.Path, SHA: sha, Branch: branch, CreatedAt: at}
 			out.head = true
 			out.Commit = &GitLabCommit{SHA: sha, Branch: branch, TaskID: id, TaskName: name, CreatedAt: at, Source: "head"}
-			return gitLabCommitKey(gate.Host, gate.Path, sha), selected, m.gitLabAt(ctx, gate), out, nil
+			return gitLabCommitKey(gate.Host, gate.Path, sha), selected, m.glab.known(gate), out, nil
 		}
 	}
 	if key == "" {
@@ -245,17 +251,22 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
 	out.Commit = &GitLabCommit{SHA: selected.SHA, Branch: branch, TaskID: selected.TaskID, TaskName: name, CreatedAt: selected.CreatedAt}
-	return key, selected, m.gitLabAt(ctx, gate), out, nil
+	return key, selected, m.glab.known(gate), out, nil
 }
 
 // gitLabAt is gate as GitLab itself names the project (withWeb), which every read
 // and command goes by. A host without a sign-in is left alone while the back-off
 // of the background lasts.
-func (m *Manager) gitLabAt(ctx context.Context, gate glabGate) glabGate {
-	if m.glab.noAuthActive(gate.glabHost(), m.now()) {
-		return gate
+func (m *Manager) gitLabAt(ctx context.Context, gate glabGate) (glabGate, error) {
+	host, now := gate.glabHost(), m.now()
+	if m.glab.noAuthActive(host, now) {
+		return gate, noGitLabCredentials{host}
 	}
-	return m.glab.withWeb(ctx, gate)
+	gate, err := m.glab.withWeb(ctx, gate)
+	if isByItself(ctx) && errors.Is(err, errGitLabNoCredentials) {
+		m.glab.rememberNoAuth(host, now)
+	}
+	return gate, err
 }
 
 // gitLabHead is the checked-out commit and its commit time.
@@ -305,48 +316,46 @@ func readGitLabSelection(ctx context.Context, gate glabGate, rec store.WebGitLab
 	return readGitLabPipeline(ctx, gate, rec.SHA, rec.Branch)
 }
 
-func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (GitLabPipelineState, error) {
-	return m.gitLabStateRefresh(ctx, id, refresh, false)
-}
-
-func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, background bool) (GitLabPipelineState, error) {
-	if refresh {
-		m.gitlab.work.Lock()
-		defer m.gitlab.work.Unlock()
-		if !background {
-			m.glab.clearNoAuth("")
-		}
+// gitLabState is the pipeline of the Thread id, as last read, or with refresh
+// read now: for the owner, or for uam itself (byItself). Without refresh it asks
+// no server.
+func (m *Manager) gitLabState(ctx context.Context, id string, refresh bool) (out GitLabPipelineState, err error) {
+	own := isByItself(ctx)
+	if refresh && !own {
+		m.glab.clearNoAuth("")
 	}
 	key, rec, gate, out, err := m.gitLabSelection(ctx, id)
 	if err != nil || key == "" {
 		return out, err
 	}
-	cacheKey := gitLabStateCacheKey(key, out)
+	defer func() {
+		out.WaitsUntil = nil
+		if until := gate.client().waits(gate); !until.IsZero() {
+			out.WaitsUntil = &until
+		}
+	}()
+	latest := true
 	if refresh {
-		if background && m.glab.noAuthActive(gate.glabHost(), m.now()) {
+		out.began = m.now()
+		var snapshot gitLabSnapshot
+		var readErr error
+		if gate, readErr = m.gitLabAt(ctx, gate); readErr == nil {
+			snapshot, readErr = readGitLabSelection(ctx, gate, rec, out)
+		}
+		if gitLabHeld(readErr) {
+			// It was not asked: what the last read found stays.
+			m.planGitLab(ctx, id, key, gate, out, true, readErr)
 			if cached, found := m.cachedGitLabState(key, out); found {
 				return cached, nil
 			}
-			out.Error = noGitLabCredentials{gate.glabHost()}.Error()
+			out.Error = readErr.Error()
 			return out, nil
 		}
-		if until := m.gitlab.retryAt[gate.Host]; until.After(m.now()) {
-			cached, found := m.cachedGitLabState(key, out)
-			if found {
-				return cached, nil
-			}
-			out.Error = "GitLab is rate limiting requests. Try again later."
-			return out, nil
-		}
-		snapshot, readErr := readGitLabSelection(ctx, gate, rec, out)
 		checkedAt := m.now()
 		out.CheckedAt = &checkedAt
-		m.gitLabRememberBackoff(gate.Host, readErr)
 		if readErr != nil {
-			if background && errors.Is(readErr, errGitLabNoCredentials) {
-				m.glab.rememberNoAuth(gate.glabHost(), checkedAt)
-			}
 			out.Error = readErr.Error()
+			gate.client().forgetProject(gate)
 		} else {
 			m.glab.clearNoAuth(gate.glabHost())
 			// Refresh replaces the header's entire state. Use the project already
@@ -355,18 +364,11 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 			out.projectID, out.Pipeline, out.Jobs, out.MergeRequests = snapshot.ProjectID, snapshot.Pipeline, snapshot.Jobs, snapshot.MergeRequests
 			m.classifyGitLabJobs(ctx, gate, snapshot.ProjectID, key, out.Jobs)
 		}
-		if out.Pipeline == nil {
-			out.noneSince, out.pushed = checkedAt, gitLabPushed(ctx, gate.Dir, rec.Branch)
-			if last, found := m.cachedGitLabState(key, out); found && !last.noneSince.IsZero() && last.pushed == out.pushed {
-				out.noneSince = last.noneSince
-			}
+		if latest = m.keepGitLabState(key, out); latest {
+			m.planGitLab(ctx, id, key, gate, out, true, readErr)
 		}
-		m.gitlab.mu.Lock()
-		if m.gitlab.cache == nil {
-			m.gitlab.cache = make(map[string]GitLabPipelineState)
-		}
-		m.gitlab.cache[cacheKey] = out
-		m.gitlab.mu.Unlock()
+		m.gitlab.work.Lock()
+		defer m.gitlab.work.Unlock()
 	} else {
 		cached, found := m.cachedGitLabState(key, out)
 		if found {
@@ -385,27 +387,29 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 			log.Info("gitlab pipeline failed on runner infrastructure; not investigating", "pipeline", out.Pipeline.ID)
 		}
 	}
-	if refresh && out.AutoInvestigate && out.CanInvestigate && !m.gitlab.retryAt[key].After(m.now()) {
-		if taskID, err := m.createGitLabInvestigation(ctx, key, rec, gate, out); errors.Is(err, errBackupRunning) || errors.Is(err, errRestoring) {
-			out.held = true
-		} else if err != nil {
-			out.Error = err.Error()
-			if m.gitlab.retryAt == nil {
-				m.gitlab.retryAt = make(map[string]time.Time)
-			}
-			m.gitlab.retryAt[key] = m.now().Add(5 * time.Minute)
-		} else {
+	if !refresh || !latest {
+		return out, nil
+	}
+	if out.AutoInvestigate && out.CanInvestigate && !m.gitlab.retryAt[key].After(m.now()) {
+		taskID, err := m.createGitLabInvestigation(ctx, key, rec, gate, out)
+		if err == nil {
 			out.InvestigationTaskID, out.CanInvestigate = taskID, false
+		} else {
+			again := m.now().Add(time.Minute)
+			if !errors.Is(err, errBackupRunning) && !errors.Is(err, errRestoring) {
+				out.Error, again = err.Error(), m.now().Add(5*time.Minute)
+				if m.gitlab.retryAt == nil {
+					m.gitlab.retryAt = make(map[string]time.Time)
+				}
+				m.gitlab.retryAt[key] = again
+			}
+			m.followGitLab(ctx, id, key, gate, out, func(f *gitLabFollow) { f.want, f.next = true, again })
 		}
 	}
-	if refresh {
-		m.gitlab.mu.Lock()
-		m.gitlab.cache[cacheKey] = out
-		m.gitlab.mu.Unlock()
-		m.noteGitLabState(id, out)
-		if out.Error == "" && m.Settings().CIFixLoop {
-			m.sendGitLabFailure(ctx, id, gate, out)
-		}
+	m.keepGitLabState(key, out)
+	m.noteGitLabState(id, out)
+	if out.Error == "" && m.Settings().CIFixLoop {
+		m.sendGitLabFailure(ctx, id, gate, out)
 	}
 	return out, nil
 }
@@ -429,10 +433,7 @@ func (m *Manager) noteGitLabState(id string, out GitLabPipelineState) {
 	m.noteMergeRequest(id, out.MergeRequests)
 	var mark string
 	if out.Commit != nil {
-		mark = out.Commit.SHA
-	}
-	if p := out.Pipeline; p != nil {
-		mark += " " + strconv.FormatInt(p.ID, 10) + " " + p.Status
+		mark = gitLabMark(out.Commit.SHA, out.Pipeline)
 	}
 	m.gitlab.mu.Lock()
 	last, found := m.gitlab.noted[id]
@@ -546,11 +547,10 @@ func (m *Manager) investigateGitLab(ctx context.Context, id, sha string, pipelin
 	if key == "" || sha != rec.SHA || pipelineID <= 0 || (out.pipelineID > 0 && pipelineID != out.pipelineID) {
 		return "", newError(http.StatusConflict, "the selected commit changed; refresh the pipeline")
 	}
-	if err := m.gitLabBackoff(gate.Host); err != nil {
-		return "", err
+	var snapshot gitLabSnapshot
+	if gate, err = m.glab.withWeb(ctx, gate); err == nil {
+		snapshot, err = readGitLabSelection(ctx, gate, rec, out)
 	}
-	snapshot, err := readGitLabSelection(ctx, gate, rec, out)
-	m.gitLabRememberBackoff(gate.Host, err)
 	if err != nil {
 		return "", newError(http.StatusBadGateway, "%s", err)
 	}
@@ -656,12 +656,8 @@ func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec
 		}
 		logs++
 		trace, err := readGitLabJobTrace(ctx, gate, state.projectID, job.ID)
-		m.gitLabRememberBackoff(gate.Host, err)
 		if err != nil {
 			fmt.Fprintf(&evidence, "\nJob %d log unavailable: %s\n", job.ID, err)
-			if m.gitLabBackoff(gate.Host) != nil {
-				break
-			}
 			continue
 		}
 		fmt.Fprintf(&evidence, "\nJob %d (%s), log tail:\n%s\n", job.ID, job.Name, gitLabLogTail(trace.Text, 12<<10))
@@ -737,62 +733,42 @@ var gitLabFirstPass = 2 * time.Second
 func (m *Manager) gitlabLoop() {
 	timer := time.NewTimer(gitLabFirstPass)
 	defer timer.Stop()
+	select {
+	case <-m.ctx.Done():
+		return
+	case <-timer.C:
+	}
+	m.gitlab.mu.Lock()
+	m.gitlab.start = m.now()
+	m.gitlab.mu.Unlock()
+	var last time.Time
 	for {
+		now := m.now()
+		all := now.Sub(last) >= time.Minute
+		if all {
+			last = now
+			m.tidyGitLabCommits(m.ctx)
+		}
+		m.gitLabPass(m.ctx, all)
+		timer.Reset(gitLabTick)
 		select {
 		case <-m.ctx.Done():
 			return
+		case <-m.gitlab.wake:
 		case <-timer.C:
 		}
-		m.gitLabMonitorPass(m.ctx)
-		timer.Reset(time.Minute)
 	}
 }
 
-// gitLabSettleAfter is how long a finished pipeline is still polled, so a
-// retried job is seen. Owner refreshes always read GitLab.
-const gitLabSettleAfter = 10 * time.Minute
-
-func gitLabSettled(p *GitLabPipeline, now time.Time) bool {
-	if p == nil {
-		return false
-	}
-	switch p.Status {
-	case "success", "failed", "canceled", "skipped":
-	default:
-		return false
-	}
-	at, err := time.Parse(time.RFC3339, p.UpdatedAt)
-	return err != nil || now.Sub(at) >= gitLabSettleAfter
-}
-
-// gitLabPushed is origin's commit of branch as the refs on disk have it, ""
-// when it was never pushed.
-func gitLabPushed(ctx context.Context, dir, branch string) string {
-	sha, _ := glabGit(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
-	return strings.TrimSpace(sha)
-}
-
-// gitLabQuiet reports whether a commit without a pipeline needs no read now:
-// after gitLabSettleAfter without one it is read once in that time, and after
-// an hour once an hour. A failed read, as of a project the account cannot see,
-// is not spaced further than the first. A push starts anew.
-func gitLabQuiet(s GitLabPipelineState, pushed string, now time.Time) bool {
-	if s.Pipeline != nil || s.CheckedAt == nil || s.noneSince.IsZero() || s.pushed != pushed {
-		return false
-	}
-	age, every := now.Sub(s.noneSince), gitLabSettleAfter
-	if age >= time.Hour && s.Error == "" {
-		every = time.Hour
-	}
-	return age >= gitLabSettleAfter && now.Sub(*s.CheckedAt) < every
-}
-
-// gitLabMonitorPass refreshes each Thread's selected commit: every Thread
-// with a UAM commit, and each other active Thread's folder once. Removed
-// Threads, Threads without a selection and pipelines finished long ago cost
-// no GitLab call, and commits without a pipeline few (gitLabQuiet); receipts of
-// deleted Threads are dropped.
+// gitLabMonitorPass is the loop's pass of a minute.
 func (m *Manager) gitLabMonitorPass(ctx context.Context) {
+	m.tidyGitLabCommits(ctx)
+	m.gitLabPass(ctx, true)
+}
+
+// tidyGitLabCommits records the commits a hook left a receipt of, and drops the
+// receipts of deleted Threads.
+func (m *Manager) tidyGitLabCommits(ctx context.Context) {
 	m.reconcileGitLabCommits(ctx)
 	cfg, err := m.store.Load()
 	if err != nil {
@@ -806,41 +782,6 @@ func (m *Manager) gitLabMonitorPass(ctx context.Context) {
 		}); err != nil {
 			log.Warn("prune GitLab commits failed", "error", err)
 		}
-	}
-	seen := make(map[string]bool)
-	var ids []string
-	for _, rec := range cfg.WebGitLab {
-		if !seen[rec.TaskID] {
-			seen[rec.TaskID] = true
-			ids = append(ids, rec.TaskID)
-		}
-	}
-	dirs := make(map[string]bool)
-	m.mu.Lock()
-	for _, id := range ids {
-		if s := m.sessions[id]; s != nil {
-			dirs[s.workdir] = true
-		}
-	}
-	for id, s := range m.sessions {
-		if !seen[id] && !s.removed && s.stage == StageActive && !dirs[s.workdir] {
-			dirs[s.workdir] = true
-			ids = append(ids, id)
-		}
-	}
-	m.mu.Unlock()
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return
-		}
-		cached, err := m.gitLabState(ctx, id, false)
-		if err != nil || cached.Commit == nil || gitLabSettled(cached.Pipeline, m.now()) && !cached.held {
-			continue
-		}
-		if t, err := m.gitTarget(id); err == nil && gitLabQuiet(cached, gitLabPushed(ctx, t.workdir, cached.Commit.Branch), m.now()) {
-			continue
-		}
-		_, _ = m.gitLabStateRefresh(ctx, id, true, true)
 	}
 }
 
@@ -879,7 +820,7 @@ func (s *Server) registerGitLabRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/gitlab/refresh", func(w http.ResponseWriter, r *http.Request) {
-		s.m.wakeShips()
+		s.m.refreshRequest(r.PathValue("id"))
 		respond(w, http.StatusOK)(s.m.gitLabState(r.Context(), r.PathValue("id"), true))
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/gitlab/investigate", func(w http.ResponseWriter, r *http.Request) {
@@ -911,7 +852,7 @@ func (m *Manager) gitLabOrigin(ctx context.Context, id string) (glabGate, bool) 
 	if !ok {
 		return gate, false
 	}
-	return m.glab.withWeb(ctx, gate), true
+	return m.glab.known(gate), true
 }
 
 func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
@@ -932,12 +873,10 @@ func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "the selected commit changed")
 		return
 	}
-	if err := s.m.gitLabBackoff(gate.Host); err != nil {
-		writeFailure(w, err)
-		return
+	var snapshot gitLabSnapshot
+	if gate, err = s.m.glab.withWeb(r.Context(), gate); err == nil {
+		snapshot, err = readGitLabSelection(r.Context(), gate, rec, state)
 	}
-	snapshot, err := readGitLabSelection(r.Context(), gate, rec, state)
-	s.m.gitLabRememberBackoff(gate.Host, err)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -951,7 +890,6 @@ func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		trace, err := readGitLabJobTrace(r.Context(), gate, snapshot.ProjectID, jobID)
-		s.m.gitLabRememberBackoff(gate.Host, err)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err.Error())
 			return
@@ -960,25 +898,6 @@ func (s *Server) handleGitLabTrace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeError(w, http.StatusNotFound, "job does not belong to this pipeline")
-}
-
-// Both helpers run under gitlab.work, including owner-triggered reads.
-func (m *Manager) gitLabBackoff(host string) error {
-	if m.gitlab.retryAt[host].After(m.now()) {
-		return newError(http.StatusTooManyRequests, "GitLab is rate limiting requests. Try again later.")
-	}
-	return nil
-}
-
-func (m *Manager) gitLabRememberBackoff(host string, err error) {
-	var apiErr *gitLabAPIError
-	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusTooManyRequests {
-		return
-	}
-	if m.gitlab.retryAt == nil {
-		m.gitlab.retryAt = make(map[string]time.Time)
-	}
-	m.gitlab.retryAt[host] = m.now().Add(max(time.Minute, apiErr.RetryAfter))
 }
 
 // Provider opening can take long enough for the owner to change scope. This

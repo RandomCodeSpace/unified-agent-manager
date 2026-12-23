@@ -77,6 +77,7 @@ type gitLabSnapshot struct {
 type gitLabAPIError struct {
 	StatusCode int
 	RetryAfter time.Duration
+	Other      bool // the answer is not a GitLab's
 }
 
 func (e *gitLabAPIError) Error() string {
@@ -139,17 +140,12 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	if !gitLabValidGate(gate) || !gitLabValidSHA(sha) || branch == "" || strings.ContainsAny(branch, "\x00\r\n") {
 		return result, errors.New("GitLab requires a valid repository, full commit SHA, and branch")
 	}
-	var project struct {
-		ID                int64  `json:"id"`
-		PathWithNamespace string `json:"path_with_namespace"`
-		WebURL            string `json:"web_url"`
-		Builds            string `json:"builds_access_level"`
-	}
-	if err := gitLabGetKnown(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err != nil {
+	project, err := readGitLabOrigin(ctx, gate)
+	if err != nil {
 		return result, err
 	}
-	if project.ID <= 0 || !strings.EqualFold(project.PathWithNamespace, gate.Path) || (projectID > 0 && project.ID != projectID) {
-		return result, errors.New("GitLab returned a different project than the repository origin")
+	if projectID > 0 && project.ID != projectID {
+		return result, errGitLabOther
 	}
 	if gate.Web == "" {
 		// Links GitLab returns may be on the project's own web host.
@@ -158,33 +154,27 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	result.ProjectID = project.ID
 	result.Origin = GitLabOrigin{Host: gate.Host, Path: gate.Path, WebURL: gate.webURL()}
 	base := "projects/" + strconv.FormatInt(project.ID, 10)
+	var pipeline gitLabPipelineResponse
 	if pipelineID == 0 {
-		query := url.Values{"sha": {sha}, "ref": {branch}, "order_by": {"id"}, "sort": {"desc"}, "per_page": {"1"}, "page": {"1"}}
-		var pipelines []gitLabPipelineResponse
-		// A project with CI/CD off has none, and answers 403 to the question.
-		if project.Builds != "disabled" {
-			if _, err := gitLabGetJSON(ctx, gate, base+"/pipelines?"+query.Encode(), &pipelines); err != nil {
-				return result, err
-			}
+		newest, err := gitLabNewest(ctx, gate, project, sha, branch)
+		if err != nil {
+			return result, err
 		}
-		if len(pipelines) == 0 {
-			var err error
+		if newest == nil {
 			result.MergeRequests, err = gitLabReadMergeRequests(ctx, gate, base, sha, branch, project.ID)
 			return result, err
 		}
-		// GitLab orders the exact SHA/ref query by descending ID. Reject responses
-		// outside the requested scope instead of silently investigating another ref.
-		if len(pipelines) != 1 || !gitLabMatchingPipeline(pipelines[0], project.ID, sha, branch) {
-			return result, errors.New("GitLab returned a pipeline outside the requested commit and branch")
-		}
-		pipelineID = pipelines[0].ID
+		pipeline, pipelineID = *newest, newest.ID
 	}
-	var pipeline gitLabPipelineResponse
-	if _, err := gitLabGetJSON(ctx, gate, base+"/pipelines/"+strconv.FormatInt(pipelineID, 10), &pipeline); err != nil {
-		return result, err
+	// The list has all but how long it took, which only one that ended has.
+	if pipeline.ID == 0 || gitLabEnded(pipeline.Status) {
+		pipeline = gitLabPipelineResponse{}
+		if _, err := gitLabGetJSON(ctx, gate, base+"/pipelines/"+strconv.FormatInt(pipelineID, 10), &pipeline); err != nil {
+			return result, err
+		}
 	}
 	if pipeline.ID != pipelineID || !gitLabMatchingPipeline(pipeline, project.ID, sha, branch) {
-		return result, errors.New("GitLab returned a pipeline outside the requested commit and branch")
+		return result, errGitLabPipelineScope
 	}
 	pipeline.WebURL = gitLabSafeURL(gate, pipeline.WebURL)
 	result.Pipeline = &pipeline.GitLabPipeline
@@ -195,6 +185,91 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 	result.Jobs = jobs
 	result.MergeRequests, err = gitLabReadMergeRequests(ctx, gate, base, sha, branch, project.ID)
 	return result, err
+}
+
+var (
+	errGitLabOther         = errors.New("GitLab returned a different project than the repository origin")
+	errGitLabPipelineScope = errors.New("GitLab returned a pipeline outside the requested commit and branch")
+)
+
+// gitLabOwn is the project of an origin, as GitLab has it.
+type gitLabOwn struct {
+	ID                int64  `json:"id"`
+	PathWithNamespace string `json:"path_with_namespace"`
+	WebURL            string `json:"web_url"`
+	Builds            string `json:"builds_access_level"`
+	DefaultBranch     string `json:"default_branch"`
+}
+
+func readGitLabOrigin(ctx context.Context, gate glabGate) (gitLabOwn, error) {
+	var project gitLabOwn
+	if err := gitLabGetKnown(ctx, gate, gitLabProject(gate), &project); err != nil {
+		return project, err
+	}
+	if project.ID <= 0 || !strings.EqualFold(project.PathWithNamespace, gate.Path) {
+		return project, errGitLabOther
+	}
+	return project, nil
+}
+
+// gitLabNewest is the newest pipeline of the commit sha on branch, nil for none.
+func gitLabNewest(ctx context.Context, gate glabGate, project gitLabOwn, sha, branch string) (*gitLabPipelineResponse, error) {
+	if project.Builds == "disabled" {
+		return nil, nil // CI/CD is off: GitLab answers 403 to the question
+	}
+	query := url.Values{"sha": {sha}, "ref": {branch}, "order_by": {"id"}, "sort": {"desc"}, "per_page": {"1"}, "page": {"1"}}
+	var pipelines []gitLabPipelineResponse
+	if _, err := gitLabGetJSON(ctx, gate, fmt.Sprintf("projects/%d/pipelines?%s", project.ID, query.Encode()), &pipelines); err != nil || len(pipelines) == 0 {
+		return nil, err
+	}
+	// GitLab orders the exact SHA/ref query by descending ID. Reject responses
+	// outside the requested scope instead of silently investigating another ref.
+	if len(pipelines) != 1 || !gitLabMatchingPipeline(pipelines[0], project.ID, sha, branch) {
+		return nil, errGitLabPipelineScope
+	}
+	return &pipelines[0], nil
+}
+
+// gitLabMoves are the pipelines of a project that changed in some time.
+type gitLabMoves struct {
+	project gitLabOwn
+	rows    []gitLabPipelineResponse
+	// since is what was asked for, and all is false when there were more than one
+	// page of them.
+	since time.Time
+	all   bool
+}
+
+// readGitLabMoves asks once for the pipelines of gate's project that changed
+// after since, for all its Threads.
+func readGitLabMoves(ctx context.Context, gate glabGate, since time.Time) (gitLabMoves, error) {
+	project, err := readGitLabOrigin(ctx, gate)
+	moves := gitLabMoves{project: project, since: since, all: true}
+	if err != nil || project.Builds == "disabled" {
+		return moves, err
+	}
+	query := url.Values{"updated_after": {gitLabSince(gate, since)}, "order_by": {"updated_at"}, "sort": {"desc"}, "per_page": {strconv.Itoa(gitLabPageSize)}}
+	_, err = gitLabGetJSON(ctx, gate, fmt.Sprintf("projects/%d/pipelines?%s", project.ID, query.Encode()), &moves.rows)
+	moves.all = len(moves.rows) < gitLabPageSize
+	return moves, err
+}
+
+// gitLabSince is since on the server's clock, with some room for what it writes
+// a moment later.
+func gitLabSince(gate glabGate, since time.Time) string {
+	return gate.client().clock(gate, since).Add(-gitLabRoom).UTC().Format(time.RFC3339)
+}
+
+// newest is the newest pipeline of the commit sha on branch among the ones that
+// changed, nil for none.
+func (g gitLabMoves) newest(sha, branch string) *gitLabPipelineResponse {
+	var newest *gitLabPipelineResponse
+	for i, p := range g.rows {
+		if gitLabMatchingPipeline(p, g.project.ID, sha, branch) && (newest == nil || p.ID > newest.ID) {
+			newest = &g.rows[i]
+		}
+	}
+	return newest
 }
 
 // gitLabMatchingPipeline reports whether p is of the exact commit and branch. A
@@ -296,8 +371,13 @@ func gitLabGetJSON(caller context.Context, gate glabGate, endpoint string, into 
 	return resp.Header, nil
 }
 
-// gitLabKnownFor is how long an answer that hardly changes is kept.
-const gitLabKnownFor = 10 * time.Minute
+// gitLabKnownFor is how long an answer that hardly changes is kept for uam's own
+// requests, and gitLabKnownNow for the owner's click.
+const (
+	gitLabKnownFor = 24 * time.Hour
+	gitLabKnownNow = 10 * time.Minute
+	gitLabRoom     = time.Minute
+)
 
 type gitLabKnown struct {
 	body json.RawMessage
@@ -307,22 +387,54 @@ type gitLabKnown struct {
 // gitLabGetKnown is gitLabGetJSON for what each pass asks and what hardly
 // changes: the project of an origin, and the account.
 func gitLabGetKnown(ctx context.Context, gate glabGate, endpoint string, into any) error {
-	c := gate.client()
-	key := gate.glabHost() + "\n" + c.gitLabBase(gate) + "\n" + endpoint
-	c.mu.Lock()
-	known, ok := c.known[key]
-	c.mu.Unlock()
-	if !ok || c.now().Sub(known.at) >= gitLabKnownFor {
-		known = gitLabKnown{at: c.now()}
-		if _, err := gitLabGetJSON(ctx, gate, endpoint, &known.body); err != nil {
-			return err
-		}
+	keep := gitLabKnownNow
+	if isByItself(ctx) {
+		keep = gitLabKnownFor
 	}
-	if json.Unmarshal(known.body, into) != nil {
-		return errors.New("GitLab returned an invalid or oversized response")
+	return gitLabGetKept(ctx, gate, endpoint, keep, into)
+}
+
+// gitLabGetShared is gitLabGetJSON for what several routines ask in one round.
+func gitLabGetShared(ctx context.Context, gate glabGate, endpoint string, into any) error {
+	return gitLabGetKept(ctx, gate, endpoint, routineEventPoll-time.Minute, into)
+}
+
+func gitLabGetKept(ctx context.Context, gate glabGate, endpoint string, keep time.Duration, into any) error {
+	c, key := gate.client(), gate.client().knownKey(gate, endpoint)
+	c.mu.Lock()
+	for c.reading[key] != nil { // somebody asks the same now
+		other := c.reading[key]
+		c.mu.Unlock()
+		select {
+		case <-other:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		c.mu.Lock()
+	}
+	known, ok := c.known[key]
+	if ok && c.now().Sub(known.at) < keep {
+		c.mu.Unlock()
+		return known.into(into)
+	}
+	if c.reading == nil {
+		c.reading = make(map[string]chan struct{})
+	}
+	done := make(chan struct{})
+	c.reading[key] = done
+	c.mu.Unlock()
+	known = gitLabKnown{at: c.now()}
+	_, err := gitLabGetJSON(ctx, gate, endpoint, &known.body)
+	if err == nil {
+		err = known.into(into)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	delete(c.reading, key)
+	close(done)
+	if err != nil {
+		return err
+	}
 	if c.known == nil || len(c.known) > 1000 {
 		c.known = make(map[string]gitLabKnown)
 	}
@@ -330,8 +442,26 @@ func gitLabGetKnown(ctx context.Context, gate glabGate, endpoint string, into an
 	return nil
 }
 
+func (k gitLabKnown) into(into any) error {
+	if json.Unmarshal(k.body, into) != nil {
+		return errors.New("GitLab returned an invalid or oversized response")
+	}
+	return nil
+}
+
+func (c *gitLabClient) knownKey(gate glabGate, endpoint string) string {
+	return gate.glabHost() + "\n" + c.gitLabBase(gate) + "\n" + endpoint
+}
+
+// forgetProject has gate's project read again: a request about it failed.
+func (c *gitLabClient) forgetProject(gate glabGate) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.known, c.knownKey(gate, gitLabProject(gate)))
+}
+
 func gitLabResponseError(status int, headers http.Header) *gitLabAPIError {
-	err := &gitLabAPIError{StatusCode: status}
+	err := &gitLabAPIError{StatusCode: status, Other: headers.Get("X-Gitlab-Meta") == ""}
 	if seconds, parseErr := strconv.Atoi(headers.Get("Retry-After")); parseErr == nil && seconds > 0 {
 		err.RetryAfter = time.Duration(min(seconds, 3600)) * time.Second
 	} else if at, parseErr := http.ParseTime(headers.Get("Retry-After")); parseErr == nil {

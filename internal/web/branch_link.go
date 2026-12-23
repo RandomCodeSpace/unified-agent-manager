@@ -78,7 +78,7 @@ func (m *Manager) detectBranchLink(ctx context.Context, dir string) (link string
 		return "", false, false
 	}
 	if gate, gitLab := m.glab.originOf(ctx, dir, remote); gitLab {
-		gate = m.glab.withWeb(ctx, gate)
+		gate, _ = m.glab.withWeb(ctx, gate)
 		if clean, err := cleanBranchLink(gate.webURL() + "/-/tree/" + branchPlaceholder); err == nil {
 			return clean, gate.Web != "", true
 		}

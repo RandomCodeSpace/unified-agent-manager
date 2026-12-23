@@ -436,7 +436,7 @@ func TestShipReadsAgainWhenGitDidNotRun(t *testing.T) {
 			h.pass() // the host updates the branch
 			before := h.local()
 			h.set(func(h *shipHost) { h.broken, h.skip = tc.broken, tc.skip })
-			h.m.shipPass(t.Context())
+			h.read()
 			h.set(func(h *shipHost) {
 				if h.broken != "" {
 					t.Fatalf("%q was not asked", tc.broken)
@@ -1296,64 +1296,118 @@ func TestShipQueuedRoundAfterARestart(t *testing.T) {
 	}
 }
 
-// A Ship that moves is read each minute; one that waits for a person every
-// other minute for an hour, then every ten. A failed read holds the next for
-// longer each time, or for as long as the host says.
+// minutes lets d pass with the loop's pass of each minute, and is how often
+// the request was read in it.
+func (h *shipHost) minutes(n int) int {
+	before := h.asked()
+	for pass := range n {
+		h.later(time.Minute)
+		h.m.gitHubTick(h.t.Context(), pass+1)
+	}
+	return h.asked() - before
+}
+
+// On GitHub a Ship that moves is read each minute; one that waits for a person
+// every other minute for an hour, then every ten.
 func TestShipReadsAreSpacedOut(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.opened("running")
+	if n := h.minutes(10); n != 10 {
+		t.Fatalf("%d reads in 10 minutes while the checks run", n)
+	}
+	h.set(func(h *shipHost) { h.checks, h.review = "success", "REVIEW_REQUIRED" })
+	h.minutes(1)
+	h.want(shipWaiting, shipApproval)
+	if n := h.minutes(58); n != 29 {
+		t.Fatalf("%d reads in the first hour of a wait", n)
+	}
+	h.minutes(12)
+	if n := h.minutes(60); n != 6 {
+		t.Fatalf("%d reads in a later hour", n)
+	}
+}
+
+// On GitLab it is read after 30 seconds, one minute, two and then every five,
+// also while it waits for a person; each step of the Ship starts that anew.
+// Nothing for a day needs the owner. A failed read holds the next for longer
+// each time, or for as long as GitLab says.
+func TestShipReadsOnGitLab(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, false)
 	h.opened("running")
-	pass := 0
-	reads := func(minutes int) int {
-		before := h.asked()
-		for range minutes {
-			h.later(time.Minute)
-			pass++
-			h.m.gitHubTick(t.Context(), pass)
-		}
-		return h.asked() - before
-	}
-	if n := reads(10); n != 10 {
-		t.Fatalf("%d reads in 10 minutes while the checks run", n)
+	if first, later := h.minutes(10), h.minutes(60); first < 3 || first > 5 || later < 10 || later > 12 {
+		t.Fatalf("%d reads in 10 minutes while the checks run, %d in the hour after them", first, later)
 	}
 	for _, tc := range []struct {
 		status, after string
 		want          []int
 	}{
 		{"403", "", []int{1, 2, 4, 8, 15, 15}},
-		{"502", "", []int{1, 2, 4}},
-		{"429", "600", []int{10, 10}},
+		// uam rests a little longer than the minutes, and asks at the next one.
+		{"502", "", []int{2, 3, 5}},
+		{"429", "600", []int{11, 11}},
 	} {
 		h.set(func(h *shipHost) { h.refuse, h.after = tc.status, tc.after })
-		for n := reads(1); n == 0; n = reads(1) {
+		for n := h.minutes(1); n == 0; n = h.minutes(1) {
 		}
 		for _, gap := range tc.want {
-			if early, due := reads(gap-1), reads(1); early != 0 || due == 0 {
+			if early, due := h.minutes(gap-1), h.minutes(1); early != 0 || due == 0 {
 				t.Fatalf("%s: %d reads before minute %d, %d at it", tc.status, early, gap, due)
 			}
 		}
 		h.set(func(h *shipHost) { h.refuse = "" })
-		for n := reads(1); n == 0; n = reads(1) {
+		for n := h.minutes(1); n == 0; n = h.minutes(1) {
 		}
-		h.want(shipChecks, "")
+		if v := h.view(); v.State != shipChecks || v.Reason != "" {
+			t.Fatalf("%s is over: %+v", tc.status, v)
+		}
 	}
 	h.set(func(h *shipHost) { h.checks, h.status = "success", "not_approved" })
-	reads(1)
-	h.want(shipWaiting, shipApproval)
-	if n := reads(58); n != 29 {
-		t.Fatalf("%d reads in the first hour of a wait", n)
+	h.minutes(6)
+	if v := h.view(); v.State != shipWaiting || v.Reason != shipApproval {
+		t.Fatalf("ship = %+v", v)
 	}
-	reads(12)
-	if n := reads(60); n != 6 {
-		t.Fatalf("%d reads in a later hour", n)
+	if n := h.minutes(60); n < 10 || n > 14 {
+		t.Fatalf("%d reads in an hour of a wait", n)
+	}
+	// Approved at last: uam merges, and sees the end without a click.
+	h.set(func(h *shipHost) { h.status = "mergeable" })
+	h.minutes(6)
+	if v := h.view(); h.merges() != 1 || v.State != shipMerged {
+		t.Fatalf("%d merges, ship = %+v", h.merges(), v)
 	}
 }
 
-// asked counts the times the host's list of requests was read.
+// A Ship on GitLab where nothing happens for a day asks no more, and says so.
+func TestShipOnGitLabStopsAfterADay(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.checks, h.status = "success", "not_approved" })
+	h.want(shipWaiting, shipApproval)
+	h.later(gitLabWatchDay)
+	h.minutes(1)
+	if v := h.view(); v.State != shipNeedsYou || !strings.Contains(v.Reason, "nothing changed for 24 hours") {
+		t.Fatalf("ship = %+v", v)
+	}
+	if n := h.minutes(60); n != 0 {
+		t.Fatalf("%d reads after the end", n)
+	}
+	h.want(shipWaiting, shipApproval)
+	if n := h.minutes(10); n < 2 {
+		t.Fatalf("%d reads in 10 minutes after a Refresh", n)
+	}
+}
+
+// asked counts the times the request was read.
 func (h *shipHost) asked() int {
+	if h.github {
+		return h.ran("pr list")
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.lists
+	return h.reads
 }
 
 // While the disk is slow a request of a Ship's turn holds up no Thread and
@@ -1457,5 +1511,117 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A resolved review thread frees a Ship, and one that was opened again holds it,
+// though GitLab changes neither the count of comments nor the date of the
+// request for it.
+func TestShipReadsReviewThreadsEachTime(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.checks, h.status = "success", "not_approved" })
+	h.resolve(true)
+	h.pass()
+	h.turn(2, nil)
+	h.want(shipWaiting, shipApproval)
+	h.resolve(false)
+	h.minutes(6)
+	if n := h.merges(); n != 0 {
+		t.Fatalf("%d merges without an approval", n)
+	}
+	h.resolve(true)
+	h.set(func(h *shipHost) { h.status = "mergeable" })
+	h.minutes(6)
+	if v := h.view(); h.merges() != 0 || v.State != shipWaiting || v.Reason != shipDiscussions {
+		t.Fatalf("opened again: %d merges, ship = %+v", h.merges(), v)
+	}
+	h.resolve(false)
+	h.minutes(6)
+	if v := h.view(); h.merges() != 1 || v.State != shipMerged {
+		t.Fatalf("resolved: %d merges, ship = %+v", h.merges(), v)
+	}
+}
+
+// Refresh starts a Ship that stopped after a quiet day, also when its first read
+// fails. It waits neither for an error of before nor for uam's own limit, but for
+// what GitLab itself said.
+func TestShipRefresh(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.checks, h.status = "success", "not_approved" })
+	h.want(shipWaiting, shipApproval)
+	h.later(gitLabWatchDay)
+	h.minutes(1)
+	h.set(func(h *shipHost) { h.refuse = "502" })
+	click := func() int {
+		before := h.asked()
+		h.m.refreshRequest(h.id)
+		h.m.shipPass(t.Context())
+		return h.asked() - before
+	}
+	if click() == 0 {
+		t.Fatal("Refresh does not read a Ship that stopped")
+	}
+	h.set(func(h *shipHost) { h.refuse = "" })
+	if n := h.minutes(5); n == 0 {
+		t.Fatal("no read after one that failed")
+	}
+	h.set(func(h *shipHost) { h.refuse = "403" })
+	h.minutes(8)
+	h.set(func(h *shipHost) { h.refuse = "" })
+	if click() == 0 || h.view().State != shipWaiting {
+		t.Fatalf("Refresh waits for an error of before: %+v", h.view())
+	}
+	gate, _ := h.m.gitLabOrigin(t.Context(), h.id)
+	gate.client().mu.Lock()
+	use := gate.client().useLocked(gate.client().gitLabBase(gate))
+	for range gitLabHourly {
+		use.own = append(use.own, h.clock())
+	}
+	gate.client().mu.Unlock()
+	if n := h.minutes(10); n != 0 || click() == 0 {
+		t.Fatalf("%d reads past the limit, and Refresh waits for it", n)
+	}
+	h.set(func(h *shipHost) { h.refuse, h.after = "429", "600" })
+	click()
+	h.set(func(h *shipHost) { h.refuse = "" })
+	if h.minutes(5); click() != 0 {
+		t.Fatal("Refresh does not wait for what GitLab said")
+	}
+}
+
+// The loop has one timer for the next request on GitLab that is due. It wakes no
+// Ship that rests.
+func TestShipIsReadWhenItIsDue(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.checks, h.review = "success", "REVIEW_REQUIRED" })
+	h.want(shipWaiting, shipApproval)
+	before := h.asked()
+	h.later(30 * time.Second)
+	h.m.shipPass(t.Context())
+	if n := h.asked() - before; n != 0 {
+		t.Fatalf("%d reads of a Ship that rests", n)
+	}
+	if next := h.m.nextGitLabRead(); !next.IsZero() {
+		t.Fatalf("next = %s for a Ship on GitHub", next)
+	}
+	h = newShipHost(t, false)
+	h.opened("running")
+	h.minutes(1)
+	next := h.m.nextGitLabRead()
+	if in := next.Sub(h.clock()); in > 0 {
+		h.later(in)
+	} else {
+		t.Fatalf("next = %s", next)
+	}
+	before = h.asked()
+	h.m.shipPass(t.Context())
+	if h.asked() == before || !h.m.nextGitLabRead().After(h.clock()) {
+		t.Fatalf("it is not read when it is due; next = %s", h.m.nextGitLabRead())
 	}
 }

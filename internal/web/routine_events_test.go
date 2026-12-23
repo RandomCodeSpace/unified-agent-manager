@@ -235,6 +235,19 @@ func TestRoutineGitLabEvents(t *testing.T) {
 	}
 }
 
+// What GitLab refuses is an error, and not a project without events.
+func TestRoutineGitLabEventsNotRead(t *testing.T) {
+	t.Parallel()
+	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
+		r["projects/group%2Fsub%2Frepo"] = gitLabFixtureResponse{body: `{"id":42,"path_with_namespace":"group/sub/repo","default_branch":"main"}`}
+	})
+	for _, s := range []store.RoutineSchedule{{Kind: store.ScheduleRequestOpened}, {Kind: store.SchedulePipelineFailed}, {Kind: store.ScheduleIssueLabel, Label: "bug"}} {
+		if events, err := f.m.readRoutineEvents(t.Context(), f.repo, s); err == nil {
+			t.Errorf("%s: events = %+v without an error", s.Kind, events)
+		}
+	}
+}
+
 // The switch is off until Settings turns it on; only on is stored and
 // returned, and it is kept across a restart.
 func TestRoutineEventsSetting(t *testing.T) {

@@ -83,7 +83,7 @@ func (m *Manager) glabStatus(caller context.Context, projectDir string) glabStat
 			out.Message = "This project's origin is not a supported GitLab remote. Choose a GitLab project or the default instance."
 			return out
 		}
-		gate = m.glab.withWeb(ctx, gate)
+		gate, _ = m.glab.withWeb(ctx, gate)
 		out.Project = &glabProjectStatus{Path: gate.Path}
 	} else {
 		at := m.defaultGitLabHost(ctx)

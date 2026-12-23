@@ -817,9 +817,7 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 	}
 	m.childEndOwedLocked(s) // the wake it waited for may be gone
 	m.startWaitingLocked()
-	if s.shipping() {
-		m.wakeShips()
-	}
+	m.askShipLocked(s)
 	if err != nil {
 		return newError(http.StatusServiceUnavailable, "the queue is as it was: uam could not save the change: %s", shortError(err))
 	}

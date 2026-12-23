@@ -49,6 +49,7 @@ type shipHost struct {
 	checks string // success, failed, running or "" for none
 	review string // GitHub's reviewDecision
 	open   bool   // an unresolved discussion by a member
+	noted  bool   // there was one, which GitLab still counts
 	asks   string // the state of a member's latest review on GitHub
 	other  string // a GitLab pipeline's commit when it is not the head
 	lose   bool   // an update of the branch drops the last commit
@@ -60,11 +61,13 @@ type shipHost struct {
 	of     string // the head that this result was made of, when it is an older one
 	slow   bool   // a merge the host took is not finished
 	down   bool   // git cannot reach the host: a read is meant to fail
-	lists  int    // how often a Ship read GitLab's list of requests
-	refuse string // the status GitLab answers with instead, and its Retry-After
-	after  string
-	newer  string // the base of a newer request from the same branch
-	wants  string // the state of a reviewer on GitLab
+	// changed is when set changed something last.
+	changed time.Time
+	reads   int    // how often GitLab was asked for requests, or for this one
+	refuse  string // the status GitLab answers with instead, and its Retry-After
+	after   string
+	newer   string // the base of a newer request from the same branch
+	wants   string // the state of a reviewer on GitLab
 	// broken is the start of the git command that ends without an answer, once,
 	// after skip others that start so.
 	broken string
@@ -150,7 +153,9 @@ func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
 	m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
 	srv := httptest.NewServer(http.HandlerFunc(h.gitLab))
 	h.t.Cleanup(srv.Close)
-	m.glab.useClient(gitLabTestClient(srv))
+	api := gitLabTestClient(srv)
+	api.now = h.clock
+	m.glab.useClient(api)
 	noErr(h.t, m.Start(context.Background()))
 	h.t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 }
@@ -177,6 +182,15 @@ func (h *shipHost) set(change func(h *shipHost)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	change(h)
+	h.changed = h.clock()
+}
+
+// resolve has the request's review thread open or not. GitLab counts the note
+// all the same, and can leave the date of the request as it is.
+func (h *shipHost) resolve(open bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.noted, h.open = true, open
 }
 
 // ran counts the commands that started with prefix.
@@ -351,8 +365,8 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	endpoint := strings.TrimPrefix(r.URL.RequestURI(), "/api/v4/")
 	send := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	project := "projects/o%2Fr"
-	if strings.HasPrefix(endpoint, project+"/merge_requests?") {
-		h.lists++
+	if strings.HasPrefix(endpoint, project+"/merge_requests?") || endpoint == project+"/merge_requests/5" {
+		h.reads++
 	}
 	if h.refuse != "" {
 		if h.after != "" {
@@ -377,6 +391,9 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		}
 		return map[string]any{"web_url": "https://gitlab.example.com/o/r/-/pipelines/91", "id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.taken, h.head()), "ref": ref}
 	}
+	row := func(iid int, state, base string) map[string]any {
+		return map[string]any{"iid": iid, "web_url": fmt.Sprintf("https://gitlab.example.com/o/r/-/merge_requests/%d", iid), "state": state, "source_project_id": 42, "target_project_id": 42, "source_branch": h.branch, "target_branch": base, "updated_at": h.changed.UTC().Format(time.RFC3339)}
+	}
 	switch {
 	case endpoint == project:
 		send(map[string]any{"id": 42, "path_with_namespace": shipRepoPath})
@@ -392,22 +409,29 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests?"):
 		list := []any{}
-		if h.second && (!h.hidden || !strings.Contains(endpoint, "state=all&")) {
-			second := map[string]any{"iid": 14, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/14", "state": "opened", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": "main"}
-			if h.unread {
+		if h.hidden && strings.Contains(endpoint, "state=all&") && !strings.Contains(endpoint, "updated_after=") {
+			for iid := range gitLabPageSize - 1 {
+				list = append(list, row(1000+iid, "closed", "main"))
+			}
+		} else if h.second {
+			second := row(14, "opened", "main")
+			if second["sha"] = h.head(); h.unread {
 				second["sha"] = nil
 			}
 			list = append(list, second)
 		}
 		if h.newer != "" && h.state == "opened" && strings.Contains(endpoint, "state=opened&") {
-			list = append(list, map[string]any{"iid": 6, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/6", "sha": cmp.Or(h.listed, h.taken, h.head()), "source_project_id": 42, "target_project_id": 42, "target_branch": h.newer})
+			newer := row(6, "opened", h.newer)
+			newer["sha"] = cmp.Or(h.listed, h.taken, h.head())
+			list = append(list, newer)
 		}
 		if h.state != "" && (strings.Contains(endpoint, "state="+h.state+"&") || strings.Contains(endpoint, "state=all&")) {
-			source := 42
+			mr := row(5, h.state, h.base)
 			if h.fork {
-				source = 43
+				mr["source_project_id"] = 43
 			}
-			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "state": h.state, "sha": cmp.Or(h.listed, h.taken, h.head()), "source_project_id": source, "target_project_id": 42, "target_branch": h.base, "merge_commit_sha": h.landed})
+			mr["sha"], mr["merge_commit_sha"] = cmp.Or(h.listed, h.taken, h.head()), h.landed
+			list = append(list, mr)
 		}
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests/5/discussions"):
@@ -425,7 +449,9 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(endpoint, project+"/members/all/"):
 		send(map[string]any{"access_level": 30})
 	case endpoint == project+"/merge_requests/5":
-		view := map[string]any{"state": h.state, "sha": cmp.Or(h.taken, h.head()), "target_branch": h.base, "detailed_merge_status": h.status}
+		view := row(5, h.state, h.base)
+		view["sha"], view["detailed_merge_status"] = cmp.Or(h.taken, h.head()), h.status
+		view["user_notes_count"] = b2i(h.noted || h.open)
 		if h.checks != "" {
 			view["head_pipeline"] = pipeline()
 		}
@@ -452,11 +478,24 @@ func (h *shipHost) ship(merge bool) {
 
 func (h *shipHost) view() ShipView { return summaryOf(h.t, h.m, h.id).Ship }
 
-// pass reads the Ship once. A read that failed though the host did not refuse
+// refresh has the next pass read the Ship, as after a click.
+func (h *shipHost) refresh() {
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	h.m.askShipLocked(h.m.sessions[h.id])
+}
+
+// read reads the Ship once.
+func (h *shipHost) read() {
+	h.refresh()
+	h.m.shipPass(h.t.Context())
+}
+
+// pass is read, too. A read that failed though the host did not refuse
 // it, as a git command can on a busy machine, is made again at once.
 func (h *shipHost) pass() {
 	for range 3 {
-		h.m.shipPass(h.t.Context())
+		h.read()
 		h.mu.Lock()
 		refused := h.refuse != "" || h.fail["pr list"] != nil || h.down
 		h.mu.Unlock()
@@ -476,6 +515,7 @@ func (h *shipHost) pass() {
 func (h *shipHost) want(state, reason string) {
 	h.t.Helper()
 	h.pass()
+	h.refresh()
 	h.m.reviewPass(h.t.Context())
 	if v := h.view(); v.State != state || !strings.Contains(v.Reason, reason) || reason == "" && v.Reason != "" {
 		h.t.Fatalf("ship = %+v, want %s %q", v, state, reason)
@@ -837,7 +877,7 @@ func TestShipFixesAMergedResultPipeline(t *testing.T) {
 	// GitLab still names the pipeline of the head before: nobody is needed.
 	h.set(func(h *shipHost) { h.run, h.of = h.run-1, before })
 	h.want(shipChecks, "")
-	h.set(func(h *shipHost) { h.run, h.of = h.run+1, "" })
+	h.set(func(h *shipHost) { h.run, h.of, h.other = h.run+1, "", strings.Repeat("cd", 20) })
 	h.pass()
 	if v := h.view(); v.State != shipFixing || v.Round != 2 {
 		t.Fatalf("after the second pipeline = %+v", v)

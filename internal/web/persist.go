@@ -25,8 +25,9 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	durable := key != s.persisted
 	queue := s.queueChanged
 	s.queueChanged = false
-	if s.shipping() && busy(before.State) && !busy(after.State) {
-		m.wakeShips()
+	if busy(before.State) && !busy(after.State) {
+		m.gitLabLookAtLocked(s.id, false)
+		m.askShipLocked(s)
 	}
 	if after == before && !durable && !queue {
 		return

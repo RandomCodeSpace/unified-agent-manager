@@ -13,7 +13,6 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
-	"time"
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -657,36 +656,11 @@ func TestGitLabMonitorLogsAStoreLoadFailure(t *testing.T) {
 	}
 }
 
-func TestGitLabMonitorStopsOnSettledPipelinesAndPrunesDeletedThreads(t *testing.T) {
+func TestGitLabMonitorPrunesDeletedThreads(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
-	calls := func() int {
-		data, _ := gitLabCalls(f.gate), error(nil)
-		return strings.Count(string(data), "\n")
-	}
+	calls := func() int { return strings.Count(gitLabCalls(f.gate), "\n") }
 	f.m.gitLabMonitorPass(t.Context())
-	first := calls()
-	if first == 0 {
-		t.Fatal("the first pass did not read the pipeline")
-	}
-	// The fixture pipeline failed with no update time: settled, never polled again.
-	f.m.gitLabMonitorPass(t.Context())
-	if got := calls(); got != first {
-		t.Fatalf("a settled pipeline was polled: %d calls, want %d", got, first)
-	}
-	// A pipeline that finished a moment ago may still be retried.
-	f.m.gitlab.mu.Lock()
-	for k, state := range f.m.gitlab.cache {
-		p := *state.Pipeline
-		p.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-		state.Pipeline = &p
-		f.m.gitlab.cache[k] = state
-	}
-	f.m.gitlab.mu.Unlock()
-	f.m.gitLabMonitorPass(t.Context())
-	if calls() == first {
-		t.Fatal("a recently finished pipeline was not polled")
-	}
 	if _, err := f.m.Archive(f.source.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -709,62 +683,6 @@ func TestGitLabMonitorStopsOnSettledPipelinesAndPrunesDeletedThreads(t *testing.
 	}
 	if calls() != before {
 		t.Fatal("a deleted Thread was polled")
-	}
-}
-
-// A commit without a pipeline costs a company's server few reads: after some
-// minutes one in ten minutes, after an hour one an hour, until a push.
-func TestGitLabMonitorIsQuietWithoutAPipeline(t *testing.T) {
-	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
-		for endpoint := range r {
-			if strings.HasPrefix(endpoint, "projects/42/pipelines?") {
-				r[endpoint] = gitLabFixtureResponse{body: "[]"}
-			}
-		}
-	})
-	f.record(t)
-	later := time.Now()
-	f.m.now = func() time.Time { return later }
-	reads := func(minutes int) int {
-		before := strings.Count(gitLabCalls(f.gate), "/pipelines?")
-		for range minutes {
-			later = later.Add(time.Minute)
-			f.m.gitLabMonitorPass(t.Context())
-		}
-		return strings.Count(gitLabCalls(f.gate), "/pipelines?") - before
-	}
-	if first, hour, next := reads(10), reads(50), reads(60); first != 10 || hour > 6 || next > 2 || next == 0 {
-		t.Fatalf("reads = %d in ten minutes, %d in the rest of the hour, %d in the next", first, hour, next)
-	}
-	gitIn(t, f.repo, "update-ref", "refs/remotes/origin/main", f.sha)
-	if got := reads(3); got != 3 {
-		t.Fatalf("after a push: %d reads in three minutes", got)
-	}
-}
-
-// A project the account cannot see is asked again sooner: access can be given
-// at any time.
-func TestGitLabQuiet(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	at := func(minutes int) *time.Time { v := now.Add(-time.Duration(minutes) * time.Minute); return &v }
-	for name, tc := range map[string]struct {
-		state GitLabPipelineState
-		quiet bool
-	}{
-		"never read":             {GitLabPipelineState{}, false},
-		"a pipeline":             {GitLabPipelineState{Pipeline: &GitLabPipeline{ID: 1}, CheckedAt: at(1), noneSince: *at(90)}, false},
-		"new":                    {GitLabPipelineState{CheckedAt: at(1), noneSince: *at(5)}, false},
-		"some minutes":           {GitLabPipelineState{CheckedAt: at(1), noneSince: *at(20)}, true},
-		"some minutes, and due":  {GitLabPipelineState{CheckedAt: at(10), noneSince: *at(20)}, false},
-		"hours":                  {GitLabPipelineState{CheckedAt: at(30), noneSince: *at(90)}, true},
-		"hours, and due":         {GitLabPipelineState{CheckedAt: at(60), noneSince: *at(190)}, false},
-		"hours of a failed read": {GitLabPipelineState{CheckedAt: at(10), noneSince: *at(190), Error: "x"}, false},
-		"pushed since the reads": {GitLabPipelineState{CheckedAt: at(1), noneSince: *at(20), pushed: "a"}, false},
-	} {
-		if got := gitLabQuiet(tc.state, "", now); got != tc.quiet {
-			t.Errorf("%s: quiet = %v", name, got)
-		}
 	}
 }
 
@@ -792,6 +710,8 @@ func TestGitLabRefreshTellsTheThreadsPagesOfAChange(t *testing.T) {
 	sub, _, err := f.m.Subscribe(f.source.ID)
 	noErr(t, err)
 	t.Cleanup(func() { f.m.Unsubscribe(sub) })
+	f.m.notePage(sub, "page")
+	f.m.SetViewing("page", f.source.ID)
 	elsewhere, _, err := f.m.Subscribe("")
 	noErr(t, err)
 	t.Cleanup(func() { f.m.Unsubscribe(elsewhere) })
@@ -804,19 +724,10 @@ func TestGitLabRefreshTellsTheThreadsPagesOfAChange(t *testing.T) {
 	if n := gitLabFrames(t, elsewhere); n != 0 {
 		t.Fatalf("a page on no Thread got %d gitlab events", n)
 	}
-	// Polled again with nothing changed on GitLab: the page is not told.
-	f.m.gitlab.mu.Lock()
-	for k, state := range f.m.gitlab.cache {
-		p := *state.Pipeline
-		p.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-		state.Pipeline = &p
-		f.m.gitlab.cache[k] = state
-	}
-	f.m.gitlab.mu.Unlock()
+	// Read again with nothing changed on GitLab: the page is not told.
 	before := gitLabCalls(f.gate)
-	f.m.gitLabMonitorPass(t.Context())
-	if gitLabCalls(f.gate) == before {
-		t.Fatal("the pass did not read the pipeline again")
+	if _, err := f.m.gitLabState(t.Context(), f.source.ID, true); err != nil || gitLabCalls(f.gate) == before {
+		t.Fatalf("the refresh did not read the pipeline again: %v", err)
 	}
 	if n := gitLabFrames(t, sub); n != 0 {
 		t.Fatalf("an unchanged pipeline sent %d gitlab events", n)
@@ -867,30 +778,6 @@ func TestGitLabSelectionNotesTheUIMatches(t *testing.T) {
 	gitIn(t, f.repo, "checkout", "-q", "--detach")
 	if _, _, _, out, err := f.m.gitLabSelection(t.Context(), f.source.ID); err != nil || out.Message != "Check out a branch to follow its pipelines." {
 		t.Fatalf("a detached HEAD: %q, %v", out.Message, err)
-	}
-}
-
-func TestGitLabSettled(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
-	for _, tc := range []struct {
-		status, updated string
-		want            bool
-	}{
-		{"running", at(time.Hour), false},
-		{"manual", at(time.Hour), false},
-		{"success", at(time.Minute), false},
-		{"failed", at(gitLabSettleAfter), true},
-		{"canceled", at(time.Hour), true},
-		{"skipped", "", true},
-	} {
-		if got := gitLabSettled(&GitLabPipeline{Status: tc.status, UpdatedAt: tc.updated}, now); got != tc.want {
-			t.Errorf("%s at %q: settled=%v", tc.status, tc.updated, got)
-		}
-	}
-	if gitLabSettled(nil, now) {
-		t.Error("no pipeline settled")
 	}
 }
 

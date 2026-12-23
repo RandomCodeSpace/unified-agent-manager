@@ -105,11 +105,22 @@ func (m *Manager) fetchMerged(now bool) {
 			}
 		}
 	}
-	limit := maxHostAsks
 	if now {
-		limit = maxOwnerAsks
+		m.askHosts(m.ctx, m.oldestAsks(asks, maxOwnerAsks))
+		return
 	}
-	m.askHosts(m.ctx, m.oldestAsks(asks, limit))
+	// Each repository's are together.
+	ctx := byItself(m.ctx)
+	var changed []hostAsk
+	for len(asks) > 0 {
+		n := len(asks)
+		if i := slices.IndexFunc(asks, func(a hostAsk) bool { return a.repo != asks[0].repo }); i > 0 {
+			n = i
+		}
+		changed = append(changed, m.gitLabMerged(ctx, asks[:n])...)
+		asks = asks[n:]
+	}
+	m.askHosts(ctx, m.oldestAsks(changed, maxHostAsks))
 }
 
 // settleLanded settles every active Thread nothing waits on (unattendedLocked)

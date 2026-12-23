@@ -37,7 +37,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
 	conv := f.prov.Last()
-	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+	if _, err := f.m.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := sentTexts(conv); len(got) != 0 {
@@ -46,7 +46,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+	if _, err := f.m.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the failed pipeline is sent back", func() bool { return len(sentTexts(conv)) == 1 })
@@ -64,7 +64,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 		t.Fatalf("turn timing = %+v", timing.CI)
 	}
 	conv.EmitTurn(agentapi.TurnCompleted, "")
-	if _, err := f.m.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+	if _, err := f.m.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := sentTexts(conv); len(got) != 1 {
@@ -80,7 +80,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	prov.SetModels(selectionModels(), nil)
 	again := startManager(t, f.st, prov)
 	again.glab.useClient(f.gate.api)
-	if _, err := again.gitLabStateRefresh(t.Context(), f.source.ID, true, true); err != nil {
+	if _, err := again.gitLabState(byItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range prov.Conversations() {

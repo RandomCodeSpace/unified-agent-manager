@@ -448,13 +448,17 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 				answer.failed = true
 			}
 		}
-		m.mu.Lock()
-		if m.worktrees.asked == nil {
-			m.worktrees.asked = map[string]hostAnswer{}
-		}
-		m.worktrees.asked[a.repo+"\n"+a.branch] = answer
-		m.mu.Unlock()
+		m.rememberHost(a, answer)
 	}
+}
+
+func (m *Manager) rememberHost(a hostAsk, answer hostAnswer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.worktrees.asked == nil {
+		m.worktrees.asked = map[string]hostAnswer{}
+	}
+	m.worktrees.asked[a.repo+"\n"+a.branch] = answer
 }
 
 // readAnswer fills answer from reqs, the requests of a's branch, newest first.

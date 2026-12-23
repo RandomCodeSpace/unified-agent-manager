@@ -39,7 +39,7 @@ import {
   type GitLabOwnPipeline,
   type GitLabRef,
 } from '../lib/gitlabRefs';
-import { Note, Skeleton } from './common/primitives';
+import { Note, Skeleton, clockTime, dateTime, timeAgo } from './common/primitives';
 import { useBodyRead } from './Details';
 import { useTaskActions } from './taskActions';
 import { Button, buttonVariants } from './ui/button';
@@ -336,7 +336,13 @@ export function PipelineNote({ className }: Readonly<{ className?: string }>) {
 export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
   const api = useApi();
   const tasks = useTaskActions();
-  const { state, sessionId, origin } = gl;
+  const { state, sessionId, origin, update } = gl;
+  // The page hears of changes only, so what the service checked since is read as this opens. It asks GitLab nothing.
+  useEffect(() => {
+    const controller = new AbortController();
+    api.gitlabPipeline(sessionId, controller.signal).then(update, () => {});
+    return () => controller.abort();
+  }, [api, sessionId, update]);
   const p = state.pipeline!;
   const commit = state.commit;
   // Failed jobs first, as the pipeline tool does. Failures that fail the pipeline come before allowed failures, and a stable sort keeps GitLab's order in each group.
@@ -395,7 +401,7 @@ export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
                 setError(`Showing the previous pipeline. ${next.error}`);
                 return;
               }
-              gl.update(next);
+              update(next);
             })
           }
         >
@@ -412,6 +418,15 @@ export function PipelineView({ gl }: Readonly<{ gl: GitLabItems }>) {
           <a href={gitLabCommitUrl(origin, commit.sha)} {...external} className={cn(LINK, 'font-mono')}>
             {commit.sha.slice(0, 8)}
           </a>
+        </p>
+      )}
+      {state.checked_at && (
+        <p className="text-caption text-muted">
+          Checked{' '}
+          <time dateTime={state.checked_at} title={dateTime(state.checked_at)}>
+            {timeAgo(state.checked_at)}
+          </time>
+          {state.waits_until && ` · waits until ${clockTime(state.waits_until)}`}
         </p>
       )}
       {investigation ? (

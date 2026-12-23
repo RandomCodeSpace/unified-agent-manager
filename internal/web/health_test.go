@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -232,6 +233,9 @@ func TestHealthOfEachGitLabHost(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("checks = %+v", got)
 	}
+	if !strings.Contains(got[0].Text, "UAM asked it") {
+		t.Fatalf("Health does not say how often GitLab is asked: %q", got[0].Text)
+	}
 	got[0].is(t, "signed in", healthOK, "Signed in. glab is not installed", "gitlab.example.test, alex")
 	for name, tc := range map[string]struct{ token, state, text string }{
 		"none":    {"", healthLook, "No sign-in was found."},
@@ -244,6 +248,28 @@ func TestHealthOfEachGitLabHost(t *testing.T) {
 		api.lookPath = func(string) (string, error) { return "/usr/bin/glab", nil }
 		ts.m.glab.useClient(api)
 		ts.m.checkGitLab(t.Context())[0].is(t, name, tc.state, tc.text, "glab is installed", "gitlab")
+	}
+}
+
+// Health counts the questions to the GitLab that has the Project, also when
+// origin names another host for ssh.
+func TestHealthCountsTheQuestionsBehindAnSSHHost(t *testing.T) {
+	t.Parallel()
+	ts, _ := newHealthServer(t)
+	c := newGitLabClient(func() []store.WebGitLabHost {
+		return []store.WebGitLabHost{{Host: "web.example", AuthSource: gitLabAuthPAT, Token: "glpat-web"}}
+	})
+	c.lookPath = func(string) (string, error) { return "", errors.New("not installed") }
+	c.getenv = func(string) string { return "" }
+	c.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		body := `{"id":7,"username":"alex","web_url":"https://web.example/a/project","ssh_url_to_repo":"git@ssh.example:a/project.git"}`
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})
+	ts.m.glab.useClient(c)
+	addProject(t, ts.m, glabTestRepo(t, "git@ssh.example:a/project.git"))
+	got := ts.m.checkGitLab(t.Context())
+	if len(got) != 1 || !strings.Contains(got[0].Text, "UAM asked it") || strings.Contains(got[0].Text, "asked it 0 times") {
+		t.Fatalf("checks = %+v", got)
 	}
 }
 

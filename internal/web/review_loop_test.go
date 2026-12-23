@@ -386,12 +386,12 @@ func gitLabReview(t *testing.T, resolved bool, change ...func(map[string]gitLabF
 	f := newGitLabWorkflowFixture(t, func(r map[string]gitLabFixtureResponse) {
 		// A fork's request with the same branch name comes first, and GitLab's
 		// list still names the head before the last push.
-		r["projects/group%2Fsub%2Frepo/merge_requests?state=opened&per_page=20&source_branch=main"] = gitLabFixtureResponse{body: `[{"iid":6,"web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/6","sha":"` + gitLabFixtureSHA + `","draft":false,"source_project_id":9,"target_project_id":1,"target_branch":"main"},` +
-			`{"iid":5,"web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/5","sha":"c0ed4435dee67886c476dcf2e5bec4459a471724","draft":false,"source_project_id":1,"target_project_id":1,"target_branch":"main"}]`}
+		r["projects/group%2Fsub%2Frepo/merge_requests?changed"] = gitLabFixtureResponse{body: `[{"iid":6,"state":"opened","source_branch":"main","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/6","sha":"` + gitLabFixtureSHA + `","draft":false,"source_project_id":9,"target_project_id":1,"target_branch":"main"},` +
+			`{"iid":5,"state":"opened","source_branch":"main","web_url":"https://gitlab.example.com/group/sub/repo/-/merge_requests/5","sha":"c0ed4435dee67886c476dcf2e5bec4459a471724","draft":false,"source_project_id":1,"target_project_id":1,"target_branch":"main"}]`}
 		r["projects/group%2Fsub%2Frepo/members/all/7"] = gitLabFixtureResponse{body: `{"access_level":30}`}
 		r["projects/group%2Fsub%2Frepo/members/all/8"] = gitLabFixtureResponse{body: `{"access_level":20}`}
 		r["user"] = gitLabFixtureResponse{body: `{"username":"me"}`}
-		r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":{"status":"success","sha":"` + gitLabFixtureSHA + `"}}`}
+		r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"iid":5,"state":"opened","target_branch":"main","user_notes_count":4,"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":{"status":"success","sha":"` + gitLabFixtureSHA + `"}}`}
 		r["projects/group%2Fsub%2Frepo/merge_requests/5/discussions?per_page=100"] = gitLabFixtureResponse{body: fmt.Sprintf(`[{"notes":[{"id":31,"body":"Use the helper.","author":{"id":7,"username":"bob"},"resolvable":true,"resolved":%t,"position":{"new_path":"a.go","new_line":3}},{"id":32,"body":"Mine.","author":{"id":1,"username":"me"},"resolvable":true,"resolved":%t},`+
 			`{"id":33,"body":"Reporter.","author":{"id":8,"username":"rita"},"resolvable":true,"resolved":%t},{"id":34,"body":"Outsider.","author":{"id":9,"username":"eve"},"resolvable":true,"resolved":%t}]}]`, resolved, resolved, resolved, resolved)}
 		for _, c := range change {
@@ -456,7 +456,7 @@ func TestMergeWhenGreenOnGitLabNeedsThePipelineOfTheHead(t *testing.T) {
 		`null`: 0,
 	} {
 		f, glab := gitLabReview(t, true, func(r map[string]gitLabFixtureResponse) {
-			r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":` + pipeline + `}`}
+			r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"iid":5,"state":"opened","target_branch":"main","user_notes_count":4,"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":` + pipeline + `}`}
 			// The target's commit comes first, as GitLab makes it.
 			r["projects/group%2Fsub%2Frepo/repository/commits/"+of] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + gitLabFixtureSHA + `"]}`}
 			r["projects/group%2Fsub%2Frepo/repository/commits/"+before] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + of + `"]}`}
