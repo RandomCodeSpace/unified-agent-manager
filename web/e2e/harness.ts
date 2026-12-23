@@ -189,7 +189,9 @@ export class Model {
 
 // Keep E2E worker homes under os.tmpdir() (/tmp) rather than /dev/shm: Copilot CLI treats
 // paths outside /tmp differently when expanding ~/ and adds an extra workspace-access gate.
-const workerRoot = (index: number) => fs.mkdtempSync(path.join(os.tmpdir(), `uam-e2e-w${index}-`));
+/** A new folder for a test, by its real path: on a Mac the temporary folder is a link, and uam and Copilot name real paths. */
+export const tempRoot = (name: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `uam-e2e-${name}-`)));
+const workerRoot = (index: number) => tempRoot(`w${index}`);
 
 export function binary(): string {
   const bin = process.env.UAM_E2E_BIN;

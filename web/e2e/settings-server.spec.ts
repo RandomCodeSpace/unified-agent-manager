@@ -2,9 +2,18 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { binary, conversation, expect, startService, startThread, stopService, test, threadState } from './harness';
+import {
+  binary,
+  conversation,
+  expect,
+  startService,
+  startThread,
+  stopService,
+  tempRoot,
+  test,
+  threadState,
+} from './harness';
 import { openSettings, quietBackground, threadId } from './settings-helpers';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
@@ -58,7 +67,7 @@ test('UAM shows the running version; an installed binary that cannot be read giv
 }) => {
   // A service of the test's own, started from a copy of the binary so the copy can be replaced, on a port it gets
   // again after its restart.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-bin-'));
+  const root = tempRoot('bin');
   const bin = path.join(root, 'uam');
   fs.copyFileSync(binary(), bin);
   fs.chmodSync(bin, 0o755);

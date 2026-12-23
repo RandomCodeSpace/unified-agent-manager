@@ -1,10 +1,9 @@
 // Helpers of the settings cases (settings-*.spec.ts).
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { binary } from './harness';
+import { binary, tempRoot } from './harness';
 
 type Api = { api: (method: string, route: string, body?: unknown) => Promise<unknown> };
 
@@ -185,7 +184,7 @@ export async function mockMcpServer(
  * startService gives it, for ownService. `remove` deletes it.
  */
 export function binaryWith(env: Record<string, string>): { bin: string; remove: () => void } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uam-e2e-env-'));
+  const dir = tempRoot('env');
   const bin = path.join(dir, 'uam');
   const exports = Object.entries(env)
     .map(([k, v]) => `export ${k}='${v}'\n`)
