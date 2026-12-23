@@ -253,6 +253,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.merge_when_green", onOff(st.MergeWhenGreen)},
 		{"config.review_feedback", onOff(st.ReviewFeedback)},
 		{"config.ship", onOff(st.Ship)},
+		{"config.ship_review", onOff(st.ShipReview)},
 		{"config.routine_events", onOff(st.RoutineEvents)},
 		{"config.open_issues", onOff(st.OpenIssues)},
 		{"config.handoff_evidence", onOff(st.HandoffEvidence)},

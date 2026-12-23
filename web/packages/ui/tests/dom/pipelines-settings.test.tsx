@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
+import { pipelinesSummary } from '../../src/components/settings/pipelines';
 import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
@@ -77,6 +78,34 @@ describe('Pipelines & reviews', () => {
     );
     await user.click(ship);
     await waitFor(() => expect(ship.getAttribute('aria-checked')).toBe('false'));
+  });
+
+  test('Review by a second model is offered only while Ship is on, and is off by default', async () => {
+    const { user, section } = await opened();
+    const ship = section.getByRole('switch', { name: 'Ship' });
+    const review = () => section.queryByRole('switch', { name: 'Review by a second model' });
+    expect(review()).toBeNull();
+    await user.click(ship);
+    await waitFor(() => expect(review()?.getAttribute('aria-checked')).toBe('false'));
+
+    const fetch = vi.spyOn(window, 'fetch');
+    onTestFinished(() => fetch.mockRestore());
+    await waitFor(() => expect(review()!.hasAttribute('data-disabled')).toBe(false));
+    await user.click(review()!);
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(
+          ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"ship_review":true}',
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(review()!.getAttribute('aria-checked')).toBe('true'));
+    await waitFor(() => expect(ship.hasAttribute('data-disabled')).toBe(false));
+    await user.click(ship);
+    await waitFor(() => expect(review()).toBeNull());
+
+    expect(pipelinesSummary({ ship: true, ship_review: true })).toBe('2 of 6 on');
+    expect(pipelinesSummary({ ship_review: true })).toBe('0 of 5 on');
   });
 
   test('Investigate failed GitLab pipelines saves on and off', async () => {

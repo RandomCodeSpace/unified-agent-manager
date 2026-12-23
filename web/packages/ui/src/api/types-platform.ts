@@ -948,6 +948,8 @@ export interface Settings {
   review_feedback?: boolean;
   /** Whether Threads offer Ship, which takes one Thread's work to a merged pull or merge request; absent while off, the default. */
   ship?: boolean;
+  /** Whether a model other than the Thread's looks once at the changes a Ship is about to merge; it does nothing while `ship` is off. Absent while off, the default. */
+  ship_review?: boolean;
   /** Whether a Thread's pull or merge request is squash-merged once it is mergeable with its checks passed, no review thread is unresolved and the Thread is idle on its head; absent while off, the default. */
   merge_when_green?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
