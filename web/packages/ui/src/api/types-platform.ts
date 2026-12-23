@@ -704,6 +704,23 @@ export interface SessionStats {
   error?: string;
 }
 
+/** One line of GET /api/health. `text` is in the report too; `detail` (a path, a host, an account) is on the page only. */
+export interface HealthCheck {
+  name: string;
+  state: 'ok' | 'look' | 'broken';
+  text: string;
+  detail?: string;
+  /** The next step where no Settings page takes it; `page` is the id of the one that does. */
+  fix?: string;
+  page?: string;
+}
+
+/** GET /api/health: the checks, run for this request. */
+export interface Health {
+  checked_at: string;
+  checks: HealthCheck[];
+}
+
 /** GET /api/worktrees: biggest first, from every folder worktrees went in. */
 export interface Worktrees {
   /** The folder new worktrees go in. */

@@ -417,10 +417,10 @@ describe('settings', () => {
     }
   });
 
-  test('UAM and access omits Log out when the server does not require sign in', async () => {
-    await openSettings('UAM and access', 'Access', true);
+  test('UAM and access has no Access section when the server does not require sign in', async () => {
+    await openSettings('UAM and access', 'Trusted domains', true);
+    expect(screen.queryByRole('region', { name: 'Access', exact: true })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Session', exact: true })).toBeNull();
   });
 
   test('Background AI says which model it uses and why when it moved off the expected one', async () => {

@@ -47,6 +47,7 @@ import {
 } from '../api';
 import { useApi } from '../ApiContext';
 import { cn } from '../lib/cn';
+import { accountProblem, cliProblem } from '../lib/health';
 import { diskLowText } from '../lib/worktrees';
 import { MOTION_NOTICE, motionNoticeDue } from '../lib/motion';
 import {
@@ -660,8 +661,8 @@ function SearchButton({
 }
 
 /**
- * An icon with its name in a tip: the rail's and the sidebar footer's. A `notice` (something waiting there) is an
- * amber dot on the icon's corner, its sentence in the tip and the button's description; the name stays the same.
+ * An icon with its name in a tip: the rail's and the sidebar footer's. A `notice` (something waiting there) is a
+ * dot of `tone` on the icon's corner, its sentence in the tip and the button's description; the name stays the same.
  */
 function FooterButton({
   label,
@@ -670,6 +671,7 @@ function FooterButton({
   onClick,
   side,
   notice,
+  tone = 'warning',
 }: Readonly<{
   label: string;
   icon: ReactNode;
@@ -677,6 +679,7 @@ function FooterButton({
   onClick: () => void;
   side?: TipSide;
   notice?: string;
+  tone?: 'warning' | 'error';
 }>) {
   const noticeId = useId();
   return (
@@ -703,7 +706,7 @@ function FooterButton({
           onClick={onClick}
         >
           {icon}
-          {notice && <Dot tone="warning" className="absolute top-0.5 right-0.5" />}
+          {notice && <Dot tone={tone} className="absolute top-0.5 right-0.5" />}
         </Button>
       </Tip>
       {notice && (
@@ -716,15 +719,11 @@ function FooterButton({
 }
 
 function SettingsButton({ actions, side }: Readonly<{ actions: WorkspaceActions; side?: TipSide }>) {
-  const meta = useApp().meta;
-  // Only a CLI too old to start asks for the owner here; a newer release waits quietly in Settings.
-  const cliTooOld = meta?.providers.some((p) => p.cli_too_old);
-  const notice = [
-    restartNotice(meta?.service),
-    cliTooOld && 'Copilot CLI update required',
-    diskLowText(meta?.disk),
-    motionNoticeDue() && MOTION_NOTICE,
-  ]
+  const { meta, settings } = useApp();
+  // What is broken and known without a check (Settings → Health). Custom models run signed out: there it is no fault.
+  const signIn = settings.custom_models?.some((m) => m.role !== 'decision') ? '' : accountProblem(meta?.providers);
+  const broken = [signIn && `GitHub Copilot: ${signIn}`, cliProblem(meta?.providers)].filter(Boolean);
+  const notice = [...broken, restartNotice(meta?.service), diskLowText(meta?.disk), motionNoticeDue() && MOTION_NOTICE]
     .filter(Boolean)
     .join('; ');
   return (
@@ -735,6 +734,7 @@ function SettingsButton({ actions, side }: Readonly<{ actions: WorkspaceActions;
       onClick={() => actions.onSettings()}
       side={side}
       notice={notice || undefined}
+      tone={broken.length ? 'error' : 'warning'}
     />
   );
 }

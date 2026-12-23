@@ -12,6 +12,8 @@ covers:
   - internal/web/history_page.go
   - internal/web/archive.go
   - internal/web/compression.go
+  - internal/web/sign_ins.go
+  - internal/web/health.go
   - web/packages/ui/src/api.ts
 ---
 
@@ -31,6 +33,25 @@ See [[guide/conversation#Prompt delivery]].
 
 Treat file preview URLs as credentials. See [[guide/running-the-service#File links]]
 for the difference between HTTP and HTTPS file access.
+
+### Sign-out and the access token
+
+`POST /api/logout` ends the caller's sign-in. `POST /api/logout/others` ends
+every other one. `POST /api/access-token` does that too, replaces the access
+token and answers `{"token"}`, the only time the API gives it out. Both take
+`{"push_endpoint"}`, the caller's own push subscription, and forget the
+others. They end the other sign-ins' open requests, event streams and
+terminal commands included. The caller's cookie and file keys stay valid.
+When the new key cannot be saved they answer 500 and change nothing.
+
+### Health
+
+`GET /api/health` runs the checks and answers `{"checked_at","checks"}`. A
+check has a `name`, a `state` (`ok`, `look` or `broken`) and a `text`.
+`detail` holds a path, a host or an account. `fix` is the next step, and
+`page` names the Settings page that takes it. `GET /api/health/report`
+answers the report as text, with the checks of the last run and without
+their `detail`.
 
 ### Event stream
 

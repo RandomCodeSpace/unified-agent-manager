@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
+	stdlog "log"
 	"net"
 	"net/http"
 	"os"
@@ -89,6 +89,8 @@ type DaemonConfig struct {
 	Version       string
 	// LogHeaders logs every request's headers (see ServerConfig).
 	LogHeaders bool
+	// BootService tells how uam starts at boot, for the Health page.
+	BootService func(context.Context) BootService
 	// Executable is the real path of the uam binary, which Settings offers
 	// to restart onto once another version is installed there. RunDaemon
 	// resolves it when empty; runDaemon without one cannot restart.
@@ -457,6 +459,15 @@ func RunDaemon(cfg DaemonConfig) error {
 	return err
 }
 
+// httpErrors logs what net/http reports, which can hold an address or a
+// panic's text, as a field: a log message is always one of uam's own.
+type httpErrors struct{}
+
+func (httpErrors) Write(p []byte) (int, error) {
+	log.Warn("web http server", "error", strings.TrimSpace(string(p)))
+	return len(p), nil
+}
+
 func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	listen, err := ValidateListen(cfg.Listen)
 	if err != nil {
@@ -508,6 +519,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		return err
 	}
 	mgr := NewManager(st, cfg.Providers)
+	mgr.bootService = cfg.BootService
 	mgr.usageHome, err = os.UserHomeDir()
 	if err != nil {
 		return fmt.Errorf("locate harness usage: %w", err)
@@ -540,7 +552,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          slog.NewLogLogger(log.L().Handler(), slog.LevelWarn),
+		ErrorLog:          stdlog.New(httpErrors{}, "", 0),
 	}
 	// Event streams never go idle on their own; end them so Shutdown can
 	// finish. Browsers reconnect to the next service.

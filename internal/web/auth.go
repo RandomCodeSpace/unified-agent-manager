@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -32,6 +31,8 @@ const (
 	// fileCookieName is the companion of file keys over HTTPS (fileCookie).
 	fileCookieName = "uam_file"
 	cookieMaxAge   = 30 * 24 * 60 * 60
+	// fileSessionBytes is the length of a fileSession before its hex.
+	fileSessionBytes = 16
 	// fileKeyTTL bounds how long a file key (fileKey) opens a Task's files.
 	fileKeyTTL = 12 * time.Hour
 
@@ -58,11 +59,9 @@ func LoadOrCreateToken(path string) (string, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	raw := make([]byte, tokenBytes)
-	if _, err := io.ReadFull(rand.Reader, raw); err != nil {
-		return "", fmt.Errorf("generate access token: %w", err)
+	if token, err = randomToken(); err != nil {
+		return "", err
 	}
-	token = hex.EncodeToString(raw)
 	// A token another process created first wins.
 	if err := atomicfile.Create(path, tokenFileName+".tmp.*", []byte(token+"\n")); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("create access token: %w", err)
@@ -113,9 +112,9 @@ func ValidateToken(token string) error {
 }
 
 // SetToken validates token and atomically replaces the access token file at
-// path with it: a private temp file, renamed over any existing file. A
-// running service keeps its old token until it restarts; the new one then
-// invalidates every session cookie, since cookies are derived from it.
+// path with it: a private temp file, renamed over any existing file. The new
+// token invalidates every session cookie, since cookies are derived from it,
+// but the one signOutOthers keeps.
 func SetToken(path, token string) error {
 	if err := ValidateToken(token); err != nil {
 		return err
@@ -172,7 +171,7 @@ func cookieMAC(key []byte, host, exp, nonce string) string {
 // which itself never goes into a URL.
 func fileSession(sessionMAC string) string {
 	sum := sha256.Sum256([]byte("uam-web-file-session|" + sessionMAC))
-	return hex.EncodeToString(sum[:16])
+	return hex.EncodeToString(sum[:fileSessionBytes])
 }
 
 // requestFileSession is fileSession for r's sign-in, or "" without one. A
@@ -202,7 +201,7 @@ func fileKeyMAC(key []byte, host, session, id, exp string) string {
 }
 
 func (s *Server) validFileKey(key, host, id string) bool {
-	return s.validFileValue(key, func(session, exp string) string { return fileKeyMAC(s.signKey, host, session, id, exp) })
+	return s.validFileValue(key, func(session, exp string) string { return fileKeyMAC(s.keyFor(session), host, session, id, exp) })
 }
 
 // fileCookie derives the companion a file key needs over HTTPS: the view route
@@ -225,7 +224,7 @@ func fileCookieMAC(key []byte, host, session, id, exp string) string {
 // Task id on its host.
 func (s *Server) validFileCookie(r *http.Request, id string) bool {
 	for _, c := range r.CookiesNamed(fileCookieName) {
-		if s.validFileValue(c.Value, func(session, exp string) string { return fileCookieMAC(s.signKey, r.Host, session, id, exp) }) {
+		if s.validFileValue(c.Value, func(session, exp string) string { return fileCookieMAC(s.keyFor(session), r.Host, session, id, exp) }) {
 			return true
 		}
 	}
@@ -280,7 +279,7 @@ func (s *Server) verifySession(host, value string) (mac string, exp int64, ok bo
 	if !ok {
 		nonce, mac = "", rest
 	}
-	if subtle.ConstantTimeCompare([]byte(mac), []byte(cookieMAC(s.signKey, host, e, nonce))) != 1 {
+	if subtle.ConstantTimeCompare([]byte(mac), []byte(cookieMAC(s.keyFor(fileSession(mac)), host, e, nonce))) != 1 {
 		return "", 0, false
 	}
 	return mac, exp, true

@@ -14,6 +14,7 @@ import type {
   ProviderAccount,
   ProviderCLI,
   ServiceStatus,
+  Health,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -48,7 +49,7 @@ import type {
   SpecsRepoFolder,
 } from './types-workspace.ts';
 
-export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Transport) {
+export function workspaceEndpoints({ call, download, slow, runCommand, uploadBackup }: Transport) {
   return {
     directoryAccess: (scope: 'projects' | 'sessions', id: string, signal?: AbortSignal) =>
       call<{ directories: string[] | null; project_id?: string; project_directories?: string[] }>(
@@ -66,6 +67,10 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
     auth: () => call<{ authenticated: boolean; required?: boolean }>('GET', '/api/auth'),
     login: (token: string) => call<void>('POST', '/api/login', { token }),
     logout: () => call<void>('POST', '/api/logout'),
+    /** Ends every other browser's sign-in. `push_endpoint` is this browser's push subscription, the only one kept. */
+    signOutOthers: (push_endpoint: string) => call<void>('POST', '/api/logout/others', { push_endpoint }),
+    /** Replaces the access token, which is answered this once, and signs out every other browser. */
+    newAccessToken: (push_endpoint: string) => call<{ token: string }>('POST', '/api/access-token', { push_endpoint }),
     meta: () => call<Meta>('GET', '/api/meta'),
     /** The running and installed UAM; the service looks at its binary first, at most every few seconds. */
     service: () => call<ServiceStatus>('GET', '/api/service'),
@@ -165,6 +170,9 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
     /** Settings → Session stats: scans every Copilot session journal on the server and rewrites its key=value file. */
+    health: () => call<Health>('GET', '/api/health'),
+    /** The report's file, with the checks as `health` answered them last. */
+    healthReport: () => download('/api/health/report'),
     sessionStats: (scan = false) =>
       call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
     /** Settings → Backups: the list, the run in progress and the size estimate. */

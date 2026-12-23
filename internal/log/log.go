@@ -19,6 +19,7 @@ import (
 const (
 	maxLogSize = int64(5 << 20)
 	maxBackups = 3
+	logName    = "uam.log"
 )
 
 var current *slog.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -34,7 +35,7 @@ func Init() (io.Closer, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "uam.log")
+	path := filepath.Join(dir, logName)
 	w, err := openRotatingFile(path)
 	if err != nil {
 		return nil, err

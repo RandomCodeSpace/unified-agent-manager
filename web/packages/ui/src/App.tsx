@@ -958,7 +958,7 @@ export default function App() {
         label="Settings"
         onOpenChange={(open) => !open && closeView()}
         finalFocus={false}
-        className="h-[min(86dvh,54rem)] max-w-[min(92vw,70rem)] overflow-hidden bg-canvas max-sm:h-full max-sm:pb-0 dark:[--color-canvas:var(--color-float)]"
+        className="h-[min(94dvh,58rem)] max-w-[min(92vw,70rem)] overflow-hidden bg-canvas max-sm:h-full max-sm:pb-0 dark:[--color-canvas:var(--color-float)]"
       >
         <div data-view="" className="flex min-h-0 flex-1 flex-col">
           <Contained what="Settings" of="settings">

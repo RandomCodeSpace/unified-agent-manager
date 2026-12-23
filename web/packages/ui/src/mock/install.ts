@@ -52,6 +52,7 @@ import { accountMock } from './account';
 import { cliMock } from './cli';
 import { serviceMock } from './service';
 import { backupsMock } from './backups';
+import { mockHealth, mockReport } from './health';
 import { mcpMock } from './mcp';
 import { terminalMock } from './terminal';
 import { assistMock } from './assist';
@@ -1259,6 +1260,14 @@ export function install(): {
     if (path === '/api/auth') return json(200, { authenticated: true, required: false });
     if (path === '/api/logout') return json(204);
     if (path === '/api/meta') return json(200, { ...st.meta, disk: worktrees.disk });
+    if (path === '/api/health') return json(200, mockHealth());
+    if (path === '/api/health/report')
+      return new Response(mockReport(), {
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="uam-report.txt"',
+        },
+      });
     if (path === '/api/session-stats' && method === 'GET')
       return json(200, {
         path: '/home/user/.config/uam/session-stats.txt',

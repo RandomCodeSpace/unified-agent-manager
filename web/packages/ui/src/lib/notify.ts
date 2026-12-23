@@ -214,11 +214,24 @@ export async function enableNotifications(): Promise<EnableResult> {
   return { mode };
 }
 
+async function pushSubscription(): Promise<PushSubscription | null | undefined> {
+  return (await navigator.serviceWorker?.getRegistration('/'))?.pushManager.getSubscription();
+}
+
+/** This browser's push subscription as the service names it, "" when it has none. */
+export async function pushEndpoint(): Promise<string> {
+  try {
+    return (await pushSubscription())?.endpoint ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /** The switch turned off: this browser's push subscription goes too. */
 export async function disableNotifications(): Promise<void> {
   saveNotifyMode(null);
   try {
-    const sub = await (await navigator.serviceWorker?.getRegistration('/'))?.pushManager.getSubscription();
+    const sub = await pushSubscription();
     if (!sub) return;
     await api.pushUnsubscribe(sub.endpoint).catch(() => {});
     await sub.unsubscribe();

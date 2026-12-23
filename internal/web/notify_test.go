@@ -406,7 +406,7 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 		{Subscription: live.subscription(srv.URL + "/live"), Subscriber: "https://uam.example"},
 		{Subscription: gone.subscription(srv.URL + "/gone")},
 	} {
-		noErr(t, m.push.subscribe(sub))
+		noErr(t, m.push.subscribe(t.Context(), sub))
 	}
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
@@ -471,7 +471,7 @@ func TestPushSendReportsWhetherAnyServiceAccepted(t *testing.T) {
 	if m.push.send(t.Context(), payload) {
 		t.Fatal("sent with no subscriptions")
 	}
-	noErr(t, m.push.subscribe(pushSubscription{Subscription: newPushReceiver(t).subscription(srv.URL + "/live")}))
+	noErr(t, m.push.subscribe(t.Context(), pushSubscription{Subscription: newPushReceiver(t).subscription(srv.URL + "/live")}))
 	if m.push.send(t.Context(), payload) {
 		t.Fatal("sent when the push service refused")
 	}
@@ -555,7 +555,7 @@ func TestNoPushForTheTaskOnScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser := newPushReceiver(t)
-	noErr(t, m.push.subscribe(pushSubscription{Subscription: browser.subscription(srv.URL + "/live")}))
+	noErr(t, m.push.subscribe(t.Context(), pushSubscription{Subscription: browser.subscription(srv.URL + "/live")}))
 	pushes := func() [][]byte {
 		mu.Lock()
 		defer mu.Unlock()

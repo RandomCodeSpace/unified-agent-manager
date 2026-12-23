@@ -358,9 +358,9 @@ func (s *Server) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	session, scope := s.requestFileSession(r), grantScope(id, grant.ID)
 	prefix := "/api/sessions/" + url.PathEscape(id) + "/file-grants/" + grant.ID + "/"
-	grant.URL = prefix + fileKey(s.signKey, r.Host, session, scope, grant.ExpiresAt.Unix())
+	grant.URL = prefix + fileKey(s.keyFor(session), r.Host, session, scope, grant.ExpiresAt.Unix())
 	if s.secureRequest(r) {
-		setFileCookie(w, fileCookie(s.signKey, r.Host, session, scope, grant.ExpiresAt.Unix()), prefix, int(grantTTL/time.Second))
+		setFileCookie(w, fileCookie(s.keyFor(session), r.Host, session, scope, grant.ExpiresAt.Unix()), prefix, int(grantTTL/time.Second))
 	}
 	writeJSON(w, http.StatusCreated, grant)
 }

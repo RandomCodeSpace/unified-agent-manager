@@ -757,9 +757,9 @@ func (s *Server) handleOpenArtifact(w http.ResponseWriter, r *http.Request) {
 	scope := artifactScope(id, artifact, v.Version)
 	prefix := "/api/sessions/" + url.PathEscape(id) + "/artifact-files/" + artifact + "/" + strconv.Itoa(v.Version) + "/"
 	if s.secureRequest(r) {
-		setFileCookie(w, fileCookie(s.signKey, r.Host, session, scope, exp), prefix, int(fileKeyTTL/time.Second))
+		setFileCookie(w, fileCookie(s.keyFor(session), r.Host, session, scope, exp), prefix, int(fileKeyTTL/time.Second))
 	}
-	target := prefix + fileKey(s.signKey, r.Host, session, scope, exp) + "/" + viewPath(p)
+	target := prefix + fileKey(s.keyFor(session), r.Host, session, scope, exp) + "/" + viewPath(p)
 	if r.URL.Query().Get("download") == "1" {
 		target += "?download=1"
 	}

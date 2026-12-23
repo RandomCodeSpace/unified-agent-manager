@@ -56,7 +56,15 @@ func (s *Server) handleGlabStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.m.checkGlabStatus(r.Context(), dir))
 }
 
+// checkGlabStatus reads the sign-in the owner asked about, which lifts the
+// background's back-off from its host.
 func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
+	return m.glabStatus(ctx, projectDir, m.glab.clearNoAuth)
+}
+
+// glabStatus is checkGlabStatus; asked is called with the host it asks, or ""
+// when there is none to ask.
+func (m *Manager) glabStatus(ctx context.Context, projectDir string, asked func(host string)) glabStatus {
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
 	out := glabStatus{CheckedAt: time.Now().UTC()}
@@ -74,7 +82,7 @@ func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabSt
 	} else {
 		gate = glabGate{Host: m.defaultGitLabHost(ctx), api: api}
 		if gate.Host == "" {
-			m.glab.clearNoAuth("")
+			asked("")
 			out.Message = "No GitLab instance is configured. Add a GitLab host in Settings, or set GITLAB_HOST on the UAM server."
 			return out
 		}
@@ -84,7 +92,7 @@ func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabSt
 			gate.base, gate.Dir = projGate.base, projGate.Dir
 		}
 	}
-	m.glab.clearNoAuth(gate.Host)
+	asked(gate.Host)
 	out.AuthSource = api.source(ctx, gate.Host, gate.Dir)
 	if out.AuthSource == gitLabAuthNone {
 		out.Hostname = gate.Host

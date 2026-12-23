@@ -63,3 +63,30 @@ type CLIUpdater interface {
 	// stalled twice in since it started; zero after a restart.
 	RuntimeStalls() int
 }
+
+// CLISetup is what a provider's CLI needs on this machine and what is here.
+type CLISetup struct {
+	// Found is false without the CLI on PATH; Install is the command that
+	// installs it.
+	Found   bool
+	Install string
+	// Installed is its release, "" with Err when it does not report one;
+	// Minimum is the oldest one this uam drives, TooOld says Installed is older.
+	Installed, Minimum string
+	TooOld             bool
+	Err                error
+	// NodeMinimum is the oldest Node.js the CLI runs on, or is installed with
+	// while it is not found; "" when it needs none. Node is the version on PATH, "" without one.
+	NodeMinimum, Node string
+	NodeTooOld        bool
+}
+
+// CLIInspector is implemented by a provider that can tell how its CLI is set
+// up without asking the network and without starting a runtime.
+type CLIInspector interface {
+	CLISetup(ctx context.Context) CLISetup
+	// RuntimeAccount reads the sign-in of the runtime that is running. It
+	// starts and restarts none, and records nothing: without one running is
+	// false. Rejected is what AccountChecker found last.
+	RuntimeAccount(ctx context.Context) (acct Account, running bool, err error)
+}
