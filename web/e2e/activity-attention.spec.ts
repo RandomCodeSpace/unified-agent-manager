@@ -7,6 +7,7 @@ import {
   enterOnRequest,
   expect,
   newThread,
+  openHome,
   send,
   startThread,
   test,
@@ -182,6 +183,11 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
     )
     .title('needs a permission', 'Waiting thread');
   model.reply('meanwhile hello', 'Hello meanwhile.').title('meanwhile hello', 'Other thread');
+  // Another case can leave a Thread that needs you on this service.
+  await openHome(page);
+  await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
+  const inbox = page.getByRole('button', { name: /^Needs you(, \d+)?$/ });
+  const others = Number(/\d+/.exec((await inbox.getAttribute('aria-label')) ?? '')?.[0] ?? 0);
   await startThread(page, project, 'needs a permission');
   await expect(threadState(page, 'Needs permission')).toBeVisible();
 
@@ -196,7 +202,7 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
   await expect(rows.filter({ hasText: 'Other thread' })).toHaveAccessibleName(
     rowName({ title: 'Other thread', state: 'Finished' }),
   );
-  await expect(page.getByRole('button', { name: 'Needs you, 1' })).toBeVisible();
+  await expect(inbox).toHaveAccessibleName(`Needs you, ${others + 1}`);
 
   await waiting.click();
   await conversation(page)
@@ -205,7 +211,7 @@ test('Needs you: a Thread waiting on permission is flagged in the sidebar while 
     .click();
   await expect(conversation(page).getByText('Said hi.')).toBeVisible();
   await expect(waiting).toHaveAccessibleName(rowName({ title: 'Waiting thread', state: 'Finished' }));
-  await expect(page.getByRole('button', { name: 'Needs you', exact: true })).toBeVisible();
+  await expect(inbox).toHaveAccessibleName(others ? `Needs you, ${others}` : 'Needs you');
   expect(fs.readFileSync(path.join(workdir, 'hi.txt'), 'utf8')).toBe('hi');
 });
 
