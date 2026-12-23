@@ -1,0 +1,200 @@
+// The state of a released uam in the uam built here, and back in that release: UAM_E2E_OLDER lists the older binaries,
+// as the nightly run does; without it the case is skipped. The tests of internal/store say what this version's code
+// makes of a state file. Only the older binary can say what it makes of one that this version wrote.
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { MOCK_MODEL, binary, copilotStarting, expect, startService, stopService, tempRoot, test } from './harness';
+
+const MODEL = `${MOCK_MODEL.name}/${MOCK_MODEL.modelId}`;
+
+type Api = <T = unknown>(method: string, route: string, body?: unknown) => Promise<T>;
+type Thread = Record<string, unknown> & { id: string; name: string; state: string };
+type Detail = { state: string; history?: string; items: { kind: string; text?: string }[] };
+
+/** Runs `bin` on the state in `root`, signed in, while `use` does its work. */
+async function service(bin: string, root: string, use: (api: Api) => Promise<void>) {
+  const { proc, url } = await startService(bin, root);
+  try {
+    const token = fs.readFileSync(path.join(root, 'config', 'web-token'), 'utf8').trim();
+    const login = await fetch(`${url}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    expect(login.status).toBe(204);
+    const cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]);
+    const api: Api = async (method, route, body) => {
+      const res = await fetch(url + route, {
+        method,
+        headers: { 'Content-Type': 'application/json', Cookie: cookie.join('; ') },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      expect(res.ok, `${method} ${route}: ${res.status} ${res.ok ? '' : await res.text()}`).toBe(true);
+      return res.status === 204 ? null : await res.json();
+    };
+    await expect.poll(async () => copilotStarting(await api('GET', '/api/meta')), { timeout: 60_000 }).toBe(false);
+    await use(api);
+  } finally {
+    await stopService(proc);
+  }
+}
+
+const threads = async (api: Api) =>
+  (await api<Thread[]>('GET', '/api/sessions')).sort((a, b) => a.id.localeCompare(b.id));
+
+/** What the owner would miss: the settings, the projects, the routines and the threads with their conversations. */
+async function kept(api: Api) {
+  const list = await threads(api);
+  const text = async (id: string) => {
+    let items: Detail['items'] = [];
+    // A thread that is not open is read from Copilot's record first.
+    await expect
+      .poll(async () => {
+        const detail = await api<Detail>('GET', `/api/sessions/${id}`);
+        items = detail.items;
+        return detail.history;
+      })
+      .not.toBe('loading');
+    return items.filter((i) => i.kind === 'user' || i.kind === 'assistant').map((i) => `${i.kind}: ${i.text}`);
+  };
+  const said: Record<string, string[]> = {};
+  for (const t of list) said[t.name] = await text(t.id);
+  return {
+    settings: await api<Record<string, unknown>>('GET', '/api/settings'),
+    projects: (await api<{ projects: Thread[] }>('GET', '/api/projects')).projects.map(({ id, name, dir }) => ({
+      id,
+      name,
+      dir,
+    })),
+    routines: await api('GET', '/api/routines'),
+    threads: list.map(({ id, project_id, name, conversation_id, workdir, created_at, model, mode, state, stage }) => ({
+      id,
+      project_id,
+      name,
+      conversation_id,
+      workdir,
+      created_at,
+      model,
+      mode,
+      state,
+      stage,
+    })),
+    said,
+  };
+}
+
+/** Starts a thread, or goes on in the one with `id`, and waits for its reply. */
+async function turn(api: Api, prompt: string, to: { id: string } | { project_id: unknown; place?: unknown }) {
+  const { id } =
+    'id' in to
+      ? (await api('POST', `/api/sessions/${to.id}/prompt`, { text: prompt, request_id: randomUUID() }), to)
+      : await api<Thread>('POST', '/api/sessions', {
+          ...to,
+          provider: 'copilot',
+          model: MODEL,
+          name: prompt,
+          prompt,
+        });
+  const done = async () => {
+    const { state, items } = await api<Detail>('GET', `/api/sessions/${id}`);
+    const asked = items.findLastIndex((i) => i.kind === 'user' && i.text === prompt);
+    return asked >= 0 && items.slice(asked).some((i) => i.kind === 'assistant') ? state : `${state}, no reply yet`;
+  };
+  await expect.poll(done, { message: `the reply to "${prompt}"`, timeout: 60_000 }).toBe('completed');
+  return id;
+}
+
+const older = (process.env.UAM_E2E_OLDER ?? '').split(path.delimiter).filter(Boolean);
+
+for (const old of older.length ? older : ['an older release']) {
+  test(`the state of ${path.basename(old)} is all there in this uam, and what this uam wrote is all there in it`, async ({
+    uam,
+    workdir,
+    model,
+  }) => {
+    test.skip(!older.length, 'UAM_E2E_OLDER lists no older binary');
+    test.setTimeout(300_000);
+    for (const n of ['one', 'two', 'three', 'four', 'five', 'six']) model.reply(`prompt ${n}`, `Reply ${n}.`);
+    const root = tempRoot('upgrade');
+    try {
+      let before!: Awaited<ReturnType<typeof kept>>;
+      let project!: { id: string };
+      let first = '';
+      await service(old, root, async (api) => {
+        // One value of each kind that is not the default.
+        await api('PATCH', '/api/settings', {
+          custom_models: [
+            {
+              name: MOCK_MODEL.name,
+              display_name: MOCK_MODEL.displayName,
+              base_url: `${uam.mock.url}/v1`,
+              model_id: MOCK_MODEL.modelId,
+              api_key: 'mock-key',
+              api_key_env: '',
+            },
+          ],
+          send_default: 'queue',
+          terminal: true,
+          suggest_replies: false,
+          compact_threshold: 70,
+          utility_daily_limit: 7,
+          commit_prompt: 'Write short subjects.',
+          branch_prefix: 'mine/',
+          output_styles: [{ name: 'Brief', text: 'Answer in one sentence.' }],
+          output_style: 'Brief',
+          hidden_models: { copilot: ['gpt-hidden'] },
+          routine_events: true,
+        });
+        project = await api('POST', '/api/projects', { dir: workdir });
+        await api('POST', `/api/projects/${project.id}/routines`, {
+          name: 'Look at the dependencies',
+          prompt: 'Are there updates?',
+          model: MODEL,
+          schedule: { kind: 'weekly', time: '03:10', weekday: 1 },
+          enabled: false,
+          mode: 'safe',
+          autopilot: false,
+          max_runs_per_day: 2,
+          max_minutes: 20,
+        });
+        first = await turn(api, 'prompt one', { project_id: project.id });
+        const settled = await turn(api, 'prompt two', { project_id: project.id });
+        await api('POST', `/api/sessions/${settled}/settle`, {});
+        // Its worktree is where that release puts them.
+        await turn(api, 'prompt six', { project_id: project.id, place: { mode: 'worktree' } });
+        before = await kept(api);
+      });
+      expect(before.said['prompt one']).toEqual(['user: prompt one', 'assistant: Reply one.']);
+      expect(before.said['prompt six']).toEqual(['user: prompt six', 'assistant: Reply six.']);
+
+      let after!: Awaited<ReturnType<typeof kept>>;
+      await service(binary(), root, async (api) => {
+        // This version may add settings; none of the older ones may change or go.
+        expect(await kept(api)).toMatchObject(before);
+        await turn(api, 'prompt three', { id: first });
+        await turn(api, 'prompt four', { project_id: project.id });
+        await api('PATCH', '/api/settings', { thread_limit: 3, resume_turns: 'always', ship: true });
+        after = await kept(api);
+        expect(after.settings).toMatchObject({ thread_limit: 3, resume_turns: 'always', ship: true });
+      });
+
+      await service(old, root, async (api) => {
+        const back = await kept(api);
+        expect(back.settings).toMatchObject(before.settings);
+        expect({ ...back, settings: 0 }).toEqual({ ...after, settings: 0 });
+        // It writes its state, as an owner who stays with it does.
+        await turn(api, 'prompt five', { id: first });
+      });
+
+      await service(binary(), root, async (api) => {
+        const again = await kept(api);
+        expect(again.settings, 'settings that the older uam does not know').toEqual(after.settings);
+        expect(again.threads).toEqual(after.threads);
+        expect(again.said['prompt one'].slice(-2)).toEqual(['user: prompt five', 'assistant: Reply five.']);
+      });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+}
