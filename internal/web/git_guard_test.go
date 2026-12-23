@@ -350,11 +350,12 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 		{"git -c clean.requireForce=false clean -d", true},
 		{"git -c clean.requireForce=false clean -nd", false},
 		{"git -c core.hooksPath=/dev/null commit -m x", true},
-		{"git --config-env=core.hooksPath=NONE push origin HEAD", true},
+		{"git -c core.hooksPath= push origin HEAD", true},
+		{"git -c core.hooksPath=.githooks commit -m x", false},
+		{"git -c core.hooksPath=scripts/hooks merge topic", false},
 		{"git --config-env alias.p=P p", true},
-		{"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git commit -m x", true},
 		{"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='push -f'; git p", true},
-		{"env GIT_CONFIG_PARAMETERS=\"'core.hookspath=/x'\" git commit -m x", true},
+		{"env GIT_CONFIG_PARAMETERS=\"'core.hookspath=/dev/null'\" git commit -m x", true},
 		{"git -c core.hooksPath=/dev/null log -1", false},
 		{"GIT_CONFIG_GLOBAL=/dev/null git commit -m x", false},
 		// A script a shell can read only in part.
@@ -389,6 +390,8 @@ func TestGitGuardFollowsTheFolder(t *testing.T) {
 		{"cd ../other && git commit -m x", guard, true},
 		{"cd web && cd ../../other && git commit -m x", guard, true},
 		{"pushd ../other; git commit -m x", guard, true},
+		{"cd ../other && git status", guard, false},
+		{"cd ../other && git log --oneline", guard, false},
 		{"cd web; cd ../../other; cd -; git commit -m x", guard, false},
 		{"pushd ../other; popd; git commit -m x", guard, false},
 		{"bash -c 'cd ../other && git commit -m x'", guard, true},
@@ -659,6 +662,45 @@ func TestGitGuardAllowAllOtherCheckout(t *testing.T) {
 	}
 	check(mine, "switch main", true)
 	check(other, "switch main", false)
+	// The rule is for the Thread's own checkout, whichever way a command
+	// gets to another one; a checkout in its folder is another one too.
+	noErr(t, os.MkdirAll(filepath.Join(mine, "web"), 0o755))
+	noErr(t, os.Rename(plainRepo(t), filepath.Join(mine, "submod")))
+	beside, err := filepath.Rel(mine, other)
+	noErr(t, err)
+	for command, wantDeny := range map[string]bool{
+		"cd " + other + " && git switch main":                            false,
+		"cd " + beside + "; git switch -c topic":                         false,
+		"cd submod && git checkout v1.0":                                 false,
+		"git -C submod checkout v1.0":                                    false,
+		"git -C " + beside + " switch main":                              false,
+		"git -c user.name=x -C " + other + " switch main":                false,
+		"git -C " + other + " -c user.name=x switch main":                false,
+		"git --no-pager -C " + other + " checkout main":                  false,
+		"cd web && git -C " + other + " switch main":                     false,
+		"bash -c 'cd " + other + " && git switch main'":                  false,
+		"git -c core.hooksPath=.githooks commit -m x a.go":               false,
+		"git switch main":                                                true,
+		"cd web && git switch main":                                      true,
+		"cd " + other + "; cd -; git switch main":                        true,
+		"cd " + other + " && git -C " + mine + " switch main":            true,
+		"cd submod && git -C .. switch main":                             true,
+		`cd "$D" && git switch main`:                                     true,
+		"(cd " + other + " && git status); git switch main":              true,
+		"GIT_WORK_TREE=" + mine + " git -C " + other + " switch main":    true,
+		"git -C " + other + " -c core.worktree=" + mine + " switch main": true,
+		"cd " + other + " && git reset --hard":                           true,
+	} {
+		use := shellUse(command)
+		use.Workdir = mine
+		got := m.preToolUse(t.Context(), s, use).Deny
+		if (got != "") != wantDeny {
+			t.Errorf("%q: %q, want refused %v", command, got, wantDeny)
+		}
+		if strings.Contains(got, "its own branch") && !strings.Contains(got, "git -C <") {
+			t.Errorf("%q: the refusal does not say what is accepted: %q", command, got)
+		}
+	}
 	check(other, "switch -f main", true)
 	check(other, "reset --hard", true)
 	check(other, "--work-tree="+mine+" switch main", true)

@@ -18,6 +18,9 @@ import (
 
 const gitGuardLead = "uam git guard: "
 
+// elsewhere is how a git command names another checkout to the guard.
+const elsewhere = "git -C <its full path> switch <branch>"
+
 // shellWrappers run the command named in their own arguments, find the one
 // after a findRuns option, and shellNames run the script after -c; the
 // guards read that command.
@@ -430,19 +433,17 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 	return walkShellCalls(use, cmp.Or(use.Workdir, g.folder, g.worktree), func(call shellCall) string {
 		words := call.words
 		sub, args := gitSubcommand(words)
-		// A literal git -C /path command can act on an independent checkout.
-		// Keep the caller's protections for relative paths, overrides and unknown targets.
-		other := g.across && g.otherCheckout != nil && len(call.env) == 0 && len(words)-len(args) == 4 &&
-			words[1] == "-C" && path.IsAbs(words[2]) && gitSharedCall(sub, args) != "" && g.otherCheckout(words[2])
-		if g.worktree != "" && !other {
-			if !g.across && (!g.readAcross || !gitInspection(call)) {
-				if deny := gitScopeCall(call, g); deny != "" {
-					return deny
-				}
+		if g.worktree != "" && !g.across && (!g.readAcross || !gitInspection(call)) {
+			if deny := gitScopeCall(call, g); deny != "" {
+				return deny
 			}
-			if gitChangesBranch(sub, args) {
-				return gitGuardLead + "this thread's worktree stays on its own branch. Use a separate checkout for another branch. To bring a file back, use git restore <file>."
-			}
+		}
+		// The branch and the edits here are safe from a command that acts on
+		// another checkout.
+		shared := gitSharedCall(sub, args)
+		other := shared != "" && g.actsElsewhere(call)
+		if g.worktree != "" && !other && gitChangesBranch(sub, args) {
+			return gitGuardLead + "this thread's worktree stays on its own branch. In another checkout, use " + elsewhere + ". To bring a file back here, use git restore <file>."
 		}
 		if deny := gitGuardCall(words, call.env); deny != "" {
 			if g.across {
@@ -454,7 +455,7 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 			return deny
 		}
 		// Look up other Threads only for commands that could take their work.
-		if deny := gitSharedCall(sub, args); deny != "" && g.shared != nil {
+		if deny := shared; deny != "" && g.shared != nil {
 			folder := g.folder
 			if call.moved {
 				folder = call.dir
@@ -473,6 +474,21 @@ func gitGuardToolUse(use agentapi.ToolUse, g gitGuard) string {
 		}
 		return ""
 	})
+}
+
+// actsElsewhere reports a git command in a checkout other than the Thread's
+// own: a cd before it or its -C goes there, and it names no other repository
+// or working tree.
+func (g gitGuard) actsElsewhere(call shellCall) bool {
+	if g.otherCheckout == nil {
+		return false
+	}
+	named, folder := true, ""
+	gitTargets(call, func(flag, value, target string) string {
+		named, folder = named && (flag == gitMoved || flag == "-C"), gitTargetDir(value, target)
+		return ""
+	})
+	return named && folder != "" && g.otherCheckout(folder)
 }
 
 // gitCheckout returns the canonical top of the checkout, or "" when unknown.
@@ -528,7 +544,7 @@ func gitSharedCall(sub string, args []string) string {
 	case sub == "stash" && (len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "push" || args[0] == "save") && len(opts)+1 >= len(args):
 		return lead + "A stash without paths takes its edits too: use git stash push -m <unique tag> -- <file>..., or commit your own files."
 	case gitChangesBranch(sub, args):
-		return lead + "Changing the branch here moves it too: stay on this branch or use a separate checkout. To bring a file back, use git restore <file>."
+		return lead + "Changing the branch here moves it too: stay on this branch, or in a checkout no thread works in use " + elsewhere + ". To bring a file back, use git restore <file>."
 	}
 	return ""
 }
@@ -692,14 +708,16 @@ func gitGuardCall(words, env []string) string {
 	if sub == "" {
 		return ""
 	}
+	settings := gitSettings(words[1:len(words)-len(args)-1], env)
 	sets := func(prefix string) bool {
-		return slices.ContainsFunc(gitSettings(words[1:len(words)-len(args)-1], env), func(s string) bool { return strings.HasPrefix(s, prefix) })
+		return slices.ContainsFunc(settings, func(s string) bool { return strings.HasPrefix(s, prefix) })
 	}
 	if sets("alias.") {
 		return gitGuardLead + "run the git command itself, not an alias set with -c alias.*: uam cannot read what an alias runs."
 	}
-	if sets("core.hookspath") && slices.Contains([]string{"commit", "push", "merge", "rebase", "am"}, sub) {
-		return gitGuardLead + "another core.hooksPath skips the checks the hooks run; fix what they report instead."
+	// Another folder of hooks is fine; one that holds none is --no-verify.
+	if (slices.Contains(settings, "core.hookspath=") || slices.Contains(settings, "core.hookspath=/dev/null")) && slices.Contains([]string{"commit", "push", "merge", "rebase", "am"}, sub) {
+		return gitGuardLead + "an empty core.hooksPath skips the checks the hooks run; use git " + sub + " without it and fix what they report."
 	}
 	opts := gitCommandOptions(sub, args)
 	short := func(flag byte) bool { return shortOption(opts, flag) }
@@ -846,7 +864,7 @@ func gitScopeCall(call shellCall, g gitGuard) string {
 			flag == gitMoved && (g.known == nil || !g.known(target)) {
 			return ""
 		}
-		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree. Report additional work to your parent or main agent if delegated.", flag, value, scope)
+		return fmt.Sprintf("uam scope: git %s %s is outside this thread's worktree %s. Run git in your own worktree: git -C %s <command>. Report additional work to your parent or main agent if delegated.", flag, value, scope, scope)
 	})
 }
 
@@ -855,8 +873,8 @@ const gitMoved = "in"
 
 // gitTargets calls check with each folder a git command's -C, --git-dir,
 // --work-tree, -c core.worktree or GIT_DIR-like variable names, and with the
-// one a cd before it changed to when no -C follows; it returns the first
-// refusal. target is the value read from the call's folder, after any
+// one a cd before it changed to when no -C follows and it does more than
+// read there; it returns the first refusal. target is the value read from the call's folder, after any
 // earlier -C, with its links resolved; it is "" for a value starting with
 // ~, which the shell expands. Empty values are skipped.
 func gitTargets(call shellCall, check func(flag, value, target string) string) string {
@@ -864,7 +882,8 @@ func gitTargets(call shellCall, check func(flag, value, target string) string) s
 	if len(words) == 0 || path.Base(words[0]) != "git" {
 		return ""
 	}
-	if call.moved && !slices.Contains(words[:min(len(words), 3)], "-C") {
+	_, args := gitSubcommand(words)
+	if call.moved && !slices.Contains(words[:len(words)-len(args)], "-C") && !gitInspection(call) {
 		if deny := check(gitMoved, dir, dir); deny != "" {
 			return deny
 		}

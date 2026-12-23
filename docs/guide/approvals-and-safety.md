@@ -254,8 +254,8 @@ UAM refuses common Git commands that could lose work or bypass checks.
 Follow the alternative in the refusal. Stage specific paths instead of
 `git add .`, avoid blanket restores and hard resets, and use a named
 stash with explicit paths. Unprotected force pushes, remote branch
-deletion, `--no-verify` and another `core.hooksPath` for one command can
-also be refused.
+deletion, `--no-verify` and an empty `core.hooksPath` for one command can
+also be refused. A `core.hooksPath` that names a folder of hooks is not.
 
 In an Allow all Thread you started, the main agent checks for a safe
 alternative first. When your request still requires one of these actions,
@@ -296,8 +296,9 @@ or merge request from the child is refused.
 
 In Allow all, the main agent of a Thread you started can use Git options
 such as `-C` to target other folders, including other Projects.
-A direct `git -C /absolute/path switch branch` can change branches
-in a separate checkout without moving the calling Thread's branch.
+Only the branch of the Thread's own checkout is kept. Use
+`git -C /path switch branch`, or `cd /path && git switch branch`, to change
+the branch of another checkout or a submodule.
 UAM still protects a busy shared checkout and another Thread's tracked
 worktree. The Git safeguards above still apply. Subagents in an Allow all
 Thread you started can inspect other Projects with plain Git commands
