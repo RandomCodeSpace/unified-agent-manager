@@ -254,7 +254,7 @@ func (m *Manager) drain(s *webSession) {
 		s.starting = true
 		s.startAfter, s.placed = nil, false
 		m.dropResumeLocked(s)
-		s.resuming = true
+		s.resuming = r
 		m.changedLocked(s, before)
 		m.mu.Unlock()
 		defer m.releasePlace(s)

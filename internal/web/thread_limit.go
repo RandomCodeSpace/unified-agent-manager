@@ -329,7 +329,7 @@ func (m *Manager) checkAfterLocked(s *webSession) {
 		next.Ended = "deleted"
 	case o.stage == StageArchived:
 		next.Ended = StageArchived
-	case o.takesPlace() || busy(o.state()) || threadWorking(o) || o.compacting && o.conv != nil || o.retry != nil || o.gate != nil || o.resuming || o.unconfirmed != nil || m.waitsLocked(o):
+	case o.takesPlace() || busy(o.state()) || threadWorking(o) || o.compacting && o.conv != nil || o.retry != nil || o.gate != nil || o.resuming != nil || o.unconfirmed != nil || m.waitsLocked(o):
 		next.Ended = ""
 	case o.base == StateFailed || o.base == StateIdle && o.last != nil && o.last.Status == SubmissionRejected:
 		next.Ended = "failed"
@@ -407,7 +407,7 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	id, err := newUUID()
 	if err != nil {
 		log.Warn("resume: generate request id", "session", s.id, "error", err)
-		s.resuming = false
+		s.resuming = nil
 		return
 	}
 	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: s.lastTurnAt(), Waits: true, resume: r,
@@ -467,6 +467,6 @@ func (m *Manager) dropResumeLocked(s *webSession) {
 	}
 	s.queueChanged = true
 	s.queuePaused = s.queuePaused && len(s.queue) > 0
-	s.resumeTurn, s.stoppedWork, s.resuming = "", nil, false
+	s.resumeTurn, s.stoppedWork, s.resuming = "", nil, nil
 	m.persistLocked(s)
 }
