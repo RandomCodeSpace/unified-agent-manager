@@ -85,9 +85,9 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await api('PATCH', `/api/sessions/${budgeted.id}`, { budget: { credits: 50 } });
     await page.reload();
     // No hero: the page opens on Needs you, and New thread is its header button.
-    await expect(heading('Needs you')).toBeVisible();
+    await expect(heading('Nothing needs you')).toBeVisible();
     await expect(home.getByText('What are you working on?')).toHaveCount(0);
-    await expect(home.getByText('Nothing needs you.')).toBeVisible();
+    await expect(home.getByText('Threads that ask you something or finish come here.')).toBeVisible();
     await home.getByRole('button', { name: 'New thread' }).click();
     // With No Project there are two Projects, so New thread asks which one.
     const palette = page.getByRole('dialog', { name: 'New thread' });
@@ -136,7 +136,7 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     // Every Permissions row would show the same glyph, so the rows lead with their Project; the filter alone says All projects.
     await expect(needs.getByRole('region', { name: 'Permissions' }).locator('svg.text-attention')).toHaveCount(0);
     await expect(home.getByText('Across all projects')).toHaveCount(0);
-    await expect(home.getByText('Nothing needs you.')).toHaveCount(0);
+    await expect(heading('Nothing needs you')).toHaveCount(0);
     await expect.poll(badge).toBe(2);
 
     // Home follows the sidebar's Project scope and says what needs you in the Projects it hides; the count stays global.
@@ -145,7 +145,8 @@ test('Home and the Needs you count: only No Project, nothing needs you with New 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(home.getByRole('combobox', { name: 'Filter by project' })).toHaveCount(0);
-    await expect(home.getByText('Nothing needs you in No Project.')).toBeVisible();
+    await expect(heading('Nothing needs you')).toBeVisible();
+    await expect(home.getByText('No Project', { exact: true })).toBeVisible();
     const elsewhere = home.getByRole('region', { name: 'Needs you in other projects' });
     await expect(elsewhere).toContainText(`2 need you in other projects · ${project.name} 2`);
     await expect(inbox).toHaveAccessibleName('Needs you, 2');
@@ -269,7 +270,7 @@ test('Ready for you: a Thread that finished with no page on it is listed on ever
     await expect(ready(desktop)).toHaveCount(0);
     // The service keeps it: a new page starts from the same state.
     await desktop.reload();
-    await expect(desktop.getByText('Nothing needs you.')).toBeVisible();
+    await expect(desktop.getByRole('heading', { level: 1, name: 'Nothing needs you' })).toBeVisible();
     await expect(ready(desktop)).toHaveCount(0);
   } finally {
     await phone.close();

@@ -92,12 +92,16 @@ export function Home({
   // Clean first run: no real projects added yet and no threads created yet (built-in No Project may exist).
   const firstRun = realProjects.length === 0 && !hasTasks;
 
+  let title = 'Needs you';
   let introduction = '';
-  if (!hasTasks)
-    introduction =
-      projectCount === 1 ? 'Start your first thread in this project.' : 'Choose a project and start your first thread.';
-  else if (!needs.length)
-    introduction = scopedProject ? `Nothing needs you in ${scopedProject.name}.` : 'Nothing needs you.';
+  if (!hasTasks) {
+    title = 'Start your first thread';
+    introduction = 'An agent works in the project that you choose.';
+    if (projectCount === 1) introduction = `An agent works in ${[...projectById.values()][0].name}.`;
+  } else if (!needs.length) {
+    title = 'Nothing needs you';
+    if (!scopedProject && !ready.length) introduction = 'Threads that ask you something or finish come here.';
+  }
   // Only a chosen Project is named beside the headings.
   const where = scopedProject?.name ?? '';
 
@@ -151,7 +155,7 @@ export function Home({
           <div className="mb-2.5 flex min-h-9 flex-wrap items-center gap-3 px-1 min-[960px]:mb-3.5 min-[960px]:px-2.5">
             <div className="flex min-w-0 flex-1 flex-col max-[960px]:basis-full min-[960px]:flex-row min-[960px]:items-baseline min-[960px]:gap-3">
               <h1 className="text-display-md text-ink">
-                Needs you
+                {title}
                 {needs.length > 0 && (
                   <>
                     {' '}
@@ -159,9 +163,7 @@ export function Home({
                   </>
                 )}
               </h1>
-              {(needs.length > 0 ? where : introduction) && (
-                <p className="text-caption text-muted">{needs.length > 0 ? where : introduction}</p>
-              )}
+              {(introduction || where) && <p className="text-caption text-muted">{introduction || where}</p>}
             </div>
             <Button variant="primary" size="lg" disabled={!newTaskReady} onClick={onNewTask}>
               <SquarePen aria-hidden="true" />

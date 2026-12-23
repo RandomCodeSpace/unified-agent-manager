@@ -87,7 +87,7 @@ describe('empty-workspace sidebar', () => {
     const { user } = workspace();
     await user.click(within(await rail()).getByRole('button', { name: 'New thread' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    expect(await screen.findByRole('heading', { name: 'New thread' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /^New thread in / })).toBeTruthy();
     expect(await rail()).toBeTruthy();
     await act(async () => {
       await api.createSession({ project_id: 'p3', provider: 'copilot', request_id: 'empty-sidebar-first-task' });
