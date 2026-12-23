@@ -107,8 +107,10 @@ function ComposerView({
   const picks = usePicks({ task, box, busy });
   const edit = useEditPreview(session, answering || newTask || editProp?.sessionId !== session.id ? null : editProp);
   const { editing } = edit;
-  const kept = useKeptDraft({ task, box, attachments, picks, editing, settings, pickers, results, request });
-  const answer = useAnswer({ task, picks, kept, box, attachments, settings, request, confirmRisk, clearBuffer });
+  /** What nearly every action of the composer works on. */
+  const parts = { task, box, request, settings, attachments, pickers, results };
+  const kept = useKeptDraft({ ...parts, picks, editing });
+  const answer = useAnswer({ ...parts, picks, kept, confirmRisk, clearBuffer });
 
   useFill(box, fill);
 
@@ -123,17 +125,14 @@ function ComposerView({
     if (next.trim() && next !== text) picks.stay();
   }
 
-  const failed = useFailedTurn({ task, box, attachments, editing: !!editing, updateText });
+  const failed = useFailedTurn({ ...parts, editing: !!editing, updateText });
   const stop = useStop({ task, request, textarea });
   const reopen = useReopen(task, textarea);
   const spec = useSpecTurn(task, !!editing);
   const command = typedCommand(task, text, pickers.commands, !!editing);
   const { cmd } = command;
   const rules = useSendRules({
-    task,
-    box,
-    attachments,
-    pickers,
+    ...parts,
     command,
     edit,
     busy,
@@ -144,23 +143,9 @@ function ComposerView({
   });
   const issues = newTask?.issues ?? 0;
   const refuseAtBudget = budget.refuse;
-  const sendEdited = useSendEdited({
-    task,
-    edit,
-    box,
-    attachments,
-    settings,
-    request,
-    results,
-    refuseAtBudget,
-    clearBuffer,
-  });
+  const sendEdited = useSendEdited({ ...parts, edit, refuseAtBudget, clearBuffer });
   const send = useSend({
-    task,
-    box,
-    attachments,
-    settings,
-    pickers,
+    ...parts,
     command,
     rules,
     spec,
@@ -169,8 +154,6 @@ function ComposerView({
     editing: !!editing,
     sendEdited,
     asides,
-    results,
-    request,
     refuseAtBudget,
     confirmRisk,
     clearBuffer,
@@ -181,15 +164,7 @@ function ComposerView({
     async (command) => (await send('send', false, command)) === true,
     !!answering || !!editing || rules.stepBlocked,
   );
-  const choices = useSettingsChoices({
-    task,
-    onSessionUpdate,
-    settings,
-    pickers,
-    results,
-    request,
-    confirmRisk,
-  });
+  const choices = useSettingsChoices({ ...parts, onSessionUpdate, confirmRisk });
 
   // One identity each, so the parts below that a keystroke does not change are not drawn again for one.
   const handlers = useStableHandlers({
