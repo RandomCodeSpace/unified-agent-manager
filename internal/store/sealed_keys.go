@@ -168,10 +168,9 @@ func (s *Store) sealCustomKeys(list []WebCustomModel) ([]WebCustomModel, error) 
 }
 
 // openCustomKeys decrypts the stored keys of w in place. A key it cannot
-// decrypt is kept in SealedKey with KeyError saying why. It reports whether
-// any key was stored in clear, as before encryption.
-func (s *Store) openCustomKeys(w *WebSettings) (plain bool) {
-	return openSecretList(s, w.CustomModels, customModelKeyFields, "API key", "enter the key again")
+// decrypt is kept in SealedKey with KeyError saying why.
+func (s *Store) openCustomKeys(w *WebSettings) {
+	openSecretList(s, w.CustomModels, customModelKeyFields, "API key", "enter the key again")
 }
 
 // sealGitLabTokens returns list as the state file stores it: every saved PAT

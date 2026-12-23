@@ -35,13 +35,23 @@ func (c Config) Unreadable(path ...string) int {
 	return n
 }
 
+// HasUnreadable reports whether the object at path has an entry under key this
+// version cannot use.
+func (c *Config) HasUnreadable(key string, path ...string) bool {
+	return slices.ContainsFunc(c.unreadable, func(u unreadable) bool { return !u.item && u.key == key && slices.Equal(u.path, path) })
+}
+
 // StripUnreadableKeys puts sealed in place of the saved API key of every
 // custom model this version cannot use, for a copy that must not carry keys.
+// A model without one, null or empty, stays as it is.
 func (c *Config) StripUnreadableKeys(sealed string) {
 	c.unreadable = slices.Clone(c.unreadable)
 	for i, u := range c.unreadable {
 		var model map[string]json.RawMessage
-		if u.what != "custom model" || json.Unmarshal(u.raw, &model) != nil || model["api_key"] == nil {
+		if u.what != "custom model" || json.Unmarshal(u.raw, &model) != nil {
+			continue
+		}
+		if key := string(model["api_key"]); key == "" || key == "null" || key == `""` {
 			continue
 		}
 		model["api_key"] = jsonString(sealed)
@@ -167,7 +177,8 @@ func jsonString(s string) json.RawMessage {
 }
 
 // putUnreadableBack adds the entries set aside to the encoded Config base. An
-// entry whose key is in use again stays out: the owner made a new one.
+// entry whose key, or in an array whose itemID, is in use again stays out: the
+// owner made a new one.
 func putUnreadableBack(base []byte, entries []unreadable) ([]byte, error) {
 	if len(entries) == 0 {
 		return base, nil
@@ -195,6 +206,10 @@ func putEntry(container json.RawMessage, path []string, u unreadable) (json.RawM
 				return nil, err
 			}
 		}
+		id := itemID(u.raw)
+		if slices.ContainsFunc(list, func(raw json.RawMessage) bool { return itemID(raw) == id }) {
+			return container, nil
+		}
 		return json.Marshal(append(list, u.raw))
 	}
 	entries := map[string]json.RawMessage{}
@@ -215,4 +230,19 @@ func putEntry(container json.RawMessage, path []string, u unreadable) (json.RawM
 	}
 	entries[path[0]] = list
 	return json.Marshal(entries)
+}
+
+// itemID is what makes an entry of an array the same one as another: the name
+// and model ID of a custom model, else the text.
+func itemID(raw json.RawMessage) string {
+	var model struct {
+		Name    string `json:"name"`
+		ModelID string `json:"model_id"`
+	}
+	if json.Unmarshal(raw, &model) == nil {
+		return model.Name + "\x00" + model.ModelID
+	}
+	var text string
+	_ = json.Unmarshal(raw, &text)
+	return text
 }

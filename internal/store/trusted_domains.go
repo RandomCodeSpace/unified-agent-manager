@@ -236,7 +236,7 @@ func cleanTrustedDomains(w *WebSettings, a *aside) {
 			continue
 		}
 		if len(keep) >= MaxTrustedDomains {
-			a.keepItem("trusted domain", "more than this version allows", jsonString(raw), "web_settings", "trusted_domains")
+			a.keepItem("trusted domain", "more than this version allows", jsonString(cleaned), "web_settings", "trusted_domains")
 			continue
 		}
 		seen[cleaned] = struct{}{}

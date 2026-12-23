@@ -1792,8 +1792,16 @@ func (s *Store) loadNoLock() (Config, error) {
 // stored in clear.
 func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys bool) {
 	dropped = dropInvalidRecords(cfg)
-	plainKeys = s.openCustomKeys(&cfg.WebSettings)
+	plain := map[string]bool{} // the custom models whose key the file has in clear
+	for _, c := range cfg.WebSettings.CustomModels {
+		if c.APIKey != "" && !strings.HasPrefix(c.APIKey, sealedKeyPrefix) {
+			plain[c.Name+"/"+c.ModelID] = true
+		}
+	}
+	s.openCustomKeys(&cfg.WebSettings)
 	setUnreadableAside(cfg, data, s.firstUnreadable)
+	// One set aside keeps its key as the file has it, so it asks for no save.
+	plainKeys = slices.ContainsFunc(cfg.WebSettings.CustomModels, func(c WebCustomModel) bool { return plain[c.Name+"/"+c.ModelID] })
 	s.mu.Lock()
 	s.unreadable = cfg.unreadableText()
 	s.mu.Unlock()

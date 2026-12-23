@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -126,7 +127,8 @@ func TestSavesKeepEntriesANewerVersionWrote(t *testing.T) {
 	}
 }
 
-// An entry the owner made anew replaces the unreadable one of the same name.
+// An entry the owner made anew replaces the unreadable one of the same name in
+// the save that adds it.
 func TestANewEntryReplacesTheUnreadableOne(t *testing.T) {
 	s, _ := openNewerState(t)
 	fresh := WebCustomModel{Name: "far", BaseURL: "https://far.example/v2", ModelID: "x", APIKeyEnv: "UAM_BYOM_FAR"}
@@ -138,9 +140,6 @@ func TestANewEntryReplacesTheUnreadableOne(t *testing.T) {
 		cfg.WebRoutines["r2"] = r
 		return nil
 	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Update(func(*Config) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(s.Path())
@@ -178,5 +177,94 @@ func TestStripUnreadableKeys(t *testing.T) {
 	}
 	if again, _ := json.Marshal(cfg); !bytes.Equal(again, full) {
 		t.Fatal("stripping a copy changed the original")
+	}
+}
+
+// In every list that is an array, an entry the owner adds again takes the place
+// of the one set aside, and one set aside for the list's limit is no second
+// entry. A model of the same provider with another model ID is another entry.
+func TestAnAddedEntryIsNotWrittenTwice(t *testing.T) {
+	var hidden, domains []string
+	for i := range MaxHiddenModels + 1 {
+		hidden = append(hidden, fmt.Sprintf("m%03d", i))
+	}
+	for i := range MaxTrustedDomains + 1 {
+		domains = append(domains, fmt.Sprintf("D%03d.example.com", i))
+	}
+	state, err := json.Marshal(map[string]any{"schema_version": 4, "sessions": map[string]any{}, "web_settings": map[string]any{
+		"hidden_models": map[string]any{"copilot": hidden}, "trusted_domains": domains,
+		"custom_models": []any{map[string]any{"name": "far", "base_url": "https://far.example/v1", "model_id": "x", "wire_api": "streams", "api_key_env": "UAM_BYOM_FAR"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(filepath.Join(t.TempDir(), "sessions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.Path(), state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lastHidden, lastDomain := hidden[MaxHiddenModels], strings.ToLower(domains[MaxTrustedDomains])
+	if err := s.Update(func(cfg *Config) error {
+		w := &cfg.WebSettings
+		if len(w.HiddenModels["copilot"]) != MaxHiddenModels || len(w.TrustedDomains) != MaxTrustedDomains {
+			t.Fatalf("limits: %d hidden, %d domains", len(w.HiddenModels["copilot"]), len(w.TrustedDomains))
+		}
+		w.HiddenModels["copilot"][0], w.TrustedDomains[0] = lastHidden, lastDomain
+		w.CustomModels = []WebCustomModel{{Name: "far", BaseURL: "https://far.example/v2", ModelID: "y", APIKeyEnv: "UAM_BYOM_FAR"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{lastHidden, lastDomain} {
+		if n := strings.Count(strings.ToLower(string(data)), `"`+entry+`"`); n != 1 {
+			t.Errorf("%s is written %d times", entry, n)
+		}
+	}
+	if text := string(data); !strings.Contains(text, `"streams"`) || !strings.Contains(text, "far.example/v2") {
+		t.Errorf("a model with another ID replaced the unreadable one:\n%s", data)
+	}
+}
+
+// A model this version cannot use keeps its key as the file has it, so a key
+// in clear is no reason to write the file: a load leaves it alone.
+func TestLoadsDoNotRewriteAnUnreadablePlainKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	state := []byte(`{"schema_version":4,"sessions":{},"web_settings":{"custom_models":[{"name":"far","base_url":"https://far.example","model_id":"x","wire_api":"streams","api_key":"plain-far-key"}]}}`)
+	if err := os.WriteFile(path, state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Load(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, state) {
+		t.Fatalf("a load wrote the file: %s, %v", data, err)
+	}
+}
+
+// A model saved without a key has none to strip: a copy says the same.
+func TestStripUnreadableKeysLeavesNoKeyAsItIs(t *testing.T) {
+	for _, none := range []string{`""`, `null`} {
+		data := []byte(`{"schema_version":4,"sessions":{},"web_settings":{"custom_models":[{"name":"far","base_url":"https://far.example","model_id":"x","wire_api":"streams","api_key":` + none + `}]}}`)
+		var cfg Config
+		if err := cfg.UnmarshalJSON(data); err != nil {
+			t.Fatal(err)
+		}
+		SetUnreadableAside(&cfg, data)
+		cfg.StripUnreadableKeys("enc1:")
+		if out, err := json.Marshal(cfg); err != nil || !strings.Contains(string(out), `"api_key":`+none) {
+			t.Errorf("api_key %s became %s, %v", none, out, err)
+		}
 	}
 }
