@@ -130,7 +130,7 @@ test('without a Copilot CLI on the server, the first Send and Settings give the 
   try {
     const { page, project } = service;
     const next =
-      'GitHub Copilot CLI (copilot) is not installed or not on PATH. On the server, run npm install -g @github/copilot, then start uam web again from that shell (uam web stop, then uam web)';
+      'GitHub Copilot CLI (copilot) is not installed or not on PATH. On the server, run curl -fsSL https://gh.io/copilot-install | bash, then start uam web again from that shell (uam web stop, then uam web)';
     await openHome(page);
     await newThread(page, project);
     await send(page, 'first message without a CLI');

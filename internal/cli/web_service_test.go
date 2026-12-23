@@ -149,8 +149,7 @@ func TestWebStartSaysWhatCopilotNeeds(t *testing.T) {
 	}
 	want := `
 Copilot is not ready: GitHub Copilot CLI (copilot) is not installed or not on PATH.
-  Install Node.js 22 or newer: https://nodejs.org/en/download
-  npm install -g @github/copilot
+  curl -fsSL https://gh.io/copilot-install | bash
 Then start uam web again from this shell: uam web stop && uam web
 `
 	if !strings.HasSuffix(out, want) {

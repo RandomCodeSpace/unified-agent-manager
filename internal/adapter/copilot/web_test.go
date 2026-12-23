@@ -2759,7 +2759,7 @@ func TestWebCheck(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("missing CLI err = %v", err)
 	}
-	if want := "run npm install -g @github/copilot, then start uam web again from that shell"; !strings.Contains(err.Error(), want) {
+	if want := "run curl -fsSL https://gh.io/copilot-install | bash, then start uam web again from that shell"; !strings.Contains(err.Error(), want) {
 		t.Fatalf("missing CLI err = %v, want the next step", err)
 	}
 	script := func(body string) {
@@ -2791,12 +2791,13 @@ func TestWebCheck(t *testing.T) {
 }
 
 // The start check names what this shell's PATH lacks or has too old, and the
-// steps that fix it. A standalone CLI needs no Node.js.
+// steps that fix it. Installing the CLI and a standalone CLI need no Node.js.
 func TestCheckSetupSaysWhatIsMissingAndHowToGetIt(t *testing.T) {
 	const (
 		loader  = "#!/usr/bin/env node\n"
 		getNode = "Install Node.js 22 or newer: https://nodejs.org/en/download"
-		getCLI  = "npm install -g @github/copilot"
+		getCLI  = "curl -fsSL https://gh.io/copilot-install | bash"
+		update  = "npm install -g @github/copilot"
 	)
 	// A node that reports version, and runs the npm loader as release cli.
 	node := func(version, cli string) string {
@@ -2806,12 +2807,12 @@ func TestCheckSetupSaysWhatIsMissingAndHowToGetIt(t *testing.T) {
 		name, copilot, node, problem string
 		fix                          []string
 	}{
-		{"nothing installed", "", "", "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getNode, getCLI}},
-		{"no copilot, node too old", "", node("v18.20.4", ""), "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getNode, getCLI}},
+		{"nothing installed", "", "", "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getCLI}},
+		{"no copilot, node too old", "", node("v18.20.4", ""), "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getCLI}},
 		{"no copilot", "", node("v22.12.0", ""), "GitHub Copilot CLI (copilot) is not installed or not on PATH", []string{getCLI}},
 		{"npm copilot without node", loader, "", "the GitHub Copilot CLI needs Node.js 22 or newer, and node is not on PATH", []string{getNode}},
 		{"npm copilot, node too old", loader, node("v18.20.4", minCLIVersion), "the GitHub Copilot CLI needs Node.js 22 or newer, and node is v18.20.4", []string{getNode}},
-		{"npm copilot too old", loader, node("v24.1.0", "1.0.88"), "the installed Copilot CLI 1.0.88 is too old for this uam, which needs " + minCLIVersion + " or newer", []string{getCLI}},
+		{"npm copilot too old", loader, node("v24.1.0", "1.0.88"), "the installed Copilot CLI 1.0.88 is too old for this uam, which needs " + minCLIVersion + " or newer", []string{update}},
 		{"npm copilot", loader, node("v24.1.0", minCLIVersion), "", nil},
 		{"a node that reports no version", loader, node("''", minCLIVersion), "", nil},
 		{"standalone copilot too old", fmt.Sprintf(binaryScript, "1.0.88"), "", "the installed Copilot CLI 1.0.88 is too old for this uam, which needs " + minCLIVersion + " or newer", []string{"copilot update"}},
