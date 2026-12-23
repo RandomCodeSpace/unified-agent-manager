@@ -263,21 +263,47 @@ func (s *webSession) uncheckedLocked() bool {
 	return slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Unchecked })
 }
 
-// keptMessage is the message that goes in place of a continuation that waits
-// to start, as it is in the queue now; nil for none. The caller holds mu.
+// keptMessage is the message that goes in place of a continuation still to be
+// sent, as it is in the queue now, or as resend took it from there; nil for
+// none. The caller holds mu.
 func (s *webSession) keptMessage() *sentPrompt {
-	r := s.waitingResume()
-	if r == nil || !r.sentLeads() {
+	r := s.dueResume()
+	if r == nil {
 		return nil
 	}
+	q := s.takenHead()
+	if q == nil || r.sent == nil || q.RequestID != r.sent.RequestID {
+		if !r.sentLeads() {
+			return nil
+		}
+		q = &s.queue[0]
+		if q.resume != nil {
+			q = &s.queue[1]
+		}
+	}
 	p := *r.sent
-	p.QueuedPrompt = s.queue[1]
+	p.QueuedPrompt = *q
 	return &p
 }
 
+// savedResumeTurn is the state s's continuation goes on from, to save for the
+// next start. Once the owner took back the message that was to go in its
+// place, only the stopped work is left to continue (resumableLocked). The
+// caller holds mu.
+func (s *webSession) savedResumeTurn() string {
+	r := s.dueResume()
+	switch {
+	case s.resumeTurn == "" || r == nil || s.sent != nil || s.keptMessage() != nil || !r.tookBack():
+		return s.resumeTurn
+	case r.work == nil:
+		return ""
+	}
+	return resumeBackground
+}
+
 // savedSentPrompt is the message to save with s: the one on its way, or one a
-// stop left undecided. One that waits to start in place of a continuation is
-// decided again by the next start (resend).
+// stop left undecided. One that is to go in place of a continuation is decided
+// again by the next start (resend).
 func (s *webSession) savedSentPrompt() *sentPrompt {
 	p := cmp.Or(s.sent, s.unconfirmed, s.keptMessage())
 	if p == nil {

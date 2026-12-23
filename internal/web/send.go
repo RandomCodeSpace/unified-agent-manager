@@ -509,6 +509,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	// The step's agents, from now: the turn that starts next is the step's.
 	m.recordSpecAgentsLocked(s, in.step)
+	prevReasked, prevResume, prevProvTurn := s.reasked, resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, s.provTurn
+	m.unmarkResumeLocked(s)
 	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
 		s.reasked = reask
 		m.dirty[s.id] = struct{}{}
@@ -531,7 +533,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 
-	reserveErr := m.reservePrompt(s, reqID, m.sentPromptOf(s, in, uploads, reqID, false))
+	reserveErr := m.reservePrompt(s, reqID, m.sentPromptOf(s, in, uploads, reqID, in.resend != nil && in.resend.sent.Steer))
 	err = reserveErr
 	if err == nil {
 		// Saving the reservation gave a Stop time too. This is the last
@@ -619,6 +621,13 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if s.turnSeq == mark {
 		s.base, s.detail, s.failKind = prevBase, prevDetail, prevKind
 		s.retry = in.retry // sendRetry decides on it
+	}
+	if prevResume.turn != "" && s.provTurn == prevProvTurn && (m.closed || !errors.Is(err, agentapi.ErrSubmissionUncertain)) {
+		// The continuation is still to be sent, by the next start when this
+		// service stops.
+		s.resumeTurn, s.stoppedWork, s.resuming = prevResume.turn, prevResume.work, prevResume.of
+		s.reasked = prevReasked
+		m.dirty[s.id] = struct{}{}
 	}
 	if in.spec != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		// The step never went: a stop meanwhile leaves no turn to continue.

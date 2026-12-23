@@ -400,8 +400,7 @@ func (m *Manager) startNow(s *webSession, reqID string) (bool, error) {
 const resumeRequestPrefix = "uam-resume-"
 
 // queueResumeLocked puts r's continuation in the line, before what its
-// Thread's queue holds. Its marker is saved until it is sent, so another
-// restart finds it again. The caller holds mu.
+// Thread's queue holds. The caller holds mu.
 func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	s := r.s
 	id, err := newUUID()
@@ -413,10 +412,19 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: s.lastTurnAt(), Waits: true, resume: r,
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
 	m.lineUsed = true
-	m.markResumeLocked(r)
 }
 
-// markResumeLocked saves that r is still to be continued. The caller holds mu.
+// resumeMark is what markResumeLocked saved, for a send to put back when the
+// agent did not get its prompt.
+type resumeMark struct {
+	turn string
+	work *store.WebWork
+	of   *interruptedTurn
+}
+
+// markResumeLocked saves that r is still to be continued, so another restart
+// finds it again, until the send of its prompt (unmarkResumeLocked). The
+// caller holds mu.
 func (m *Manager) markResumeLocked(r *interruptedTurn) {
 	s := r.s
 	s.resumeTurn = r.state
@@ -428,6 +436,16 @@ func (m *Manager) markResumeLocked(r *interruptedTurn) {
 	m.dirty[s.id] = struct{}{}
 }
 
+// unmarkResumeLocked ends what markResumeLocked saved: a turn starts in s, or
+// no continuation goes. The caller holds mu.
+func (m *Manager) unmarkResumeLocked(s *webSession) {
+	s.resuming = nil
+	if s.resumeTurn != "" || s.stoppedWork != nil {
+		s.resumeTurn, s.stoppedWork = "", nil
+		m.dirty[s.id] = struct{}{}
+	}
+}
+
 // waitingResume is the continuation that waits to start at the head of s's
 // queue, nil for none. The caller holds mu.
 func (s *webSession) waitingResume() *interruptedTurn {
@@ -437,10 +455,17 @@ func (s *webSession) waitingResume() *interruptedTurn {
 	return s.queue[0].resume
 }
 
-// opensLater reports whether s's paused queue follows a continuation that
-// waits to start, which the next start has to know too. The caller holds mu.
+// dueResume is the continuation of s that is still to be sent: it waits to
+// start, for those before it (resumeInterrupted) or for the agent to open; nil
+// for none. The caller holds mu.
+func (s *webSession) dueResume() *interruptedTurn {
+	return cmp.Or(s.waitingResume(), s.resuming)
+}
+
+// opensLater reports whether s's paused queue follows a continuation that is
+// still to be sent, which the next start has to know too. The caller holds mu.
 func (s *webSession) opensLater() bool {
-	r := s.waitingResume()
+	r := s.dueResume()
 	return r != nil && r.queueOpen
 }
 
@@ -457,16 +482,23 @@ func (m *Manager) dropStaleResumeLocked(s *webSession) bool {
 	return true
 }
 
-// dropResumeLocked takes a continuation that waits out of s's queue: it is
-// sent, or something took its place. The caller holds mu and publishes the
-// change.
+// dropResumeLocked drops a continuation that waits in s's queue: something
+// took its place. The caller holds mu and publishes the change.
 func (m *Manager) dropResumeLocked(s *webSession) {
+	if s.takeResumeLocked() {
+		m.unmarkResumeLocked(s)
+		m.persistLocked(s)
+	}
+}
+
+// takeResumeLocked takes a continuation that waits out of s's queue, and
+// reports whether there was one. The caller holds mu and publishes the change.
+func (s *webSession) takeResumeLocked() bool {
 	n := len(s.queue)
 	if s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool { return q.resume != nil }); len(s.queue) == n {
-		return
+		return false
 	}
 	s.queueChanged = true
 	s.queuePaused = s.queuePaused && len(s.queue) > 0
-	s.resumeTurn, s.stoppedWork, s.resuming = "", nil, nil
-	m.persistLocked(s)
+	return true
 }

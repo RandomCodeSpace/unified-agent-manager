@@ -269,6 +269,9 @@ you first only when a second time could do harm, such as sending,
 publishing, paying or deleting. It uses the Thread's existing permissions
 and can spend tokens or repeat side effects. Review any uncertain results.
 
+UAM continues one Thread after the other. If it stops again before it
+continued all of them, the next start continues the rest.
+
 When your last message did not reach the agent before the stop, UAM sends
 that message instead of a continuation. It tells the agent what the
 restart cut. A message UAM could not check waits for you.

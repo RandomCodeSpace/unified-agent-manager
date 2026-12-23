@@ -25,7 +25,7 @@ func (s *webSession) queueSnapshot() []QueuedPrompt {
 // nothing on either side.
 func (s *webSession) savedQueue() []QueuedPrompt {
 	var out, queue []QueuedPrompt
-	if h := s.queueSending; h != nil && !isPeerRequest(h.RequestID) && !slices.ContainsFunc(s.commandSubmissions, func(sub Submission) bool { return sub.RequestID == h.RequestID }) {
+	if h := s.takenHead(); h != nil {
 		queue = append(queue, *h)
 	}
 	kept := s.keptMessage()
@@ -39,6 +39,16 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 		}
 	}
 	return out
+}
+
+// takenHead is the owner's prompt a drain or resend took from the queue until
+// its request is in the ledger; nil for none.
+func (s *webSession) takenHead() *QueuedPrompt {
+	h := s.queueSending
+	if h == nil || isPeerRequest(h.RequestID) || slices.ContainsFunc(s.commandSubmissions, func(sub Submission) bool { return sub.RequestID == h.RequestID }) {
+		return nil
+	}
+	return h
 }
 
 // loadedQueue is a saved queue made safe to hold: the owner's prompts, what
@@ -257,7 +267,7 @@ func (m *Manager) drain(s *webSession) {
 		// Sent once or dropped, as at a start without a limit.
 		s.starting = true
 		s.startAfter, s.placed = nil, false
-		m.dropResumeLocked(s)
+		s.takeResumeLocked()
 		s.resuming = r
 		m.changedLocked(s, before)
 		m.mu.Unlock()

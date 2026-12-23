@@ -624,6 +624,10 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.finishWrapLocked(s, "", "uam restarted during the wrap-up")
 		}
 	}
+	for i := range resume {
+		// Saved until the agent has its prompt: this start may end first.
+		m.markResumeLocked(&resume[i])
+	}
 	if m.settings.ThreadLimit > 0 {
 		// The continuations wait in the line with the rest.
 		for i := range resume {
@@ -719,7 +723,6 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		m.mu.Unlock()
 	} else if len(resume) != 0 {
-		// Consume the markers durably before contacting any provider.
 		m.wg.Add(1)
 		go m.resumeInterrupted(resume)
 	}
