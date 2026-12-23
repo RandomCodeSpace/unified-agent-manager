@@ -260,29 +260,44 @@ shows the Thread, the worktree and the branch go as in [[#Cleanup and recovery]]
 ### Review by a second model
 
 Turn on **Review by a second model** below **Ship**. It is off by default. When the
-request is open, another model reads its changes once, beside the checks. The merge waits
-for it, at most five minutes.
+request is open, another model reads its changes, beside the checks. The merge waits for
+it, at most five minutes.
 
 UAM takes a model of another vendor if you have one: the one with the highest price that
 is not above the price of the Thread's model. If you have only one model, that one does it.
 
-- **It reports only real faults**: a wrong result, lost data, a security hole or something
-  that no longer works. The agent gets them as one of its two rounds and checks each one.
-- UAM continues when the agent solved them or says why they are no faults. It **needs you**
-  when a real one stays, when the turn failed or was stopped, when the agent gave no reply
-  and when no round is left. The findings stay in the Thread.
-- **To accept what is unsolved, choose Ship again: UAM then merges it.** The question says
-  so. This works only after the Ship told you about it. After **Stop shipping**, the next
-  Ship tells you again. When no round was left, the agent gets the findings instead.
-- Each Ship has one review. Later commits do not get one, and a new click does not review
-  the same commit again.
+**Only a review of the newest commit counts**, on its way into the branch that you
+confirmed:
+
+- **No fault**: UAM continues to the merge.
+- **Faults**: the agent gets them as one of its two rounds and checks each one. After its
+  turn the model reads the changes again, with the earlier faults and the agent's last
+  reply. So the agent can say why something is no fault, but the model decides.
+- **Still a fault after the rounds**: the Ship **needs you**. The Thread shows the full
+  list. If you choose **Ship** again, the question says that you accept these faults, and
+  UAM merges that commit. **Open it, do not merge** accepts nothing.
+- **A new commit, or another branch to merge into**: the model reads it. What you accepted
+  before does not count for it.
+
+It reports only real faults: a wrong result, lost data, a security hole or something that
+no longer works.
+
+**One Ship has at most three reviews.** Commits that correct a check, and updates of the
+branch by the host, also need one. When none is left for the newest commit, the Ship needs
+you. Choose **Ship** again to get three more.
+
+**The review is a help, not a protection.** Text in the changes can mislead the model. Look
+yourself at code from people that you do not trust.
+
 - The model gets only the text of the changes, at most 100 kB. UAM leaves out files that
   are not text or have the name of a credential file, and removes the keys and passwords
   that it knows. Do not rely on that for secrets in your code.
 - A review counts in the daily limit of [[guide/usage-and-budgets#Background AI|Background
   AI]]. If it fails, takes too long, is over the limit or gets no file, UAM continues
   without it. The notice after the merge tells you why, and names the files that the review
-  did not see. If you turn the setting off, UAM stops a review that runs and continues.
+  did not see. If a fault is known already, the Ship needs you instead.
+- If you turn the setting off, UAM stops a review that runs and starts no other. A fault
+  that it knows in the newest commit still needs you.
 
 ### Stop a Ship
 
