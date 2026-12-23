@@ -190,7 +190,7 @@ func afterAppend[T any](queue []T, n int, failed bool) []T {
 
 // retryAppendLocked has the next flush append s's records again after a
 // failed append. It does not wake the flush: a disk that refuses writes is
-// tried again with the next change.
+// tried again with the next flush.
 func (m *Manager) retryAppendLocked(s *webSession, failed bool) {
 	if failed && !s.removed {
 		m.dirty[s.id] = struct{}{}

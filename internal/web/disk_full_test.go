@@ -377,3 +377,25 @@ func TestACommandThatCannotBeReservedRunsWhenSentAgain(t *testing.T) {
 		t.Fatalf("sent again = %+v, %v, ran %d times", sub, err, ran)
 	}
 }
+
+// What a full disk did not take is saved once there is space, also when
+// nothing changes any more.
+func TestAFailedSaveIsTriedAgainByItself(t *testing.T) {
+	old := lazyFlushDelay
+	lazyFlushDelay = 50 * time.Millisecond
+	t.Cleanup(func() { lazyFlushDelay = old })
+	m, prov, st := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	free := fillDisk(t, st)
+	_, err := m.Settle(sum.ID)
+	noErr(t, err)
+	waitUntil(t, "the reason on the page", func() bool { return strings.Contains(saveError(m), "no space left on device") })
+	time.Sleep(4 * persistCoalesce) // the change's own try is over
+	free()
+	waitUntil(t, "a good save", func() bool { return saveError(m) == "" })
+	cfg, err := st.Load()
+	noErr(t, err)
+	if got := cfg.Sessions[store.Key(prov.Name(), sum.ID)].Web.Stage; got != StageSettled {
+		t.Fatalf("saved stage = %q", got)
+	}
+}

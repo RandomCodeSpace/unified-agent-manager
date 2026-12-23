@@ -94,7 +94,8 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	m.startWaitingLocked()
 }
 
-// lazyFlushDelay bounds how long a model call's token counts wait in memory:
+// lazyFlushDelay is also how long a failed save waits for its retry (noteSave).
+// It bounds how long a model call's token counts wait in memory:
 // the next flush writes them, or one this long after the first unsaved count.
 // Model calls come too often to rewrite sessions.json and the token ledger for
 // each; Shutdown's flush writes what is left.
@@ -122,6 +123,7 @@ func (m *Manager) flushLaterLocked() {
 var persistCoalesce = 50 * time.Millisecond
 
 func (m *Manager) persistLoop() {
+	failed := "" // the last flush's error, logged once
 	for {
 		select {
 		case <-m.ctx.Done():
@@ -138,8 +140,13 @@ func (m *Manager) persistLoop() {
 			case <-m.wake:
 			default:
 			}
-			if err := m.flush(); err != nil {
+			err := m.flush()
+			if err != nil && err.Error() != failed {
 				log.Warn("persist web sessions failed", "error", err)
+			}
+			failed = ""
+			if err != nil {
+				failed = err.Error()
 			}
 		}
 	}
@@ -288,8 +295,8 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		return nil
 	})
 	if err != nil {
-		// Retry with the next change rather than spinning on a store that
-		// refuses writes (for example a read-only newer schema).
+		// Retry with the next change, or later (noteSave), rather than spinning
+		// on a store that refuses writes (for example a read-only newer schema).
 		m.mu.Lock()
 		for _, p := range patches {
 			m.dirty[p.id] = struct{}{}
@@ -302,10 +309,13 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 }
 
 // noteSave keeps the latest flush's failure, or clears it, and tells the
-// browsers when that changes: a failed save is retried with the next change,
-// and until one succeeds the owner's latest changes are not on disk. A state
-// file set aside stays reported until a restart, even when nothing was written.
+// browsers when that changes: a failed save is retried with the next change or
+// after lazyFlushDelay, as the disk may have space again with no change after
+// it, and until one succeeds the owner's latest changes are not on disk. A
+// state file set aside stays reported until a restart, even when nothing was
+// written.
 func (m *Manager) noteSave(err error) {
+	retry := err != nil
 	if err == nil {
 		err = m.store.SetAside()
 	}
@@ -315,6 +325,9 @@ func (m *Manager) noteSave(err error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if retry && !m.closed {
+		m.flushLaterLocked()
+	}
 	if msg == m.saveError {
 		return
 	}
