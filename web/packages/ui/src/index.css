@@ -1568,7 +1568,7 @@
   }
 
   /* Unified diff (Changes sheet): one table, or a head over a stack of slices, each a table in a box the
-     browser skips while it is off screen (components/Changes.tsx DiffRows). */
+     browser skips while it is off screen and whose rows are drawn near the view (components/Changes.tsx DiffRows). */
   .diff {
     width: 100%;
     background: var(--color-code-bg);
@@ -1584,6 +1584,13 @@
   }
   .diff .slice {
     content-visibility: auto;
+  }
+  /* A slice's lines before its rows are drawn (DiffRows): as high as rows, with the code about where its column puts it. */
+  .diff pre {
+    padding-left: calc(var(--num, 4ch) + 22px);
+    line-height: 21.25px;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
   }
   /* Settled historical turns skip off-screen layout and paint while remembering their measured height. */
   [role='log'] [data-reply]:not(:last-child) {
@@ -1621,6 +1628,9 @@
     .diff td.num + td.num {
       width: calc(var(--num, 4ch) + 18px);
       min-width: calc(var(--num, 4ch) + 18px);
+    }
+    .diff pre {
+      padding-left: calc(2 * var(--num, 4ch) + 54px);
     }
   }
   /* Code wraps at word boundaries first without expanding the table, and continuation lines keep a hanging indent past the +/- sign column. */
