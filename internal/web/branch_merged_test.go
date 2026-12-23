@@ -139,7 +139,7 @@ func TestHostProvesAMerge(t *testing.T) {
 			bothHosts(t, func(t *testing.T, h *shipHost) {
 				noErr(t, os.Remove(filepath.Join(h.wt, "work.txt"))) // each case makes its own work
 				tc.setup(t, h)
-				h.m.fetchMerged()
+				h.m.fetchMerged(false)
 				proof := h.proofOf()
 				if tc.kept != "" {
 					if proof.tip != "" || !strings.Contains(proof.kept, tc.kept) {
@@ -194,7 +194,7 @@ func TestMergedIntoABranchThatIsGone(t *testing.T) {
 	h.push("work.txt", "work\n")
 	h.set(func(h *shipHost) { h.merge() })
 	gitIn(t, h.bare, "branch", "-D", "stack")
-	h.m.fetchMerged()
+	h.m.fetchMerged(false)
 	if proof := h.proofOf(); proof.tip == "" || proof.into != "" {
 		t.Fatalf("proof = %+v", proof)
 	}

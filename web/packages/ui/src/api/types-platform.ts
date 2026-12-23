@@ -600,6 +600,35 @@ export interface WorktreeEntry {
   unpushed: number;
   /** `remove` while Remove would be refused whatever is confirmed: its Thread is working, it is off its Thread's branch, git has it locked, or it is no longer a git worktree. */
   unavailable?: Unavailable[];
+  /** Why the clean-up leaves it, once no active Thread has it, and the open request it waits for. */
+  kept?: string;
+  url?: string;
+}
+
+/** A branch uam made that no listed worktree has checked out, and why it is still here (`kept`). */
+export interface KeptBranch {
+  project_id: string;
+  task_id?: string;
+  thread?: string;
+  stage?: 'active' | 'settled' | 'archived';
+  branch: string;
+  /** Its commit; deleting it needs the one that was shown. */
+  tip: string;
+  kept: string;
+  url?: string;
+  /** Commits on no other branch, tag or remote: what deleting it loses. */
+  commits: number;
+  /** A copy is on origin, which stays. */
+  pushed?: boolean;
+  /** `remove` while the service would refuse it: a Thread, a folder or a branch request has it. */
+  unavailable?: Unavailable[];
+}
+
+/** POST /api/worktrees/clean: what it removed, and the branches of finished work that stay. */
+export interface CleanResult {
+  worktrees: number;
+  branches: number;
+  stay: number;
 }
 
 /** A worktree removed on its own when its Thread settled, was archived or deleted. */
@@ -760,6 +789,8 @@ export interface Worktrees {
   default_root?: string;
   disk?: DiskInfo;
   worktrees: WorktreeEntry[];
+  /** Absent without one, and from older servers. */
+  branches?: KeptBranch[];
   removed: RemovedWorktree[];
 }
 

@@ -53,7 +53,7 @@ func (m *Manager) autoSettle() {
 // settleMerged fetches what was merged on the host (fetchMerged) and settles
 // the Threads whose work landed (settleLanded).
 func (m *Manager) settleMerged() {
-	m.fetchMerged()
+	m.fetchMerged(false)
 	m.settleLanded()
 }
 
@@ -87,25 +87,29 @@ func (m *Manager) landCandidates() []landCandidate {
 // were pushed, so a merge made there is seen (askHosts): those of active
 // Threads nothing waits on, and those that finished or deleted Threads left.
 // It asks about at most maxHostAsks of them, each only when the answer can be
-// new (askDue).
-func (m *Manager) fetchMerged() {
+// new (askDue); on the owner's click (now) about maxOwnerAsks.
+func (m *Manager) fetchMerged(now bool) {
 	landing := map[string]bool{}
 	for _, c := range m.landCandidates() {
 		landing[c.branch] = true
 	}
 	var asks []hostAsk
 	for _, repo := range m.projectRepos(m.ctx) {
-		branches, _, _ := m.uamBranches(m.ctx, repo)
+		branches, _, _ := m.uamBranches(m.ctx, repo.gitRepo)
 		for _, b := range branches {
 			m.mu.Lock()
 			skip := !b.pushed || !landing[b.name] && m.branchBusyLocked(b.name)
 			m.mu.Unlock()
-			if !skip && m.hostSaid(repo.common, b.name).askDue(b.tip, landing[b.name], false, m.now()) {
+			if !skip && m.hostSaid(repo.common, b.name).askDue(b.tip, landing[b.name], now, m.now()) {
 				asks = append(asks, hostAsk{repo: repo.common, dir: repo.top, branch: b.name, tip: b.tip})
 			}
 		}
 	}
-	m.askHosts(m.ctx, m.oldestAsks(asks, maxHostAsks))
+	limit := maxHostAsks
+	if now {
+		limit = maxOwnerAsks
+	}
+	m.askHosts(m.ctx, m.oldestAsks(asks, limit))
 }
 
 // settleLanded settles every active Thread nothing waits on (unattendedLocked)

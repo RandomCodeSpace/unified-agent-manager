@@ -77,6 +77,10 @@ type WorktreeEntry struct {
 	// Thread's branch, it has commits on no branch, git has it locked, or it
 	// is no longer a git worktree.
 	Unavailable []string `json:"unavailable,omitempty"`
+	// Kept says why the clean-up leaves it, when no active Thread has it and
+	// its branch is one uam made; URL is the open request it waits for.
+	Kept string `json:"kept,omitempty"`
+	URL  string `json:"url,omitempty"`
 }
 
 // RemovedWorktree is a worktree removed on its own when its Thread settled,
@@ -95,12 +99,14 @@ type RemovedWorktree struct {
 
 // Worktrees answers GET /api/worktrees, biggest first. Root is the folder
 // new worktrees go in, DefaultRoot the one used without a setting; the list
-// covers every folder worktrees went in.
+// covers every folder worktrees went in. Branches are the ones uam made that
+// are in no worktree of the list.
 type Worktrees struct {
 	Root        string            `json:"root"`
 	DefaultRoot string            `json:"default_root,omitempty"`
 	Disk        *DiskInfo         `json:"disk,omitempty"`
 	Worktrees   []WorktreeEntry   `json:"worktrees"`
+	Branches    []KeptBranch      `json:"branches,omitempty"`
 	Removed     []RemovedWorktree `json:"removed"`
 }
 
@@ -224,6 +230,8 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 		path := out.Worktrees[i].Path
 		wg.Go(func() { held[i] = worktreeHeld(ctx, path, branches[i]) })
 	}
+	var stays map[string]stay
+	wg.Go(func() { stays, out.Branches = m.branchStays(ctx) })
 	wg.Wait()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -240,6 +248,7 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 		if held[i] || m.worktreeReservedLocked(e.Path) || slices.ContainsFunc(users, func(s *webSession) bool { return s.settleableLocked() != nil }) {
 			e.Unavailable = []string{optionRemove}
 		}
+		e.finishedStay(stays[e.Path])
 		size, ok := m.worktrees.sizes[e.Path]
 		if ok {
 			e.SizeBytes, e.SizePartial = &size.bytes, size.partial
@@ -859,9 +868,9 @@ func headBranch(ctx context.Context, path string) string {
 }
 
 // markBranchRemoved records on the Threads of the repository repo (a common
-// git directory) whose
-// place is branch that uam deleted it (store.WebPlace.BranchRemoved), and the
-// branch its work was merged into when that is not the default one.
+// git directory) whose place is branch that uam deleted it
+// (store.WebPlace.BranchRemoved), and the branch its work was merged into when
+// that is not the default one.
 func (m *Manager) markBranchRemoved(repo, branch, into string) {
 	m.mu.Lock()
 	var dirs []string

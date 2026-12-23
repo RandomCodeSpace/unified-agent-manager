@@ -479,8 +479,8 @@ const LOOKS = [
     "the Usage footer's Estimates takes a 24px press, 44px to a touch",
   ],
   [
-    'components/settings/worktrees.tsx',
-    /className="relative flex min-w-0 [^"]*\bafter:-inset-y-1 [^"]*pointer-coarse:after:-inset-y-3"[^]*?<span className="min-w-0 truncate">\{w\.thread \|\| 'New thread'\}/,
+    'components/settings/worktree-rows.tsx',
+    /className="relative flex min-w-0 [^"]*\bafter:-inset-y-1 [^"]*pointer-coarse:after:-inset-y-3"[^]*?<span className="min-w-0 truncate">\{entry\.thread \|\| 'New thread'\}/,
     "a worktree's Thread link takes a 24px press, 44px to a touch, its name truncating inside so the hit area is not clipped",
   ],
   [

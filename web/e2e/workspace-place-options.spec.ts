@@ -152,7 +152,7 @@ test('Settings shows no Remove for a worktree whose Thread is working or that gi
 
   await openSettings(page, 'Projects & worktrees');
   const row = page
-    .getByRole('list', { name: 'Worktrees' })
+    .getByRole('list', { name: 'Worktrees and branches' })
     .getByRole('listitem')
     .filter({ hasText: tree.branch });
   const remove = row.getByRole('button', { name: `Remove worktree ${tree.branch}` });

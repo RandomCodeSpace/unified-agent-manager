@@ -1,6 +1,6 @@
 // Settings → Worktrees in mock mode: the Thread worktrees under ~/.uam/worktrees, the disk, and the removal log.
 // `?mock&disk=low` drops free space under the 10% line.
-import type { DiskInfo, RemovedWorktree, WorktreeEntry, Worktrees } from '../api';
+import type { CleanResult, DiskInfo, KeptBranch, RemovedWorktree, WorktreeEntry, Worktrees } from '../api';
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -44,6 +44,7 @@ export function worktreesMock() {
       stage: 'archived',
       uncommitted: 1,
       unpushed: 2,
+      kept: '1 file not committed',
     }),
     row('notes-site', 'a11y-post-template', 412 * MB, {
       project_id: 'p3',
@@ -52,6 +53,39 @@ export function worktreesMock() {
       stage: 'active',
       unpushed: 1,
     }),
+  ];
+  // One is merged since the last clean-up; the others stay, each for its own reason.
+  let branches: KeptBranch[] = [
+    {
+      project_id: 'p1',
+      task_id: 't11',
+      thread: 'Speed up the replay test',
+      stage: 'settled',
+      branch: 'uam/speed-up-replay-test',
+      tip: 'a'.repeat(40),
+      kept: 'merged: goes with the next clean-up',
+      commits: 0,
+      pushed: true,
+    },
+    {
+      project_id: 'p1',
+      task_id: 't12',
+      thread: 'Try a shorter status line',
+      stage: 'archived',
+      branch: 'uam/shorter-status-line',
+      tip: 'b'.repeat(40),
+      kept: 'not merged',
+      commits: 3,
+    },
+    {
+      project_id: 'p3',
+      branch: 'uam/post-reading-time',
+      tip: 'c'.repeat(40),
+      kept: 'pull request #12 is open',
+      url: 'https://github.com/example/notes-site/pull/12',
+      commits: 0,
+      pushed: true,
+    },
   ];
   const removed: RemovedWorktree[] = [
     {
@@ -76,7 +110,7 @@ export function worktreesMock() {
     disk,
     route(method: string, path: string, body: Record<string, unknown>): Response | null {
       if (path === '/api/worktrees' && method === 'GET') {
-        const list: Worktrees = { root: ROOT, default_root: ROOT, disk, worktrees: rows, removed };
+        const list: Worktrees = { root: ROOT, default_root: ROOT, disk, worktrees: rows, branches, removed };
         return new Response(JSON.stringify(list), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (path === '/api/worktrees/remove' && method === 'POST') {
@@ -94,6 +128,20 @@ export function worktreesMock() {
         }
         rows = rows.filter((r) => r !== w);
         disk.free_bytes += w.size_bytes ?? 0;
+        return new Response(null, { status: 204 });
+      }
+      if (path === '/api/worktrees/clean' && method === 'POST') {
+        const stay = branches.filter((b) => !b.kept.startsWith('merged'));
+        const out: CleanResult = {
+          worktrees: 0,
+          branches: branches.length - stay.length,
+          stay: stay.length + rows.filter((r) => r.kept).length,
+        };
+        branches = stay;
+        return new Response(JSON.stringify(out), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (path === '/api/worktrees/branch/remove' && method === 'POST') {
+        branches = branches.filter((b) => b.branch !== body.branch);
         return new Response(null, { status: 204 });
       }
       return null;

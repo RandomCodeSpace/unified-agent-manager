@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,26 +28,34 @@ type uamBranch struct {
 	pushed bool
 }
 
+// projectRepo is a repository and the Projects whose folders are in it.
+type projectRepo struct {
+	*gitRepo
+	projects []string
+}
+
 // projectRepos are the repositories of the Projects, each once.
-func (m *Manager) projectRepos(ctx context.Context) []*gitRepo {
-	var dirs []string
+func (m *Manager) projectRepos(ctx context.Context) []*projectRepo {
+	dirs := map[string]string{}
 	m.mu.Lock()
 	for _, p := range m.projects {
 		if !p.Scratch { // No Project's root is in no repository
-			dirs = append(dirs, p.Dir)
+			dirs[p.Dir] = p.ID
 		}
 	}
 	m.mu.Unlock()
-	slices.Sort(dirs)
-	var repos []*gitRepo
-	seen := map[string]bool{}
-	for _, dir := range dirs {
+	var repos []*projectRepo
+	seen := map[string]*projectRepo{}
+	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
 		repo, _, err := openRepo(ctx, dir)
-		if err != nil || repo == nil || seen[repo.common] {
+		if err != nil || repo == nil {
 			continue
 		}
-		seen[repo.common] = true
-		repos = append(repos, repo)
+		if seen[repo.common] == nil {
+			seen[repo.common] = &projectRepo{gitRepo: repo}
+			repos = append(repos, seen[repo.common])
+		}
+		seen[repo.common].projects = append(seen[repo.common].projects, dirs[dir])
 	}
 	return repos
 }
@@ -128,7 +137,7 @@ func (m *Manager) removeLandedBranches() {
 		return
 	}
 	for _, repo := range m.projectRepos(m.ctx) {
-		branches, gone, ok := m.uamBranches(m.ctx, repo)
+		branches, gone, ok := m.uamBranches(m.ctx, repo.gitRepo)
 		if !ok {
 			continue
 		}
@@ -142,7 +151,7 @@ func (m *Manager) removeLandedBranches() {
 		folders := m.removableFolders(m.ctx)
 		for _, b := range branches {
 			if !forks[b.name] {
-				m.removeMergedWork(repo, b, def, folders)
+				m.removeMergedWork(repo.gitRepo, b, def, folders)
 			}
 		}
 	}
@@ -171,56 +180,84 @@ func (m *Manager) removableFolders(ctx context.Context) map[string]string {
 	return folders
 }
 
-// removeMergedWork removes b from repo, and first the worktree that has it
-// checked out, when no Thread needs either and b's work is proven merged with
-// nothing else to lose (branchProof). A worktree goes only when it is one of
-// folders. One that somebody deleted by hand is only taken off git's list, if
-// the folder it was in is still there: a disk that is not mounted looks the
-// same otherwise.
-func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folders map[string]string) {
-	if b.name == def {
-		return
+// keptBusy is why a branch that a Thread needs stays.
+const keptBusy = "a thread uses it"
+
+// landedWork is what mergedWork decided about a branch uam made.
+type landedWork struct {
+	// path is the worktree that has it checked out, or that its Thread has on
+	// another branch, as uam lists it: "" for none.
+	path  string
+	proof mergeProof
+	// held says that something has the branch, so it stays whatever its proof.
+	held bool
+	// made says that a Thread has it as its own.
+	made bool
+}
+
+// mergedWork decides whether b, and the worktree that has it checked out, can
+// go: no Thread needs either, and b's work is proven merged with nothing else
+// to lose (branchProof). A worktree goes only when it is one of folders. One
+// that somebody deleted by hand counts as gone if the folder it was in is
+// still there: a disk that is not mounted looks the same otherwise.
+func (m *Manager) mergedWork(ctx context.Context, repo *gitRepo, b uamBranch, def string, folders map[string]string) landedWork {
+	var w landedWork
+	if b.worktree != "" {
+		w.path = folders[resolvedPath(b.worktree)]
 	}
-	// Recreating a worktree from its branch waits for this.
-	m.worktrees.ops.Lock()
-	defer m.worktrees.ops.Unlock()
-	m.mu.Lock()
-	busy, made := m.branchBusyLocked(b.name), false
+	hold := func(why string) landedWork {
+		w.held, w.proof = true, mergeProof{kept: why}
+		return w
+	}
+	if b.name == def {
+		return hold("it is the default branch")
+	}
 	var off []string
+	m.mu.Lock()
+	busy := m.branchBusyLocked(b.name)
 	for _, s := range m.sessions {
 		if !s.removed && s.place != nil && s.place.Branch == b.name {
-			made, off = true, append(off, s.place.Worktree)
+			w.made, off = true, append(off, s.place.Worktree)
 		}
 	}
 	m.mu.Unlock()
 	if busy {
-		return
+		return hold(keptBusy)
 	}
-	dir, path := repo.top, ""
+	dir := repo.top
 	if b.worktree != "" {
 		info, err := os.Lstat(b.worktree)
 		switch {
-		case err == nil && info.IsDir():
-			if path = folders[resolvedPath(b.worktree)]; path == "" {
-				return
-			}
-			dir = path
-		case errors.Is(err, fs.ErrNotExist) && isDir(filepath.Dir(b.worktree)):
-		default:
-			return
+		case err == nil && info.IsDir() && w.path != "":
+			dir = w.path
+		case err == nil:
+			return hold("it is checked out in a folder that UAM does not remove")
+		case !errors.Is(err, fs.ErrNotExist) || !isDir(filepath.Dir(b.worktree)):
+			return hold("its worktree cannot be reached now")
 		}
-	} else if slices.ContainsFunc(off, func(p string) bool { _, err := os.Lstat(p); return p != "" && !errors.Is(err, fs.ErrNotExist) }) {
-		return // its Thread's worktree is there, on another branch or commit
+	} else if i := slices.IndexFunc(off, func(p string) bool { _, err := os.Lstat(p); return p != "" && !errors.Is(err, fs.ErrNotExist) }); i >= 0 {
+		w.path = off[i]
+		return hold("its worktree is on another branch")
 	}
-	proof := branchProof(m.ctx, dir, path != "", b.name, def, m.hostSaid(repo.common, b.name))
-	if proof.tip == "" {
+	w.proof = branchProof(ctx, dir, w.path != "", b.name, def, m.hostSaid(repo.common, b.name))
+	return w
+}
+
+// removeMergedWork removes b from repo, and first the worktree that has it
+// checked out, when both can go (mergedWork).
+func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folders map[string]string) {
+	// Recreating a worktree from its branch waits for this.
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
+	work := m.mergedWork(m.ctx, repo, b, def, folders)
+	if work.proof.tip == "" {
 		return
 	}
 	var removed RemovedWorktree
 	switch {
-	case path != "":
+	case work.path != "":
 		var ok bool
-		if removed, ok = m.takeWorktree(path, b.name, nil); !ok {
+		if removed, ok = m.takeWorktree(work.path, b.name, nil); !ok {
 			return
 		}
 	case b.worktree != "":
@@ -229,8 +266,8 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 			return
 		}
 	}
-	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, proof, made || m.madeHere(repo, b.name))
-	if path != "" {
+	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, work.proof, work.made || m.madeHere(repo, b.name))
+	if work.path != "" {
 		m.logRemoved(removed)
 	}
 }

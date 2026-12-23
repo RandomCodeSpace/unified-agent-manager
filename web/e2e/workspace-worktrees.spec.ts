@@ -268,7 +268,7 @@ test('settling keeps a worktree that holds an ignored file, and Settings counts 
 
   await openSettings(page, 'Projects & worktrees');
   const row = page
-    .getByRole('list', { name: 'Worktrees' })
+    .getByRole('list', { name: 'Worktrees and branches' })
     .getByRole('listitem')
     .filter({ hasText: tree.branch });
   // out/ counts; node_modules/ is made again by an install and does not.
@@ -405,7 +405,7 @@ test('Settings lists the worktrees biggest first, with each Thread, its stage an
   await expect(threadState(page, 'Settled')).toBeVisible();
 
   await openSettings(page, 'Projects & worktrees');
-  const rows = page.getByRole('list', { name: 'Worktrees' }).getByRole('listitem');
+  const rows = page.getByRole('list', { name: 'Worktrees and branches' }).getByRole('listitem');
   const bigRow = rows.filter({ hasText: big.branch });
   const smallRow = rows.filter({ hasText: small.branch });
   await expect(bigRow).toContainText('Big tree');
@@ -489,4 +489,67 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
   } finally {
     await restore();
   }
+});
+
+test('Settings says why a branch stays, deletes one only after it named what is lost, and Clean up merged takes what is merged', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  withOrigin(workdir);
+  model.toolRound(
+    'add a page',
+    [bash('call_page', `echo p > page.txt && ${commit('feat: page', 'page.txt')}`)],
+    'Added the page.',
+  );
+  const tree = await startWorktreeThread(page, project, 'add a page', true);
+  await expect(conversation(page).getByText('Added the page.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await settle(page);
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Settle anyway' }).click();
+  await expect(threadState(page, 'Settled')).toBeVisible();
+  await expect.poll(() => worktrees(workdir)).toEqual([]);
+  // A branch of a thread that is deleted long ago.
+  const left = `uam/left-${path.basename(workdir).toLowerCase()}`;
+  git(workdir, 'switch', '-q', '-c', left);
+  fs.writeFileSync(path.join(workdir, 'left.txt'), 'left\n');
+  git(workdir, 'add', 'left.txt');
+  git(workdir, 'commit', '-q', '-m', 'left behind');
+  git(workdir, 'switch', '-q', 'main');
+  const branches = () => git(workdir, 'branch', '--format=%(refname:short)').split('\n').sort();
+  expect(branches()).toEqual(['main', tree.branch, left].sort());
+
+  await openSettings(page, 'Projects & worktrees');
+  const rows = page.getByRole('list', { name: 'Worktrees and branches' }).getByRole('listitem');
+  const row = rows.filter({ hasText: tree.branch });
+  await expect(row).toContainText('Not merged');
+  await expect(row).toContainText('1 commit only here');
+  await expect(row).toContainText('Settled');
+
+  // Nothing is merged yet: the clean-up leaves both.
+  const clean = page.getByRole('button', { name: 'Clean up merged' });
+  await clean.click();
+  await expect(page.getByRole('status').filter({ hasText: / stays?\.$/ })).toBeVisible();
+  expect(branches()).toEqual(['main', tree.branch, left].sort());
+
+  await rows.getByRole('button', { name: `Delete branch ${left}` }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete this branch?' });
+  await expect(confirm).toContainText('1 commit is on no other branch and will be lost.');
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toBeHidden();
+  expect(branches()).toContain(left);
+  await rows.getByRole('button', { name: `Delete branch ${left}` }).click();
+  await confirm.getByRole('button', { name: 'Delete branch' }).click();
+  // It closes once the branch is gone; until then the list behind it is hidden.
+  await expect(confirm).toBeHidden();
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.filter({ hasText: left })).toHaveCount(0);
+  expect(branches()).toEqual(['main', tree.branch].sort());
+
+  git(workdir, 'push', '-q', 'origin', `${tree.branch}:main`);
+  await clean.click();
+  await expect(page.getByRole('status').filter({ hasText: /^Removed .*branch/ })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(branches()).toEqual(['main']);
 });

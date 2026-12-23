@@ -1,4 +1,4 @@
-import { FolderOpen, ArrowUp, Check, CircleDot, TriangleAlert } from 'lucide-react';
+import { FolderOpen, TriangleAlert } from 'lucide-react';
 import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
@@ -7,16 +7,18 @@ import {
   describeError,
   offers,
   type CheckCommandFound,
+  type CleanResult,
   type DiskInfo,
+  type KeptBranch,
   type Project,
   type WorktreeEntry,
   type Worktrees,
 } from '../../api';
 import { cn } from '../../lib/cn';
-import { percentFree, sizeText } from '../../lib/worktrees';
+import { cleanedText, counted, percentFree, sizeText, worktreeSizeText } from '../../lib/worktrees';
 import { useApp, Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from '../common';
 import { Field } from '../TaskDefaults';
-import { TaskList, useTaskActions } from '../taskActions';
+import { TaskList } from '../taskActions';
 import { Collapse, usePresence } from '../ui/collapse';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -24,26 +26,17 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { HelpTip } from '../ui/tooltip';
 import { SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
+import { BranchRow, WorktreeRow } from './worktree-rows';
 
 const RULE =
   'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it goes too once its work is merged: at that moment, or with the check that runs every hour and also settles a thread whose work is merged. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
-const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
 // A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
 const card = 'flex flex-col gap-2 px-1';
 /** While a size is still being measured, the list is read again this often. */
 const MEASURING_POLL_MS = 3000;
-const KB = 1024;
 const MB = 1024 ** 2;
 /** Floor for worktree size bar scaling so tiny/0-byte worktrees never render a full-width bar. */
 const MIN_BAR_BYTES = 10 * MB;
-
-/** Format a worktree size: delegate >= 1 MB to sizeText, show KB or < 1 KB for tiny non-zero worktrees, and 0 B for 0. */
-function worktreeSizeText(bytes: number): string {
-  if (bytes >= MB - 512) return sizeText(Math.max(bytes, MB));
-  if (bytes <= 0) return '0 B';
-  if (bytes < KB) return '< 1 KB';
-  return `${Math.round(bytes / KB)} KB`;
-}
 
 /**
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
@@ -447,6 +440,10 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
   );
 }
 
+/** What of the list is being confirmed: a worktree with files that would be lost, or a branch nothing proves merged. */
+type Asked = { worktree: WorktreeEntry; branch?: undefined } | { branch: KeptBranch; worktree?: undefined };
+
+/** The worktrees biggest first, then the branches UAM made that have no folder, each with why it stays, and one clean-up of all that is merged. */
 function WorktreeList({
   list,
   total,
@@ -455,115 +452,96 @@ function WorktreeList({
 }: Readonly<{ list: Worktrees; total: number; measuring: boolean; onChanged: () => Promise<void> }>) {
   const api = useApi();
   const { projects } = useContext(TaskList);
-  const actions = useTaskActions();
-  const confirm = useConfirm<WorktreeEntry>();
-  const [busy, setBusy] = useState<string | null>(null);
+  const confirm = useConfirm<Asked>();
+  const [busy, setBusy] = useState<'one' | 'all' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cleaned, setCleaned] = useState<CleanResult | null>(null);
+  const branches = list.branches ?? [];
+  const none = !list.worktrees.length && !branches.length;
   const largest = Math.max(MIN_BAR_BYTES, ...list.worktrees.map((w) => w.size_bytes ?? 0));
-  const remove = async (w: WorktreeEntry, force: boolean) => {
-    setBusy(w.path);
+  // What it did is said once the list shows it.
+  const run = async (what: 'one' | 'all', work: () => Promise<CleanResult | void>) => {
+    setBusy(what);
     setError(null);
+    setCleaned(null);
+    let done: CleanResult | void = undefined;
     try {
-      await api.removeWorktree(w.path, force);
-      confirm.close();
+      done = await work();
     } catch (e) {
-      // Changes appeared since the list was read: ask, as for a row that showed them.
-      if (e instanceof ApiError && e.body.code === 'worktree_unsaved' && !force)
-        confirm.ask({ ...w, uncommitted: Number((e.body.refs as string[] | undefined)?.[0]) || w.uncommitted || 1 });
-      else setError(describeError(e));
-    } finally {
-      setBusy(null);
-      await onChanged();
+      setError(describeError(e));
     }
+    await onChanged();
+    setBusy(null);
+    if (done) setCleaned(done);
   };
-  const target = confirm.target;
+  const remove = (w: WorktreeEntry, force: boolean) =>
+    run('one', async () => {
+      try {
+        await api.removeWorktree(w.path, force);
+        confirm.close();
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.body.code !== 'worktree_unsaved' || force) throw e;
+        // Changes appeared since the list was read: ask, as for a row that showed them.
+        confirm.ask({
+          worktree: { ...w, uncommitted: Number((e.body.refs as string[] | undefined)?.[0]) || w.uncommitted || 1 },
+        });
+      }
+    });
+  const removeBranch = (b: KeptBranch) => run('one', () => api.removeBranch(b).finally(confirm.close));
+  const projectOf = (id?: string) => projects.find((p) => p.id === id);
+  const { worktree, branch } = confirm.target ?? {};
   return (
     <section aria-labelledby="worktrees-title" className={card}>
-      <div className="flex flex-wrap items-center gap-x-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex shrink-0 items-center gap-1">
           <h2 id="worktrees-title" className="text-title text-ink">
-            Worktrees
+            Worktrees and branches
           </h2>
-          <HelpTip label="Worktrees" id="worktrees-help">
+          <HelpTip label="Worktrees and branches" id="worktrees-help">
             {RULE}
           </HelpTip>
         </div>
-        {list.worktrees.length > 0 && (
-          <span className="ml-auto text-ui text-body tabular-nums">
-            {list.worktrees.length} {list.worktrees.length === 1 ? 'worktree' : 'worktrees'} · {measuring && '≥ '}
-            {worktreeSizeText(total)}
-          </span>
+        {!none && (
+          <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="text-ui text-body tabular-nums">
+              {[
+                list.worktrees.length > 0 &&
+                  `${counted(list.worktrees.length, 'worktree')} · ${measuring ? '≥ ' : ''}${worktreeSizeText(total)}`,
+                branches.length > 0 && counted(branches.length, 'other branch', 'other branches'),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            <Button size="sm" disabled={busy !== null} onClick={() => void run('all', () => api.cleanMerged())}>
+              {busy === 'all' ? 'Cleaning up…' : 'Clean up merged'}
+            </Button>
+          </div>
         )}
       </div>
-      {list.worktrees.length === 0 ? (
+      <div role="status">{cleaned && <Note>{cleanedText(cleaned)}</Note>}</div>
+      {none ? (
         <Note>No worktrees. A thread started in a new worktree is listed here.</Note>
       ) : (
-        <ul aria-label="Worktrees" className="-mx-2 flex flex-col">
-          {list.worktrees.map((w) => {
-            const project = projects.find((p) => p.id === w.project_id);
-            const loses = w.uncommitted > 0;
-            return (
-              <li
-                key={w.path}
-                className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-sm px-2 py-2 hover:bg-fill-hover"
-              >
-                <div className="flex w-32 shrink-0 flex-col items-end gap-1 max-sm:w-20">
-                  <span className="text-ui text-ink tabular-nums">
-                    {w.size_bytes === undefined ? (
-                      <span className="text-muted">Measuring…</span>
-                    ) : (
-                      `${w.size_partial ? '≥ ' : ''}${worktreeSizeText(w.size_bytes)}`
-                    )}
-                  </span>
-                  <span aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-sunken">
-                    <span
-                      className="block h-full origin-right rounded-full bg-accent"
-                      style={{ transform: `scaleX(${w.size_bytes ? Math.min(1, w.size_bytes / largest) : 0})` }}
-                    />
-                  </span>
-                </div>
-                <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    {project ? (
-                      <ProjectBadge badge={project.badge} />
-                    ) : (
-                      <span aria-hidden="true" className="mx-1 inline-block size-2 shrink-0" />
-                    )}
-                    {w.task_id ? (
-                      // The name truncates inside, so the button's own hit area (::after) is not clipped with it.
-                      <button
-                        type="button"
-                        className="relative flex min-w-0 text-left text-ui text-ink after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:underline pointer-coarse:after:-inset-y-3"
-                        onClick={() => actions.select(w.task_id!)}
-                      >
-                        <span className="min-w-0 truncate">{w.thread || 'New thread'}</span>
-                      </button>
-                    ) : (
-                      <span className="min-w-0 truncate text-ui text-muted">No thread</span>
-                    )}
-                    {w.stage && w.stage !== 'active' && <Chip fill="outline">{STAGE[w.stage]}</Chip>}
-                  </div>
-                  <span className="truncate font-mono text-code-sm text-muted" title={w.path}>
-                    {w.branch || w.path}
-                  </span>
-                </div>
-                <div className="ml-auto flex shrink-0 items-center justify-between gap-3 max-sm:w-full">
-                  <Pending w={w} />
-                  {/* Not shown while the service would refuse it whatever is confirmed (`unavailable`). */}
-                  {offers(w, 'remove') && (
-                    <Button
-                      size="sm"
-                      aria-label={`Remove worktree ${w.branch || w.path}`}
-                      disabled={busy !== null}
-                      onClick={() => (loses ? confirm.ask(w) : void remove(w, false))}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
+        <ul aria-label="Worktrees and branches" className="-mx-2 flex flex-col">
+          {list.worktrees.map((w) => (
+            <WorktreeRow
+              key={w.path}
+              w={w}
+              project={projectOf(w.project_id)}
+              largest={largest}
+              busy={busy !== null}
+              onRemove={() => (w.uncommitted > 0 ? confirm.ask({ worktree: w }) : void remove(w, false))}
+            />
+          ))}
+          {branches.map((b) => (
+            <BranchRow
+              key={`${b.project_id}:${b.branch}`}
+              b={b}
+              project={projectOf(b.project_id)}
+              busy={busy !== null}
+              onDelete={() => confirm.ask({ branch: b })}
+            />
+          ))}
         </ul>
       )}
       {error && (
@@ -574,29 +552,24 @@ function WorktreeList({
       <AlertDialog
         {...confirm.props}
         className="max-w-88"
-        title="Remove this worktree?"
-        description={
-          target
-            ? `${target.uncommitted} ${target.uncommitted === 1 ? 'file is' : 'files are'} not committed and will be lost.`
-            : undefined
-        }
-        confirmLabel="Remove worktree"
+        title={branch ? 'Delete this branch?' : 'Remove this worktree?'}
+        description={branch ? branchLoss(branch) : worktree && worktreeLoss(worktree)}
+        confirmLabel={branch ? 'Delete branch' : 'Remove worktree'}
         busy={busy !== null}
         onConfirm={() => {
-          if (target) void remove(target, true);
+          if (worktree) void remove(worktree, true);
+          else if (branch) void removeBranch(branch);
         }}
       >
-        {target?.branch && (
+        {(branch ?? worktree)?.branch && (
           <p className="mt-1 text-caption text-muted">
             Branch{' '}
             <Chip fill="well" className="h-auto px-1 font-mono text-ink">
-              {target.branch}
+              {(branch ?? worktree)?.branch}
             </Chip>{' '}
-            stays
-            {target.unpushed
-              ? `, with ${target.unpushed} ${target.unpushed === 1 ? 'commit' : 'commits'} not pushed`
-              : ''}
-            .
+            {worktree &&
+              `stays${worktree.unpushed ? `, with ${counted(worktree.unpushed, 'commit')} not pushed` : ''}.`}
+            {branch?.pushed && 'stays on the remote.'}
           </p>
         )}
       </AlertDialog>
@@ -604,33 +577,14 @@ function WorktreeList({
   );
 }
 
-/** What removing loses, in words with a shape per kind, or a muted Saved. */
-function Pending({ w }: Readonly<{ w: WorktreeEntry }>) {
-  if (!w.uncommitted && !w.unpushed) {
-    return (
-      <span className="flex shrink-0 items-center gap-1 text-caption text-muted sm:w-36">
-        <Check aria-hidden="true" className="size-3.5" />
-        Saved
-      </span>
-    );
-  }
-  return (
-    <span className="flex shrink-0 flex-col gap-0.5 text-caption text-warning sm:w-36">
-      {w.uncommitted > 0 && (
-        <span className="flex items-center gap-1 whitespace-nowrap">
-          <CircleDot aria-hidden="true" className="size-3.5" />
-          {w.uncommitted} not committed
-        </span>
-      )}
-      {w.unpushed > 0 && (
-        <span className="flex items-center gap-1 whitespace-nowrap">
-          <ArrowUp aria-hidden="true" className="size-3.5" />
-          {w.unpushed} not pushed
-        </span>
-      )}
-    </span>
-  );
-}
+const worktreeLoss = (w: WorktreeEntry) =>
+  `${w.uncommitted} ${w.uncommitted === 1 ? 'file is' : 'files are'} not committed and will be lost.`;
+
+/** What deleting an unproven branch loses, by the commits that are nowhere else. */
+const branchLoss = (b: KeptBranch) =>
+  b.commits
+    ? `${b.commits} ${b.commits === 1 ? 'commit is' : 'commits are'} on no other branch and will be lost.`
+    : 'Its commits are also on another branch or on the remote. Nothing is lost.';
 
 /** The worktrees settling removed on its own, newest first, faded: proof the cleanup runs. */
 function RemovedCard({ list }: Readonly<{ list: Worktrees }>) {
@@ -837,10 +791,6 @@ export function WorktreesPage({
     </form>
   );
   return (
-    <WorktreesSettings
-      projectFolder={projectFolder}
-      branches={branches}
-      checkGate={loaded && !!settings.check_gate}
-    />
+    <WorktreesSettings projectFolder={projectFolder} branches={branches} checkGate={loaded && !!settings.check_gate} />
   );
 }

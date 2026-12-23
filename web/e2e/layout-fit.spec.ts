@@ -278,7 +278,12 @@ test('a worktree row in Settings names its Thread on a link 24px tall to a point
   await expect(conversation(page).getByText('Tree reply.')).toBeVisible();
   await page.setViewportSize({ width: 375, height: 667 });
   await openSettings(page, 'Projects & worktrees');
-  const link = page.getByRole('list', { name: 'Worktrees' }).getByRole('listitem').first().getByRole('button').first();
+  const link = page
+    .getByRole('list', { name: 'Worktrees and branches' })
+    .getByRole('listitem')
+    .first()
+    .getByRole('button')
+    .first();
   await link.scrollIntoViewIfNeeded();
   const hit = await hitSpan(link);
   expect(hit.box.height).toBeLessThan(24);

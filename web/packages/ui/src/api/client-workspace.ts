@@ -7,6 +7,7 @@ import type {
   Backups,
   Badge,
   CLIRestart,
+  CleanResult,
   DeviceSignIn,
   DirList,
   FileList,
@@ -15,6 +16,7 @@ import type {
   ProviderCLI,
   ServiceStatus,
   Health,
+  KeptBranch,
   Alerts,
   AlertsChange,
   SessionStats,
@@ -174,6 +176,11 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     worktrees: () => call<Worktrees>('GET', '/api/worktrees'),
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
+    /** The hourly clean-up, now: what is merged goes, on the remote too. */
+    cleanMerged: () => slow<CleanResult>('/api/worktrees/clean', {}),
+    /** Deletes one branch UAM made, merged or not, at the commit that was shown; a copy on the remote stays. */
+    removeBranch: ({ project_id, branch, tip }: KeptBranch) =>
+      slow<void>('/api/worktrees/branch/remove', { project_id, branch, tip }),
     /** Settings → Session stats: scans every Copilot session journal on the server and rewrites its key=value file. */
     health: () => call<Health>('GET', '/api/health'),
     /** The report's file, with the checks as `health` answered them last. */
