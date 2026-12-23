@@ -213,15 +213,18 @@ column.
 1. Select a file to see its changed lines. **Committed** and **Not committed**
    filter the list.
 2. Select lines to comment on them. **Send N comments to the thread** sends all
-   comments as one message.
+   comments as one message. A comment that you do not finish keeps its box, and
+   the list marks its file. When its line moves, the comment goes with it. When
+   the line changes, the box stands above the file.
 3. Mark a file **Viewed**. The mark goes away when the file changes again.
 
 To see only what one turn did, select the files in that turn's line. Comments and
 marks stay in this browser until you send them.
 
-**Hide whitespace changes** in a file's menu shows only the other changes. The line
-counts stay the same. **Revert** is off for a part or a file with a hidden change, so
-that it never undoes a change that you do not see.
+**Hide whitespace changes** in a file's menu shows only the other changes. The
+line counts stay the same. **Revert** is off for a part or a file with a hidden
+change, so that it never undoes a change that you do not see. While you have a
+comment on a hidden line that you did not send, the whole diff shows.
 
 **The list can be incomplete, and a file can also have changes of other people
 or Threads.** Files marked **Session tracking** can come from shell commands and

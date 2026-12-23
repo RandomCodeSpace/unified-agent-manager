@@ -37,6 +37,9 @@ function ImageNote({ alt, detail, href }: { alt: string; detail: string; href?: 
   );
 }
 
+/** It plays on neither behind another tab nor once it is closed. */
+const stopsWhenGone = (media: HTMLMediaElement | null) => () => media?.pause();
+
 /** A PDF, audio or video file shown in place, with the browser's own viewer or player; null for any other kind. */
 export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: string; name: string }>) {
   if (kind === 'pdf')
@@ -53,6 +56,7 @@ export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: str
     return (
       // eslint-disable-next-line jsx-a11y/media-has-caption
       <video
+        ref={stopsWhenGone}
         src={url}
         controls
         preload="metadata"
@@ -60,8 +64,9 @@ export function FileMedia({ kind, url, name }: Readonly<{ kind: string; url: str
         aria-label={name}
       />
     );
-  // eslint-disable-next-line jsx-a11y/media-has-caption
-  if (kind === 'audio') return <audio src={url} controls preload="metadata" className="w-full" aria-label={name} />;
+  if (kind === 'audio')
+    // eslint-disable-next-line jsx-a11y/media-has-caption
+    return <audio ref={stopsWhenGone} src={url} controls preload="metadata" className="w-full" aria-label={name} />;
   return null;
 }
 

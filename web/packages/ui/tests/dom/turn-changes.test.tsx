@@ -6,6 +6,7 @@ import { api, type Item, type TurnChanges, type TurnTiming } from '../../src/api
 import { Transcript } from '../../src/components/Transcript';
 import { SessionContext } from '../../src/components/common';
 import { LiftedRow } from '../../src/components/ui/reader';
+import { PanelWidth } from '../../src/components/ui/side-panel';
 import { DetailVisibility } from '../../src/components/Details';
 
 const at = '2026-10-09T12:00:00Z';
@@ -284,9 +285,10 @@ test("Changes opened for an older turn's files leaves out the last turn's eviden
       onClose={() => {}}
       onClosed={() => {}}
       onOpenFile={() => {}}
+      memory={{ top: 0 }}
     />
   );
-  const view = render(draw(null));
+  const view = render(draw(null), { wrapper: PanelWidth });
   expect(await screen.findByText('Last turn evidence')).toBeTruthy();
   view.rerender(draw({ files: ['/work/gone.txt'], latest: false, at: 1 }));
   expect(screen.queryByText('Last turn evidence')).toBeNull();

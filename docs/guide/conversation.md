@@ -9,6 +9,7 @@ covers:
   - web/e2e/transcript-*.spec.ts
   - web/e2e/composer-*.spec.ts
   - web/e2e/workspace-rewind.spec.ts
+  - web/e2e/panel-tabs.spec.ts
 ---
 
 # The conversation
@@ -455,9 +456,21 @@ the checks in the work column, or open **Changes → Evidence**.
 
 ## Side panels
 
-Changes, a file, an output, charts and pages open in a panel at the
-right. Close the panel to see the work column again. Drag the line beside it to
-change its width. A double click resets it.
+Changes, a file, an output, charts and pages open in a panel at the right. Drag
+the line beside the panel to change its width. A double click resets it.
+
+To see the work column again, close the panel or select the panel button in the
+header. The button keeps what is open: select it once more to go back, or open
+the next thing from the column.
+
+When you open a second one, each gets a tab, and it stays where you left it until
+you load the page again. A Thread keeps up to five tabs: a sixth replaces the one
+you did not look at for the longest time. **×** on a tab closes that tab, and
+**X** at the right end closes them all. A narrow window has no tabs and shows the
+last one.
+
+A page behind another tab rests: it makes no sound, and it goes on when you come
+back to it.
 
 On a phone, Back closes the panel first. The next Back leaves the Thread.
 Back also closes an open menu, and it goes from a file that you opened in

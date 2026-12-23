@@ -73,7 +73,7 @@ test('a pane that holds much has an opaque background and nothing in it that com
   // Without a background of its own the browser draws the whole page again for each step of a scroll: 18 pictures a
   // second in place of 59 on a machine without a graphics card.
   assert.match(source('components/Sidebar.tsx'), /overflow-y-auto overscroll-contain bg-rail [^"]*">\s*\{body\}/);
-  assert.match(source('components/changes/openFile.tsx'), /data-diff-scroller="" className="[^"]*\bbg-canvas[ "]/);
+  assert.match(source('components/changes/openFile.tsx'), /data-diff-scroller=""\s+className="[^"]*\bbg-canvas[ "]/);
   assert.match(source('components/task/TaskConversation.tsx'), /\bbg-canvas overflow-x-hidden overflow-y-auto\b/);
   // Such a pane scrolls without the page's thread, which paints a skipped row or slice too late.
   assert.doesNotMatch(source('components/sidebar/row.tsx'), /content-visibility/);
@@ -332,6 +332,22 @@ const LOOKS = [
     'components/sidebar/row.tsx',
     /<StateLabel(?:(?!\/>)[\s\S])*\bplain\b/,
     'a state on a Thread row is coloured text without a fill',
+  ],
+  [
+    'components/task/TabStrip.tsx',
+    /chosen\s*\? '[^']*\bforced-chosen'\s*: '[^']*\bforced-edge'/,
+    'in forced colours the tab in front of a side panel has the thick edge and the others the thin one',
+  ],
+  [
+    'components/task/TabStrip.tsx',
+    /role="tab"(?:(?!onClick)[\s\S])*\bpointer-coarse:min-w-11\b/,
+    'a side panel tab with a short name is 44px wide to a touch',
+  ],
+  [
+    'components/FilePreview.tsx',
+    /<PanelClose (?:(?!\/>)[\s\S])*\bsize=/,
+    "a file's Close is as big as that of every panel: no hit area over its neighbour",
+    false,
   ],
   [
     'components/sidebar/row.tsx',

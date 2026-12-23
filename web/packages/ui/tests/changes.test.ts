@@ -104,7 +104,7 @@ async function components(api, environment = {}) {
     'Note',
     'Skeleton',
     'PanelHeader',
-    'PanelWidthButton',
+    'PanelClose',
     'SidePanel',
     'ShipButton',
     'Button',
@@ -118,11 +118,18 @@ async function components(api, environment = {}) {
   const review = { ...(await import('../src/lib/review.ts')), ...(await import('../src/lib/reviewKeys.ts')) };
   const { lineCountsText } = await import('../src/lib/cost.ts');
   const storage = await import('../src/lib/storage.ts');
+  const { restoreScroll } = await import('../src/lib/restoreScroll.ts');
+  const memory = { top: 0 };
   const exports = await runModule(code, 'Changes.tsx', {
     jsx: { runtime: 'classic', pragma: 'jsxNode', pragmaFrag: 'Fragment' },
     context: {
       ...hooks,
       lineCountsText,
+      restoreScroll,
+      markPlace: Object.assign,
+      TakesFocus: 'TakesFocus',
+      useKeptScroll: () => () => {},
+      useContext: () => true,
       api: client,
       useApi: () => client,
       AbortController,
@@ -189,7 +196,7 @@ async function components(api, environment = {}) {
       },
     };
   }
-  return { ...exports, mount, back: () => back };
+  return { ...exports, ChangesSheet: (props) => exports.ChangesSheet({ memory, ...props }), mount, back: () => back };
 }
 function find(node, predicate) {
   if (!node || typeof node !== 'object') return null;
@@ -706,7 +713,7 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
   all(await sheet.flush(), FileRow)[0].props.onOpen();
   let tree = await sheet.flush();
   const card = all(tree, OpenFile)[0];
-  await card.props.onRevert('@@ -1,1 +1,1 @@\n-a\n+b\n');
+  await card.props.onRevert('a.txt', '@@ -1,1 +1,1 @@\n-a\n+b\n');
   assert.deepEqual(reverts, [{ path: 'a.txt', hunk: '@@ -1,1 +1,1 @@\n-a\n+b\n' }]);
   card.props.onRevertFile();
   tree = await sheet.flush();
@@ -723,8 +730,8 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
     file: { path: 'a.txt', before: 'one\ntwo\n', after: 'one\nTWO\n' },
     error: null,
     bare: true,
-    onRevert: async (hunk) => {
-      hunks.push(hunk);
+    onRevert: async (path, hunk) => {
+      hunks.push([path, hunk]);
     },
   });
   const rows = find(await view.flush(), (node) => node.type === DiffRows);
@@ -735,7 +742,7 @@ test('Revert sends one hunk as its patch text, and Revert file asks before it re
   );
   assert.ok(bar, 'each hunk has a Revert');
   bar.props.onClick();
-  assert.deepEqual(hunks, ['@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n']);
+  assert.deepEqual(hunks, [['a.txt', '@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n']]);
   sheet.close();
   view.close();
 });

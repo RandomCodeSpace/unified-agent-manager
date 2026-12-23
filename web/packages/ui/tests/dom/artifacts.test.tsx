@@ -4,8 +4,8 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Artifact } from '../../src/api';
 import { ArtifactCard, ArtifactsPanel } from '../../src/components/Artifacts';
-import { FilePreview, useFilePreview } from '../../src/components/FilePreview';
 import { PublishedHead } from '../../src/components/PublishedHead';
+import { PanelWidth } from '../../src/components/ui/side-panel';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { ArtifactsRevisionContext, PreviewContext, type PreviewTarget } from '../../src/lib/previewContext';
 
@@ -21,7 +21,6 @@ const version = (n: number, call: string) => ({
 const PUBLISHED = /^Published: Demo site, version \d$/;
 let artifacts: Artifact[];
 const deleted: string[] = [];
-const nothing = () => {};
 
 beforeEach(() => {
   artifacts = [
@@ -307,46 +306,6 @@ test('a version that was deleted elsewhere says so, and the others are still the
   expect(opened.map((t) => t.published?.version)).toEqual([1]);
 });
 
-test.each([
-  ['beside the conversation', true],
-  ['over it', false],
-])('after another version was shown %s, the focus goes back to the button that opened the page', async (_, inline) => {
-  const user = userEvent.setup();
-  const Thread = () => {
-    const fallback = useRef<HTMLDivElement>(null);
-    const preview = useFilePreview('task', 'history', true, nothing, fallback);
-    return (
-      <PreviewContext.Provider value={preview.open}>
-        <ArtifactCard sessionId="task" callId="call-2" />
-        {preview.selection && (
-          <FilePreview
-            selection={preview.selection}
-            open
-            sessionId="task"
-            workdir="/repo"
-            inline={inline}
-            onClose={preview.close}
-            onClosed={nothing}
-          />
-        )}
-      </PreviewContext.Provider>
-    );
-  };
-  // In Safari a press does not give a button the focus.
-  const safari = (event: Event) => event.preventDefault();
-  document.addEventListener('mousedown', safari);
-  render(<Thread />);
-  const open = await screen.findByRole('button', { name: 'Open Demo site, version 2' });
-  await user.click(open);
-  await user.click(await screen.findByRole('button', { name: 'Version 2, choose another' }));
-  await user.click(await screen.findByRole('menuitemradio', { name: /^Version 1/ }));
-  await screen.findByRole('button', { name: 'Version 1, choose another' });
-  await user.click(screen.getByRole('button', { name: 'Close preview' }));
-  expect(screen.queryByRole('button', { name: 'Close preview' })).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(open));
-  document.removeEventListener('mousedown', safari);
-});
-
 test('the published pages panel lists versions newest first, opens one and deletes one after confirming', async () => {
   const opened: PreviewTarget[] = [];
   render(
@@ -359,6 +318,7 @@ test('the published pages panel lists versions newest first, opens one and delet
       onClosed={() => {}}
       onOpen={(target) => opened.push(target)}
     />,
+    { wrapper: PanelWidth },
   );
   const versions = await screen.findByRole('list', { name: 'Versions of Demo site' });
   expect(
@@ -418,6 +378,7 @@ test('the cards and the panel of one Thread share one list request per revision'
         onOpen={() => {}}
       />
     </ArtifactsRevisionContext.Provider>,
+    { wrapper: PanelWidth },
   );
   expect(await screen.findAllByRole('region', { name: PUBLISHED })).toHaveLength(2);
   await screen.findByRole('list', { name: 'Versions of Demo site' });

@@ -1,15 +1,17 @@
-import { useCallback, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { parsePatch } from 'diff';
+import { useEffect, useEffectEvent, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { parsePatch, type StructuredPatch } from 'diff';
 import { MessageSquarePlus } from 'lucide-react';
 import type { FileDiff as FileDiffData } from '../../api';
 import type { ReviewComment } from '../../lib/review';
 import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
-import type { Written } from './comments';
 import { renderHunk, type LineNotes } from './hunk';
-import { filePatch, numberedLines, type Anchor, type QuietDiff } from './patch';
+import { filePatch, numberedLines, placeOf, type Anchor, type QuietDiff } from './patch';
 import { DiffRows } from './rows';
+import type { CommentDrafts } from './useReview';
+
+const NONE: ReviewComment[] = [];
 
 /** One file's diff; the file panel's Diff view shows it without review marks or comments. */
 export function FileView({
@@ -18,7 +20,8 @@ export function FileView({
   error,
   viewed,
   onViewed,
-  comments = [],
+  comments = NONE,
+  drafts,
   onComment,
   onRemoveComment,
   onRevert,
@@ -26,6 +29,7 @@ export function FileView({
   draftLine,
   quiet,
   patch: given,
+  onAsked,
 }: Readonly<{
   path: string;
   file: FileDiffData | null;
@@ -35,70 +39,86 @@ export function FileView({
   viewed?: boolean;
   onViewed?: (viewed: boolean) => void;
   comments?: ReviewComment[];
+  /** The comments that are being written, in this file and in others. */
+  drafts?: CommentDrafts;
   /** Absent where comments cannot be sent (a settled or archived Task). */
   onComment?: (comment: Omit<ReviewComment, 'id'>) => void;
   onRemoveComment?: (id: string) => void;
-  /** Reverts one hunk (its patch text); absent where the Thread cannot change files. */
-  onRevert?: (hunk: string) => Promise<void>;
+  /** Reverts one hunk (its patch text) of the file; absent where the Thread cannot change files. */
+  onRevert?: (path: string, hunk: string) => Promise<void>;
   /** Without its own head: the file card above says which file it is. */
   bare?: boolean;
-  /** A new-side line whose comment box opens once the diff is in. */
+  /** A new-side line whose comment box opens once the diff is in; `onAsked` follows. */
   draftLine?: number;
+  onAsked?: () => void;
   /** The diff without its whitespace changes, shown in its place. */
   quiet?: QuietDiff;
 }>) {
   const own = useMemo(() => (given === undefined ? filePatch(file) : null), [given, file]);
   const patch = given === undefined ? own : given;
-  const [draft, setDraft] = useState<Anchor | null>(null);
-  const written = useRef<Written>(null);
-  const [asked, setAsked] = useState<number | undefined>(undefined);
-  if (draftLine !== asked && patch && !(patch instanceof Error)) {
-    setAsked(draftLine);
-    const at =
-      draftLine === undefined
-        ? undefined
-        : patch.hunks.flatMap((h) => numberedLines(h)).find((l) => l.side === 'new' && l.line === draftLine);
-    if (at) setDraft({ side: at.side, line: at.line, code: at.code });
-  }
+  // Each comment at the line it is on in this version of the file; one whose line is not known is not here.
+  const placed = useMemo(() => {
+    const writing = (onComment && drafts?.all.filter((c) => c.path === path)) || NONE;
+    if (!patch || patch instanceof Error || (!comments.length && !writing.length))
+      return { comments: NONE, writing: NONE };
+    const all = patch.hunks.flatMap(numberedLines);
+    const place = (c: ReviewComment) => {
+      const at = placeOf(all, c);
+      return at ? [{ ...c, line: at.line }] : [];
+    };
+    return { comments: comments.flatMap(place), writing: writing.flatMap(place) };
+  }, [patch, path, comments, drafts, onComment]);
+  const open = useMemo(
+    () =>
+      onComment && drafts
+        ? ({ side, line, code }: Anchor) => {
+            // Asked for where it is already, a box keeps its text.
+            if (!placed.writing.some((c) => c.side === side && c.line === line))
+              drafts.open({ path, side, line, code });
+          }
+        : undefined,
+    [onComment, drafts, placed, path],
+  );
+  const ask = useEffectEvent((line: number, { hunks }: StructuredPatch) => {
+    const at = hunks.flatMap(numberedLines).find((l) => l.side === 'new' && l.line === line);
+    if (at) open?.(at);
+    onAsked?.();
+  });
+  useEffect(() => {
+    if (draftLine !== undefined && patch && !(patch instanceof Error)) ask(draftLine, patch);
+  }, [draftLine, patch]);
   const [reverting, setReverting] = useState<number | null>(null);
   // The comment glyph is drawn once (below) and referenced from every line: thousands of inline icons are what makes a long diff slow to mount.
   const glyph = useId();
-  const close = useCallback(() => {
-    written.current = null;
-    setDraft(null);
-  }, []);
   // One object per change, so the mounted slices of a long diff are left alone until a comment moves.
   const lines = useMemo<LineNotes>(
     () => ({
       glyph,
-      comments,
-      draft,
-      written,
-      open: onComment
-        ? (anchor) => {
-            // A click that ends a text selection is for copying, not commenting.
-            if (globalThis.getSelection?.()?.toString()) return;
-            setDraft(anchor);
-          }
-        : undefined,
-      save: (body) => {
-        if (draft && onComment) onComment({ path, ...draft, body });
-        close();
+      ...placed,
+      drafts,
+      open:
+        open &&
+        ((anchor) => {
+          // A click that ends a text selection is for copying, not commenting.
+          if (!globalThis.getSelection?.()?.toString()) open(anchor);
+        }),
+      save: (comment) => {
+        onComment?.(comment);
+        drafts?.close(comment.id);
       },
-      cancel: close,
       remove: onRemoveComment,
       reverting,
       revert: onRevert
         ? (hi, text) => {
             setReverting(hi);
-            onRevert(text)
+            onRevert(path, text)
               .catch(() => {})
               .finally(() => setReverting(null));
           }
         : undefined,
       quiet,
     }),
-    [comments, draft, glyph, onComment, onRemoveComment, path, onRevert, reverting, quiet, close],
+    [placed, drafts, open, glyph, onComment, onRemoveComment, path, onRevert, reverting, quiet],
   );
 
   const warning = error ? (

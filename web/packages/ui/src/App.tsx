@@ -63,7 +63,7 @@ import { AlertDialog, CommandDialog, PHONE, Sheet } from './components/ui/dialog
 import { CoveredContext } from './components/ui/reader';
 import { TooltipProvider } from './components/ui/tooltip';
 import { readJSON, writeJSON } from './lib/storage';
-import { useChangesSheet } from './lib/useChangesSheet';
+import { useExpandedChanges } from './lib/useChangesSheet';
 import { useEventStream, type SweptMembership } from './lib/useEventStream';
 import { useMeta } from './lib/useMeta';
 import { useTitleToast } from './lib/useTitleToast';
@@ -269,7 +269,7 @@ export default function App() {
 
   useTypeToCompose(auth);
 
-  const { sheetOpen, setSheetOpen, onSheet, expanded, expand } = useChangesSheet(narrow, low);
+  const { expanded, expand, cover } = useExpandedChanges(narrow, low);
 
   // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
   const viewOpen = settingsOpen || !!routinesFor;
@@ -431,14 +431,14 @@ export default function App() {
       // Another Thread leaves the subagent for good: coming back shows the Thread. A click on its own row keeps it.
       setAgentView((view) => (view?.task === id ? view : null));
       setNotice(null);
-      setSheetOpen(false);
+      cover(false);
       setDrawerOpen(false);
       closeOver();
       setSettingsOpen(false);
       setRoutinesFor(null);
       setNewTask(null);
     },
-    [recentTasks, setSheetOpen, setDrawerOpen, closeOver],
+    [recentTasks, cover, setDrawerOpen, closeOver],
   );
 
   const openTask = useCallback((id: string) => select(id), [select]);
@@ -1135,11 +1135,10 @@ export default function App() {
           historyItemSeq={state.historyItemSeq}
           itemSeq={state.itemSeq}
           onHistoryReset={resetHistory}
-          sheetOpen={sheetOpen}
           expanded={expanded}
           onExpand={narrow ? undefined : expand}
+          onCover={cover}
           sidePanelInline={sheetInline}
-          onSheet={onSheet}
           changesRequest={changesRequest}
           terminalOpen={!!terminalProject}
           onTerminal={toggleTerminal}

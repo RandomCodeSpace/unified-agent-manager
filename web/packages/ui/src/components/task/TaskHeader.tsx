@@ -81,8 +81,8 @@ export interface HeaderProps {
   evidence?: boolean;
   /** Pinned charts, published pages and the spec have a way of their own on the screen: the work column, or the count line's Links. A phone has them in the menu too. */
   linksShown: boolean;
-  /** The work column's button, while the column can sit beside the conversation: whether it shows, and the toggle. */
-  column?: { shown: boolean; onToggle: () => void } | null;
+  /** The work column's button, while the column can sit beside the conversation: whether it shows, how many panels wait behind it, and the toggle. */
+  column?: { shown: boolean; waiting: number; onToggle: () => void } | null;
   /** The Thread that started this one, as the trail's first crumb (`session.spawned_by`): its name, undefined once it is gone, and its Project's badge. */
   spawnerName?: string;
   spawnerBadge?: Badge;
@@ -391,7 +391,11 @@ export const TaskHeader = memo(
     // The state is the card's still fill and its name (DESIGN.md Thread header); a read-only Thread's stage chip stands for it.
     const shown = headerState(session, state, failures, failureCause);
     const word = readOnly(session) ? stageLabel(session) : shown.word;
-    const columnLabel = column?.shown ? 'Close the work column' : 'Open the work column';
+    const columnLabel = column?.waiting
+      ? `Back to ${column.waiting === 1 ? 'the open panel' : `${column.waiting} open tabs`}`
+      : column?.shown
+        ? 'Close the work column'
+        : 'Open the work column';
 
     return (
       <header className={BAR_ROW}>

@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import type { FileDiff } from '../../src/api';
+import type { FileDiff, SessionSummary } from '../../src/api';
 import { FileView } from '../../src/components/changes/fileView';
+import { useReview } from '../../src/components/changes/useReview';
 
 afterEach(() => {
   document.getSelection()?.removeAllRanges();
@@ -54,15 +55,20 @@ function watchedView() {
 }
 
 test('what is written of a comment does not move to another line that is asked for', () => {
-  const view = (line: number) => (
-    <FileView path="f.txt" file={long} error={null} onComment={() => {}} draftLine={line} />
-  );
+  function Reviewed({ line }: Readonly<{ line: number }>) {
+    const { drafts } = useReview({ id: 'asked' } as SessionSummary);
+    return <FileView path="f.txt" file={long} error={null} drafts={drafts} onComment={() => {}} draftLine={line} />;
+  }
+  const view = (line: number) => <Reviewed line={line} />;
   const page = render(view(1));
   fireEvent.change(screen.getByRole('textbox', { name: 'Comment on line 1' }), { target: { value: 'For line 1' } });
   page.rerender(view(2));
   const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 2' });
   expect(box.value).toBe('');
   expect(document.activeElement).toBe(box);
+  // Nor is it lost: that line keeps its box.
+  const first = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 1' });
+  expect(first.value).toBe('For line 1');
 });
 
 /** The scroll box Changes puts a diff in. */
@@ -285,7 +291,11 @@ test('a posted comment is in the text of a slice that is not drawn, and selected
 test('a comment being written keeps its box while its line is far from the view', () => {
   const view = watchedView();
   const saved = vi.fn();
-  render(<FileView path="f.txt" file={long} error={null} onComment={saved} />);
+  function Reviewed() {
+    const { drafts } = useReview({ id: 't' } as SessionSummary);
+    return <FileView path="f.txt" file={long} error={null} drafts={drafts} onComment={saved} />;
+  }
+  render(<Reviewed />);
   view.move(true, 21);
   fireEvent.click(screen.getByRole('button', { name: 'Comment on removed line 996' }));
   const box = screen.getByRole('textbox', { name: 'Comment on removed line 996' });
@@ -295,6 +305,7 @@ test('a comment being written keeps its box while its line is far from the view'
   expect(box.isConnected).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Add comment' }));
   expect(saved).toHaveBeenCalledWith({
+    id: expect.any(String),
     path: 'f.txt',
     side: 'old',
     line: 996,

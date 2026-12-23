@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
+import { rememberedTabs } from '../../src/lib/panelTabs';
 import * as data from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 // The app loads a Thread's code on need; read here once, it is there within a tick, as it is on an idle page.
@@ -25,6 +26,8 @@ export const withUam = (expected: string | RegExp) => (_: string, el: Element | 
 
 export function renderApp(hash = '', strict = false) {
   if (hash) history.replaceState(null, '', `/${hash}`);
+  // As a page just loaded.
+  rememberedTabs.clear();
   const mock = install();
   // Under a stopped clock (clock.ts) its presses move the clock themselves.
   const user = userEvent.setup({ advanceTimers: (ms) => void (vi.isFakeTimers() && vi.advanceTimersByTime(ms)) });
@@ -131,6 +134,21 @@ export async function openWork(
   await user.click((await screen.findAllByRole('button', { name: section }))[0]);
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
 }
+
+/** Opens a row of the work column beside the conversation; a panel that holds its place gives way to the column first. */
+export async function openFromColumn(user: User, name: string | RegExp) {
+  const column = await screen.findByRole('button', { name: 'Work column' });
+  if (column.getAttribute('aria-pressed') !== 'true') await user.click(column);
+  await user.click(workColumn().getByRole('button', { name }));
+}
+
+/** A changed file's row in Changes, by its path. */
+export const changedRow = (path: string) =>
+  waitFor(() => {
+    const row = document.querySelector<HTMLElement>(`button[data-change-file="${CSS.escape(path)}"]`);
+    expect(row).not.toBeNull();
+    return row!;
+  });
 
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
 export const composer = () => document.getElementById('composer-text') as HTMLTextAreaElement;

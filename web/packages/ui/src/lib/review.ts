@@ -45,9 +45,38 @@ export interface Review {
   /** Path → the file's digest when it was marked viewed. */
   viewed: Record<string, string>;
   comments: ReviewComment[];
+  /** The comments that are being written: each has its box open, one with nothing in it yet too. */
+  drafts: ReviewComment[];
 }
 
-export const emptyReview = (): Review => ({ viewed: {}, comments: [] });
+export const emptyReview = (): Review => ({ viewed: {}, comments: [], drafts: [] });
+
+/** Whether there is anything in a comment. */
+export const written = (c: ReviewComment): boolean => !!c.body.trim();
+
+/** The comments in a stored list. */
+function parseComments(list: unknown): ReviewComment[] {
+  return (Array.isArray(list) ? (list as (Record<string, unknown> | null)[]) : []).flatMap((c) =>
+    c &&
+    typeof c.id === 'string' &&
+    typeof c.path === 'string' &&
+    typeof c.line === 'number' &&
+    (c.side === 'new' || c.side === 'old') &&
+    typeof c.body === 'string' &&
+    c.body.trim()
+      ? [
+          {
+            id: c.id,
+            path: c.path,
+            line: c.line,
+            side: c.side,
+            code: typeof c.code === 'string' ? c.code : '',
+            body: c.body,
+          },
+        ]
+      : [],
+  );
+}
 
 export function parseReview(raw: string | null): Review {
   const out = emptyReview();
@@ -60,28 +89,8 @@ export function parseReview(raw: string | null): Review {
       for (const [path, digest] of Object.entries(o.viewed as Record<string, unknown>))
         if (typeof digest === 'string') out.viewed[path] = digest;
     }
-    if (Array.isArray(o.comments)) {
-      for (const c of o.comments as Record<string, unknown>[]) {
-        if (
-          c &&
-          typeof c.id === 'string' &&
-          typeof c.path === 'string' &&
-          typeof c.line === 'number' &&
-          (c.side === 'new' || c.side === 'old') &&
-          typeof c.body === 'string' &&
-          c.body.trim()
-        ) {
-          out.comments.push({
-            id: c.id,
-            path: c.path,
-            line: c.line,
-            side: c.side,
-            code: typeof c.code === 'string' ? c.code : '',
-            body: c.body,
-          });
-        }
-      }
-    }
+    out.comments = parseComments(o.comments);
+    out.drafts = parseComments(o.drafts);
   } catch {
     // Malformed: start over.
   }
@@ -90,7 +99,9 @@ export function parseReview(raw: string | null): Review {
 
 /** The stored form, or null when nothing is worth keeping (the key goes). */
 export function serializeReview(r: Review): string | null {
-  return Object.keys(r.viewed).length || r.comments.length ? JSON.stringify(r) : null;
+  const drafts = r.drafts.filter(written);
+  if (!Object.keys(r.viewed).length && !r.comments.length && !drafts.length) return null;
+  return JSON.stringify({ ...r, drafts: drafts.length ? drafts : undefined });
 }
 
 /** What identifies a file's current diff: the service's digest, else its status and counts. */

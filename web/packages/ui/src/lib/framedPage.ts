@@ -35,3 +35,31 @@ export function linkedPage(url: string, link: { path?: unknown; search?: unknown
   }
   return next.pathname + next.search + next.hash;
 }
+
+/** The time a page has to say that it rests. */
+const REST_MS = 3000;
+
+/**
+ * Tells the page in `frame` to rest: its timers, movements and sounds stop where they are. `unable` follows when it
+ * does not answer, as a picture or a page that hangs. The function it returns wakes the page.
+ */
+export function restPage(frame: HTMLIFrameElement, unable: () => void): () => void {
+  const tell = (rest: boolean) => frame.contentWindow?.postMessage({ type: 'uam:page-rest', rest }, '*');
+  const receive = (event: MessageEvent) => {
+    if (event.source === frame.contentWindow && event.data?.type === 'uam:page-rests') end();
+  };
+  const end = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('message', receive);
+  };
+  const timer = window.setTimeout(() => {
+    end();
+    unable();
+  }, REST_MS);
+  window.addEventListener('message', receive);
+  tell(true);
+  return () => {
+    end();
+    tell(false);
+  };
+}

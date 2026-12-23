@@ -144,6 +144,23 @@ export function numberedLines(h: DiffHunk): (Anchor & { changed: boolean })[] {
   });
 }
 
+/** Text that moved further than this can be another line with the same text. */
+const NEAR = 100;
+
+/**
+ * Where a comment goes in the diff as it is now, whose lines (numberedLines) are given: on its line while that has the
+ * text it is about, else on the line near it with that text. Null where that is not certain.
+ */
+export function placeOf(lines: readonly Anchor[], at: Anchor): Anchor | null {
+  const side = lines.filter((l) => l.side === at.side);
+  const here = side.find((l) => l.line === at.line);
+  if (here?.code === at.code) return here;
+  // A brace alone says nothing.
+  if (!/[\p{L}\p{N}]/u.test(at.code)) return null;
+  const same = side.filter((l) => l.code === at.code);
+  return same.length === 1 && Math.abs(same[0].line - at.line) <= NEAR ? same[0] : null;
+}
+
 const counted = new WeakMap<DiffHunk, (readonly [old: number, now: number])[]>();
 
 /** The old and the new number at a hunk's line, counted once for the hunk: its rows come in slices. */

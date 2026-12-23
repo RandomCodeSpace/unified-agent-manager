@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, newRequestId, type ChangeFile, type SessionSummary } from '../../api';
 import {
@@ -8,6 +8,7 @@ import {
   parseReview,
   serializeReview,
   viewState,
+  written,
   type Review,
   type ReviewComment,
 } from '../../lib/review';
@@ -31,6 +32,20 @@ function writeReview(id: string, r: Review) {
   }
 }
 
+/** The comments that are being written, each in a box of its own. */
+export interface CommentDrafts {
+  /** Their text here can be older than `textOf`: only whether there is any is as it is now. */
+  all: ReviewComment[];
+  textOf: (id: string) => string;
+  /** The one that was just opened, whose box takes the focus. */
+  fresh: RefObject<string | null>;
+  /** Where the reader is in their box, for the one that takes its place at once; null while they are in none. */
+  caret: RefObject<{ id: string; at: [start: number, end: number] } | null>;
+  open: (at: Omit<ReviewComment, 'id' | 'body'>) => void;
+  write: (id: string, body: string) => void;
+  close: (id: string) => void;
+}
+
 /** The person's review of a Thread's changes: the files marked Viewed, and the line comments until they are sent. */
 export function useReview(session: SessionSummary) {
   const api = useApi();
@@ -39,16 +54,50 @@ export function useReview(session: SessionSummary) {
   const review = stored.id === session.id ? stored.review : readReview(session.id);
   // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile.
   const latest = useRef(stored);
-  const updateReview = useCallback(
-    (change: (r: Review) => Review) => {
-      const id = session.id;
-      const next = change(latest.current.id === id ? latest.current.review : readReview(id));
-      writeReview(id, next);
-      latest.current = { id, review: next };
-      setStored(latest.current);
-    },
+  const now = useCallback(
+    () => (latest.current.id === session.id ? latest.current.review : readReview(session.id)),
     [session.id],
   );
+  const keepReview = useCallback(
+    (change: (r: Review) => Review) => {
+      const next = change(now());
+      writeReview(session.id, next);
+      latest.current = { id: session.id, review: next };
+    },
+    [session.id, now],
+  );
+  const updateReview = useCallback(
+    (change: (r: Review) => Review) => {
+      keepReview(change);
+      setStored(latest.current);
+    },
+    [keepReview],
+  );
+  const fresh = useRef<string | null>(null);
+  const caret = useRef<{ id: string; at: [start: number, end: number] } | null>(null);
+  const all = review.drafts;
+  const drafts = useMemo<CommentDrafts>(() => {
+    const textOf = (id: string) => now().drafts.find((d) => d.id === id)?.body ?? '';
+    return {
+      all,
+      textOf,
+      fresh,
+      caret,
+      open: (at) => {
+        const id = newRequestId();
+        fresh.current = id;
+        // A box with nothing in it gives way to the next one.
+        updateReview((r) => ({ ...r, drafts: [...r.drafts.filter(written), { id, ...at, body: '' }] }));
+      },
+      // Every letter is kept, and only the box draws it: the rest shows whether there is anything in it.
+      write: (id, body) =>
+        (!textOf(id).trim() === !body.trim() ? keepReview : updateReview)((r) => ({
+          ...r,
+          drafts: r.drafts.map((d) => (d.id === id ? { ...d, body } : d)),
+        })),
+      close: (id) => updateReview((r) => ({ ...r, drafts: r.drafts.filter((d) => d.id !== id) })),
+    };
+  }, [all, now, updateReview, keepReview]);
   const toggleViewed = (f: ChangeFile, viewed: boolean) =>
     updateReview((r) => {
       const marks = { ...r.viewed };
@@ -101,5 +150,5 @@ export function useReview(session: SessionSummary) {
     [updateReview],
   );
   const viewed = (f: ChangeFile) => viewState(review, f);
-  return { viewed, comments, toggleViewed, addComment, removeComment, sending, sendNote, sendComments };
+  return { viewed, comments, drafts, toggleViewed, addComment, removeComment, sending, sendNote, sendComments };
 }

@@ -4,6 +4,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import type { SessionSummary } from '../../src/api';
 import { ChangesSheet } from '../../src/components/Changes';
 import { taskMenuItems, type TaskActions } from '../../src/components/taskActions';
+import { PanelWidth } from '../../src/components/ui/side-panel';
 import * as data from '../../src/mock/data';
 import { composer, renderApp } from './render';
 
@@ -83,11 +84,13 @@ test('Changes with no file says it in one short sentence', async () => {
       inline
       open
       active={false}
+      memory={{ top: 0 }}
       onChanges={nothing}
       onClose={nothing}
       onClosed={nothing}
       onOpenFile={nothing}
     />,
+    { wrapper: PanelWidth },
   );
   expect(await screen.findByText('This thread changed no files.')).toBeTruthy();
 });

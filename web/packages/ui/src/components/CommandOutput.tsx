@@ -1,11 +1,9 @@
-import { SquareSlash, SquareTerminal, X } from 'lucide-react';
+import { SquareSlash, SquareTerminal } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { CommandResult } from '../api';
-import { useInlineEscape } from '../lib/overlays';
 import { BackgroundOutput } from './BackgroundOutput';
 import { Markdown } from './common';
-import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
-import { Button } from './ui/button';
+import { PanelClose, PanelHeader, SidePanel, useKeptScroll } from './ui/side-panel';
 
 /** A native command's output (`/context`, `/env`, `/skills`…), read beside the conversation. */
 export interface CommandOutput {
@@ -19,6 +17,8 @@ export interface CommandOutput {
   /** A background shell: the panel reads its output itself, in chunks, and `text` stays empty. */
   shell?: { sessionId: string; taskId: string };
 }
+
+export const outputHeading = (output: CommandOutput): string => output.title ?? `/${output.name}`;
 
 /** Output as a command printed it: mono, its lines kept, a long one wrapped. The command output panel, a background shell's output and the Terminal's log all show it this way. */
 export function OutputPre({ children }: Readonly<{ children: ReactNode }>) {
@@ -66,35 +66,29 @@ export function CommandOutputPanel({
   onClose: () => void;
   onClosed: () => void;
 }>) {
-  useInlineEscape(inline && open, onClose);
-
-  const heading = output.title ?? `/${output.name}`;
+  const scroller = useKeptScroll();
+  const heading = outputHeading(output);
   const Icon = output.title ? SquareTerminal : SquareSlash;
   const label = `Output of ${heading}`;
   return (
-    <SidePanel
-      id="command-output"
-      inline={inline}
-      open={open}
-      onClose={onClose}
-      onClosed={onClosed}
-      label="Command output"
-    >
+    <SidePanel inline={inline} open={open} onClose={onClose} onClosed={onClosed} label="Command output">
       {/* Marks the panel's content, so a close returns focus only when focus was in here. */}
       <div data-command-output="" className="contents">
-        <PanelHeader>
-          <Icon aria-hidden="true" className="size-4 shrink-0 text-muted" />
-          <span className="min-w-0 truncate text-title text-ink" title={output.title}>
-            {heading}
-          </span>
-          <span className="flex-1" />
-          <PanelWidthButton />
-          <Button size="icon-md" aria-label="Close command output" className="text-muted" onClick={onClose}>
-            <X />
-          </Button>
-        </PanelHeader>
+        <PanelHeader
+          title={
+            <>
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-muted" />
+              <span className="min-w-0 truncate text-title text-ink" title={output.title}>
+                {heading}
+              </span>
+              <span className="flex-1" />
+            </>
+          }
+          end={<PanelClose label="Close command output" onClick={onClose} />}
+        />
         <div
           key={output.id}
+          ref={scroller}
           role="region"
           aria-label={label}
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A labelled scroll region must accept keyboard scrolling.

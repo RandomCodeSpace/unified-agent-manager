@@ -101,12 +101,12 @@ interface Props {
   /** The newest frame that changed the transcript's items (State.itemSeq): a page read ahead is used only if read after it. */
   itemSeq: number;
   onHistoryReset: (id: string) => void;
-  sheetOpen: boolean;
   expanded: boolean;
   onExpand?: (expanded: boolean) => void;
+  /** Changes covers the page, or not; as it opens (no value) the window decides. */
+  onCover: (cover?: boolean) => void;
   /** Side panels (Changes, Files) sit beside the column (wide) rather than over it. */
   sidePanelInline: boolean;
-  onSheet: (open: boolean, restoreFocus?: boolean) => void;
   /** A request from outside (the unsaved-work confirmation) to open this Thread's Changes, with when it was made. */
   changesRequest?: { id: string; at: number } | null;
   /** The terminal docked under the app (App.tsx): whether it is open, and the toggle that opens it in a Project's folder or closes it. */
@@ -147,11 +147,10 @@ export const Task = memo(
     historyItemSeq,
     itemSeq,
     onHistoryReset,
-    sheetOpen,
     expanded,
     onExpand,
+    onCover,
     sidePanelInline,
-    onSheet,
     changesRequest,
     terminalOpen,
     onTerminal,
@@ -258,11 +257,10 @@ export const Task = memo(
       session,
       live,
       liveItems,
-      historyGeneration,
       active,
-      sheetOpen,
+      expanded,
+      onCover,
       sidePanelInline,
-      onSheet,
       changesRequest,
       scrollerRef: scroller,
     });
@@ -465,10 +463,25 @@ export const Task = memo(
       changes: totals ?? undefined,
       links: linksShown,
     };
-    const { closeSidePanels, openChangesAt, toggleArtifacts, toggleCharts } = panels;
+    const { setPanelsAside, bringPanelsBack, waiting, openChangesAt, toggleArtifacts, toggleCharts } = panels;
     // The Checks row opens Changes at the evidence; every other way opens it at the files, the evidence folded.
     const [evidenceAsked, setEvidenceAsked] = useState(false);
     if (evidenceAsked && !panels.anyMounted) setEvidenceAsked(false);
+    const evidenceOpen = evidenceAsked || !totals;
+    // Held while it has nothing to show, whatever the turn streams.
+    const evidence = useMemo(
+      () =>
+        (turnEvidence.evidence || turnEvidence.error) && (
+          <FinishEvidence
+            evidence={turnEvidence.evidence}
+            error={turnEvidence.error}
+            open={evidenceOpen}
+            items={liveItems}
+            onShowOutput={panels.showOutput}
+          />
+        ),
+      [turnEvidence.evidence, turnEvidence.error, evidenceOpen, liveItems, panels.showOutput],
+    );
     const workActions = useMemo<WorkActions>(
       () => ({
         openChanges: openChangesAt,
@@ -488,10 +501,10 @@ export const Task = memo(
     const [seek, setSeek] = useState<{ section: WorkSection; n: number } | null>(null);
     const openColumn = useCallback(() => {
       if (sidePanelInline) {
-        closeSidePanels();
+        setPanelsAside();
         setColumnOpen(true);
       } else setWorkSheet({ open: true });
-    }, [sidePanelInline, closeSidePanels, setColumnOpen]);
+    }, [sidePanelInline, setPanelsAside, setColumnOpen]);
     const openSection = useCallback(
       (section: WorkSection) => {
         openColumn();
@@ -509,13 +522,16 @@ export const Task = memo(
     const anyOpen = panels.anyOpen;
     const toggleColumn = useCallback(() => {
       if (anyOpen) {
-        closeSidePanels();
+        setPanelsAside();
         setColumnOpen(true);
-      } else setColumnOpen(!columnOpen);
-    }, [anyOpen, closeSidePanels, setColumnOpen, columnOpen]);
+      } else if (waiting) bringPanelsBack();
+      else setColumnOpen(!columnOpen);
+    }, [anyOpen, waiting, setPanelsAside, bringPanelsBack, setColumnOpen, columnOpen]);
     const columnButton = useMemo(
-      () => (sidePanelInline && workShown ? { shown: columnShown, onToggle: toggleColumn } : null),
-      [sidePanelInline, workShown, columnShown, toggleColumn],
+      () =>
+        // Without a column to show it still leads back to what waits behind one.
+        sidePanelInline && (workShown || waiting) ? { shown: columnShown, waiting, onToggle: toggleColumn } : null,
+      [sidePanelInline, workShown, waiting, columnShown, toggleColumn],
     );
     useKeepPlace(scroller);
     const sections = workShown && (
@@ -552,7 +568,7 @@ export const Task = memo(
         {/* The Thread's file context for every surface, not just the transcript: subagent results, the plan, questions, handoff facts and command output link files too. */}
         <SessionContext.Provider value={session.id}>
           <WorkdirContext.Provider value={session.workdir}>
-            <PreviewContext.Provider value={panels.preview.open}>
+            <PreviewContext.Provider value={panels.openFile}>
               <ScrollerContext.Provider value={scroller}>
                 <ArtifactsRevisionContext.Provider value={session.artifacts_revision ?? 0}>
                   <TempRootContext.Provider value={tempRoots}>
@@ -810,20 +826,10 @@ export const Task = memo(
                             session={session}
                             project={project}
                             active={active}
-                            sheetOpen={sheetOpen}
                             expanded={expanded}
                             onExpand={onExpand}
                             sidePanelInline={sidePanelInline}
-                            onSheet={onSheet}
-                            evidence={
-                              <FinishEvidence
-                                evidence={turnEvidence.evidence}
-                                error={turnEvidence.error}
-                                open={evidenceAsked || !totals}
-                                items={liveItems}
-                                onShowOutput={panels.showOutput}
-                              />
-                            }
+                            evidence={evidence}
                             panels={panels}
                           />
                         </TaskColumns>

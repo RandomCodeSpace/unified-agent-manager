@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { readJSON, writeJSON } from './storage';
 
 /** The chat column keeps at least this much room beside an inline panel. */
@@ -9,7 +9,7 @@ const STEP = 16;
 
 export interface Resizable {
   /** Put on the panel; its size is the `--panel-w` (or, for a bottom panel, `--panel-h`) custom property set here through CSSOM (no inline markup). */
-  panelRef: (panel: HTMLElement | null) => void;
+  panelRef: (panel: HTMLElement | null) => (() => void) | undefined;
   width: number;
   wide: boolean;
   toggleWide: () => void;
@@ -61,7 +61,6 @@ export function useResizable(
   const width = wide ? Math.min(max, Math.max(normal + 160, Math.round(room * 0.45))) : normal;
   // `from` is what had focus before the press moved it to the handle; the drag hands it back.
   const drag = useRef<{ at: number; w: number; from: Element | null } | null>(null);
-  const at = (e: PointerEvent<HTMLElement>) => (y ? e.clientY : e.clientX);
   const cursor = y ? 'cursor-row-resize' : 'cursor-col-resize';
 
   useLayoutEffect(() => {
@@ -81,8 +80,13 @@ export function useResizable(
   // Returning from a sheet creates a new element even when the width is unchanged.
   const panelRef = useCallback(
     (node: HTMLElement | null) => {
+      if (!node) return;
       panel.current = node;
-      if (node) apply(width);
+      apply(width);
+      return () => {
+        // The panel behind another leaves after that one came.
+        if (panel.current === node) panel.current = null;
+      };
     },
     [width, apply],
   );
@@ -98,68 +102,79 @@ export function useResizable(
     [minWidth, max, apply, storageKey, fallback],
   );
 
-  const handleProps: Resizable['handleProps'] = {
-    ref: useCallback(
-      (handle: HTMLElement | null) => {
-        if (handle || !drag.current) return;
-        drag.current = null;
-        document.body.classList.remove(cursor, 'select-none');
+  const handleRef = useCallback(
+    (handle: HTMLElement | null) => {
+      if (handle || !drag.current) return;
+      drag.current = null;
+      document.body.classList.remove(cursor, 'select-none');
+    },
+    [cursor],
+  );
+  // One value until the size changes: every panel reads it, also those behind the one in front.
+  return useMemo<Resizable>(() => {
+    const at = (e: PointerEvent<HTMLElement>) => (y ? e.clientY : e.clientX);
+    return {
+      panelRef,
+      width,
+      min: minWidth,
+      max,
+      wide,
+      toggleWide: () => setWide((v) => !v),
+      handleProps: {
+        ref: handleRef,
+        role: 'separator',
+        tabIndex: 0,
+        'aria-orientation': y ? 'horizontal' : 'vertical',
+        'aria-valuenow': width,
+        'aria-valuemin': minWidth,
+        'aria-valuemax': max,
+        'aria-label': 'Resize panel',
+        onPointerDown: (e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { at: at(e), w: width, from: document.activeElement };
+          document.body.classList.add(cursor, 'select-none');
+        },
+        onPointerMove: (e) => {
+          if (!drag.current) return;
+          apply(clamp(drag.current.w + (drag.current.at - at(e)), minWidth, max));
+        },
+        onPointerUp: (e) => {
+          if (!drag.current) return;
+          const w = clamp(drag.current.w + (drag.current.at - at(e)), minWidth, max);
+          restoreFocus(drag.current.from, e.currentTarget);
+          drag.current = null;
+          document.body.classList.remove(cursor, 'select-none');
+          if (w === width) apply(width);
+          else commit(w);
+        },
+        onPointerCancel: (e) => {
+          if (!drag.current) return;
+          restoreFocus(drag.current.from, e.currentTarget);
+          drag.current = null;
+          document.body.classList.remove(cursor, 'select-none');
+          apply(width);
+        },
+        onKeyDown: (e) => {
+          const step = e.shiftKey ? STEP * 4 : STEP;
+          let next: number | null = null;
+          if (e.key === (y ? 'ArrowUp' : 'ArrowLeft')) next = width + step;
+          else if (e.key === (y ? 'ArrowDown' : 'ArrowRight')) next = width - step;
+          else if (e.key === 'Home') next = max;
+          else if (e.key === 'End') next = minWidth;
+          else if (e.key === 'Enter') {
+            e.preventDefault();
+            commit(null);
+            return;
+          }
+          if (next === null) return;
+          e.preventDefault();
+          commit(next);
+        },
+        onDoubleClick: () => commit(null),
       },
-      [cursor],
-    ),
-    role: 'separator',
-    tabIndex: 0,
-    'aria-orientation': y ? 'horizontal' : 'vertical',
-    'aria-valuenow': width,
-    'aria-valuemin': minWidth,
-    'aria-valuemax': max,
-    'aria-label': 'Resize panel',
-    onPointerDown: (e) => {
-      if (e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { at: at(e), w: width, from: document.activeElement };
-      document.body.classList.add(cursor, 'select-none');
-    },
-    onPointerMove: (e) => {
-      if (!drag.current) return;
-      apply(clamp(drag.current.w + (drag.current.at - at(e)), minWidth, max));
-    },
-    onPointerUp: (e) => {
-      if (!drag.current) return;
-      const w = clamp(drag.current.w + (drag.current.at - at(e)), minWidth, max);
-      restoreFocus(drag.current.from, e.currentTarget);
-      drag.current = null;
-      document.body.classList.remove(cursor, 'select-none');
-      if (w === width) apply(width);
-      else commit(w);
-    },
-    onPointerCancel: (e) => {
-      if (!drag.current) return;
-      restoreFocus(drag.current.from, e.currentTarget);
-      drag.current = null;
-      document.body.classList.remove(cursor, 'select-none');
-      apply(width);
-    },
-    onKeyDown: (e) => {
-      const step = e.shiftKey ? STEP * 4 : STEP;
-      let next: number | null = null;
-      if (e.key === (y ? 'ArrowUp' : 'ArrowLeft')) next = width + step;
-      else if (e.key === (y ? 'ArrowDown' : 'ArrowRight')) next = width - step;
-      else if (e.key === 'Home') next = max;
-      else if (e.key === 'End') next = minWidth;
-      else if (e.key === 'Enter') {
-        e.preventDefault();
-        commit(null);
-        return;
-      }
-      if (next === null) return;
-      e.preventDefault();
-      commit(next);
-    },
-    onDoubleClick: () => commit(null),
-  };
-
-  return { panelRef, width, min: minWidth, max, wide, toggleWide: () => setWide((v) => !v), handleProps };
+    };
+  }, [panelRef, handleRef, apply, commit, cursor, y, width, minWidth, max, wide]);
 }
 
 function maxHeight(min: number): number {

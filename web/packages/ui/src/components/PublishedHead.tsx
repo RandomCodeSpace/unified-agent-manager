@@ -1,4 +1,4 @@
-import { AppWindow, ChevronDown, Download, Ellipsis, ExternalLink, RotateCw, Trash2, X } from 'lucide-react';
+import { AppWindow, ChevronDown, Download, Ellipsis, ExternalLink, RotateCw, Trash2 } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError } from '../api';
@@ -9,7 +9,7 @@ import { Note } from './common';
 import { Button, buttonVariants } from './ui/button';
 import { AlertDialog, useConfirm } from './ui/dialog';
 import { Menu } from './ui/menu';
-import { PanelHeader, usePanelWidth } from './ui/side-panel';
+import { PanelClose, PanelHeader, usePanelWidth } from './ui/side-panel';
 import { Tip } from './ui/tooltip';
 
 /**
@@ -86,11 +86,18 @@ export function PublishedHead({
   };
   return (
     <>
-      <PanelHeader>
-        <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        <h2 className="min-w-0 truncate text-title text-ink" title={target.description}>
-          {target.name}
-        </h2>
+      <PanelHeader
+        ownWidth
+        title={
+          <>
+            <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />
+            <h2 className="min-w-0 truncate text-title text-ink" title={target.description}>
+              {target.name}
+            </h2>
+          </>
+        }
+        end={<PanelClose ref={closeButton} label="Close preview" onClick={onClose} />}
+      >
         {versions.some((v) => v.version !== published.version) ? (
           <Menu.Root>
             <Menu.Trigger
@@ -178,9 +185,6 @@ export function PublishedHead({
             )}
           </Menu.Content>
         </Menu.Root>
-        <Button ref={closeButton} size="icon-md" className="text-muted" aria-label="Close preview" onClick={onClose}>
-          <X />
-        </Button>
       </PanelHeader>
       {gone && (
         <Note tone="warn" role="status" className="px-3 pb-2">

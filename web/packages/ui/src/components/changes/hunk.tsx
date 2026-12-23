@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 import { MessageSquarePlus, Undo2 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { hunkText } from '../../lib/lens';
@@ -6,20 +6,21 @@ import type { ReviewComment } from '../../lib/review';
 import { Highlighted } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { CommentBox, type Written } from './comments';
+import { CommentBox } from './comments';
 import { changedWords, numberedLines, type Anchor, type DiffHunk, numbersAt, type QuietDiff } from './patch';
+import type { CommentDrafts } from './useReview';
 
 /** What the rows of a diff can do besides showing it: comments on their lines and Revert on each hunk. */
 export interface LineNotes {
   /** The id of the comment glyph drawn once above the rows. */
   glyph: string;
+  /** The comments of the file, each at the line it is on now. */
   comments: ReviewComment[];
-  draft: Anchor | null;
-  /** What is written of the draft. */
-  written: RefObject<Written>;
+  /** Those that are being written, likewise. */
+  writing: ReviewComment[];
+  drafts?: CommentDrafts;
   open?: (anchor: Anchor) => void;
-  save: (body: string) => void;
-  cancel: () => void;
+  save: (comment: ReviewComment) => void;
   remove?: (id: string) => void;
   /** Reverts hunk `hi` from its patch text. */
   revert?: (hi: number, text: string) => void;
@@ -212,15 +213,16 @@ export function renderHunk(
         </tr>,
       );
     }
-    if (notes.draft?.side === anchor.side && notes.draft.line === anchor.line) {
+    for (const c of notes.writing) {
+      if (!notes.drafts || c.side !== anchor.side || c.line !== anchor.line) continue;
       rows.push(
-        <tr key={`d-${hi}-${li}`} className="note">
+        <tr key={`d-${hi}-${li}-${c.id}`} className="note">
           <td colSpan={3} className="px-2 py-1 font-sans whitespace-normal">
             <CommentBox
               label={label ?? 'Comment'}
-              textRef={notes.written}
-              onSave={notes.save}
-              onCancel={notes.cancel}
+              id={c.id}
+              drafts={notes.drafts}
+              onSave={(body) => notes.save({ ...c, body })}
             />
           </td>
         </tr>,
