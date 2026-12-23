@@ -14,6 +14,7 @@ import { AttachButton } from './AttachButton';
 import { ModelPicker, ModelValue } from './ModelPicker';
 import { AnswerButton, NoSendButton, SendButton, type HeldMessage, type SendHandlers } from './SendButton';
 import { PermissionMenu } from './PermissionMenu';
+import { ReadOnlyValues } from './ReadOnlyValues';
 import { StopButton, StopMenu } from './StopButton';
 import { ToolsButton } from './ToolsButton';
 import { secretOf, type ComposerTask } from './shared';
@@ -160,10 +161,13 @@ function ControlRow({
   const { session, newTask, subagent, locked } = task;
   const settledRow = locked && !subagent;
   const settingsLocked = !!busy || locked;
+  const permission = (
+    <PermissionMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
+  );
   const aside = message.cmdName === ASIDE_COMMAND && message.asideOK;
   // A narrow phone shows the ring without its number beside Stop or a risk's word, and no ring at all while the actions
   // need the most room: Stop, Send and Send's menu, or the word for an aside.
-  const tight = stop.shown || settings.mode !== 'safe' || settings.modeUnknown || settings.autopilot;
+  const tight = settledRow || stop.shown || settings.mode !== 'safe' || settings.modeUnknown || settings.autopilot;
   const crowded = aside || (stop.shown && rules.twoChoices && !rules.cannotSubmit);
   return (
     // Its own width folds it, a phone's or a conversation's beside a panel: what is left keeps its words whole.
@@ -175,12 +179,9 @@ function ControlRow({
     >
       {settledRow && (
         <>
-          <span className="mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink @max-[20.5rem]/toolbar:mr-0">
+          <span className="mr-1.5 flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
             <Archive aria-hidden="true" className="size-3.5 text-muted @max-md/toolbar:hidden" />
-            {/* On the narrowest phones the action's name says it: Reopen, Unarchive. */}
-            <span className="@max-[20.5rem]/toolbar:sr-only">
-              {session.stage === 'settled' ? 'Settled' : 'Archived'}
-            </span>
+            {session.stage === 'settled' ? 'Settled' : 'Archived'}
           </span>
           <Button size="sm" variant="secondary" loading={reopen.busy} onClick={reopen.reopen}>
             <ArchiveRestore />
@@ -202,17 +203,28 @@ function ControlRow({
       ) : (
         <>
           {settledRow ? (
-            <ModelValue settings={settings} contextSizes={!!session.capabilities.context_size} />
+            // A narrow row has its state and Reopen first, and the values behind one button.
+            <>
+              <span className="@min-md/toolbar:hidden">
+                <ReadOnlyValues task={task} settings={settings} project={project} />
+              </span>
+              <span className="contents @max-md/toolbar:hidden">
+                <ModelValue settings={settings} contextSizes={!!session.capabilities.context_size} />
+                {permission}
+              </span>
+            </>
           ) : (
-            <ModelPicker
-              task={task}
-              settings={settings}
-              disabled={settingsLocked}
-              busy={!!busy}
-              onSettings={choices.onSettings}
-            />
+            <>
+              <ModelPicker
+                task={task}
+                settings={settings}
+                disabled={settingsLocked}
+                busy={!!busy}
+                onSettings={choices.onSettings}
+              />
+              {permission}
+            </>
           )}
-          <PermissionMenu task={task} settings={settings} choices={choices} execution={execution} busy={!!busy} />
         </>
       )}
       {/* The room the row leaves, for the ring and then the branch. The branch gives way first, to its glyph with its name
@@ -232,7 +244,10 @@ function ControlRow({
         </Tools>
         <span
           data-composer-foot=""
-          className="flex min-w-0 items-center not-empty:min-w-11 @max-[7rem]/room:hidden @max-[11rem]/room:[&_.truncate]:sr-only"
+          className={cn(
+            'flex min-w-0 items-center not-empty:min-w-11 @max-[7rem]/room:hidden @max-[11rem]/room:[&_.truncate]:sr-only',
+            settledRow && '@max-md/toolbar:hidden',
+          )}
         >
           {project && !newTask && <PlaceFoot session={session} project={project} />}
         </span>

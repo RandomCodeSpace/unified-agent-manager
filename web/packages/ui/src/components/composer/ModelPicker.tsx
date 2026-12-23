@@ -158,7 +158,7 @@ export function ModelValue({
       >
         <ModelIcon model={model} fallback={NO_ICON} />
         <span className="truncate">{modelLabel}</span>
-        {effort && <span className="shrink-0 @max-md/toolbar:hidden">{effortLabel(effort)}</span>}
+        {effort && <span className="shrink-0">{effortLabel(effort)}</span>}
       </button>
     </Tip>
   );

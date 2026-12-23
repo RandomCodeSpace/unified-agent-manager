@@ -106,6 +106,10 @@ model's name becomes shorter. On a phone, Safe is the shield alone, and
 Autopilot beside **Allow all** is an arrows sign. While a turn runs and
 you type on a very small phone, the ring waits until you send.
 
+A settled or archived Thread is read-only: its row shows the state and
+**Reopen** or **Unarchive** first. In a narrow row, the model, the effort,
+the permission and the branch are behind one button.
+
 Model and agent usage can describe the same requests, so avoid adding
 those totals together. See [[guide/usage-and-budgets]].
 

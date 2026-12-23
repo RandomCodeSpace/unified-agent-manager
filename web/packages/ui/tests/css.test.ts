@@ -282,7 +282,7 @@ const LOOKS = [
   ],
   [
     'components/composer/ComposerToolbar.tsx',
-    /data-composer-foot=""\s+className="[^"]*@max-\[7rem\]\/room:hidden @max-\[11rem\]\/room:\[&_\.truncate\]:sr-only\b/,
+    /data-composer-foot=""\s+className=\{cn\(\s*'[^']*@max-\[7rem\]\/room:hidden @max-\[11rem\]\/room:\[&_\.truncate\]:sr-only'/,
     'in a narrow composer the branch gives way first: to its glyph, with its name for screen readers, then whole',
   ],
   [
