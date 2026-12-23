@@ -58,13 +58,37 @@ test('a Thread that cannot ship has no Ship', async () => {
   expect((await openMenu(user, 'Thread actions')).queryByRole('menuitem', { name: /Ship|shipping/ })).toBeNull();
 });
 
-test('a stuck Ship says Ship stuck on the header and the sidebar row, and counts', async () => {
-  seed({ ship: { state: 'needs_you', reason: 'failed: unit', base: 'main' } });
-  await openTask(TASK);
-  const bar = screen.getByRole('group', { name: 'State: Ship stuck' });
-  expect(within(bar).getByText('Ship stuck').title).toBe('failed: unit');
-  const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
-  expect(within(row).getByText('Ship stuck').classList.contains('sr-only')).toBe(false);
+test.each(['completed', 'interrupted', 'failed'])(
+  'a stuck Ship says Ship stuck on the header and the sidebar row of a Thread that is %s',
+  async (state) => {
+    seed({ state, ship: { state: 'needs_you', reason: 'failed: unit', base: 'main' } });
+    await openTask(TASK);
+    const bar = screen.getByRole('group', { name: 'State: Ship stuck' });
+    expect(within(bar).getByText('Ship stuck').title).toBe('failed: unit');
+    const row = (await sidebar()).getAllByRole('button', { name: /Chart this month's commits/ })[0];
+    expect(within(row).getByText('Ship stuck').classList.contains('sr-only')).toBe(false);
+  },
+);
+
+test('a new click on a stuck Ship accepts the commits of others it names; it can still be stopped', async () => {
+  seed({
+    ship_base: 'main',
+    ship: {
+      state: 'needs_you',
+      reason: '2 new commits on the request are not from this Thread',
+      theirs: 2,
+      base: 'main',
+    },
+  });
+  const ship = vi.spyOn(api, 'ship');
+  const { user } = await openTask(TASK);
+  const menu = await openMenu(user, 'Thread actions');
+  expect(menu.getByRole('menuitem', stopItem)).toBeTruthy();
+  await user.click(menu.getByRole('menuitem', { name: 'Ship…' }));
+  const ask = await confirmation();
+  expect(ask.textContent).toContain('The request has 2 commits that are not from this thread. Ship accepts them.');
+  await user.click(within(ask).getByRole('button', { name: 'Ship' }));
+  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true));
 });
 
 const url = 'https://gitlab.example.com/group/repo/-/merge_requests/5';

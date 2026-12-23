@@ -8,7 +8,18 @@ const WAITING: Record<string, string> = {
   policy: 'Waiting: blocked by a rule',
 };
 
-/** What a Thread with a stuck Ship says in place of Finished. */
+const FIXING: Record<string, string> = {
+  discussions: 'Answering review',
+  commits: 'Pushing commits',
+  files: 'Checking changed files',
+};
+const HELD = {
+  budget: 'On hold: budget reached',
+  stopped: 'On hold: stopped',
+  queue: 'On hold: queue paused',
+};
+
+/** What a Thread with a stuck Ship says in place of its resting state. */
 export const SHIP_STUCK = 'Ship stuck';
 
 /** Whether a Ship is stuck and waits for the owner: the one state that counts as "needs you". */
@@ -16,7 +27,7 @@ export const shipStuck = (s: Pick<SessionSummary, 'ship'>) => s.ship?.state === 
 
 /** "Fixing checks (round 1 of 2)": what the Ship does or waits for now. A stuck one says only that; its reason is a line of its own. */
 export function shipWords(ship: Ship): string {
-  if (ship.held) return ship.held === 'budget' ? 'On hold: budget reached' : 'On hold: stopped';
+  if (ship.held) return HELD[ship.held];
   const round = ship.round ? ` (round ${ship.round} of ${ship.of})` : '';
   switch (ship.state) {
     case 'opening':
@@ -25,7 +36,7 @@ export function shipWords(ship: Ship): string {
       return 'Checks running';
     case 'fixing':
       if (!round) return 'Working on it';
-      return (ship.reason === 'discussions' ? 'Answering review' : 'Fixing checks') + round;
+      return (FIXING[ship.reason ?? ''] ?? 'Fixing checks') + round;
     case 'conflict':
       return `Conflict${round}`;
     case 'waiting':
@@ -33,7 +44,7 @@ export function shipWords(ship: Ship): string {
     case 'ready':
       return 'Ready to merge';
     case 'merging':
-      return 'Merging';
+      return ship.reason === 'refused' ? 'Merge refused, trying again' : 'Merging';
     case 'merged':
       return 'Merged';
     case 'needs_you':

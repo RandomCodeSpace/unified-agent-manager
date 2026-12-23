@@ -11,7 +11,13 @@ import {
 } from './parts';
 
 /** The page's switches, for its line in the list. */
-const PIPELINE_KEYS = ['ci_fix_loop', 'review_feedback', 'merge_when_green', 'gitlab_auto_investigate'] as const;
+const PIPELINE_KEYS = [
+  'ci_fix_loop',
+  'review_feedback',
+  'merge_when_green',
+  'ship',
+  'gitlab_auto_investigate',
+] as const;
 export const pipelinesSummary = (settings: Settings) => onCount(settings, PIPELINE_KEYS);
 
 export function searchPipelines(add: AddSetting, { settings }: SearchSources) {
@@ -36,6 +42,7 @@ export function searchPipelines(add: AddSetting, { settings }: SearchSources) {
     'auto merge automerge squash pull request checks ci',
     !!settings.merge_when_green,
   );
+  add('pipelines', 'ship', 'Ship', 'commit push open merge pull request one click', !!settings.ship);
   add(
     'pipelines',
     'gitlab-auto',
@@ -74,6 +81,14 @@ export function PipelinesPage({ saving, save }: Readonly<Pick<SettingsSave, 'sav
         checked={!!settings.merge_when_green}
         disabled={saving}
         onChange={(merge_when_green) => void save({ merge_when_green })}
+      />
+      <SwitchRow
+        id="ship"
+        label="Ship"
+        help="Offers Ship in a Thread's menu and in Changes. One click has the agent commit, push and open a pull request or merge request. UAM then follows it for that Thread alone, sends failed checks, review comments and conflicts back to the agent, and merges it into its base branch once its checks pass, or only opens it if you choose so. A Ship that runs goes on when you turn this off."
+        checked={!!settings.ship}
+        disabled={saving}
+        onChange={(ship) => void save({ ship })}
       />
       <SwitchRow
         id="gitlab-auto"

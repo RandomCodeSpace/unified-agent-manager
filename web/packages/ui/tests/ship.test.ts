@@ -13,6 +13,8 @@ test('a Ship says where it is in few words', () => {
     [{ state: 'checks' }, 'Checks running'],
     [{ state: 'fixing', ...round }, 'Fixing checks (round 1 of 2)'],
     [{ state: 'fixing', reason: 'discussions', ...round }, 'Answering review (round 1 of 2)'],
+    [{ state: 'fixing', reason: 'commits', ...round }, 'Pushing commits (round 1 of 2)'],
+    [{ state: 'fixing', reason: 'files', ...round }, 'Checking changed files (round 1 of 2)'],
     [{ state: 'fixing' }, 'Working on it'],
     [{ state: 'conflict', round: 2, of: 2 }, 'Conflict (round 2 of 2)'],
     [{ state: 'waiting', reason: 'approval' }, 'Waiting for approval'],
@@ -22,10 +24,12 @@ test('a Ship says where it is in few words', () => {
     [{ state: 'waiting' }, 'Waiting'],
     [{ state: 'ready' }, 'Ready to merge'],
     [{ state: 'merging' }, 'Merging'],
+    [{ state: 'merging', reason: 'refused' }, 'Merge refused, trying again'],
     [{ state: 'merged' }, 'Merged'],
     [{ state: 'needs_you', reason: 'x' }, 'Needs you'],
     [{ state: 'needs_you', held: 'stopped' }, 'On hold: stopped'],
     [{ state: 'checks', held: 'budget' }, 'On hold: budget reached'],
+    [{ state: 'conflict', held: 'queue', ...round }, 'On hold: queue paused'],
   ] as [Partial<Ship>, string][])
     assert.equal(shipWords(ship(extra(state))), words);
 });
@@ -45,11 +49,15 @@ test('only a stuck Ship counts as needs you, and its row says why', () => {
     ]),
     1,
   );
-  assert.deepEqual(taskStatus(stuck, true), {
-    label: 'Finished',
-    text: 'Ship stuck: still failing after 2 rounds: unit',
-    tone: 'attention',
-  });
+  // Whatever its last turn came to: every Thread that does not work now says so.
+  for (const state of ['completed', 'interrupted', 'failed', 'cancelled', 'closed', 'idle'] as const)
+    assert.deepEqual(taskStatus({ ...stuck, state }, true), {
+      label: 'Ship stuck',
+      text: 'Ship stuck: still failing after 2 rounds: unit',
+      tone: 'attention',
+    });
+  assert.equal(taskStatus({ ...stuck, state: 'working' }, true).label, 'Working');
+  assert.equal(taskStatus({ ...stuck, state: 'awaiting_answer' }, true).label, 'Needs answer');
   assert.equal(shipStuck(thread()), false);
   assert.equal(shipping(thread()), false);
   assert.equal(shipping(thread(ship({ state: 'merged' }))), false);

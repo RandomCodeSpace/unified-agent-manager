@@ -532,7 +532,7 @@ func TestShipChecksAgainAfterTheReads(t *testing.T) {
 			return h.m.Delete(h.id)
 		}, http.StatusNotFound},
 		"switched off": {func(h *shipHost) error {
-			_, err := h.m.UpdateSettings(SettingsPatch{Ship: new(false)})
+			_, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ship": false}})
 			return err
 		}, http.StatusConflict},
 	} {

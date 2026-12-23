@@ -1,15 +1,14 @@
 import { useCallback, useState } from 'react';
 import type { SessionSummary } from '../api';
-import { shipAction, useTaskActions } from './taskActions';
+import { shipActions, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { AlertDialog, rowAnchor } from './ui/dialog';
 
-/** Ship, or Stop shipping, in the head of Changes; nothing for a Thread that cannot ship. A narrow panel keeps the glyph. */
+/** Ship and Stop shipping in the head of Changes; nothing for a Thread that cannot ship. A narrow panel keeps the glyphs. */
 export function ShipButton({ session }: Readonly<{ session: SessionSummary }>) {
-  const action = shipAction(session, useTaskActions());
-  if (!action) return null;
-  return (
+  return shipActions(session, useTaskActions()).map((action) => (
     <Button
+      key={action.key}
       size="md"
       aria-label={action.label}
       title={action.label}
@@ -20,7 +19,7 @@ export function ShipButton({ session }: Readonly<{ session: SessionSummary }>) {
       {action.icon}
       <span className="@max-[520px]/changes:sr-only">{action.label}</span>
     </Button>
-  );
+  ));
 }
 
 /** The Thread Ship asks about and the control that asked, for the confirmation's place. */
@@ -51,6 +50,10 @@ export function ShipDialog({
 >) {
   if (!target) return null;
   const { session, anchor } = target;
+  const theirs = session.ship?.theirs;
+  const accept = theirs
+    ? `The request has ${theirs} ${theirs === 1 ? 'commit that is' : 'commits that are'} not from this thread. Ship accepts them. `
+    : '';
   const go = (merge: boolean) => {
     onOpenChange(false);
     onShip(session.id, merge);
@@ -62,7 +65,7 @@ export function ShipDialog({
       onClosed={onClosed}
       anchor={anchor}
       title="Ship this thread?"
-      description={`The agent commits this thread's work, pushes ${session.branch} and opens a request into ${session.ship_base}. UAM merges it when its checks pass. You allow the push and the merge now, in every permission mode.`}
+      description={`${accept}The agent commits this thread's work, pushes ${session.branch} and opens a request into ${session.ship_base}. UAM merges it when its checks pass. You allow the push and the merge now, in every permission mode.`}
       confirmLabel="Ship"
       danger={false}
       onConfirm={() => go(true)}

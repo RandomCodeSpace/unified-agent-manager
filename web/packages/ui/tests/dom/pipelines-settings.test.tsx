@@ -45,13 +45,14 @@ describe('Pipelines & reviews', () => {
     ).toBe('true');
   });
 
-  test('Send review comments back and Merge when green are off by default and save on, each alone', async () => {
+  test('Send review comments back, Merge when green and Ship are off by default and save on, each alone', async () => {
     const { user, section } = await opened();
     const fetch = vi.spyOn(window, 'fetch');
     onTestFinished(() => fetch.mockRestore());
     for (const [name, body] of [
       ['Send review comments back to the Thread', '{"review_feedback":true}'],
       ['Merge when green', '{"merge_when_green":true}'],
+      ['Ship', '{"ship":true}'],
     ]) {
       const toggle = section.getByRole('switch', { name });
       expect(toggle.getAttribute('aria-checked')).toBe('false');
@@ -70,6 +71,12 @@ describe('Pipelines & reviews', () => {
         section.getByRole('switch', { name: 'Merge when green' }).getAttribute('aria-describedby')!,
       )?.textContent,
     ).toMatch(/never forced, never as an admin, never past a rule/);
+    const ship = section.getByRole('switch', { name: 'Ship' });
+    expect(document.getElementById(ship.getAttribute('aria-describedby')!)?.textContent).toMatch(
+      /goes on when you turn this off/,
+    );
+    await user.click(ship);
+    await waitFor(() => expect(ship.getAttribute('aria-checked')).toBe('false'));
   });
 
   test('Investigate failed GitLab pipelines saves on and off', async () => {

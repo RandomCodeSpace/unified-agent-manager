@@ -920,6 +920,8 @@ export interface Settings {
   ci_fix_loop?: boolean;
   /** Whether new comments of unresolved review threads on a Thread's open pull or merge request are sent back to it as a uam turn, each comment once; absent while off, the default. */
   review_feedback?: boolean;
+  /** Whether Threads offer Ship, which takes one Thread's work to a merged pull or merge request; absent while off, the default. */
+  ship?: boolean;
   /** Whether a Thread's pull or merge request is squash-merged once it is mergeable with its checks passed, no review thread is unresolved and the Thread is idle on its head; absent while off, the default. */
   merge_when_green?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */

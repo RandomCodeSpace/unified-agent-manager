@@ -51,7 +51,7 @@ import {
   useMedia,
   type StatusWord,
 } from '../common';
-import { canRename, shipAction, taskMenuItems, useTaskActions } from '../taskActions';
+import { canRename, shipActions, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { PHONE } from '../ui/dialog';
 import { Menu, type ActionItem } from '../ui/menu';
@@ -114,6 +114,7 @@ function headerState(
   if (session.waiting) return { word: WAITING, detail: waitingWhy(session.waiting) };
   // Working is a still dot in its tone: the one moving mark in the pane is the strip's live line.
   if (turnBusy(state)) icon = <span aria-hidden="true" className="mx-1 size-1.5 rounded-full bg-activity" />;
+  if (!turnBusy(state) && shipStuck(session)) return { word: SHIP_STUCK, detail: session.ship?.reason };
   if (state === 'working' && session.budget?.wrapping_up) {
     detail = 'Wrapping up: budget reached, tools are denied and the agent is writing a handoff';
   } else if (stop) {
@@ -136,9 +137,6 @@ function headerState(
     // Held at its budget: no reply runs until the budget changes (lib/tasks taskStatus).
     word = BUDGET_REACHED;
     detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ') || undefined;
-  } else if (state === 'completed' && shipStuck(session)) {
-    word = SHIP_STUCK;
-    detail = session.ship?.reason;
   } else if (state === 'completed' && (failures || commandsLeft(session))) {
     detail = [failures, commandsLeft(session)].filter(Boolean).join(' · ');
   } else if (state === 'completed' && session.settle_suggestion) {
@@ -233,7 +231,11 @@ function HeaderState({
     );
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
-  const status = stopped ? 'Stopped' : shown.word === WAITING ? WAITING : STATE_LABELS[state];
+  const status = stopped
+    ? 'Stopped'
+    : shown.word === WAITING || shown.word === SHIP_STUCK
+      ? shown.word
+      : STATE_LABELS[state];
   return (
     <StateLabel
       status={status as StatusWord}
@@ -301,8 +303,7 @@ export const TaskHeader = memo(
       });
     } else if (evidence)
       work.push({ key: 'changes', label: 'Evidence', icon: <FileDiff />, takesFocus: true, onSelect: onOpenChanges });
-    const ship = shipAction(session, actions);
-    if (ship) work.push(ship);
+    work.push(...shipActions(session, actions));
     // The server fills the Project's branch link with the Thread's branch, or origin's default one while it is not pushed.
     const branchHref = session.branch_link_url;
     const branch = session.branch ?? project?.branch;

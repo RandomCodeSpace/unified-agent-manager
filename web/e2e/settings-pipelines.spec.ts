@@ -7,6 +7,7 @@ const SWITCHES = [
   ['Send failed pipelines back to the Thread', 'ci_fix_loop'],
   ['Send review comments back to the Thread', 'review_feedback'],
   ['Merge when green', 'merge_when_green'],
+  ['Ship', 'ship'],
   ['Investigate failed GitLab pipelines', 'gitlab_auto_investigate'],
 ] as const;
 const KEYS = SWITCHES.map(([, key]) => key);
@@ -72,7 +73,7 @@ test.describe('on a phone', () => {
     try {
       await page.goto('/#settings');
       const row = rail(page).getByRole('button', { name: 'Pipelines & reviews', exact: true });
-      await expect(row).toHaveAccessibleDescription('0 of 4 on');
+      await expect(row).toHaveAccessibleDescription('0 of 5 on');
       await row.tap();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pipelines & reviews · Settings');
       for (const [name] of SWITCHES) {
@@ -97,7 +98,7 @@ test.describe('on a phone', () => {
       await expect(merge).toBeChecked();
       await page.getByRole('button', { name: 'All settings' }).tap();
       await expect(row).toBeFocused();
-      await expect(row).toHaveAccessibleDescription('1 of 4 on');
+      await expect(row).toHaveAccessibleDescription('1 of 5 on');
     } finally {
       await restore();
     }

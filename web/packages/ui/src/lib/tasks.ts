@@ -191,6 +191,7 @@ type TaskStatus = {
     | typeof WAITING
     | 'Finished'
     | 'Retrying'
+    | 'Ship stuck'
     | 'Error'
     | 'Interrupted'
     | 'Stopped'
@@ -216,7 +217,6 @@ function finishedStatus(s: SessionSummary, unread: boolean): TaskStatus {
   const left = commandsLeft(s);
   const tail = left ? ` · ${left}` : '';
   if (s.budget?.reached) return { label: 'Finished', text: BUDGET_REACHED + tail, tone: 'warning' };
-  if (shipStuck(s)) return { label: 'Finished', text: `${SHIP_STUCK}: ${s.ship?.reason}${tail}`, tone: 'attention' };
   if (unread)
     return {
       label: 'Finished',
@@ -282,6 +282,9 @@ export function taskStatus(
   if (input) return input;
   if (s.waiting) return { label: WAITING, text: `${WAITING} · ${waitingWhy(s.waiting)}`, tone: 'muted' };
   const state = shownState(s);
+  // A stuck Ship asks for you in any Thread that does not work now.
+  if (shipStuck(s) && state !== 'working' && state !== 'starting')
+    return { label: SHIP_STUCK, text: `${SHIP_STUCK}: ${s.ship?.reason}`, tone: 'attention' };
   switch (state) {
     case 'starting':
       return {

@@ -247,7 +247,7 @@ describe('settings', () => {
       worktrees: '64 GB free · 16%',
       archived: undefined,
       git: undefined,
-      pipelines: '0 of 4 on',
+      pipelines: '0 of 5 on',
       models: '7 of 7 in the menus',
       'background-ai': 'Utility model: GPT-5 mini',
       providers: 'openrouter · 1 model',
