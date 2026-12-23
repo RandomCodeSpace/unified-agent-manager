@@ -5,7 +5,7 @@ summary: Architectural decision to remove the separate UAM planner subsystem.
 status: current
 topics: [adr, planner, architecture]
 covers:
-  - internal/web/planner_leftovers.go
+  - internal/store/store.go
 ---
 
 # ADR 0007: Remove the planner
@@ -43,14 +43,25 @@ own plan mode is a separate feature and stays.
 A settings file with the `planner` switch and Task records with the
 planner's `retired` mark still load; both keys drop on the next save.
 
-At startup uam deletes the planner's files beside `sessions.json` in
-`~/.config/uam/` (or `$UAM_CONFIG_DIR/`): `board.db` with `board.db-wal` and
-`board.db-shm`, and the lane worktrees under `lanes/`. It reads each lane's
-repository from the lane's `.git` file and, once the lane is gone, runs
-`git worktree prune` there so the repository forgets it. It removes only
-regular files and a real `lanes` folder, never through a symlink, and a
-failure is logged without stopping startup. This one-time cleanup can be
-dropped in a later release.
+Releases v0.17.0 to v0.24.40-beta.27 deleted the planner's files at startup.
+Later releases have no such cleanup. After an update directly from v0.16.0 or
+older, these files stay beside `sessions.json` in `~/.config/uam/` (or
+`$UAM_CONFIG_DIR/`): `board.db` with `board.db-wal` and `board.db-shm`, and
+the lane worktrees under `lanes/`. uam does not read them. To remove them,
+first look for work in each lane that is not committed or merged:
+
+```sh
+cd ~/.config/uam
+for lane in lanes/*/*/; do echo "$lane"; git -C "$lane" status --short --branch; done
+```
+
+Copy or commit what you still need. Then delete the files, and let each
+Project's repository forget its lanes:
+
+```sh
+rm -rf lanes board.db board.db-wal board.db-shm
+git -C <project folder> worktree prune
+```
 
 The branches the planner created in a Project's repository stay: the
 integration branch `uam-plan-<id>` and attempt branches
