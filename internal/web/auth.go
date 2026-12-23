@@ -172,7 +172,8 @@ func cookieMAC(key []byte, host, exp, nonce string) string {
 // knownCookie derives the cookie of a browser that signed in, for the
 // request host until exp (Unix seconds). It opens nothing: sign-in attempts
 // with it are counted apart from everyone else's (signInLimiter). It stays
-// after Log out, and a new token ends it as it ends a session.
+// after Log out. A new signing key (signOutOthers) ends every one, that of the
+// browser that asked for it too: it gets a new one when it signs in again.
 func knownCookie(key []byte, host string, exp int64) string {
 	e, nonce := strconv.FormatInt(exp, 10), rand.Text()
 	return e + "." + nonce + "." + knownMAC(key, host, e, nonce)

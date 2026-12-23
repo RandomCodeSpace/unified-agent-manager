@@ -215,6 +215,64 @@ func TestKnownBrowserSignsInWhileOthersAreLimited(t *testing.T) {
 	}
 }
 
+// A new signing key ends every known mark: that of a signed-out browser and
+// that of the browser that asked, which gets a new one at its next sign-in. A
+// sign-in can come in while the key changes.
+func TestNewSigningKeyEndsTheKnownMarks(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{signOutOthersPath, newAccessTokenPath} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestServer(t, ServerConfig{})
+			signIn := func(token string) (session, known reqOpt) {
+				cookies := ts.want(t, http.StatusNoContent, http.MethodPost, "/api/login", `{"token":"`+token+`"}`).Result().Cookies()
+				return func(r *http.Request) { r.AddCookie(cookies[0]) }, func(r *http.Request) { r.AddCookie(cookies[1]) }
+			}
+			isKnown := func(mark reqOpt) bool {
+				r := signInRequest("192.0.2.1:1000")
+				r.Host = testHost
+				mark(r)
+				return ts.srv.knownBrowser(r) != ""
+			}
+			mine, myMark := signIn(testToken)
+			_, otherMark := signIn(testToken)
+			if !isKnown(myMark) || !isKnown(otherMark) {
+				t.Fatal("a browser that signed in is not known")
+			}
+			trying, changed, tried := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(tried)
+				for i := 0; ; i++ {
+					ts.do(http.MethodPost, "/api/login", `{"token":"wrong"}`, myMark, func(r *http.Request) { r.RemoteAddr = "192.0.2.9:1000" })
+					if i == 0 {
+						close(trying)
+					}
+					select {
+					case <-changed:
+						return
+					default:
+					}
+				}
+			}()
+			<-trying
+			token := testToken
+			if path == newAccessTokenPath {
+				token = ts.newToken(t, mine)
+			} else {
+				ts.want(t, http.StatusNoContent, http.MethodPost, path, "{}", mine)
+			}
+			close(changed)
+			<-tried
+			if isKnown(myMark) || isKnown(otherMark) {
+				t.Error("a mark of the old key is still known")
+			}
+			if _, mark := signIn(token); !isKnown(mark) {
+				t.Error("a browser that signed in with the new key is not known")
+			}
+		})
+	}
+}
+
 // Correct tokens leave the room for all clients together as it was.
 func TestSignInSuccessesDoNotUseTheSharedLimit(t *testing.T) {
 	t.Parallel()

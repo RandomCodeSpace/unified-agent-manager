@@ -263,7 +263,8 @@ wrong tokens from one address, or in total, block sign-in for up to ten
 minutes. A browser that signed in before has its own limit, so other
 people's wrong tries do not block it. UAM knows it by a second cookie,
 which gives no access. It lasts a year from the sign-in, also after Log
-out, and ends with a new token.
+out. It ends when you sign out all other browsers or make a new token, in
+every browser until its next sign-in.
 
 If `uam web status` reports an unauthenticated legacy service, run
 `uam web stop`, then `uam web`. UAM refuses to reuse that service.
