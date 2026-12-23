@@ -67,8 +67,8 @@ export function useFilePreview(
       onOpen();
       let next: PreviewSelection = { owner, target };
       setSelection(next);
-      // A file's image shows at once, and is asked for as well: only that tells that it is gone.
-      if ((target.image && !target.frameable) || target.folder !== undefined) return;
+      // An image shows at once; one that is a file is asked for as well.
+      if ((target.image && !target.file) || target.folder !== undefined) return;
       const load = async () => {
         let metadata: PreviewMetadata | undefined;
         if (target.tempPath !== undefined) {

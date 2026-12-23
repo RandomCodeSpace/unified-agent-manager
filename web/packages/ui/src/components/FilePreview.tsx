@@ -165,7 +165,8 @@ function FolderList({
           src={image.url}
           alt={image.name}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {from && <p className="mr-auto text-caption text-muted">{projectPlace(from)}</p>}
               <a
                 href={image.url}
                 target="_blank"
@@ -227,7 +228,9 @@ export function FilePreview({
   const api = useApi();
   const closeButton = useRef<HTMLButtonElement>(null);
   const { target, file, error } = selection;
-  const lens = useLens(sessionId, workdir, target.path, changes, file?.kind === 'text' ? file.text : undefined);
+  // The marks and Revert are those of the Thread's own file, not of the Project's under the same path.
+  const own = file?.fromProject ? undefined : target.path;
+  const lens = useLens(sessionId, workdir, own, changes, file?.kind === 'text' ? file.text : undefined);
   const [focus, setFocus] = useState(0);
   const at = lens?.changes.length ? Math.min(focus, lens.changes.length - 1) : -1;
   const [reverting, setReverting] = useState(false);
@@ -548,7 +551,9 @@ export function FilePreview({
         </p>
         {temporary && <Note>{limitation}</Note>}
         {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
-        {target.alone && framed && <Note>Only this file is open. The page does not have the files beside it.</Note>}
+        {(target.alone || file?.fromProject) && framed && (
+          <Note>Only this file is open. The page does not have the files beside it.</Note>
+        )}
         {body}
       </div>
       {lens && lens.changes.length > 0 && (

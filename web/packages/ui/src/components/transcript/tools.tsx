@@ -4,7 +4,7 @@ import type { Interaction, Item, NativeFileEdit, ToolStatus } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
-import { hintPath } from '../../lib/filePaths';
+import { hintPath, nameTails, tailOf } from '../../lib/filePaths';
 import { localHints } from '../../lib/fileReferences';
 import { isSurfaceCall } from '../../lib/surface';
 import {
@@ -63,13 +63,16 @@ export function useToolActions(item: Item, open: boolean, toggle: () => void, se
   const inputCopy = useBodyCopy(item, (input) => copy(readableInput(t?.name ?? '', input).text));
   const outputCopy = useBodyCopy(item, copy);
   const { name, arg } = toolLabel(t);
-  // The files a local file tool read or wrote open in the preview, as their links in a reply do.
-  const files = sessionId && openFile ? localHints(item, workdir ?? '').slice(0, 5) : [];
+  // The files a local file tool read or wrote open in the preview, as their links in a reply do, and so does each one
+  // with a recorded edit, whose row has no key of its own for it.
+  const edited = (t?.file_edits ?? []).flatMap((edit) => hintPath(edit.path, workdir ?? '') ?? []);
+  const files = sessionId && openFile ? [...new Set([...localHints(item, workdir ?? '').slice(0, 5), ...edited])] : [];
+  const tails = nameTails(files);
   const items: ActionItem[] = [
     { key: 'toggle', label: open ? 'Collapse' : 'Expand', icon: <ChevronRight />, onSelect: toggle },
     ...files.map((path, i): ActionItem => ({
       key: `file:${path}`,
-      label: `Open ${path.split('/').pop() || path}`,
+      label: `Open ${tailOf(tails, path) ?? (path.split('/').pop() || path)}`,
       icon: <FileText />,
       separator: i === 0,
       onSelect: () => anchor.current && openFile!(path, anchor.current),

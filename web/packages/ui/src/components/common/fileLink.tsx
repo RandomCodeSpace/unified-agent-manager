@@ -1,4 +1,4 @@
-import { Fragment, useContext, useRef, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, createContext, useContext, useRef, type MouseEvent, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { tailOf } from '../../lib/filePaths';
@@ -49,29 +49,45 @@ export function TablePath({ path, name }: Readonly<{ path: string; name: string 
   );
 }
 
-/** A name on one line that is cut in its middle when it does not fit, so its extension stays. */
-function Name({ parent, name }: Readonly<{ parent?: string; name: string }>) {
+/** Hebrew, Arabic and the other scripts that run from right to left. */
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Where a long name is cut in two, the second part with its extension; 0 for one that stays whole. */
+function middleOf(name: string): number {
+  if (name.length < 16 || RIGHT_TO_LEFT.test(name)) return 0;
   const dot = name.lastIndexOf('.');
   const kept = dot > 0 ? Math.min(name.length - dot + 3, 14) : 5;
-  const cut = name.length > kept + 8 ? name.length - kept : 0;
-  const folder = parent && <span className="text-muted">{parent}</span>;
+  if (name.length <= kept + 8) return 0;
+  // Never inside a letter with its accent or an emoji.
+  return graphemes.segment(name).containing(name.length - kept)?.index ?? 0;
+}
+
+/** A name on one line that is cut in its middle when it does not fit, so its extension stays; `before` stands muted before it. */
+function Name({ before, name }: Readonly<{ before?: string; name: string }>) {
+  const cut = middleOf(name);
+  const muted = before && <span className="text-muted">{before}</span>;
+  // The direction of a name is its own, whatever stands around it.
   if (!cut)
     return (
-      <span className="min-w-0 truncate whitespace-pre">
-        {folder}
+      <bdi className="min-w-0 truncate whitespace-pre">
+        {muted}
         {name}
-      </span>
+      </bdi>
     );
   return (
-    <span className="flex min-w-0">
+    <bdi className="flex min-w-0">
       <span className="min-w-0 truncate whitespace-pre">
-        {folder}
+        {muted}
         {name.slice(0, cut)}
       </span>
       <span className="shrink-0 whitespace-pre">{name.slice(cut)}</span>
-    </span>
+    </bdi>
   );
 }
+
+/** Set inside a web link, which holds no control of its own. */
+export const InLinkContext = createContext(false);
 
 /** Opens a file of the Thread's folder, or that one file of another Project, in the preview. */
 export function useOpenFile() {
@@ -90,6 +106,7 @@ export function useOpenFile() {
               description: path,
               frameable: true,
               image: IMAGE_FILE.test(path),
+              file: true,
               ...(project ? { badge: project.name, alone: true } : { path }),
             },
             opener,
@@ -111,7 +128,8 @@ export const onRowFile = (event: MouseEvent) =>
  * - `file` is a file of the Thread's folder, and `temp` one of the temporary folder, by its absolute path: only a click on
  *   it asks for its access.
  * - `folder` lists in the preview panel.
- * - `project` is the other Project whose folder has the file `path`.
+ * - `project` is the other Project whose folder has the file `path`: its name stands before the file's. `written` is then
+ *   the absolute path that names the file.
  * - `matches` are the files that the name can mean: a click offers them.
  * - `waiting` is a mention whose answer is to come: it reads as the code it is, with the place of its icon.
  * - `row` names the file inside a row that is itself the control (`onRowFile`).
@@ -119,6 +137,7 @@ export const onRowFile = (event: MouseEvent) =>
  */
 export function FileLink({
   path,
+  written = path,
   kind = 'file',
   matches,
   more = false,
@@ -133,6 +152,7 @@ export function FileLink({
   className,
 }: Readonly<{
   path: string;
+  written?: string;
   kind?: 'file' | 'folder' | 'temp';
   matches?: readonly string[];
   /** There are other files of that name. */
@@ -154,8 +174,11 @@ export function FileLink({
   const inTable = useContext(InTableContext);
   const { name } = fileLabel(path);
   const folder = kind === 'folder';
-  const tail = tailOf(useContext(FileTailsContext), path);
+  // Two files of one other Project are told apart by the folders in it; the Project itself is named already.
+  const told = tailOf(useContext(FileTailsContext), project ? written : path);
+  const tail = told && told.length > path.length ? path : told;
   const parent = tail && tail !== name ? tail.slice(0, tail.length - name.length) : '';
+  const before = (project ? `${project.name} ` : '') + parent;
   const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(hash) ?? [];
   // A cited range shows whole ("25-30"); the label names its first line, where the preview opens.
   const lines = end ? `${line}-${end}` : line;
@@ -172,7 +195,7 @@ export function FileLink({
         {!waiting && <FileIcon path={path} folder={folder} className="size-3.5" />}
       </span>
       {words === undefined ? (
-        <Name parent={parent} name={name + (folder ? '/' : '')} />
+        <Name before={before} name={name + (folder ? '/' : '')} />
       ) : (
         <span className="min-w-0 truncate font-sans">{words}</span>
       )}
@@ -195,6 +218,11 @@ export function FileLink({
         <span className="sr-only">{path + (folder ? '/' : '')}</span>
       </span>
     );
+  /** What a screen reader says: the words that show, what the link opens, and where that is. */
+  const spoken = (what: string) =>
+    (typeof words === 'string' ? `${words}, open ${what}` : `Open ${what}`) +
+    (project ? ` of the project ${project.name}` : '') +
+    (fromProject ? ", from the project's folder" : '');
   const button = (label: string, open: (opener: HTMLElement) => void) => (
     <button
       type="button"
@@ -211,13 +239,13 @@ export function FileLink({
       {content}
     </button>
   );
-  if (onOpen) return button(`Open ${path}`, onOpen);
+  if (onOpen) return button(spoken(path), onOpen);
   if (kind === 'temp')
-    return button(`Open temporary file ${path}`, (opener) =>
+    return button(spoken(`temporary file ${path}`), (opener) =>
       preview?.({ tempPath: path, hash, name, description: path }, opener),
     );
   if (folder)
-    return button(`Open folder ${path}`, (opener) => preview?.({ folder: path, name, description: path }, opener));
+    return button(spoken(`folder ${path}`), (opener) => preview?.({ folder: path, name, description: path }, opener));
 
   if (matches)
     return (
@@ -225,7 +253,7 @@ export function FileLink({
         <Menu.Trigger
           ref={trigger}
           title={`${more ? 'More than ' : ''}${matches.length} files have this name`}
-          aria-label={`Open ${path}, one of ${more ? 'more than ' : ''}${matches.length} files`}
+          aria-label={`${spoken(path)}, one of ${more ? 'more than ' : ''}${matches.length} files`}
           className={box}
         >
           {content}
@@ -254,7 +282,7 @@ export function FileLink({
       target="_blank"
       rel="noopener noreferrer"
       title={title}
-      aria-label={`Open ${path}${line ? ` at line ${line}` : ''}${project ? ` of the project ${project.name}` : ''}`}
+      aria-label={spoken(path + (line ? ` at line ${line}` : ''))}
       className={box}
       onClick={(event) => {
         if (!file.open || !previewClick(event)) return;

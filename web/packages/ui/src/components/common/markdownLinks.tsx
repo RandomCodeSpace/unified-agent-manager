@@ -1,16 +1,15 @@
 import { Fragment, useContext, useMemo, type ReactNode } from 'react';
 import { type ExtraProps } from 'react-markdown';
-import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl } from '../../lib/gitlabRefs';
 import { codeFile, decodePath, localPath, looksLikePath, outsideFile, taskFile, hintPath } from '../../lib/filePaths';
-import { certainFile, previewClick, tempFile } from '../../lib/preview';
+import { certainFile, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { useFileDemand, useFileReference } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { InTableContext } from '../DataTable';
 import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext, textOf } from './codeBlock';
-import { FileLink, TablePath } from './fileLink';
+import { FileLink, InLinkContext, TablePath } from './fileLink';
 import { GitLabMark } from './status';
 
 /** The plain text of a hast element, as a link's words. */
@@ -73,7 +72,6 @@ function GitLabLink({ href, words }: Readonly<{ href: string; words: string }>) 
 
 /** Local available files preview on an ordinary click; modified clicks and web links stay native. */
 export function MdLink({ href, children, node }: Readonly<{ href?: string; children?: ReactNode } & ExtraProps>) {
-  const api = useApi();
   const preview = usePreview();
   const tempRoots = useContext(TempRootContext);
   const sessionId = useContext(SessionContext);
@@ -86,25 +84,25 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   const { eligible, waiting, answer } = useFileReference(named?.path, undefined, !streaming);
   // A subagent's name inside a link stays text: a button inside a link is not valid.
   const inner = <SubagentLinkContext.Provider value={null}>{children}</SubagentLinkContext.Provider>;
-  if (temporary) {
-    // An image that links to a file stays the image, beside the file.
-    const image = containsImage(node);
-    const link = (
-      <FileLink
-        kind="temp"
-        path={temporary.path}
-        hash={temporary.hash}
-        label={image ? undefined : linkWords(node, href, temporary.path)}
-      />
-    );
-    return image ? (
+  // An image that links to a file stands beside the file's link: both open something, and a link holds no button.
+  const image = containsImage(node);
+  const beside = (link: ReactNode) =>
+    image ? (
       <>
         {inner} {link}
       </>
     ) : (
       link
     );
-  }
+  if (temporary)
+    return beside(
+      <FileLink
+        kind="temp"
+        path={temporary.path}
+        hash={temporary.hash}
+        label={image ? undefined : linkWords(node, href, temporary.path)}
+      />,
+    );
   if (
     href &&
     gitlab &&
@@ -117,57 +115,31 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   if (!local)
     return typeof href === 'string' && /^(https?:|mailto:)/i.test(href) ? (
       <a href={href} rel="noopener noreferrer" target="_blank">
-        {inner}
+        <InLinkContext.Provider value>{inner}</InLinkContext.Provider>
       </a>
     ) : (
       inner
     );
   let link: ReactNode = inner;
-  if (named && sessionId && !containsImage(node)) {
+  if (named && sessionId) {
     // A bare name opens the one file it means.
     const path = answer?.target ?? named.path;
     const asFolder = answer ? answer.kind === 'directory' : local.endsWith('/');
     if ((answer || (waiting && certainFile(local, named.path))) && (preview || !(asFolder || answer?.matches)))
-      link = (
+      link = beside(
         <FileLink
           path={path}
+          written={named.path}
           kind={asFolder ? 'folder' : 'file'}
           matches={answer?.matches}
           more={answer?.more}
           waiting={waiting}
           hash={named.hash}
-          label={linkWords(node, href, path)}
+          label={image ? undefined : linkWords(node, href, path)}
           fromProject={!!answer?.from_project}
           project={answer?.project}
-        />
+        />,
       );
-  } else if (named && sessionId && answer && answer.kind === 'file') {
-    // An image that links to a file stays the image.
-    const path = answer.target ?? named.path;
-    const url = api.viewFileUrl(sessionId, path, { project: answer.project?.id }) + named.hash;
-    link = (
-      <a
-        href={url}
-        rel="noopener noreferrer"
-        target="_blank"
-        onClick={(event) => {
-          if (!preview || !previewClick(event)) return;
-          event.preventDefault();
-          preview(
-            {
-              url,
-              name: path.split('/').pop() || path,
-              description: path,
-              frameable: true,
-              ...(answer.project ? { badge: answer.project.name, alone: true } : { path }),
-            },
-            event.currentTarget,
-          );
-        }}
-      >
-        {inner}
-      </a>
-    );
   }
   return (
     <span key={named?.path} data-file-reference={eligible ? named?.path : undefined}>
@@ -216,6 +188,7 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
         // A bare name opens the one file it means.
         <FileLink
           path={answer?.target ?? file.path}
+          written={file.path}
           kind={asFolder ? 'folder' : 'file'}
           matches={answer?.matches}
           more={answer?.more}
@@ -231,23 +204,22 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   );
 }
 
-/** A path in the reply's prose (`remarkPlainPaths`): a link when that exact file exists, and the words as written when not. */
+/** A path in the reply's prose (`remarkPlainPaths`): the words as written until that exact file is known to exist, then its link. */
 export function PathText({ children }: Readonly<{ children?: ReactNode }>) {
   const text = textOf(children) ?? '';
   const workdir = useContext(WorkdirContext);
-  const { streaming } = useContext(MdContext);
   const file = codeFile(text, workdir, true);
-  const { eligible, waiting, answer } = useFileReference(file?.path, text, !streaming, true);
+  const { eligible, answer } = useFileReference(file?.path, text, true, true);
   if (!file) return text;
   return (
     <span key={file.path} data-file-reference={eligible ? file.path : undefined} data-exact="">
-      {answer || (waiting && certainFile(text, file.path)) ? (
+      {answer ? (
         <FileLink
-          path={answer?.target ?? file.path}
-          waiting={waiting}
+          path={answer.target ?? file.path}
+          written={file.path}
           hash={file.hash}
-          fromProject={!!answer?.from_project}
-          project={answer?.project}
+          fromProject={!!answer.from_project}
+          project={answer.project}
         />
       ) : (
         text
