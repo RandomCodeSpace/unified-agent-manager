@@ -65,6 +65,27 @@ export function threadArrival(note: string): ThreadArrival | null {
   );
 }
 
+/** The first of several news of an end that came together, with all of them. */
+type Together = Item & { together?: Item[] };
+const joined = new WeakMap<Item, Together>();
+
+/** All the news of an end that `item` stands for (`joinEnds`). */
+export const endsOf = (item: Together): Item[] => item.together ?? [item];
+
+/**
+ * The news of an end with that of the ends right before it, as one item. The same object each time, so the turn it is in
+ * does not draw again with every render.
+ */
+export function joinEnds(before: Item, news: Item): Item {
+  const together = [...endsOf(before), news];
+  const held = joined.get(news);
+  if (held?.together?.length === together.length && together.every((item, i) => item === held.together![i]))
+    return held;
+  const made = { ...together[0], together };
+  joined.set(news, made);
+  return made;
+}
+
 /** The run of the subagent whose end was news at `at`: its last one before that, since it can run again. */
 export const runBefore = (agent: Subagent | undefined, at: string) =>
   [...(agent?.runs ?? [])].reverse().find((r) => r.ended_at && Date.parse(r.ended_at) <= Date.parse(at)) ?? agent;

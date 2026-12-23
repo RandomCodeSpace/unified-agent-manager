@@ -501,7 +501,7 @@ export interface ThreadBranch {
 /**
  * First activity in the existing order places the whole branch. A filter can
  * include a parent for context, but never adds siblings that didn't match.
- * Only the original creator counts. Message links and subagents are unrelated.
+ * Only the original creator counts. Messages and subagents are unrelated.
  */
 export function threadTree(threads: SessionSummary[], context: readonly SessionSummary[] = threads) {
   const parents = new Map<string, SessionSummary>();

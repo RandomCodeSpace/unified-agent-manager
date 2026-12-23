@@ -4,7 +4,7 @@ import type { Item, TurnPeer, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { issueStart, specCommand, splitAgentLines, stepWord } from '../../lib/spec';
 import { parseActionLine } from '../../lib/surface';
-import { duration, rerunShown } from '../../lib/transcript';
+import { duration, endsOf, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
 import { Markdown, PlainText, Summary, clockTime } from '../common';
 import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
@@ -392,7 +392,7 @@ export const Turn = memo(function Turn({
   endedAt?: string;
   className?: string;
 }) {
-  if (item.subagent_end) return <SubagentEnds items={item.together ?? [item]} className={className} />;
+  if (item.subagent_end) return <SubagentEnds items={endsOf(item)} className={className} />;
   switch (item.kind) {
     case 'user':
       return <UserBubble item={item} sessionId={sessionId} className={className} />;

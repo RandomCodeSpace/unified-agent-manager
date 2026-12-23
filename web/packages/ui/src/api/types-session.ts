@@ -347,8 +347,6 @@ export interface Item {
   plan?: PlanReview;
   /** Set on the notice that a subagent ended, where the agent that started it took the news; `text` is its last message. */
   subagent_end?: { id: string; name?: string; failed?: boolean };
-  /** Set by the page on the first of several such notices that came together: all of them. */
-  together?: Item[];
   compact?: { has_reasoning: boolean; has_text: boolean };
   id: string;
   kind: ItemKind;

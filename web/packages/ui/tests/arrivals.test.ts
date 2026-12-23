@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readBefore, runBefore, threadArrival } from '../src/lib/transcript/arrivals.ts';
+import { endsOf, joinEnds, readBefore, runBefore, threadArrival } from '../src/lib/transcript/arrivals.ts';
 
 const started = 'uam thread: Thread "Fix \\"login\\"" (c1), which you started, ';
 
@@ -94,4 +94,16 @@ test('a result the main agent read after the subagent ended was waited for', () 
   assert.equal(before(read(31, 's1', 'failed')), false);
   assert.equal(before(), false);
   assert.equal(readBefore(news as never, [read(31)] as never, []), false);
+});
+
+test('ends that came together are one item, the same one on each render', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => ({ id, kind: 'notice', time: at(1) }) as never);
+  const two = joinEnds(a, b);
+  assert.deepEqual(two, { id: 'a', kind: 'notice', time: at(1), together: [a, b] });
+  const three = joinEnds(two, c);
+  assert.deepEqual(endsOf(three), [a, b, c]);
+  assert.deepEqual(endsOf(a), [a]);
+  assert.equal(joinEnds(joinEnds(a, b), c), three);
+  // One that changed is drawn anew.
+  assert.notEqual(joinEnds(c, b), two);
 });

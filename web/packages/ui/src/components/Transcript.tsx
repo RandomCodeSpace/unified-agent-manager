@@ -11,6 +11,7 @@ import {
   showTurnEnd,
   promptBefore,
   timingForTurn,
+  joinEnds,
   readBefore,
   threadArrival,
   turnWithFollowUps,
@@ -362,7 +363,7 @@ export const Transcript = memo(function Transcript({
         // Ends with nothing between them came together: one line.
         const last = group.at(-1)?.item;
         if (last?.subagent_end) {
-          group[group.length - 1] = { item: { ...last, together: [...(last.together ?? [last]), entry.item] } };
+          group[group.length - 1] = { item: joinEnds(last, entry.item) };
           return;
         }
       }
