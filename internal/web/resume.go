@@ -52,7 +52,7 @@ func (r interruptedTurn) prompt() string {
 	what := r.stopped()
 	switch r.state {
 	case resumeBackground:
-		return "UAM restarted while your background work was running. The restart stopped " + what + " Check the conversation and workspace for what already completed, start again only what is still needed, then continue the unfinished work. Do not repeat completed actions. Ask me before retrying any action whose outcome is uncertain."
+		return "UAM restarted while your background work was running. The restart stopped " + what + " Check the conversation and workspace for what already completed, start again only what is still needed, then continue the unfinished work. " + repeatRule("me")
 	case StateAwaitingAnswer:
 		return r.turnPrompt() + " The restart also stopped " + what + " Once I have answered, start again only what is still needed."
 	default:
@@ -71,7 +71,7 @@ func (r interruptedTurn) sentLeads() bool {
 func (r interruptedTurn) note() string {
 	note := "uam restart: UAM restarted before this message reached you."
 	if r.sent.Steer {
-		note = "uam restart: UAM restarted during your last turn, before this message reached you. Check the conversation and workspace for what already completed and do not repeat it. Follow the message and continue the unfinished work. Ask the owner before retrying any action whose outcome is uncertain."
+		note = "uam restart: UAM restarted during your last turn, before this message reached you. Check the conversation and workspace for what already completed. Follow the message and continue the unfinished work. " + repeatRule("the owner")
 	} else if r.work == nil {
 		return ""
 	}
@@ -79,6 +79,13 @@ func (r interruptedTurn) note() string {
 		note += " The restart stopped " + r.stopped() + " Start again only what is still needed."
 	}
 	return note
+}
+
+// repeatRule says what the agent may do again after a restart, and when it asks
+// first: only where doing it twice could do harm, so that work nobody watches
+// does not stop at a harmless command.
+func repeatRule(who string) string {
+	return "Do not repeat completed actions. When the restart cut an action, look at what it left, then do it again if that is safe. Ask " + who + " first only when a second time could do harm, such as sending, publishing, paying or deleting, and you cannot see whether it took effect."
 }
 
 // stopped names the background work that stopped, as the agent knows it.
@@ -113,7 +120,7 @@ func (r interruptedTurn) turnPrompt() string {
 	case StateAwaitingPermission:
 		return "UAM restarted while you were waiting for permission. The restart grants no approval. Check the current state, then call the tool that needed permission again directly: uam asks me for permission when you do. Do not ask me for permission with ask_user or in a message. Do not repeat completed actions."
 	default:
-		return "UAM restarted during your last turn. Check the conversation and workspace for what already completed, then continue the unfinished work. Do not repeat completed actions. Ask me before retrying any action whose outcome is uncertain."
+		return "UAM restarted during your last turn. Check the conversation and workspace for what already completed, then continue the unfinished work. " + repeatRule("me")
 	}
 }
 
