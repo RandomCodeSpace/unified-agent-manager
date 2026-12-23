@@ -424,6 +424,35 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   await expect(dialog).toBeHidden();
 });
 
+test("changing a Thread's mode, effort or model leaves its time and its place in the list; a new title moves it", async ({
+  page,
+  uam,
+  project,
+}) => {
+  await idleThread(uam.api, project, 'Settings row older');
+  await idleThread(uam.api, project, 'Settings row newer');
+  await openHome(page);
+  await filterTo(page, project);
+  const rows = threads(page).locator('[data-task-row]').filter({ hasText: 'Settings row' });
+  const older = rows.filter({ hasText: 'Settings row older' });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Settings row newer');
+  const time = older.locator('time');
+  const before = await time.getAttribute('datetime');
+
+  await rowOf(page, 'Settings row older').click();
+  await page.getByRole('button', { name: /^Settings:/ }).click();
+  await page.getByRole('menuitemradio', { name: /^Allow all / }).click();
+  await expect(page.getByRole('button', { name: /^Settings:.*Allow all/ })).toBeVisible();
+  await expect(time).toHaveAttribute('datetime', before!);
+  await expect(rows.first()).toContainText('Settings row newer');
+
+  const id = page.url().split('#task=')[1];
+  await uam.api('PATCH', `/api/sessions/${id}`, { name: 'Settings row older, renamed' });
+  await expect(rows.first()).toContainText('Settings row older, renamed');
+  await expect(rows.first().locator('time')).not.toHaveAttribute('datetime', before!);
+});
+
 test("the draft picks where the Thread runs; a row's tip names the worktree's branch for a Thread in its own worktree and the folder's for one in the folder", async ({
   page,
   uam,

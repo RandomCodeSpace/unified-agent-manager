@@ -604,6 +604,15 @@ type persistKey struct {
 	place                                                                                                            store.WebPlace
 }
 
+// activity is k without what the Task did not do: its settings, the outcome
+// line, which only follows the turn state, and the branch taking the title.
+func (k persistKey) activity() persistKey {
+	k.model, k.effort, k.contextSize, k.agent, k.style, k.skills = "", "", "", "", "", ""
+	k.mode, k.modeInherited, k.budget = "", false, store.Budget{}
+	k.outcome, k.place = "", store.WebPlace{}
+	return k
+}
+
 func newSession(id, provider, name, workdir, convID string, created time.Time) *webSession {
 	real, err := filepath.EvalSymlinks(workdir)
 	if err != nil || real == filepath.Clean(workdir) {

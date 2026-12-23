@@ -140,7 +140,8 @@ messages does not group them. Subagents stay in the conversation.
 Each row shows the Project and one state above the Thread's title. A Thread
 that waits on you shows **Needs answer**, **Needs permission** or **Error**,
 a running one shows **Working**, and any other shows its state mark and the
-time of its last activity. Hover a row for the full title, its branch and
+time of its last activity. Work, messages and a new title are activity;
+a change of mode, effort or model is not. Hover a row for the full title, its branch and
 the files the Thread changed. While the pointer or focus is in the list,
 and for 10 seconds after, the rows keep their order and only their states
 change. **Pinned** stays at the top, even when
