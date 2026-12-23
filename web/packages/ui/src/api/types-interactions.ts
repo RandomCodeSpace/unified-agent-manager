@@ -427,7 +427,7 @@ export interface TurnTiming {
   /** The share of the Thread's budget used, in percent, when uam told the agent in this turn to wrap up; absent when it did not. */
   budget_wrap_at?: number;
   /** uam sent the turn's prompt on its own: after a restart (`resume_*`) or at the budget (`wrap`). It is uam's caption, not the owner's message. */
-  uam_prompt?: 'resume_answer' | 'resume_permission' | 'resume' | 'wrap';
+  uam_prompt?: 'resume_answer' | 'resume_permission' | 'resume' | 'wrap' | 'ship';
   /** UAM sent the turn's spec step by itself when the step `after` ended: in Allow all, or in Assisted with the Decision model's reason; `ask`, its request that the agent ask about the tasks Implement left open. */
   spec_auto?: { after: string; mode: 'yolo' | 'assisted'; reason?: string; ask?: boolean };
 }

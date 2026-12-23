@@ -369,8 +369,8 @@ type TurnTiming struct {
 	// CI is set when uam started the turn to send a failed pipeline back.
 	CI *TurnCI `json:"ci,omitempty"`
 	// UAMPrompt is set when uam sent the turn's prompt on its own: after a
-	// restart (resume_answer, resume_permission or resume) or at the budget
-	// (wrap). The page shows that prompt as uam's caption, not the owner's.
+	// restart (resume_answer, resume_permission or resume), at the budget
+	// (wrap) or for the owner's Ship (ship). The page shows that prompt as uam's caption, not the owner's.
 	UAMPrompt string `json:"uam_prompt,omitempty"`
 	// SpecAuto is set when uam sent a guided spec step by itself.
 	SpecAuto *TurnSpecAuto `json:"spec_auto,omitempty"`

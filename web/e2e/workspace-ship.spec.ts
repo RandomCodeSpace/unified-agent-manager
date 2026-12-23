@@ -153,6 +153,9 @@ test('one click ships a Thread: the agent pushes and opens the request, its row 
     await expect(ask.getByRole('button', { name: 'Open it, do not merge' })).toBeVisible();
     await ask.getByRole('button', { name: 'Ship', exact: true }).click();
     await expect(conversation(page).getByText('Opened !1 into main.')).toBeVisible();
+    // The message is UAM's caption, not the owner's words.
+    await expect(conversation(page).getByRole('note').filter({ hasText: 'ships this thread' })).toBeVisible();
+    await expect(conversation(page).getByText('Ship this work.')).toBeHidden();
 
     // The end of the turn has the request read at once; the owner's Refresh does it again.
     const column = page.getByRole('complementary', { name: 'Work' });

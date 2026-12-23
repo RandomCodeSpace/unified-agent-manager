@@ -514,6 +514,10 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 		}) {
 			t.Fatalf("no merge note in %+v", d.Items)
 		}
+		// The page shows the message as uam's caption, not as the owner's words.
+		if tt := d.TurnTimings; len(tt) != 1 || tt[0].UAMPrompt != "ship" {
+			t.Fatalf("turns = %+v", tt)
+		}
 	})
 }
 

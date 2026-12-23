@@ -504,6 +504,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.setPeerLed(m, false)
 	}
 	s.promptArm = in.uamPrompt()
+	if s.promptArm == "" && s.shipping() && reqID == s.ship.Prompt {
+		s.promptArm = "ship"
+	}
 	// The step's agents, from now: the turn that starts next is the step's.
 	m.recordSpecAgentsLocked(s, in.step)
 	if reask := in.resume != nil && in.resume.state == StateAwaitingAnswer; reask != s.reasked {
