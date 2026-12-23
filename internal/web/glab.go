@@ -17,8 +17,12 @@ const glabTimeout = 20 * time.Second
 const glabOutputLimit = 1 << 20
 
 // gitLabWebRetry is when a project web address GitLab did not give is asked
-// for again; changing GitLab settings asks at once.
-const gitLabWebRetry = time.Minute
+// for again, and gitLabBusyRetry when GitLab did not answer or was busy;
+// changing GitLab settings asks at once.
+const (
+	gitLabWebRetry  = time.Minute
+	gitLabBusyRetry = 5 * time.Second
+)
 
 // gitLabNoAuthBackoff is how long background monitor polling skips a host
 // after credential resolution reports errGitLabNoCredentials, avoiding a
@@ -69,7 +73,8 @@ func (g glabGate) client() *gitLabClient {
 
 type glabWeb struct {
 	found gitLabFound
-	at    time.Time
+	// until is when a project that was not found is looked for again.
+	until time.Time
 }
 
 // glabGovernor owns GitLab's client, its web address cache, and its
@@ -172,23 +177,27 @@ func glabOriginFromRemote(dir, remote string) (glabGate, bool) {
 // withWeb sets gate.Web to the project's web address, and the address of its
 // GitLab when the remote does not say it (findGitLabProject), read once per
 // origin remote URL, so a new remote reads it again. A failed read leaves both
-// as they are and is tried again after gitLabWebRetry.
+// as they are and is tried again after gitLabWebRetry or gitLabBusyRetry.
 func (g *glabGovernor) withWeb(ctx context.Context, gate glabGate) glabGate {
 	g.mu.Lock()
 	e, cached := g.webs[gate.remote]
 	g.mu.Unlock()
-	if cached && (e.found.web != "" || time.Since(e.at) < gitLabWebRetry) {
+	if cached && (e.found.web != "" || time.Now().Before(e.until)) {
 		return e.found.on(gate)
 	}
-	found := findGitLabProject(ctx, gate)
+	found, passing := findGitLabProject(ctx, gate)
 	if ctx.Err() != nil {
 		return gate
+	}
+	retry := gitLabWebRetry
+	if passing {
+		retry = gitLabBusyRetry
 	}
 	g.mu.Lock()
 	if g.webs == nil {
 		g.webs = make(map[string]glabWeb)
 	}
-	g.webs[gate.remote] = glabWeb{found: found, at: time.Now()}
+	g.webs[gate.remote] = glabWeb{found: found, until: time.Now().Add(retry)}
 	g.mu.Unlock()
 	return found.on(gate)
 }

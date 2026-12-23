@@ -40,8 +40,8 @@ func TestHostSearchKeepsEachTokenAtItsHost(t *testing.T) {
 	}
 	gate, ok := glabOriginFromRemote(t.TempDir(), "git@git.other.example:team/app.git")
 	gate.api = c
-	if found := findGitLabProject(t.Context(), gate); !ok || found.host != "" {
-		t.Fatalf("found = %+v", found)
+	if found, passing := findGitLabProject(t.Context(), gate); !ok || found.host != "" || passing {
+		t.Fatalf("found = %+v, passing %v", found, passing)
 	}
 	for host, tokens := range sent {
 		want := map[string]string{"own.example": "glpat-env", "third.example": "glpat-third"}[host]

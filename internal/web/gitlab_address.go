@@ -31,19 +31,34 @@ func (f gitLabFound) on(gate glabGate) glabGate {
 // says where that is. It does not for a GitLab in a subfolder, and an ssh
 // address does not say a web port, a subfolder or another host for the web: when
 // the address gives no project, gitLabElsewhere has the other places to look.
-func findGitLabProject(ctx context.Context, gate glabGate) gitLabFound {
+// passing reports a project that was not found for a reason that can be over
+// soon: no answer, or a GitLab that is busy.
+func findGitLabProject(ctx context.Context, gate glabGate) (found gitLabFound, passing bool) {
 	found, _, err := readGitLabProject(ctx, gate)
+	passing = passingError(err)
 	if err == nil || !notThere(err) {
-		return found
+		return found, passing
 	}
 	for _, place := range gitLabElsewhere(ctx, gate) {
 		found, ssh, err := readGitLabProject(ctx, place.gate)
-		// GitLab's answer has to name this very project.
-		if err == nil && found.web != "" && strings.HasSuffix(found.web, "/"+strings.Trim(gate.Path, "/")) && (place.sure || slices.Contains(place.ssh, ssh)) {
-			return found
+		// GitLab's answer has to name this very project; it does not tell
+		// capitals from small letters.
+		if err == nil && found.web != "" && strings.HasSuffix(strings.ToLower(found.web), strings.ToLower("/"+strings.Trim(gate.Path, "/"))) && (place.sure || slices.Contains(place.ssh, ssh)) {
+			return found, false
 		}
+		passing = passing || passingError(err)
 	}
-	return gitLabFound{}
+	return gitLabFound{}, passing
+}
+
+// passingError reports whether err, of a question to GitLab, can be over at the
+// next question.
+func passingError(err error) bool {
+	var refused *gitLabAPIError
+	if err == nil || errors.Is(err, errGitLabNoCredentials) {
+		return false
+	}
+	return !errors.As(err, &refused) || refused.StatusCode == 0 || refused.StatusCode == http.StatusRequestTimeout || refused.StatusCode == http.StatusTooManyRequests || refused.StatusCode >= http.StatusInternalServerError
 }
 
 // readGitLabProject reads the project at gate, and its ssh address there as
@@ -112,7 +127,11 @@ func gitLabElsewhere(ctx context.Context, gate glabGate) []gitLabPlace {
 			if folder != "" {
 				base += pathIn(folder)
 			}
-			add(gate.Host, base, strings.TrimPrefix(gate.Path, folder+"/"), true)
+			path := gate.Path
+			if n := len(folder) + 1; folder != "" && len(path) > n && strings.EqualFold(path[:n], folder+"/") {
+				path = path[n:]
+			}
+			add(gate.Host, base, path, true)
 		}
 		// The first names of the path, of which a group and a project are left.
 		parts := strings.Split(gate.Path, "/")

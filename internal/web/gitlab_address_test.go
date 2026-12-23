@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -28,6 +29,7 @@ type ownGitLab struct {
 	// subfolder GitLab is in, and path the project's.
 	host, folder, path string
 	ssh                string // the project's ssh address
+	says               string // folder as GitLab itself writes it, when not as above
 
 	mu     sync.Mutex
 	stray  []string // what was asked elsewhere on the server
@@ -88,7 +90,7 @@ func (g *ownGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case g.lost || strings.HasPrefix(endpoint, "projects/") && !strings.HasPrefix(endpoint, project) && !strings.HasPrefix(endpoint, "projects/42/"):
 		http.NotFound(w, r)
 	case endpoint == project:
-		answer := map[string]any{"id": 42, "path_with_namespace": g.path, "web_url": scheme + r.Host + g.folder + "/" + g.path, "ssh_url_to_repo": g.ssh}
+		answer := map[string]any{"id": 42, "path_with_namespace": g.path, "web_url": scheme + r.Host + cmp.Or(g.says, g.folder) + "/" + g.path, "ssh_url_to_repo": g.ssh}
 		if g.forkOf != 0 {
 			answer["forked_from_project"] = map[string]any{"id": g.forkOf}
 		}
@@ -176,6 +178,7 @@ func TestMergedBranchGoesOnACompanysGitLab(t *testing.T) {
 	}{
 		"a group in a group, on a port": {&ownGitLab{path: "group/sub/team/project"}, "http://HOST/group/sub/team/project.git", nil},
 		"in a subfolder":                {&ownGitLab{folder: "/gitlab", path: "group/project"}, "http://HOST/gitlab/group/project.git", nil},
+		"in a subfolder with capitals":  {&ownGitLab{folder: "/GitLab", says: "/gitlab", path: "group/project"}, "http://HOST/GitLab/group/project.git", nil},
 		"in a folder of a subfolder":    {&ownGitLab{folder: "/apps/gitlab", path: "group/sub/project"}, "http://HOST/apps/gitlab/group/sub/project.git", nil},
 		"ssh on another host": {&ownGitLab{host: "gitlab.corp.example", path: "group/sub/project", ssh: "ssh://git@ssh.corp.example:2222/group/sub/project.git"},
 			"ssh://git@ssh.corp.example:2222/group/sub/project.git", known("gitlab.corp.example")},
@@ -267,7 +270,7 @@ func TestForkKeepsABranchWithARequestAbove(t *testing.T) {
 			if proof := h.proofOf(); tc.stays != (proof.kept == "merge request !9 of the project this is a fork of is open") || tc.stays == (proof.tip != "") {
 				t.Fatalf("proof = %+v", proof)
 			}
-			result, err := h.m.deleteRemoteBranch(t.Context(), store.WebRemoteBranch{Repo: h.bareCopy(), Branch: h.branch})
+			result, err := h.m.deleteRemoteBranch(t.Context(), store.WebRemoteBranch{Repo: h.bareCopy(), Branch: h.branch, Head: h.rev(h.branch)})
 			if want := map[bool]remoteResult{true: remoteWaits, false: remoteGone}[tc.stays]; result != want || h.onRemote(h.branch) != tc.stays {
 				t.Fatalf("on origin: %s, %v", result, err)
 			}
@@ -315,7 +318,7 @@ func TestRefusedDeletionIsNotRepeated(t *testing.T) {
 		"the account has no access any more": {
 			refuse: func(g *ownGitLab) { g.lost = true },
 			allow:  func(g *ownGitLab) { g.lost = false },
-			why:    errNoAccess.Error(),
+			why:    "main does not have its last commit, and " + errNoAccess.Error(),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -396,5 +399,17 @@ func TestCredentialHelperHearsThePort(t *testing.T) {
 		if tok, err := c.token(t.Context(), gate, nil); !ok || err != nil || tok.token != "glpat-x" || asked != "protocol=https\nhost="+want+"\n\n" {
 			t.Errorf("%s asked for %q: %+v, %v", remote, asked, tok, err)
 		}
+	}
+}
+
+// The subfolder that glab is told is the first name of the project's address,
+// whatever its capitals.
+func TestSubfolderIsFoundWithoutRegardToCase(t *testing.T) {
+	t.Parallel()
+	gate, _ := glabOriginFromRemote(t.TempDir(), "https://git.corp.example/GitLab/group/project.git")
+	gate.api = newGitLabClient(nil)
+	tools(map[string]string{"glab config get subfolder --host git.corp.example": "gitlab\n"})(gate.api)
+	if at := gitLabElsewhere(t.Context(), gate); len(at) == 0 || at[0].gate.base != "https://git.corp.example/gitlab" || at[0].gate.Path != "group/project" {
+		t.Fatalf("places = %+v", at)
 	}
 }
