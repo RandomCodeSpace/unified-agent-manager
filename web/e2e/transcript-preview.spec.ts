@@ -205,3 +205,56 @@ test("a folder reference lists the folder in the preview; a file in it opens, ig
   await expect(page.getByRole('complementary', { name: 'Preview app.go' })).toContainText('package app');
   fs.rmSync(outside, { recursive: true, force: true });
 });
+
+test("a script and a style sheet of the Thread's folder work in their own page, and UAM's page cannot load them", async ({
+  page,
+  context,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  const site = path.join(workdir, 'site');
+  fs.mkdirSync(site);
+  fs.writeFileSync(
+    path.join(site, 'index.html'),
+    '<!doctype html><link rel="stylesheet" href="style.css"><h1>Site title</h1><p id="out"></p><script src="app.js"></script>\n',
+  );
+  fs.writeFileSync(path.join(site, 'style.css'), 'h1 { color: rgb(200, 0, 0) }\n');
+  fs.writeFileSync(
+    path.join(site, 'app.js'),
+    "document.documentElement.dataset.ran = 'app.js';\ndocument.getElementById('out').textContent = 'ran by app.js';\n",
+  );
+  model.reply('look at the site', 'Looked.');
+  await startThread(page, project, 'look at the site');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const folder = `/api/sessions/${threadId(page)}/files/view/site`;
+
+  const own = await context.newPage();
+  await own.goto(`${uam.url}${folder}/index.html`);
+  await expect(own.getByText('ran by app.js')).toBeVisible();
+  await expect(own.getByRole('heading', { name: 'Site title' })).toHaveCSS('color', 'rgb(200, 0, 0)');
+  await own.close();
+
+  const load = (tag: 'script' | 'link', url: string) =>
+    page.evaluate(
+      ([tag, url]) =>
+        new Promise<string>((resolve) => {
+          const el = document.createElement(tag);
+          el.addEventListener('load', () => resolve('loaded'));
+          el.addEventListener('error', () => resolve('refused'));
+          if (el instanceof HTMLScriptElement) el.src = url;
+          else {
+            (el as HTMLLinkElement).rel = 'stylesheet';
+            (el as HTMLLinkElement).href = url;
+          }
+          document.head.append(el);
+        }),
+      [tag, url] as const,
+    );
+  expect(await load('script', `${folder}/app.js`)).toBe('refused');
+  expect(await load('link', `${folder}/style.css`)).toBe('refused');
+  await expect(page.locator('html')).not.toHaveAttribute('data-ran');
+  // Reading the file as data still works: it is no code then.
+  expect(await page.evaluate((url) => fetch(url).then((r) => r.status), `${folder}/app.js`)).toBe(200);
+});

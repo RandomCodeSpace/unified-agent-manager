@@ -78,9 +78,11 @@ in Settings. In an iPhone or iPad tab the offer says to install the app
 first.
 
 An alert opens the Thread that needs an answer or permission, failed,
-or finished working. It can show the Thread name and sensitive details
-such as a question, command, path or URL. A Thread visible on any of
-your devices suppresses push alerts for it everywhere.
+or finished working. It shows the Thread name and, for a question, its
+text. For a permission it shows the kind and the command's first words,
+such as `git push`; open the Thread for arguments, paths and addresses.
+A Thread visible on any of your devices suppresses push alerts for it
+everywhere.
 
 Web Push works with UAM closed if the server can reach the browser's
 push service over HTTPS. If push setup fails, keep a tab open for alerts.
@@ -100,7 +102,8 @@ Thread in it, as the installed app does, returns to the view this browser
 showed last. The page catches up without sending a prompt. It retries stalled connections automatically.
 While the connection is down, a line at the top says so. On a phone it
 reads **Reconnecting. Work continues.** If
-updates keep stalling, check for proxy buffering. HTTPS uses event
+updates keep stalling, check for proxy buffering. One sign-in can hold 64
+event streams open, enough for some 30 pages; one more ends the oldest. HTTPS uses event
 streams. Plain HTTP tries WebSockets first and falls back to event
 streams, which can exhaust the browser's connection limit across tabs.
 
@@ -257,7 +260,11 @@ A crash or a power loss does not block the next start.
 Each browser signs in with the access token that `uam web` prints and then
 stays signed in for 30 days. Sign-in is required even on loopback. Too many
 wrong tokens from one address, or in total, block sign-in for up to ten
-minutes.
+minutes. A browser that signed in before has its own limit, so other
+people's wrong tries do not block it. UAM knows it by a second cookie,
+which gives no access. It lasts a year from the sign-in, also after Log
+out. It ends when you sign out all other browsers or make a new token, in
+every browser until its next sign-in.
 
 If `uam web status` reports an unauthenticated legacy service, run
 `uam web stop`, then `uam web`. UAM refuses to reuse that service.
@@ -269,8 +276,10 @@ profile used only for UAM.
 ### Log out
 
 **Settings → Server → UAM and access → Log out** ends this browser's
-sign-in, with all copies of its cookie and its file views. Other browsers
-stay signed in. The log-out survives restarts unless UAM cannot save
+sign-in, with all copies of its cookie and its file views. Its open pages
+stop updating and its running [[guide/approvals-and-safety#Terminal|Terminal]]
+commands end. Agents keep working and other browsers stay signed in. The
+log-out survives restarts unless UAM cannot save
 `web-signed-out.json`. If the log reports that failure, fix the storage
 problem. Then [[#Replace the access token|replace the token]] to sign out
 all other browsers.
@@ -374,8 +383,10 @@ uam.example.com {
 
 Preserve the original `Host`, forward the HTTPS scheme and disable event
 stream buffering. UAM trusts `X-Forwarded-Proto` and the last
-`X-Forwarded-For` address from loopback. A remote proxy shares one
-client sign-in limit across its users.
+`X-Forwarded-For` address from loopback, so the proxy must add the
+client's address itself. Behind a proxy on another machine, UAM sees one
+address: all browsers that never signed in share its
+[[#Access token and sign-ins|sign-in limit]].
 
 A request counts as HTTPS when its `Host` is an HTTPS public origin you
 registered, or when a proxy on loopback forwards the HTTPS scheme. UAM
@@ -387,7 +398,9 @@ UAM's own pages for the copy buttons. UAM sends no
 `Cross-Origin-Resource-Policy` or `Cross-Origin-Opener-Policy`. File
 previews and published pages are sandboxed pages, and a
 `Cross-Origin-Resource-Policy` of `same-origin` or `same-site` at the
-proxy blocks the files they load from UAM.
+proxy blocks the files they load from UAM. Pass the browser's
+`Sec-Fetch-Site` and `Sec-Fetch-Dest` headers on: with them UAM gives
+scripts and style sheets of a Thread's folder only to their own page.
 
 A public proxy exposes UAM's sign-in page to the internet. Protect the
 token and [[#Replace the access token|replace it if it leaks]].

@@ -300,7 +300,8 @@ func Supervise(ctx context.Context, what string, fn func(), locks ...Lock) {
 // and the process exits when one of locks was left held. With the locks free
 // the request fails with a 500 when nothing was sent yet; otherwise its
 // connection is dropped. http.ErrAbortHandler keeps its meaning: the
-// connection is dropped without a log line.
+// connection is dropped without a log line. The record names the route next
+// matched, not the path, which can carry a file key.
 func Requests(next http.Handler, locks ...Lock) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		guarded := &guardedResponse{ResponseWriter: w}
@@ -310,7 +311,7 @@ func Requests(next http.Handler, locks ...Lock) http.Handler {
 				return
 			}
 			if p != http.ErrAbortHandler {
-				current.Error("request handler panicked", "method", r.Method, "path", r.URL.Path, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+				current.Error("request handler panicked", "method", r.Method, "route", r.Pattern, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			}
 			checkLocks("http request", p, locks)
 			if p == http.ErrAbortHandler || guarded.sent {

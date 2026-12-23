@@ -44,9 +44,10 @@ func (s *webSession) pendingAsk() *Ask {
 		}
 	}
 	if first == nil {
-		s.ask = nil
+		s.ask, s.askCommand = nil, ""
 		return nil
 	}
+	s.askCommand = first.Command
 	next := askOf(first.Interaction)
 	if s.ask == nil || *s.ask != next {
 		s.ask = &next

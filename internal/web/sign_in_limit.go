@@ -25,11 +25,16 @@ const (
 
 // signInLimiter counts sign-in token checks per client address
 // and in total, in fixed windows. A blocked request is not checked at all.
-// Entries are created only while the global window has room, and expired
-// ones are swept, so the map stays bounded.
+// Clients can share one address, as behind a proxy on another machine, and
+// many can use up the total, so a browser that signed in before (known) has
+// its own count and no other: nobody else's wrong tries keep it out.
+// Entries of other clients are created only while the global window has
+// room, and expired ones are swept, so the map stays bounded.
 type signInLimiter struct {
-	mu      sync.Mutex
-	now     func() time.Time
+	mu  sync.Mutex
+	now func() time.Time
+	// known names the browser of a request that signed in before, or is "".
+	known   func(*http.Request) string
 	clients map[string]*signInCount
 	global  signInCount
 }
@@ -40,7 +45,7 @@ type signInCount struct {
 }
 
 func newSignInLimiter() *signInLimiter {
-	return &signInLimiter{now: time.Now, clients: map[string]*signInCount{}}
+	return &signInLimiter{now: time.Now, known: func(*http.Request) string { return "" }, clients: map[string]*signInCount{}}
 }
 
 // wait returns how long until the window has room, or 0 when it has.
@@ -90,13 +95,26 @@ func clientKey(ip net.IP) string {
 	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
+// key is what r's attempts are counted under, and whether that is a known
+// browser.
+func (l *signInLimiter) key(r *http.Request) (key string, known bool) {
+	if browser := l.known(r); browser != "" {
+		return "browser " + browser, true
+	}
+	return signInClient(r), false
+}
+
 // admit records an attempt by r's client and returns 0, or returns how long
-// to wait when the client or all clients are over the limit.
+// to wait when the client, or all clients but the known browsers, are over
+// the limit.
 func (l *signInLimiter) admit(r *http.Request) time.Duration {
-	key := signInClient(r)
+	key, known := l.key(r)
 	l.mu.Lock()
 	now := l.now()
-	wait := l.global.wait(now, signInGlobal)
+	var wait time.Duration
+	if !known {
+		wait = l.global.wait(now, signInGlobal)
+	}
 	client := l.clients[key]
 	if wait == 0 && client == nil {
 		if len(l.clients) >= signInGlobal {
@@ -113,8 +131,10 @@ func (l *signInLimiter) admit(r *http.Request) time.Duration {
 		wait = client.wait(now, signInPerClient)
 	}
 	if wait == 0 {
-		l.global.n++
 		client.n++
+		if !known {
+			l.global.n++
+		}
 	}
 	l.mu.Unlock()
 	return wait
@@ -125,9 +145,14 @@ func setRetryAfter(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
 }
 
-// succeeded clears r's client after a correct token.
+// succeeded clears r's client after a correct token, and gives back the
+// attempt admit took from all clients.
 func (l *signInLimiter) succeeded(r *http.Request) {
+	key, known := l.key(r)
 	l.mu.Lock()
-	delete(l.clients, signInClient(r))
+	delete(l.clients, key)
+	if !known && l.global.n > 0 {
+		l.global.n--
+	}
 	l.mu.Unlock()
 }

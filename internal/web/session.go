@@ -183,6 +183,9 @@ type webSession struct {
 	secretRun context.CancelCauseFunc
 	// ask is the summary's Ask, kept while unchanged (pendingAsk).
 	ask *Ask
+	// askCommand is the command of the permission ask stands for; its notice
+	// names the first words.
+	askCommand string
 	// budgetView is the summary's Budget, kept while unchanged
 	// (budgetViewLocked).
 	budgetView *BudgetView

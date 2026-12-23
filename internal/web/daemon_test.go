@@ -166,7 +166,7 @@ func TestDaemonServesUntilStopped(t *testing.T) {
 	resp, err := daemonClient.Do(login)
 	noErr(t, err)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent || len(resp.Cookies()) != 1 {
+	if resp.StatusCode != http.StatusNoContent || len(resp.Cookies()) != 2 {
 		t.Fatalf("login with the token file's token = %d", resp.StatusCode)
 	}
 

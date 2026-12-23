@@ -175,6 +175,46 @@ func TestEventStreamsCheckRequestOrigin(t *testing.T) {
 	}
 }
 
+// A browser that sends no Sec-Fetch-Site still names its page in Origin: a
+// page over plain HTTP is another origin than UAM over HTTPS, unless it is a
+// registered public origin.
+func TestEventSocketComparesTheOriginScheme(t *testing.T) {
+	t.Parallel()
+	plain := newTestServer(t, ServerConfig{}).srv
+	registered := newTestServer(t, ServerConfig{PublicOrigins: []string{"http://uam.example.test"}}).srv
+	for name, tc := range map[string]struct {
+		srv    *Server
+		origin string // "" for this Host
+		https  bool
+		refuse bool
+	}{
+		"http page, UAM over HTTPS":              {plain, "http://", true, true},
+		"https page, UAM over HTTPS":             {plain, "https://", true, false},
+		"http page, UAM over HTTP":               {plain, "http://", false, false},
+		"https page, proxy names no scheme":      {plain, "https://", false, false},
+		"registered http page, UAM over HTTPS":   {registered, "http://uam.example.test", true, false},
+		"unregistered http page beside that one": {registered, "http://", true, true},
+	} {
+		httpSrv := httptest.NewServer(tc.srv)
+		t.Cleanup(httpSrv.Close)
+		origin := tc.origin
+		if strings.HasSuffix(origin, "://") {
+			origin += strings.TrimPrefix(httpSrv.URL, "http://")
+		}
+		header := http.Header{"Origin": {origin}}
+		if tc.https {
+			header.Set("X-Forwarded-Proto", "https")
+		}
+		conn, resp, err := dialEventSocket(t, httpSrv, "/api/events?session=missing", true, header)
+		if err == nil {
+			_ = conn.CloseNow()
+		}
+		if refused := resp != nil && resp.StatusCode == http.StatusForbidden; refused != tc.refuse || !refused && err != nil {
+			t.Errorf("%s: %v, %v; refused want %v", name, resp, err, tc.refuse)
+		}
+	}
+}
+
 func TestEventSocketTargets(t *testing.T) {
 	t.Parallel()
 	for raw, want := range map[string]bool{

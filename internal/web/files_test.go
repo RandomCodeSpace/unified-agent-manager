@@ -529,6 +529,47 @@ func TestViewFileRedirectTargetIsBuiltFromTheRoute(t *testing.T) {
 	}
 }
 
+// A file of the Thread's folder is no script, style sheet or worker of UAM's
+// own page: a browser says which page asks and what for. The sandboxed page's
+// own requests come from an opaque origin, and a client that says nothing is
+// answered as before.
+func TestViewedFilesAreNoScriptsOfTheAppPage(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, _ := viewTask(t, ts)
+	view := authenticatedFileView(t, ts)
+	for _, tc := range []struct {
+		site, dest string
+		want       int
+	}{
+		{"same-origin", "script", http.StatusForbidden},
+		{"same-origin", "style", http.StatusForbidden},
+		{"same-origin", "worker", http.StatusForbidden},
+		{"same-origin", "serviceworker", http.StatusForbidden},
+		{"same-origin", "audioworklet", http.StatusForbidden},
+		{"same-origin", "empty", http.StatusOK},
+		{"same-origin", "document", http.StatusOK},
+		{"same-origin", "iframe", http.StatusOK},
+		{"same-origin", "image", http.StatusOK},
+		{"cross-site", "script", http.StatusOK},
+		{"cross-site", "style", http.StatusOK},
+		{"none", "document", http.StatusOK},
+		{"", "", http.StatusOK},
+	} {
+		var opts []reqOpt
+		if tc.site != "" {
+			opts = []reqOpt{withHeader("Sec-Fetch-Site", tc.site), withHeader("Sec-Fetch-Dest", tc.dest)}
+		}
+		w := view(http.MethodGet, viewURL(sum.ID, "out/app.js"), opts...)
+		if w.Code != tc.want {
+			t.Errorf("Sec-Fetch-Site %q, Sec-Fetch-Dest %q = %d %s, want %d", tc.site, tc.dest, w.Code, w.Body, tc.want)
+		}
+		if vary := strings.Join(w.Header().Values("Vary"), ","); !strings.Contains(vary, "Sec-Fetch-Site") || !strings.Contains(vary, "Sec-Fetch-Dest") {
+			t.Errorf("Vary = %q", vary)
+		}
+	}
+}
+
 // HTTPS is the request's own TLS, a Host among the https public origins, or
 // X-Forwarded-Proto from a proxy on loopback; another peer's header is not
 // believed.
@@ -548,8 +589,8 @@ func TestSecureRequestSources(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := ts.do(http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`, tc.opts...)
-			if c := w.Result().Cookies(); len(c) != 1 || c[0].Secure != tc.secure {
-				t.Fatalf("session cookie = %+v, want Secure %v", c, tc.secure)
+			if c := w.Result().Cookies(); len(c) != 2 || c[0].Secure != tc.secure || c[1].Secure != tc.secure {
+				t.Fatalf("sign-in cookies = %+v, want Secure %v", c, tc.secure)
 			}
 			w = ts.do(http.MethodGet, viewURL(sum.ID, "notes.md"), "", append(append([]reqOpt{}, tc.opts...), withCookie(ts))...)
 			companion := false

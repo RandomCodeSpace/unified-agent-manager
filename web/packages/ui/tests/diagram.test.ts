@@ -4,6 +4,7 @@ import {
   DiagramError,
   DiagramQueue,
   KEPT_DIAGRAMS,
+  diagramHeader,
   diagramTheme,
   errorReason,
   fenceClosed,
@@ -16,6 +17,46 @@ import {
 
 const flow = 'flowchart LR\n  A --> B';
 const theme = { primaryColor: '#f3f2ee' };
+
+test('a diagram header is found after front matter, directives, comments and empty lines', () => {
+  const chart = diagramHeader('flowchart|graph');
+  for (const source of [
+    flow,
+    '\n  \n\tgraph TD',
+    '---\ntitle: Trip\n---\nflowchart LR',
+    '\n---\ntitle: Trip\n\n---  \n\n%% note\n\n  %%{init: {}}%%\n\nflowchart LR',
+    '---\na: 1\n---\nb: 2\n---\ngraph TD',
+    '%% note\r\n\r\nflowchart LR',
+    '%%\n%%\ngraph TD',
+  ])
+    assert.ok(chart.test(source), JSON.stringify(source));
+  for (const source of [
+    '',
+    'sequenceDiagram',
+    'flowcharts LR',
+    'my flowchart LR',
+    '%% flowchart LR',
+    '---\ntitle: flowchart LR',
+    '---\nflowchart LR\n---\npie',
+  ])
+    assert.ok(!chart.test(source), JSON.stringify(source));
+});
+
+test('a source without a diagram header is refused at once, however many empty lines it has', () => {
+  const chart = diagramHeader('flowchart|graph');
+  for (const [limit, source] of [
+    [5, '\n'.repeat(100) + 'x'],
+    [100, ' \n'.repeat(20_000) + 'x'],
+    [100, '%%\n\n'.repeat(10_000) + 'x'],
+    [100, '---\n' + '\n---\n\n'.repeat(10_000) + 'x'],
+    [100, '---\na\n---\n' + '\n'.repeat(20_000) + 'x'],
+  ] as const) {
+    const start = performance.now();
+    assert.equal(chart.test(source), false);
+    const took = performance.now() - start;
+    assert.ok(took < limit, `${JSON.stringify(source.slice(0, 12))} took ${took} ms`);
+  }
+});
 
 test('requests and replies are validated on both sides', () => {
   assert.deepEqual(parseRequest({ id: 'd1', source: flow, theme: { a: '#fff', b: 3 } }), {

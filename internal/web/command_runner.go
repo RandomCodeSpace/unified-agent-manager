@@ -48,8 +48,8 @@ const (
 var errTerminalOff = newError(http.StatusNotFound, "the terminal is turned off in Settings")
 
 // commandRun is one running command. ctx ends, with the reason as its cause,
-// when the request goes away, the command is cancelled, the service stops or
-// the setting is turned off.
+// when the request goes away, its sign-in ends, the command is cancelled, the
+// service stops or the setting is turned off.
 type commandRun struct {
 	id, projectID, dir string
 	ctx                context.Context
@@ -341,9 +341,20 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 	}
 	cmd := exec.Command(shell, "-c", cwdTrap+command) // #nosec G204 G702 -- the signed-in owner's command, which Settings → Terminal allows, in the service user's own absolute $SHELL, or bash or sh from fixed system directories.
 	cmd.Dir = r.dir
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, readyEnv+"=") })
+	cmd.Env = commandEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = wr[0], wr[1], []*os.File{wr[2]}
+	// canceled says why the run ended before its shell did.
+	canceled := func() {
+		done.Canceled = true
+		if cause := context.Cause(r.ctx); !errors.Is(cause, context.Canceled) {
+			done.Error = cause.Error()
+		}
+	}
+	if r.ctx.Err() != nil {
+		canceled()
+		return done
+	}
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
 		return fail("the shell did not start", err)
@@ -374,10 +385,8 @@ func (r *commandRun) exec(command string, out *commandStream, heartbeat time.Dur
 		case <-exited:
 			waiting = false
 		case <-r.ctx.Done():
-			done.Canceled, waiting = true, false
-			if cause := context.Cause(r.ctx); !errors.Is(cause, context.Canceled) {
-				done.Error = cause.Error()
-			}
+			waiting = false
+			canceled()
 			endGroup(pid, exited)
 		case <-ticker.C:
 			out.write(keepAliveFrame)

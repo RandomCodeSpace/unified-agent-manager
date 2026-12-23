@@ -59,9 +59,11 @@ const (
 	// and it loads what it likes, but without allow-same-origin its origin is
 	// opaque, so it holds no cookie, cannot read this service's responses and
 	// cannot reach the opener or navigate the top level.
-	// The opaque origin already reads no response of this host; connect-src
-	// and form-action 'none' also keep the page from sending what it shows to
-	// any other host, at the cost of calls to outside APIs.
+	// connect-src and form-action 'none' stop fetch, WebSockets and form
+	// posts, at the cost of calls to outside APIs. They do not keep the page's
+	// data in: the address of an image, script or window it opens can carry
+	// data to any host. In a tab of its own the page can also look like any
+	// other, UAM's sign-in page included. A page is as trusted as its author.
 	viewSecurity = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; connect-src 'none'; form-action 'none'; frame-ancestors 'self'"
 	// mediaSecurity replaces viewSecurity for PDFs, audio and video: browsers
 	// refuse to run their built-in PDF and media viewers in a sandboxed
@@ -135,7 +137,7 @@ type Server struct {
 	signOutMu sync.Mutex
 	// saveKey is SetToken; tests replace it.
 	saveKey func(path, token string) error
-	// open are the API requests being answered, for signOutOthers to end.
+	// open are the API requests being answered, by sign-in.
 	open      openRequests
 	headerLog bool
 	csrf      *http.CrossOriginProtection
@@ -161,6 +163,8 @@ type Server struct {
 	health healthState
 	// backupUploadLimit caps a backup upload's body; tests lower it.
 	backupUploadLimit int64
+	// uploadWait is how long an upload may send nothing; tests lower it.
+	uploadWait time.Duration
 }
 
 // NewServer validates cfg and builds the handler.
@@ -174,7 +178,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	s := &Server{
 		m: cfg.Manager, token: cfg.Token, headerLog: cfg.LogHeaders,
 		csrf: http.NewCrossOriginProtection(), assets: cfg.Assets, version: cfg.Version, heartbeat: heartbeatInterval,
-		signIns: newSignInLimiter(), saveKey: SetToken, started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes,
+		signIns: newSignInLimiter(), saveKey: SetToken, started: time.Now().UTC(), backupUploadLimit: backup.MaxTotalBytes, uploadWait: uploadIdleWait,
 	}
 	for _, origin := range cfg.PublicOrigins {
 		normalized, err := NormalizePublicOrigin(origin)
@@ -214,6 +218,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	s.signSecret, s.signKey = signingSecret, signingKey(signingSecret, s.token)
 	s.kept = readKeptSignIn(filepath.Join(filepath.Dir(s.m.store.Path()), keptSignInFileName), s.signKey)
+	s.signIns.known = s.knownBrowser
 	s.revoked, err = openRevokedSessions(filepath.Join(filepath.Dir(s.m.store.Path()), signedOutFileName))
 	if err != nil {
 		return nil, err
@@ -277,7 +282,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/backups", s.handleBackups)
 	mux.HandleFunc("POST /api/backups", s.handleStartBackup)
 	mux.HandleFunc("DELETE /api/backups/running", s.handleCancelBackup)
-	mux.HandleFunc("POST "+backupUploadPath, s.handleUploadBackup)
+	mux.HandleFunc("POST "+backupUploadPath, s.limitUploads(make(chan struct{}, 1), errBackupUpload, s.handleUploadBackup))
 	mux.HandleFunc("GET /api/backups/{id}/download", s.handleDownloadBackup)
 	mux.HandleFunc("DELETE /api/backups/{id}", s.handleDeleteBackup)
 	mux.HandleFunc("POST /api/backups/{id}/preview", s.handlePreviewBackup)
@@ -332,7 +337,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/file-grants", s.handleCreateGrant)
 	mux.HandleFunc("DELETE /api/sessions/{id}/file-grants/{grant_id}", s.handleDeleteGrant)
 	mux.HandleFunc(grantKeyRoute, s.handleGrantFile)
-	mux.HandleFunc("POST /api/sessions/{id}/attachments", s.handleUpload)
+	mux.HandleFunc("POST /api/sessions/{id}/attachments", s.limitUploads(make(chan struct{}, maxUploads), errTooManyUploads, s.handleUpload))
 	mux.HandleFunc("GET /api/sessions/{id}/attachments/{attachment_id}", s.handleAttachment)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/resume", s.handleQueueResume)
 	mux.HandleFunc("POST /api/sessions/{id}/queue/clear", s.handleQueueClear)
@@ -487,6 +492,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// request; it carries a refusal as the stream's status, as EventSource
 	// sees it.
 	if api && r.URL.Path != "/api/auth" && r.URL.Path != "/api/login" && r.URL.Path != eventSocketPath && !s.authenticated(r) && !s.fileKeyRequest(r) {
+		letRefusalOut(w, r)
 		s.refuse(w, r, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -650,7 +656,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.signIns.succeeded(r)
-	s.setCookie(w, r, sessionCookie(key, r.Host, time.Now().Add(cookieMaxAge*time.Second).Unix()), cookieMaxAge)
+	now := time.Now().Unix()
+	s.setCookie(w, r, cookieName, "/", sessionCookie(key, r.Host, now+cookieMaxAge), cookieMaxAge)
+	s.setCookie(w, r, knownCookieName, "/api/login", knownCookie(key, r.Host, now+knownMaxAge), knownMaxAge)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -659,7 +667,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	// session on the server too, or a copy of it would work until it expires.
 	// Other browsers' cookies have their own MAC and stay signed in. The file
 	// views opened under the session end with it; they can outlive its cookie
-	// by up to fileKeyTTL.
+	// by up to fileKeyTTL. Its open requests end now, but for this one.
 	if mac, exp, ok := s.sessionMAC(r); ok {
 		now := time.Now().Unix()
 		// Both are recorded even when a save fails: the set still holds in
@@ -671,8 +679,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Warn("web logout: the signed-out session may come back after a restart", "err", err)
 		}
+		session, asking := fileSession(mac), openRequestOf(r)
+		s.open.end(errSignedOut, func(r *openRequest) bool { return r.session == session && r != asking })
 	}
-	s.setCookie(w, r, "", -1)
+	s.setCookie(w, r, cookieName, "/", "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1485,6 +1495,9 @@ func (s *Server) serveView(w http.ResponseWriter, r *http.Request, f *ServedFile
 		return
 	}
 	defer func() { _ = f.File.Close() }()
+	if refuseAppCode(w, r) {
+		return
+	}
 	h := w.Header()
 	h.Set(headerContentType, f.MIME)
 	h.Set(headerCacheControl, "private, no-cache")
@@ -1501,13 +1514,32 @@ func (s *Server) serveView(w http.ResponseWriter, r *http.Request, f *ServedFile
 		h.Set(headerContentDisposition, disposition)
 	}
 	if r.Pattern == artifactKeyRoute && disposition == "inline" && strings.HasPrefix(f.MIME, "text/html") {
-		h.Add("Vary", "Sec-Fetch-Dest")
 		if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
 			serveArtifactFrame(w, r, f)
 			return
 		}
 	}
 	http.ServeContent(w, r, "", f.Info.ModTime(), f.File)
+}
+
+// refuseAppCode refuses a file of a Thread, a grant or a published page to
+// UAM's own page as code: a script, a style sheet, a worker. Such a file
+// belongs to its own sandboxed page, whose opaque origin makes the page's
+// requests cross-site. The kinds that are no code are listed, so a new kind
+// is refused. A browser that sends neither header, as over plain HTTP from
+// another machine, cannot be told apart.
+func refuseAppCode(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Add("Vary", "Sec-Fetch-Site")
+	w.Header().Add("Vary", "Sec-Fetch-Dest")
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "same-origin" && site != "same-site" {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "", "empty", "document", "iframe", "frame", "embed", "object", "image", "font", "audio", "video", "track":
+		return false
+	}
+	writeError(w, http.StatusForbidden, "this file runs only in its own page")
+	return true
 }
 
 // viewPath escapes a view route's file path segment by segment, keeping the
@@ -1533,6 +1565,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeError(w, http.StatusRequestEntityTooLarge, "attachments can be at most 10 MiB")
+			return
+		}
+		if errors.Is(err, errUploadStopped) || errors.Is(err, errUploadSignIn) {
+			writeFailure(w, err)
 			return
 		}
 		writeError(w, http.StatusBadRequest, "could not read the upload")
@@ -1718,6 +1754,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	defer s.m.Unsubscribe(sub)
 	if page := r.URL.Query().Get("page"); validPageID(page) {
 		s.m.notePage(sub, page)
+	}
+	if signInEnded(w, r) {
+		return
 	}
 	rc := http.NewResponseController(w)
 	h := w.Header()

@@ -201,6 +201,17 @@ func TestTempGrantLogout(t *testing.T) {
 	f.ts.want(t, 200, "HEAD", second.URL, "")
 }
 
+// A granted file is no script of UAM's own page either.
+func TestTempGrantIsNoScriptOfTheAppPage(t *testing.T) {
+	t.Parallel()
+	f := newGrantFixture(t)
+	grant := f.create(t, f.file)
+	own := withHeader("Sec-Fetch-Site", "same-origin")
+	f.ts.want(t, http.StatusForbidden, http.MethodGet, grant.URL, "", own, withHeader("Sec-Fetch-Dest", "script"))
+	f.ts.want(t, http.StatusOK, http.MethodGet, grant.URL, "", own, withHeader("Sec-Fetch-Dest", "iframe"))
+	f.ts.want(t, http.StatusOK, http.MethodGet, grant.URL, "", withHeader("Sec-Fetch-Site", "cross-site"), withHeader("Sec-Fetch-Dest", "script"))
+}
+
 func TestTempGrantHTTPSCompanion(t *testing.T) {
 	t.Parallel()
 	f := newGrantFixture(t)

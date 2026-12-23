@@ -125,7 +125,7 @@ func (s *Server) signOutOthers(r *http.Request, newToken bool, pushEndpoint stri
 	s.keyMu.Lock()
 	s.token, s.signSecret, s.signKey, s.kept = token, secret, key, kept
 	s.keyMu.Unlock()
-	s.open.endOthers(session)
+	s.open.end(errSignedOut, func(r *openRequest) bool { return r.session != session })
 	if err := s.m.push.keepOnly(pushEndpoint); err != nil {
 		log.Warn("the signed-out browsers may still get notifications", "error", err)
 	}
@@ -149,16 +149,32 @@ func randomToken() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
+// maxSessionStreams is the event streams one sign-in may hold open. A page
+// holds one or two, so this is some thirty pages.
+const maxSessionStreams = 64
+
+// Why a request ended before its client left.
+var (
+	errSignedOut      = errors.New("signed out")
+	errSignInExpired  = errors.New("the sign-in expired")
+	errStreamReplaced = errors.New("a newer stream took its place")
+)
+
 // openRequests are the API requests being answered, by the sign-in each came
-// in under, so that ending a sign-in ends its streams too.
+// in under, so that ending a sign-in ends its streams and terminal commands
+// too. An agent's work belongs to the service and is under no sign-in.
 type openRequests struct {
-	mu sync.Mutex
-	by map[*openRequest]struct{}
+	mu   sync.Mutex
+	by   map[*openRequest]struct{}
+	last uint64 // the number of the newest one
 }
 
 type openRequest struct {
 	session string
-	cancel  context.CancelFunc
+	cancel  context.CancelCauseFunc
+	// stream says that it is an event stream; number rises with each request.
+	stream bool
+	number uint64
 	// conn is the request's own connection, nil when the server does not own
 	// it: an event socket took it over, and closes it when its context ends.
 	conn *http.ResponseController
@@ -166,6 +182,14 @@ type openRequest struct {
 	// may carry the next one.
 	mu   sync.Mutex
 	done bool
+}
+
+// openRequestKey is the context key of a request's own openRequest.
+type openRequestKey struct{}
+
+func openRequestOf(r *http.Request) *openRequest {
+	open, _ := r.Context().Value(openRequestKey{}).(*openRequest)
+	return open
 }
 
 // close ends the connection of a request that is still open.
@@ -177,69 +201,136 @@ func (o *openRequest) close() {
 	}
 }
 
-// endOthers ends every open request of another sign-in than session. None is
-// waited for with mu held, which every API request takes, and all contexts
-// end before the first connection does.
-func (o *openRequests) endOthers(session string) {
+// keep has close leave the connection alone from here on.
+func (o *openRequest) keep() {
 	o.mu.Lock()
-	var others []*openRequest
+	defer o.mu.Unlock()
+	o.done = true
+}
+
+// add records r. An event stream over maxSessionStreams ends the oldest one
+// of its sign-in: after sleep or a lost connection that is one no page reads
+// any more.
+func (o *openRequests) add(r *openRequest) {
+	var oldest *openRequest
+	streams := 0
+	o.mu.Lock()
+	if o.by == nil {
+		o.by = map[*openRequest]struct{}{}
+	}
+	o.last++
+	r.number = o.last
+	o.by[r] = struct{}{}
+	if r.stream {
+		for other := range o.by {
+			if other.stream && other.session == r.session {
+				if streams++; oldest == nil || other.number < oldest.number {
+					oldest = other
+				}
+			}
+		}
+	}
+	if streams <= maxSessionStreams {
+		oldest = nil
+	}
+	delete(o.by, oldest)
+	o.mu.Unlock()
+	if oldest != nil {
+		oldest.cancel(errStreamReplaced)
+		oldest.close()
+	}
+}
+
+func (o *openRequests) remove(r *openRequest) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.by, r)
+}
+
+// end ends every open request that ends names, for reason. None is waited
+// for with mu held, which every API request takes, and all contexts end
+// before the first connection does.
+func (o *openRequests) end(reason error, ends func(*openRequest) bool) {
+	o.mu.Lock()
+	var ended []*openRequest
 	for r := range o.by {
-		if r.session != session {
-			others = append(others, r)
+		if ends(r) {
+			ended = append(ended, r)
 		}
 	}
 	o.mu.Unlock()
-	for _, r := range others {
-		r.cancel()
+	for _, r := range ended {
+		r.cancel(reason)
 	}
-	for _, r := range others {
+	for _, r := range ended {
 		r.close()
 	}
 }
 
-// holdOpen records r under its sign-in until done. Ending that sign-in ends
-// r's context, as when its browser goes away, and its connection. The caller
-// authenticates r after this, so no request slips between the two.
+// holdOpen records r under its sign-in until done. The end of that sign-in,
+// by a sign-out or its expiry, ends r's context with the reason as its cause;
+// a sign-out ends its connection as well. The caller authenticates r after
+// this, so no request slips between the two.
 func (s *Server) holdOpen(w http.ResponseWriter, r *http.Request) (held *http.Request, done func()) {
-	session := s.openSession(r)
+	session, until := s.openSession(r)
 	if session == "" {
 		return r, func() {}
 	}
-	ctx, cancel := context.WithCancel(r.Context())
-	open := &openRequest{session: session, cancel: cancel}
-	if _, inSocket := w.(*socketStream); !inSocket && r.URL.Path != eventSocketPath {
+	ctx, stop := r.Context(), context.CancelFunc(func() {})
+	if !until.IsZero() {
+		ctx, stop = context.WithDeadlineCause(ctx, until, errSignInExpired)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	open := &openRequest{session: session, cancel: cancel, stream: eventStreamPath(r.URL.Path)}
+	ctx = context.WithValue(ctx, openRequestKey{}, open)
+	if socket, ok := w.(*socketStream); ok {
+		socket.ctx = ctx // its end also ends a write that the page does not read
+	} else if r.URL.Path != eventSocketPath {
 		open.conn = http.NewResponseController(w)
 	}
-	s.open.mu.Lock()
-	if s.open.by == nil {
-		s.open.by = map[*openRequest]struct{}{}
-	}
-	s.open.by[open] = struct{}{}
-	s.open.mu.Unlock()
+	s.open.add(open)
 	return r.WithContext(ctx), func() {
-		s.open.mu.Lock()
-		delete(s.open.by, open)
-		s.open.mu.Unlock()
-		open.mu.Lock()
-		open.done = true
-		open.mu.Unlock()
-		cancel()
+		s.open.remove(open)
+		open.keep()
+		cancel(nil)
+		stop()
 	}
 }
 
-// openSession names the sign-in r comes in under: its cookie's, or the one
-// that the file key in its path (exp.session.mac) says it was issued under.
-// The key itself is checked by its route.
-func (s *Server) openSession(r *http.Request) string {
-	if session := s.requestFileSession(r); session != "" {
-		return session
+// openSession names the sign-in r comes in under and when it expires: its
+// cookie's, or the one that the file key in its path (exp.session.mac) says
+// it was issued under, whose expiry is not known. The key itself is checked
+// by its route.
+func (s *Server) openSession(r *http.Request) (session string, until time.Time) {
+	if mac, exp, ok := s.sessionMAC(r); ok {
+		return fileSession(mac), time.Unix(exp, 0)
 	}
 	for part := range strings.SplitSeq(r.URL.Path, "/") {
 		if key := strings.Split(part, "."); len(key) == 3 && len(key[1]) == 2*fileSessionBytes && len(key[2]) == 2*sha256.Size {
-			return key[1]
+			return key[1], time.Time{}
 		}
 	}
-	return ""
+	return "", time.Time{}
+}
+
+// letRefusalOut keeps the end of r's sign-in off its connection from here on:
+// the request is refused, and that answer still goes out.
+func letRefusalOut(w http.ResponseWriter, r *http.Request) {
+	if open := openRequestOf(r); open != nil {
+		open.keep()
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	}
+}
+
+// signInEnded answers 401 when r's sign-in ended while its handler prepared
+// the answer, so none of that is sent.
+func signInEnded(w http.ResponseWriter, r *http.Request) bool {
+	if r.Context().Err() == nil {
+		return false
+	}
+	letRefusalOut(w, r)
+	writeError(w, http.StatusUnauthorized, "authentication required")
+	return true
 }
 
 // signOutBody is what both routes take: the browser's own push subscription.

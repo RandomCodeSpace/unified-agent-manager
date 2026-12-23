@@ -86,7 +86,7 @@ func (ts *testServer) login(t *testing.T, host string) reqOpt {
 	t.Helper()
 	w := ts.do(http.MethodPost, "/api/login", `{"token":"`+testToken+`"}`, withHost(host))
 	cookies := w.Result().Cookies()
-	if w.Code != http.StatusNoContent || len(cookies) != 1 {
+	if w.Code != http.StatusNoContent || len(cookies) == 0 || cookies[0].Name != cookieName {
 		t.Fatalf("fixture sign-in failed: status %d", w.Code)
 	}
 	return func(r *http.Request) { r.AddCookie(cookies[0]) }
@@ -141,7 +141,7 @@ func TestAPIRequiresLoginAndCookieWorks(t *testing.T) {
 		t.Fatalf("login = %d %s", w.Code, w.Body)
 	}
 	c := w.Result().Cookies()
-	if len(c) != 1 || c[0].Name != cookieName || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode || c[0].Path != "/" ||
+	if len(c) != 2 || c[0].Name != cookieName || !c[0].HttpOnly || c[0].SameSite != http.SameSiteStrictMode || c[0].Path != "/" ||
 		c[0].MaxAge != 30*24*60*60 || c[0].Secure || c[0].Value == testToken {
 		t.Fatalf("cookie = %+v", c)
 	}

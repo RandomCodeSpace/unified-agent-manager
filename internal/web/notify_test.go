@@ -289,24 +289,39 @@ func TestClipNotice(t *testing.T) {
 	}
 }
 
-// A permission notice's body is the command, path or URL the request
-// carries, else the request's title.
+// A permission notice names the request's kind and the command's first words.
+// Arguments, paths and addresses stay in UAM: a notice also passes the
+// browser's push service and shows on a locked screen.
 func TestPermissionNoticeBody(t *testing.T) {
 	t.Parallel()
-	s := &webSession{name: "Thread"}
-	for _, tc := range []struct{ title, detail, want string }{
-		{"Run shell command", "ls; sleep 40\n\nWarning: slow", "ls; sleep 40"},
-		{"Run shell command", "go test \\\n  ./internal/web", "go test \\ ./internal/web"},
-		{"Run shell command", strings.Repeat("x", 300), strings.Repeat("x", maxNoticeText-1) + "…"},
-		{"Write file", "/repo/main.go\n\n@@ -1 +1 @@", "/repo/main.go"},
-		{"Fetch URL", "https://example.com/a", "https://example.com/a"},
-		{"Run MCP tool github/search", `{"query":"x"}`, "Run MCP tool github/search"},
-		{"Permission request: unknown", "", "Permission request: unknown"},
+	const shell = "Run shell command"
+	for _, tc := range []struct{ title, command, detail, want string }{
+		{shell, "ls; sleep 40", "ls; sleep 40\n\nWarning: slow", shell + ": ls"},
+		{shell, "go test \\\n  ./internal/web", "", shell + ": go test"},
+		{shell, "git push https://user:pw@example.com/r main", "", shell + ": git push"},
+		{shell, "git -c user.name=x commit", "", shell + ": git"},
+		{shell, "curl -H 'Authorization: Bearer abc' https://example.com", "", shell + ": curl"},
+		{shell, "API_KEY=abc CI=1 npm publish", "", shell + ": npm publish"},
+		{shell, "API_KEY='abc def' npm publish", "", shell},
+		{shell, "cd /srv/app && make deploy", "", shell + ": make"},
+		{shell, "cd '/srv/my app' && make deploy", "", shell + ": cd"},
+		{shell, "/opt/tools/bin/deploy --key abc", "", shell + ": deploy"},
+		{shell, "\"$TOOL\" --key abc", "", shell},
+		{shell, "echo abc | base64 -d", "", shell + ": echo"},
+		{shell, "psql postgres://user:pw@host/db", "UAM asks: psql postgres://user:pw@host/db", shell + ": psql"},
+		{shell, strings.Repeat("x", 300), "", shell},
+		{"Access paths outside the workspace", "cat /srv/data/key.pem", "/srv/data/key.pem", "Access paths outside the workspace: cat"},
+		{"Write file", "", "/repo/main.go\n\n@@ -1 +1 @@", "Write file"},
+		{"Fetch URL", "", "https://example.com/a?token=abc", "Fetch URL"},
+		{"Run MCP tool github/search", "", `{"query":"x"}`, "Run MCP tool github/search"},
+		{"Permission request: unknown", "", "", "Permission request: unknown"},
 	} {
-		ask := askOf(agentapi.Interaction{Kind: agentapi.InteractionPermission, Title: tc.title, Detail: tc.detail})
-		title, body := noticeText(s, noticePermission, &ask)
+		s := &webSession{name: "Thread", interactions: []*interaction{{Interaction: agentapi.Interaction{
+			Kind: agentapi.InteractionPermission, State: agentapi.InteractionPending, Title: tc.title, Detail: tc.detail, Command: tc.command,
+		}}}}
+		title, body := noticeText(s, noticePermission, s.pendingAsk())
 		if title != "Thread: Needs permission" || body != tc.want {
-			t.Errorf("%q: notice = %q / %q, want body %q", tc.detail, title, body, tc.want)
+			t.Errorf("%q: notice = %q / %q, want body %q", tc.command, title, body, tc.want)
 		}
 	}
 }
@@ -410,7 +425,7 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 	}
 	sum, conv := createSession(t, m, prov)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	conv.EmitInteraction(agentapi.Interaction{ID: "p1", Kind: agentapi.InteractionPermission, Title: "Run a shell command", Detail: "rm -rf build", State: agentapi.InteractionPending})
+	conv.EmitInteraction(agentapi.Interaction{ID: "p1", Kind: agentapi.InteractionPermission, Title: "Run shell command", Detail: "rm -rf build", Command: "rm -rf build", State: agentapi.InteractionPending})
 	waitUntil(t, "the expired subscription to be forgotten", func() bool {
 		m.push.mu.Lock()
 		defer m.push.mu.Unlock()
@@ -436,7 +451,7 @@ func TestPushSendsEncryptedNoticeAndForgetsExpired(t *testing.T) {
 	if !strings.HasPrefix(key, sum.ID+":permission:") {
 		t.Fatalf("payload key = %q", key)
 	}
-	want := map[string]any{"title": "task: Needs permission", "body": "rm -rf build", "task": sum.ID, "kind": noticePermission, "key": key, "badge": float64(1)}
+	want := map[string]any{"title": "task: Needs permission", "body": "Run shell command: rm", "task": sum.ID, "kind": noticePermission, "key": key, "badge": float64(1)}
 	if len(payload) != len(want) {
 		t.Fatalf("payload = %v, want %v", payload, want)
 	}
