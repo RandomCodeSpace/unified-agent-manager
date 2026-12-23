@@ -135,7 +135,10 @@ its turn, with nothing queued and no background work. If the other Thread
 fails or you stop, archive or delete it, the new one keeps waiting and
 says so. Choose **Start now**, or continue the other Thread.
 
-A restart of UAM keeps the waiting Threads and their order. With
+A restart of UAM keeps the waiting Threads and their order. While a
+[[guide/running-the-service#Restart UAM|planned restart]] is pending, no
+waiting Thread starts by itself: the restart comes when the running turns
+have ended, and the waiting ones go on after it. With
 [[guide/running-the-service#Resume interrupted turns]] on, the turns it
 cut wait with them.
 
