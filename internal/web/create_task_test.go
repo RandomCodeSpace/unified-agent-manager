@@ -1814,9 +1814,16 @@ func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
 			t.Error("a restart forgot whose turn it was")
 		}
 	})
-	mustSubmit(t, m, a.ID, "make another", mustUUID(t), ModeSend, SubmissionAccepted)
-	ca = taskConv(t, prov, a.ID)
+	// uam continues the turn by itself, and it is still not the owner's.
+	before := ca
+	waitUntil(t, "the continuation", func() bool {
+		ca = taskConv(t, prov, a.ID)
+		return ca != before && len(ca.Sends()) == 1
+	})
 	ca.EmitTurn(agentapi.TurnWorking, "")
+	launch("the turn uam continued", true)
+	ca.EmitTurn(agentapi.TurnCompleted, "")
+	ownerTurn("make another")
 	launch("the owner's turn after a restart", false)
 }
 
