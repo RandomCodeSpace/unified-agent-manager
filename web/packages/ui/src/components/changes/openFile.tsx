@@ -10,6 +10,7 @@ import { Menu, type ActionItem } from '../ui/menu';
 import { Tip } from '../ui/tooltip';
 import { Counts, splitPath } from './fileFacts';
 import { FileView } from './fileView';
+import { filePatch, lineIndex, withoutWhitespace } from './patch';
 
 /** The open file: its path and what to know about it, Viewed and its actions, and its diff with Revert and Comment on each change. */
 export function OpenFile({
@@ -24,6 +25,8 @@ export function OpenFile({
   onRevert,
   onRevertFile,
   draftLine,
+  hideWhitespace,
+  onHideWhitespace,
 }: Readonly<{
   sessionId: string;
   file: ChangeFile;
@@ -37,6 +40,8 @@ export function OpenFile({
   onRevert?: (hunk: string) => Promise<void>;
   onRevertFile?: () => void;
   draftLine?: number;
+  hideWhitespace: boolean;
+  onHideWhitespace: (hide: boolean) => void;
 }>) {
   const api = useApi();
   const viewedId = useId();
@@ -54,10 +59,33 @@ export function OpenFile({
     );
     return () => controller.abort();
   }, [api, sessionId, f.path, key, diff?.key, diff?.file]);
+  const file = diff?.file ?? null;
+  const quiet = useMemo(() => {
+    const patch = hideWhitespace ? filePatch(file) : null;
+    if (!patch || patch instanceof Error) return undefined;
+    const shown = withoutWhitespace(patch.hunks);
+    // A line asked for shows with the whole diff when it is a hidden one.
+    const lost = draftLine !== undefined && lineIndex(shown.hunks, { side: 'new', line: draftLine }) < 0;
+    return lost ? undefined : shown;
+  }, [hideWhitespace, file, draftLine]);
+  // A whole file is reverted only when all that goes was on screen: not with a change hidden, nor before the diff of
+  // the file as it is now is read.
+  const unseen = hideWhitespace && (f.only_whitespace || quiet?.hides || diff?.key !== key);
   const [, copy] = useCopied();
   const items: ActionItem[] = [
     { key: 'copy', label: 'Copy path', icon: <Copy />, onSelect: () => copy(f.path) },
-    ...(onRevertFile ? [{ key: 'revert', label: 'Revert file…', icon: <Undo2 />, onSelect: onRevertFile }] : []),
+    ...(onRevertFile
+      ? [
+          {
+            key: 'revert',
+            label: 'Revert file…',
+            icon: <Undo2 />,
+            onSelect: onRevertFile,
+            disabled: unseen,
+            reason: unseen ? 'Whitespace changes are hidden. Show them to revert the file.' : undefined,
+          },
+        ]
+      : []),
     ...(f.session_tracked
       ? [
           {
@@ -100,6 +128,11 @@ export function OpenFile({
             <span className="inline-flex shrink-0 items-center gap-1 text-meta text-warning" title={risk.detail}>
               <ShieldAlert aria-hidden="true" className="size-3" />
               {risk.label}
+            </span>
+          )}
+          {quiet?.hides && (
+            <span className="shrink-0 text-meta text-muted">
+              {quiet.hunks.length ? 'Whitespace changes hidden' : 'Only whitespace'}
             </span>
           )}
           {viewed === 'changed' && <span className="shrink-0 text-meta text-warning">Changed since viewed</span>}
@@ -156,6 +189,10 @@ export function OpenFile({
               </Menu.Trigger>
               <Menu.Content align="end">
                 <Menu.Actions items={items} />
+                <Menu.Separator />
+                <Menu.SwitchItem checked={hideWhitespace} onCheckedChange={onHideWhitespace}>
+                  Hide whitespace changes
+                </Menu.SwitchItem>
               </Menu.Content>
             </Menu.Root>
           </div>
@@ -165,7 +202,7 @@ export function OpenFile({
         <div className="overflow-hidden rounded-md bg-raised shadow-raised">
           <FileView
             path={f.path}
-            file={diff?.file ?? null}
+            file={file}
             error={diff?.error ?? null}
             bare
             comments={fileComments}
@@ -173,6 +210,7 @@ export function OpenFile({
             onRemoveComment={onRemoveComment}
             onRevert={onRevert}
             draftLine={draftLine}
+            quiet={quiet}
           />
         </div>
       </div>

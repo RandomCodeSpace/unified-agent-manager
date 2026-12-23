@@ -47,6 +47,7 @@ export interface MockChange {
   turn?: string[];
   /** How much of its change the Thread already committed. */
   committed?: 'committed' | 'partly';
+  only_whitespace?: boolean;
 }
 
 export interface MockState {

@@ -115,6 +115,7 @@ async function components(api, environment = {}) {
   const lens = await import('../src/lib/lens.ts');
   const review = { ...(await import('../src/lib/review.ts')), ...(await import('../src/lib/reviewKeys.ts')) };
   const { lineCountsText } = await import('../src/lib/cost.ts');
+  const storage = await import('../src/lib/storage.ts');
   const exports = await runModule(code, 'Changes.tsx', {
     jsx: { runtime: 'classic', pragma: 'jsxNode', pragmaFrag: 'Fragment' },
     context: {
@@ -125,6 +126,7 @@ async function components(api, environment = {}) {
       AbortController,
       ...review,
       ...lens,
+      ...storage,
       CSS: { escape: String },
       requestAnimationFrame: () => 0,
       useConfirm: () => {
@@ -154,6 +156,7 @@ async function components(api, environment = {}) {
       describeError: String,
       structuredPatch: require('diff').structuredPatch,
       parsePatch: require('diff').parsePatch,
+      diffArrays: require('diff').diffArrays,
       diffWordsWithSpace: require('diff').diffWordsWithSpace,
     },
   });

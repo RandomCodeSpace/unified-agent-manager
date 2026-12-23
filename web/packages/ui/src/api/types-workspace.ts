@@ -237,6 +237,8 @@ export interface ChangeFile {
   session_tracked?: boolean;
   /** On the task and turn scopes: the service refuses to revert this file, in no commit and not created by the Thread. */
   no_revert?: boolean;
+  /** On the task and turn scopes: the file differs in white space alone. */
+  only_whitespace?: boolean;
 }
 
 export interface Changes {

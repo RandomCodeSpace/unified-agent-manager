@@ -16,12 +16,14 @@ export function FilesPane({
   shown: { filter, setFilter, groups, listed, committedCount, openFile, show, body, keepPlace },
   review: { viewed, comments, toggleViewed },
   expanded,
+  quiet,
   evidence,
 }: Readonly<{
   list: ReturnType<typeof useChanges>;
   shown: ReturnType<typeof useShownFile>;
   review: ReturnType<typeof useReview>;
   expanded: boolean;
+  quiet: boolean;
   evidence: ReactNode;
 }>) {
   const { countsKnown, adds, dels } = totals(files);
@@ -143,6 +145,7 @@ export function FilesPane({
                           current={openFile?.path === f.path}
                           viewed={viewed(f)}
                           comments={comments.filter((c) => c.path === f.path).length}
+                          quiet={quiet}
                           onOpen={() => show(f.path)}
                           onViewed={(v) => toggleViewed(f, v)}
                         />

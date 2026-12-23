@@ -2947,13 +2947,14 @@ export function install(): {
               : "Files this thread's agent edited, compared with HEAD. Changes made to them by anything else show too.",
         supported: true,
         counts: { task: mine.length, turn: turn.length, workspace: all.length },
-        files: files.map(({ path: fp, status, additions, deletions, patch, committed }) => ({
+        files: files.map(({ path: fp, status, additions, deletions, patch, committed, only_whitespace }) => ({
           path: fp,
           status,
           additions,
           deletions,
           digest: `${patch.length}`,
           ...(scope !== 'workspace' && committed ? { committed } : {}),
+          ...(only_whitespace ? { only_whitespace } : {}),
         })),
         ...(scope !== 'workspace' && files.some((f) => f.committed)
           ? {

@@ -1,5 +1,5 @@
-import { useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { parsePatch, structuredPatch, type StructuredPatch } from 'diff';
+import { useCallback, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { parsePatch } from 'diff';
 import { MessageSquarePlus } from 'lucide-react';
 import type { FileDiff as FileDiffData } from '../../api';
 import type { ReviewComment } from '../../lib/review';
@@ -7,7 +7,7 @@ import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { renderHunk, type LineNotes } from './hunk';
-import { numberedLines, type Anchor } from './patch';
+import { filePatch, numberedLines, type Anchor, type QuietDiff } from './patch';
 import { DiffRows } from './rows';
 
 /** One file's diff; the file panel's Diff view shows it without review marks or comments. */
@@ -23,6 +23,7 @@ export function FileView({
   onRevert,
   bare = false,
   draftLine,
+  quiet,
 }: Readonly<{
   path: string;
   file: FileDiffData | null;
@@ -39,17 +40,12 @@ export function FileView({
   bare?: boolean;
   /** A new-side line whose comment box opens once the diff is in. */
   draftLine?: number;
+  /** The diff without its whitespace changes, shown in its place. */
+  quiet?: QuietDiff;
 }>) {
-  const patch = useMemo<StructuredPatch | null | Error>(() => {
-    if (!file || file.binary || file.truncated || file.counts_unknown) return null;
-    try {
-      if (file.patch) return parsePatch(file.patch)[0] ?? null;
-      return structuredPatch(file.path, file.path, file.before ?? '', file.after ?? '');
-    } catch (e) {
-      return e instanceof Error ? e : new Error(String(e));
-    }
-  }, [file]);
+  const patch = useMemo(() => filePatch(file), [file]);
   const [draft, setDraft] = useState<Anchor | null>(null);
+  const written = useRef<string | null>(null);
   const [asked, setAsked] = useState<number | undefined>(undefined);
   if (draftLine !== asked && patch && !(patch instanceof Error)) {
     setAsked(draftLine);
@@ -62,24 +58,30 @@ export function FileView({
   const [reverting, setReverting] = useState<number | null>(null);
   // The comment glyph is drawn once (below) and referenced from every line: thousands of inline icons are what makes a long diff slow to mount.
   const glyph = useId();
+  const close = useCallback(() => {
+    written.current = null;
+    setDraft(null);
+  }, []);
   // One object per change, so the mounted slices of a long diff are left alone until a comment moves.
   const lines = useMemo<LineNotes>(
     () => ({
       glyph,
       comments,
       draft,
+      written,
       open: onComment
         ? (anchor) => {
             // A click that ends a text selection is for copying, not commenting.
             if (globalThis.getSelection?.()?.toString()) return;
+            written.current = null;
             setDraft(anchor);
           }
         : undefined,
       save: (body) => {
         if (draft && onComment) onComment({ path, ...draft, body });
-        setDraft(null);
+        close();
       },
-      cancel: () => setDraft(null),
+      cancel: close,
       remove: onRemoveComment,
       reverting,
       revert: onRevert
@@ -90,8 +92,9 @@ export function FileView({
               .finally(() => setReverting(null));
           }
         : undefined,
+      quiet,
     }),
-    [comments, draft, glyph, onComment, onRemoveComment, path, onRevert, reverting],
+    [comments, draft, glyph, onComment, onRemoveComment, path, onRevert, reverting, quiet, close],
   );
 
   const warning = error ? (
@@ -141,10 +144,19 @@ export function FileView({
     );
   }
 
+  const hunks = quiet?.hunks ?? patch.hunks;
+  if (!hunks.length)
+    return (
+      <>
+        {warning}
+        <Note className="p-3">{`Only whitespace changed in ${path}.`}</Note>
+      </>
+    );
+
   // The gutter is as wide as the longest line number, so its columns can stay put while a long line scrolls (index.css .diff).
   const digits = Math.max(
     2,
-    ...patch.hunks.map((h) => String(Math.max(h.oldStart + h.oldLines, h.newStart + h.newLines)).length),
+    ...hunks.map((h) => String(Math.max(h.oldStart + h.oldLines, h.newStart + h.newLines)).length),
   );
   return (
     <>
@@ -176,7 +188,7 @@ export function FileView({
             </symbol>
           </svg>
         )}
-        <DiffRows hunks={patch.hunks} notes={lines} />
+        <DiffRows hunks={hunks} notes={lines} />
       </div>
     </>
   );

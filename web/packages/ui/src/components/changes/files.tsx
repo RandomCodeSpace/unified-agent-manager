@@ -26,6 +26,7 @@ export function FileRow({
   current,
   viewed,
   comments,
+  quiet,
   onOpen,
   onViewed,
 }: Readonly<{
@@ -33,11 +34,14 @@ export function FileRow({
   current: boolean;
   viewed: 'viewed' | 'changed' | 'unviewed';
   comments: number;
+  /** Whether whitespace changes are hidden: a file with no others says so. */
+  quiet: boolean;
   onOpen: () => void;
   onViewed: (viewed: boolean) => void;
 }>) {
   const risk = riskOf(f.path);
   const notes = [
+    quiet && f.only_whitespace && 'Only whitespace',
     f.old_path && `from ${f.old_path}`,
     viewed === 'changed' && 'Changed since viewed',
     f.committed && (f.committed === 'committed' ? 'Committed' : 'Partly committed'),

@@ -1014,6 +1014,9 @@ type ChangedFile struct {
 	// NoRevert marks a task-scope file RevertChange refuses: in no commit
 	// and not created by the Thread.
 	NoRevert bool `json:"no_revert,omitempty"`
+	// OnlyWhitespace marks a task- or turn-scope file that differs in white
+	// space alone, as git's --ignore-all-space has it.
+	OnlyWhitespace bool `json:"only_whitespace,omitempty"`
 }
 
 // ChangeCommit is one commit since the session base that touched the

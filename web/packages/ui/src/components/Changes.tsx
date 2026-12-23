@@ -1,7 +1,8 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { FileDiff, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
+import { readJSON, writeJSON } from '../lib/storage';
 import { CommentBatch } from './changes/comments';
 import { FilesPane } from './changes/filesPane';
 import { FileSteps, HeadCounts } from './changes/head';
@@ -15,6 +16,9 @@ import { ShipButton } from './ShipDialog';
 import { PanelHeader, PanelWidthButton, SidePanel } from './ui/side-panel';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
+
+/** Whether Changes hides the changes in white space alone, kept for this browser. */
+const WHITESPACE_KEY = 'uam.changes.hideWhitespace';
 
 /**
  * This Thread's changes as a list of files by folder, one row each; a file opens in the list's place with its diff,
@@ -76,6 +80,7 @@ export function ChangesSheet({
   const { listed, at, openFile } = shown;
   const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
   const editable = !readOnly(session);
+  const [hideWhitespace, setHideWhitespace] = useState(() => readJSON<boolean>(WHITESPACE_KEY, false) === true);
 
   return (
     <SidePanel
@@ -147,6 +152,7 @@ export function ChangesSheet({
           shown={shown}
           review={review}
           expanded={expanded}
+          quiet={hideWhitespace}
           // The evidence is the last turn's: an older turn's files show without it.
           evidence={(!turn || turn.latest) && evidence}
         />
@@ -170,6 +176,11 @@ export function ChangesSheet({
             onRevert={revertible(openFile) ? (hunk) => revert(openFile.path, hunk) : undefined}
             onRevertFile={revertible(openFile) ? () => confirm.ask(openFile) : undefined}
             draftLine={shown.draftLine}
+            hideWhitespace={hideWhitespace}
+            onHideWhitespace={(hide) => {
+              setHideWhitespace(hide);
+              writeJSON(WHITESPACE_KEY, hide);
+            }}
           />
         )}
       </div>

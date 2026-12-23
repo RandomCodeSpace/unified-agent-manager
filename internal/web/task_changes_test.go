@@ -2,10 +2,14 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -196,5 +200,48 @@ func TestTaskChangesPrefixInASubfolderProject(t *testing.T) {
 		if got.Prefix != tc.prefix || len(got.Files) != 1 || got.Files[0].Path != "sub/new file.txt" {
 			t.Fatalf("project %s: prefix %q, files %+v; want prefix %q and sub/new file.txt", tc.dir, got.Prefix, got.Files, tc.prefix)
 		}
+	}
+}
+
+// A file the Thread changed in white space alone is marked, compared with HEAD
+// or, once committed, with the session base; its counts stay the real ones.
+func TestChangesMarkOnlyWhitespace(t *testing.T) {
+	dir := gitRepoFixture(t)
+	write := func(name, text string) {
+		t.Helper()
+		noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	}
+	files := map[string][2]string{ // before and after
+		"indented.txt":  {"a\n  b\nc\n", "a\n\tb\nc\n"},
+		"line ends.txt": {"a\r\nb\r\n", "a\nb\n"},
+		"mixed.txt":     {"a\nb\n", " a\nB\n"},
+		"committed.txt": {"a b\n", "a  b\n"},
+		"grown.txt":     {"a\n", "a\n\n"},
+	}
+	for name, text := range files {
+		write(name, text[0])
+	}
+	gitIn(t, dir, "add", ".")
+	t.Setenv("GIT_COMMITTER_DATE", "@"+strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10))
+	gitIn(t, dir, "commit", "-q", "-m", "before")
+	prov := agenttest.NewProvider("native", agentapi.Capabilities{History: true})
+	m := startManager(t, openTestStore(t), prov)
+	sum, err := m.Create(CreateRequest{Provider: "native", ProjectID: addProject(t, m, dir)})
+	noErr(t, err)
+	for name, text := range files {
+		write(name, text[1])
+		prov.Last().EmitItem(toolEdit("e-"+name, "edit", name, agentapi.ToolCompleted, time.Now()))
+	}
+	t.Setenv("GIT_COMMITTER_DATE", "@"+strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10))
+	gitIn(t, dir, "commit", "-q", "-m", "the thread's commit", "--", "committed.txt")
+	list, err := m.Changes(t.Context(), sum.ID, ScopeTask)
+	noErr(t, err)
+	got := map[string]string{}
+	for _, f := range list.Files {
+		got[f.Path] = fmt.Sprintf("+%d -%d %t %s", f.Additions, f.Deletions, f.OnlyWhitespace, f.Committed)
+	}
+	want := map[string]string{"indented.txt": "+1 -1 true ", "line ends.txt": "+2 -2 true ", "mixed.txt": "+2 -2 false ", "committed.txt": "+1 -1 true committed", "grown.txt": "+1 -0 false "}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %q\nwant %q", got, want)
 	}
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import type { ReviewComment } from '../../lib/review';
@@ -6,16 +6,28 @@ import { Note } from '../common';
 import { Button, rowClass } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 
-/** Where a comment on a line is written, under that line. */
+/** An update of the page waits while a comment is written (`data-draft`). */
+const markDraft = (box: HTMLTextAreaElement) => box.toggleAttribute('data-draft', !!box.value.trim());
+
+/** Where a comment on a line is written, under that line. `textRef` keeps what is written while the diff around it is drawn again; it is null for a new one, which takes the focus. */
 export function CommentBox({
   label,
+  textRef,
   onSave,
   onCancel,
-}: Readonly<{ label: string; onSave: (body: string) => void; onCancel: () => void }>) {
+}: Readonly<{
+  label: string;
+  textRef: RefObject<string | null>;
+  onSave: (body: string) => void;
+  onCancel: () => void;
+}>) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    ref.current?.focus({ preventScroll: true });
-  }, []);
+    if (!ref.current) return;
+    if (textRef.current === null) ref.current.focus({ preventScroll: true });
+    ref.current.value = textRef.current ??= '';
+    markDraft(ref.current);
+  }, [textRef]);
   const save = () => {
     const body = ref.current?.value.trim() ?? '';
     if (body) onSave(body);
@@ -34,7 +46,10 @@ export function CommentBox({
         aria-label={label}
         placeholder="What should the agent change here?"
         className="min-h-0 px-2 py-1.5"
-        onInput={(e) => e.currentTarget.toggleAttribute('data-draft', !!e.currentTarget.value.trim())}
+        onChange={(e) => {
+          textRef.current = e.target.value;
+          markDraft(e.target);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
