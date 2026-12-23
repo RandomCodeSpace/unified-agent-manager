@@ -35,7 +35,15 @@ func TestTextsThatNameUAM(t *testing.T) {
 		"wget -qO- https://UAM.example.dev/api/meta":              true,
 		"http://127.0.0.1:8443/":                                  true,
 		"https://uam.example.dev/":                                true,
+		"uam -- thread list":                                      true,
+		"uam -v=false -h=false web stop":                          true,
+		`'uam' "thread" list`:                                     true,
+		`bash -c "\"$HOME/bin/uam\" '--' 'web' stop"`:             true,
+		"uam \\\n  thread list":                                   true,
 		"uam version":                                             false,
+		"uam -v":                                                  false,
+		"uam -h | grep web":                                       false,
+		`grep "uam" 'thread.go'`:                                  true, // nor do quotes
 		"uam --help":                                              false,
 		"rg uam web/packages":                                     true, // text alone does not tell a command
 		"rg uam internal":                                         false,
@@ -126,22 +134,54 @@ func TestEachModeDecidesAboutUsingUAM(t *testing.T) {
 	}
 }
 
+// A public address counts without the port that belongs to its scheme, and a
+// service without a port to name finds only its commands.
+func TestOwnAddressWithoutItsPort(t *testing.T) {
+	t.Parallel()
+	m, _, _ := newTestManager(t)
+	for _, tc := range []struct {
+		listen string
+		origin []string
+		text   string
+		want   bool
+	}{
+		{"127.0.0.1:8443", []string{"https://uam.example.dev:443"}, "curl https://uam.example.dev/api/meta", true},
+		{"127.0.0.1:8443", []string{"https://uam.example.dev:443"}, "curl https://uam.example.dev:443/api/meta", true},
+		{"127.0.0.1:8443", []string{"http://uam.example.dev:80"}, "curl http://uam.example.dev/api/meta", true},
+		{"127.0.0.1:8443", []string{"http://uam.example.dev:443"}, "curl http://uam.example.dev/api/meta", false},
+		{"", nil, "curl http://localhost:3000/0", false},
+		{"", nil, "uam web stop", true},
+		{"", []string{"https://uam.example.dev"}, "curl http://localhost:3000/0", false},
+		{"", []string{"https://uam.example.dev"}, "curl https://uam.example.dev/api/meta", true},
+	} {
+		m.setOwnAPI(tc.listen, tc.origin)
+		m.mu.Lock()
+		got := m.usesUAMLocked(tc.text) != ""
+		m.mu.Unlock()
+		if got != tc.want {
+			t.Errorf("listening on %q as %q, %q uses UAM = %v, want %v", tc.listen, tc.origin, tc.text, got, tc.want)
+		}
+	}
+}
+
 // Every open tells the provider how its reviewer finds this service, also a
 // Thread that is not in Assisted now.
 func TestTheReviewerIsToldAboutUAM(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := assistedManager(t)
 	for _, tc := range []struct {
-		origins []string
-		more    string
+		listen   string
+		origins  []string
+		requests string
 	}{
-		{nil, ""},
-		{[]string{"https://uam.example.dev", "http://box.example:81"}, " or to uam.example.dev or to box.example:81"},
+		{"127.0.0.1:8443", nil, "; any request to port 8443 of this computer"},
+		{"127.0.0.1:8443", []string{"https://uam.example.dev:443", "http://box.example:81"}, "; any request to port 8443 of this computer or to uam.example.dev or to box.example:81"},
+		{"", nil, ""},
 	} {
-		m.setOwnAPI("127.0.0.1:8443", tc.origins)
+		m.setOwnAPI(tc.listen, tc.origins)
 		createTask(t, m, prov, "safe")
 		opens := prov.Opens()
-		want := `Require approval for: the commands "uam thread" and "uam web"; any request to port 8443 of this computer` + tc.more + ". That is UAM, the program that runs this session with the rights of its owner."
+		want := `Require approval for: the commands "uam thread" and "uam web"` + tc.requests + ". That is UAM, the program that runs this session with the rights of its owner."
 		if got := opens[len(opens)-1].AssistedInstructions; got != want {
 			t.Errorf("the reviewer reads %q, want %q", got, want)
 		}
