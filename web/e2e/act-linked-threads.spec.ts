@@ -177,6 +177,8 @@ test('Send now identifies the sending Thread in the receiver transcript after re
     await page.goto(senderUrl);
     await expect(threadState(page, 'Finished')).toBeVisible();
     await page.goto(receiverUrl);
+    // The sender has the same button: press it only once the receiver shows.
+    await expect(threadState(page, 'Needs answer')).toBeVisible();
     await page.getByRole('button', { name: 'Linked threads, 1, 1 waiting' }).click();
     const reader = page.getByRole('dialog', { name: 'Linked threads' });
     await reader.getByRole('button', { name: /^Allow \d+/ }).click();

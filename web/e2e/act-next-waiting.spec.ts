@@ -46,7 +46,11 @@ for (const [what, size, touch] of [
       page,
       project,
       model,
+      uam,
     }) => {
+      // Threads that earlier cases left waiting would be counted and named here.
+      for (const { id } of (await uam.api('GET', '/api/sessions')) as { id: string }[])
+        await uam.api('POST', `/api/sessions/${id}/cancel`).catch(() => {});
       const asks = await threeWait(page, project, model);
       await page.setViewportSize(size);
       const conv = conversation(page);
