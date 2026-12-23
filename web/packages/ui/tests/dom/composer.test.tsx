@@ -205,6 +205,35 @@ describe('sending', () => {
     await waitFor(() => expect(document.activeElement).toBe(composer()));
   });
 
+  test('a send that settles gives focus back to the text box, unless the owner opened a menu meanwhile', async () => {
+    const { user } = await openTask('t15');
+    let release = () => {};
+    /** Sends `text`; the service's answer waits for `release`. */
+    const send = async (text: string) => {
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      vi.spyOn(api, 'prompt').mockImplementationOnce(async (...args) => {
+        await gate;
+        return api.prompt(...args);
+      });
+      await fill(user, composer(), text);
+      await user.click(sendButton(/^Send( now)?$/));
+      await waitFor(() => expect(composer().disabled).toBe(true));
+    };
+    await send('first');
+    release();
+    await waitFor(() => expect(document.activeElement).toBe(composer()));
+
+    await send('second');
+    // As a menu opens, its button has the focus until the menu takes it; the menu closes when the button loses it.
+    const settings = box().getByRole('button', { name: /^Settings:/ });
+    settings.focus();
+    release();
+    await waitFor(() => expect(composer().disabled).toBe(false));
+    expect(document.activeElement).toBe(settings);
+  });
+
   test('a Stop reply older than the live frames does not bring back a subagent that ended', async () => {
     await openTask('t1');
     const cancel = api.cancel.bind(api);

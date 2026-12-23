@@ -9,13 +9,19 @@ export function useRequest(textarea: RefObject<HTMLTextAreaElement | null>) {
   /** A warning, not a failure: the question was answered elsewhere or withdrawn after the note went. */
   const [notice, setNotice] = useState<string | null>(null);
   const refocus = useRef(false);
+  const startedAt = useRef<Element | null>(null);
   /** The textarea is disabled while a request runs, which drops focus: the one that starts gives it back at its end. */
   function giveFocusBack(yes = true) {
     refocus.current = yes;
+    startedAt.current = document.activeElement;
   }
   useEffect(() => {
     if (busy || !refocus.current) return;
     refocus.current = false;
+    // Where the owner went meanwhile keeps it: another field, or a menu. An opening menu closes when its button, which
+    // has the focus until the menu takes it, loses it.
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== startedAt.current && !active.matches(':disabled')) return;
     // A secret has its own field in the text's place.
     (textarea.current ?? document.getElementById('composer-secret'))?.focus();
   }, [busy, textarea]);
