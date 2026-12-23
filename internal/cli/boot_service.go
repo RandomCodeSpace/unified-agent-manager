@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/adapter/copilot"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
@@ -95,20 +97,43 @@ func envFileQuote(v string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(v) + `"`
 }
 
-// bootEnvNames lists the variable names in the boot service's environment
-// file.
-func bootEnvNames() []string {
+// bootEnv reads the boot service's environment file: each variable's name
+// and value.
+func bootEnv() map[string]string {
 	data, err := os.ReadFile(bootEnvPath())
 	if err != nil {
 		return nil
 	}
-	var names []string
+	env := map[string]string{}
 	for line := range strings.Lines(string(data)) {
-		if name, _, ok := strings.Cut(line, "="); ok {
-			names = append(names, name)
+		if name, value, ok := strings.Cut(line, "="); ok {
+			env[name] = envFileUnquote(strings.TrimSuffix(value, "\n"))
 		}
 	}
-	return names
+	return env
+}
+
+// envFileUnquote reads a value envFileQuote wrote, as systemd does.
+func envFileUnquote(v string) string {
+	if quoted, ok := strings.CutPrefix(v, `"`); ok {
+		return strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\$`, "$", "\\`", "`").Replace(strings.TrimSuffix(quoted, `"`))
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(v, "'"), "'")
+}
+
+// restoreBootKeys sets the custom model keys this environment lacks from the
+// boot service's file when an agent's shell starts the service. Agents run
+// without those keys, so the service, and the file it refreshes, would lose
+// them.
+func restoreBootKeys() {
+	if os.Getenv(copilot.CLIOwnerEnv) == "" {
+		return
+	}
+	for name, value := range bootEnv() {
+		if _, set := os.LookupEnv(name); !set && strings.HasPrefix(name, store.CustomModelKeyPrefix) {
+			_ = os.Setenv(name, value)
+		}
+	}
 }
 
 // bootRun runs a systemd tool from a fixed directory, within ctx and a time
@@ -303,7 +328,7 @@ func bootServiceWithEnv(ctx context.Context) web.BootService {
 	add(envNameRE, manager)
 	unit, _ := bootRun(ctx, "systemctl", "--user", "cat", bootUnitName)
 	add(unitEnvRE, unit)
-	b.Env = append(b.Env, bootEnvNames()...)
+	b.Env = append(b.Env, slices.Collect(maps.Keys(bootEnv()))...)
 	home, _ := os.UserHomeDir()
 	for _, m := range unitFileRE.FindAllStringSubmatch(unit, -1) {
 		path := strings.NewReplacer("%%", "%", "%h", home).Replace(m[1])
@@ -343,9 +368,9 @@ func bootServiceStatus(network []string) []string {
 	}
 	lines := []string{"Boot service: " + line}
 	if b.Installed && !b.Foreign {
-		carried := bootEnvNames()
+		carried := bootEnv()
 		lacks := func(names []string) string {
-			return strings.Join(slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(carried, n) }), ", ")
+			return strings.Join(slices.DeleteFunc(slices.Clone(names), func(n string) bool { return carried[n] != "" }), ", ")
 		}
 		if missing := lacks(byomKeyEnvs()); missing != "" {
 			lines = append(lines, "Warning: the boot service has no "+missing+": unset when uam web last started; custom models that read their API key from it fail after a start at boot until uam web starts with it set")

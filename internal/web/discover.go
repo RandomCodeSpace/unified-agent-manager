@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -143,7 +142,7 @@ func (m *Manager) endpointKey(req DiscoverRequest) (string, error) {
 	}
 	key := probe.APIKey
 	if req.APIKeyEnv != "" {
-		key = os.Getenv(req.APIKeyEnv)
+		key = store.CustomModelKey(req.APIKeyEnv)
 	}
 	if key == "" {
 		return "", newError(http.StatusBadRequest, "%s is not set in the uam web service's environment; export it where the service starts and restart the service", req.APIKeyEnv)

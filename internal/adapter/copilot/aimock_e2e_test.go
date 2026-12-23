@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // The aimock suite runs the real provider against the real Copilot CLI with
@@ -755,6 +758,50 @@ func TestAimockResume(t *testing.T) {
 	}
 	if !earlier {
 		t.Fatalf("the model call after reopen lacks the earlier reply: %+v", chats[1].Body.Messages)
+	}
+}
+
+// The service takes a custom model's key out of its environment and gives it to
+// the CLI with the session: the endpoint gets the key, and the shell an agent
+// runs has no such variable.
+func TestAimockKeyVariableStaysInTheService(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	key := store.CustomModelKeyPrefix + "MOCK"
+	t.Setenv(key, "key-from-the-service")
+	store.TakeCustomModelKeys() // as the service does at start
+	mock := startAimock(t, toolRound("print the variable", "call_shell", "Printed.",
+		toolCall("call_shell", "bash", map[string]any{"command": "echo key=${" + key + "-unset}", "description": "Print a variable"})))
+	target, err := url.Parse(mock.url)
+	mustOK(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var mu sync.Mutex
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auth = append(auth, r.Header.Get("Authorization"))
+		mu.Unlock()
+		proxy.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	saved := aimockModel
+	defer func() { aimockModel = saved }()
+	aimockModel.APIKey, aimockModel.APIKeyEnv = "", key
+	th := openAimock(t, ctx, &aimockServer{url: srv.URL}, agentapi.OpenRequest{})
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "print the variable"}))
+	perm := th.awaitPermission(t, ctx, 0)
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once"}))
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	if tool := th.tool("call_shell"); tool == nil || !strings.Contains(tool.Output, "key=unset") {
+		t.Fatalf("the agent's shell printed %+v", tool)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := "Bearer key-from-the-service"; !slices.Equal(auth, []string{want, want}) {
+		t.Fatalf("model calls were authorized with %q, want %q twice", auth, want)
 	}
 }
 

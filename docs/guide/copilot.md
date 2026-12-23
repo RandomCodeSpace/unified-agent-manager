@@ -158,6 +158,7 @@ addresses unavailable to your browser. Verify the address before choosing
 2. Enter an **API key** to store it encrypted on the server, or choose
    **Environment variable** and enter only the name, starting with
    `UAM_BYOM_`. Set its value in the service environment and restart UAM.
+   Commands that agents run don't get these variables.
 3. Set **Chat API** to **Chat Completions** or **Responses**. UAM uses
    the same chat API for every chat model on this provider.
 4. Choose **Load models**, select the models to keep, or enter an unlisted

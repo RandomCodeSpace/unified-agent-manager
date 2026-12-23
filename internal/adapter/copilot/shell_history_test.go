@@ -14,6 +14,8 @@ import (
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // Exercise the actual SDK process boundary, including a nested shell, without
@@ -251,6 +253,41 @@ func TestSDKCLIEnvironmentEnablesAutoApproval(t *testing.T) {
 	}
 	if os.Getenv("COPILOT_CLI_ENABLED_FEATURE_FLAGS") != "AHP_CLIENT" {
 		t.Fatal("SDK client changed the service environment")
+	}
+}
+
+// The CLI, and so every shell an agent runs, starts without the custom model
+// keys of the service's environment, which itself keeps them; uam's other
+// variables pass, for uam commands an agent runs.
+func TestSDKCLIEnvironmentLeavesServiceVariablesOut(t *testing.T) {
+	t.Setenv("COPILOT_OTEL_ENABLED", "false")
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh is unavailable")
+	}
+	dir := t.TempDir()
+	key := store.CustomModelKeyPrefix + "LAB"
+	t.Setenv(key, "lab-key")
+	t.Setenv("UAM_CONFIG_DIR", dir)
+	t.Setenv("UAM_TEST_OUTPUT", filepath.Join(dir, "environment"))
+	t.Setenv("PATH", dir)
+	script := fmt.Sprintf("#!%s\nprintf '%%s %%s' \"${%s-unset}\" \"$UAM_CONFIG_DIR\" > \"$UAM_TEST_OUTPUT\"\n", sh, key)
+	mustOK(t, os.WriteFile(filepath.Join(dir, "copilot"), []byte(script), 0o700))
+	store.TakeCustomModelKeys() // as the service does at start
+	client, err := newSDKClient()
+	mustOK(t, err)
+	defer client.ForceStop()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := client.Start(ctx); err == nil {
+		t.Fatal("stub unexpectedly completed the SDK handshake")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "environment"))
+	if want := "unset " + dir; err != nil || string(data) != want {
+		t.Fatalf("child environment = %q, %v; want %q", data, err, want)
+	}
+	if store.CustomModelKey(key) != "lab-key" {
+		t.Fatal("the service lost its key")
 	}
 }
 

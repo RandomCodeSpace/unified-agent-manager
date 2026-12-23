@@ -20,7 +20,7 @@ func TestSweepOrphanCLIsKillsOnlyCLIsOfAGoneUam(t *testing.T) {
 		cmd := exec.Command("/bin/sh", append([]string{"-c", "while :; do sleep 1; done", "sh"}, args...)...)
 		cmd.Env = os.Environ()
 		if owner != "" {
-			cmd.Env = append(cmd.Env, cliOwnerEnv+"="+owner)
+			cmd.Env = append(cmd.Env, CLIOwnerEnv+"="+owner)
 		}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

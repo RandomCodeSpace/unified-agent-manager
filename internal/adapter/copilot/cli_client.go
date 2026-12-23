@@ -52,7 +52,9 @@ func installedCLI() (string, os.FileInfo, error) {
 // service environment or the manual web terminal. export adds the local
 // usage export; a client that runs no model leaves it out, so it creates no
 // export file. skillNames sets skillListBudget. OpenSpec's telemetry and
-// update check are off for every command the CLI runs.
+// update check are off for every command the CLI runs. The service took
+// the custom model keys out of its environment (store.TakeCustomModelKeys)
+// and gives the CLI each key with the session (byom).
 func sdkClientAt(path string, export, skillNames bool) sdkClient {
 	env := append(withFeatureFlag(os.Environ(), "AUTO_APPROVAL"), "HISTFILE="+os.DevNull, "HISTSIZE=0")
 	env = withDefault(env, wsMaxAge, "15")
@@ -61,7 +63,7 @@ func sdkClientAt(path string, export, skillNames bool) sdkClient {
 		env = withDefault(env, skillListBudget, "1")
 	}
 	if owner := cliOwner(); owner != "" {
-		env = append(env, cliOwnerEnv+"="+owner)
+		env = append(env, CLIOwnerEnv+"="+owner)
 	}
 	var telemetry *copilot.TelemetryConfig
 	if export {

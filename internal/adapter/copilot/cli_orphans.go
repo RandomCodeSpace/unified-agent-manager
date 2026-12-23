@@ -12,10 +12,11 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 )
 
-// cliOwnerEnv marks each Copilot CLI uam starts with the uam process that
+// CLIOwnerEnv marks each Copilot CLI uam starts with the uam process that
 // owns it, as "<pid>:<start time>", so a later uam can tell a CLI left
-// behind by a uam that died from one another uam still runs.
-const cliOwnerEnv = "UAM_CLI_OWNER"
+// behind by a uam that died from one another uam still runs. The shells an
+// agent runs have it too.
+const CLIOwnerEnv = "UAM_CLI_OWNER"
 
 // cliOwner is this process's mark, or "" where process start times cannot
 // be read.
@@ -34,7 +35,7 @@ const procDir = "/proc"
 // sweepOrphanCLIs kills the Copilot CLIs a uam that is gone left running:
 // a CLI that hung when its uam died never sees its input close. It kills
 // only this user's processes started with the SDK's --headless and --stdio
-// arguments whose cliOwnerEnv names a uam no longer running, and reports
+// arguments whose CLIOwnerEnv names a uam no longer running, and reports
 // how many. Another live uam's CLIs are left alone, as is any process
 // without the mark.
 func sweepOrphanCLIs() int {
@@ -61,7 +62,7 @@ func sweepOrphanCLIs() int {
 		}
 		owner := ""
 		for kv := range strings.SplitSeq(string(environ), "\x00") {
-			if v, ok := strings.CutPrefix(kv, cliOwnerEnv+"="); ok {
+			if v, ok := strings.CutPrefix(kv, CLIOwnerEnv+"="); ok {
 				owner = v
 			}
 		}
@@ -75,7 +76,7 @@ func sweepOrphanCLIs() int {
 	return killed
 }
 
-// ownerRunning reports whether the uam a cliOwnerEnv mark names still runs.
+// ownerRunning reports whether the uam a CLIOwnerEnv mark names still runs.
 // A mark it cannot read counts as running, so its CLI is left alone.
 func ownerRunning(owner string) bool {
 	pidText, startText, ok := strings.Cut(owner, ":")
