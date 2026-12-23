@@ -10,6 +10,7 @@ import {
   threadState,
   toggleDetails,
   turnDetails,
+  rowName,
 } from './harness';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
@@ -132,7 +133,7 @@ test('Ctrl+B folds the sidebar to the rail, kept per browser, with the same Thre
 
   await rail.getByRole('button', { name: /^Show sidebar/ }).click();
   await expect(rail).toBeHidden();
-  await expect(threads(page).getByRole('button', { name: / Rail kept thread / })).toHaveAttribute(
+  await expect(threads(page).getByRole('button', { name: rowName({ title: 'Rail kept thread' }) })).toHaveAttribute(
     'aria-current',
     'true',
   );
@@ -173,7 +174,7 @@ test('Close conversation asks first, closes the CLI session, and the next messag
   // The row menu closes it too.
   // The Project's only Thread; its title may not have landed before the close.
   await threads(page)
-    .getByRole('button', { name: new RegExp(`^${project.name} `) })
+    .getByRole('button', { name: rowName({ project: project.name }) })
     .focus();
   await page.keyboard.press('Shift+F10');
   await page.getByRole('menu').getByRole('menuitem', { name: 'Close conversation' }).click();

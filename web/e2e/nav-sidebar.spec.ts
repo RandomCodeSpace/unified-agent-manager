@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
+  askArgs,
   conversation,
+  enterOnRequest,
   expect,
   newThread,
   openHome,
@@ -14,6 +16,7 @@ import {
   test,
   threadState,
   type Project,
+  rowName,
 } from './harness';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
@@ -34,8 +37,8 @@ const idleThread = async (api: Api, project: Project, name: string) =>
 
 const threads = (page: Page) => page.getByRole('navigation', { name: 'Threads' });
 const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled threads' });
-/** A sidebar row by its Thread's title: its name is "<project> [branch] [changes] <state> <title> <time>", the branch only off the Project folder's. */
-const rowOf = (page: Page, title: string) => unsettled(page).getByRole('button', { name: new RegExp(` ${title} `) });
+/** A sidebar row by its Thread's title. */
+const rowOf = (page: Page, title: string) => unsettled(page).getByRole('button', { name: rowName({ title }) });
 
 test('Threads across Projects share one list in latest activity order; the Project filter is kept; search finds names, titles, Projects, branches and archived Threads', async ({
   page,
@@ -66,8 +69,10 @@ test('Threads across Projects share one list in latest activity order; the Proje
   await send(page, 'oldest changes again');
   await expect(conversation(page).getByText('Oldest changed last.')).toBeVisible();
 
-  await expect(rowOf(page, 'Middle idle row')).toHaveAccessibleName(new RegExp(`^${other.name} Idle `));
-  await expect(rowOf(page, 'Lychee title oldest')).toHaveAccessibleName(new RegExp(`^${project.name} Finished `));
+  await expect(rowOf(page, 'Middle idle row')).toHaveAccessibleName(rowName({ project: other.name, state: 'Idle' }));
+  await expect(rowOf(page, 'Lychee title oldest')).toHaveAccessibleName(
+    rowName({ project: project.name, state: 'Finished' }),
+  );
   const top = async (title: string) => (await rowOf(page, title).boundingBox())!.y;
   // The list was in use (the arrow keys): it keeps its order for 10 s after, then sorts once.
   await expect
@@ -89,7 +94,7 @@ test('Threads across Projects share one list in latest activity order; the Proje
 
   // Search: a name, a title, a Project name, a branch, and an archived Thread.
   const { dialog, search } = await openSearch(page);
-  const found = (title: string) => dialog.getByRole('button', { name: new RegExp(` ${title} `) });
+  const found = (title: string) => dialog.getByRole('button', { name: rowName({ title }) });
   await search.fill('Newest idle');
   await expect(found('Newest idle row')).toBeVisible();
   await expect(found('Middle idle row')).toHaveCount(0);
@@ -203,6 +208,95 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
   await expect(page.getByRole('heading', { level: 1, name: 'Kbd beta header' })).toBeVisible();
 });
 
+test('a Thread is one line of 31px that no state, hover or name moves: 14 fit at 1280x600; the Project name shows only where the badge does not tell and there is room', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  const long = 'A title far too long for one line of the sidebar at any width it takes';
+  model.toolRound(
+    'ask me first',
+    [{ id: 'call_ask', name: 'ask_user', arguments: askArgs('The server needs a port. Which one?', ['8080', '9090']) }],
+    'Port taken.',
+  );
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await startThread(page, project, 'ask me first');
+  await expect(threadState(page, 'Needs answer')).toBeVisible();
+  const asking = unsettled(page).getByRole('button', {
+    name: rowName({ project: project.name, state: 'Needs answer' }),
+  });
+  await idleThread(uam.api, project, long);
+  for (let i = 0; i < 18; i++) await idleThread(uam.api, project, `Row ${i}`);
+  await expect(rowOf(page, 'Row 17')).toBeVisible();
+
+  // Every row has one height and the next starts where it ends.
+  const boxes = await page.evaluate(() => {
+    const list = document.querySelector('ul[aria-label="Unsettled threads"]')!;
+    const view = list.closest('.overflow-y-auto')!.getBoundingClientRect();
+    const rows = [...list.querySelectorAll('[data-task-row]')].map((r) => r.getBoundingClientRect());
+    return {
+      heights: [...new Set(rows.map((r) => r.height))],
+      pitch: rows[1].top - rows[0].top,
+      whole: rows.filter((r) => r.top >= view.top && r.bottom <= view.bottom + 0.5).length,
+    };
+  });
+  expect(boxes).toMatchObject({ heights: [31], pitch: 31 });
+  expect(boxes.whole).toBeGreaterThanOrEqual(14);
+
+  // A state is whole: the title gives way.
+  await expect(asking).toContainText('Answer');
+  const parts = (row: Locator) =>
+    row.evaluate((el) => {
+      const x = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+      const slot = x('[data-slot]');
+      const title = x('[data-title] > :first-child');
+      const line = x('[data-title]');
+      const name = el.querySelector('[data-project-name]')?.getBoundingClientRect();
+      return {
+        title: { left: title.left, top: title.top, width: title.width },
+        apart: title.right <= slot.left,
+        slotIn: slot.right <= el.getBoundingClientRect().right,
+        // A name without room wraps under the line, which hides it.
+        name: !!name && name.top < line.bottom,
+      };
+    });
+  expect(await parts(asking)).toMatchObject({ apart: true, slotIn: true });
+
+  // The Project has the default badge, so its name follows a short title and leaves a long one its 120px.
+  const short = rowOf(page, 'Row 17');
+  expect((await parts(short)).name).toBe(true);
+  const cut = rowOf(page, long);
+  await cut.scrollIntoViewIfNeeded();
+  const { title, name } = await parts(cut);
+  expect(title.width).toBeGreaterThanOrEqual(name ? 120 : 200);
+
+  // Settle takes the time's place under the pointer: the text stays.
+  const before = await parts(cut);
+  await cut.hover();
+  await expect(page.getByRole('button', { name: `Settle ${long}` })).toHaveCSS('opacity', '1');
+  expect(await parts(cut)).toEqual(before);
+
+  // A state that changes moves no row and no title.
+  await asking.scrollIntoViewIfNeeded();
+  const waiting = await parts(asking);
+  const heading = await page.getByRole('heading', { level: 1 }).innerText();
+  await page.getByRole('radio', { name: '8080' }).click();
+  await page.getByRole('textbox', { name: 'Your answer' }).focus();
+  await enterOnRequest(page, (timeout) =>
+    expect(page.getByRole('radio', { name: '8080' })).toHaveCount(0, { timeout }),
+  );
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const done = await parts(rowOf(page, heading));
+  expect(done.title.left).toBe(waiting.title.left);
+  expect(done.title.top).toBe(waiting.title.top);
+
+  // The Project's own badge tells it apart: the name leaves the row and stays in the tip.
+  await uam.api('PATCH', `/api/projects/${project.id}`, { badge: { icon: '🚀', color: 'teal' } });
+  await expect(short.locator('[data-project-name]')).toHaveCount(0);
+  expect(await tipOf(page, 'Row 17')).toContain(project.name);
+});
+
 /** The row's tip, which spells out its status ("Finished, unread"). */
 async function tipOf(page: Page, title: string) {
   await rowOf(page, title).hover();
@@ -265,9 +359,9 @@ test('a Thread that finishes while another is open is unread until opened, in ev
     const url = await startThread(page, project, 'slow late prompt');
     await rowOf(page, 'Quiet bystander').click();
     await expect(page).toHaveURL(new RegExp(`#task=${other}$`));
-    await expect(rowOf(page, 'Late worker')).toHaveAccessibleName(/ Finished /);
+    await expect(rowOf(page, 'Late worker')).toHaveAccessibleName(rowName({ state: 'Finished' }));
     expect(await tipOf(page, 'Late worker')).toContain('Finished, unread');
-    await expect(rowOf(elsewhere, 'Late worker')).toHaveAccessibleName(/ Finished /);
+    await expect(rowOf(elsewhere, 'Late worker')).toHaveAccessibleName(rowName({ state: 'Finished' }));
     expect(await tipOf(elsewhere, 'Late worker')).toContain('Finished, unread');
 
     await rowOf(page, 'Late worker').click();
@@ -407,7 +501,7 @@ test('from 3 characters search also lists the Threads whose conversation holds e
   const { dialog, search } = await openSearch(page);
   const found = dialog.getByRole('region', { name: 'In conversations' });
   await search.fill('Fr');
-  await expect(dialog.getByRole('button', { name: / Fruit chat / })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: rowName({ title: 'Fruit chat' }) })).toBeVisible();
   await expect(found).toHaveCount(0);
   await search.fill('quuxberry hills');
   await expect(dialog.getByText('No thread names match')).toBeVisible();
@@ -475,11 +569,11 @@ test('search names a Thread once, and its passages read as text without Markdown
   await expect(hit).toContainText('Jams Plumquat jam with sugar Rose jam');
   await expect(hit.locator('mark')).toHaveText('Plumquat');
   // Its name is in the list above already.
-  await expect(dialog.getByRole('button', { name: / Plumquat pie / })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: rowName({ title: 'Plumquat pie' }) })).toBeVisible();
   await expect(found.getByRole('button')).toHaveCount(1);
   // When every hit is above, there is no second list.
   await search.fill('plumquat pie');
-  await expect(dialog.getByRole('button', { name: / Plumquat pie / })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: rowName({ title: 'Plumquat pie' }) })).toBeVisible();
   await expect(found).toHaveCount(0);
 });
 
@@ -510,15 +604,15 @@ test("the draft picks where the Thread runs; a row's tip names the worktree's br
   expect(trees).toHaveLength(1);
   const branch = /^branch refs\/heads\/(.*)$/m.exec(trees[0])![1];
   expect(branch).toMatch(/^uam\//);
-  // The row is the Project, the state, the title and the time; the branch is in its tip.
+  // The row's name is the title, the Project, the state and the time; the branch is in its tip.
   await expect(rowOf(page, 'Worktree row thread')).toHaveAccessibleName(
-    new RegExp(`^${project.name} .+ Worktree row thread \\S+$`),
+    rowName({ title: 'Worktree row thread', project: project.name }),
   );
   expect(await tipOf(page, 'Worktree row thread')).toContain(branch);
   expect(execFileSync('git', ['branch', '--show-current'], { cwd: workdir }).toString().trim()).toBe('main');
   // A Thread in the folder is on the folder's branch (main, which has no origin to call it the default): only its tip names it.
   await expect(rowOf(page, 'Folder row thread')).toHaveAccessibleName(
-    new RegExp(`^${project.name} Idle Folder row thread \\S+$`),
+    rowName({ title: 'Folder row thread', project: project.name, state: 'Idle' }),
   );
   await rowOf(page, 'Folder row thread').hover();
   await expect(page.getByRole('tooltip')).toContainText('main');

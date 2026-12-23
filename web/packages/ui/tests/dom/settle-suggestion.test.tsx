@@ -23,8 +23,8 @@ test('a Thread the service suggests settling says "Can settle" where it said Fin
   mock.broadcast('session', { session: { ...summary, settle_suggestion: REASON } });
   await waitFor(() => expect(label().textContent).toBe('Can settle'));
   expect(label().dataset.rung).toBe('done');
-  // The suggestion stays visible when the action replaces the status.
-  expect(label().querySelector('.lucide-check-check')).not.toBeNull();
+  // The row shows the time alone, as every rested Thread; Settle carries the suggestion's mark under the pointer.
+  expect(label().classList.contains('sr-only')).toBe(true);
   const action = side.getByRole('button', { name: 'Settle Sign the release archives' });
   expect(action.classList.contains('text-muted')).toBe(true);
   expect(action.querySelector('.lucide-check-check')).not.toBeNull();
@@ -33,7 +33,7 @@ test('a Thread the service suggests settling says "Can settle" where it said Fin
   expect(row().getBoundingClientRect().height).toBe(height);
 
   // Tooltip: the row's own tip gives the reason.
-  await user.hover(side.getByRole('button', { name: /Can settle Sign the release archives/ }));
+  await user.hover(side.getByRole('button', { name: /^Sign the release archives.*Can settle/ }));
   expect((await screen.findByRole('tooltip')).textContent).toContain(`Can settle: ${REASON}`);
   await user.unhover(row());
 

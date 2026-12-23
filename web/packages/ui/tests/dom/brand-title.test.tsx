@@ -37,7 +37,7 @@ describe('the tab title', () => {
     const { user } = renderApp();
     const side = await sidebar();
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working'));
-    await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
+    await user.click(side.getByRole('button', { name: /^Doctor: add terminal line.*unified-agent-manager/ }));
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
   });
 
@@ -45,7 +45,7 @@ describe('the tab title', () => {
     const { user } = renderApp('#task=t7');
     const side = await sidebar();
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - New thread'));
-    await user.click(side.getByRole('button', { name: /unified-agent-manager.*Doctor: add terminal line/ }));
+    await user.click(side.getByRole('button', { name: /^Doctor: add terminal line.*unified-agent-manager/ }));
     await waitFor(() => expect(document.title).toBe('(7) UAM · 4 working - Doctor: add terminal line'));
     await user.click(side.getByRole('button', { name: 'New thread' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));

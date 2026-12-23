@@ -1,6 +1,6 @@
 // Helpers for the activity specs: multi-step scripts, subagent requests and the mode menu.
 import type { ChatCompletionRequest, FixtureMatch, FixtureOpts } from '@copilotkit/aimock';
-import { expect, lastUserText, type Model } from './harness';
+import { expect, lastUserText, rowName, type Model } from './harness';
 import type { Page } from '@playwright/test';
 
 export type Call = { id: string; name: string; arguments: Record<string, unknown> };
@@ -48,7 +48,7 @@ export const spawn = (
 export const row = (page: Page, projectName: string, name: string) =>
   page
     .getByRole('navigation', { name: 'Threads' })
-    .getByRole('button', { name: new RegExp(`^${projectName} .*${name}`) });
+    .getByRole('button', { name: rowName({ title: name, project: projectName }) });
 
 /** The prompt uam gives a subagent ends with the parent's `task` prompt. */
 export const subagentAsked = (prompt: string): FixtureMatch => ({

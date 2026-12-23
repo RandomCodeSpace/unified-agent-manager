@@ -24,7 +24,8 @@ describe('settling or archiving with unsaved git work', () => {
     const side = await sidebar();
     const stage = vi.spyOn(api, 'stage');
     const settle = side.getByRole('button', { name: 'Settle Remove unused exports across packages' });
-    expect(settle.textContent).toBe('Settle…');
+    await user.hover(settle);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Settle…');
     await user.click(settle);
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     // The worktree's work is all the Thread's own: it asks without a request the service would refuse, beside the row.
@@ -53,7 +54,8 @@ describe('settling or archiving with unsaved git work', () => {
     const stage = vi.spyOn(api, 'stage');
     const settle = side.getByRole('button', { name: 'Settle Doctor: add terminal line' });
     // The row still shows the folder's counts, but they are not this Thread's changes.
-    expect(settle.textContent).toBe('Settle');
+    await user.hover(settle);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Settle');
     await user.click(settle);
     const dialog = await screen.findByRole('alertdialog', { name: 'Settle with unsaved work?' });
     expect(stage.mock.calls).toEqual([['t3', 'settle']]);
@@ -111,7 +113,6 @@ describe('settling or archiving with unsaved git work', () => {
     expect(side.getByRole('button', { name: 'Settle Doctor: add terminal line' })).toBeTruthy();
 
     const clean = side.getByRole('button', { name: 'Settle Bump dependencies' });
-    expect(clean.textContent).toBe('Settle');
     await user.click(clean);
     await waitFor(() => expect(side.queryByRole('button', { name: 'Settle Bump dependencies' })).toBeNull());
     expect(screen.queryByRole('alertdialog')).toBeNull();

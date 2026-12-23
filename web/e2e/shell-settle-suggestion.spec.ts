@@ -1,19 +1,19 @@
 import type { Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
 import { ownService } from './shell-helpers';
 import { openSettings } from './settings-helpers';
 
 const REASON = 'The work you asked for looks finished, and nothing waits on you.';
 
-async function expectSettleAction(action: Locator, icon: 'check' | 'check-check') {
+/** A row's Settle is its icon in the state's place; its tip has the word. */
+async function expectRowSettle(action: Locator, icon: 'check' | 'check-check') {
   await action.hover();
-  await expect(action).toHaveText('Settle');
+  await expect(action).toHaveText('');
   await expect(action).toContainClass('text-muted');
   await expect(action.locator(`svg.lucide-${icon}`)).toBeVisible();
-  await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(action).toHaveCSS('text-decoration-line', 'underline');
+  await expect(action.page().getByRole('tooltip', { name: 'Settle', exact: true })).toBeVisible();
 }
 
 // The pack runs signed out, so no decision model judges a turn: the verdict it would leave is written into the
@@ -44,7 +44,9 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
       await expect(threadState(page, 'Finished')).toBeVisible();
     }
     // Without a decision model nothing is asked and nothing is marked.
-    await expect(rows.getByRole('button', { name: / Finished (First|Second) note / })).toHaveCount(2);
+    await expect(
+      rows.getByRole('button', { name: rowName({ title: '(First|Second) note', state: 'Finished' }) }),
+    ).toHaveCount(2);
     await expect(rows.getByRole('button', { name: /Can settle/ })).toHaveCount(0);
 
     await own.restart(() => {
@@ -54,14 +56,14 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
         Object.assign(record.web, { settle_verdict: { item_id: 'seeded', choice: 'done', score: 0.97 } });
       fs.writeFileSync(file, JSON.stringify(state));
     });
-    const first = rows.getByRole('button', { name: / Can settle First note / });
-    const second = rows.getByRole('button', { name: / Can settle Second note / });
+    const first = rows.getByRole('button', { name: rowName({ title: 'First note', state: 'Can settle' }) });
+    const second = rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Can settle' }) });
     await expect(first).toBeVisible({ timeout: 30_000 });
     await expect(second).toBeVisible();
     // The sidebar header counts them and lists them, each with its Settle.
     await page.getByRole('button', { name: '2 can settle', exact: true }).click();
     const list = page.getByRole('dialog', { name: 'Can settle' });
-    await expectSettleAction(list.getByRole('button', { name: 'Settle First note', exact: true }), 'check-check');
+    await expect(list.getByRole('button', { name: 'Settle First note', exact: true })).toHaveText('Settle');
     await expect(list.getByRole('button', { name: 'Settle Second note', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(list).toHaveCount(0);
@@ -74,22 +76,26 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     await send(page, 'add one more line');
     await expect(conversation(page).getByText('Added the line.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(rows.getByRole('button', { name: / Finished Second note / })).toBeVisible();
+    await expect(
+      rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) }),
+    ).toBeVisible();
     await expect(second).toHaveCount(0);
     await expect(first).toBeVisible();
 
     // Only suggested rows show the double check.
-    await rows.getByRole('button', { name: / Finished Second note / }).hover();
+    await rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) }).hover();
     const plainSettle = page.getByRole('button', { name: 'Settle Second note', exact: true });
-    await expectSettleAction(plainSettle, 'check');
+    await expectRowSettle(plainSettle, 'check');
     await first.hover();
     const suggestedSettle = page.getByRole('button', { name: 'Settle First note', exact: true });
-    await expectSettleAction(suggestedSettle, 'check-check');
+    await expectRowSettle(suggestedSettle, 'check-check');
 
     // Acting on it is the row's existing Settle.
     await suggestedSettle.click();
     await expect(rows.getByRole('button', { name: /First note/ })).toHaveCount(0);
-    await expect(rows.getByRole('button', { name: / Finished Second note / })).toHaveCount(1);
+    await expect(rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Finished' }) })).toHaveCount(
+      1,
+    );
   } finally {
     await own.stop();
   }
@@ -121,7 +127,7 @@ test("the logo's and the row's menus start the settle check, Settings keeps its 
     await expect(page.getByText(/^Could not suggest auto settle:/)).toBeVisible();
 
     // The title is generated separately from the reply. Let it arrive before stopping the service.
-    await expect(rows.getByRole('button', { name: / Finished The note / })).toBeVisible();
+    await expect(rows.getByRole('button', { name: rowName({ title: 'The note', state: 'Finished' }) })).toBeVisible();
     await own.restart(() => {
       const file = path.join(own.root, 'config', 'sessions.json');
       const state = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessions: Record<string, { web: object }> };

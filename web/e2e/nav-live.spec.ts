@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test';
-import { conversation, expect, openHome, send, startThread, test, threadState, type Project } from './harness';
+import { conversation, expect, openHome, send, startThread, test, threadState, type Project, rowName } from './harness';
 import { ownService } from './shell-helpers';
 
 /** The mock model as the Copilot provider lists it, for Threads made through the API. */
@@ -434,7 +434,7 @@ test('with browser storage refusing every read and write the app renders, opens 
     page.on('pageerror', (e) => errors.push(e.message));
     await openHome(page);
     await threads(page)
-      .getByRole('button', { name: / Storage open thread / })
+      .getByRole('button', { name: rowName({ title: 'Storage open thread' }) })
       .click();
     await expect(page).toHaveURL(new RegExp(`#task=${open}$`));
     await expect(page.getByRole('heading', { level: 1, name: 'Storage open thread' })).toBeVisible();

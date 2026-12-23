@@ -24,6 +24,7 @@ export {
   WorkingMark,
   type StatusWord,
   type Tone,
+  unclearBadges,
 } from './common/status';
 export {
   AppContext,

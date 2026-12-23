@@ -23,7 +23,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { taskName, type Badge, type BadgeColor, type SessionState, type SessionSummary } from '../../api';
+import { taskName, type Badge, type BadgeColor, type Project, type SessionState, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { COMPACT_FROM, formatCount, fullNumber } from '../../lib/cost';
 import type { BlockTone } from '../ui/blocks';
@@ -122,7 +122,7 @@ export function BreathingDot() {
 
 /**
  * A Thread's state in a word (DESIGN.md State labels), by how much it asks of the owner: `now` waits on them and is the
- * one filled tag, in `attention` like the request's own chip and the Needs you count; `live` and `bad` colour the glyph and the word; `done` uses success for both; `off` has no colour.
+ * one filled tag, in `attention` like the request's own chip (`plain` on a Thread row, which has no fill); `live` and `bad` colour the glyph and the word; `done` uses success for both; `off` has no colour.
  */
 const STATUS_MARKS = {
   'Needs answer': { icon: MessageCircleQuestion, tone: 'text-attention', rung: 'now' },
@@ -145,7 +145,8 @@ export function StateLabel({
   unread = false,
   bare = false,
   text = status,
-  solid = false,
+  plain = false,
+  short,
   icon,
   title,
   className,
@@ -153,7 +154,8 @@ export function StateLabel({
   status: StatusWord;
   unread?: boolean;
   /** The glyph alone, the word for screen readers (the phone's Thread header). */ bare?: boolean;
-  /** A state that waits on the owner as a solid tag, readable at low brightness (the Thread row). */ solid?: boolean;
+  /** Coloured text without the tag's fill (the Thread row). */ plain?: boolean;
+  /** A shorter word to show; `text` is what a screen reader says. */ short?: string;
   /** The word in place of the state's ("Stopped: credit limit"). */ text?: string;
   /** The glyph in place of the state's. */ icon?: ReactNode;
   title?: string;
@@ -161,13 +163,12 @@ export function StateLabel({
 }>) {
   const { icon: Icon, tone, rung } = STATUS_MARKS[status];
   const fresh = unread && status === 'Finished';
-  const filled = solid && !bare && rung === 'now';
   const glyph =
     icon ??
     (fresh ? (
       <Eye aria-hidden="true" className="size-3.5 shrink-0 text-badge-teal" />
     ) : (
-      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', !filled && tone)} />
+      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', tone)} />
     ));
   // The glyph springs in when the state changes in place, never when the label first appears: lists and Thread switches stay immediate.
   const shown = `${status}:${fresh}`;
@@ -183,13 +184,11 @@ export function StateLabel({
       data-rung={rung}
       className={cn(
         'flex shrink-0 items-center gap-1 text-caption font-normal whitespace-nowrap transition-colors duration-120 ease-app',
-        // The one filled tag is the attention Chip's own classes. -my-0.5: the 20px tag takes a text line's room, so a row with one keeps its two lines where every row has them.
-        !filled &&
-          rung === 'now' &&
-          !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
-        filled && '-my-0.5 h-5 gap-1 rounded-full bg-attention-fill px-1.5 font-medium text-on-attention-fill',
-        filled && 'forced-edge',
-        !filled && (rung === 'live' || rung === 'bad' || rung === 'done') && tone,
+        // The one filled tag is the attention Chip's own classes. -my-0.5: the 20px tag takes a text line's room.
+        rung === 'now' &&
+          !bare &&
+          !plain && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
+        (plain || rung !== 'now') && rung !== 'off' && tone,
         rung === 'off' && 'text-muted',
         fresh && 'font-medium',
         className,
@@ -198,7 +197,8 @@ export function StateLabel({
       <span key={shown} className={cn('flex shrink-0', swapped && 'animate-glyph-in')}>
         {glyph}
       </span>
-      {bare ? <span className="sr-only">{text}</span> : text}
+      {short && !bare && <span aria-hidden="true">{short}</span>}
+      {bare || short ? <span className="sr-only">{text}</span> : text}
     </span>
   );
 }
@@ -305,6 +305,22 @@ export function ProjectBadge({ badge, className }: Readonly<{ badge: Badge; clas
       )}
     </span>
   );
+}
+
+/** What tells a Project's badge from another's; undefined for the default badge, whose symbol nobody chose. */
+function badgeLook(badge: Badge): string | undefined {
+  if (badge.image && !badge.pinned) return badge.image.url;
+  return badge.icon && `${projectIcon(badge)[0]} ${BADGE_TEXT[badge.color]}`;
+}
+
+/** The Projects a badge alone does not name: one with the default badge, or with the symbol and colour of another in `projects`. */
+export function unclearBadges(projects: Iterable<Project>): ReadonlySet<string> {
+  const byLook = new Map<string | undefined, Set<string>>();
+  for (const { id, badge } of projects) {
+    const look = badgeLook(badge);
+    byLook.set(look, (byLook.get(look) ?? new Set<string>()).add(id));
+  }
+  return new Set([...byLook].flatMap(([look, ids]) => (!look || ids.size > 1 ? [...ids] : [])));
 }
 
 export const DOT_TONE: Record<BlockTone, Tone> = {

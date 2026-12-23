@@ -608,7 +608,7 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
     assert.doesNotMatch(src, /'Input'/, file);
     assert.doesNotMatch(src, /\bInput: \{/, file);
     // The inbox buttons show the aggregate. Only individual rows must use the specific state.
-    const rows = file === 'components/Sidebar.tsx' ? src.slice(src.indexOf('export function TaskRowContent(')) : src;
+    const rows = file === 'components/Sidebar.tsx' ? src.slice(src.indexOf('function RowState(')) : src;
     if (file === 'components/Sidebar.tsx') assert.match(rows, /<StateLabel/);
     assert.doesNotMatch(rows, /'Needs you'/, file);
   }

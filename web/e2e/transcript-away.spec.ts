@@ -11,6 +11,7 @@ import {
   test,
   threadState,
   toggleDetails,
+  rowName,
 } from './harness';
 import { line, lines, offsetOf, settledScrollTop, threadId, topItem, yolo } from './transcript-helpers';
 
@@ -69,7 +70,7 @@ test('a Thread that worked while you were away says what happened, and Jump to w
   await expect.poll(() => model.served().some((s) => s.fixture === 'result of call_test')).toBe(true);
   const row = page
     .getByRole('list', { name: 'Unsettled threads' })
-    .getByRole('button', { name: new RegExp(`^${project.name} .*Finished`) });
+    .getByRole('button', { name: rowName({ project: project.name, state: 'Finished' }) });
   await expect(row).toBeVisible();
   expect(fs.readFileSync(path.join(workdir, 'notes.txt'), 'utf8')).toBe('note\n');
 
@@ -161,7 +162,7 @@ test('Settings and Routines over a Thread give it back at its scroll position wi
   await expect(
     page
       .getByRole('list', { name: 'Unsettled threads' })
-      .getByRole('button', { name: new RegExp(`^${project.name} .*Finished`) }),
+      .getByRole('button', { name: rowName({ project: project.name, state: 'Finished' }) }),
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(conv.getByText('More, said while Routines was open.')).toBeVisible();

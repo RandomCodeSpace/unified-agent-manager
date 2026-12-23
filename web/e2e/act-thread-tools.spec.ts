@@ -1,7 +1,7 @@
 // What a Thread keeps beside its conversation: todo dependencies, compaction, its custom agent, and uam's Background AI log.
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
+import { conversation, expect, newThread, openHome, send, startThread, test, threadState, rowName } from './harness';
 import { agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
 import { openTool, systemText, useMockUtility } from './composer-helpers';
 
@@ -131,13 +131,13 @@ test('/compact reads Compacting the conversation on the status line of a working
   await expect(threadState(page, 'Working')).toBeVisible();
   const row = page
     .getByRole('list', { name: 'Unsettled threads' })
-    .getByRole('button', { name: new RegExp(`^${project.name} `) });
-  await expect(row).toHaveAccessibleName(new RegExp(`^${project.name} Working `));
+    .getByRole('button', { name: rowName({ project: project.name }) });
+  await expect(row).toHaveAccessibleName(rowName({ project: project.name, state: 'Working' }));
 
   await expect(conversation(page).getByText(/^Compacted the conversation/)).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   await expect(page.getByRole('main').getByText(/^Compacting the conversation/)).toHaveCount(0);
-  await expect(row).toHaveAccessibleName(new RegExp(`^${project.name} Finished `));
+  await expect(row).toHaveAccessibleName(rowName({ project: project.name, state: 'Finished' }));
   await send(page, 'after the compaction');
   await expect(conversation(page).getByText('Still here.')).toBeVisible();
 });

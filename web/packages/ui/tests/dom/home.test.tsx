@@ -417,12 +417,12 @@ describe('Ready for you', () => {
     seedUnread();
     const { user } = renderApp();
     await sidebar();
-    const eyes = () => document.querySelectorAll('[data-task-row] .lucide-eye').length;
-    const before = eyes();
+    const unread = () => document.querySelectorAll('[data-task-row][data-unread] [data-rung="done"]').length;
+    const before = unread();
     expect(before).toBeGreaterThan(2);
     const title = 'Replay focus events on re-attach';
     await user.click(within(list()).getByRole('button', { name: new RegExp(title) }));
-    await waitFor(() => expect(eyes()).toBe(before - 1));
+    await waitFor(() => expect(unread()).toBe(before - 1));
     await user.click((await sidebar()).getByRole('button', { name: /^Needs you,/ }));
     expect(within(list()).queryByText(title)).toBeNull();
 
@@ -432,7 +432,7 @@ describe('Ready for you', () => {
     refused.mockRestore();
     await user.click(within(list()).getByRole('button', { name: 'Mark all as read' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Ready for you' })).toBeNull());
-    expect(eyes()).toBe(0);
+    expect(unread()).toBe(0);
     // Failed and interrupted Threads still need the owner.
     expect(screen.getByRole('region', { name: 'Needs you' }).textContent).toContain('Bump GitHub Actions pins');
   });

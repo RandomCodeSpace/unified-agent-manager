@@ -17,6 +17,10 @@ The [theme](web/packages/ui/src/index.css) and its
 
 ## Sidebar
 
+A Thread is one line, 31px high and 44px for a finger. Its state is coloured
+text at the right without a fill, and the title gives way to it. No state,
+hover or action moves the text of a row.
+
 [[guide/threads#Sidebar]] · [[guide/threads#States shown for each session]] · [[guide/threads#Since you left]]
 
 ## Composer
@@ -31,10 +35,23 @@ The [theme](web/packages/ui/src/index.css) and its
 
 [[guide/conversation#Work column]] · [[guide/conversation#Each turn's todo list]] · [[guide/usage-and-budgets#Budget]]
 
+## Routines
+
+One card per Project and one two-line row per routine. A press opens the
+rest in place, and rarer actions are in the row's menu.
+
+[[guide/agents-and-automation#Routines]]
+
 ## Confirmations
+
+Red is for the button that confirms a loss, and for **Stop**. A button or menu
+entry that opens the confirmation looks as those beside it.
 
 [[guide/approvals-and-safety#Approvals and questions]] · [[guide/approvals-and-safety#Never automatic]]
 
 ## Settings view
+
+Labels and help write UAM in letters. The mark is for the logo and for what
+UAM itself says or does in a conversation.
 
 [[guide/settings]] · [[guide/approvals-and-safety#Terminal]]

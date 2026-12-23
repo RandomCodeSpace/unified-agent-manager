@@ -69,12 +69,12 @@ test('under minimal motion the two marks step at most 8 times a second; full mot
   assert.match(css, /--animate-breathe: breathe 1\.6s ease-in-out infinite;/);
 });
 
-test('a Thread row off the sidebar skips layout at its fixed 44px, and a collapsed sidebar stops its rings', () => {
+test('a Thread row off the sidebar skips layout at its one height, and a collapsed sidebar stops its rings', () => {
   const sidebar = source('components/Sidebar.tsx');
-  assert.match(sidebar, /'h-11 flex-col items-stretch/);
+  assert.match(sidebar, /'h-\[31px\] rounded-xs px-2\.5 py-0 [^']*pointer-coarse:h-11'/);
   assert.match(
     sidebar,
-    /data-task-row=\{s\.id\}\s*className=\{\s*compact \? undefined : '[^']*\[contain-intrinsic-size:auto_44px\] \[content-visibility:auto\]'/,
+    /data-task-row=\{s\.id\}[^<]*compact\s*\? undefined\s*: '[^']*\[contain-intrinsic-size:auto_31px\] \[content-visibility:auto\] pointer-coarse:\[contain-intrinsic-size:auto_44px\]'/,
   );
   assert.match(sidebar, /<span\s+ref=\{setEl\}\s+data-row-mark=""/);
   // App.tsx marks the collapsed sidebar aria-hidden; the rule pauses the rings under it.
@@ -308,7 +308,7 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /\(rung === 'live' \|\| rung === 'bad' \|\| rung === 'done'\) && tone,/,
+    /\(plain \|\| rung !== 'now'\) && rung !== 'off' && tone,/,
     'a live, done or bad state colours its word',
   ],
   [
@@ -318,7 +318,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /<TaskTitle session=\{session\} className=\{cn\('min-w-0 flex-1 truncate /,
+    /<TaskTitle\s+session=\{session\}\s+className=\{cn\(\s*'max-w-max min-w-0 flex-\[1_1_120px\] truncate'/,
     "a Thread row's title stays on its one line",
   ],
   [
@@ -327,9 +327,9 @@ const LOOKS = [
     "a Thread row's title never wraps to a second line",
   ],
   [
-    'components/common/status.tsx',
-    /filled = solid && !bare && rung === 'now';[\s\S]*?filled && '-my-0\.5 h-5 gap-1 rounded-full bg-attention-fill px-1\.5 font-medium text-on-attention-fill'/,
-    'only a state that waits on the owner is a filled tag (owner, 2026-12-22, palette 2)',
+    'components/Sidebar.tsx',
+    /<StateLabel(?:(?!\/>)[\s\S])*\bplain\b/,
+    'a state on a Thread row is coloured text without a fill',
   ],
   [
     'components/Sidebar.tsx',
@@ -338,7 +338,7 @@ const LOOKS = [
   ],
   [
     'components/Sidebar.tsx',
-    /rowClass = cn\(\s*baseRowClass,\s*'h-11 (?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
+    /rowClass = cn\(\s*threadRowClass,(?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
     'a Thread row is flat on the rail: no elevation shadow, ring or raised surface',
     false,
   ],
@@ -394,7 +394,7 @@ const LOOKS = [
   ],
   [
     'components/common/status.tsx',
-    /rung === 'now' && !bare && \[chipVariants\(\{ tone: 'attention' \}\)/,
+    /rung === 'now' && !bare && !plain && \[chipVariants\(\{ tone: 'attention' \}\)/,
     "the one filled tag is the attention chip itself, and the phone's glyph-only label has none",
   ],
   [

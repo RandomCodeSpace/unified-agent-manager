@@ -1,12 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversation, expect, newThread, send, startThread, test, threadState, type Project } from './harness';
+import {
+  conversation,
+  expect,
+  newThread,
+  send,
+  startThread,
+  test,
+  threadState,
+  type Project,
+  rowName,
+} from './harness';
 import type { Page } from '@playwright/test';
 
 const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled threads' });
 /** The sidebar row of the Thread titled `title`: its name is "<project> <state> <title> <time>". */
-const row = (page: Page, project: Project, title: string, state = '\\S+') =>
-  unsettled(page).getByRole('button', { name: new RegExp(`^${project.name} (.* )?${state} ${title} `) });
+const row = (page: Page, project: Project, title: string, state?: string) =>
+  unsettled(page).getByRole('button', { name: rowName({ title, project: project.name, state }) });
 /** The open Thread's compact row under the Settled shelf (pinned below it while the shelf is closed). */
 const settledRow = (page: Page, project: Project, title: string) =>
   page
@@ -91,7 +101,7 @@ test("Settle with the Thread's own unsaved file asks once beside the row; Settle
   await settle.click();
   await guard.getByRole('button', { name: 'Settle anyway' }).click();
   await expect(guard).toBeHidden();
-  await expect(unsettled(page).getByRole('button', { name: / Notes thread / })).toHaveCount(0);
+  await expect(unsettled(page).getByRole('button', { name: rowName({ title: 'Notes thread' }) })).toHaveCount(0);
   await expect(settledRow(page, project, 'Notes thread')).toBeVisible();
   expect(fs.readFileSync(file, 'utf8')).toBe('x\n');
 });
@@ -121,7 +131,7 @@ test("Archive counts only the Thread's own files in a shared folder", async ({ p
   await expect(plain).toBeVisible();
   await plain.getByRole('button', { name: 'Archive thread' }).click();
   await expect(plain).toBeHidden();
-  await expect(unsettled(page).getByRole('button', { name: / Quiet thread / })).toHaveCount(0);
+  await expect(unsettled(page).getByRole('button', { name: rowName({ title: 'Quiet thread' }) })).toHaveCount(0);
 
   await page.goto(writer);
   await expect(page.getByRole('heading', { level: 1, name: 'Writer thread' })).toBeVisible();
@@ -130,7 +140,7 @@ test("Archive counts only the Thread's own files in a shared folder", async ({ p
   await expect(guard.getByRole('list', { name: 'Not committed' })).toHaveText('b.txt');
   await guard.getByRole('button', { name: 'Archive anyway' }).click();
   await expect(guard).toBeHidden();
-  await expect(unsettled(page).getByRole('button', { name: / Writer thread / })).toHaveCount(0);
+  await expect(unsettled(page).getByRole('button', { name: rowName({ title: 'Writer thread' }) })).toHaveCount(0);
   expect(fs.existsSync(path.join(workdir, 'mine.txt')) && fs.existsSync(path.join(workdir, 'b.txt'))).toBe(true);
 });
 
@@ -178,7 +188,7 @@ test('an archived Thread is found in Settings, unarchives as Finished without a 
       .getByRole('alertdialog', { name: 'Archive this thread?' })
       .getByRole('button', { name: 'Archive thread' })
       .click();
-    await expect(unsettled(page).getByRole('button', { name: / Zeta thread / })).toHaveCount(0);
+    await expect(unsettled(page).getByRole('button', { name: rowName({ title: 'Zeta thread' }) })).toHaveCount(0);
   };
   await archive();
   // Count turns only: the background title request can be served after this point.

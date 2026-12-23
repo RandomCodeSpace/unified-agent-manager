@@ -1,9 +1,9 @@
-import { expect, newThread, send, startThread, test, threadState, type Project } from './harness';
+import { expect, newThread, send, startThread, test, threadState, type Project, rowName } from './harness';
 import type { Locator } from '@playwright/test';
 
 /** The row of the Thread titled `title` in `list`: its name is "<project> [changes] <state> <title> <branch> <time>". */
 const row = (list: Locator, project: Project, title: string) =>
-  list.getByRole('button', { name: new RegExp(`^${project.name} (.* )?\\S+ ${title} `) });
+  list.getByRole('button', { name: rowName({ title, project: project.name }) });
 
 test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin and Settle take it out', async ({
   page,

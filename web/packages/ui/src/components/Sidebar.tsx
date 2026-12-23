@@ -3,7 +3,6 @@ import {
   CheckCheck,
   ChevronRight,
   CircleCheck,
-  Eye,
   Plus,
   CloudOff,
   FolderPlus,
@@ -69,16 +68,19 @@ import {
   Dot,
   InlineName,
   ProjectBadge,
+  Sep,
   Skeleton,
   StateLabel,
   TaskTitle,
   WorkingMark,
   dateTime,
   relTime,
+  unclearBadges,
   useApp,
   useMinuteTick,
   useOffScreen,
 } from './common';
+import type { StatusWord } from './common/status';
 import { formatCredits, lineCountsText } from '../lib/cost';
 import { brandUses, type BrandUse } from '../lib/models';
 import { MARKS } from '../lib/modelMarks';
@@ -333,7 +335,8 @@ export function SidebarToggle({
         >
           <UamMark className={cn('text-ink', working > 0 && !inHeader && side !== 'right' && 'translate-y-1')} />
           {/* The three rail counts differ in shape as well as colour: Working is a ring, Needs you a filled circle, Can settle a square. */}
-          {working > 0 && (
+          {/* Not in the open sidebar's header: each row there says it. */}
+          {working > 0 && !inHeader && (
             <span
               aria-hidden="true"
               data-badge="working"
@@ -341,7 +344,6 @@ export function SidebarToggle({
                 iconBadgeClass,
                 'border border-activity bg-rail text-activity',
                 side === 'right' && '-top-2.5',
-                inHeader && '-top-1 right-auto left-full -ml-2',
               )}
             >
               {working}
@@ -875,7 +877,7 @@ function ThreadLists({
             {shown.map((child) => (
               <li
                 key={child.id}
-                className="relative pt-0.5 pl-5 before:absolute before:inset-y-0 before:left-0 before:border-l before:border-hairline-strong after:absolute after:top-1/2 after:left-0 after:w-4 after:border-b after:border-hairline-strong last:before:bottom-1/2"
+                className="relative pl-5 before:absolute before:inset-y-0 before:left-0 before:border-l before:border-hairline-strong after:absolute after:top-1/2 after:left-0 after:w-4 after:border-b after:border-hairline-strong last:before:bottom-1/2"
               >
                 {render(child, 0)}
               </li>
@@ -895,12 +897,12 @@ function ThreadLists({
               Pinned <span className="font-normal text-muted tabular-nums">{pinned.length}</span>
             </span>
           </p>
-          <ul aria-label="Pinned threads" className="mb-2 flex flex-col gap-0.5">
+          <ul aria-label="Pinned threads" className="mb-2 flex flex-col">
             {pinned.map(branch)}
           </ul>
         </>
       )}
-      <ul aria-label={label} className="flex flex-col gap-0.5">
+      <ul aria-label={label} className="flex flex-col">
         {others.map(branch)}
       </ul>
     </>
@@ -914,6 +916,7 @@ function RailThreads({ selectedId, activity }: RailSelection) {
   const [query, setQuery] = useState('');
   const { working } = activity;
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const unclear = useMemo(() => unclearBadges(open ? projects : []), [open, projects]);
   const sections = useMemo(() => {
     if (!open) return { pinned: [], others: [] };
     const { active, settled, archived } = groupTasks(sidebarTasks(projects, sessions, null, query));
@@ -975,8 +978,8 @@ function RailThreads({ selectedId, activity }: RailSelection) {
                 type="button"
                 aria-current={s.id === selectedId || undefined}
                 className={cn(
-                  baseRowClass,
-                  'h-11 flex-col items-stretch justify-center gap-0.5 text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none focus-visible:-outline-offset-2',
+                  threadRowClass,
+                  'text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none',
                 )}
                 onClick={() => {
                   setOpen(false);
@@ -989,6 +992,7 @@ function RailThreads({ selectedId, activity }: RailSelection) {
                   project={activity.projectOf.get(s.project_id)}
                   selected={s.id === selectedId}
                   unread={!!s.unread}
+                  named={unclear.has(s.project_id)}
                   childCount={count}
                 />
               </button>
@@ -1301,9 +1305,15 @@ function AlsoUsed({ more, alone }: Readonly<{ more: readonly BrandUse[]; alone: 
   );
 }
 
-/** The states that wait on the owner: the row's slot shows them as a solid tag, with no time. */
-const NEEDS_OWNER = new Set(['Needs answer', 'Needs permission', 'Error']);
-/** The states with nothing left to do: a read row with one is quiet (muted title and glyph). */
+/** One line of the list: 31px, 44px for a finger. Its text starts at the same place whatever its state. */
+const threadRowClass = cn(
+  baseRowClass,
+  'h-[31px] rounded-xs px-2.5 py-0 focus-visible:-outline-offset-2 pointer-coarse:h-11',
+);
+
+/** What a row shows of a state that waits on the owner; its name and its tip have the whole of it. */
+const SHORT: Partial<Record<StatusWord, string>> = { 'Needs answer': 'Answer', 'Needs permission': 'Permission' };
+/** The states with nothing left to do: a read row with one has a muted title. */
 const QUIET = new Set(['Finished', 'Idle', 'Stopped', 'Settled', 'Archived']);
 
 /** A working row's ring, paused while the row is scrolled out of the sidebar or the sidebar is collapsed (index.css). */
@@ -1322,15 +1332,67 @@ function RowWorkingMark() {
 }
 
 /**
- * Shared task presentation; owner-specific actions stay with each caller. Line 1: the Project, then one slot at the
- * right edge (a solid tag when the Thread needs the owner, Working while it runs, else the state's glyph and the time).
- * Line 2: the title on one line. The branch and changed files are in the row's tip.
+ * The state at the row's right edge, in coloured text without a fill: an icon and a word, the ring alone while it works,
+ * the time alone once it rests (then the word is for screen readers).
+ */
+function RowState({ session, unread }: Readonly<{ session: SessionSummary; unread: boolean }>) {
+  const { label } = taskStatus(session, unread);
+  const when = relTime(session.updated_at);
+  const live = label === 'Working' || label === 'Starting';
+  // A queue that waits for the owner's Resume says so in place of the resting state.
+  const paused = !live && !SHORT[label] && label !== 'Error' && !!session.queue_paused;
+  // A Thread held at its budget says so in place of Finished.
+  const held = label === 'Finished' && !paused && !!session.budget?.reached;
+  const rested = !paused && !held && (label === 'Finished' || label === 'Idle');
+  if (rested)
+    return (
+      <>
+        <span data-rung="done" className="sr-only">
+          {label === 'Finished' && session.settle_suggestion ? 'Can settle' : label}
+        </span>
+        <Sep />
+        <time dateTime={session.updated_at} className="text-state font-normal text-muted tabular-nums">
+          {when}
+        </time>
+      </>
+    );
+  let text: string = label;
+  let icon: ReactNode;
+  if (live) icon = <RowWorkingMark />;
+  else if (paused) {
+    text = 'Queue paused';
+    icon = <Pause aria-hidden="true" className="size-3.5 shrink-0" />;
+  } else if (held) {
+    text = BUDGET_REACHED;
+    icon = <CircleCheck aria-hidden="true" className="size-3.5 shrink-0" />;
+  }
+  return (
+    <>
+      <StateLabel
+        status={label}
+        text={text}
+        short={SHORT[label]}
+        plain
+        bare={live}
+        icon={icon}
+        className={cn('text-state font-medium', paused && 'text-warning', held && 'text-muted')}
+      />
+      <span className="sr-only">, {when}</span>
+    </>
+  );
+}
+
+/**
+ * Shared task presentation, one line; owner-specific actions stay with each caller: the Project's badge, the title, then
+ * the state at the right edge. The title gives way first and is cut at its end. `named` adds the Project's name after it
+ * where the badge does not tell the Project apart, while the title keeps 120px; else the name is in the tip alone.
  */
 export function TaskRowContent({
   session,
   project,
   selected,
   unread,
+  named = false,
   childCount = 0,
   settleable = false,
   providerIcons = false,
@@ -1339,94 +1401,74 @@ export function TaskRowContent({
   project?: Project;
   selected: boolean;
   unread: boolean;
+  named?: boolean;
   childCount?: number;
+  /** Settle takes the state's place under the pointer. */
   settleable?: boolean;
-  /** Settings' Show provider icons on Threads: the brands of the models the Thread used end its title line. */
+  /** Settings' Show provider icons on Threads: the brands of the models the Thread used follow its title. */
   providerIcons?: boolean;
 }>) {
-  const status = taskStatus(session, unread);
   const providers = providerIcons ? brandUses(session.models_used) : null;
-  const live = status.label === 'Working' || status.label === 'Starting';
-  const owner = NEEDS_OWNER.has(status.label);
-  // A queue that waits for the owner's Resume says so in place of the resting state, with no time.
-  const paused = !live && !owner && !!session.queue_paused;
-  // A Thread held at its budget says so in place of Finished; otherwise the settle suggestion replaces Finished. The row's separate Settle action takes the slot on hover.
-  const held = status.label === 'Finished' && !paused && !!session.budget?.reached;
-  const suggested = status.label === 'Finished' && !paused && !held && !!session.settle_suggestion;
-  // Read quiet rows are muted; Finished keeps its glyph's shape, never green.
-  const quiet = QUIET.has(status.label) && !unread && !selected;
-  const when = relTime(session.updated_at);
-  let icon: ReactNode;
-  if (live) icon = <RowWorkingMark />;
-  else if (paused) icon = <Pause aria-hidden="true" className="size-3.5 shrink-0 text-warning" />;
-  else if (status.label === 'Finished' && unread)
-    icon = <Eye aria-hidden="true" strokeWidth={2.5} className="size-3.5 shrink-0 text-ink" />;
-  else if (suggested) icon = <CheckCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
-  else if (status.label === 'Finished')
-    icon = <CircleCheck aria-hidden="true" className="size-3.5 shrink-0 text-muted" />;
+  const strong = selected || unread || needsYouNow(session);
+  const quiet = QUIET.has(taskStatus(session, unread).label) && !strong;
   return (
     <>
-      <span className="flex w-full min-w-0 items-center gap-1.5 text-meta font-normal text-muted">
-        {project && <ProjectBadge badge={project.badge} className="size-3.5 rounded-[3px] text-caption" />}
-        <span className="min-w-0 truncate">{project?.name ?? 'Project'}</span>
-        <span className="flex-1" />
-        <span
-          data-slot=""
-          className={cn(
-            'flex shrink-0 items-center gap-1',
-            settleable && 'group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
-          )}
-        >
-          <StateLabel
-            status={status.label}
-            unread={unread}
-            text={paused ? 'Queue paused' : held ? BUDGET_REACHED : suggested ? 'Can settle' : undefined}
-            bare={!live && !owner && !held && !paused}
-            solid={owner}
-            icon={icon}
-            className={cn(
-              'justify-end',
-              live && 'text-activity',
-              paused && 'text-warning',
-              !live && !owner && !paused && 'text-muted',
-            )}
-          />
-          {/* Hidden from the accessible name: the time is read once, after the title, on every row. */}
-          {!live && !owner && !paused && (
-            <time aria-hidden="true" dateTime={session.updated_at} className="text-meta text-muted tabular-nums">
-              {when}
-            </time>
-          )}
-        </span>
-      </span>
-      <span className="flex w-full min-w-0 items-center gap-1.5">
-        {session.routine_id && (
-          <>
-            <Repeat aria-hidden="true" className="size-3 shrink-0 text-muted" />
-            <span className="sr-only">Started by a routine: </span>
-          </>
-        )}
+      {project && <ProjectBadge badge={project.badge} className="size-4 rounded-[3px] text-ui" />}
+      {session.routine_id && (
+        <>
+          <Repeat aria-hidden="true" className="size-3 shrink-0 text-muted" />
+          <span className="sr-only">Started by a routine: </span>
+        </>
+      )}
+      {/* The name wraps to a second line, which this one hides, unless the title keeps 120px or all of itself beside it. */}
+      <span
+        data-title=""
+        className="flex h-lh min-w-0 flex-1 flex-wrap content-start items-baseline gap-x-2 overflow-hidden text-ui"
+      >
         <TaskTitle
           session={session}
-          className={cn('min-w-0 flex-1 truncate text-ui', selected && 'font-semibold', quiet && 'text-muted')}
+          className={cn(
+            'max-w-max min-w-0 flex-[1_1_120px] truncate',
+            strong ? 'font-semibold' : 'font-normal',
+            quiet && 'text-muted',
+          )}
         />
-        {childCount > 0 && (
-          <span className="rounded-xs bg-fill px-1 text-meta text-muted tabular-nums">
-            {childCount}
-            <span className="sr-only"> child {childCount === 1 ? 'thread' : 'threads'}</span>
+        {named && project && (
+          <span
+            aria-hidden="true"
+            data-project-name=""
+            className="shrink-0 text-meta leading-[inherit] font-normal text-muted"
+          >
+            {project.name}
           </span>
         )}
-        {providers && <ProviderStack use={providers} selected={selected} />}
-        <span className="sr-only"> {when}</span>
+      </span>
+      {project && <span className="sr-only">, {project.name}</span>}
+      {childCount > 0 && (
+        <span className="rounded-xs bg-fill px-1 text-meta font-normal text-muted tabular-nums">
+          <Sep />
+          {childCount}
+          <span className="sr-only"> child {childCount === 1 ? 'thread' : 'threads'}</span>
+        </span>
+      )}
+      {providers && <ProviderStack use={providers} selected={selected} />}
+      <span
+        data-slot=""
+        className={cn(
+          'flex min-w-6 shrink-0 items-center justify-end',
+          settleable && 'group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0',
+        )}
+      >
+        <Sep />
+        <RowState session={session} unread={unread} />
       </span>
     </>
   );
 }
 
 /**
- * `compact`: a Settled shelf row, the Project badge and title on one line, faded until hovered, focused or selected; the tip holds the rest.
- * The Project and the state sit above the title, which stays on one line; the tip holds the full title, the branch
- * and the changed files.
+ * `compact`: a Settled shelf row, the Project badge and title alone, faded until hovered, focused or selected.
+ * The tip holds the rest: the full title, the Project, the branch and the changed files.
  * `tabStop`: the row holds the list's one tab stop.
  */
 /** The name matches the search shows; the status line counts the rest. */
@@ -1526,6 +1568,7 @@ const TaskRow = memo(function TaskRow({
   selected,
   unread,
   attention,
+  named,
   compact = false,
   childCount,
   tabStop,
@@ -1537,6 +1580,8 @@ const TaskRow = memo(function TaskRow({
   selected: boolean;
   unread: boolean;
   attention: boolean;
+  /** The badge does not tell the Project apart: its name follows the title. */
+  named: boolean;
   /** The list's shared clock refreshes relative times even when the Task has not changed. */ minute: number;
   compact?: boolean;
   childCount: number;
@@ -1594,7 +1639,6 @@ const TaskRow = memo(function TaskRow({
   const diff = (s as SessionSummary & { diff?: DiffStat }).diff;
   // One class string for the button and for the plain container that replaces it while renaming, so the swap never shifts layout.
   // The whole row, including Settle, uses `fill-hover` under the pointer. The open Thread keeps `bg-tint-selected`.
-  // The Project and the state slot lead on line 1; the title sits underneath in `ink`, muted on a read quiet row.
   const weight = strong ? 'font-medium text-ink' : 'text-body';
   const selectedRow = 'bg-tint-selected text-ink aria-[current=true]:bg-tint-selected aria-[current=true]:shadow-none';
   let rowClass: string;
@@ -1610,33 +1654,28 @@ const TaskRow = memo(function TaskRow({
     );
   } else {
     rowClass = cn(
-      baseRowClass,
-      'h-11 flex-col items-stretch justify-center gap-0.5 rounded-xs px-2.5 py-0 text-caption focus-visible:-outline-offset-2',
+      threadRowClass,
       selected ? selectedRow : 'group-hover/row:bg-fill-hover',
       readOnly(s) && !selected ? 'text-muted' : 'text-ink',
-      strong && 'font-medium',
     );
   }
 
   const row = (
-    // A Thread row is 44px tall: rows scrolled out of the sidebar skip layout and paint, and keep their height.
+    // A Thread row has one height: rows scrolled out of the sidebar skip layout and paint, and keep it.
     <div
       ref={rowRef}
       data-task-row={s.id}
+      data-unread={unread || undefined}
       className={
-        compact ? undefined : 'group/row relative [contain-intrinsic-size:auto_44px] [content-visibility:auto]'
+        compact
+          ? undefined
+          : 'group/row relative [contain-intrinsic-size:auto_31px] [content-visibility:auto] pointer-coarse:[contain-intrinsic-size:auto_44px]'
       }
     >
       {renaming ? (
         // Not a button while the input is inside: interactive content cannot nest in one.
-        // gap-0: the project line and the 28px input beneath fit the row's 44px, so the rows below stay put.
-        <div className={cn(rowClass, !compact && 'gap-0')}>
-          {!compact && (
-            <span className="flex w-full min-w-0 items-center gap-1.5 text-meta text-muted">
-              <ProjectBadge badge={project.badge} className="size-3.5 rounded-[3px] text-caption" />
-              <span className="truncate">{project.name}</span>
-            </span>
-          )}
+        <div className={rowClass}>
+          <ProjectBadge badge={project.badge} className={compact ? undefined : 'size-4 rounded-[3px] text-ui'} />
           <InlineName
             initial={taskName(s)}
             onSave={(v) => {
@@ -1647,7 +1686,7 @@ const TaskRow = memo(function TaskRow({
               endRename();
               a.cancelRename();
             }}
-            className="h-7 w-full"
+            className="h-7 min-w-0 flex-1"
             label="Thread name"
           />
         </div>
@@ -1686,6 +1725,7 @@ const TaskRow = memo(function TaskRow({
                 project={project}
                 selected={selected}
                 unread={unread}
+                named={named}
                 childCount={childCount}
                 settleable={!!settle}
                 providerIcons={providerIcons}
@@ -1701,40 +1741,39 @@ const TaskRow = memo(function TaskRow({
         <Tip label={settle.label}>
           <Button
             ref={actionRef}
-            size="xs"
+            size="icon-sm"
             tabIndex={-1}
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
-            variant="link"
-            className="pointer-events-none absolute top-0 right-1.5 min-w-16 justify-end px-1 font-medium text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
+            className="pointer-events-none absolute inset-y-0 right-1.5 my-auto text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
             onClick={() => settle.onSelect()}
           >
             <SettleIcon aria-hidden="true" />
-            {settle.label}
           </Button>
         </Tip>
       )}
       {providers && providers.more.length > 0 && !compact && !renaming && (
-        // A sibling of the row button, laid over the row's own +N in the same column of lines, so its tip opens on
-        // hover, a tap, or focus from Right, without opening the Thread.
-        <div className="pointer-events-none absolute inset-y-0 right-2.5 flex flex-col items-end justify-center gap-0.5">
-          <span aria-hidden="true" className="h-lh text-caption" />
-          <span className="flex h-lh items-center text-ui">
-            <Tip label={<AlsoUsed more={providers.more} alone={!providers.shown.length} />} side="right" openOnClick>
-              <button
-                ref={actionRef}
-                type="button"
-                tabIndex={-1}
-                data-more=""
-                aria-label={`${providers.shown.length ? 'Also used' : 'Models used'}: ${providers.more.map(brandName).join(', ')}`}
-                className={cn(
-                  MORE_PILL,
-                  'pointer-events-auto relative text-transparent pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3',
-                )}
-              >
-                +{providers.more.length}
-              </button>
-            </Tip>
+        // A sibling of the row button, laid over the row's own +N: the same line with nothing but it to see, so its tip
+        // opens on hover, a tap, or focus from Right, without opening the Thread.
+        <div className="pointer-events-none absolute inset-0 flex items-center gap-2 px-2.5">
+          <span className="flex-1" />
+          <Tip label={<AlsoUsed more={providers.more} alone={!providers.shown.length} />} side="right" openOnClick>
+            <button
+              ref={actionRef}
+              type="button"
+              tabIndex={-1}
+              data-more=""
+              aria-label={`${providers.shown.length ? 'Also used' : 'Models used'}: ${providers.more.map(brandName).join(', ')}`}
+              className={cn(
+                MORE_PILL,
+                'pointer-events-auto relative text-transparent pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3',
+              )}
+            >
+              +{providers.more.length}
+            </button>
+          </Tip>
+          <span aria-hidden="true" className="invisible flex min-w-6 shrink-0 items-center justify-end">
+            <RowState session={s} unread={unread} />
           </span>
         </div>
       )}
@@ -2046,6 +2085,7 @@ export const Sidebar = memo(function Sidebar({
   const searching = !!query.trim();
   const matches = useMemo(() => (spotlight && searching ? rowsFor(query) : []), [spotlight, searching, rowsFor, query]);
   const { active, settled } = useSidebarGroups(rows, list);
+  const unclear = unclearBadges(active.map((row) => row.project));
   const context = useMemo(
     () => sessions.filter((s) => activity.projectOf.has(s.project_id)),
     [sessions, activity.projectOf],
@@ -2102,6 +2142,7 @@ export const Sidebar = memo(function Sidebar({
       selected={r.key === selectedKey}
       unread={!!r.task.unread}
       attention={needsYouNow(r.task)}
+      named={unclear.has(r.project.id)}
       minute={minute}
       compact={compact}
       childCount={count}
@@ -2157,7 +2198,7 @@ export const Sidebar = memo(function Sidebar({
   let body: ReactNode;
   let shelvesBody: ReactNode = null;
   if (!loaded) {
-    body = <Skeleton label="Loading threads…" rows={5} className="gap-0.5" rowClassName="h-11.5 w-full rounded-md" />;
+    body = <Skeleton label="Loading threads…" rows={8} className="gap-px" rowClassName="h-[30px] w-full rounded-xs" />;
   } else if (!anyProject) {
     body = (
       <div className="flex flex-col items-start gap-3 px-2 pt-6">
