@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -24,10 +25,12 @@ import (
 // in more than one package. A type that is one of two structs names both.
 var goNames = map[string]string{
 	// Events that the code does not send as broadcastLocked("name", …, T{…}).
-	"event:body_delta":   "web.bodyDeltaEvent",
-	"event:body_output":  "web.bodyDeltaEvent",
-	"event:detail_ready": "web.detailBarrier",
-	"event:surface":      "cards.surfaceEvent",
+	"event:body_delta":      "web.bodyDeltaEvent",
+	"event:body_output":     "web.bodyDeltaEvent",
+	"event:detail_ready":    "web.detailBarrier",
+	"event:detail_snapshot": "web.detailSnapshot",
+	"event:detail_page":     "web.detailSnapshot",
+	"event:surface":         "cards.surfaceEvent",
 
 	"Alerts":               "alerts.View",
 	"AlertsChange":         "alerts.Change",
@@ -42,7 +45,7 @@ var goNames = map[string]string{
 	"ChildEvent":           "store.WebChildEvent",
 	"ChildThread":          "store.WebChildThread",
 	"ContextUsage":         "agentapi.Context",
-	"CustomModel":          "web.CustomModel",
+	"CustomModel":          "web.CustomModel+store.WebCustomModel",
 	"DetailSnapshot":       "web.detailSnapshot+web.detailPage",
 	"FileGrant":            "web.fileGrant",
 	"FormField":            "agentapi.Field",
@@ -50,7 +53,7 @@ var goNames = map[string]string{
 	"Handoff":              "store.WebHandoff",
 	"HandoffReport":        "store.WebHandoffReport",
 	"HistoryPage":          "web.compactHistoryPage",
-	"Item":                 "web.compactItem",
+	"Item":                 "web.compactItem+agentapi.Item",
 	"ItemDiffData":         "web.itemDiffBody",
 	"McpServerStatus":      "agentapi.MCPServerStatus",
 	"McpSignIn":            "web.MCPSignIn",
@@ -70,7 +73,7 @@ var goNames = map[string]string{
 	"RewindPreview":        "web.RewindPreview",
 	"RoutineRun":           "store.WebRoutineRun",
 	"SearchResults":        "search.Results",
-	"SessionDetail":        "web.compactSessionDetail",
+	"SessionDetail":        "web.compactSessionDetail+web.SessionDetail",
 	"SettingsPatch":        "web.SettingsPatch+store.WebSwitches",
 	"Ship":                 "web.ShipView",
 	"SnapshotData":         "web.snapshotEvent",
@@ -91,13 +94,13 @@ var goNames = map[string]string{
 	"SpecToolStatus":       "spectools.Tool",
 	"SpecWait":             "store.WebSpecWait",
 	"SpecsRepoChoice":      "store.WebSpecsRepo",
-	"Subagent":             "web.compactSubagent",
+	"Subagent":             "web.compactSubagent+agentapi.Subagent",
 	"SubagentDetail":       "web.compactSubagentDetail",
 	"SubagentPage":         "web.compactSubagentPage",
 	"ThreadData":           "web.threadEvent",
 	"ThreadPlace":          "web.PlaceRequest",
 	"TokenPrice":           "store.WebTokenPrice",
-	"ToolCall":             "web.compactTool",
+	"ToolCall":             "web.compactTool+agentapi.ToolCall",
 	"ToolImage":            "agentapi.Image",
 	"TurnReceipts":         "web.Receipts",
 }
@@ -224,19 +227,18 @@ var knownDifferences = []struct{ how, why, fields string }{
 	{notInGo, "Go adds it outside the struct: Project.MarshalJSON, the compact snapshot, encodeFrame", `
 		Badge.image Project.web_url Representation.epoch Representation.representation SnapshotData.sessions`},
 	{notInGo, "only a snapshot and a Thread's detail have it", `Representation.detail_stream`},
-	{notInGo, "the browser only sends it; Go reads it as a store.WebCustomModel", `CustomModel.api_key`},
 	{notInGo, "Go reads it in SettingsPatch.decode", `
 		SettingsPatch.sdd_first_reset SettingsPatch.sdd_openspec_first_existing SettingsPatch.sdd_openspec_first_new
 		SettingsPatch.sdd_speckit_first_existing SettingsPatch.sdd_speckit_first_new`},
+	{"Go has map, TypeScript object", "each component has its own keys, which the package cards checks", `Surface.components[]`},
 	{goCanOmit, "Go sends no call without its day", `UtilityCall.day`},
 	{goCanSendNull, "Go sends no price without both (WebTokenPrice.Valid)", `TokenPrice.input TokenPrice.output`},
 	{goAlwaysSends, "the browser also sends it, and can leave it out then", `
-		CustomModel.key_present QueuedPrompt.settings RoutineSchedule.weekday`},
+		QueuedPrompt.settings RoutineSchedule.weekday`},
 	{goAlwaysSends, "Go sends enabled alone while the workflow is off (SpecState.MarshalJSON)", `
 		SpecState.extensions SpecState.setup_dismissed SpecState.tool SpecState.tools`},
 	{goAlwaysSends, "only the compact form has it, and the type is for the whole form too", `
-		Representation.detail_stream Representation.epoch Representation.representation Subagent.preview
-		Subagent.result_summary ToolCall.has_input ToolCall.has_output`},
+		Representation.epoch Representation.representation`},
 	{goAlwaysSends, "a page an older version stored in the browser has none, which is not the same as empty", `HistoryPage.after`},
 	{goAlwaysSends, "the browser hides the control until the snapshot has it (DEFAULT_SETTINGS)", `
 		Settings.allow_all_launch Settings.openspec_enabled Settings.sdd_openspec_first_existing
@@ -261,7 +263,9 @@ func newAPITypes() *apiTypes {
 }
 
 func (a *apiTypes) differ(field, how string, args ...any) {
-	a.found = append(a.found, field+": "+fmt.Sprintf(how, args...))
+	if d := field + ": " + fmt.Sprintf(how, args...); !slices.Contains(a.found, d) {
+		a.found = append(a.found, d)
+	}
 }
 
 // partner are the names of the Go structs of the TypeScript type name.
@@ -298,7 +302,7 @@ func (a *apiTypes) compareNamed(name string, structs []string) error {
 // compare compares typ with the structs that Go sends or reads for it.
 func (a *apiTypes) compare(name string, structs []goType, typ *tsType) error {
 	a.compared++
-	goFields := map[string]goField{}
+	goFields, sent := map[string]goField{}, map[string][]goType{}
 	for i, st := range structs {
 		more, err := a.fields(st)
 		if err != nil {
@@ -308,9 +312,11 @@ func (a *apiTypes) compare(name string, structs []goType, typ *tsType) error {
 		for key, f := range goFields {
 			other, both := more[key]
 			f.canOmit = f.canOmit || !both || other.canOmit
+			f.canNull = f.canNull || other.canNull
 			goFields[key] = f
 		}
 		for key, f := range more {
+			sent[key] = append(sent[key], f.typ)
 			if _, both := goFields[key]; !both {
 				f.canOmit = f.canOmit || i > 0
 				goFields[key] = f
@@ -337,10 +343,12 @@ func (a *apiTypes) compare(name string, structs []goType, typ *tsType) error {
 		case !g.canOmit && t.optional:
 			a.differ(field, goAlwaysSends)
 		}
-		a.compareValue(field, g.typ, t.typ)
+		for _, st := range sent[key] {
+			a.compareValue(field, st, t.typ)
+		}
 		// An object that TypeScript writes out in the field.
 		if inline := t.typ.inline(); inline != nil {
-			if err := a.compare(field, []goType{g.typ}, inline); err != nil {
+			if err := a.compare(field, sent[key], inline); err != nil {
 				return err
 			}
 		}
@@ -361,13 +369,29 @@ func (a *apiTypes) compareValue(field string, g goType, t *tsType) {
 		return
 	}
 	switch each, ok := kinds[kind]; {
-	case !ok:
+	case !ok || len(kinds) > 1:
 		a.differ(field, "Go has %s, TypeScript %s", kind, strings.Join(slices.Sorted(maps.Keys(kinds)), " or "))
+	case kind == "object":
+		a.compareObject(field, g, t)
 	case each != nil && of.Expr != nil:
 		a.compareValue(field+"[]", of, each)
 	case kind == "string":
 		a.compareWords(field, g, t)
 	}
+}
+
+// compareObject compares the struct g with the object types that t names.
+func (a *apiTypes) compareObject(field string, g goType, t *tsType) {
+	names := a.ts.objects(t)
+	if g.name() == "" || len(names) == 0 {
+		return
+	}
+	for _, name := range names {
+		if structs, _ := a.partner(name); slices.Contains(structs, a.origin(g)) || notCompared[name] != "" {
+			return
+		}
+	}
+	a.differ(field, "Go has %s, TypeScript %s", a.origin(g), strings.Join(names, " or "))
 }
 
 func (a *apiTypes) compareWords(field string, g goType, t *tsType) {
@@ -422,15 +446,18 @@ func (a *apiTypes) compareEvents(unions ...string) error {
 		}
 	}
 	for _, event := range slices.Sorted(maps.Keys(forms)) {
-		if len(forms[event]) == 0 {
-			continue
-		}
 		name, sent := "event:"+event, a.events[event]
 		if to := goNames[name]; to != "" {
 			sent = append(sent, a.types[to])
 		}
 		if len(sent) == 0 {
 			return fmt.Errorf("no broadcast in the Go code has a struct for the event %s: name it in goNames as %q", event, name)
+		}
+		if forms[event][0].kind == "name" { // its fields are compared under its own name
+			for _, st := range sent {
+				a.compareValue(name, st, forms[event][0])
+			}
+			continue
 		}
 		if err := a.compare(name, sent, &tsType{kind: "union", parts: forms[event]}); err != nil {
 			return err
@@ -500,6 +527,9 @@ var (
 // and has no omitempty gives that, which the types alone do not show. So every
 // test that reads one with testServer.do or parseFrame checks it.
 func noNull(from string, data []byte) error {
+	if string(bytes.TrimSpace(data)) == "null" {
+		return fmt.Errorf("%s is null: send an empty list or object", from)
+	}
 	for _, m := range nullField.FindAllSubmatch(data, -1) {
 		if allowed, err := nullable(); err != nil || !allowed[string(m[1])] {
 			return cmp.Or(err, fmt.Errorf("%s has null for %q, and no type in web/packages/ui/src/api lets it be null: send an empty list, or add | null there", from, m[1]))
@@ -578,7 +608,8 @@ func TestTypeScriptFieldsNamesTheField(t *testing.T) {
 		"type State string\nconst (\n StateOn State = \"on\"\n StateOff State = \"off\"\n)\nconst (\n sizeBig = \"big\"\n sizeSmall = \"small\"\n)\n" +
 		"type Thing struct {\n Base\n Note string `json:\"note,omitempty\"`\n Parts []Part `json:\"parts\"`\n Next *Part `json:\"next\"`\n" +
 		" Count int `json:\"count\"`\n State State `json:\"state\"`\n Size string `json:\"size\"`\n Tags map[string][]string `json:\"tags\"` }\n" +
-		"func send() { m.broadcastLocked(\"thing\", \"\", func(seq uint64) any { return struct { Thing Thing `json:\"thing\"` }{} }) }"
+		"func send() { m.broadcastLocked(\"thing\", \"\", func(seq uint64) any { return struct { Thing Thing `json:\"thing\"` }{} }) }\n" +
+		"func part() { m.broadcastLocked(\"part\", \"\", func(seq uint64) any { return Part{} }) }"
 	const tsSide = "import type { A } from './a.ts';\r\n/** A thing. */\r\nexport interface Thing extends Pick<Base, 'id'> {\r\n  note?: string;\r\n" +
 		"  parts: { name: string }[];\r\n  next: Part | null;\r\n  count: number;\r\n  state: State;\r\n  size: 'big' | 'small';\r\n  tags: Record<string, string[]>;\r\n}\r\n" +
 		"export interface Base {\r\n  id: string;\r\n}\r\nexport interface Part {\r\n  name: string;\r\n}\r\nexport type State = 'on' | 'off';\r\n" +
@@ -597,12 +628,17 @@ func TestTypeScriptFieldsNamesTheField(t *testing.T) {
 		"another kind":       {inGo: "Count int", goTo: "Count bool", want: "Thing.count: Go has boolean, TypeScript number"},
 		"a list or not":      {inTS: "note?: string", tsTo: "note?: string[]", want: "Thing.note: Go has string, TypeScript array"},
 		"kind of an element": {inGo: "[]string", goTo: "[]int", want: "Thing.tags[][]: Go has number, TypeScript string"},
+		"one kind too many":  {inTS: "count: number", tsTo: "count: number | string", want: "Thing.count: Go has number, TypeScript number or string"},
+		"another object":     {inTS: "Part | null", tsTo: "Base | null", want: "Thing.next: Go has web.Part, TypeScript Base"},
+		"a map or not":       {inTS: "Record<string, string[]>", tsTo: "Part", want: "Thing.tags: Go has map, TypeScript object"},
 		"word gone in Go":    {inGo: " StateOff State = \"off\"\n", want: `Thing.state: TypeScript has "off", Go does not`},
 		"word of Go only":    {inTS: "'on' | 'off'", tsTo: "'on'", want: `Thing.state: Go has "off", TypeScript does not`},
 		"word nowhere":       {inTS: "'small'", tsTo: "'tiny'", want: `Thing.size: TypeScript has "tiny", no Go code has it`},
 		"event gone in Go":   {inGo: "broadcastLocked", goTo: "send", want: `no broadcast in the Go code has a struct for the event thing: name it in goNames as "event:thing"`},
-		"event of Go only":   {inTS: "{ name: 'thing'; thing: Thing }", tsTo: "({ name: 'other' } & Part)", want: "event:thing: " + notInTypeScript},
+		"event of Go only":   {inTS: "{ name: 'thing'; thing: Thing }", tsTo: "({ name: 'part' } & Part)", want: "event:thing: " + notInTypeScript},
 		"field of an event":  {inTS: "thing: Thing }", tsTo: "thing: Thing; at: string }", want: "event:thing.at: " + notInGo},
+		"event of two forms": {inGo: "func part()", goTo: "func again() { m.broadcastLocked(\"thing\", \"\", func(seq uint64) any { return struct { Thing int `json:\"thing\"` }{} }) }\nfunc part()", want: "event:thing.thing: Go has number, TypeScript object"},
+		"event of a type":    {inGo: "return Part{}", goTo: "return Thing{}", want: "event:part: Go has web.Thing, TypeScript Part"},
 		"unknown form":       {inTS: "string;", tsTo: "string extends A ? B : C;", want: `x.ts:4: found "extends" where this reader knows only ";"`},
 	} {
 		a := newAPITypes()
@@ -630,6 +666,7 @@ func TestNoNullNamesTheField(t *testing.T) {
 		`{"seq":1,"session":null}`:          false,
 		`{"text":"{\"items\":null}"}`:       false,
 		`{"items":[]}`:                      false,
+		"null\n":                            true,
 	} {
 		if err := noNull("GET /x", []byte(data)); (err != nil) != bad {
 			t.Errorf("%s = %v", data, err)

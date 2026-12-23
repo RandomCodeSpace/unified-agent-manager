@@ -444,7 +444,7 @@ func (r *tsReader) kinds(t *tsType) map[string]*tsType {
 		case "true", "false":
 			return one("boolean", nil)
 		case "Record":
-			return one("object", t.parts[1])
+			return one("map", t.parts[1])
 		case "Pick", "Omit", "Partial":
 			return one("object", nil)
 		case "null", "undefined":
@@ -481,8 +481,23 @@ func (r *tsReader) words(t *tsType) (name string, words []string) {
 	return name, words
 }
 
-// events are the forms of each event of a union of { name: 'event'; … }. One
-// that is a name and another type has none: that type is compared itself.
+// objects are the names of the object types that t takes, null left out.
+func (r *tsReader) objects(t *tsType) (names []string) {
+	switch {
+	case t.kind == "union":
+		for _, part := range t.parts {
+			names = append(names, r.objects(part)...)
+		}
+	case t.kind == "name" && r.types[t.name] != nil:
+		if _, ok := r.kinds(t)["object"]; ok {
+			names = append(names, t.name)
+		}
+	}
+	return names
+}
+
+// events are the forms of each event of a union of { name: 'event'; … }. For
+// { name: 'event' } & Type that is Type alone.
 func (r *tsReader) events(union string) map[string][]*tsType {
 	out := map[string][]*tsType{}
 	for _, part := range r.types[union].parts {
@@ -495,7 +510,7 @@ func (r *tsReader) events(union string) map[string][]*tsType {
 			}
 		case part.kind == "both": // { name: 'event' } & Type
 			for _, event := range part.parts[0].fields["name"].typ.texts() {
-				out[event] = nil
+				out[event] = append(out[event], part.parts[1:]...)
 			}
 		case part.name == "Extract": // Extract<Union, { name: 'event' }>
 			for _, event := range part.parts[1].fields["name"].typ.texts() {

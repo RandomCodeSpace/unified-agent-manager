@@ -56,8 +56,7 @@ export function taskName(s: Pick<SessionSummary, 'name' | 'title'>): string {
 }
 
 export function pendingCount(s: SessionSummary): number {
-  if (typeof s.pending === 'number') return s.pending;
-  return s.pending ? 1 : 0;
+  return s.pending;
 }
 
 export function needsYou(s: SessionSummary): boolean {

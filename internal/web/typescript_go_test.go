@@ -150,6 +150,15 @@ func (t goType) name() string {
 	return ""
 }
 
+// origin is the name of t, or of the type that its name stands for.
+func (g *goSide) origin(t goType) string {
+	name := t.name()
+	for to := g.types[name].name(); to != ""; to = g.types[name].name() {
+		name = to
+	}
+	return name
+}
+
 // kind is what JSON has for t, "" when that is not known here. of is the type
 // of the elements of an array or a map.
 func (g *goSide) kind(t goType) (kind string, of goType) {
@@ -159,7 +168,7 @@ func (g *goSide) kind(t goType) (kind string, of goType) {
 	case *ast.StructType:
 		return "object", of
 	case *ast.MapType:
-		return "object", goType{t.pkg, e.Value}
+		return "map", goType{t.pkg, e.Value}
 	case *ast.ArrayType:
 		return "array", goType{t.pkg, e.Elt}
 	case *ast.Ident:

@@ -231,7 +231,7 @@ export interface SessionSummary {
   /** When uam's own stop interrupted the turn, while the Thread stays interrupted; absent otherwise, also after a crash. */
   interrupted_at?: string;
   open: boolean;
-  pending: number | boolean;
+  pending: number;
   /** Messages to or from this Thread that wait for the owner to allow them (`message_pairs`); absent when none. */
   messages_held?: number;
   /** Pages the Thread published with `uam_publish`. */
