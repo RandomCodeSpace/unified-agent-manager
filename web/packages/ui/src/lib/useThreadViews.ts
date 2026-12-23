@@ -10,25 +10,25 @@ const loadThreadViews = (): Promise<ThreadViews> => import('../components/behind
  * as soon as the page is up (`loaded`) and idle, so the first Thread opens as fast as the next. Once here it is rendered
  * directly: a lazy wrapper would hold the first Thread for React's fallback throttle (about 300 ms).
  *
- * A load that fails is tried again when another view waits, when the connection changes, and on `retry`. When a retry
- * fails while the service is there, the service has a new version, whose files have other names: the page loads anew.
- * `failed`: a view waits, its last try failed and none runs.
- *
- * A dialog shows nothing before its code is here, so it has no place for Try again: with `onLost` a try asks twice, and
- * `onLost` is told when the service is there and neither brought the code.
+ * A load that fails is tried again when another view waits, when the connection changes, and on `retry`. A dialog
+ * (`dialog`: one waits) shows nothing before its code is here, so it has no place for Try again: a try for it asks twice.
+ * `onLost` is told when a dialog's try failed, and when a retry failed with the service there: it may have a new
+ * version, whose files have other names. `failed`: a view waits, its last try failed and none runs.
  */
 export function useThreadViews(
   {
     wanted,
+    dialog,
     loaded,
     connected,
     onLost,
-  }: { wanted: string | null; loaded: boolean; connected: boolean; onLost?: () => void },
+  }: { wanted: string | null; dialog: boolean; loaded: boolean; connected: boolean; onLost: () => void },
   load = loadThreadViews,
 ) {
   const [views, setViews] = useState(here);
+  const waits = !!wanted || dialog;
   // What a try is for. A press counts for the view and the connection it was made on.
-  const cause = (wanted || loaded) && `${wanted ?? ''} ${connected}`;
+  const cause = (waits || loaded) && `${wanted ?? ''} ${dialog} ${connected}`;
   const [press, setPress] = useState({ cause: '', n: 0 });
   const presses = press.cause === cause ? press.n : 0;
   const attempt = cause && `${cause} ${presses}`;
@@ -36,16 +36,14 @@ export function useThreadViews(
   useEffect(() => {
     if (views || !attempt) return;
     let over = false;
-    const dialogLost = wanted ? onLost : undefined;
     const run = () =>
-      void (dialogLost ? load().catch(() => load()) : load()).then(setViews, () => {
+      void (dialog ? load().catch(() => load()) : load()).then(setViews, () => {
         // A newer try speaks for itself.
         if (over) return;
-        if (dialogLost && connected) dialogLost();
-        else if (presses && connected) window.location.reload();
-        else setFailedAttempt(attempt);
+        setFailedAttempt(attempt);
+        if (dialog || (presses && connected)) onLost();
       });
-    if (wanted) {
+    if (waits) {
       run();
       return () => {
         over = true;
@@ -58,7 +56,38 @@ export function useThreadViews(
       over = true;
       cancel(handle);
     };
-  }, [views, attempt, wanted, presses, connected, onLost, load]);
+  }, [views, attempt, waits, dialog, presses, connected, onLost, load]);
   const retry = useCallback(() => setPress((p) => ({ cause: cause || '', n: p.n + 1 })), [cause]);
   return { views, failed: !!wanted && failedAttempt === attempt, retry };
+}
+
+/**
+ * A dialog whose code is still on its way was asked for where the page was then: a move to another `place` drops it, and
+ * so does Esc, which does nothing else meanwhile. `here`: the code is there, and the dialog on screen closes by itself.
+ */
+export function useDropWaiting({
+  waits,
+  here,
+  place,
+  drop,
+}: {
+  waits: boolean;
+  here: boolean;
+  place: string;
+  drop: () => void;
+}) {
+  useEffect(() => {
+    if (!here) drop();
+  }, [place, here, drop]);
+  useEffect(() => {
+    if (!waits || here) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      drop();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [waits, here, drop]);
 }

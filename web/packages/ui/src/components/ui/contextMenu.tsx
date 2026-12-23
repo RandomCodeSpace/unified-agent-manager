@@ -8,6 +8,7 @@ import {
   type SyntheticEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { useCodeLost } from '../common/primitives';
 import type { ActionItem, ContextMenu } from './menu';
 
 /** The parts on Base UI (./menu.tsx), once their code is here. */
@@ -59,21 +60,30 @@ function MenuEventsTarget({
   return <div {...props} />;
 }
 
+/** What the owner does next, while a right-click waits: the menu would open over something else. */
+const NEXT = ['pointerdown', 'keydown', 'popstate', 'hashchange'];
+
 /**
- * A right-click before the code is here waits for it and is then made again at the same place. A touch only asks for
- * the code: a long press ends in such a right-click too, or (iOS) opens the menu the next time.
+ * A right-click before the code is here waits for it and is then made again at the same place, unless the owner went on
+ * meanwhile. `onLost`: the code did not come, asked for twice. A touch only asks for the code: a long press ends in such
+ * a right-click too, or (iOS) opens the menu the next time.
  */
-function loadFor(event: SyntheticEvent<HTMLElement>) {
+function loadFor(event: SyntheticEvent<HTMLElement>, onLost: () => void) {
   const { target, nativeEvent } = event;
-  const code = import('./menu');
-  if (event.type !== 'contextmenu') return void code.catch(() => {});
+  if (event.type !== 'contextmenu') return void import('./menu').catch(() => {});
   event.preventDefault();
   const { clientX, clientY, button } = nativeEvent as MouseEvent;
   const again = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY, button });
-  code.then(
-    () => target.dispatchEvent(again),
-    () => {},
-  );
+  const over = new AbortController();
+  const { signal } = over;
+  for (const next of NEXT) window.addEventListener(next, () => over.abort(), { capture: true, signal });
+  void import('./menu')
+    .catch(() => import('./menu'))
+    .then(
+      () => signal.aborted || target.dispatchEvent(again),
+      () => signal.aborted || onLost(),
+    )
+    .finally(() => over.abort());
 }
 
 /**
@@ -84,6 +94,7 @@ function loadFor(event: SyntheticEvent<HTMLElement>) {
  * `ContextActions` for the rows.
  */
 export function useLazyContextMenu(onOpenChange?: (open: boolean) => void) {
+  const onLost = useCodeLost();
   const [ready, setReady] = useState(false);
   const handlers = useRef<MenuEvents | null>(null);
   // Whether a finger is on the shell, and whether the open menu came from that finger. Such a menu may sit under the
@@ -95,7 +106,7 @@ export function useLazyContextMenu(onOpenChange?: (open: boolean) => void) {
     // Portalled menu interactions do not originate in the shell.
     if (!event.currentTarget.contains(event.target as Node)) return null;
     if (!parts) {
-      loadFor(event);
+      loadFor(event, onLost);
       return null;
     }
     if (!ready) flushSync(() => setReady(true));

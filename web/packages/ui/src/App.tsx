@@ -80,7 +80,7 @@ import {
 } from './lib/useHashRoute';
 import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
-import { useThreadViews } from './lib/useThreadViews';
+import { useDropWaiting, useThreadViews } from './lib/useThreadViews';
 import { COMPOSER_ID, useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
 import { DiskNotice } from './components/DiskNotice';
@@ -314,25 +314,38 @@ export default function App() {
   const { askShip, shipConfirm } = useShipConfirm();
   const dialogWaits = paletteOpen || searchOpen || !!tryModel || guard.open || shipConfirm.open;
   const viewWaits = state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask());
-  // Its code did not come: the dialog closes unseen, so that the next press asks for it again.
   const setShipOpen = shipConfirm.onOpenChange;
-  const onDialogLost = useCallback(() => {
+  const dropDialogs = useCallback(() => {
     setPaletteOpen(false);
     setSearchOpen(false);
     setTryModel(null);
     setUnsavedOpen(false);
     setShipOpen(false);
+  }, [setUnsavedOpen, setShipOpen]);
+  const onCodeLost = useCallback(() => {
     replacePage().catch((e: unknown) => setNotice(`Could not open this: ${describeError(e)}`));
-  }, [setUnsavedOpen, setShipOpen, replacePage]);
+  }, [replacePage]);
+  // A dialog that waits for the code closes unseen, so that the next press asks for it again.
+  const onViewsLost = useCallback(() => {
+    dropDialogs();
+    onCodeLost();
+  }, [dropDialogs, onCodeLost]);
   const {
     views,
     failed: viewsFailed,
     retry: retryViews,
   } = useThreadViews({
-    wanted: viewWaits ?? (dialogWaits ? 'dialog' : null),
+    wanted: viewWaits,
+    dialog: dialogWaits,
     loaded: state.loaded,
     connected: state.connection === 'connected',
-    onLost: viewWaits ? undefined : onDialogLost,
+    onLost: onViewsLost,
+  });
+  useDropWaiting({
+    waits: dialogWaits,
+    here: !!views,
+    place: `${state.selectedId ?? newTask?.projectId ?? hashNewTask()} ${shownAgent} ${settingsOpen} ${routinesFor}`,
+    drop: dropDialogs,
   });
 
   // Focus the composer of a Task that was just created or chosen, once it is on screen; a read-only Task has nothing to type into,
@@ -447,13 +460,21 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [shownAgent, viewOpen, showAgent, aside]);
-  const { noteOpener, closeView } = useViewFocus({
+  const { noteOpener: noteView, closeView } = useViewFocus({
     viewOpen,
     viewShown,
     pushView,
     setSettingsOpen,
     setRoutinesFor,
   });
+  // The view itself may come later, with its own code: a dialog that waits is dropped at the press.
+  const noteOpener = useCallback(
+    (el?: Element | null) => {
+      if (!views) dropDialogs();
+      noteView(el);
+    },
+    [views, dropDialogs, noteView],
+  );
   const taskList = useMemo(
     () => ({ sessions: state.sessions, projects: state.projects, filter, openTask }),
     [state.sessions, state.projects, filter, openTask],
@@ -1199,7 +1220,7 @@ export default function App() {
   }
 
   return (
-    <AppProvider value={app} usage={state.usage}>
+    <AppProvider value={app} usage={state.usage} onCodeLost={onCodeLost}>
       <ModelCallsContext.Provider value={state.modelCalls}>
         <MessagePairsContext.Provider value={state.messagePairs}>
           <MessageOutcomesContext.Provider value={state.messageOutcomes}>

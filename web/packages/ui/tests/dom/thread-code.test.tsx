@@ -99,20 +99,101 @@ test('a search whose code does not come takes no text of an open form: the page 
   expect(reload).not.toHaveBeenCalled();
 });
 
-test('without the service a search says that it did not open, and the next press asks for its code again', async () => {
+/** The code held back until `come`; `here` resolves once the page has it. */
+function gate() {
+  let come = () => {};
+  const wait = new Promise<void>((resolve) => (come = resolve));
+  let here: Promise<unknown> = wait;
+  return {
+    load: () => (here = wait.then(() => vi.importActual('../../src/components/behindHome'))),
+    come: () =>
+      act(async () => {
+        come();
+        await here;
+      }),
+  };
+}
+
+test.each([
+  ['a Thread', () => screen.getByRole('button', { name: /Fix re-attach redraw regression/ })],
+  ['Settings', () => screen.getByRole('button', { name: 'Settings' })],
+  ['Esc', null],
+])('a search that waits for its code is dropped by %s, and the next press asks again', async (_, target) => {
+  const { load, come } = gate();
+  await open(load);
+  await screen.findByRole('button', { name: /Fix re-attach redraw regression/ });
+  await search();
+  if (target) await userEvent.click(target());
+  else await userEvent.keyboard('{Escape}');
+  await come();
+  await act(async () => {});
+  expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull();
+  if (target) return;
+  await search();
+  expect(await screen.findByRole('dialog', { name: 'Search threads' })).toBeTruthy();
+});
+
+test('Try again takes no open form with it: the page offers Reload, and the Thread Try again', async () => {
+  const reload = reloads();
+  const lost = () => new Error('a file of the last version');
+  let gone = () => {};
+  let held: Promise<never> | null = null;
+  await open(() => held ?? Promise.reject(lost()), '#task=t1');
+  await screen.findByRole('heading', unloaded);
+  await waitFor(() => expect(screen.queryByText('It is tried again when the connection is back.')).toBeNull());
+  await import('../../src/components/Settings');
+  held = new Promise<never>((_, reject) => (gone = () => reject(lost())));
+  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  await screen.findByRole('dialog', { name: 'Settings' });
+  await act(async () => gone());
+  expect(await screen.findByText(withUam('UAM was updated.'))).toBeTruthy();
+  expect(reload).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+});
+
+test('offline a search says that it did not open, and does not open by itself with the connection', async () => {
   const reload = reloads();
   let there = false;
-  const load = () =>
-    there ? vi.importActual('../../src/components/behindHome') : Promise.reject(new Error('offline'));
-  await open(load);
+  const load = vi.fn(() =>
+    there ? vi.importActual('../../src/components/behindHome') : Promise.reject(new Error('offline')),
+  );
+  let stream: EventSource | undefined;
+  let snapshot = '';
+  await open(load, '', () => {
+    const Source = window.EventSource;
+    window.EventSource = class extends Source {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        this.addEventListener('snapshot', (e) => {
+          stream = e.target as EventSource;
+          snapshot = (e as MessageEvent<string>).data;
+        });
+      }
+    };
+  });
   await screen.findByRole('region', { name: 'Home' });
+  await waitFor(() => expect(stream).toBeDefined());
   const { api } = await import('../../src/api');
-  vi.spyOn(api, 'meta').mockRejectedValue(new Error('no answer'));
+  const meta = vi.spyOn(api, 'meta').mockRejectedValue(new Error('Could not reach the server'));
+  act(() => stream!.onerror?.(new Event('error')));
   await search();
-  expect(await screen.findByText(/^Could not open this: /)).toBeTruthy();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(await screen.findByText('Could not open this: Could not reach the server')).toBeTruthy();
+
+  // The connection and the code are back: the page asks for the code by itself, and opens nothing.
   there = true;
-  await search();
-  expect(await screen.findByRole('dialog')).toBeTruthy();
+  meta.mockRestore();
+  load.mockClear();
+  act(() => {
+    stream!.dispatchEvent(
+      new MessageEvent('snapshot', { data: JSON.stringify({ ...(JSON.parse(snapshot) as object), seq: 1_000_000 }) }),
+    );
+  });
+  await waitFor(() => expect(load).toHaveBeenCalled());
+  await act(async () => void (await load.mock.results[0].value));
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(reload).not.toHaveBeenCalled();
+  await search();
+  expect(await screen.findByRole('dialog', { name: 'Search threads' })).toBeTruthy();
 });

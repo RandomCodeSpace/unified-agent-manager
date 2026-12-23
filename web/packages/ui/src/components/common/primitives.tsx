@@ -54,17 +54,26 @@ const AppContext = createContext<AppContextValue>({
 
 const SettingsContext = createContext<Settings>(DEFAULT_SETTINGS);
 const UsageContext = createContext<AccountUsage | null>(null);
+const CodeLostContext = createContext<() => void>(() => {});
 
-/** Three contexts, so that new usage draws only what shows it, and a new catalog nothing that reads the settings alone. */
+/** Apart, so that new usage draws only what shows it, and a new catalog nothing that reads the settings alone. */
 export function AppProvider({
   value,
   usage = null,
+  onCodeLost = () => {},
   children,
-}: Readonly<{ value: AppContextValue; usage?: AccountUsage | null; children: ReactNode }>) {
+}: Readonly<{
+  value: AppContextValue;
+  usage?: AccountUsage | null;
+  onCodeLost?: () => void;
+  children: ReactNode;
+}>) {
   return (
     <AppContext value={value}>
       <SettingsContext value={value.settings}>
-        <UsageContext value={usage}>{children}</UsageContext>
+        <UsageContext value={usage}>
+          <CodeLostContext value={onCodeLost}>{children}</CodeLostContext>
+        </UsageContext>
       </SettingsContext>
     </AppContext>
   );
@@ -75,6 +84,8 @@ export const useApp = () => useContext(AppContext);
 export const useSettings = () => useContext(SettingsContext);
 /** The accounts' usage: read again and again while the page is open. */
 export const useUsage = () => useContext(UsageContext);
+/** What to call when code that a press waits for did not come: the page says so, or gives way to a new version's. */
+export const useCodeLost = () => useContext(CodeLostContext);
 
 /** True while the media query matches; follows changes. */
 export function useMedia(query: string): boolean {
