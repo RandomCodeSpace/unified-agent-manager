@@ -587,7 +587,8 @@ func writeError(w http.ResponseWriter, status int, msg string) { feature.WriteEr
 func writeFailure(w http.ResponseWriter, err error) { feature.WriteFailure(w, err) }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	return feature.DecodeBody(w, r, v)
+	dec := json.NewDecoder(r.Body)
+	return feature.Decode(w, dec, v)
 }
 
 // decodeOptionalBody is decodeBody for a body that may be empty, which

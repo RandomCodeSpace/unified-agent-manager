@@ -11,6 +11,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 // saveRawSettings puts keys into the stored web settings as an earlier
@@ -45,11 +46,11 @@ func TestToolSettingsWithoutAControlAreFixed(t *testing.T) {
 			onDemand = append(onDemand, tool.Name)
 		}
 	}
-	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, publishToolName, surfaceToolName}) {
+	if !slices.Equal(onDemand, []string{createTaskToolName, addProjectToolName, publishToolName, cards.ToolName}) {
 		t.Fatalf("on demand %v of %v", onDemand, toolNames(conv.Request().Tools))
 	}
 	// The tools' own definitions are untouched for the next Thread.
-	if createTaskTool.OnDemand || surfaceTool.OnDemand {
+	if createTaskTool.OnDemand || cards.Tool.OnDemand {
 		t.Fatal("opening a Thread changed the shared tool definitions")
 	}
 	if slices.Contains(toolNames(conv.Request().Tools), "uam_repo") {

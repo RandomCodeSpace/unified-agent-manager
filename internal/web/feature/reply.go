@@ -76,7 +76,11 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 // DecodeBody decodes r's body, one JSON value, into v. A body it cannot take
 // is answered as a failure and gives false.
 func DecodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(r.Body)
+	return Decode(w, json.NewDecoder(r.Body), v)
+}
+
+// Decode is DecodeBody for a decoder of the request's body.
+func Decode(w http.ResponseWriter, dec *json.Decoder, v any) bool {
 	if err := dec.Decode(v); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
