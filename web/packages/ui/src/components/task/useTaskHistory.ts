@@ -67,6 +67,20 @@ function follow(el: HTMLElement) {
   if (el.scrollHeight - el.clientHeight - el.scrollTop >= 1) el.scrollTop = el.scrollHeight;
 }
 
+/**
+ * Whether item `id` comes after the loaded ones. The index holds only the newest items, so it can lack both: then the
+ * outline of the whole conversation says when the item was.
+ */
+function liesAfter({ items, history_index: known = items, outline }: SessionDetail, id: string): boolean {
+  const last = items.at(-1);
+  if (!last) return false;
+  const target = known.findIndex((item) => item.id === id);
+  const end = known.findIndex((item) => item.id === last.id);
+  if (target >= 0 || end >= 0) return target > end;
+  const at = outline?.find((item) => item.id === id);
+  return !!at && Date.parse(at.time) > Date.parse(last.time);
+}
+
 export function useTaskHistory({
   session,
   compactWindow,
@@ -180,6 +194,9 @@ export function useTaskHistory({
   const historyLive = useRef(active);
   // Resume with the committed window and cursors, never the handler that saw a busy read.
   const waiting = useRef<((resume?: typeof bring) => void) | null>(null);
+  const [, wake] = useState(0);
+  /** The jumps to a message so far: a newer one ends the one under way. */
+  const jumps = useRef(0);
   const historyRetryAt = useRef(0);
   /** The page before the last one that landed, read as it landed: scrolling on finds it here instead of waiting for the network. */
   const readAhead = useRef<{ before: string; page: Promise<HistoryPage | null>; controller: AbortController } | null>(
@@ -421,24 +438,22 @@ export function useTaskHistory({
 
   /**
    * Page the transcript until item `id` is in the window, synchronously so it is in the DOM at once; false when the history held does not reach it.
-   * `null` brings the first item: every older page, then the window widened to its start.
+   * `null` brings the first item: every older page, then the window widened to its start. It stops at the page under
+   * way, undefined, once it is no longer `wanted`.
    */
-  async function bring(id: string | null): Promise<boolean | undefined> {
+  async function bring(id: string | null, wanted = () => true): Promise<boolean | undefined> {
     if (historyRequest?.loading || historyAbort.current || handed.current) {
       const resume = await new Promise<typeof bring | undefined>((resolve) => {
         waiting.current?.();
         waiting.current = resolve;
       });
-      return resume?.(id);
+      return resume?.(id, wanted);
     }
     let current = latestSession.current;
     const at = (c: SessionDetail) =>
       id === null ? (c.history_before ? -1 : 0) : c.items.findIndex((item) => item.id === id);
     let index = at(current);
-    const known = current.history_index ?? current.items;
-    const target = known.findIndex((item) => item.id === id);
-    const end = known.findIndex((item) => item.id === current.items.at(-1)?.id);
-    const direction = id !== null && target > end && end >= 0 ? 'newer' : 'older';
+    const direction = id !== null && liesAfter(current, id) ? 'newer' : 'older';
     const visited = new Set<string>();
     while (index < 0 && visited.size < 200) {
       const cursor = direction === 'older' ? current.history_before : current.history_after;
@@ -446,6 +461,11 @@ export function useTaskHistory({
       visited.add(cursor);
       const page = await loadEarlier(cursor, true, direction);
       if (!page) return undefined;
+      if (!wanted()) {
+        // The one that waits goes on from the page that just landed.
+        wake((n) => n + 1);
+        return undefined;
+      }
       current = latestSession.current;
       index = at(current);
     }
@@ -599,10 +619,13 @@ export function useTaskHistory({
   /** Scroll to the user's message `id`, reading the pages up to it, and flash it; false when it is not there. */
   async function jumpToMessage(id: string): Promise<boolean> {
     setLocateError('');
-    const found = await bring(id);
+    const mine = ++jumps.current;
+    const wanted = () => jumps.current === mine;
+    const found = await bring(id, wanted);
     if (found === false) setLocateError('That message is not in the retained history.');
     if (!found) return false;
     await settle(0);
+    if (!wanted()) return false;
     const row = log.current && historyRow(log.current, id);
     if (!row) return false;
     land(row);

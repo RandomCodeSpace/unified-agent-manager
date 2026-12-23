@@ -17,20 +17,24 @@ export interface OwnMessages {
   place: ReadonlyMap<string, number>;
 }
 
+/** The messages that UAM or another thread started a turn with, by id. */
+export const othersMessages = (timings: SessionDetail['turn_timings'] = []): string[] =>
+  timings.flatMap((t) =>
+    t.user_item_id && (t.peer || t.woke || t.ci || t.uam_prompt || t.spec_auto) ? [t.user_item_id] : [],
+  );
+
 /**
  * The messages the user started a turn with, oldest first: the loaded ones, and those the service lists before their
- * page is loaded. What UAM or another thread sent is no message of the user's, and a steer joined a running turn.
- * `loaded` may be the index, which has no text: `said` are the loaded messages themselves.
+ * page is loaded. What UAM or another thread sent (`others`) is no message of the user's, and a steer joined a running
+ * turn. `loaded` may be the index, which has no text: `said` are the loaded messages themselves.
  */
 export function ownMessages(
   outline: readonly OutlineItem[] | undefined,
   loaded: readonly Item[],
-  timings: SessionDetail['turn_timings'] = [],
+  others: readonly string[] = [],
   said: readonly Item[] = loaded,
 ): OwnMessages {
-  const sent = new Set(
-    timings.filter((t) => t.peer || t.woke || t.ci || t.uam_prompt || t.spec_auto).map((t) => t.user_item_id),
-  );
+  const sent = new Set(others);
   const texts = new Map(said.map((item) => [item.id, item.text]));
   const list: OwnMessage[] = [];
   const place = new Map<string, number>();
@@ -45,6 +49,16 @@ export function ownMessages(
   }
   return { list, place };
 }
+
+/** The drawn turns, in order: each message by its id, and "reply" where something stands under it. */
+export function drawnTurns(items: readonly Item[]): string[] {
+  const turns: string[] = [];
+  for (const item of items)
+    if (isRealUserTurn(item)) turns.push(item.id);
+    else if (item.kind !== 'notice' && turns.at(-1) !== REPLY) turns.push(REPLY);
+  return turns;
+}
+const REPLY = 'reply';
 
 /**
  * The start of a message and of the reply that ends its turn, from the items that are loaded; undefined for what they

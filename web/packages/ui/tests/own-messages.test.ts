@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { markOf, messageAt, messageStart, ownMessages, railMarks } from '../src/lib/ownMessages.ts';
+import {
+  drawnTurns,
+  markOf,
+  messageAt,
+  messageStart,
+  othersMessages,
+  ownMessages,
+  railMarks,
+} from '../src/lib/ownMessages.ts';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 10, minute)).toISOString();
 const said = (id: string, minute: number, extra = {}) => ({ id, kind: 'user', time: at(minute), text: id, ...extra });
@@ -28,7 +36,7 @@ test('what UAM or another thread sent is no message of the user, and each turn c
       said('step', 7),
       said('last', 8),
     ],
-    [
+    othersMessages([
       { user_item_id: 'peer', peer: { from: 't2' } },
       { user_item_id: 'own' },
       { user_item_id: 'wake', woke: [{}] },
@@ -36,7 +44,8 @@ test('what UAM or another thread sent is no message of the user, and each turn c
       { user_item_id: 'resume', uam_prompt: 'resume' },
       { user_item_id: 'step', spec_auto: { after: 'plan', mode: 'yolo' } },
       { user_item_id: 'last' },
-    ],
+      { state: 'working' },
+    ]),
   );
   assert.deepEqual(ids(messages), ['own', 'last']);
   assert.deepEqual(
@@ -51,6 +60,14 @@ test('what UAM or another thread sent is no message of the user, and each turn c
       ['last', 1],
     ],
   );
+});
+
+test('the drawn turns change when a message or the first step under one comes, not with each step', () => {
+  const step = (id: string) => ({ id, kind: 'tool', time: at(3) });
+  const turns = drawnTurns([step('t0'), step('t1'), said('a', 1), step('t2'), said('b', 2)]);
+  assert.deepEqual(turns, ['reply', 'a', 'reply', 'b']);
+  assert.deepEqual(drawnTurns([step('t1'), said('a', 1), step('t2'), step('t3'), said('b', 2)]), turns);
+  assert.deepEqual(drawnTurns([said('b', 2), { id: 'n', kind: 'notice', time: at(3) }]), ['b']);
 });
 
 test('the start of a message and of the reply that ends its turn, only from what is loaded', () => {

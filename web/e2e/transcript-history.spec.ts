@@ -277,7 +277,24 @@ test('the rail beside the conversation goes to a message whose page is not loade
   await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS - 2} of ${TURNS}: ${ask(TURNS - 2)}`);
   await reader.keyboard.press('Enter');
   await landed(TURNS - 2);
+
+  // Back at the end by keyboard, the last message is the marked one.
+  await reader.getByRole('button', { name: 'Jump to bottom' }).press('Enter');
+  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS} of ${TURNS}: ${ask(TURNS)}`);
   await reader.context().close();
+
+  // A second click while the pages to the first one's message load: no further page is read for the first.
+  const other = await freshReader(browser, url, uam.token);
+  const hold = await holdHistory(other);
+  await other.goto(url);
+  await expect(other.getByRole('slider', { name: 'Your messages' })).toBeVisible();
+  await other.mouse.click(second.x, second.y);
+  await expect.poll(() => hold.held.length).toBe(1);
+  await other.mouse.click(second.x, box.y + (box.height * (TURNS - 0.5)) / TURNS);
+  await hold.held.shift()!.continue();
+  await expect(conversation(other).getByText('Loading earlier messages…')).toHaveCount(0);
+  await expect(conversation(other).getByText(ask(TURNS), { exact: true })).toBeInViewport();
+  await other.context().close();
 });
 
 test('Home reaches the top of a short Thread in one press, its unseen tall replies included', async ({

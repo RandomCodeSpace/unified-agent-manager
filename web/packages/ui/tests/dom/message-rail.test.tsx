@@ -23,14 +23,20 @@ const { RailSlot } = await import('../../src/components/task/railSlot');
 const HEIGHT = 756;
 let notify: (shown: Element[], hidden?: Element[]) => void;
 let fine = true;
+/** The observers made so far, and where the pane is. */
+let observers = 0;
+let rect = new DOMRect();
 
 beforeEach(() => {
   fine = true;
   drawn.n = 0;
+  observers = 0;
+  rect = new DOMRect(100, 50, 900, HEIGHT);
   vi.stubGlobal(
     'IntersectionObserver',
     class {
       constructor(callback: IntersectionObserverCallback) {
+        observers++;
         notify = (shown, hidden = []) =>
           act(() =>
             callback(
@@ -53,7 +59,7 @@ beforeEach(() => {
       : media(query),
   );
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(HEIGHT);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 900, HEIGHT));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => rect);
   onTestFinished(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -88,6 +94,7 @@ const pane = (session: SessionDetail, atEnd = true) => (
     <RailSlot session={session} items={session.items} view={view} log={log} atEnd={atEnd} onGo={went} />
     <section ref={view} aria-label="Conversation">
       <div ref={log}>
+        {session.items[0]?.kind !== 'user' && <p data-reply="start">Reply</p>}
         {session.items
           .filter((item) => item.kind === 'user')
           .flatMap((item) => [
@@ -258,6 +265,10 @@ test('the message one went to stays marked while its page loads and until the re
   notify([reply('m20')]);
   click(10, 262);
   expect(await says()).toContain('1 of 20');
+  // A double click asks once: a second jump would end the first.
+  went.mockClear();
+  click(10, 262);
+  expect(went).not.toHaveBeenCalled();
   // The pages on the way move the view: that is not the reader.
   fireEvent.wheel(document.body);
   expect(await says()).toContain('1 of 20');
@@ -270,16 +281,88 @@ test('the message one went to stays marked while its page loads and until the re
   expect(await says()).toContain('20 of 20');
 });
 
+test('a reply that starts above the first loaded message is marked as its own message’s', async () => {
+  const session = thread(12, 2);
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 10, minute)).toISOString();
+  const timed = <T extends { id: string }>(item: T) => ({ ...item, time: at(Number(item.id.slice(1)) * 2) });
+  // The page starts within the reply to the tenth message, which only the outline has.
+  const items = [{ id: 's21', kind: 'tool', time: at(21) } as Item, ...session.items.map(timed)];
+  render(pane({ ...session, items, history_index: items, outline: session.outline!.map(timed) }, false));
+  await rail();
+  notify([reply('start')]);
+  expect(await says()).toContain('10 of 12');
+  notify([row('m11')], [reply('start')]);
+  expect(await says()).toContain('11 of 12');
+});
+
+test('the pointer reaches the right mark after the pane moved under it', async () => {
+  render(pane(thread(20)));
+  await rail();
+  pointer('pointerenter', 200, 262);
+  pointer('pointermove', 10, 262);
+  expect(card()).toContain('1 of 20');
+  // A banner above pushes the pane 40px down, the pointer still in it.
+  rect = new DOMRect(100, 90, 900, HEIGHT);
+  pointer('pointermove', 10, 262 + 40);
+  expect(card()).toContain('1 of 20');
+  // The sidebar opens: the pane starts 200px further right, and there is its gutter.
+  rect = new DOMRect(300, 90, 700, HEIGHT);
+  pointer('pointermove', 10, 262 + 40);
+  expect(card()).toBeNull();
+  pointer('pointermove', 210, 262 + 40);
+  expect(card()).toContain('1 of 20');
+});
+
+test('a key pressed anywhere but on the rail ends the choice, as Enter on "Jump to bottom" does', async () => {
+  went.mockResolvedValue(true);
+  const session = thread(20);
+  const { rerender } = render(pane(session, false));
+  const slider = await rail();
+  await act(async () => click(10, 262));
+  fireEvent.keyDown(slider, { key: 'ArrowDown' });
+  fireEvent.keyDown(slider, { key: 'Escape' });
+  expect(await says()).toContain('1 of 20');
+  // The button stands in the dock, outside the conversation.
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  rerender(pane(session, true));
+  expect(await says()).toContain('20 of 20');
+});
+
+test('fifty steps of a turn draw nothing of it and make no new observer', async () => {
+  const session = thread(12, 3);
+  const step = (n: number): Item => ({ id: `t${n}`, kind: 'tool', time: start.toISOString() });
+  /** After `n` steps, with new lists each time, as the service's events give them. */
+  const after = (n: number): SessionDetail => {
+    const items = [...session.items, ...Array.from({ length: n }, (_, i) => step(i))];
+    const turn_timings = [{ id: 'turn', user_item_id: 'm12', state: 'working', tools: n }];
+    return { ...session, items, history_index: [...items], turn_timings } as unknown as SessionDetail;
+  };
+  const { rerender } = render(pane(after(1)));
+  await rail();
+  const [made, shown] = [observers, drawn.n];
+  for (let n = 2; n <= 51; n++) rerender(pane(after(n)));
+  expect(observers).toBe(made);
+  expect(drawn.n).toBe(shown);
+  // The next message has a row of its own to look at, and so has its reply once it starts.
+  const next = after(51);
+  const items = [...next.items, message(13)];
+  rerender(pane({ ...next, items, history_index: items }));
+  await waitFor(() => expect(observers).toBe(made + 1));
+  rerender(pane({ ...next, items: [...items, step(99)], history_index: [...items, step(99)] }));
+  expect(observers).toBe(made + 2);
+});
+
 test('a streamed word draws nothing of it, and a rewind takes its messages away', async () => {
   const session = thread(12, 3);
   const { rerender } = render(pane(session));
   await rail();
-  const before = drawn.n;
   const word = (text: string): SessionDetail => ({
     ...session,
     items: [...session.items, { id: 'a', kind: 'assistant', time: start.toISOString(), text }],
   });
+  // The reply's first word gives its turn a row of its own to look at.
   rerender(pane(word('One')));
+  const before = drawn.n;
   rerender(pane(word('One two')));
   rerender(pane(word('One two three')));
   expect(drawn.n).toBe(before);

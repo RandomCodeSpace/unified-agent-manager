@@ -21,8 +21,8 @@ const FOOT = 48;
 const GUTTER = 24;
 /** A press that moved this far selects text; it is no click on a mark. */
 const MOVED = 4;
-/** The reader's own input: after it a mark they chose is no longer where they are. */
-const INPUT = ['wheel', 'touchmove', 'pointerdown'] as const;
+/** The reader's own input, but for the rail's keys: after it a mark they chose is no longer where they are. */
+const INPUT = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
 
 /** "16:42", "yesterday 16:42", "28 Sep 16:42", in the browser's locale. */
 function sentAt(iso: string, now = new Date()): string {
@@ -48,7 +48,8 @@ function useInView(
   view: RefObject<HTMLElement | null>,
   log: RefObject<HTMLElement | null>,
   { list, place }: OwnMessages,
-  rows: readonly Item[],
+  turns: readonly string[],
+  above: number,
 ): number {
   const [at, setAt] = useState(list.length - 1);
   useEffect(() => {
@@ -64,7 +65,7 @@ function useInView(
         let turn = -1;
         for (const { dataset } of there)
           if (dataset.reply === undefined) message = Math.min(message, place.get(dataset.historyAnchor!) ?? Infinity);
-          else turn = Math.max(turn, place.get(dataset.reply) ?? -1);
+          else turn = Math.max(turn, place.get(dataset.reply) ?? above);
         if (there.size) setAt(Math.max(0, message < Infinity ? message : turn));
       },
       { root: view.current, rootMargin: '0px 0px -60% 0px' },
@@ -72,7 +73,7 @@ function useInView(
     for (const node of log.current.querySelectorAll<HTMLElement>('[data-history-anchor], [data-reply]'))
       if (node.dataset.reply !== undefined || own.has(node.dataset.historyAnchor!)) observer.observe(node);
     return () => observer.disconnect();
-  }, [view, log, list, place, rows]);
+  }, [view, log, list, place, turns, above]);
   return at;
 }
 
@@ -94,7 +95,8 @@ const Mark = ({ at, pitch, className }: Readonly<{ at: number; pitch: number; cl
  */
 export function MessageRail({
   messages,
-  rows,
+  turns,
+  above,
   view,
   log,
   atEnd,
@@ -102,8 +104,10 @@ export function MessageRail({
   onGo,
 }: Readonly<{
   messages: OwnMessages;
-  /** The messages whose rows are drawn: the same list until others are. */
-  rows: readonly Item[];
+  /** The turns that are drawn (`drawnTurns`): the same list until others are. */
+  turns: readonly string[];
+  /** The place of the message whose reply starts above what is drawn; -1 without one. */
+  above: number;
   view: RefObject<HTMLElement | null>;
   log: RefObject<HTMLElement | null>;
   /** The conversation is at its end: the last message is the one in view, however short its turn is. */
@@ -117,7 +121,7 @@ export function MessageRail({
   const count = list.length;
   const root = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
-  const inView = useInView(view, log, messages, rows);
+  const inView = useInView(view, log, messages, turns, above);
   /** The message whose card shows: under the pointer, or chosen with the arrow keys. */
   const [shown, setShown] = useState<{ at: number; by: 'pointer' | 'keys' } | null>(null);
   /** The message the reader went to. It stays marked until they scroll, also while its page loads. */
@@ -146,20 +150,22 @@ export function MessageRail({
   const there = !!chosen?.there;
   useEffect(() => {
     if (!there) return;
-    const scroller = view.current;
-    const done = () => setChosen(null);
+    const rail = root.current;
+    const done = (e: Event) => {
+      if (!rail?.contains(e.target as Node)) setChosen(null);
+    };
     const options = { capture: true, passive: true };
     for (const type of INPUT) document.addEventListener(type, done, options);
-    scroller?.addEventListener('keydown', done, options);
     return () => {
       for (const type of INPUT) document.removeEventListener(type, done, options);
-      scroller?.removeEventListener('keydown', done, options);
     };
-  }, [there, view]);
+  }, [there]);
 
   function go(at: number) {
     const { id } = list[at];
     setShown(null);
+    // A double click is one jump: a second would end the first.
+    if (chosen?.id === id && !chosen.there) return;
     setChosen({ id, there: false });
     void onGo(id).then((found) =>
       setChosen((now) => (now?.id !== id || now.there ? now : found ? { id, there: true } : null)),
@@ -175,11 +181,11 @@ export function MessageRail({
   useEffect(() => {
     const el = root.current!;
     const pane = el.parentElement!;
-    let box: DOMRect | null = null;
     let pressed: { x: number; y: number } | null = null;
     const at = (e: MouseEvent) => {
       const { count, length, top } = latest.current;
-      box ??= pane.getBoundingClientRect();
+      // Read each time: a side panel, a banner or the window moves the pane under a pointer that stays in it.
+      const box = pane.getBoundingClientRect();
       const x = e.clientX - box.left;
       const y = e.clientY - box.top - top;
       return length && x >= 0 && x < GUTTER && y >= -4 && y < length + 4 ? messageAt(y, count, length) : null;
@@ -190,7 +196,6 @@ export function MessageRail({
         next === null ? (now?.by === 'pointer' ? null : now) : now?.at === next ? now : { at: next, by: 'pointer' },
       );
     };
-    const onEnter = () => (box = null);
     const onMove = (e: PointerEvent) => {
       // A drag selects text: it is no pointing at a mark.
       if (e.pointerType !== 'mouse' || (e.buttons && !pressed)) return;
@@ -207,13 +212,11 @@ export function MessageRail({
       if (!from || to === null || Math.hypot(e.clientX - from.x, e.clientY - from.y) > MOVED) return;
       latest.current.go(to);
     };
-    pane.addEventListener('pointerenter', onEnter);
     pane.addEventListener('pointermove', onMove, { passive: true });
     pane.addEventListener('pointerdown', onDown, { passive: true });
     pane.addEventListener('pointerleave', onLeave);
     pane.addEventListener('click', onClick);
     return () => {
-      pane.removeEventListener('pointerenter', onEnter);
       pane.removeEventListener('pointermove', onMove);
       pane.removeEventListener('pointerdown', onDown);
       pane.removeEventListener('pointerleave', onLeave);

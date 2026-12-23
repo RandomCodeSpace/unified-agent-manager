@@ -1,6 +1,6 @@
 import { Suspense, lazy, memo, useMemo, type RefObject } from 'react';
 import type { Item, SessionDetail } from '../../api';
-import { ownMessages } from '../../lib/ownMessages';
+import { drawnTurns, othersMessages, ownMessages } from '../../lib/ownMessages';
 import { isRealUserTurn } from '../../lib/turnState';
 import { useMedia } from '../common';
 import { useStableHandlers } from '../composer/stable';
@@ -34,13 +34,20 @@ export function RailSlot({
   onGo: (id: string) => Promise<boolean>;
 }>) {
   const room = useMedia(ROOM);
-  // The index changes with the items, not with the text streamed into them.
-  const loaded = session.history_index ?? session.items;
+  // Each step of a turn gives a new index and new timings: the lists stay the same until a message comes or goes.
+  const loaded = useSameList((session.history_index ?? session.items).filter(isRealUserTurn));
   const said = useSameList(session.items.filter(isRealUserTurn));
-  const rows = useSameList(items.filter(isRealUserTurn));
+  const others = useSameList(othersMessages(session.turn_timings));
+  const turns = useSameList(drawnTurns(items));
   const messages = useMemo(
-    () => ownMessages(session.outline, loaded, session.turn_timings, said),
-    [session.outline, loaded, session.turn_timings, said],
+    () => ownMessages(session.outline, loaded, others, said),
+    [session.outline, loaded, others, said],
+  );
+  // The message whose reply runs on above what is drawn.
+  const from = items[0]?.time;
+  const above = useMemo(
+    () => (from ? messages.list.filter((m) => Date.parse(m.time) <= Date.parse(from)).length - 1 : -1),
+    [messages, from],
   );
   const stable = useStableHandlers({ items: () => session.items, onGo });
   if (!room || messages.list.length < FROM) return null;
@@ -48,7 +55,8 @@ export function RailSlot({
     <Suspense fallback={null}>
       <MessageRail
         messages={messages}
-        rows={rows}
+        turns={turns}
+        above={above}
         view={view}
         log={log}
         atEnd={atEnd}

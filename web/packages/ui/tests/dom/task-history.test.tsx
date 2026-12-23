@@ -15,7 +15,8 @@ function Reader({
   items,
   before = 'cursor',
   after,
-}: Readonly<{ legacy?: boolean; items?: Item[]; before?: string; after?: string }>) {
+  more,
+}: Readonly<{ legacy?: boolean; items?: Item[]; before?: string; after?: string; more?: Partial<SessionDetail> }>) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
   const [state, dispatch] = useReducer(reducer, {
@@ -29,6 +30,7 @@ function Reader({
       items: items ?? (legacy ? Array.from({ length: 120 }, (_, i) => message(String(i))) : [message('call')]),
       interactions: [],
       subagents: [],
+      ...more,
     } as SessionDetail,
   });
   const history = useTaskHistory({
@@ -64,6 +66,9 @@ function Reader({
       </button>
       <button type="button" onClick={() => void history.jumpToMessage('target')}>
         Go to message
+      </button>
+      <button type="button" onClick={() => void history.jumpToMessage('here')}>
+        Go to the loaded one
       </button>
       <div ref={history.log}>
         <button type="button" data-history-items='["call"]' aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -127,6 +132,52 @@ test("a jump to a message reads the page that holds it and lands on the message,
   await waitFor(() => expect(row.classList.contains('animate-flash')).toBe(true));
   expect(scrollTo).toHaveBeenCalledOnce();
   expect(document.activeElement).not.toBe(row);
+});
+
+test('a jump reads toward a newer message also when the index holds neither it nor the loaded page', async () => {
+  // Read back past the newest 2,000 items, which are all the index holds: the outline knows every message.
+  const at = (id: string, minute: number) => ({
+    ...message(id),
+    time: new Date(Date.UTC(2026, 11, 1, 10, minute)).toISOString(),
+  });
+  const [oldest, target, newest] = [at('oldest', 0), at('target', 5), at('newest', 9)];
+  const read = vi
+    .spyOn(api, 'history')
+    .mockImplementation(async (_task, _before, _signal, direction) =>
+      direction === 'newer'
+        ? { seq: 2, items: [target], before: 'older', after: '' }
+        : { seq: 2, items: [], before: '', after: 'newer' },
+    );
+  onTestFinished(() => read.mockRestore());
+  const more = { history_index: [newest], outline: [oldest, target, newest] };
+  render(<Reader items={[oldest, { ...at('step', 1), kind: 'tool' }]} after="newer" more={more} />);
+  fireEvent.click(screen.getByText('Go to message'));
+  const row = await screen.findByText('target');
+  await waitFor(() => expect(row.classList.contains('animate-flash')).toBe(true));
+  expect(read.mock.calls.map((call) => call[3])).toEqual(['newer']);
+  expect(screen.queryByText(/not in the retained history/)).toBeNull();
+});
+
+test('a second jump ends the first at the page it reads, and only the second lands', async () => {
+  const first = Promise.withResolvers<HistoryPage>();
+  const read = vi
+    .spyOn(api, 'history')
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({ seq: 2, items: [message('target')], before: '', after: 'next' });
+  onTestFinished(() => read.mockRestore());
+  render(<Reader items={[message('here')]} />);
+  const scrollTo = vi.fn();
+  screen.getByTestId('reader').scrollTo = scrollTo;
+  fireEvent.click(screen.getByText('Go to message'));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByText('Go to the loaded one'));
+  await act(async () => first.resolve({ seq: 1, items: [message('middle')], before: 'next', after: 'cursor' }));
+  await waitFor(() => expect(screen.getByText('here').classList.contains('animate-flash')).toBe(true));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  // The one page that may follow is read ahead (`readOlder`), and never shown.
+  expect(screen.queryByText('target')).toBeNull();
+  expect(scrollTo).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/not in the retained history/)).toBeNull();
 });
 
 test('a jump to a message that is gone says so', async () => {
