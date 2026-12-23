@@ -300,7 +300,10 @@ func (m *Manager) Tree(ctx context.Context, id, dir string) (FileList, error) {
 		return FileList{}, newError(http.StatusNotFound, "folder not found")
 	}
 	list, err := listDir(ctx, root, dir)
-	list.FromProject = why
+	if list.FromProject = why; why != "" {
+		// The worktrees of other Threads do not open from here.
+		list.Files = slices.DeleteFunc(list.Files, func(f FileEntry) bool { return privatePath(f.Path) })
+	}
 	return list, err
 }
 

@@ -182,11 +182,12 @@ func TestAFileFromTheProjectsFolderOpensAlone(t *testing.T) {
 		// A page of the worktree cannot read the Project's folder.
 		own + "notes.txt": http.StatusNotFound,
 		// A page of the Project's folder reads nothing beside it.
-		page + ".env":            http.StatusUnauthorized,
-		page + "":                http.StatusUnauthorized,
-		page + "../notes.txt":    http.StatusUnauthorized,
-		page + "index.html/":     http.StatusUnauthorized,
-		page + "%2E%2E/only.txt": http.StatusUnauthorized,
+		page + ".env": http.StatusUnauthorized,
+		page + "":     http.StatusUnauthorized,
+		// The address that a browser makes of "../notes.txt".
+		strings.TrimSuffix(page, "site/") + "notes.txt": http.StatusUnauthorized,
+		page + "index.html/":                            http.StatusUnauthorized,
+		page + "%2E%2E/only.txt":                        http.StatusUnauthorized,
 	} {
 		// The browser keeps one companion cookie, whichever key it was set for.
 		if w := ts.do(http.MethodGet, target, "", https, withCompanion); w.Code != want {
