@@ -53,6 +53,9 @@ type reviewState struct {
 	// pass is held through a pass, and wake asks githubLoop for a shipPass.
 	pass sync.Mutex
 	wake chan struct{}
+	// first and every time githubLoop's passes; without them it does not run
+	// (tests that make the passes themselves).
+	first, every time.Duration
 	// glab runs the GitLab CLI for a merge; tests replace it (useGlab).
 	glab func(ctx context.Context, dir string, env []string, args ...string) (string, error)
 }

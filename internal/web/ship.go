@@ -30,7 +30,8 @@ import (
 // branch up to date with its base, merge, fetch the base, settle. A conflict,
 // and a branch that is out of step with the host's copy, go to the agent as a
 // round, within maxCIRounds. uam never approves, never resolves a discussion
-// and never force-pushes.
+// and never force-pushes. Settings › ship offers it; a running Ship goes on
+// when that is turned off.
 //
 // The state is kept with the Thread (store.WebShip), so a restart goes on
 // with it. The owner's Stop and a reached budget hold it, as they hold every
@@ -139,11 +140,11 @@ func (s *webSession) shipViewLocked() ShipView {
 func (v ShipView) needsYou() bool { return v.State == shipNeedsYou && v.Held == "" }
 
 // shipBaseLocked is the branch a Ship of s merges into, "" when s cannot
-// ship: it is not active, has no branch of its own, or its branch is merged
-// by the Thread that started it. The caller holds mu.
+// ship: the switch is off, it is not active, has no branch of its own, or its
+// branch is merged by the Thread that started it. The caller holds mu.
 func (m *Manager) shipBaseLocked(s *webSession) string {
 	p := m.projects[s.projectID]
-	if p == nil || s.stage != StageActive || s.branch == "" || s.branch == p.DefaultBranch {
+	if !m.settings.Ship || p == nil || s.stage != StageActive || s.branch == "" || s.branch == p.DefaultBranch {
 		return ""
 	}
 	if branch, _ := m.mergesIntoCreatorLocked(s); branch != "" {
@@ -159,6 +160,8 @@ func (m *Manager) shipBaseLocked(s *webSession) string {
 	return base
 }
 
+var errShipOff = newError(http.StatusConflict, "Turn on Ship under Settings › Threads › Pipelines & reviews first")
+
 // Ship starts a Ship of the Thread id: merge is false to open the request
 // only. When a request into the base is open already and has all of the
 // branch's work, the agent is not asked for anything.
@@ -168,7 +171,9 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 		return SessionSummary{}, err
 	}
 	m.mu.Lock()
-	err = s.readOnlyLocked()
+	if err = s.readOnlyLocked(); err == nil && !m.settings.Ship {
+		err = errShipOff
+	}
 	base, branch, dir, working := m.shipBaseLocked(s), s.branch, s.workdir, busy(s.state())
 	m.mu.Unlock()
 	if err != nil {

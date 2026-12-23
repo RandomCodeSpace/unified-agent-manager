@@ -617,10 +617,11 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	defer func() { m.features.terminal.SettingsChanged(next.Terminal) }()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// The settle suggestion and the spec step's issue in each summary follow
-	// their switches: Threads that show or hide one are published again.
+	// The settle suggestion, the spec step's issue and the branch to ship into
+	// in each summary follow their switches: Threads that show or hide one are
+	// published again.
 	var before map[*webSession]SessionSummary
-	if old := m.settings; next.suggestSettle() != old.suggestSettle() || next.SpecTools != old.SpecTools || next.SpecKitEnabled != old.SpecKitEnabled || next.OpenSpecEnabled != old.OpenSpecEnabled {
+	if old := m.settings; next.suggestSettle() != old.suggestSettle() || next.SpecTools != old.SpecTools || next.SpecKitEnabled != old.SpecKitEnabled || next.OpenSpecEnabled != old.OpenSpecEnabled || next.Ship != old.Ship {
 		before = make(map[*webSession]SessionSummary, len(m.sessions))
 		for _, s := range m.sessions {
 			before[s] = m.summaryLocked(s)

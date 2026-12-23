@@ -224,8 +224,12 @@ func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGat
 // merge requests (reviewPass). A Ship that moves is read every minute, and
 // at once when its Thread's turn ends (shipPass).
 func (m *Manager) githubLoop() {
+	if m.review.every == 0 {
+		<-m.ctx.Done()
+		return
+	}
 	pass := 0
-	timer := time.NewTimer(5 * time.Second)
+	timer := time.NewTimer(m.review.first)
 	defer timer.Stop()
 	for {
 		select {
@@ -242,7 +246,7 @@ func (m *Manager) githubLoop() {
 		} else {
 			m.reviewThreads(m.ctx, (*webSession).shipMoves)
 		}
-		timer.Reset(time.Minute)
+		timer.Reset(m.review.every)
 	}
 }
 

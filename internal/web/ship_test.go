@@ -75,22 +75,34 @@ func newShipHost(t *testing.T, github bool) *shipHost {
 	gitIn(t, h.repo, "remote", "add", "origin", server+shipRepoPath+".git")
 	gitIn(t, h.repo, "fetch", "-q", "origin")
 	gitIn(t, h.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	h.ts = newTestServer(t, ServerConfig{})
-	h.serve(h.ts.m)
+	prov := agenttest.NewProvider("fake", allCaps)
+	h.start(openTestStore(t), prov)
+	srv, err := NewServer(ServerConfig{Manager: h.m, Token: testToken, Version: "test"})
+	noErr(t, err)
+	t.Cleanup(srv.Close)
+	h.ts = &testServer{srv: srv, m: h.m, prov: prov}
+	if _, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ship": true}}); err != nil {
+		t.Fatal(err)
+	}
 	sum, _ := worktreeThread(t, h.ts, h.repo, "main")
 	h.id, h.wt, h.branch, h.conv = sum.ID, sum.Worktree.Path, sum.Worktree.Branch, h.ts.prov.Last()
 	writeRepoFile(t, h.wt, "work.txt", "work\n")
 	return h
 }
 
-// serve has m reach the host.
-func (h *shipHost) serve(m *Manager) {
+// start starts a Manager on st that reaches the host. githubLoop does not
+// run in it: the test makes each pass.
+func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
+	m := NewManager(st, []agentapi.Provider{prov})
+	m.review.first, m.review.every = 0, 0
 	h.m = m
 	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) { return h.gh(args) })
 	m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
 	srv := httptest.NewServer(http.HandlerFunc(h.gitLab))
 	h.t.Cleanup(srv.Close)
 	m.glab.useClient(gitLabTestClient(srv))
+	noErr(h.t, m.Start(context.Background()))
+	h.t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 }
 
 func (h *shipHost) set(change func(h *shipHost)) {
@@ -296,12 +308,6 @@ func (h *shipHost) ship(merge bool) {
 	noErr(h.t, err)
 }
 
-// passed waits for a pass that began before the test's last change.
-func (h *shipHost) passed() {
-	h.m.review.pass.Lock()
-	defer h.m.review.pass.Unlock()
-}
-
 func (h *shipHost) view() ShipView { return summaryOf(h.t, h.m, h.id).Ship }
 
 func (h *shipHost) want(state, reason string) {
@@ -413,7 +419,7 @@ func TestShipMergesAndCleansUp(t *testing.T) {
 func TestShipOpenOnlyAndWithoutAMessage(t *testing.T) {
 	t.Parallel()
 	bothHosts(t, func(t *testing.T, h *shipHost) {
-		if _, err := h.m.UpdateSettings(SettingsPatch{MergeWhenGreen: new(true)}); err != nil {
+		if _, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"merge_when_green": true}}); err != nil {
 			t.Fatal(err)
 		}
 		h.push("work.txt", "work\n")
@@ -701,7 +707,6 @@ func TestShipNeedsYou(t *testing.T) {
 			h.m.mu.Lock()
 			h.m.sessions[h.id].retry = r
 			h.m.mu.Unlock()
-			h.passed()
 		}
 		retry(&FailureRetry{})
 		h.later(shipOpenWait)
@@ -807,10 +812,7 @@ func TestShipGoesOnAfterARestart(t *testing.T) {
 		noErr(t, h.m.Shutdown(context.Background()))
 		prov := agenttest.NewProvider("fake", allCaps)
 		prov.AddConversation(conversation, nil)
-		m := NewManager(st, []agentapi.Provider{prov})
-		h.serve(m)
-		noErr(t, m.Start(context.Background()))
-		t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+		h.start(st, prov)
 		h.ts.prov = prov
 	}
 	restart()
@@ -1081,7 +1083,6 @@ func TestShipMergedOnTheHostWhileHeld(t *testing.T) {
 	h.m.mu.Lock()
 	h.m.sessions[h.id].ownerStop = 1
 	h.m.mu.Unlock()
-	h.passed()
 	h.set(func(h *shipHost) { h.merge() })
 	h.m.shipPass(t.Context())
 	if v := h.view(); v.State != shipChecks || v.Held != "stopped" {
