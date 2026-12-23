@@ -1138,9 +1138,9 @@ func TestAWaitingMessageOfAnEarlierUAMIsSaved(t *testing.T) {
 	}
 }
 
-// The end of a child that waited for an answer is told also after a restart,
-// when the answer is lost and nothing wakes the child.
-func TestAnEndThatIsOwedOutlastsARestart(t *testing.T) {
+// The end of a child that waited for an answer is told also after uam was
+// killed, when the answer is lost and nothing wakes the child.
+func TestAnEndThatIsOwedOutlastsAKill(t *testing.T) {
 	t.Parallel()
 	m, prov, st, parent, ca, _, _ := twoThreads(t)
 	child, cb := spawnOK(t, m, prov, ca, "launch", fmt.Sprintf(`{"project":%q,"prompt":"work","wake":true}`, parent.ProjectID))
@@ -1158,13 +1158,14 @@ func TestAnEndThatIsOwedOutlastsARestart(t *testing.T) {
 		s.budget = store.Budget{Credits: 1, Reached: true}
 		m.dirty[s.id] = struct{}{}
 	})
-	noErr(t, m.Shutdown(context.Background()))
-	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	noErr(t, m.saveState())
+	left := crashCopy(t, st)
+	m2 := startManager(t, left, agenttest.NewProvider("fake", allCaps))
 	if note := promptNotes(m2, parent.ID); !strings.Contains(note, child.ID) || !strings.Contains(note, "ended its turn: completed") {
 		t.Fatalf("the creator's notes = %q", note)
 	}
 	noErr(t, m2.saveState())
-	if rec, _ := loadRecord(t, st, "fake", child.ID); rec.Web.EndOwed {
+	if rec, _ := loadRecord(t, left, "fake", child.ID); rec.Web.EndOwed {
 		t.Fatal("the end is still owed")
 	}
 }
