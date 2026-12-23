@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -496,6 +497,35 @@ func (httpErrors) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// closeUnasked makes the Shutdown of srv close the connections that sent no
+// request yet, as it closes the idle ones. On its own it waits until such a
+// connection is five seconds old, and browsers open them ahead: a stop or a
+// restart would take that much longer.
+func closeUnasked(srv *http.Server) {
+	var mu sync.Mutex
+	conns, stopping := map[net.Conn]struct{}{}, false
+	srv.ConnState = func(c net.Conn, state http.ConnState) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case state != http.StateNew:
+			delete(conns, c)
+		case stopping:
+			_ = c.Close()
+		default:
+			conns[c] = struct{}{}
+		}
+	}
+	srv.RegisterOnShutdown(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		stopping = true
+		for c := range conns {
+			_ = c.Close()
+		}
+	})
+}
+
 func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	listen, err := ValidateListen(cfg.Listen)
 	if err != nil {
@@ -585,6 +615,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          stdlog.New(httpErrors{}, "", 0),
 	}
+	closeUnasked(httpSrv)
 	// Event streams never go idle on their own; end them so Shutdown can
 	// finish. Browsers reconnect to the next service. A Terminal command lives
 	// as long as its request, and a test of the alerts waits for its address.
