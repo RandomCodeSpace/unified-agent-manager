@@ -26,6 +26,7 @@ import {
   gitLabCallsFor,
   sameEntries,
   sameList,
+  sameProps,
   sameTones,
   stampsFor,
   thoughtEnds,
@@ -33,6 +34,7 @@ import {
   type RenderContext,
   type ReplyActions,
   type ReplyEnd,
+  type StepContext,
   type TurnEnding,
 } from './shared';
 import { CallProduct, ToolRow, ownsProduct } from './tools';
@@ -352,22 +354,25 @@ export const SettledTurn = memo(
       if (gitlab) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
     }
     const notes = progressNotes(shown, final);
-    const ctx: RenderContext = {
+    const steps: StepContext = {
       notes,
-      peers,
       replyActions,
       sessionId,
-      planVersion,
-      planAvailable,
       live,
       liveSince,
       streamingId,
-      thoughtEnd: thoughtEnds(items),
-      receipts,
-      arrival,
       approvals,
       subagentOf,
       ...(hooks && { specHooks: hooks.hooks }),
+    };
+    const ctx: RenderContext = {
+      ...steps,
+      peers,
+      planVersion,
+      planAvailable,
+      thoughtEnd: thoughtEnds(items),
+      receipts,
+      arrival,
     };
     // One Activity control opens the original steps and progress updates for the turn.
     const summary = summarizeTurn(entries, {
@@ -429,7 +434,7 @@ export const SettledTurn = memo(
               at={timing?.ended_at ?? end?.at}
               summary={summary}
               entries={entries}
-              ctx={ctx}
+              ctx={steps}
               subagents={spawned}
               calls={calls}
               replyKey={replyKey}
@@ -453,12 +458,11 @@ export const SettledTurn = memo(
     );
   },
   (a, b) =>
-    (Object.keys(a) as (keyof SettledTurnProps)[]).every((key) => {
-      if (key === 'entries') return sameEntries(a.entries, b.entries);
+    sameProps(a, b, {
+      entries: sameEntries,
       // Rebuilt with every history page (the identity index grows); only this reply's subagents and their tones draw here.
-      if (key === 'spawned') return sameList(a.spawned, b.spawned);
-      if (key === 'delivered') return sameList(a.delivered ?? [], b.delivered ?? []);
-      if (key === 'tones') return sameTones(a.tones, b.tones, b.spawned);
-      return Object.is(a[key], b[key]);
+      spawned: sameList,
+      delivered: (x = [], y = []) => sameList(x, y),
+      tones: (x, y) => sameTones(x, y, b.spawned),
     }),
 );

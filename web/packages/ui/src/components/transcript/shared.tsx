@@ -53,10 +53,8 @@ export interface TurnChange {
   onOpen?: (turn: { files: string[]; latest: boolean }) => void;
 }
 
-export interface RenderContext {
-  peers?: ReadonlyMap<string, TurnPeer>;
-  planVersion?: number;
-  planAvailable?: boolean;
+/** What a turn's head and its steps read of the transcript, and all they read: the head's memo compares each field. */
+export interface StepContext {
   sessionId?: string;
   replyActions?: ReplyActions;
   live: boolean;
@@ -64,11 +62,6 @@ export interface RenderContext {
   liveSince: number;
   /** The item still receiving deltas, if any. */
   streamingId: string | undefined;
-  /** For each reasoning item with a recorded end: when it ended. */
-  thoughtEnd: Map<string, string>;
-  /** For the last reply of each ended turn: its claims stamped against the turn's record (lib/receipts). */
-  receipts?: ReadonlyMap<string, Stamp[]>;
-  arrival: (id: string) => string;
   /** Requests by the tool item they sit on, oldest first. */
   approvals: Map<string, Interaction[]>;
   /** The subagent a `task` call spawned, shown in the reply's list instead of its timeline. */
@@ -77,6 +70,17 @@ export interface RenderContext {
   specHooks?: TurnHooks;
   /** Whole assistant updates folded into the timeline. */
   notes?: ReadonlySet<Item>;
+}
+
+export interface RenderContext extends StepContext {
+  peers?: ReadonlyMap<string, TurnPeer>;
+  planVersion?: number;
+  planAvailable?: boolean;
+  /** For each reasoning item with a recorded end: when it ended. */
+  thoughtEnd: Map<string, string>;
+  /** For the last reply of each ended turn: its claims stamped against the turn's record (lib/receipts). */
+  receipts?: ReadonlyMap<string, Stamp[]>;
+  arrival: (id: string) => string;
 }
 
 export const NO_SUBAGENTS: Subagent[] = [];
@@ -126,6 +130,15 @@ export const sameTones = (
   b: ReadonlyMap<string, IdentityTone>,
   subagents: readonly Subagent[],
 ) => a === b || subagents.every((s) => a.get(s.id) === b.get(s.id));
+
+/** How props that are built anew on every render compare; the rules of a memo name only these. */
+type SameRules<P> = { [K in keyof P]?: (a: P[K], b: P[K]) => boolean };
+
+/** Whether two renders have the same props: each one by its rule, or else by identity, so a prop that nobody thought of draws again rather than shows its old value. */
+export const sameProps = <P extends object>(a: P, b: P, rules: SameRules<P>) =>
+  (Object.keys({ ...a, ...b }) as (keyof P)[]).every(
+    (key) => rules[key]?.(a[key], b[key]) ?? Object.is(a[key], b[key]),
+  );
 
 /** One transcript entry that fails alone; it draws again when the entry changes. */
 export function contained(entry: { id: string }, node: ReactNode): ReactNode {

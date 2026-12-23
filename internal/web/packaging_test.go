@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -67,11 +68,15 @@ func TestEmbeddedFrontendPackaging(t *testing.T) {
 		startup = append(startup, asset[1])
 	}
 	// The page, its scripts and styles and the diagram frame go as the build
-	// compressed them (web/scripts/precompress.ts).
+	// compressed them (web/scripts/precompress.ts), and a file so small that
+	// a copy is no shorter as it is.
 	for _, path := range startup {
 		name := cmp.Or(strings.TrimPrefix(path, "/"), indexDocument)
 		for coding, suffix := range map[string]string{"br": ".br", "gzip": ".gz"} {
 			want, err := fs.ReadFile(embedded, "dist/"+name+suffix)
+			if errors.Is(err, fs.ErrNotExist) && get(path).Body.Len() < 256 {
+				continue
+			}
 			if err != nil {
 				t.Fatalf("embedded %s has no %s copy: %v", name, coding, err)
 			}

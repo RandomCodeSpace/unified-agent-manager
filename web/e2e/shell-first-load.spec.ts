@@ -1,0 +1,141 @@
+// What the page asks for before it shows, and a Thread opened before its code is there (web/packages/ui/src/App.tsx).
+import type { Page } from '@playwright/test';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  type Model,
+  type Project,
+} from './harness';
+
+/** The code of a Thread, open or new: Home shows none of it. */
+const THREAD_CODE = /\/assets\/Task-[\w-]+\.js$/;
+
+test('Home shows without the code of a Thread, which comes in once the page is idle', async ({ page }) => {
+  let ask = () => {};
+  const asked = new Promise<void>((resolve) => (ask = resolve));
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(THREAD_CODE, async (route) => {
+    ask();
+    await answered;
+    await route.continue();
+  });
+  // Home is whole while the code is held back, and the page itself names none of it.
+  await openHome(page);
+  expect(await (await page.request.get('/')).text()).not.toMatch(/\/assets\/(?:Task|Composer|Interactions|SpecRow)-/);
+  // Nobody opened a Thread: the page asked by itself.
+  await asked;
+  answer();
+});
+
+test('a Thread opened before its code is there shows a skeleton, then its reply with the composer focused', async ({
+  page,
+  project,
+  model,
+}) => {
+  model.reply('say it', 'It is said.');
+  const url = await startThread(page, project, 'say it');
+  await expect(conversation(page).getByText('It is said.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(THREAD_CODE, async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await openHome(page);
+  await page.locator(`button[data-nav="${url.split('#task=')[1]}"]`).click();
+  await expect(page.getByLabel('Loading conversation')).toBeVisible();
+  await expect(conversation(page)).toHaveCount(0);
+  answer();
+  await expect(conversation(page).getByText('It is said.')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+
+  // A new Thread's draft waits in the same way.
+  await openHome(page);
+  await newThread(page, project);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+});
+
+const unloaded = (page: Page) => page.getByRole('heading', { name: 'The page could not load this thread.' });
+
+/** Two finished Threads, the second on screen, on a page that then loses the way to a Thread's code. */
+async function withoutCode(page: Page, project: Project, model: Model) {
+  model.reply('say one', 'One is said.');
+  model.reply('say two', 'Two is said.');
+  await startThread(page, project, 'say one');
+  await expect(conversation(page).getByText('One is said.')).toBeVisible();
+  const one = page.url().split('#task=')[1];
+  await newThread(page, project);
+  await send(page, 'say two');
+  await expect(conversation(page).getByText('Two is said.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await page.route(THREAD_CODE, (route) => route.abort());
+  /** The same page from here on, until it is loaded anew. */
+  const mark = () => page.evaluate(() => void ((window as unknown as { same: boolean }).same = true));
+  const same = () => page.evaluate(() => !!(window as unknown as { same?: boolean }).same);
+  return { one, mark, same };
+}
+
+test('Try again asks for the code of a Thread again, and loads the page anew only when that fails too', async ({
+  page,
+  project,
+  model,
+}) => {
+  const { mark, same } = await withoutCode(page, project, model);
+  await page.reload();
+  await expect(unloaded(page)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
+  await mark();
+  // The service is there and still has no such file, as after an update: the page is loaded anew.
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(same).toBe(false);
+  await expect(unloaded(page)).toBeVisible();
+  await mark();
+  await page.unroute(THREAD_CODE);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(conversation(page).getByText('Two is said.')).toBeVisible();
+  expect(await same()).toBe(true);
+});
+
+test('another Thread is asked for by itself after one whose code did not load', async ({ page, project, model }) => {
+  const { one, mark, same } = await withoutCode(page, project, model);
+  await page.reload();
+  await expect(unloaded(page)).toBeVisible();
+  await mark();
+  await page.unroute(THREAD_CODE);
+  await page.locator(`button[data-nav="${one}"]`).click();
+  await expect(conversation(page).getByText('One is said.')).toBeVisible();
+  expect(await same()).toBe(true);
+});
+
+test('with neither code nor detail a Thread says so, and opens by itself when the connection comes back', async ({
+  page,
+  project,
+  model,
+}) => {
+  const { mark, same } = await withoutCode(page, project, model);
+  // The page's event streams reach nobody until the case lets them.
+  let up = false;
+  const waiting: (() => void)[] = [];
+  await page.routeWebSocket(/\/api\/events\/socket/, (ws) => {
+    const connect = () => void ws.connectToServer();
+    if (up) connect();
+    else waiting.push(connect);
+  });
+  await page.reload();
+  await expect(unloaded(page)).toBeVisible();
+  await expect(page.getByText('It is tried again when the connection is back.')).toBeVisible();
+  await mark();
+  await page.unroute(THREAD_CODE);
+  up = true;
+  for (const connect of waiting) connect();
+  await expect(conversation(page).getByText('Two is said.')).toBeVisible();
+  expect(await same()).toBe(true);
+});

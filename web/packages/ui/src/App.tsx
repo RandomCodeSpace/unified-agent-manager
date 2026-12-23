@@ -52,7 +52,6 @@ import {
 import { setViewing, startNotifications } from './lib/notify';
 import { clearArchive, forgetArchive } from './lib/historyArchive';
 import { RecentTasks } from './lib/recentTasks';
-import { NewTaskPane, Task } from './components/Task';
 import { TaskActionsContext, TaskList, type Renaming, type TaskActions } from './components/taskActions';
 import { TryModelDialog } from './components/Assist';
 import { saveBlob } from './lib/assist';
@@ -81,6 +80,7 @@ import {
 } from './lib/useHashRoute';
 import { useDrawer, useSidebar, useSidebarWidth } from './lib/useSidebar';
 import { useThreadKeys } from './lib/useThreadKeys';
+import { useThreadViews } from './lib/useThreadViews';
 import { COMPOSER_ID, useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
 import { UnreadableNotice } from './components/UnreadableNotice';
@@ -303,16 +303,26 @@ export default function App() {
     });
   }, [phone, setDrawerOpen]);
 
+  const {
+    views,
+    failed: viewsFailed,
+    retry: retryViews,
+  } = useThreadViews({
+    wanted: state.selectedId ?? (newTask ? `new ${newTask.tick}` : hashNewTask()),
+    loaded: state.loaded,
+    connected: state.connection === 'connected',
+  });
+
   // Focus the composer of a Task that was just created or chosen, once it is on screen; a read-only Task has nothing to type into,
   // and a rename the choosing double-click started keeps its input.
   const detailLocked = !!state.detail && readOnly(state.detail);
   useEffect(() => {
-    if (!mountedId || mountedId !== focusTask.current) return;
+    if (!views || !mountedId || mountedId !== focusTask.current) return;
     const box = document.getElementById(COMPOSER_ID);
     if (!detailLocked && !renaming) box?.focus();
     // A copy from before takes the focus too, and keeps it as the detail lands; one without a box leaves it to the detail.
     if (detailId || (box && document.activeElement === box)) focusTask.current = null;
-  }, [mountedId, detailId, detailLocked, selectTick, renaming]);
+  }, [views, mountedId, detailId, detailLocked, selectTick, renaming]);
 
   const { logout, onAuthLost } = useMemo(() => {
     const reset = () => {
@@ -551,6 +561,7 @@ export default function App() {
     setNotice,
     setFirstSendNotice,
     newTask,
+    paneReady: !!views,
     setNewTask,
     refreshMeta,
     dispatch,
@@ -1000,6 +1011,7 @@ export default function App() {
     );
   }
   let pane: React.ReactNode;
+  const { Task, NewTaskPane } = views ?? {};
   // The terminal dock shows under a Task only; elsewhere (and under a view) it is hidden, its shell kept.
   let taskPane = false;
   let skeletonPane = false;
@@ -1014,7 +1026,7 @@ export default function App() {
         </Button>
       </EmptyPane>
     );
-  } else if (newTask && newTaskProject) {
+  } else if (newTask && newTaskProject && NewTaskPane) {
     pane = (
       <NewTaskPane
         key={newTask.projectId}
@@ -1025,7 +1037,7 @@ export default function App() {
         leading={leading}
       />
     );
-  } else if (shown) {
+  } else if (shown && Task) {
     taskPane = !view;
     pane = (
       <DetailsProvider
@@ -1092,8 +1104,21 @@ export default function App() {
         </Button>
       </EmptyPane>
     );
-  } else if (state.selectedId || !state.loaded) {
-    // The Task's detail, or the first snapshot, is on its way: a skeleton, never the placeholder that says there is nothing.
+  } else if (viewsFailed && (state.selectedId || newTaskProject)) {
+    skeletonPane = true;
+    pane = (
+      <EmptyPane leading={leading}>
+        <h1 className="text-display-md">The page could not load this thread.</h1>
+        {state.connection !== 'connected' && (
+          <p className="text-ui text-muted">It is tried again when the connection is back.</p>
+        )}
+        <Button variant="secondary" onClick={retryViews}>
+          Try again
+        </Button>
+      </EmptyPane>
+    );
+  } else if (state.selectedId || newTaskProject || !state.loaded) {
+    // The Task's detail, its code or the first snapshot is on its way: a skeleton, never the placeholder that says there is nothing.
     skeletonPane = true;
     pane = <LoadingPane leading={leading} thread={!!state.selectedId} />;
   } else {

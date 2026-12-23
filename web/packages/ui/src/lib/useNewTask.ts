@@ -46,6 +46,7 @@ export function useNewTask({
   setNotice,
   setFirstSendNotice,
   newTask,
+  paneReady,
   setNewTask,
   refreshMeta,
   dispatch,
@@ -62,6 +63,8 @@ export function useNewTask({
   /** Records the notice that a new Thread's first message was not sent, with its Thread and what else it said. */
   setFirstSendNotice: Dispatch<SetStateAction<{ task: string; text: string; rest: string | null } | null>>;
   newTask: NewTaskDraft | null;
+  /** The draft's pane can show: its composer takes the focus from then on. */
+  paneReady: boolean;
   setNewTask: Dispatch<SetStateAction<NewTaskDraft | null>>;
   refreshMeta: () => void;
   dispatch: Dispatch<Action>;
@@ -108,9 +111,9 @@ export function useNewTask({
   }, [startTask]);
   const draftTick = newTask?.tick;
   useEffect(() => {
-    if (draftTick !== undefined && !window.matchMedia(COARSE).matches)
+    if (paneReady && draftTick !== undefined && !window.matchMedia(COARSE).matches)
       document.getElementById('composer-text')?.focus();
-  }, [draftTick]);
+  }, [paneReady, draftTick]);
 
   /**
    * A new Task's first Send: create the Task with the chosen settings, upload the held
