@@ -275,13 +275,10 @@ export const OutlineContext = createContext<Outline | null>(null);
 const hastText = (node: HastNode | HastNode['children'][number]): string =>
   node.type === 'text' ? node.value : 'children' in node ? node.children.map(hastText).join('') : '';
 
-/** An outline's numbered section index; a click brings the section into view and flashes its heading (a repeated name finds its own heading). */
+/** An outline's numbered section index; a click brings the section into view and flashes its heading, found by its number (`data-section`): its words can show in another way, as a file's do. */
 export function OutlineIndex({ sections }: Readonly<{ sections: string[] }>) {
   const show = (target: HTMLElement, i: number) => {
-    const nth = sections.slice(0, i).filter((s) => s === sections[i]).length;
-    const heading = [...(target.closest('.md')?.querySelectorAll('h2') ?? [])].filter(
-      (h) => h.textContent?.trim() === sections[i],
-    )[nth];
+    const heading = target.closest('.md')?.querySelectorAll('[data-section]')[i];
     if (!heading) return;
     heading.scrollIntoView({ block: 'start' });
     heading.classList.add('animate-flash');

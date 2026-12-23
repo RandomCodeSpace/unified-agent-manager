@@ -18,7 +18,7 @@ import { parseSimpleParagraph, plainParser, splitBlocks } from '../../lib/markdo
 import { displayMath, MATH_OPTIONS, texDelimiters } from '../../lib/math';
 import { plainPaths, remarkPlainPaths, replyTails } from '../../lib/plainPaths';
 import { remarkReferences } from '../../lib/references';
-import { commandsOf, outlineOf, remarkRich } from '../../lib/richMarkdown';
+import { commandsOf, markSections, outlineOf, remarkRich } from '../../lib/richMarkdown';
 import { useFileDemand } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { MdCite, useCites } from '../ReferenceCite';
@@ -255,8 +255,12 @@ function renderUnifiedMarkdown(
     rehypePlugins?: Options['rehypePlugins'];
   },
 ): ReactNode {
-  const mdast = (opts.rich ? mdParser.parse(texDelimiters(text)) : plainParser.parse(text)) as unknown as MdNode;
-  if (opts.rich) displayMath(mdast);
+  const source = opts.rich ? texDelimiters(text) : text;
+  const mdast = (opts.rich ? mdParser : plainParser).parse(source) as unknown as MdNode;
+  if (opts.rich) {
+    markSections(mdast, source);
+    displayMath(mdast);
+  }
   if (opts.breaks) (breaksTransform as (tree: MdNode) => void)(mdast);
   dropCommentsTransform(mdast);
   if (!opts.streaming && opts.rich) {
