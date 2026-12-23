@@ -945,7 +945,9 @@ func TestSpecAutoRunQueuesUnderTheSendLock(t *testing.T) {
 		t.Fatal("queued past the send lock")
 	case <-time.After(50 * time.Millisecond):
 	}
-	setSession(m, sum.ID, func(s *webSession) { s.turnSeq++ }) // the owner's send started a turn
+	// The owner's send started a turn, which still runs: the look that any
+	// change starts next finds the Thread working too.
+	setSession(m, sum.ID, func(s *webSession) { s.turnSeq++; s.base = StateWorking })
 	s.op.Unlock()
 	<-done
 	if spec := threadSpec(m, sum.ID); spec.Pending == nil || queueLen(m, sum.ID) != 0 {
@@ -953,6 +955,7 @@ func TestSpecAutoRunQueuesUnderTheSendLock(t *testing.T) {
 	}
 
 	setSession(m, sum.ID, func(s *webSession) {
+		s.base = StateCompleted
 		s.spec.Pending = nil // nothing due: only the stale step could go
 		s.queue = append(s.queue, QueuedPrompt{RequestID: specRequestPrefix + "x", Text: "/speckit-clarify",
 			spec: &specQueued{auto: store.TurnSpecAuto{After: "specify", Mode: "yolo"}, seq: s.turnSeq - 1, stop: s.stopSeq, next: "clarify"}})
