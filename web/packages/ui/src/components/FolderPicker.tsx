@@ -362,7 +362,10 @@ export function FolderPicker({
                     size="xs"
                     aria-current={last ? 'location' : undefined}
                     aria-label={i === 0 ? 'Root' : undefined}
-                    className={cn('max-w-full justify-start px-1 font-normal', last ? 'text-ink' : 'text-muted')}
+                    className={cn(
+                      'max-w-full px-1 font-normal pointer-coarse:min-w-11',
+                      last ? 'text-ink' : 'text-muted',
+                    )}
                     title={c.name}
                     onClick={() => open(c.path)}
                   >

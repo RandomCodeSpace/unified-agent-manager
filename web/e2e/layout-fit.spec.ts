@@ -296,6 +296,26 @@ test('a phone keeps Search and New thread inside the screen when a Project folde
   expect(await fits(search)).toEqual({ left: true, right: true, page: 375 });
 });
 
+test.describe('with a finger', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("Search's rows and their icon buttons are 44px each way, side by side", async ({ page, project }) => {
+    await openHome(page);
+    await page.getByRole('button', { name: /^Show sidebar/ }).tap();
+    await page.getByRole('button', { name: 'Search threads', exact: true }).tap();
+    const search = page.getByRole('dialog', { name: 'Search threads' });
+    // Measured once the sheet stands still.
+    const all = search.getByRole('button', { name: 'All projects' });
+    await expect.poll(async () => (await all.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const icons = [`Routines of ${project.name}`, `Edit ${project.name}`];
+    const boxes = await Promise.all(
+      icons.map(async (name) => (await search.getByRole('button', { name, exact: true }).boundingBox())!),
+    );
+    for (const box of boxes) expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(boxes[1].x).toBeGreaterThanOrEqual(boxes[0].x + boxes[0].width);
+  });
+});
+
 test('at 1024x600 a question shows every option, or says that more are below', async ({ page, project, model }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   model.toolRound(
