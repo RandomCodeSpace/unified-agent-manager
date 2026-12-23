@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The Copilot CLI that CI tests with. Change it with: npm install --prefix .github/copilot-cli --package-lock-only --save-exact @github/copilot@VERSION",
+  "dependencies": {
+    "@github/copilot": "1.0.129"
+  }
+}

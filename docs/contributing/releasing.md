@@ -162,7 +162,7 @@ times in `web/e2e/times.json` and `web/packages/ui/tests/dom/times.json`; when t
 end far apart, `web/scripts/ci-times.ts` writes both anew from the logs of complete
 runs. `test-race` runs the race detector, in one job for `internal/web` and one for
 all other packages, and `coverage` the uninstrumented tests with the report, in
-parallel. `test-aimock` runs the real Copilot CLI, at the version the workflow pins,
+parallel. `test-aimock` runs the real Copilot CLI, at the version that `.github/copilot-cli` pins,
 against aimock, a local mock model, with no sign-in or secrets, and `test-ui` drives
 the web interface in Chromium against the same CLI and mock (see
 [[testing/overview]]). A browser case that fails and then passes when repeated
