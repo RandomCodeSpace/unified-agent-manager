@@ -81,7 +81,7 @@ func cloneWebState(w *WebState) {
 	w.Budget = cloneDeep(w.Budget, cloneBudget)
 	w.Handoff = clonePtr(w.Handoff)
 	w.MemoryNotes = slices.Clone(w.MemoryNotes)
-	w.Place = clonePtr(w.Place)
+	w.Place = cloneDeep(w.Place, cloneWebPlace)
 	w.Context = clonePtr(w.Context)
 	w.NativePaths = cloneDeep(w.NativePaths, func(p *WebNativePaths) { p.Paths = slices.Clone(p.Paths) })
 	w.Spec = cloneDeep(w.Spec, func(s *WebSpec) {
@@ -147,7 +147,7 @@ func cloneWebSettings(s *WebSettings) {
 }
 
 func cloneWebRoutine(r *WebRoutine) {
-	r.Place = clonePtr(r.Place)
+	r.Place = cloneDeep(r.Place, cloneWebPlace)
 	r.Budget = cloneDeep(r.Budget, cloneBudget)
 	r.Runs = slices.Clone(r.Runs)
 	r.Events = cloneDeep(r.Events, func(e *WebRoutineEvents) { e.Seen = slices.Clone(e.Seen) })
@@ -156,7 +156,11 @@ func cloneWebRoutine(r *WebRoutine) {
 func cloneWebFork(f *WebFork) {
 	f.Skills = cloneDeep(f.Skills, cloneStrings)
 	cloneForkLineage(&f.Lineage)
-	f.Place = clonePtr(f.Place)
+	f.Place = cloneDeep(f.Place, cloneWebPlace)
+}
+
+func cloneWebPlace(p *WebPlace) {
+	p.Prepared = cloneDeep(p.Prepared, func(f *[]WebPreparedFile) { *f = slices.Clone(*f) })
 }
 
 func cloneStrings(s *[]string) { *s = slices.Clone(*s) }
