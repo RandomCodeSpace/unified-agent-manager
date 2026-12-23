@@ -444,7 +444,7 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 			t.Fatal("removed a branch uam did not make")
 		}
 	})
-	// A settle by hand in the same Project keeps the branch, as before.
+	// A settle by hand takes the branch in the same step once its work landed.
 	t.Run("settled by hand", func(t *testing.T) {
 		t.Parallel()
 		ts, repo, sum, land := mergedThread(t)
@@ -453,10 +453,9 @@ func TestMergedWorkRemovesOnlyTheThreadsOwnBranch(t *testing.T) {
 		if _, err := ts.m.Settle(sum.ID); err != nil {
 			t.Fatal(err)
 		}
-		waitUntil(t, "worktree removed", func() bool { return worktreeGone(sum.Worktree.Path) })
-		ts.m.settleMerged()
-		if got := summaryOf(t, ts.m, sum.ID); got.SettledBy != "" || !branchExists(t, repo, sum.Worktree.Branch) {
-			t.Fatalf("a Thread settled by hand lost its branch: %+v", got)
+		waitUntil(t, "removal logged", func() bool { return len(ts.m.removedLog()) == 1 })
+		if got := summaryOf(t, ts.m, sum.ID); got.SettledBy != "" || branchExists(t, repo, sum.Worktree.Branch) || !ts.m.removedLog()[0].BranchRemoved {
+			t.Fatalf("settled by %q, removed = %+v, branch %v", got.SettledBy, ts.m.removedLog(), branchExists(t, repo, sum.Worktree.Branch))
 		}
 	})
 }

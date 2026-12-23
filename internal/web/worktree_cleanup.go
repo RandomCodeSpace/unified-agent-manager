@@ -27,11 +27,11 @@ import (
 
 // Settle, Archive and Delete remove a Thread's worktree and keep its branch;
 // git refuses a worktree with changes, which then stays until the owner
-// removes it in Settings → Worktrees. Using the Thread again recreates it
-// from the branch. A Thread settled because its work landed on the default
-// branch (settleMerged) loses its branch too; using it again starts the
-// branch from the default branch. A deleted Thread loses the branch uam
-// made for it when git takes it as fully merged (deleteMergedBranch).
+// removes it in Settings → Worktrees, or its work is merged and nothing is
+// left there to lose. Using the Thread again recreates it from the branch. A
+// branch uam made goes too once its work is proven merged (branch_sweep.go);
+// using the Thread again starts the branch from where that work is. A deleted
+// Thread also loses it when git takes it as fully merged (deleteMergedBranch).
 const (
 	// removedLogFile keeps the last worktrees removed on settling.
 	removedLogFile = "web-worktrees-removed.json"
@@ -725,73 +725,74 @@ func removeWorktree(ctx context.Context, path, branch string, force bool, prepar
 
 // kickWorktreeRemoveLocked removes s's worktree in the background, as its
 // Thread settled, was archived or deleted. One with changes, or not on the
-// Thread's branch (offBranch), is kept. The branch goes with it for a
-// Thread the merged-work sweep is settling, while the branch is still at the
-// commit that sweep proved merged, and for a deleted Thread, which can never
-// use it again, when git takes it as fully merged (removeThreadBranch).
+// Thread's branch (offBranch), is kept. The branch goes with it when its work
+// is proven merged: by the sweep that settles the Thread, or now, by the refs
+// on disk or one question to the host (askAbout). A deleted Thread can never
+// use its branch again, so that one also goes when git takes it as fully
+// merged (removeThreadBranch).
 func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 	if m.closed || s.place == nil || s.place.Worktree == "" {
 		return
 	}
 	path, branch, project, id := s.place.Worktree, s.place.Branch, s.projectID, s.id
-	var merged mergeProof
+	var proof mergeProof
 	dir, deleted := "", false
 	if p := m.projects[project]; p != nil && !s.place.Existing {
 		dir, deleted = p.Dir, s.removed
 		if s.stage == StageSettled && s.settledBy == settledByMerged {
-			merged = m.worktrees.merged[path]
+			proof = m.worktrees.merged[path]
 		}
 	}
 	thread := clipRunes(displaytext.Sanitize(firstNonEmpty(s.name, s.title)), maxNameRunes)
-	size, known := m.worktrees.sizes[path]
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("worktree remove", &m.mu)
 		defer m.wg.Done()
-		m.worktrees.ops.Lock()
-		defer m.worktrees.ops.Unlock()
-		forget := func() {
-			m.mu.Lock()
-			m.forgetWorktreeLocked(path, s.place.PortBase)
-			m.mu.Unlock()
+		if dir != "" && proof.tip == "" {
+			m.askAbout(m.ctx, dir, branch) // before the lock: it can take a while
 		}
-		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
-			if errors.Is(err, fs.ErrNotExist) {
-				forget() // it may have been removed by hand
-				if deleted {
-					// Settling removed the worktree earlier; the branch is all that is left.
-					m.removeThreadBranch(dir, path, branch)
-				}
-			}
+		if m.removeThreadWorktree(s.place, dir, deleted, proof, RemovedWorktree{ProjectID: project, TaskID: id, Thread: thread}) || dir == "" {
 			return
+		}
+		// Settling removed the worktree earlier; the branch is all that is left.
+		m.removeLandedBranch(dir, branch)
+	}()
+}
+
+// removeThreadWorktree removes the worktree of a Thread put away, its place
+// being place, and the branch with it when that is proven merged. thread says
+// whose it was, for the log of removals. It reports whether the folder was
+// there.
+func (m *Manager) removeThreadWorktree(place *store.WebPlace, dir string, deleted bool, proof mergeProof, thread RemovedWorktree) bool {
+	path, branch := place.Worktree, place.Branch
+	m.worktrees.ops.Lock()
+	defer m.worktrees.ops.Unlock()
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return true
 		}
 		m.mu.Lock()
-		inUse := m.worktreeInUseLocked(path)
-		prepared := m.preparedAtLocked(path, s.place)
+		m.forgetWorktreeLocked(path, place.PortBase) // it may have been removed by hand
 		m.mu.Unlock()
-		if inUse {
-			return // reopened meanwhile, or another Thread runs there
-		}
-		if !known {
-			size.bytes, _ = measureDir(m.ctx, path)
-		}
-		if err := removeWorktree(m.ctx, path, branch, false, prepared); err != nil {
-			log.Info("web thread worktree kept", "session", id, "path", path, "error", err)
-			return
-		}
-		log.Info("web thread worktree removed", "session", id, "path", path)
-		forget()
-		gone := merged.tip != "" && m.removeMergedBranch(m.ctx, dir, branch, merged.tip)
-		if !gone && deleted {
-			gone = m.removeThreadBranch(dir, path, branch)
-		} else if gone {
-			m.count("merged_removed")
-			if repo, _, err := openRepo(m.ctx, dir); err == nil && repo != nil {
-				m.markBranchRemoved(repo.top, branch, merged.into)
-			}
-		}
-		m.logRemoved(RemovedWorktree{Path: path, Branch: branch, BranchRemoved: gone, ProjectID: project, TaskID: id, Thread: thread, SizeBytes: size.bytes, At: m.now()})
-	}()
+		return deleted && m.removeThreadBranch(dir, path, branch)
+	}
+	var repo *gitRepo
+	if dir != "" {
+		repo, _, _ = openRepo(m.ctx, dir)
+	}
+	if repo != nil && proof.tip == "" && m.madeBranch(repo.common, branch) {
+		// Read while the worktree is there: its HEAD's reflog goes with it.
+		proof = branchProof(m.ctx, path, true, branch, readDefaultBranch(m.ctx, dir), m.hostSaid(repo.common, branch))
+	}
+	removed, ok := m.takeWorktree(path, branch, place)
+	if !ok {
+		return true
+	}
+	removed.ProjectID, removed.TaskID, removed.Thread = thread.ProjectID, thread.TaskID, thread.Thread
+	removed.BranchRemoved = repo != nil && proof.tip != "" && m.takeMergedBranch(repo, branch, proof) ||
+		deleted && m.removeThreadBranch(dir, path, branch)
+	m.logRemoved(removed)
+	return true
 }
 
 // removeThreadBranch deletes branch, which uam made for a Thread now deleted,
@@ -844,10 +845,11 @@ func headBranch(ctx context.Context, path string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// markBranchRemoved records on the Threads of the repository at top whose
+// markBranchRemoved records on the Threads of the repository repo (a common
+// git directory) whose
 // place is branch that uam deleted it (store.WebPlace.BranchRemoved), and the
 // branch its work was merged into when that is not the default one.
-func (m *Manager) markBranchRemoved(top, branch, into string) {
+func (m *Manager) markBranchRemoved(repo, branch, into string) {
 	m.mu.Lock()
 	var dirs []string
 	for _, s := range m.sessions {
@@ -858,9 +860,7 @@ func (m *Manager) markBranchRemoved(top, branch, into string) {
 	m.mu.Unlock()
 	same := map[string]bool{}
 	for _, dir := range dirs {
-		if repo, _, err := openRepo(m.ctx, dir); err == nil && repo != nil && repo.top == top {
-			same[dir] = true
-		}
+		same[dir] = repoOf(m.ctx, dir) == repo
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -894,93 +894,6 @@ func (m *Manager) removeMergedBranch(ctx context.Context, dir, branch, tip strin
 	m.forgetBranch(repo.common, branch)
 	log.Info("merged branch removed", "branch", branch, "commit", tip)
 	return true
-}
-
-// removeLandedBranches deletes the branches uam made (madeBranch: the
-// recorded ones and the legacy uam/… ones) that Threads left behind when
-// the owner settled, archived or deleted them: the merged-work sweep
-// removes a branch only for a Thread it settles itself. A branch goes only
-// while no worktree has it checked out, no active Thread, Thread with its
-// worktree on disk or Thread outside a worktree of its own has it, and the
-// refs on disk, or what the host last said, prove its work merged
-// (branchProof). It runs in the hourly sweep and fetches nothing.
-// shortcut: every unproven branch is read again each hour, remember them per commit if that costs.
-func (m *Manager) removeLandedBranches() {
-	type owned struct{ branch, worktree string }
-	var dirs []string
-	var threads []owned
-	keep := map[string]bool{}
-	m.mu.Lock()
-	for _, p := range m.projects {
-		if !p.Scratch { // No Project's root is in no repository
-			dirs = append(dirs, p.Dir)
-		}
-	}
-	for _, s := range m.sessions {
-		switch {
-		case s.removed || s.place == nil:
-		case s.stage == StageActive || s.place.Worktree == "" || s.place.Existing:
-			keep[s.place.Branch] = true
-		default:
-			threads = append(threads, owned{s.place.Branch, s.place.Worktree})
-		}
-	}
-	m.mu.Unlock()
-	for _, t := range threads {
-		if _, err := os.Lstat(t.worktree); !errors.Is(err, fs.ErrNotExist) {
-			keep[t.branch] = true
-		}
-	}
-	// Recreating a worktree from its branch waits for this.
-	m.worktrees.ops.Lock()
-	defer m.worktrees.ops.Unlock()
-	done := map[string]bool{}
-	for _, dir := range dirs {
-		repo, _, err := openRepo(m.ctx, dir)
-		if err != nil || repo == nil || done[repo.top] {
-			continue
-		}
-		done[repo.top] = true
-		git := gitAnswer(m.ctx, repo)
-		recorded := m.madeBranches(repo.common)
-		patterns := []string{"refs/heads/" + legacyBranchPrefix}
-		for _, b := range recorded {
-			patterns = append(patterns, "refs/heads/"+b)
-		}
-		refs, code := git(append([]string{"for-each-ref", "--format=%(refname) %(objectname) %(worktreepath)"}, patterns...)...)
-		if code != 0 {
-			continue
-		}
-		// A recorded branch that is gone was deleted by someone else: its
-		// record must not make a later branch of that name uam's.
-		var gone []string
-		for _, b := range recorded {
-			if !strings.Contains("\n"+refs, "\nrefs/heads/"+b+" ") {
-				gone = append(gone, b)
-			}
-		}
-		m.forgetBranch(repo.common, gone...)
-		def := readDefaultBranch(m.ctx, repo.top)
-		if def == "" || refs == "" {
-			continue
-		}
-		for line := range strings.Lines(refs) {
-			// A third field is the worktree that has the branch checked out.
-			f := strings.Fields(line)
-			if len(f) != 2 {
-				continue
-			}
-			branch := strings.TrimPrefix(f[0], "refs/heads/")
-			if keep[branch] || branch == def || !m.madeBranch(repo.common, branch) {
-				continue
-			}
-			proof := branchProof(m.ctx, repo.top, false, branch, def, m.hostSaid(repo.common, branch))
-			if proof.tip != "" && m.removeMergedBranch(m.ctx, repo.top, branch, proof.tip) {
-				m.count("merged_removed")
-				m.markBranchRemoved(repo.top, branch, proof.into)
-			}
-		}
-	}
 }
 
 // kickForkWorktreesRemoveLocked removes in the background the worktrees and
