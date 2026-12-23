@@ -41,8 +41,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const show = (name?: 'uam-page') => {
-  render(<PageFrame url={PUBLISHED} name={name} title="Page" sandbox="allow-scripts" />);
+const show = (name?: 'uam-page' | 'uam-inline') => {
+  render(<PageFrame url={PUBLISHED} name={name} still={name === 'uam-inline'} title="Page" sandbox="allow-scripts" />);
   const frame = () => screen.getByTitle<HTMLIFrameElement>('Page');
   return {
     frame,
@@ -93,7 +93,36 @@ test('a page that does not answer says why in place of the frame, and Try again 
   expect(screen.getByRole('alert').textContent).toBe('Could not load this page.Try again');
 });
 
-test('a file without a page, a page that left by itself and a temporary file are no failures', async () => {
+test('a page in a card opens none of its links', () => {
+  const { frame, tell } = show('uam-inline');
+  tell({ type: 'uam:page-ready' });
+  tell({ type: 'uam:page-link', ...link('index.html') });
+  expect(frame().getAttribute('src')).toBe(PUBLISHED);
+});
+
+test('a page that does not start in time says so, also after a link', async () => {
+  const { frame, tell } = show('uam-page');
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await wait(14_900);
+  expect(frame()).toBeTruthy();
+  await wait(200);
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Could not load this page: It did not start within 15 seconds.Try again',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  // One that runs has all the time it needs for its files.
+  tell({ type: 'uam:page-ready' });
+  await wait(60_000);
+  expect(frame().getAttribute('src')).toBe(PUBLISHED);
+  tell({ type: 'uam:page-link', ...link('details.html') });
+  await wait(15_100);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(frame().getAttribute('src')).toBe(`${PUBLISHED}details.html`);
+  expect(asked).toEqual([]);
+});
+
+test('a picture that a link opens is no failure', async () => {
   const { frame, tell, loaded } = show('uam-page');
   answer = () => new Response(null, { headers: { 'Content-Type': 'image/png' } });
   tell({ type: 'uam:page-ready' });

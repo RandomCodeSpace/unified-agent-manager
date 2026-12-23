@@ -18,11 +18,14 @@ export function PageFailure({ reason, onRetry }: Readonly<{ reason: string; onRe
 
 /** The time a page's own message may come after the frame's load event: they take different ways. */
 const MESSAGE_MS = 1000;
+/** The time a page may take to begin: the script that answers stands at its start. */
+const START_MS = 15_000;
 
 /**
  * A page of the Thread in its sandboxed frame. The sandbox gives the page an origin of its own, so the app cannot look
  * into it; the page's messages say that it runs, how high it is and which page of its folder a link opens. A page that
- * does not answer is asked for once more, and what is wrong with it stands in the frame's place.
+ * loads and does not answer is asked for once more, and what is wrong with it, or that it does not begin, stands in the
+ * frame's place.
  */
 export function PageFrame({
   url,
@@ -39,7 +42,7 @@ export function PageFrame({
   title: string;
   sandbox: string;
   className?: string;
-  /** A picture of the page: no focus, no press and no scrolling in it. */
+  /** A picture of the page: no focus, no press, no scrolling and no links in it. */
   still?: boolean;
   onHeight?: (height: number, frame: HTMLIFrameElement) => void;
 }>) {
@@ -52,19 +55,34 @@ export function PageFrame({
       const check = new AbortController();
       let shown = address;
       // True from the app's own request until the page answers: what the page itself opens later is not watched.
-      let waiting = true;
+      let waiting = false;
       let timer = 0;
+      let limit = 0;
+      const settle = (reason?: string) => {
+        if (!waiting || check.signal.aborted) return;
+        waiting = false;
+        window.clearTimeout(limit);
+        if (reason === undefined) return;
+        setAddress(shown);
+        setFailure(reason);
+      };
+      const wait = () => {
+        waiting = true;
+        window.clearTimeout(limit);
+        limit = window.setTimeout(() => settle(`It did not start within ${START_MS / 1000} seconds.`), START_MS);
+      };
+      wait();
       const receive = (event: MessageEvent) => {
         if (event.source !== frame.contentWindow) return;
         const { type, height, ...link } = (event.data ?? {}) as Record<string, unknown>;
-        if (type === 'uam:page-ready') waiting = false;
+        if (type === 'uam:page-ready') settle();
         else if (type === 'uam:page-height' && typeof height === 'number' && Number.isFinite(height) && height > 0)
           onHeight?.(height, frame);
-        else if (type === 'uam:page-link') {
+        else if (type === 'uam:page-link' && !still) {
           const next = linkedPage(url, link);
           if (!next) return;
           shown = next;
-          waiting = true;
+          wait();
           // Not through state: a page that the reader left with Back opens again from the same link.
           frame.src = next;
         }
@@ -73,16 +91,10 @@ export function PageFrame({
         window.clearTimeout(timer);
         timer = window.setTimeout(() => {
           if (!waiting) return;
-          waiting = false;
-          const fail = (reason: string) => {
-            if (check.signal.aborted) return;
-            setAddress(shown);
-            setFailure(reason);
-          };
           // A picture or a text file of the folder has no script that answers; a page has.
           api.filePreview(shown, check.signal).then(
-            (file) => file.kind === 'html' && fail(''),
-            (error: unknown) => fail(describeError(error)),
+            (file) => settle(file.kind === 'html' ? '' : undefined),
+            (error: unknown) => settle(describeError(error)),
           );
         }, MESSAGE_MS);
       };
@@ -92,10 +104,11 @@ export function PageFrame({
         window.removeEventListener('message', receive);
         frame.removeEventListener('load', loaded);
         window.clearTimeout(timer);
+        window.clearTimeout(limit);
         check.abort();
       };
     },
-    [api, url, name, address, onHeight],
+    [api, url, name, address, still, onHeight],
   );
   if (failure !== null)
     return (
