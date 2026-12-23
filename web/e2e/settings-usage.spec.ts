@@ -2,7 +2,7 @@
 import { type Page } from '@playwright/test';
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { openTool } from './composer-helpers';
-import { keepSettings, quietBackground, readSettings, threadId, withUsage } from './settings-helpers';
+import { addMockModels, keepSettings, quietBackground, readSettings, threadId, withUsage } from './settings-helpers';
 
 /** The Usage popover's opener in the sidebar. */
 const usageButton = (page: Page) => page.getByRole('complementary').getByRole('button', { name: 'Usage', exact: true });
@@ -95,8 +95,32 @@ test("the Usage popover shows a turn's exact tokens per period, adds the next tu
     await period.getByRole('button', { name: 'Today' }).click();
     await expect(split).toHaveAccessibleName(`${name} token split: Input 2,000; Output 100; Cache 0`);
     expect(model.served().map((s) => s.request.model)).toEqual([`usage-${tag}`, `usage-${tag}`]);
+    await dialog.getByRole('button', { name: 'Close usage' }).click();
 
-    await dialog.getByRole('group', { name: 'Usage view' }).getByRole('button', { name: 'Overview' }).click();
+    // Past five models the overview has its longest list, the top five and a row for the others. It still fits, on a phone too.
+    const more = Array.from({ length: 5 }, (_, i) => ({
+      model_id: `more-${tag}-${i}`,
+      display_name: `More ${tag} ${i}`,
+    }));
+    await addMockModels(uam, more);
+    model.on({ userMessage: 'count another model' }, withUsage('Another model counted.', 1000, 50));
+    for (const { model_id } of more)
+      await uam.api('POST', '/api/sessions', {
+        project_id: project.id,
+        provider: 'copilot',
+        model: `${mock.name}/${model_id}`,
+        name: model_id,
+        prompt: 'count another model',
+      });
+    const recorded = async () => {
+      const usage = (await uam.api('GET', '/api/usage/tokens')) as {
+        periods: { today: { models: { model: string }[] } };
+      };
+      return usage.periods.today.models.filter((m) => m.model.includes(`more-${tag}-`)).length;
+    };
+    await expect.poll(recorded).toBe(more.length);
+    await usageButton(page).click();
+    await expect(dialog.getByText('Top 5 models')).toBeVisible();
     await expectFits(page);
     await dialog.getByRole('button', { name: 'Close usage' }).click();
     await page.setViewportSize({ width: 390, height: 844 });
