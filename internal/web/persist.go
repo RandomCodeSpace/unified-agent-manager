@@ -234,6 +234,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 	if len(patches) == 0 && !writeDeclined {
 		return nil, nil
 	}
+	// These cannot fail to encode (TestSavedPartsAlwaysEncode).
 	for i := range patches {
 		if len(patches[i].queue) > 0 {
 			patches[i].web.Queue, _ = json.Marshal(patches[i].queue)

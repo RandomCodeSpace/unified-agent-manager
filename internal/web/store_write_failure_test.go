@@ -3,13 +3,17 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -197,5 +201,35 @@ func TestFirstSnapshotReportsAStateFileSetAsideAtStart(t *testing.T) {
 	}
 	if _, err := os.Stat(st.Path()); !os.IsNotExist(err) {
 		t.Fatalf("a new state file was written: %v", err)
+	}
+}
+
+// flushParts, ledgerLocked and a rewind drop the error of encoding these: no
+// value of them can fail. A field that could is found here.
+func TestSavedPartsAlwaysEncode(t *testing.T) {
+	t.Parallel()
+	custom := reflect.TypeFor[json.Marshaler]()
+	text := reflect.TypeFor[encoding.TextMarshaler]()
+	var check func(path string, typ reflect.Type)
+	check = func(path string, typ reflect.Type) {
+		switch kind := typ.Kind(); {
+		case typ == reflect.TypeFor[time.Time](): // of the clock, or read from JSON
+		case typ.Implements(custom) || typ.Implements(text) || reflect.PointerTo(typ).Implements(custom):
+			t.Errorf("%s (%s) encodes itself, which can fail", path, typ)
+		case kind == reflect.Pointer || kind == reflect.Slice || kind == reflect.Array:
+			check(path, typ.Elem())
+		case kind == reflect.Struct:
+			for f := range typ.Fields() {
+				if (f.IsExported() || f.Anonymous) && f.Tag.Get("json") != "-" {
+					check(path+"."+f.Name, f.Type)
+				}
+			}
+		case kind == reflect.Bool || kind == reflect.String || kind >= reflect.Int && kind <= reflect.Uintptr:
+		default:
+			t.Errorf("%s (%s) has values that do not encode", path, typ)
+		}
+	}
+	for _, v := range []any{QueuedPrompt{}, sentPrompt{}, Submission{}, agentapi.CommandResult{}, agentapi.RewindResult{}} {
+		check(reflect.TypeOf(v).Name(), reflect.TypeOf(v))
 	}
 }
