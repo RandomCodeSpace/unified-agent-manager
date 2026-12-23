@@ -952,6 +952,8 @@ export interface Settings {
   ship_review?: boolean;
   /** Whether a Thread's pull or merge request is squash-merged once it is mergeable with its checks passed, no review thread is unresolved and the Thread is idle on its head; absent while off, the default. */
   merge_when_green?: boolean;
+  /** Whether the copy on origin of a merged branch UAM made stays when UAM deletes the local one; absent while it goes too, the default. */
+  keep_remote_branches?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
   routine_events?: boolean;
   /** Whether the new thread page lists the open issues of the Project's GitHub or GitLab repository, read with gh or glab; absent while off, the default. */

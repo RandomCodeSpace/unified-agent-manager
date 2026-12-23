@@ -4,11 +4,27 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // DefaultBranchPrefix starts the branches uam makes for Threads unless the
 // owner sets another (WebSettings.BranchPrefix).
 const DefaultBranchPrefix = "uam/"
+
+// WebRemoteBranch is a branch uam made and deleted in the repository whose
+// common git directory is Repo, while its copy on origin is still to go
+// (Config.WebRemoteBranches).
+type WebRemoteBranch struct {
+	Repo   string `json:"repo"`
+	Branch string `json:"branch"`
+	// Head is the commit proven merged; "" until the host says so.
+	Head string `json:"head,omitempty"`
+	// At is when the branch was deleted here, Tries how often a deletion
+	// failed, and Next when it is due again.
+	At    time.Time `json:"at"`
+	Tries int       `json:"tries,omitempty"`
+	Next  time.Time `json:"next,omitzero"`
+}
 
 // ValidMadeBranch reports whether name can be a branch uam recorded
 // (Config.WebBranches): a git branch name that is no option and no pattern.
@@ -41,4 +57,8 @@ func dropInvalidBranches(cfg *Config, a *aside) {
 	if len(cfg.WebBranches) == 0 {
 		cfg.WebBranches = nil
 	}
+	// One that is not sound is only a branch that stays on origin.
+	cfg.WebRemoteBranches = slices.DeleteFunc(cfg.WebRemoteBranches, func(r WebRemoteBranch) bool {
+		return !filepath.IsAbs(r.Repo) || hasControlChar(r.Repo) || !ValidMadeBranch(r.Branch)
+	})
 }

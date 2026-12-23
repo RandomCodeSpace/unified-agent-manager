@@ -138,6 +138,11 @@ type Manager struct {
 	// is taken while holding it.
 	madeMu sync.Mutex
 	made   map[string][]string
+	// remotes are the branches uam deleted whose copy on origin is still to go
+	// (branch_remote.go), saved with made; remotesSeen are those looked at in
+	// this run, by repository and name.
+	remotes     []store.WebRemoteBranch
+	remotesSeen map[string]bool
 	// madeUnsaved is set while the last save of made failed: the hourly sweep
 	// saves it again (forgetBranch).
 	madeUnsaved bool
@@ -553,7 +558,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = loadedSettings(cfg.WebSettings)
 	m.madeMu.Lock()
-	m.made = cfg.WebBranches
+	m.made, m.remotes = cfg.WebBranches, cfg.WebRemoteBranches
 	m.madeMu.Unlock()
 	m.oldWorktreeRoots = slices.Clone(cfg.WebSettings.WorktreeRoots)
 	if dir := cfg.WebSettings.WorktreesDir; dir != "" {

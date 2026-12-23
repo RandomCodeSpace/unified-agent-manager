@@ -78,6 +78,9 @@ type Config struct {
 	// directory), the branches uam made for Threads and has not deleted,
 	// whatever their prefix. Only the service sets it.
 	WebBranches map[string][]string `json:"web_branches,omitempty"`
+	// WebRemoteBranches are the branches uam made and deleted whose copy on
+	// origin is still to go. Only the service sets it.
+	WebRemoteBranches []WebRemoteBranch `json:"web_remote_branches,omitempty"`
 
 	// unknown captures any top-level JSON fields written by a newer binary so
 	// they round-trip untouched instead of being silently dropped (F33). It is

@@ -617,6 +617,9 @@ func remapConfig(cfg *store.Config, man backup.Manifest, dirs map[string]string,
 		}
 		cfg.Sessions[key] = rec
 	}
+	// Another uam may still work on these: the sweep finds the ones of Threads
+	// again (findRemotes).
+	cfg.WebRemoteBranches = nil
 	if len(cfg.WebBranches) > 0 {
 		branches := map[string][]string{}
 		for gitDir, names := range cfg.WebBranches {

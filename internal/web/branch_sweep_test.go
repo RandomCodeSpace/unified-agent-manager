@@ -68,7 +68,7 @@ func TestSweepAsksAboutFinishedThreads(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newShipHost(t, true)
-			h.start0(t)
+			h.freeze(t)
 			commitFile(t, h.wt, "work.txt", "work\n")
 			// Without an upstream: git branch -d would take that for a merge.
 			gitIn(t, h.wt, "push", "-q", "origin", h.branch)
@@ -99,8 +99,8 @@ func TestSweepAsksAboutFinishedThreads(t *testing.T) {
 	}
 }
 
-// start0 fixes uam's clock, so only later moves it.
-func (h *shipHost) start0(t *testing.T) {
+// freeze fixes uam's clock, so only later moves it.
+func (h *shipHost) freeze(t *testing.T) {
 	t.Helper()
 	h.now.Store(new(time.Now()))
 }

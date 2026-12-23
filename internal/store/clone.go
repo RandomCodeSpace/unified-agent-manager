@@ -28,6 +28,7 @@ func cloneConfig(cfg Config) Config {
 		p.Messages = slices.Clone(p.Messages)
 	})
 	cfg.WebBranches = cloneMap(cfg.WebBranches, cloneStrings)
+	cfg.WebRemoteBranches = slices.Clone(cfg.WebRemoteBranches)
 	return cfg
 }
 

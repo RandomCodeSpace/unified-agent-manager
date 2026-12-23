@@ -40,6 +40,9 @@ type WebSwitches struct {
 	// ShipReview has a second model look at the changes a Ship is about to
 	// merge, once (ship_review.go).
 	ShipReview bool `json:"ship_review,omitempty"`
+	// KeepRemoteBranches leaves the copy on origin of a merged branch uam made,
+	// which uam deletes with the local one otherwise (branch_remote.go).
+	KeepRemoteBranches bool `json:"keep_remote_branches,omitempty"`
 	// RoutineEvents lets routines fire on repository events
 	// (routine_events.go).
 	RoutineEvents bool `json:"routine_events,omitempty"`

@@ -185,11 +185,11 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
 	m.mu.Lock()
-	busy := m.branchBusyLocked(b.name)
+	busy, made := m.branchBusyLocked(b.name), false
 	var off []string
 	for _, s := range m.sessions {
-		if !s.removed && s.place != nil && s.place.Branch == b.name && s.place.Worktree != "" {
-			off = append(off, s.place.Worktree)
+		if !s.removed && s.place != nil && s.place.Branch == b.name {
+			made, off = true, append(off, s.place.Worktree)
 		}
 	}
 	m.mu.Unlock()
@@ -209,7 +209,7 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 		default:
 			return
 		}
-	} else if slices.ContainsFunc(off, func(p string) bool { _, err := os.Lstat(p); return !errors.Is(err, fs.ErrNotExist) }) {
+	} else if slices.ContainsFunc(off, func(p string) bool { _, err := os.Lstat(p); return p != "" && !errors.Is(err, fs.ErrNotExist) }) {
 		return // its Thread's worktree is there, on another branch or commit
 	}
 	proof := branchProof(m.ctx, dir, path != "", b.name, def, m.hostSaid(repo.common, b.name))
@@ -229,20 +229,24 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 			return
 		}
 	}
-	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, proof)
+	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, proof, made || m.madeHere(repo, b.name))
 	if path != "" {
 		m.logRemoved(removed)
 	}
 }
 
 // takeMergedBranch deletes branch, proven merged by proof, and says so on the
-// Threads that had it. It reports whether it did.
-func (m *Manager) takeMergedBranch(repo *gitRepo, branch string, proof mergeProof) bool {
+// Threads that had it; its copy on origin is to go too when uam made it for
+// certain (mine). It reports whether it did.
+func (m *Manager) takeMergedBranch(repo *gitRepo, branch string, proof mergeProof, mine bool) bool {
 	if !m.removeMergedBranch(m.ctx, repo.top, branch, proof.tip) {
 		return false
 	}
 	m.count("merged_removed")
 	m.markBranchRemoved(repo.common, branch, proof.into)
+	if mine {
+		m.leaveRemote(repo, branch, proof.head)
+	}
 	return true
 }
 

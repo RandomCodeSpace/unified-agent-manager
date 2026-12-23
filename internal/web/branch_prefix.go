@@ -151,7 +151,8 @@ func (m *Manager) recordBranch(repo, branch string) {
 	}
 }
 
-// saveMade writes m.made whole, and so what an earlier save could not write.
+// saveMade writes m.made and m.remotes whole, and so what an earlier save could
+// not write.
 func (m *Manager) saveMade() error {
 	err := m.store.Update(func(cfg *store.Config) error {
 		m.madeMu.Lock()
@@ -163,6 +164,7 @@ func (m *Manager) saveMade() error {
 			}
 			cfg.WebBranches[repo] = slices.Clone(names)
 		}
+		cfg.WebRemoteBranches = slices.Clone(m.remotes)
 		return nil
 	})
 	m.madeMu.Lock()

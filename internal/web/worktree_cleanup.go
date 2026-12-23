@@ -111,11 +111,12 @@ type worktreeSize struct {
 }
 
 // worktreeState is the Manager's worktree bookkeeping: ops serialises
-// removing and recreating, settling the merged-work sweeps; the rest is
-// under mu.
+// removing and recreating, settling the merged-work sweeps, and remotes the
+// deletions on origin; the rest is under mu.
 type worktreeState struct {
 	ops       sync.Mutex
 	settling  sync.Mutex
+	remotes   sync.Mutex
 	sizes     map[string]worktreeSize
 	queue     []string
 	measuring bool
@@ -748,6 +749,7 @@ func (m *Manager) kickWorktreeRemoveLocked(s *webSession) {
 	go func() {
 		defer log.Recover("worktree remove", &m.mu)
 		defer m.wg.Done()
+		defer m.deleteRemoteBranches()
 		if dir != "" && proof.tip == "" {
 			m.askAbout(m.ctx, dir, branch) // before the lock: it can take a while
 		}
@@ -789,7 +791,7 @@ func (m *Manager) removeThreadWorktree(place *store.WebPlace, dir string, delete
 		return true
 	}
 	removed.ProjectID, removed.TaskID, removed.Thread = thread.ProjectID, thread.TaskID, thread.Thread
-	removed.BranchRemoved = repo != nil && proof.tip != "" && m.takeMergedBranch(repo, branch, proof) ||
+	removed.BranchRemoved = repo != nil && proof.tip != "" && m.takeMergedBranch(repo, branch, proof, true) ||
 		deleted && m.removeThreadBranch(dir, path, branch)
 	m.logRemoved(removed)
 	return true
@@ -816,11 +818,19 @@ func (m *Manager) removeThreadBranch(dir, path, branch string) bool {
 // directory is common, when uam made it (madeBranch) and git itself takes it
 // as fully merged (git branch -d: in its upstream, else in the repository's
 // HEAD), drops its record and says whether it did. git refuses one with
-// commits found nowhere else, and one checked out in a worktree: both stay.
+// commits found nowhere else, and one checked out in a worktree: both stay. A
+// copy on origin goes only once the host says that it is merged (leaveRemote):
+// the upstream that has the commits can be that copy itself.
 func (m *Manager) deleteMergedBranch(ctx context.Context, common, branch string) bool {
 	if !m.madeBranch(common, branch) {
 		return false
 	}
+	git, err := lookGit()
+	if err != nil {
+		return false
+	}
+	repo := &gitRepo{git: git, top: common, common: common} // the refs need no checkout
+	mine := m.madeHere(repo, branch)
 	if _, err := runGitWrite(ctx, common, nil, "branch", "-d", branch); err != nil {
 		log.Info("branch kept: git does not take it as merged", "branch", branch)
 		return false
@@ -828,6 +838,9 @@ func (m *Manager) deleteMergedBranch(ctx context.Context, common, branch string)
 	m.forgetBranch(common, branch)
 	m.count("merged_removed")
 	log.Info("merged branch removed", "branch", branch)
+	if mine {
+		m.leaveRemote(repo, branch, "")
+	}
 	return true
 }
 

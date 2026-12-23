@@ -23,10 +23,10 @@ import { Chip } from '../ui/chip';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { HelpTip } from '../ui/tooltip';
-import type { AddSetting, SearchSources, SettingsSave } from './parts';
+import { SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 
 const RULE =
-  'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the thread removes it, and so does the hourly check once the work is on the default branch, which settles the thread too. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
+  'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it goes too once its work is merged: at that moment, or with the check that runs every hour and also settles a thread whose work is merged. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
 const STAGE = { active: 'Active', settled: 'Settled', archived: 'Archived' } as const;
 // A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
 const card = 'flex flex-col gap-2 px-1';
@@ -48,17 +48,17 @@ function worktreeSizeText(bytes: number): string {
 /**
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
  * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
- * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branchPrefix` is
- * the branch prefix field (BranchPrefixField), shown in Branches; each Project's setup command follows (SetupCard), and
+ * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branches` is
+ * the branch prefix field (BranchPrefixField) and the switch for the remote, shown in Branches; each Project's setup command follows (SetupCard), and
  * `checkGate` says the Check gate is on in Features, which shows each Project's check command (CheckGateCard).
  */
 export function WorktreesSettings({
   projectFolder,
-  branchPrefix,
+  branches,
   checkGate = false,
 }: Readonly<{
   projectFolder?: ReactNode;
-  branchPrefix?: ReactNode;
+  branches?: ReactNode;
   checkGate?: boolean;
 }>) {
   const api = useApi();
@@ -118,12 +118,12 @@ export function WorktreesSettings({
   return (
     <>
       <FolderCard list={list} projectFolder={projectFolder} />
-      {branchPrefix && (
+      {branches && (
         <section aria-labelledby="worktrees-branches-title" className={cn(card, 'gap-4')}>
           <h2 id="worktrees-branches-title" className="text-title text-ink">
             Branches
           </h2>
-          {branchPrefix}
+          {branches}
         </section>
       )}
       <SetupCard />
@@ -719,6 +719,13 @@ const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default
 export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
   add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
   add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
+  add(
+    'worktrees',
+    'delete-remote-branches',
+    'Delete merged branches on the remote too',
+    'clean up origin github gitlab push',
+    !settings.keep_remote_branches,
+  );
   add('worktrees', 'setup-commands', 'Worktree setup', 'setup command install dependencies ports .worktreeinclude');
   if (settings.check_gate) add('worktrees', 'check-commands', 'Check commands', 'check gate command tests');
 }
@@ -745,8 +752,18 @@ export function WorktreesPage({
   const projectInput = useRef<HTMLInputElement>(null);
   const projectBrowse = useRef<HTMLButtonElement>(null);
   const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
-  const branchPrefix = loaded && (
-    <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
+  const branches = loaded && (
+    <>
+      <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
+      <SwitchRow
+        id="delete-remote-branches"
+        label="Delete merged branches on the remote too"
+        help="UAM deletes a branch that it made once its pull or merge request is merged and nothing would be lost. With this on, it also deletes the copy on origin. That copy stays when somebody pushed to it after the merge, or when an open request merges into it."
+        checked={!settings.keep_remote_branches}
+        disabled={saving}
+        onChange={(on) => void save({ keep_remote_branches: !on })}
+      />
+    </>
   );
 
   // Where Add project starts browsing: the first field of Projects & worktrees' Folders card.
@@ -822,7 +839,7 @@ export function WorktreesPage({
   return (
     <WorktreesSettings
       projectFolder={projectFolder}
-      branchPrefix={branchPrefix}
+      branches={branches}
       checkGate={loaded && !!settings.check_gate}
     />
   );
