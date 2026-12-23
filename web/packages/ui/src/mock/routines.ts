@@ -152,9 +152,14 @@ export function routinesMock(projectExists: (id: string) => boolean) {
         // As the service: a budget limit the request leaves out is kept, and zero removes it.
         const budget =
           body.budget === undefined ? routine.budget : { ...routine.budget, ...(body.budget as Routine['budget']) };
-        Object.assign(routine, body, { budget: budget?.credits || budget?.quota_percent ? budget : undefined });
-        // As the service: a new schedule sets a one-time routine that is done again.
-        if (body.schedule && routine.done_run) Object.assign(routine, { done_run: undefined, enabled: true });
+        // As the service: a new schedule sets a one-time routine that is done again, the same one does not.
+        const again =
+          routine.done_run && body.schedule && JSON.stringify(body.schedule) !== JSON.stringify(routine.schedule)
+            ? { done_run: undefined, enabled: true }
+            : {};
+        Object.assign(routine, again, body, {
+          budget: budget?.credits || budget?.quota_percent ? budget : undefined,
+        });
         routine.next_run = routine.enabled ? (routine.next_run ?? ahead(60)) : undefined;
         return json(200, routine);
       }

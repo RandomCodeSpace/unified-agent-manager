@@ -331,7 +331,8 @@ manage existing routines or **New routine** to create one. Choose a
 Project and give the routine a name, first message, model and schedule. For example, ask it to investigate
 flaky tests every weekday and report any new failures. Daily, weekday and
 weekly schedules use the **server's local time**. Hourly intervals range
-from 1 to 24 hours.
+from 1 to 24 hours. On a day when the clock skips the time, the run starts
+at the change; when the time comes twice, it starts at the first one.
 
 Choose **Once, on a date** for work that starts one time, such as tonight
 at 02:00, or on Monday morning when the quota is new. The time must be in

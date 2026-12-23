@@ -511,6 +511,29 @@ describe('routines', () => {
     expect(update.mock.calls[0][1]).not.toHaveProperty('enabled');
   });
 
+  test('a rename keeps a one-time routine done, as the service does; a new time sets it again', async () => {
+    install();
+    const schedule = { kind: 'once', date: '2026-12-24', time: '02:00' } as const;
+    await api.updateRoutine('r1', { schedule, enabled: false, done_run: 'rr4' } as Partial<Routine>);
+    const user = userEvent.setup();
+    render(<Routines scope="p1" />);
+    const save = async (name: string, change: (dialog: Row) => Promise<void>) => {
+      await choose(user, within(await screen.findByRole('region', { name })), 'Edit');
+      const dialog = within(await screen.findByRole('dialog', { name: 'Edit routine' }));
+      await change(dialog);
+      await user.click(dialog.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit routine' })).toBeNull());
+    };
+    await save('Dependency check', (dialog) => user.type(dialog.getByRole('textbox', { name: 'Name' }), ' later'));
+    const row = within(await screen.findByRole('region', { name: 'Dependency check later' }));
+    expect(row.getByText(/^Ran /)).toBeTruthy();
+    await save('Dependency check later', async (dialog) => {
+      fireEvent.change(dialog.getByLabelText('Date'), { target: { value: '2099-01-02' } });
+    });
+    expect(row.getByText(/^Once on .*2099/)).toBeTruthy();
+    expect(row.queryByText(/^Ran /)).toBeNull();
+  });
+
   test('with no routines anywhere, the view says what one is and New routine asks for the project', async () => {
     const { user } = renderApp();
     const side = await sidebar();

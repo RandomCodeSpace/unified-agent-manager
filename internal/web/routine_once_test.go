@@ -102,9 +102,14 @@ func TestOnceRoutineRunsOneTime(t *testing.T) {
 	if err != nil || got.Name != "Later" || got.Enabled || got.DoneRun != done {
 		t.Fatalf("renamed = %+v, %v", got, err)
 	}
-	if _, err := m.UpdateRoutine(r.ID, RoutineInput{Enabled: ptr(true)}); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "has passed") {
-		t.Fatalf("resumed without a new time: %v", err)
+	// The clock is before the time again: that is no new time.
+	c.set(due.Add(-time.Hour))
+	for _, in := range []RoutineInput{{Enabled: ptr(true)}, {Enabled: ptr(true), Schedule: onceAt(due)}} {
+		if _, err := m.UpdateRoutine(r.ID, in); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "Set a new date and time") {
+			t.Fatalf("resumed without a new time: %v", err)
+		}
 	}
+	c.set(due.Add(time.Hour))
 	again := due.Add(26 * time.Hour)
 	got, err = m.UpdateRoutine(r.ID, RoutineInput{Schedule: onceAt(again)})
 	if err != nil || !got.Enabled || !got.NextRun.Equal(again) || got.DoneRun != "" || len(got.Runs) != 1 {
@@ -224,19 +229,114 @@ func TestOnceRoutineRefusesAPastTime(t *testing.T) {
 	}
 }
 
-// Around a change of summer time a one-time routine runs when a daily one of
-// that time does.
-func TestOnceFollowsDailyAroundSummerTime(t *testing.T) {
+// A time the clock shows twice, or never, on the day it changes is the next
+// real moment, west and east of UTC. A daily routine takes the first one, so
+// it runs once that day.
+func TestOnceOnTheDayTheClockChanges(t *testing.T) {
 	t.Parallel()
-	loc, err := time.LoadLocation("Europe/Berlin")
-	noErr(t, err)
-	for _, day := range []string{"2027-03-28", "2026-10-25"} {
-		at, err := time.ParseInLocation(time.DateOnly, day, loc)
+	for _, tc := range []struct{ zone, day, clock, now, want string }{
+		// Back: 01:00 to 02:00 comes twice, and 02:00 to 03:00.
+		{"America/New_York", "2026-11-01", "01:30", "2026-10-31T12:00:00Z", "2026-11-01T05:30:00Z"},
+		{"America/New_York", "2026-11-01", "01:30", "2026-11-01T05:45:00Z", "2026-11-01T06:30:00Z"},
+		{"America/New_York", "2026-11-01", "01:30", "2026-11-01T06:30:00Z", ""},
+		{"Europe/Berlin", "2026-10-25", "02:30", "2026-10-24T12:00:00Z", "2026-10-25T00:30:00Z"},
+		{"Europe/Berlin", "2026-10-25", "02:30", "2026-10-25T00:30:00Z", "2026-10-25T01:30:00Z"},
+		{"Europe/Berlin", "2026-10-25", "02:30", "2026-10-25T01:30:00Z", ""},
+		// Forward: 02:00 to 03:00 never comes. It is then 03:00.
+		{"America/New_York", "2027-03-14", "02:30", "2027-03-13T12:00:00Z", "2027-03-14T07:00:00Z"},
+		{"America/New_York", "2027-03-14", "02:00", "2027-03-13T12:00:00Z", "2027-03-14T07:00:00Z"},
+		{"Europe/Berlin", "2027-03-28", "02:30", "2027-03-27T12:00:00Z", "2027-03-28T01:00:00Z"},
+		// The hours beside it are as on every day.
+		{"America/New_York", "2026-11-01", "00:59", "2026-10-31T12:00:00Z", "2026-11-01T04:59:00Z"},
+		{"America/New_York", "2026-11-01", "02:00", "2026-10-31T12:00:00Z", "2026-11-01T07:00:00Z"},
+		{"America/New_York", "2027-03-14", "01:59", "2027-03-13T12:00:00Z", "2027-03-14T06:59:00Z"},
+		{"America/New_York", "2027-03-14", "03:00", "2027-03-13T12:00:00Z", "2027-03-14T07:00:00Z"},
+		{"Europe/Berlin", "2027-03-28", "03:30", "2027-03-27T12:00:00Z", "2027-03-28T01:30:00Z"},
+		{"Asia/Singapore", "2027-03-28", "02:30", "2027-03-27T12:00:00Z", "2027-03-27T18:30:00Z"},
+	} {
+		loc, err := time.LoadLocation(tc.zone)
 		noErr(t, err)
-		daily := nextRun(store.RoutineSchedule{Kind: store.ScheduleDaily, Time: "02:30"}, time.Time{}, at)
-		if got := nextRun(store.RoutineSchedule{Kind: store.ScheduleOnce, Date: day, Time: "02:30"}, time.Time{}, at.AddDate(0, 0, -3)); !got.Equal(daily) {
-			t.Errorf("%s: once = %v, daily = %v", day, got, daily)
+		now, err := time.Parse(time.RFC3339, tc.now)
+		noErr(t, err)
+		want := time.Time{}
+		if tc.want != "" {
+			want, err = time.Parse(time.RFC3339, tc.want)
+			noErr(t, err)
 		}
+		if got := nextRun(store.RoutineSchedule{Kind: store.ScheduleOnce, Date: tc.day, Time: tc.clock}, time.Time{}, now.In(loc)); !got.Equal(want) {
+			t.Errorf("%s %s %s after %s = %v, want %v", tc.zone, tc.day, tc.clock, tc.now, got.UTC(), want)
+		}
+	}
+	for zone, clock := range map[string]string{"America/New_York": "01:30", "Europe/Berlin": "02:30"} {
+		loc, err := time.LoadLocation(zone)
+		noErr(t, err)
+		at, days := time.Date(2026, 10, 20, 12, 0, 0, 0, loc), map[string]int{}
+		for at.Before(time.Date(2027, 4, 1, 0, 0, 0, 0, loc)) {
+			at = nextRun(store.RoutineSchedule{Kind: store.ScheduleDaily, Time: clock}, time.Time{}, at)
+			days[at.Format(time.DateOnly)]++
+		}
+		if len(days) != 163 {
+			t.Errorf("%s: daily ran on %d days, want 163", zone, len(days))
+		}
+		for day, n := range days {
+			if n != 1 {
+				t.Errorf("%s: daily ran %d times on %s", zone, n, day)
+			}
+		}
+	}
+}
+
+// An enabled one-time routine that has no next run in the file, as after a
+// hand edit, takes its time from the schedule: it waits for it, runs up to 12
+// hours after it, and is missed later. One that is done stays off.
+func TestOnceRoutineWithoutANextRun(t *testing.T) {
+	t.Parallel()
+	due := time.Date(2026, 12, 24, 2, 0, 0, 0, time.Local)
+	for name, tc := range map[string]struct {
+		at   time.Duration
+		done bool
+		want string
+	}{
+		"before": {-time.Hour, false, "waits"},
+		"soon":   {time.Hour, false, "runs"},
+		"late":   {13 * time.Hour, false, "missed"},
+		"done":   {-time.Hour, true, "off"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newOnceClock(t, due.Add(-2*time.Hour))
+			m := c.start(t)
+			project := addProject(t, m, t.TempDir())
+			r := mustRoutine(t, m, project, once(due))
+			noErr(t, m.Shutdown(context.Background()))
+			noErr(t, c.st.Update(func(cfg *store.Config) error {
+				held := cfg.WebRoutines[r.ID]
+				held.NextRun = time.Time{}
+				if tc.done {
+					held.DoneRun = "before"
+				}
+				cfg.WebRoutines[r.ID] = held
+				return nil
+			}))
+			c.set(due.Add(tc.at))
+			m = c.start(t)
+			m.checkRoutines()
+			got := routine(t, m, project, r.ID)
+			state := "off"
+			switch {
+			case got.Enabled && got.NextRun.Equal(due) && len(got.Runs) == 0:
+				state = "waits"
+			case got.Enabled:
+				state = "waits without a time"
+			case len(got.Runs) == 1 && got.Runs[0].Outcome == RunSkipped:
+				state = "missed"
+			case len(got.Runs) == 1:
+				state = "runs"
+			}
+			if state != tc.want {
+				t.Fatalf("%s, want %s: %+v", state, tc.want, got)
+			}
+		})
 	}
 }
 
@@ -273,6 +373,18 @@ func TestAgentPlansAOneTimeRoutine(t *testing.T) {
 	_, safe := createTask(t, m, c.prov, "safe")
 	res, card := routineCall(t, m, safe, `{"do":"create","name":"Tonight","prompt":"Run the long tests","schedule":{"kind":"once","date":"2026-12-26","time":"02:00"}}`, confirmCancel)
 	if want := "It runs once, on 2026-12-26 at 02:00, in Safe mode, on Model one. Its first message:"; !res.Failed || !strings.Contains(card, want) {
+		t.Fatalf("card %q, want %q", card, want)
+	}
+	// A change of one that is done says that it stays done.
+	done := mustRoutine(t, m, caller.ProjectID, once(due.Add(time.Hour)))
+	safeRoutine := RoutineInput{Mode: ptr("safe")}
+	_, err := m.UpdateRoutine(done.ID, safeRoutine)
+	noErr(t, err)
+	c.set(due.Add(time.Hour))
+	m.checkRoutines()
+	setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeSafe })
+	_, card = routineCall(t, m, conv, fmt.Sprintf(`{"do":"change","id":%q,"prompt":"Run them twice"}`, done.ID), "Change routine")
+	if want := `Change the routine "Tonight"? It is done and stays so without a new date and time. Its first message: Run them twice`; card != want {
 		t.Fatalf("card %q, want %q", card, want)
 	}
 	if !slices.Contains(uamOps, "routine") || strings.Contains(uamHelp, "once") {

@@ -1,8 +1,11 @@
 // Routines: a saved first message that starts its own Thread (Routines.tsx, internal/web/routines.go).
 import type { Locator, Page } from '@playwright/test';
-import { conversation, expect, newThread, openHome, openRoutines, send, test } from './harness';
+import fs from 'node:fs';
+import path from 'node:path';
+import { MOCK_MODEL, conversation, expect, newThread, openHome, openRoutines, send, test } from './harness';
 import { script } from './activity-helpers';
 import { keepSettings } from './settings-helpers';
+import { ownService } from './shell-helpers';
 import { startYoloThread } from './workspace-helpers';
 
 /** Opens or closes a routine's row: its limits, place, prompt and history. */
@@ -326,16 +329,12 @@ test("an agent in Allow all makes a routine of its Project without a card; in Sa
   }
 });
 
-test('a one-time routine takes a date and a time, refuses one that has passed, and says once how it went', async ({
-  page,
-  uam,
-  project,
-}) => {
+test('a one-time routine takes a date and a time and refuses one that has passed', async ({ page, uam, project }) => {
   const name = `Once ${Math.random().toString(36).slice(2, 6)}`;
   await openHome(page);
   await openRoutines(page);
   await page.getByRole('button', { name: 'New routine', exact: true }).click();
-  let dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog');
   const pick = dialog.getByRole('combobox', { name: 'Project' });
   if (await pick.count()) {
     await pick.click();
@@ -352,56 +351,99 @@ test('a one-time routine takes a date and a time, refuses one that has passed, a
   await dialog.getByLabel('Date', { exact: true }).fill('2099-12-24');
   await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(dialog).toBeHidden();
-  type Saved = {
-    id: string;
-    name: string;
-    schedule: unknown;
-    enabled: boolean;
-    next_run?: string;
-    done_run?: string;
-    runs: unknown[];
-  };
   const saved = async () =>
-    ((await uam.api('GET', '/api/routines')) as { routines: Saved[] }).routines.find((r) => r.name === name)!;
+    (
+      (await uam.api('GET', '/api/routines')) as { routines: { id: string; name: string; schedule: unknown }[] }
+    ).routines.find((r) => r.name === name)!;
   try {
     const row = page.getByRole('region', { name });
     await expect(row).toContainText(/Once on .*2099/);
     await expect(row).toContainText('Next in');
     expect((await saved()).schedule).toMatchObject({ kind: 'once', date: '2099-12-24', time: '02:00' });
+  } finally {
+    await uam.api('DELETE', `/api/routines/${(await saved()).id}`);
+  }
+});
 
-    // The service's clock is the host's: its answer is written here as it is after the time.
-    let run: Record<string, string> = {};
-    await page.route('**/api/routines', async (route) => {
-      const body = (await (await route.fetch()).json()) as { routines: Saved[] };
-      for (const r of body.routines.filter((x) => x.name === name && x.next_run?.startsWith('2099-12')))
-        Object.assign(r, { enabled: false, next_run: undefined, done_run: 'once', runs: [{ id: 'once', ...run }] });
-      await route.fulfill({ json: body });
+test('one-time routines whose time came while UAM was off: one runs at the start, one is missed, each says so once, and a new time sets it again', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  model.reply('Run the long tests.', 'All long tests pass.');
+  const own = await ownService(browser, uam.mock.url, workdir);
+  const file = path.join(own.root, 'config', 'sessions.json');
+  const due = (hours: number) => {
+    const at = new Date(Date.now() - hours * 3_600_000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return {
+      next_run: at.toISOString(),
+      schedule: {
+        kind: 'once',
+        date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`,
+        time: `${pad(at.getHours())}:${pad(at.getMinutes())}`,
+      },
+    };
+  };
+  const planned = (id: string, name: string, hours: number) => ({
+    id,
+    project_id: own.project.id,
+    name,
+    prompt: 'Run the long tests.',
+    provider: 'copilot',
+    model: `${MOCK_MODEL.name}/${MOCK_MODEL.modelId}`,
+    enabled: true,
+    mode: 'yolo',
+    max_runs_per_day: 24,
+    max_minutes: 30,
+    created_at: '2026-12-01T00:00:00Z',
+    ...due(hours),
+  });
+  type Saved = { id: string; enabled: boolean; next_run?: string; done_run?: string; runs: unknown[] };
+  const saved = async (id: string) =>
+    ((await (await own.context.request.get(`${own.url}/api/routines`)).json()) as { routines: Saved[] }).routines.find(
+      (r) => r.id === id,
+    )!;
+  try {
+    const { page } = own;
+    await own.restart(() => {
+      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      const web_routines = { r1: planned('r1', 'Ran late', 1), r2: planned('r2', 'Too late', 13) };
+      fs.writeFileSync(file, JSON.stringify({ ...state, web_routines }));
     });
-    const at = new Date(2026, 11, 24, 2).toISOString();
-    run = { at, trigger: 'missed', outcome: 'skipped', reason: 'UAM was off until more than 12 hours later' };
-    await expect(row).toContainText(/Missed .*24/);
-    await expect(row.getByText('UAM was off until more than 12 hours later')).toHaveCount(1);
-    await expect(row).not.toContainText('Paused');
-    run = { at, trigger: 'schedule', outcome: 'finished' };
-    await expect(row).toContainText(/Ran .*24/);
-    await expect(row).toContainText('Finished');
+    await page.goto('/#routines');
+    const ran = page.getByRole('region', { name: 'Ran late' });
+    const missed = page.getByRole('region', { name: 'Too late' });
+    await expect(ran).toContainText(/Ran .*\d/);
+    await expect(ran).toContainText('Finished');
+    await expect(missed).toContainText(/Missed .*\d/);
+    await expect(missed.getByText('UAM was off until more than 12 hours later')).toHaveCount(1);
+    for (const row of [ran, missed]) await expect(row).not.toContainText('Paused');
+    expect(await saved('r1')).toMatchObject({ enabled: false, done_run: expect.any(String) });
 
-    // On a phone the date and the time are in reach of a finger, inside the sheet.
+    // On a phone the date and the time are inside the sheet. A rename alone keeps it done.
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await choose(page, row, 'Edit');
-    dialog = page.getByRole('dialog');
+    await choose(page, ran, 'Edit');
+    const dialog = page.getByRole('dialog');
     for (const label of ['Date', 'At']) {
       const box = (await dialog.getByLabel(label, { exact: true }).boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Ran late, renamed');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    const renamed = page.getByRole('region', { name: 'Ran late, renamed' });
+    await expect(renamed).toContainText(/Ran .*\d/);
+    await choose(page, renamed, 'Edit');
     await dialog.getByLabel('Date', { exact: true }).fill('2098-01-02');
     await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(row).toContainText(/Once on .*2098/);
-    expect(await saved()).toMatchObject({ enabled: true, schedule: { date: '2098-01-02' } });
+    await expect(renamed).toContainText(/Once on .*2098/);
+    const again = await saved('r1');
+    expect(again).toMatchObject({ enabled: true, next_run: expect.stringMatching(/^2098-01-0/) });
+    expect(again.done_run).toBeUndefined();
+    expect(again.runs).toHaveLength(1);
   } finally {
-    await page.unroute('**/api/routines');
-    await uam.api('DELETE', `/api/routines/${(await saved()).id}`);
+    await own.stop();
   }
 });

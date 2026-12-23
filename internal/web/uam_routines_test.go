@@ -133,6 +133,7 @@ func TestAgentRoutineAsksOnceOutsideAllowAll(t *testing.T) {
 		for _, step := range []struct{ args, yes, card string }{
 			{`"do":"change","prompt":"Run them twice"`, "Change routine", `Change the routine "Nightly tests"? It then runs every day at 02:00`},
 			{`"do":"change","enabled":false`, "Pause routine", `Pause the routine "Nightly tests"?`},
+			{`"do":"change","prompt":"Run them once"`, "Change routine", `Change the routine "Nightly tests"? It stays paused until it is resumed. It then runs every day at 02:00, in Safe mode`},
 			{`"do":"change","enabled":true`, "Resume routine", `Resume the routine "Nightly tests"? It runs every day at 02:00`},
 			{`"do":"run"`, "Start routine", `Start the routine "Nightly tests" now? It runs in Safe mode`},
 			{`"do":"delete"`, "Delete routine", `Delete the routine "Nightly tests" and its run history?`},
