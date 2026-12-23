@@ -20,7 +20,7 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Segmented } from '../ui/segmented';
 import { Select } from '../ui/select';
-import { HelpTip, Tip } from '../ui/tooltip';
+import { Tip } from '../ui/tooltip';
 import { PendingSection, Section, SETTINGS_SEGMENTS, type SettingsSave } from './parts';
 
 /** The provider being added or edited; `original` is its saved name, none for a new one. */
@@ -214,13 +214,6 @@ function CustomModels({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
-        <h3 className="text-ui font-medium">Custom models</h3>
-        <HelpTip label="Custom models">
-          Use OpenAI-compatible endpoints for chat and System One or the chat API for decisions. Enter an API key here,
-          or use a UAM_BYOM_&lt;NAME&gt; environment variable from the service.
-        </HelpTip>
-      </div>
       {!draft && (
         <SectionAction>
           <Button size="sm" variant="secondary" data-section-add="" disabled={disabled} onClick={() => edit()}>
@@ -578,7 +571,7 @@ function CustomModels({
           {draft.selected.some((id) => draft.roles.has(id)) && (
             <Note>
               Load models or save this provider before testing. Test sends one sample decision and may use credits.
-              Choose the active decision model in Models.
+              Choose the active decision model in Background AI.
             </Note>
           )}
           <div className="flex flex-wrap items-end gap-2">
@@ -633,7 +626,7 @@ export function ProvidersPage({ saving, saveList }: Readonly<Pick<SettingsSave, 
     <Section
       id="providers"
       title="Custom providers"
-      help="Configure chat and decision endpoints, API keys and available models."
+      help="Use OpenAI-compatible endpoints for chat, and System One or the chat API for decisions. Enter an API key here, or use a UAM_BYOM_<NAME> environment variable from the service."
     >
       {catalogPending && <Note role="status">Loading provider accounts…</Note>}
       {metaError && (

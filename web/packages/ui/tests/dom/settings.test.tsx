@@ -1,12 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCallback, useEffect, useState } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, type Meta } from '../../src/api';
 import { AppContext, type AppContextValue } from '../../src/components/common';
 import { SettingsView } from '../../src/components/Settings';
 import { TaskList } from '../../src/components/taskActions';
-import { SETTINGS_PAGES } from '../../src/components/SettingsNav';
 import { seed } from '../../src/mock/data';
 import { install } from '../../src/mock/install';
 import { fill, renderApp } from './render';
@@ -152,7 +151,7 @@ describe('settings', () => {
     await user.keyboard('{Escape}');
     expect(rail.queryByRole('listbox')).toBeNull();
     await fill(user, find, 'merge when green');
-    await user.click(rail.getByRole('option', { name: /GitHub Copilot.*Merge when green/ }));
+    await user.click(rail.getByRole('option', { name: /Threads › Pipelines & reviews.*Merge when green/ }));
     const toggle = screen.getByRole('switch', { name: 'Merge when green' });
     expect(document.activeElement).toBe(toggle);
     expect(toggle.hasAttribute('data-setting-match')).toBe(true);
@@ -169,7 +168,12 @@ describe('settings', () => {
     for (const name of ['Agents', 'Skills', 'Hooks', 'Instructions', 'MCP servers'])
       expect(rail.queryByRole('button', { name, exact: true })).toBeNull();
     const threads = within(rail.getByRole('group', { name: 'Threads' }));
-    expect(threads.getAllByRole('button').at(-1)?.textContent).toBe('Commits & pull requests');
+    expect(
+      threads
+        .getAllByRole('button')
+        .slice(-2)
+        .map((b) => b.textContent),
+    ).toEqual(['Commits & pull requests', 'Pipelines & reviews']);
     await user.click(threads.getByRole('button', { name: 'Commits & pull requests' }));
     expect(await section('Commits & pull requests')).toBeTruthy();
     await fill(user, rail.getByRole('searchbox', { name: 'Find a setting' }), 'co-author');
@@ -194,8 +198,70 @@ describe('settings', () => {
     expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['Features']);
   });
 
-  test('each rail blurb says what its page holds: UAM and access covers the version and restarting UAM', () => {
-    expect(SETTINGS_PAGES.find((p) => p.id === 'uam')!.blurb).toMatch(/restarting UAM/);
+  test('Find a setting finds a setting that moved by its new words, its old ones and the page it was on', async () => {
+    const { user } = await openSettings();
+    const rail = settingsRail();
+    const find = rail.getByRole('searchbox', { name: 'Find a setting' });
+    for (const [words, place] of [
+      ['investigate gitlab', /Threads › Pipelines & reviews.*Investigate failed GitLab pipelines/],
+      ['automatic investigation', /Threads › Pipelines & reviews.*Investigate failed GitLab pipelines/],
+      ['github copilot merge when green', /Threads › Pipelines & reviews.*Merge when green/],
+      ['pipelines and reviews comments', /Threads › Pipelines & reviews.*Send review comments/],
+      ['models decision', /Models & AI › Background AI.*Decision model/],
+      ['restarting uam', undefined],
+    ] as const) {
+      await user.clear(find);
+      await fill(user, find, words);
+      if (place) expect(rail.getByRole('option', { name: place }), words).toBeTruthy();
+      else expect(page_('UAM and access')).toBeTruthy();
+    }
+    // The old page alone does not bring them up.
+    await user.clear(find);
+    await fill(user, find, 'copilot');
+    expect(rail.queryByRole('option', { name: /Merge when green/ })).toBeNull();
+  });
+
+  test('the list of a phone gives each page one short state or none, never what the page is for', async () => {
+    const narrow = window.matchMedia.bind(window);
+    const media = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query) =>
+        query === '(min-width: 768px)'
+          ? ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+          : narrow(query),
+      );
+    onTestFinished(() => media.mockRestore());
+    renderApp('#settings');
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    await waitFor(() => expect(settingsRail().getByText('Signed in')).toBeTruthy());
+    const lines = Object.fromEntries(
+      [...document.querySelectorAll<HTMLElement>('[data-settings-page]')].map((row) => [
+        row.dataset.settingsPage,
+        row.querySelector('[id$="-values"]')?.textContent,
+      ]),
+    );
+    expect(lines).toEqual({
+      features: '3 of 7 on',
+      'new-tasks': 'Claude Haiku 4.5 · High · Safe',
+      composer: 'Enter while running: Send now',
+      worktrees: '64 GB free · 16%',
+      archived: undefined,
+      git: undefined,
+      pipelines: '0 of 4 on',
+      models: '7 of 7 in the menus',
+      'background-ai': 'Utility model: GPT-5 mini',
+      providers: 'openrouter · 1 model',
+      copilot: 'Signed in',
+      gitlab: undefined,
+      'output-styles': "Copilot's own",
+      uam: 'Running dev-mock',
+      health: undefined,
+      'session-stats': undefined,
+      browser: 'Theme: Match system',
+    });
+    for (const line of Object.values(lines)) expect((line ?? '').length).toBeLessThanOrEqual(40);
+    // A row with nothing to say names nothing as its description.
+    expect(page_('GitLab').getAttribute('aria-describedby')).toBeNull();
   });
 
   test('Find a setting jumps to a field on a page that loads on demand', async () => {
@@ -444,8 +510,8 @@ describe('settings', () => {
       </AppContext.Provider>,
     );
     await userEvent.setup().click(page_('Background AI'));
-    const utility = await section('Utility model');
-    expect(utility.getByRole('status').textContent).toBe(note);
+    const page = await section('Background AI');
+    expect(page.getAllByRole('status').map((s) => s.textContent)).toContain(note);
   });
 
   test('choosing a Utility model, or None, reloads the providers so the Background AI note follows', async () => {
@@ -468,7 +534,7 @@ describe('settings', () => {
     );
     const user = userEvent.setup();
     await user.click(page_('Background AI'));
-    const utility = await section('Utility model');
+    const utility = await section('Background AI');
     const save = vi.spyOn(api, 'updateWebSettings').mockResolvedValue(context.settings);
     try {
       await user.click(utility.getByRole('combobox', { name: 'GitHub Copilot utility model' }));
@@ -585,25 +651,29 @@ describe('settings', () => {
     },
   );
 
-  test('each page shows only its own cards, with where they are saved', async () => {
+  test('each page shows only its own cards, and says nothing twice', async () => {
     const { user } = await openSettings('Models');
     expect(screen.getByRole('region', { name: 'Models', exact: true })).toBeTruthy();
-    // On a wide screen the rail names the page; a server-saved page has no line of its own.
-    expect(screen.queryByText(/The models the menus offer/)).toBeNull();
-    expect(screen.queryByText(/Saved on/)).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Utility model' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Decision model' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add provider' })).toBeNull();
     await user.click(page_('Background AI'));
-    expect(await section('Utility model')).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Background AI' })).toBeTruthy();
+    // Both background models stand together, each with what uses it.
+    const background = await section('Background AI');
+    expect(background.getByRole('combobox', { name: 'GitHub Copilot utility model' })).toBeTruthy();
+    expect(background.getByRole('combobox', { name: 'Decision model' })).toBeTruthy();
+    expect(background.getByText(/^Writes titles, suggested replies/)).toBeTruthy();
+    expect(background.getByText(/^Checks titles and finished Threads/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Models', exact: true })).toBeNull();
     await user.click(page_('GitHub Copilot'));
-    expect(screen.getByRole('region', { name: 'GitHub Copilot' })).toBeTruthy();
+    const account = within(screen.getByRole('region', { name: 'GitHub Copilot' }));
+    expect(account.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('region', { name: /Pipelines/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add provider' })).toBeNull();
     await user.click(page_('Custom providers'));
     expect((await section('Custom providers')).getByRole('button', { name: 'Add provider' })).toBeTruthy();
     await user.click(page_('Appearance & alerts'));
-    expect(screen.getByText(/Saved in this browser only/)).toBeTruthy();
+    // The rail's group says This browser; the page does not say it again.
+    expect(screen.queryByText(/Saved in this browser/)).toBeNull();
     expect(page_('Appearance & alerts').getAttribute('aria-current')).toBe('page');
   });
 
@@ -884,7 +954,7 @@ describe('settings', () => {
   });
 
   test('the decision model selector saves an account model and restores the default', async () => {
-    const { user, card } = await openSettings('Models');
+    const { user, card } = await openSettings('Background AI');
     const picker = card.getByRole('combobox', { name: 'Decision model' });
     await user.click(picker);
     await user.click(await screen.findByRole('option', { name: 'GitHub Copilot · Large' }));
@@ -931,9 +1001,9 @@ describe('settings', () => {
     await user.click(card.getByRole('button', { name: 'Cancel' }));
     expect((await api.webSettings()).custom_models?.find((m) => m.name === 'local')?.system_one).toBe(true);
     expect((await api.meta()).providers[0].models.some((m) => m.id === 'local/gemma3:27b')).toBe(false);
-    await user.click(page_('Models'));
-    const models = await section('Models');
-    await user.click(models.getByRole('combobox', { name: 'Decision model' }));
+    await user.click(page_('Background AI'));
+    const background = await section('Background AI');
+    await user.click(background.getByRole('combobox', { name: 'Decision model' }));
     await user.click(await screen.findByRole('option', { name: 'local · gemma3:27b' }));
     await waitFor(async () => expect((await api.webSettings()).decision_model).toBe('custom:local/gemma3:27b'));
   });

@@ -254,13 +254,14 @@ made no commit. With a detached HEAD, or after the tracked commit left
 the branch, the work column's **No pipeline** button opens a note that
 says why no pipeline shows.
 
-Two independent settings can act on the same failure.
+Two independent switches in **Settings → Threads → Pipelines & reviews**
+can act on the same failure.
 
-- **GitLab → Automatic investigation** starts an investigation Thread.
+- **Investigate failed GitLab pipelines** starts an investigation Thread.
   If every failure appears infrastructure-related, investigate manually.
-- **GitHub Copilot → Pipelines and reviews → Send failed pipelines back to
-  the Thread** sends failed jobs and log excerpts to the original Thread
-  for up to two turns before your next message. See
+- **Send failed pipelines back to the Thread** sends failed jobs and log
+  excerpts to the original Thread for up to two turns before your next
+  message. See
   [[guide/agents-and-automation#Failed pipelines]].
 
 ## GitLab issues for specs

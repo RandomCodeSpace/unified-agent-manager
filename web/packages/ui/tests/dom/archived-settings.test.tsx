@@ -51,9 +51,8 @@ describe('Settings → Archived', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
   });
 
-  test('the Settings entry says an archived thread is read-only until Unarchive, and Find a setting finds it by that word', () => {
+  test('Find a setting finds Archived by what can be done there', () => {
     const page = SETTINGS_PAGES.find((p) => p.id === 'archived')!;
-    expect(page.blurb).not.toMatch(/for good/);
     expect(pageMatches(page, 'unarchive')).toBe(true);
   });
 

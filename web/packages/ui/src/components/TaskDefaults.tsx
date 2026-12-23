@@ -31,13 +31,17 @@ export const choiceLabel = (name: string, note?: string): string => (note ? `${n
 export const ROW_GRID =
   'flex flex-wrap items-start gap-x-6 gap-y-2 *:min-w-0 [&>:first-child]:grow [&>:first-child]:basis-full sm:[&>:first-child]:max-w-[clamp(12rem,100%_-_14.5rem,28rem)] sm:[&>:first-child]:basis-48 max-sm:[&>:last-child]:grow';
 
-/** A Settings row: the label and its help in the label column, the control beside it, both centred on a 32px line. */
+/**
+ * A Settings row: the label and its help in the label column, the control beside it, both centred on a 32px line.
+ * `note` stays visible under the label while the rest of the help is behind its tip.
+ */
 export function Row({
   id,
   label,
   htmlFor,
   help,
   helpVisible = false,
+  note,
   children,
 }: Readonly<{
   id: string;
@@ -45,6 +49,7 @@ export function Row({
   htmlFor?: string;
   help: ReactNode;
   helpVisible?: boolean;
+  note?: string;
   children: ReactNode;
 }>) {
   const Label = htmlFor ? 'label' : 'span';
@@ -71,6 +76,7 @@ export function Row({
           )}
         </div>
         {helpVisible && <Note id={`${id}-help`}>{help}</Note>}
+        {note && <Note id={`${id}-note`}>{note}</Note>}
       </div>
       <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-2">{children}</div>
     </div>

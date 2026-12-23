@@ -14,8 +14,7 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
-import { Switch } from '../ui/switch';
-import { Section, type AddSetting, type SearchSources, type SettingsSave } from './parts';
+import { Section, type SettingsSave } from './parts';
 
 const SOURCES = [
   { value: 'auto', label: 'Auto' },
@@ -210,10 +209,8 @@ export function forgetGitLabStatus() {
 }
 
 export function GitLabSettings({
-  automatic,
   hosts,
 }: Readonly<{
-  automatic?: { on: boolean; saving: boolean; onChange: (on: boolean) => void };
   hosts?: { list: GitLabHostSetting[]; saving: boolean; onSave: (hosts: GitLabHostPatch[]) => Promise<boolean> };
 }>) {
   const api = useApi();
@@ -245,25 +242,6 @@ export function GitLabSettings({
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {automatic && (
-        <div data-setting="gitlab-auto" className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h3 className="text-ui font-medium text-ink">Automatic investigation</h3>
-            <Note id="gitlab-auto-description">
-              Start a Utility-model thread when a pipeline fails for a UAM commit. Off: choose Investigate on the
-              thread's pipeline.
-            </Note>
-          </div>
-          <Switch
-            aria-label="Automatic investigation"
-            aria-describedby="gitlab-auto-description"
-            checked={automatic.on}
-            disabled={automatic.saving}
-            onCheckedChange={automatic.onChange}
-            className="mt-0.5"
-          />
-        </div>
-      )}
       {hosts && <GitLabHosts {...hosts} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-ui font-medium text-ink">Connection</h3>
@@ -363,24 +341,11 @@ export function GitLabSettings({
   );
 }
 
-export function searchGitLab(add: AddSetting, { settings }: SearchSources) {
-  add('gitlab', 'gitlab-auto', 'Automatic investigation', 'failed pipelines', !!settings.gitlab_auto_investigate);
-}
-
-export function GitLabPage({ saving, save, saveList }: Readonly<Omit<SettingsSave, 'saveChecked'>>) {
+export function GitLabPage({ saving, saveList }: Readonly<Pick<SettingsSave, 'saving' | 'saveList'>>) {
   const { settings, loaded } = useApp();
   return (
     <Section id="gitlab" title="GitLab">
       <GitLabSettings
-        automatic={
-          loaded
-            ? {
-                on: !!settings.gitlab_auto_investigate,
-                saving,
-                onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }),
-              }
-            : undefined
-        }
         hosts={
           loaded
             ? {

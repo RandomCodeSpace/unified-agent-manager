@@ -18,6 +18,7 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
     'Projects & worktrees',
     'Archived',
     'Commits & pull requests',
+    'Pipelines & reviews',
   ]);
   await expect(pagesOf('Models & AI')).toHaveText(['Models', 'Background AI', 'Custom providers']);
   await expect(pagesOf('Accounts')).toHaveText(['GitHub Copilot', 'GitLab']);
@@ -41,7 +42,7 @@ test('the rail lists the pages by group; Find a setting narrows them by words, E
   await find(page).press('Enter');
   await expect(find(page)).toHaveValue('');
   await expect(railPage(page, 'Custom providers')).toHaveAttribute('aria-current', 'page');
-  await expect(rail(page).getByRole('button')).toHaveCount(16);
+  await expect(rail(page).getByRole('button')).toHaveCount(17);
   await expect(page.getByRole('region', { name: 'Custom providers' })).toBeVisible();
 
   // The page stays mounted, hidden, once shown: its open form keeps what was typed.
@@ -97,9 +98,9 @@ test.describe('at phone width', () => {
       await page.goto('/#settings');
       await expect(railPage(page, 'Features')).toHaveAccessibleDescription('1 of 7 on');
       const conversation = railPage(page, 'Conversation');
-      await expect(conversation).toHaveAccessibleDescription(
-        'Enter while running: Send now · Suggested replies on · Child hand-offs off · Retry failed turns off',
-      );
+      await expect(conversation).toHaveAccessibleDescription('Enter while running: Send now');
+      // A page with no state worth a line has its name alone.
+      await expect(railPage(page, 'Archived')).toHaveAccessibleDescription('');
       await expect(railPage(page, 'UAM and access')).toHaveAccessibleDescription(/^Running \S+$/);
       await expect(railPage(page, 'Appearance & alerts')).toHaveAccessibleDescription('Theme: Match system');
       await expect(railPage(page, 'Custom providers')).toHaveAccessibleDescription(/^mock · \d+ models?$/);
@@ -117,9 +118,6 @@ test.describe('at phone width', () => {
 
       await back.click();
       await expect(conversation).toBeFocused();
-      await expect(conversation).toHaveAccessibleDescription(
-        'Enter while running: Send now · Suggested replies off · Child hand-offs off · Retry failed turns off',
-      );
       await expect(page.getByRole('region', { name: 'Conversation' })).toBeHidden();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
     } finally {

@@ -1,10 +1,17 @@
 import { DEFAULT_COMPACT_THRESHOLD, modelCatalog, resolveTaskDefaults, type Settings } from '../../api';
 import { effortLabel, modelChoices } from '../../lib/models';
-import { Note, useApp } from '../common';
+import { useApp } from '../common';
 import { Field, TaskDefaultsFields, contextItems, modeItems } from '../TaskDefaults';
-import { Button } from '../ui/button';
 import { Select } from '../ui/select';
-import { PendingSection, Section, type AddSetting, type Catalog, type SearchSources, type SettingsSave } from './parts';
+import {
+  CatalogError,
+  PendingSection,
+  Section,
+  type AddSetting,
+  type Catalog,
+  type SearchSources,
+  type SettingsSave,
+} from './parts';
 
 /** The compaction thresholds Settings offers, in percent. */
 const COMPACT_THRESHOLDS = [50, 55, 60, 65, 70, 75, 80, 85, 90];
@@ -23,13 +30,7 @@ export function newThreadsSummary(meta: Catalog, settings: Settings): string | u
   const { taskDefaults, defaultModel } = newThreadDefaults(meta, settings);
   if (!taskDefaults) return undefined;
   const mode = { safe: 'Safe', assisted: 'Assisted', yolo: 'Allow all' }[taskDefaults.mode];
-  return [
-    defaultModel?.name ?? 'Provider default',
-    taskDefaults.effort && `${effortLabel(taskDefaults.effort)} effort`,
-    mode,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  return [defaultModel?.name ?? 'Provider default', effortLabel(taskDefaults.effort), mode].filter(Boolean).join(' · ');
 }
 
 export function searchNewTasks(add: AddSetting, { settings, meta }: SearchSources) {
@@ -86,7 +87,7 @@ export function searchNewTasks(add: AddSetting, { settings, meta }: SearchSource
 }
 
 export function NewTasksPage({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
-  const { settings, meta, metaError, loaded, refreshMeta } = useApp();
+  const { settings, meta, metaError, loaded } = useApp();
   const catalogPending = !meta && !metaError;
   const { taskDefaults } = newThreadDefaults(meta, settings);
   // The saved default model when the owner hid it in Settings: New threads shows the fallback and says why.
@@ -106,14 +107,7 @@ export function NewTasksPage({ saving, save }: Readonly<Pick<SettingsSave, 'savi
       title="New threads"
       help="What a new thread starts with, in every project. The composer can still change each one before the first message."
     >
-      {metaError && (
-        <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 flex-1">Could not load the model catalog: {metaError}</span>
-          <Button size="sm" variant="secondary" onClick={refreshMeta}>
-            Retry
-          </Button>
-        </Note>
-      )}
+      <CatalogError />
       {/* One stacked column of fields, the compaction threshold with them rather than out at the card's edge. */}
       <div className="flex max-w-xl flex-col gap-3">
         {/* The model fields need the catalog; without it they are left out, never saved from a guess. */}

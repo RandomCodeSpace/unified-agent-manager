@@ -40,44 +40,6 @@ test('GitLab is discoverable in Settings and only checks when its page opens', a
   }
 });
 
-test('one global switch saves both modes without a project selector', async () => {
-  const save = vi.spyOn(api, 'updateWebSettings');
-  try {
-    const { user } = renderApp('#settings');
-    const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-    await user.click(rail.getByRole('button', { name: 'GitLab' }));
-    const toggle = await screen.findByRole('switch', { name: 'Automatic investigation' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(screen.queryByRole('combobox', { name: 'Check access for' })).toBeNull();
-    await user.click(toggle);
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ gitlab_auto_investigate: true }));
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-    await waitFor(() => expect(toggle.hasAttribute('data-disabled')).toBe(false));
-    await user.click(toggle);
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ gitlab_auto_investigate: false }));
-    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
-  } finally {
-    save.mockRestore();
-  }
-});
-
-test('a rejected automatic setting restores its saved value and explains the failure', async () => {
-  const save = vi
-    .spyOn(api, 'updateWebSettings')
-    .mockRejectedValueOnce(new Error('The setting could not be persisted.'));
-  try {
-    const { user } = renderApp('#settings');
-    const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
-    await user.click(rail.getByRole('button', { name: 'GitLab' }));
-    const toggle = await screen.findByRole('switch', { name: 'Automatic investigation' });
-    await user.click(toggle);
-    expect((await screen.findByRole('alert')).textContent).toContain('The setting could not be persisted.');
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-  } finally {
-    save.mockRestore();
-  }
-});
-
 test('unavailable scopes and an unreported role are not presented as permissions', async () => {
   const check = vi
     .spyOn(api, 'gitlabStatus')

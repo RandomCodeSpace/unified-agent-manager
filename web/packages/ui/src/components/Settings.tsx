@@ -5,29 +5,22 @@ import { cn } from '../lib/cn';
 import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
 import { loadTheme } from '../lib/theme';
 import { BAR_BOX, Note, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
-import {
-  SETTINGS_PAGES,
-  SettingsRail,
-  pageMatches,
-  pagePath,
-  settingSearch,
-  type SettingsPage,
-  type SettingsScope,
-} from './SettingsNav';
+import { SETTINGS_PAGES, SettingsRail, pageMatches, pagePath, settingSearch, type SettingsPage } from './SettingsNav';
 import { ArchivedPage } from './settings/archived';
 import { BackgroundAIPage, searchBackgroundAI } from './settings/background-ai';
 import { BackupsPage } from './settings/backups';
 import { BrowserPage, searchBrowser } from './settings/browser';
 import { ComposerPage, searchComposer } from './settings/composer';
-import { CopilotPage, accountProviders, searchCopilot } from './settings/copilot';
+import { CopilotPage, accountProviders } from './settings/copilot';
 import { FeaturesPage, featureHidden, searchFeatures } from './settings/features';
 import { GitPage, searchGit } from './settings/git';
-import { GitLabPage, searchGitLab } from './settings/gitlab';
+import { GitLabPage } from './settings/gitlab';
 import { HealthPage } from './settings/health';
 import { ModelsPage, searchModels } from './settings/models';
 import { NewTasksPage, searchNewTasks } from './settings/new-tasks';
 import { OutputStylesPage, searchOutputStyles } from './settings/output-styles';
 import { useSettingsSave, type Catalog } from './settings/parts';
+import { PipelinesPage, searchPipelines } from './settings/pipelines';
 import { ProvidersPage } from './settings/providers';
 import { SddPage, searchSdd } from './settings/sdd';
 import { SessionStatsPage } from './settings/session-stats';
@@ -52,8 +45,7 @@ const SEARCHES = [
   searchFeatures,
   searchModels,
   searchBackgroundAI,
-  searchCopilot,
-  searchGitLab,
+  searchPipelines,
   searchGit,
   searchOutputStyles,
   searchUam,
@@ -88,19 +80,17 @@ function pageMounted(id: SettingsPage, on: boolean, visited: ReadonlySet<Setting
   return id === 'background-ai' || visited.has(id);
 }
 
-/** One page in the scroll area: its breadcrumb while searching (a button to open it), else its line; then its cards. */
+/** One page in the scroll area: its breadcrumb while searching (a button to open it), then its cards. */
 function PageSlot({
   page,
   on,
   searching,
-  line,
   onOpen,
   children,
 }: Readonly<{
   page: (typeof SETTINGS_PAGES)[number];
   on: boolean;
   searching: boolean;
-  line: string;
   onOpen: (id: SettingsPage) => void;
   children: ReactNode;
 }>) {
@@ -117,8 +107,6 @@ function PageSlot({
         <span className="font-medium text-ink">{page.label}</span>
       </Button>
     );
-  } else if (line) {
-    head = <p className="px-1 text-caption text-muted">{line}</p>;
   }
   return (
     <div hidden={!on} className="flex flex-col gap-4">
@@ -303,14 +291,6 @@ export function SettingsView({
     if (motionSeen) markMotionNoticed();
   }, [motionSeen]);
   const railCurrent = searching ? (matches[0]?.id ?? null) : shown;
-  // A page's line: its blurb on a phone only (the rail says it on a wide screen), and where it is saved unless that is
-  // the server, which the rail's group heading says once.
-  const scopeLine = (scope: SettingsScope) => {
-    if (scope === 'browser') return 'Saved in this browser only.';
-    return '';
-  };
-  const pageLine = (p: (typeof pages)[number]) =>
-    [!wide && p.blurb, scopeLine(p.group.scope)].filter(Boolean).join(' ');
   const current = pages.find((p) => p.id === shown);
 
   // Each page's cards. Archived, GitLab and Projects & worktrees mount only while on screen, as does
@@ -326,13 +306,14 @@ export function SettingsView({
     sdd: <SddPage saveChecked={saveChecked} project={focusSdd} />,
     archived: <ArchivedPage />,
     git: <GitPage saving={saving} save={save} />,
+    pipelines: <PipelinesPage saving={saving} save={save} />,
     models: <ModelsPage saving={saving} save={save} onScreen={visible.has('models')} />,
     'background-ai': (
       <BackgroundAIPage saving={saving} save={save} onPaused={setUtilityPaused} onPausedPurposes={onPausedPurposes} />
     ),
     providers: <ProvidersPage saving={saving} saveList={saveList} />,
-    copilot: <CopilotPage saving={saving} save={save} />,
-    gitlab: <GitLabPage saving={saving} save={save} saveList={saveList} />,
+    copilot: <CopilotPage />,
+    gitlab: <GitLabPage saving={saving} saveList={saveList} />,
     'output-styles': <OutputStylesPage saving={saving} save={save} />,
     uam: <UamPage saving={saving} saveChecked={saveChecked} onScreen={visible.has('uam')} onLogout={onLogout} />,
     health: <HealthPage searching={searching} open={open} />,
@@ -419,7 +400,7 @@ export function SettingsView({
                 const on = visible.has(p.id);
                 if (!pageMounted(p.id, on, visited)) return null;
                 return (
-                  <PageSlot key={p.id} page={p} on={on} searching={searching} line={pageLine(p)} onOpen={open}>
+                  <PageSlot key={p.id} page={p} on={on} searching={searching} onOpen={open}>
                     {cards[p.id]}
                   </PageSlot>
                 );

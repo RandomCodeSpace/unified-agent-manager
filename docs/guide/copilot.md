@@ -182,7 +182,7 @@ Removing a model selected for Utility work clears that choice.
 
 ## Decision model
 
-In **Settings → Models & AI → Models → Decision model**, choose the
+In **Settings → Models & AI → Background AI → Decision model**, choose the
 account default, a listed Copilot decision model or a custom model. The
 selected model receives project names for requested icon suggestions when
 no local icon is found, CI details for failure classification and excerpts

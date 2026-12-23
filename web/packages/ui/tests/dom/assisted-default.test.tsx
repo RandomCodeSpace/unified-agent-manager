@@ -130,10 +130,10 @@ describe('Assisted as the New threads default', () => {
   });
 });
 
-describe('the decision model in Models', () => {
+describe('the decision model in Background AI', () => {
   test('names the account default when it is available', async () => {
     fixture('safe', { decision_model: 'GPT-6 Luna Decisions' });
-    const { region } = await openSettings('Models');
+    const { region } = await openSettings('Background AI');
     expect(region.getByRole('combobox', { name: 'Decision model' }).textContent).toContain(
       'Account default · GPT-6 Luna Decisions',
     );
@@ -145,7 +145,7 @@ describe('the decision model in Models', () => {
       decision_models: undefined,
       decision_unavailable: 'this Copilot CLI has no decisions API; update the Copilot CLI',
     });
-    const { region } = await openSettings('Models');
+    const { region } = await openSettings('Background AI');
     const warning = region.getByText(
       /Decision API unavailable: this Copilot CLI has no decisions API; update the Copilot CLI/,
     );
@@ -155,7 +155,7 @@ describe('the decision model in Models', () => {
 
   test('shows no warning when an older service omits decision capabilities', async () => {
     fixture('safe', { decision_model: undefined, decision_models: undefined });
-    const { region } = await openSettings('Models');
+    const { region } = await openSettings('Background AI');
     expect(region.queryByText(/Decision API/)).toBeNull();
     expect(region.getByRole('combobox', { name: 'Decision model' }).textContent).toBe('Account default');
   });

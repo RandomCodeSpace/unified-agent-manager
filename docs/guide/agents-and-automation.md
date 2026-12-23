@@ -394,8 +394,8 @@ repositories** where anyone can supply an issue title.
 
 ## Failed pipelines
 
-**Settings → Accounts → GitHub Copilot → Pipelines and reviews** has
-separate switches for failures, reviews and merges. All start off.
+**Settings → Threads → Pipelines & reviews** has separate switches for
+failures, reviews and merges. All start off.
 Enabling **Send failed pipelines back to the Thread** can start a paid
 turn that edits files, commits and pushes a fix. The agent is asked to
 stop if the branch didn't cause the failure. **Show log** reveals the
