@@ -717,6 +717,11 @@ const LOOKS = [
     'a short folder of the path is 44px wide on touch',
   ],
   [
+    'components/task/TaskHeader.tsx',
+    /return <StateLabel status=\{settled \? 'Settled' : 'Archived'\} className="ml-1 max-sm:hidden" \/>/,
+    "a phone says Settled or Archived once, in the composer's row, and the title has the room",
+  ],
+  [
     'components/StartPicker.tsx',
     /after && 'min-w-0 shrink'/,
     '"Start now" is never cut; only the name of a Thread to wait for gives way',

@@ -164,7 +164,7 @@ export function RoutinesProjectPicker({
         render={<Button size="md" aria-label={`Project: ${name}`} className="min-w-0 max-w-64 shrink px-2 sm:ml-1" />}
       >
         {project ? <ProjectBadge badge={project.badge} /> : <Layers className="text-muted" />}
-        <span className="min-w-0 truncate max-[480px]:hidden">{name}</span>
+        <span className="min-w-0 truncate">{name}</span>
         <ChevronDown className="text-muted" />
       </Popover.Trigger>
       <Popover.Content
