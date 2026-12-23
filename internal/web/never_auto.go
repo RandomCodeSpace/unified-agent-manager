@@ -146,11 +146,13 @@ const (
 )
 
 // setOwnAPI records how a shell command reaches this service: the port it
-// listens on and the hosts of its public origins.
+// listens on and the hosts of its public origins. The addresses in alerts
+// come from them too.
 func (m *Manager) setOwnAPI(listen string, origins []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	_, m.ownPort, _ = net.SplitHostPort(listen)
+	m.address = DaemonState{Listen: listen, PublicOrigins: origins}
 	m.ownHosts = nil
 	for _, o := range origins {
 		if u, err := url.Parse(o); err == nil && u.Host != "" {

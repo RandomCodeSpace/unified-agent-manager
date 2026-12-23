@@ -176,7 +176,7 @@ func signInAfter(kind, secrets string) []BackupSignInAfter {
 		{What: "MCP servers that sign in", Why: "Their sign-ins stay on the machine they were made on."},
 	}
 	if kind == backup.KindExport && secrets != secretsUnlocked {
-		out = append(out, BackupSignInAfter{What: "Custom model keys and GitLab tokens", Why: "The backup does not carry them unless you unlock them; enter them again in Settings."})
+		out = append(out, BackupSignInAfter{What: "Custom model keys, GitLab tokens and the alert address", Why: "The backup does not carry them unless you unlock them; enter them again in Settings."})
 	}
 	return out
 }
@@ -683,6 +683,9 @@ func keepSealed(w *store.WebSettings) {
 			h.SealedToken, h.Token = h.Token, ""
 		}
 	}
+	if a := &w.Alerts; strings.HasPrefix(a.URL, strippedSecret) {
+		a.SealedURL, a.URL = a.URL, ""
+	}
 }
 
 // applySecrets puts the unlocked keys and tokens back in w.
@@ -698,6 +701,9 @@ func applySecrets(w *store.WebSettings, s backupSecrets) {
 		if token, ok := s.GitLabTokens[h.Host]; ok {
 			h.Token = token
 		}
+	}
+	if s.AlertURL != "" {
+		w.Alerts.URL = s.AlertURL
 	}
 }
 

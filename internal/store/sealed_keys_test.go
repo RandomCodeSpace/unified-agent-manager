@@ -339,3 +339,52 @@ func TestANewKeyFileSyncsItsFolder(t *testing.T) {
 		t.Fatalf("loadKey = %v, want the folder's sync to fail", err)
 	}
 }
+
+// The alert address can hold a secret, so it is kept as a key is.
+func TestAlertAddressIsStoredEncrypted(t *testing.T) {
+	t.Parallel()
+	const address = "https://alerts.example.invalid/synthetic-topic-0001"
+	dir := t.TempDir()
+	path, keyFile := filepath.Join(dir, "sessions.json"), filepath.Join(dir, customKeyFileName)
+	ok(t, os.WriteFile(path, fmt.Appendf(nil, `{"schema_version": %d, "web_settings": {"alerts": {"on": true, "url": %q, "skip": ["finished"]}}}`, CurrentSchemaVersion, address), 0o600))
+	s, err := Open(path)
+	ok(t, err)
+	sealed := func() string {
+		t.Helper()
+		data := readState(t, path)
+		if strings.Contains(data, "synthetic-topic") || !strings.Contains(data, `"url": "`+sealedKeyPrefix) {
+			t.Fatal("the state file has the address in clear, or lost it")
+		}
+		return data
+	}
+	cfg, err := s.Load() // An address in clear is encrypted by the load.
+	ok(t, err)
+	sealed()
+	if a := cfg.WebSettings.Alerts; !a.On || a.URL != address || a.SealedURL != "" || a.URLError != "" || len(a.Skip) != 1 {
+		t.Fatalf("loaded alerts = %+v", a)
+	}
+
+	key, err := os.ReadFile(keyFile)
+	ok(t, err)
+	ok(t, os.Remove(keyFile))
+	cfg, err = s.Load()
+	ok(t, err)
+	lost := cfg.WebSettings.Alerts
+	if lost.URL != "" || lost.SealedURL == "" || !strings.Contains(lost.URLError, "enter the address again") {
+		t.Fatalf("alerts without the key file = %+v", lost)
+	}
+	ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = WebSendQueue; return nil }))
+	if !strings.Contains(sealed(), lost.SealedURL) {
+		t.Fatal("a save without the key file changed the stored address")
+	}
+	ok(t, os.WriteFile(keyFile, key, 0o600))
+	cfg, err = s.Load()
+	ok(t, err)
+	if a := cfg.WebSettings.Alerts; a.URL != address {
+		t.Fatalf("alerts with the key file back = %+v", a)
+	}
+	ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.Alerts = WebAlerts{}; return nil }))
+	if data := readState(t, path); strings.Contains(data, `"alerts"`) {
+		t.Fatal("alerts that are off and empty are still in the file")
+	}
+}

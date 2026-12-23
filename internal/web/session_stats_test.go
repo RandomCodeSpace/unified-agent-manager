@@ -251,6 +251,7 @@ func TestSessionStatsRoadmapCounts(t *testing.T) {
 		"config.merge_when_green":        "off",
 		"config.review_feedback":         "off",
 		"config.routine_events":          "off",
+		"config.open_issues":             "off",
 		"config.handoff_evidence":        "off",
 		"uam.routines":                   "0",
 	})

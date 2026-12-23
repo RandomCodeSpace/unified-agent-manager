@@ -7,6 +7,7 @@ import {
   CatalogError,
   PendingSection,
   Section,
+  SwitchRow,
   type AddSetting,
   type Catalog,
   type SearchSources,
@@ -84,6 +85,13 @@ export function searchNewTasks(add: AddSetting, { settings, meta }: SearchSource
       COMPACT_THRESHOLDS.map((n) => `${n}%`),
     );
   }
+  add(
+    'new-tasks',
+    'open-issues',
+    'Open issues on the new thread page',
+    'github gitlab gh glab issue list start several threads',
+    !!settings.open_issues,
+  );
 }
 
 export function NewTasksPage({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
@@ -164,6 +172,14 @@ export function NewTasksPage({ saving, save }: Readonly<Pick<SettingsSave, 'savi
           />
         </Field>
       </div>
+      <SwitchRow
+        id="open-issues"
+        label="Open issues on the new thread page"
+        help="A new thread in a Project with a GitHub or GitLab remote lists the repository's open issues. Tick one or more to start a Thread from each. UAM reads the list with gh or glab when the page opens, and never writes to an issue."
+        checked={!!settings.open_issues}
+        disabled={saving}
+        onChange={(open_issues) => void save({ open_issues })}
+      />
     </Section>
   );
 }

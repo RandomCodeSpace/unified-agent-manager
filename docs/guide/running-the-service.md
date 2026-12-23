@@ -1,24 +1,30 @@
 ---
 id: guide/running-the-service
 kind: guide
-summary: Checking the service's health, browser notifications, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
+summary: Checking the service's health, browser notifications, alerts to a web address, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
 status: current
-topics: [service, health, report, notifications, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
+topics: [service, health, report, notifications, alerts, webhook, ntfy, slack, teams, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
 covers:
   - internal/daemonruntime/
   - internal/cli/web.go
   - internal/web/restart.go
   - internal/web/health.go
   - internal/web/health_report.go
+  - internal/web/alerts/
+  - internal/web/disk_low.go
   - internal/web/sign_ins.go
   - internal/web/resume.go
   - internal/web/sent_prompt.go
+  - web/packages/ui/src/components/settings/alerts.tsx
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
   - web/packages/ui/src/components/settings/health.tsx
+  - web/packages/ui/src/components/DiskNotice.tsx
   - web/e2e/act-restart.spec.ts
+  - web/e2e/settings-alerts.spec.ts
   - web/e2e/settings-health.spec.ts
   - web/e2e/shell-restart.spec.ts
+  - web/e2e/shell-disk-low.spec.ts
 ---
 
 # Running the service
@@ -48,6 +54,8 @@ says so.
 - **Boot service**: whether UAM starts at boot.
 - **Disk**: the free space for the settings and the worktrees, and whether UAM
   can write there.
+- **Alerts**, while [[#Alerts to a web address|alerts]] are on: when the last
+  one arrived, or why it did not.
 - The newest **Backup** or daily copy (a look after 30 days without either), the
   size of the data and the log, and the **Last error** in the log.
 
@@ -98,6 +106,52 @@ push service over HTTPS. If push setup fails, keep a tab open for alerts.
 If permission is blocked, check browser or organisation settings.
 Turning the switch off unsubscribes this browser.
 
+## Alerts to a web address
+
+UAM can also send its notices to one web address, for example when browser
+notifications do not reach you on each computer. The address can be an ntfy
+topic, a Slack or Teams webhook, or a script of yours. This is off by default
+and applies to the server, not to one browser.
+
+1. Open **Settings → Server → Alerts**, enter the **Address** and choose
+   **Save**. It must start with `https://`. `http://` works only for the
+   computer that UAM runs on, such as `http://localhost:9000/`.
+2. Choose the **Format**. **Slack/Teams text** sends JSON with one field,
+   `text`. A Teams workflow must read that field. **ntfy** sends the state as
+   the message, with the title and the link in ntfy's headers.
+3. Choose **Send a test**. The page says if the address took it.
+4. Turn on **Send alerts to a web address** and choose which notices to send.
+
+An alert has the Thread's title, its state and its address, which is the
+[[#Same-host HTTPS reverse proxy|public address]] if one is set. It has no text
+from the conversation, no file names and no prompt. But a title can repeat
+words of your first message. [[guide/threads#Names and titles|Rename the Thread]]
+if that is a problem. An alert is sent also while a page shows the Thread.
+
+**Plain JSON** has these fields. `kind` is `question`, `permission`, `failed`
+or `finished`, and `test` for a test. `key` is the same if UAM sends one notice again.
+
+```json
+{
+  "key": "4be1…:finished:812",
+  "kind": "finished",
+  "title": "Night check",
+  "state": "Finished",
+  "url": "https://uam.example.com/#task=4be1…"
+}
+```
+
+The address can hold a secret. After you save it, UAM shows only its host. The
+log and the report never have it. It is stored encrypted, and a
+[[guide/backups#Make a backup|backup]] has it only with a passphrase.
+
+UAM sends each notice once. If the address does not answer in 15 seconds or has
+a problem of its own, UAM tries at most three times. UAM does not follow a
+redirect. Alerts go one after the other, in the order of the notices. When an
+address is slow, up to 20 alerts wait, and UAM leaves out the rest. When you
+change the address or turn alerts off, UAM drops what waits. A failure changes nothing in the Thread. [[#Health]] shows the last one
+with its reason until the next alert arrives.
+
 ## Disconnect and reconnect
 
 Agent work continues while the service runs. You can close the browser
@@ -115,6 +169,22 @@ updates keep stalling, check for proxy buffering. One sign-in can hold 64
 event streams open, enough for some 30 pages; one more ends the oldest. HTTPS uses event
 streams. Plain HTTP tries WebSockets first and falls back to event
 streams, which can exhaust the browser's connection limit across tabs.
+
+## When the disk is nearly full
+
+UAM reads the free space of its settings folder and of the worktrees
+folders every five minutes. With less than 10% and less than 10 GB free, a
+line at the top of every page says how much is left, for example "The disk
+of the worktrees has 1.8 GB left". **Remove old worktrees** opens
+**Settings → Threads → Projects & worktrees**. Below 100 MB the line turns
+red, and browsers with [[#Notifications]] on get one alert for this disk
+until it has space again. While a UAM page is visible on any of your
+devices, its line is enough and no alert goes. UAM stops and holds nothing.
+
+The line goes from 12% or 12 GB free. If you close it, it comes back in this
+browser only when less than 100 MB is left, or after there was space again.
+A disk that cannot be read keeps its line. [[#Health]] looks at the share
+alone, so it can ask for a look earlier.
 
 ## When Threads cannot be saved
 

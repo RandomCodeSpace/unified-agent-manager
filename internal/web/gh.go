@@ -42,7 +42,7 @@ func (m *Manager) runGH(ctx context.Context, dir string, args ...string) (string
 func runGH(ctx context.Context, dir string, args ...string) (string, error) {
 	bin, err := execpath.Resolve("gh")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", errGHMissing, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()

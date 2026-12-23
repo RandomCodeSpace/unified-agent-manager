@@ -43,6 +43,19 @@ func (g glabGate) webURL() string {
 	return (&url.URL{Scheme: "https", Host: g.Host, Path: "/" + g.Path}).String()
 }
 
+// address is path's https address on the gate's host, with the port of an
+// https remote: an ssh or http port is not the web server's.
+func (g glabGate) address(path string) string {
+	u := url.URL{Scheme: "https", Host: g.Host, Path: path}
+	if strings.Contains(g.Host, ":") {
+		u.Host = "[" + g.Host + "]"
+	}
+	if remote, err := url.Parse(g.remote); err == nil && remote.Scheme == "https" {
+		u.Host = strings.ToLower(remote.Host)
+	}
+	return u.String()
+}
+
 var defaultGitLabClient = sync.OnceValue(func() *gitLabClient { return newGitLabClient(nil) })
 
 func (g glabGate) client() *gitLabClient {

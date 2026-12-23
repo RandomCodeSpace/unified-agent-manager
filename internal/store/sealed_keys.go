@@ -17,8 +17,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 )
 
-// Saved custom model (BYOM) keys and GitLab host tokens are stored encrypted
-// with AES-256-GCM under a random key kept in customKeyFileName beside the
+// Saved custom model (BYOM) keys, GitLab host tokens and the alert address are
+// stored encrypted with AES-256-GCM under a random key kept in customKeyFileName beside the
 // state file, owner-only. A stored value starts with sealedKeyPrefix; in memory
 // the plaintext field (APIKey / Token) holds the decrypted secret, or is empty
 // with the sealed and error fields set when the stored value could not be
@@ -184,4 +184,28 @@ func (s *Store) sealGitLabTokens(list []WebGitLabHost) ([]WebGitLabHost, error) 
 // It reports whether any token was stored in clear.
 func (s *Store) openGitLabTokens(w *WebSettings) (plain bool) {
 	return openSecretList(s, w.GitLabHosts, gitLabHostTokenFields, "GitLab token", "enter the token again")
+}
+
+func alertURLFields(a *WebAlerts) (secret, sealed, errMsg *string) {
+	return &a.URL, &a.SealedURL, &a.URLError
+}
+
+// sealAlertURL returns a as the state file stores it: the address encrypted,
+// or kept as it was stored when this process could not decrypt it.
+func (s *Store) sealAlertURL(a WebAlerts) (WebAlerts, error) {
+	list, err := sealSecretList(s, []WebAlerts{a}, alertURLFields, "alert address key file")
+	if err != nil {
+		return a, err
+	}
+	return list[0], nil
+}
+
+// openAlertURL decrypts the stored alert address of w in place. One it cannot
+// decrypt is kept in SealedURL with URLError saying why. It reports whether
+// the address was stored in clear.
+func (s *Store) openAlertURL(w *WebSettings) (plain bool) {
+	list := []WebAlerts{w.Alerts}
+	plain = openSecretList(s, list, alertURLFields, "alert address", "enter the address again")
+	w.Alerts = list[0]
+	return plain
 }

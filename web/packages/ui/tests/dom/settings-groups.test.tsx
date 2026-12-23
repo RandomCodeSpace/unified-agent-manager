@@ -41,15 +41,10 @@ test('every rail group is named by its label, a label with spaces too', async ()
   expect(names.every(Boolean)).toBe(true);
 });
 
-test('Output styles is a page in its own rail group, and Find a setting finds it', async () => {
+test('Output styles is a page of its own under Threads, and Find a setting finds it', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  const group = rail().getByRole('group', { name: 'Replies' });
-  expect(
-    within(group)
-      .getAllByRole('button')
-      .map((b) => b.textContent),
-  ).toEqual(['Output styles']);
+  const group = rail().getByRole('group', { name: 'Threads' });
   await user.click(within(group).getByRole('button', { name: 'Output styles' }));
   expect(await screen.findByRole('region', { name: 'Output styles' })).toBeTruthy();
   // Commits & pull requests does not hold the styles card.

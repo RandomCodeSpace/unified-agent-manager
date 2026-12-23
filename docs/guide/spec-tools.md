@@ -497,8 +497,8 @@ refused. **Read issue** runs one command in the Project's folder:
 glab issue view 128 --output json --repo https://<host>/<group>/<project>
 ```
 
-UAM never lists or searches issues, never calls `glab api`, and never
-writes to an issue. The issue then sits in the composer like an
+**From issue** never lists or searches issues, never calls `glab api`, and
+never writes to an issue. The issue then sits in the composer like an
 attachment: its number, title, state, labels, address and the first
 lines of its description. A closed issue says "This issue is closed. You
 can still start from it." What you type becomes your notes, and the

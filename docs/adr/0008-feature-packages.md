@@ -10,6 +10,7 @@ covers:
   - internal/web/feature/
   - internal/web/search/
   - internal/web/cards/
+  - internal/web/alerts/
 ---
 
 # ADR 0008: Feature packages and one declaration per setting
@@ -68,6 +69,9 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 | Settings | `SettingsChanged(on bool)`, called after the save, without `m.mu` | Terminal |
 | Folder claim | `Core.HoldFolder(dir string) (release func(), err error)` | Terminal |
 | Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages, `Core.Broadcast(frame feature.Frame)` for all; the core sets the number | Cards, Backups |
+| Notice | `Notify(n feature.Notice)`, called for each notice of a Thread, under `m.mu` (rule 3) | Alerts |
+| Loop and stop | `Run()` in the Manager's loops; `Stop()`, called before the HTTP server waits for its requests | Alerts |
+| Saved state | `Core.ChangeAlerts(change func(*store.WebAlerts) error) error`: one part of the file | Alerts |
 | Saved state | `Core.ChangePins(project string, change func(*[]store.WebChart) error) error`: one part of the file, never the file; `change` runs without `m.mu` | Charts |
 
 ### The lock
@@ -75,7 +79,9 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 1. The core holds `m.mu`. Each method of `core` takes it, copies and releases it.
 2. A feature has its own lock for its own state. It can hold that lock while it calls the core.
 3. The core never calls a feature while it holds `m.mu`. The lock order is always feature, then core.
-   `routineState` already has this rule (`routines.go:70`).
+   `routineState` already has this rule (`routines.go:70`). `Notify` is the one exception, because the notices
+   must keep their order: it only puts the notice in a bounded queue, under a lock that the feature never holds
+   while it calls the core.
 4. A feature tells the core what the core must know. The core does not ask. Today worktree removal reads the
    Terminal's runs under `m.mu` (`worktree_cleanup.go:373`). `HoldFolder` replaces that read.
 

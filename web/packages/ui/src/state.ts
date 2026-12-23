@@ -9,6 +9,7 @@ import {
 import { boundItems, idleSteerEcho, itemCursor, mergeItems, TAIL_ITEMS } from './lib/historyWindow.ts';
 import type {
   AccountUsage,
+  DiskLow,
   HistoryPage,
   MessagePair,
   ModelCalls,
@@ -111,6 +112,8 @@ export interface State {
   saveError: string;
   /** Saved entries this UAM version keeps but cannot use, counted for the owner, from the snapshot; "" for none. */
   unreadable: string;
+  /** The disk that is nearly full; null while there is space. */
+  diskLow: DiskLow | null;
 }
 
 export const initialState: State = {
@@ -138,6 +141,7 @@ export const initialState: State = {
   messageOutcomes: [],
   saveError: '',
   unreadable: '',
+  diskLow: null,
 };
 
 export type Action =
@@ -253,6 +257,7 @@ export function reducer(state: State, action: Action): State {
         message_outcomes,
         save_error,
         unreadable,
+        disk_low,
       } = action.data;
       const detail = session?.id === state.selectedId ? initialWindow(session) : null;
       // A stream opened on another Thread than the one selected since: a thread frame brings this one, the pane loads until then.
@@ -286,6 +291,7 @@ export function reducer(state: State, action: Action): State {
         messageOutcomes: same(state.messageOutcomes, message_outcomes ?? []),
         saveError: save_error ?? '',
         unreadable: unreadable ?? '',
+        diskLow: disk_low ?? null,
       };
     }
     case 'thread': {
@@ -608,6 +614,8 @@ export function reducer(state: State, action: Action): State {
           return { ...state, messagePairs: d.message_pairs, messageOutcomes: d.message_outcomes ?? [] };
         case 'save_status':
           return { ...state, saveError: d.save_error ?? '' };
+        case 'disk_status':
+          return { ...state, diskLow: d.disk_low ?? null };
         // An open surface card refetches when its version moves; no seq is needed.
         case 'surface':
           if (state.detail?.id !== d.session_id) return state;
@@ -1060,6 +1068,7 @@ export const SUMMARY_KEYS = Object.keys({
   no_settle_suggestion: 1,
   diff: 1,
   rerun_of: 1,
+  issue: 1,
   fork_of: 1,
   fork_user_item_id: 1,
   not_started: 1,

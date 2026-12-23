@@ -9,6 +9,8 @@
 const worker = self as ServiceWorkerGlobalScope & typeof self;
 
 interface Notice {
+  /** `disk`: a disk is nearly full. Its `task` names the disk, and there is none to open, only UAM. */
+  kind?: string;
   task?: string;
   title?: string;
   badge?: number;
@@ -29,7 +31,7 @@ async function setBadge(count: number | undefined) {
 }
 
 function targetOf(notice: Notice | null) {
-  if (!notice || typeof notice.task !== 'string' || !notice.task) return null;
+  if (!notice || notice.kind === 'disk' || typeof notice.task !== 'string' || !notice.task) return null;
   return { task: notice.task };
 }
 
@@ -45,14 +47,14 @@ worker.addEventListener('push', (event) => {
     notice = null;
   }
   const target = targetOf(notice);
-  if (!target || typeof notice?.title !== 'string') return;
+  if ((!target && notice?.kind !== 'disk') || typeof notice?.title !== 'string') return;
   const title = notice.title;
   event.waitUntil(
     (async () => {
       const windows = await worker.clients.matchAll({ type: 'window', includeUncontrolled: true });
       // A visible page keeps the badge at its own count (it knows this browser's unread marks); otherwise the service's applies.
       if (!windows.some((c) => c.visibilityState === 'visible')) await setBadge(notice.badge);
-      const tag = `uam-task-${target.task}`;
+      const tag = target ? `uam-task-${target.task}` : `uam-${notice.task}`;
       const existing = (await worker.registration.getNotifications?.({ tag })) ?? [];
       const repeated = typeof notice.key === 'string' && existing.some((note) => note.data?.key === notice.key);
       const options: NotificationOptions & { renotify: boolean } = {

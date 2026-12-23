@@ -9,6 +9,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/alerts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
@@ -20,21 +21,30 @@ import (
 // them and passes them on, by plain calls: a feature that needs its start,
 // its stop or a settings change gets a line here for it.
 //
-// The Manager calls no feature while it holds mu.
+// The Manager calls no feature while it holds mu, but for alert.
 type features struct {
 	search *search.Feature
 	cards  *cards.Feature
 	charts *charts.Feature
+	alerts *alerts.Feature
 }
 
 func newFeatures(c core) features {
-	return features{search: search.New(c), cards: cards.New(c), charts: charts.New(c)}
+	return features{search: search.New(c), cards: cards.New(c), charts: charts.New(c), alerts: alerts.New(c.m.ctx, c)}
 }
+
+// start readies the features, before the Manager drives a Thread.
+func (f features) start() error { return f.alerts.Start() }
+
+// stop ends what requests to the features wait for, so the HTTP server can
+// stop.
+func (f features) stop() { f.alerts.Stop() }
 
 func (f features) routes(mux *http.ServeMux) {
 	f.search.Routes(mux)
 	f.cards.Routes(mux)
 	f.charts.Routes(mux)
+	f.alerts.Routes(mux)
 }
 
 // surfaceCall runs a uam_surface call of the Task taskID.
@@ -60,6 +70,11 @@ func (m *Manager) sweepPins(cfg store.Config) {
 	}
 	m.features.charts.Sweep(pins)
 }
+
+// alert hands n to the alerts. The caller holds mu, which keeps the notices in
+// their order: Notify only puts n in a queue, under a lock of its own that no
+// feature code holds across a call of core.
+func (m *Manager) alert(n feature.Notice) { m.features.alerts.Notify(n) }
 
 // core is the Manager as the features see it. Each feature declares the
 // methods it needs as an interface of its own. A method takes mu itself,
@@ -208,4 +223,22 @@ func (c core) ChangePins(id string, change func(*[]store.WebChart) error) error 
 		c.m.publishProjectLocked(*p)
 	}
 	return nil
+}
+
+// Alerts are the saved settings of the alerts.
+func (c core) Alerts() (store.WebAlerts, error) {
+	cfg, err := c.m.store.Load()
+	return cfg.WebSettings.Alerts, err
+}
+
+// ChangeAlerts saves what change makes of the settings of the alerts.
+func (c core) ChangeAlerts(change func(*store.WebAlerts) error) error {
+	return c.m.store.Update(func(cfg *store.Config) error { return change(&cfg.WebSettings.Alerts) })
+}
+
+// Address is where a browser opens uam.
+func (c core) Address() string {
+	c.m.mu.Lock()
+	defer c.m.mu.Unlock()
+	return c.m.address.Address()
 }

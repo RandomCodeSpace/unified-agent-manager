@@ -78,8 +78,8 @@ export interface HeaderProps {
   onToggleArtifacts: () => void;
   /** The Thread's Spec Kit feature or OpenSpec change, while it follows one: its button opens the Feature panel. */
   spec: { tool: SpecTool; feature: SpecFeature } | null;
-  /** The GitLab issue the Thread's first spec step started from: the work column links it, and so does the menu. */
-  specIssue?: SpecIssueRef;
+  /** The issue the Thread, or its first spec step, started from: the work column links it, and so does the menu. */
+  issue?: SpecIssueRef;
   specOpen: boolean;
   onToggleSpec: () => void;
   terminal: boolean;
@@ -263,7 +263,7 @@ export const TaskHeader = memo(
     artifactsOpen,
     onToggleArtifacts,
     spec,
-    specIssue,
+    issue,
     specOpen,
     onToggleSpec,
     terminal,
@@ -319,12 +319,12 @@ export const TaskHeader = memo(
         icon: <KindGlyph r={{ kind: 'mr', id: mr.iid }} draft={mr.draft} />,
         onSelect: () => window.open(mr.web_url, '_blank', 'noopener,noreferrer'),
       });
-    if (specIssue)
+    if (issue)
       work.push({
         key: 'issue',
-        label: `Open issue #${specIssue.iid}`,
+        label: `Open issue #${issue.iid}`,
         icon: <CircleDot />,
-        onSelect: () => window.open(specIssue.url, '_blank', 'noopener,noreferrer'),
+        onSelect: () => window.open(issue.url, '_blank', 'noopener,noreferrer'),
       });
     const pinned = project?.charts ?? 0;
     if (pinned > 0)

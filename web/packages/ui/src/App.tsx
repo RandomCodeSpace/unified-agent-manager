@@ -87,6 +87,8 @@ import { useThreadKeys } from './lib/useThreadKeys';
 import { useThreadViews } from './lib/useThreadViews';
 import { COMPOSER_ID, useTypeToCompose } from './lib/useTypeToCompose';
 import { conversation, useViewFocus } from './lib/useViewFocus';
+import { DiskNotice } from './components/DiskNotice';
+import type { SettingsPage } from './components/SettingsNav';
 import { UnreadableNotice } from './components/UnreadableNotice';
 import { Contained } from './components/VisualBoundary';
 import { editing, keysTaken, sessionsUpdate } from './lib/overlays';
@@ -194,6 +196,8 @@ export default function App() {
   const [modelsFocus, setModelsFocus] = useState(false);
   // Settings opens on SDD with this Project's extensions (Manage in the Feature panel and Project settings), or null.
   const [sddFocus, setSddFocus] = useState<string | null>(null);
+  // Settings opens on this page (the full disk line's link), or null.
+  const [pageFocus, setPageFocus] = useState<SettingsPage | null>(null);
   // Extension installs and removes in Settings → SDD send no event: open spec states read again on each.
   const [specChanges, setSpecChanges] = useState(0);
   const specChanged = useCallback(() => setSpecChanges((n) => n + 1), []);
@@ -442,6 +446,7 @@ export default function App() {
       setAccountFocus(null);
       setModelsFocus(false);
       setSddFocus(null);
+      setPageFocus(null);
       setSettingsOpen(true);
       setRoutinesFor(null);
     });
@@ -468,6 +473,7 @@ export default function App() {
         setAccountFocus(name);
         setModelsFocus(false);
         setSddFocus(null);
+        setPageFocus(null);
         setSettingsOpen(true);
         setRoutinesFor(null);
       });
@@ -483,6 +489,7 @@ export default function App() {
       setAccountFocus(null);
       setModelsFocus(true);
       setSddFocus(null);
+      setPageFocus(null);
       setSettingsOpen(true);
       setRoutinesFor(null);
     });
@@ -497,12 +504,27 @@ export default function App() {
         setAccountFocus(null);
         setModelsFocus(false);
         setSddFocus(projectId);
+        setPageFocus(null);
         setSettingsOpen(true);
         setRoutinesFor(null);
       });
     },
     [noteOpener, setDrawerOpen],
   );
+  /** Settings on `page`. */
+  const openSettingsPage = (page: SettingsPage) => {
+    noteOpener();
+    setDrawerOpen(false);
+    startTransition(() => {
+      setTokenPricesRequest(0);
+      setAccountFocus(null);
+      setModelsFocus(false);
+      setSddFocus(null);
+      setPageFocus(page);
+      setSettingsOpen(true);
+      setRoutinesFor(null);
+    });
+  };
   const ctx = useMemo(
     () => ({
       meta,
@@ -836,6 +858,7 @@ export default function App() {
           setAccountFocus(null);
           setModelsFocus(false);
           setSddFocus(null);
+          setPageFocus(null);
           setSettingsOpen((o) => (target ? true : !o));
           setRoutinesFor(null);
         });
@@ -999,6 +1022,7 @@ export default function App() {
                 focusAccount={accountFocus ?? undefined}
                 focusModels={modelsFocus}
                 focusSdd={sddFocus ?? undefined}
+                focusPage={pageFocus ?? undefined}
               />
             </Suspense>
           </Contained>
@@ -1042,6 +1066,7 @@ export default function App() {
         project={newTaskProject}
         defaults={newTask.defaults}
         onSend={createTask}
+        onNotice={setNotice}
         onLeave={goHome}
         leading={leading}
       />
@@ -1286,6 +1311,7 @@ export default function App() {
                           </span>
                         </output>
                       )}
+                      <DiskNotice disk={state.loaded ? state.diskLow : undefined} onOpen={openSettingsPage} />
                       <UnreadableNotice entries={state.unreadable} />
                       {notice && (
                         <p

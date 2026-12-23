@@ -26,12 +26,14 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Notices tell the owner a Task needs them or finished: a "notify" event to
 // every open page, which shows a browser notification when that page is
 // hidden or shows another Task, and a Web Push message to every subscribed
-// browser, whose service worker shows it even with no page open.
+// browser, whose service worker shows it even with no page open. A disk that
+// is nearly full is announced the same way (disk_low.go).
 const (
 	noticeQuestion   = "question"
 	noticePermission = "permission"
@@ -200,30 +202,44 @@ func (m *Manager) holdFinishedLocked(s *webSession) {
 	s.finishedHold = hold
 }
 
-// announceLocked sends s's notice of kind to every page and, unless a page
-// shows s, to every subscribed browser. The caller holds mu.
+// announceLocked sends s's notice of kind to every page, to the owner's web
+// address (alerts) and, unless a page shows s, to every subscribed browser.
+// The caller holds mu.
 func (m *Manager) announceLocked(s *webSession, kind string, after SessionSummary) {
 	title, body := noticeText(s, kind, after.Ask)
-	m.broadcastLocked("notify", "", func(seq uint64) any {
-		return noticeEvent{Seq: seq, SessionID: s.id, Kind: kind, Title: title, Body: body, Key: noticeKey(s.id, kind, seq)}
-	})
-	m.count("notices_" + kind)
+	payload := m.tellPagesLocked(s.id, kind, title, body)
+	m.alert(feature.Notice{Key: payload.Key, Kind: kind, Title: noticeName(s), State: noticeLabels[kind], URL: m.address.ThreadURL(s.id)})
 	// The owner is looking at the Task: no push. A service worker shows
 	// every push it gets (browsers penalise or replace silent ones), so the
 	// decision is made here.
 	if m.onScreenLocked(s.id) {
 		return
 	}
-	// broadcastLocked took the next seq whether or not a page listens.
-	payload := pushPayload{Title: title, Body: body, Task: s.id, Kind: kind, Key: noticeKey(s.id, kind, m.seq), Badge: m.needsYouLocked()}
 	m.wg.Add(1)
 	go func() {
 		defer log.Recover("push notification", &m.mu)
 		defer m.wg.Done()
-		if m.push.send(m.ctx, payload) {
-			m.count("notices_pushed")
-		}
+		m.pushNotice(payload)
 	}()
+}
+
+// tellPagesLocked sends a notice to every page and returns its push. id is
+// the Task's, or names a full disk (disk_low.go): an older service worker
+// shows no notice without one. The caller holds mu.
+func (m *Manager) tellPagesLocked(id, kind, title, body string) pushPayload {
+	m.broadcastLocked("notify", "", func(seq uint64) any {
+		return noticeEvent{Seq: seq, SessionID: id, Kind: kind, Title: title, Body: body, Key: noticeKey(id, kind, seq)}
+	})
+	m.count("notices_" + kind)
+	// broadcastLocked took the next seq whether or not a page listens.
+	return pushPayload{Title: title, Body: body, Task: id, Kind: kind, Key: noticeKey(id, kind, m.seq), Badge: m.needsYouLocked()}
+}
+
+// pushNotice sends payload to every subscribed browser.
+func (m *Manager) pushNotice(payload pushPayload) {
+	if m.push.send(m.ctx, payload) {
+		m.count("notices_pushed")
+	}
 }
 
 // maxPageID bounds the id a page names its streams with.
@@ -254,12 +270,34 @@ func (m *Manager) SetViewing(page, task string) {
 	defer m.mu.Unlock()
 	for sub := range m.subs {
 		if sub.page == page {
-			sub.viewing = task
+			sub.viewing, sub.visible = task, task != ""
 		}
 	}
 	if m.onScreenLocked(task) {
 		m.markReadLocked(m.sessions[task])
 	}
+}
+
+// setVisible records that page is visible, also when it shows no Task, until
+// its next SetViewing.
+func (m *Manager) setVisible(page string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for sub := range m.subs {
+		if sub.page == page {
+			sub.visible = true
+		}
+	}
+}
+
+// pageVisibleLocked reports whether the owner has a visible page.
+func (m *Manager) pageVisibleLocked() bool {
+	for sub := range m.subs {
+		if sub.page != "" && sub.visible {
+			return true
+		}
+	}
+	return false
 }
 
 // onScreenLocked reports whether a visible page shows Task id.
@@ -272,13 +310,14 @@ func (m *Manager) onScreenLocked(id string) bool {
 	return false
 }
 
-// handleViewing is POST /api/viewing with {"page","task"}: the Task a
-// visible page shows ("" for none), so it is read and its notices are not
-// pushed.
+// handleViewing is POST /api/viewing with {"page","task","visible"}: the Task
+// a visible page shows ("" for none), so it is read and its notices are not
+// pushed, and whether the page is visible, which an older page leaves out.
 func (s *Server) handleViewing(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Page string `json:"page"`
-		Task string `json:"task"`
+		Page    string `json:"page"`
+		Task    string `json:"task"`
+		Visible bool   `json:"visible"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -288,6 +327,9 @@ func (s *Server) handleViewing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.m.SetViewing(body.Page, body.Task)
+	if body.Visible {
+		s.m.setVisible(body.Page)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -335,19 +377,23 @@ func (m *Manager) needsYouLocked() int {
 	return n
 }
 
+var noticeLabels = map[string]string{
+	noticeQuestion:   "Needs answer",
+	noticePermission: "Needs permission",
+	noticeFailed:     "Error",
+	noticeFinished:   "Finished",
+}
+
+// noticeName is the Thread as a notice names it.
+func noticeName(s *webSession) string { return clipNotice(cmp.Or(s.name, s.title, "New thread")) }
+
 // noticeText is the notice's title, "<Thread>: <state label>" in the words
 // the Thread list uses, and its body, for a Thread that needs the owner: the
 // question, or a permission's kind with the first words of its command. A
 // notice also passes the browser's push service and shows on a locked
 // screen, so arguments, paths and addresses stay in UAM.
 func noticeText(s *webSession, kind string, ask *Ask) (title, body string) {
-	label := map[string]string{
-		noticeQuestion:   "Needs answer",
-		noticePermission: "Needs permission",
-		noticeFailed:     "Error",
-		noticeFinished:   "Finished",
-	}[kind]
-	title = clipNotice(cmp.Or(s.name, s.title, "New thread")) + ": " + label
+	title = noticeName(s) + ": " + noticeLabels[kind]
 	if ask != nil && (kind == noticeQuestion || kind == noticePermission) {
 		body = ask.Title
 		if words := commandWords(s.askCommand); kind == noticePermission && words != "" {
@@ -413,11 +459,15 @@ type pushSubscription struct {
 }
 
 // pushFile is web-push.json in the config directory, owner-only: the VAPID
-// key pair, generated once, and the subscribed browsers.
+// key pair, generated once, the subscribed browsers and what they were told.
 type pushFile struct {
 	PublicKey     string             `json:"public_key"`
 	PrivateKey    string             `json:"private_key"`
 	Subscriptions []pushSubscription `json:"subscriptions,omitempty"`
+	// FullDisks are the full disks that were announced and have no space yet
+	// (disk_low.go). DiskFull is their record from before they had names.
+	FullDisks []string `json:"full_disks,omitempty"`
+	DiskFull  bool     `json:"disk_full,omitempty"`
 }
 
 // pushStore keeps web-push.json; it is read on first use.

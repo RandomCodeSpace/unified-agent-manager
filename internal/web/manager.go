@@ -170,6 +170,8 @@ type Manager struct {
 	review reviewState
 	// specIssues caches glab's sign-in per host for From issue (spec_issue.go).
 	specIssues specIssueProbes
+	// openIssues keeps the lists the new thread page shows (open_issues.go).
+	openIssues openIssuesCache
 
 	mu       sync.Mutex
 	infos    map[string]ProviderInfo
@@ -242,6 +244,10 @@ type Manager struct {
 	// saveError is why the latest flush failed, "" once one succeeds; the
 	// snapshot and save_status frames carry it to the browser.
 	saveError string
+	// diskLow is the disk that is nearly full, nil while there is space, and
+	// disk what its check remembers (disk_low.go).
+	diskLow *DiskLow
+	disk    diskWatch
 	// quotaKick asks the usage loop for a read; quotaTick is how often the
 	// loop checks for a due one (tests set it before Start).
 	quotaKick chan struct{}
@@ -318,6 +324,7 @@ type Manager struct {
 	usageHome          string            // set by RunDaemon before Start; empty disables local discovery
 	ownPort            string            // guarded by mu; this service's port and public hosts (never_auto.go)
 	ownHosts           []string
+	address            DaemonState // guarded by mu; where a browser opens this service
 	// routines is the routine scheduler (routines.go).
 	routines routineState
 	// backups is the backup or restore under way and the passphrase tries
@@ -362,6 +369,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		creating:       map[string]chan struct{}{},
 		subs:           map[*Subscriber]struct{}{},
 		now:            time.Now,
+		disk:           diskWatch{read: readFolderDisk, first: diskFirst},
 		pick:           randomPick,
 		branchAt:       map[string]time.Time{},
 		quota:          map[string]*quotaCache{},
@@ -412,6 +420,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	cfg, err := m.store.Load()
 	if err != nil {
 		return fmt.Errorf("load web sessions: %w", err)
+	}
+	if err := m.features.start(); err != nil {
+		return fmt.Errorf("start the features: %w", err)
 	}
 	// The first snapshot tells the owner the state file was set aside.
 	m.noteSave(nil)
@@ -655,12 +666,14 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.wakeCreatorLocked(s)
 	}
 	m.mu.Unlock()
-	m.wg.Add(6)
+	m.wg.Add(8)
 	go m.supervise("gitlab loop", m.gitlabLoop)
 	go m.supervise("github loop", m.githubLoop)
 	go m.supervise("persist loop", m.persistLoop)
 	go m.supervise("sweep loop", m.sweepLoop)
 	go m.supervise("routine loop", m.routineLoop)
+	go m.supervise("alert loop", m.features.alerts.Run)
+	go m.supervise("disk loop", m.diskLoop)
 	if usage {
 		m.wg.Add(1)
 		go m.supervise("usage loop", m.usageLoop)

@@ -15,6 +15,8 @@ import type {
   ProviderCLI,
   ServiceStatus,
   Health,
+  Alerts,
+  AlertsChange,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -38,6 +40,8 @@ import type {
   SkillOption,
   SpecExtensionResult,
   SpecExtensions,
+  IssueStart,
+  OpenIssues,
   SpecIssue,
   SpecIssueStatus,
   SpecSuggestions,
@@ -174,6 +178,11 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     health: () => call<Health>('GET', '/api/health'),
     /** The report's file, with the checks as `health` answered them last. */
     healthReport: () => download('/api/health/report'),
+    /** Settings → Alerts: the notices sent to a web address. */
+    alerts: () => call<Alerts>('GET', '/api/alerts'),
+    changeAlerts: (body: AlertsChange) => call<Alerts>('PATCH', '/api/alerts', body),
+    /** Sends one alert to the saved address and says what happened. */
+    testAlerts: () => call<{ ok: boolean; text: string }>('POST', '/api/alerts/test', {}),
     sessionStats: (scan = false) =>
       call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
     /** Settings → Backups: the list, the run in progress and the size estimate. */
@@ -207,8 +216,8 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     pushKey: () => call<{ public_key: string }>('GET', '/api/push'),
     pushSubscribe: (subscription: PushSubscriptionJSON) => call<void>('POST', '/api/push/subscribe', subscription),
     pushUnsubscribe: (endpoint: string) => call<void>('POST', '/api/push/unsubscribe', { endpoint }),
-    /** The Task this tab shows while it is visible ("" for none): the service marks it read and pushes no notice for it. */
-    viewing: (task: string) => call<void>('POST', '/api/viewing', { page: PAGE_ID, task }),
+    /** The Task this tab shows while it is visible ("" for none): the service marks it read and pushes no notice for it. A visible tab also has the line of a full disk. */
+    viewing: (task: string, visible: boolean) => call<void>('POST', '/api/viewing', { page: PAGE_ID, task, visible }),
     /** Marks these Threads as read in every browser; opening one does so by itself (`viewing`). */
     markRead: (tasks: string[]) => call<void>('POST', '/api/read', { tasks }),
 
@@ -294,6 +303,12 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
       call<SpecIssueStatus>('GET', `/api/projects/${enc(id)}/spec/issue`, undefined, false, signal),
     /** Reads one issue of the Project's GitLab project: `#128`, `128` or its address. */
     readSpecIssue: (id: string, ref: string) => call<SpecIssue>('POST', `/api/projects/${enc(id)}/spec/issue`, { ref }),
+    /** The open issues of the Project's repository; the service keeps its answer for a minute. */
+    openIssues: (id: string, signal?: AbortSignal) =>
+      call<OpenIssues>('GET', `/api/projects/${enc(id)}/issues`, undefined, false, signal),
+    /** Reads one open issue, for a new Thread that does `instruction` with it. */
+    readIssue: (id: string, number: number, instruction: string) =>
+      call<IssueStart>('POST', `/api/projects/${enc(id)}/issues/${number}`, { instruction }),
     /** "Not in this Project": stops offering to set a spec tool up there. */
     dismissSpecSetup: (id: string) => call<void>('POST', `/api/projects/${enc(id)}/spec`, { action: 'dismiss_setup' }),
     /** Offer again: offers to set a spec tool up in the Project again; the answer is the Project's state. */

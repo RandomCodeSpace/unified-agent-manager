@@ -139,14 +139,8 @@ type worktreeState struct {
 // parent; nil when it cannot.
 func diskInfo(dir string) *DiskInfo {
 	for {
-		var st unix.Statfs_t
-		if err := unix.Statfs(dir, &st); err == nil {
-			bsize := uint64(st.Bsize) // #nosec G115 -- a block size is never negative; its type differs per platform
-			total, free := st.Blocks*bsize, st.Bavail*bsize
-			if total == 0 {
-				return nil
-			}
-			return &DiskInfo{FreeBytes: free, TotalBytes: total, Low: float64(free) < lowDiskShare*float64(total)}
+		if space, err := statDisk(dir); err == nil {
+			return space
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -154,6 +148,20 @@ func diskInfo(dir string) *DiskInfo {
 		}
 		dir = parent
 	}
+}
+
+// statDisk is the filesystem holding dir itself; nil when it has no size.
+func statDisk(dir string) (*DiskInfo, error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(dir, &st); err != nil {
+		return nil, err
+	}
+	bsize := uint64(st.Bsize) // #nosec G115 -- a block size is never negative; its type differs per platform
+	total, free := st.Blocks*bsize, st.Bavail*bsize
+	if total == 0 {
+		return nil, nil
+	}
+	return &DiskInfo{FreeBytes: free, TotalBytes: total, Low: float64(free) < lowDiskShare*float64(total)}, nil
 }
 
 // Disk is the filesystem holding the home folder, for /api/meta.

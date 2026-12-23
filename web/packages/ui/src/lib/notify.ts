@@ -23,7 +23,8 @@ export type NotifyMode = 'push' | 'page';
 export interface Notice {
   seq: number;
   session_id: string;
-  kind: 'question' | 'permission' | 'failed' | 'finished';
+  /** `disk` is of no Thread: a disk is nearly full, which an open page says in a line (components/DiskNotice.tsx). */
+  kind: 'question' | 'permission' | 'failed' | 'finished' | 'disk';
   title: string;
   /** The question or request a Thread that needs you shows. */
   body?: string;
@@ -248,12 +249,14 @@ let viewing: string | null = null;
  */
 const reports: { open: boolean; heard?: string } = { open: false };
 
-/** Tells the service the Task this tab shows while it is visible ("" otherwise), when what it holds changed or its stream just `opened`. */
+/** Tells the service whether this tab is visible and the Task it then shows ("" otherwise), when what it holds changed or its stream just `opened`. */
 function report(opened = false): void {
-  const task = document.visibilityState === 'visible' ? (viewing ?? '') : '';
-  if (reports.open && (opened || reports.heard !== task)) {
-    reports.heard = task;
-    void api.viewing(task).catch(() => {
+  const visible = document.visibilityState === 'visible';
+  const task = visible ? (viewing ?? '') : '';
+  const state = `${visible}:${task}`;
+  if (reports.open && (opened || reports.heard !== state)) {
+    reports.heard = state;
+    void api.viewing(task, visible).catch(() => {
       reports.heard = undefined;
     });
   }
@@ -330,13 +333,14 @@ async function claim(key: string): Promise<boolean> {
 export async function handleNotice(n: Notice): Promise<void> {
   const mode = loadNotifyMode();
   if (!mode) return;
-  const target = parseNotificationTarget({ task: n.session_id });
-  if (!target) return;
-  const onScreen = () => document.visibilityState === 'visible' && viewing === n.session_id;
+  const disk = n.kind === 'disk';
+  const target = disk ? null : parseNotificationTarget({ task: n.session_id });
+  if (!target && !disk) return;
+  const onScreen = () => document.visibilityState === 'visible' && (disk || viewing === n.session_id);
   // A page that shows the Task claims the notice first, so other tabs skip it; one that opens it while waiting does too.
   if (!onScreen()) await new Promise((r) => setTimeout(r, mode === 'push' ? PUSH_GRACE_MS : 300));
   if (!loadNotifyMode() || !(await claim(n.key)) || onScreen()) return;
-  const tag = `uam-task-${n.session_id}`;
+  const tag = target ? `uam-task-${n.session_id}` : `uam-${n.session_id}`;
   const options: NotificationOptions & { renotify?: boolean } = {
     tag,
     renotify: true,
@@ -354,7 +358,8 @@ export async function handleNotice(n: Notice): Promise<void> {
     const note = new Notification(n.title, options);
     note.onclick = () => {
       note.close();
-      openTask(target);
+      if (target) openTask(target);
+      else window.focus();
     };
   } catch {
     // Notifications are unavailable here after all.

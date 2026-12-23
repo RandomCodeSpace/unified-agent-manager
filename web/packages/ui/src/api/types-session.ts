@@ -20,7 +20,7 @@ import type {
   PermissionMode,
   SessionState,
 } from './types-platform.ts';
-import type { DiffStat, GitPending, McpStatusSnapshot } from './types-workspace.ts';
+import type { DiffStat, GitPending, McpStatusSnapshot, SpecIssueRef } from './types-workspace.ts';
 
 /** A Thread's handoff at its budget (SessionSummary.handoff). */
 export interface Handoff {
@@ -136,6 +136,8 @@ export interface SessionSummary {
   diff?: DiffStat;
   /** The Task whose last message this one runs again (Run again, Try with another model); absent otherwise. */
   rerun_of?: string;
+  /** The issue on GitHub or GitLab the Task started from. */
+  issue?: SpecIssueRef;
   /** Native recorded-history lineage, separate from a last-message rerun. */
   fork_of?: string;
   fork_user_item_id?: string;

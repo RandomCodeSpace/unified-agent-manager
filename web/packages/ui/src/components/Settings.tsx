@@ -6,6 +6,7 @@ import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
 import { loadTheme } from '../lib/theme';
 import { BAR_BOX, Note, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
 import { SETTINGS_PAGES, SettingsRail, pageMatches, pagePath, settingSearch, type SettingsPage } from './SettingsNav';
+import { AlertsPage } from './settings/alerts';
 import { ArchivedPage } from './settings/archived';
 import { BackgroundAIPage, searchBackgroundAI } from './settings/background-ai';
 import { BackupsPage } from './settings/backups';
@@ -68,6 +69,7 @@ const ON_SCREEN_ONLY: readonly SettingsPage[] = [
   'session-stats',
   'backups',
   'health',
+  'alerts',
 ];
 
 /**
@@ -128,6 +130,7 @@ export function SettingsView({
   focusAccount,
   focusModels = false,
   focusSdd,
+  focusPage,
 }: Readonly<{
   onClose: () => void;
   onLogout?: () => void;
@@ -137,6 +140,8 @@ export function SettingsView({
   focusModels?: boolean;
   /** Opened on SDD with its extensions list on this Project (Manage in the Feature panel and Project settings). */
   focusSdd?: string;
+  /** Opened on this page (the full disk line's link). */
+  focusPage?: SettingsPage;
 }>) {
   const { settings, meta, loaded } = useApp();
   const { saving, error, save, saveList, saveChecked } = useSettingsSave();
@@ -164,7 +169,7 @@ export function SettingsView({
     // A custom provider's key is in Custom providers (lib/failure recovery `providers`).
     if (focusAccount) return focusAccount === 'providers' ? 'providers' : 'copilot';
     if (focusSdd) return 'sdd';
-    return null;
+    return focusPage ?? null;
   });
   // A page this server cannot fill (SDD, Backups, an account) leaves the rail; a link to it, or its open page, shows
   // Features instead.
@@ -323,6 +328,7 @@ export function SettingsView({
     'output-styles': <OutputStylesPage saving={saving} save={save} />,
     uam: <UamPage saving={saving} saveChecked={saveChecked} onScreen={visible.has('uam')} onLogout={onLogout} />,
     health: <HealthPage searching={searching} open={open} />,
+    alerts: <AlertsPage />,
     backups: <BackupsPage open={open} />,
     'session-stats': <SessionStatsPage />,
     browser: <BrowserPage theme={theme} setTheme={setTheme} motion={motion} setMotion={setMotion} />,

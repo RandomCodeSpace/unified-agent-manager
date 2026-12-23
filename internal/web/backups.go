@@ -146,6 +146,8 @@ type backupSecrets struct {
 	CustomModelKeys map[string]string `json:"custom_model_keys,omitempty"`
 	// GitLabTokens is by host.
 	GitLabTokens map[string]string `json:"gitlab_tokens,omitempty"`
+	// AlertURL is the address alerts go to.
+	AlertURL string `json:"alert_url,omitempty"`
 	// MCPConfig is the Copilot CLI's mcp-config.json, whose env and header
 	// values hold keys.
 	MCPConfig string `json:"mcp_config,omitempty"`
@@ -787,6 +789,10 @@ func stripSecrets(w store.WebSettings) (store.WebSettings, backupSecrets) {
 			plain.GitLabTokens[h.Host] = h.Token
 		}
 		h.Token, h.SealedToken = strippedSecret, ""
+	}
+	if a := &w.Alerts; a.URL != "" || a.SealedURL != "" {
+		plain.AlertURL = a.URL
+		a.URL, a.SealedURL = strippedSecret, ""
 	}
 	return w, plain
 }

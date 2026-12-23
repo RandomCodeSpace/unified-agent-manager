@@ -399,7 +399,8 @@ function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh: () => 
         <span className="flex flex-col gap-0.5">
           <span className="text-ui text-ink">Include keys and tokens</span>
           <span id={`${id}-keys`} className="text-caption text-muted">
-            Custom provider keys, GitLab tokens and MCP server settings, encrypted with a passphrase you choose.
+            Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted with a passphrase
+            you choose.
           </span>
         </span>
       </label>

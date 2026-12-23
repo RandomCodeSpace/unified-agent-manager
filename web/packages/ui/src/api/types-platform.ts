@@ -547,6 +547,13 @@ export interface ServiceStatus {
   busy_total?: number;
 }
 
+/** A disk UAM writes to that is nearly full: what UAM keeps on it, and `broken` once saving is about to fail. */
+export interface DiskLow {
+  of: 'settings' | 'worktrees' | 'settings and worktrees';
+  state: 'look' | 'broken';
+  free_bytes: number;
+}
+
 export interface DiskInfo {
   free_bytes: number;
   total_bytes: number;
@@ -720,6 +727,23 @@ export interface Health {
   checked_at: string;
   checks: HealthCheck[];
 }
+
+export type AlertFormat = 'json' | 'text' | 'ntfy';
+export type AlertKind = 'question' | 'permission' | 'failed' | 'finished';
+
+/** GET /api/alerts: the notices that also go to one web address, of which only the host is ever sent back. */
+export interface Alerts {
+  on: boolean;
+  /** Empty without an address. */
+  host: string;
+  format: AlertFormat;
+  notices: AlertKind[];
+  /** Why the saved address cannot be used. */
+  error?: string;
+}
+
+/** PATCH /api/alerts: an empty `url` removes the address and turns alerts off. */
+export type AlertsChange = Partial<Pick<Alerts, 'on' | 'format' | 'notices'>> & { url?: string };
 
 /** GET /api/worktrees: biggest first, from every folder worktrees went in. */
 export interface Worktrees {
@@ -900,6 +924,8 @@ export interface Settings {
   merge_when_green?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */
   routine_events?: boolean;
+  /** Whether the new thread page lists the open issues of the Project's GitHub or GitLab repository, read with gh or glab; absent while off, the default. */
+  open_issues?: boolean;
   /** Whether Settings → Backups makes, lists and imports backups; absent while off, the default. Off, every /api/backups route answers 404. */
   backups?: boolean;
   /** Whether Threads can message each other with `uam_send`; absent while off, the default. A Thread gets the tool when its conversation next opens. */

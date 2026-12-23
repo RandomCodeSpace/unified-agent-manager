@@ -108,7 +108,9 @@ describe('Settings → Backups', () => {
     expect(
       screen.getByText('14 Projects, 398 Threads, 6 Routines, settings, daily usage totals and SDD org files.'),
     ).toBeTruthy();
-    expect(screen.getByText(/Custom provider keys, GitLab tokens and MCP server settings, encrypted/)).toBeTruthy();
+    expect(
+      screen.getByText(/Custom provider keys, GitLab tokens, the alert address and MCP server settings, encrypted/),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         'Copilot session folders can hold secrets from conversations. The passphrase covers only keys and tokens.',

@@ -249,6 +249,7 @@ func (m *Manager) configStats() []SessionStat {
 		{"config.merge_when_green", onOff(st.MergeWhenGreen)},
 		{"config.review_feedback", onOff(st.ReviewFeedback)},
 		{"config.routine_events", onOff(st.RoutineEvents)},
+		{"config.open_issues", onOff(st.OpenIssues)},
 		{"config.handoff_evidence", onOff(st.HandoffEvidence)},
 		{"config.allow_all_launch", onOff(st.AllowAllLaunch)},
 		{"config.gitlab_auto_investigate", onOff(st.GitLabAutoInvestigate)},

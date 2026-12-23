@@ -186,7 +186,7 @@ describe('settings', () => {
     expect(pages.filter((b) => b.tabIndex === 0).map((b) => b.textContent)).toEqual(['Conversation']);
     page_('Conversation').focus();
     await user.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(page_('Projects & worktrees'));
+    expect(document.activeElement).toBe(page_('Output styles'));
     await user.keyboard('{ArrowUp}{ArrowUp}');
     expect(document.activeElement).toBe(page_('New threads'));
     await user.keyboard('{End}');
