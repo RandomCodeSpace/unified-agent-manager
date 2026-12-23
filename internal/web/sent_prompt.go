@@ -139,6 +139,7 @@ func (p *sentPrompt) recordedIn(h agentapi.History) (found, known bool) {
 func (m *Manager) resend(r interruptedTurn) {
 	s, p := r.s, r.sent
 	m.mu.Lock()
+	m.awaitQueueLocked(s)
 	if !m.canResumeLocked(&r) || !r.sentLeads() {
 		m.mu.Unlock() // the owner was here first
 		return

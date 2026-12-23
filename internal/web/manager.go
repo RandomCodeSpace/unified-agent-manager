@@ -175,6 +175,10 @@ type Manager struct {
 	// openIssues keeps the lists the new thread page shows (open_issues.go).
 	openIssues openIssuesCache
 
+	// queueSaved tells, with mu, that a removal from a queue was saved or taken
+	// back (awaitQueueLocked).
+	queueSaved *sync.Cond
+
 	mu       sync.Mutex
 	infos    map[string]ProviderInfo
 	modelsAt map[string]time.Time
@@ -388,6 +392,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		imageJobs:  make(chan imageJob, maxImageJobs),
 		reads:      make(chan struct{}, maxHistoryReads),
 	}
+	m.queueSaved = sync.NewCond(&m.mu)
 	m.glab.api = newGitLabClient(m.gitLabHostSettings)
 	for _, p := range providers {
 		if p == nil {

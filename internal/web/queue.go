@@ -54,6 +54,22 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	return out
 }
 
+// queued reports whether prompts wait in s's queue, also while the removal of
+// one is still being saved, which can put it back: nothing that waits for an
+// empty queue goes until then, and removeQueued has it look again. The caller
+// holds mu.
+func (s *webSession) queued() bool { return len(s.queue) > 0 || s.queueSaves > 0 }
+
+// awaitQueueLocked waits until every removal from s's queue is saved, or taken
+// back: what sends from the queue, or past it, has to know its prompts and
+// their order. That is short, as a send waits for the same saves. The caller
+// holds mu, which is released meanwhile.
+func (m *Manager) awaitQueueLocked(s *webSession) {
+	for s.queueSaves > 0 {
+		m.queueSaved.Wait()
+	}
+}
+
 // takenHead is the owner's prompt a drain or resend took from the queue until
 // its request is in the ledger; nil for none.
 func (s *webSession) takenHead() *QueuedPrompt {
@@ -206,10 +222,7 @@ func (m *Manager) drain(s *webSession) {
 	defer s.op.Unlock()
 	m.awaitConfirmed(s) // that message may come back before the head
 	m.mu.Lock()
-	if s.queueSaves > 0 {
-		m.mu.Unlock() // removeQueued kicks it again
-		return
-	}
+	m.awaitQueueLocked(s)
 	if reqID := m.steerablePeerLocked(s); reqID != "" {
 		m.mu.Unlock()
 		if err := m.steerQueued(s, reqID, true); err != nil {
@@ -487,6 +500,7 @@ func (m *Manager) SteerQueued(id, reqID string) error {
 func (m *Manager) sendNow(s *webSession, reqID string) error {
 	m.awaitConfirmed(s)
 	m.mu.Lock()
+	m.awaitQueueLocked(s)
 	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	if m.closed || s.removed || s.stage != StageActive || i < 0 {
 		defer m.mu.Unlock()
@@ -610,6 +624,7 @@ func (m *Manager) sendNowRefusedLocked(s *webSession, q *QueuedPrompt, joins boo
 // caller holds s.op.
 func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error {
 	m.mu.Lock()
+	m.awaitQueueLocked(s)
 	i := slices.IndexFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID })
 	switch {
 	case m.closed:
@@ -729,27 +744,38 @@ func (m *Manager) CancelQueued(id, reqID string) error {
 
 // removeQueued runs remove, which takes prompts out of the Task's queue under
 // mu, and saves the queue before it is reported. When the save fails they are
-// back in it: a restart would bring them back too. The drain takes nothing from
-// the queue meanwhile (queueSaves), so they are back before what was behind
-// them. No lock is held for the save: not mu, and not s.op, which a start of
-// the agent can hold for long.
+// back in it: a restart would bring them back too. Nothing is taken from the
+// queue meanwhile (awaitQueueLocked), so they are back before what was behind
+// them, and nothing takes the queue for empty (queued). No lock is held for the
+// save: not mu, and not s.op, which a start of the agent can hold for long.
 func (m *Manager) removeQueued(id string, remove func() error) error {
 	m.mu.Lock()
 	s := m.sessions[id]
+	if s == nil {
+		defer m.mu.Unlock()
+		return remove()
+	}
+	s.queueSaves++ // before remove: its change has what waits look at the queue
 	restore, err := m.takeQueuedLocked(s, remove)
 	if err != nil {
+		s.queueSaves--
 		m.mu.Unlock()
 		return err
 	}
-	s.queueSaves++
 	m.mu.Unlock()
 	err = m.saveState()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if s.queueSaves--; err != nil {
+	s.queueSaves--
+	m.queueSaved.Broadcast()
+	if err != nil {
 		restore()
 	}
-	m.kickDrainLocked(s)
+	m.specAutoEvaluateLocked(s)
+	m.startWaitingLocked()
+	if s.shipping() {
+		m.wakeShips()
+	}
 	if err != nil {
 		return newError(http.StatusServiceUnavailable, "the queue is as it was: uam could not save the change: %s", shortError(err))
 	}
@@ -760,9 +786,6 @@ func (m *Manager) removeQueued(id string, remove func() error) error {
 // puts them back, each at its place, with what their removal ended. The caller
 // holds mu, also for restore.
 func (m *Manager) takeQueuedLocked(s *webSession, remove func() error) (restore func(), err error) {
-	if s == nil {
-		return nil, remove()
-	}
 	queue, paused, placed, after := slices.Clone(s.queue), s.queuePaused, s.placed, s.startAfter
 	resume, notes, pairs := resumeMark{s.resumeTurn, s.stoppedWork, s.resuming}, slices.Clone(s.childNotes), maps.Clone(m.pairs)
 	if err := remove(); err != nil {

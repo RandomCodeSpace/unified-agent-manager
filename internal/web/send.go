@@ -148,6 +148,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	defer s.op.Unlock()
 	back := m.awaitConfirmed(s)
 	m.mu.Lock()
+	m.awaitQueueLocked(s)
 	if sub, ok := s.findRequest(reqID); ok {
 		m.mu.Unlock()
 		return sub, nil
@@ -199,6 +200,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		}
 	}
 	m.mu.Lock()
+	m.awaitQueueLocked(s)
 	held, err := m.holdPromptLocked(in.command)
 	if err != nil {
 		m.mu.Unlock()
@@ -469,7 +471,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	// A spec step uam queued by itself goes only while nothing took over
 	// during the open or the git wait, and after whatever else is queued.
-	if in.spec != nil && (len(s.queue) != 0 || !m.specSendableLocked(s, in.spec)) {
+	if in.spec != nil && (s.queued() || !m.specSendableLocked(s, in.spec)) {
 		m.mu.Unlock()
 		return Submission{}, errSpecOvertaken
 	}

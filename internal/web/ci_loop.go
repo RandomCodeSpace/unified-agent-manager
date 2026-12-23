@@ -101,7 +101,7 @@ func (m *Manager) idleBlockedLocked(s *webSession) string {
 		return "stopped"
 	case s.budget.Reached:
 		return "budget reached"
-	case len(s.queue) > 0:
+	case s.queued():
 		return "prompts queued"
 	case m.uamSendGuardLocked(s) != nil:
 		return blockedUnsure
