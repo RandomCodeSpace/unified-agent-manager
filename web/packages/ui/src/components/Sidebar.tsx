@@ -1,21 +1,10 @@
-import { FolderPlus, Search, X } from 'lucide-react';
-import {
-  memo,
-  startTransition,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { FolderPlus } from 'lucide-react';
+import { memo, startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CustomModel, Project, SessionSummary } from '../api';
 import { cn } from '../lib/cn';
 import { filteredProject, needsYouNow, sidebarTasks, threadTree, type ThreadActivity } from '../lib/tasks';
 import type { Connection } from '../state';
-import { BAR_ROW, Dot, ProjectBadge, Skeleton, unclearBadges, useMinuteTick } from './common';
-import { KeyHints, SearchProjects } from './ProjectPicker';
+import { BAR_ROW, Dot, Skeleton, unclearBadges, useMinuteTick } from './common';
 import { CONNECTION_TEXT, CONNECTION_TONE, ConnectionWords } from './sidebar/connection';
 import {
   CanSettleButton,
@@ -26,16 +15,15 @@ import {
   VersionMeta,
   type WorkspaceActions,
 } from './sidebar/controls';
-import { NAV, onListKeyDown } from './sidebar/keys';
+import { onListKeyDown } from './sidebar/keys';
 import { useSidebarGroups, type ListRow } from './sidebar/order';
 import { TaskRow } from './sidebar/row';
-import { ConversationHits, SPOTLIGHT_CAP } from './sidebar/search';
+import { SearchDialog } from './sidebar/search';
 import { Shelf, shelfKeys } from './sidebar/shelf';
 import { SidebarToggle } from './sidebar/toggle';
 import { ThreadLists } from './sidebar/tree';
 import { Button } from './ui/button';
 import { FLASH_MS } from './ui/collapse';
-import { CommandDialog } from './ui/dialog';
 import { UsageButton } from './UsageButton';
 
 const SHELVES_KEY = 'uam.shelves';
@@ -88,35 +76,18 @@ export const Sidebar = memo(function Sidebar({
   providerIcons?: boolean;
 }) {
   const minute = useMinuteTick();
-  // The search lives in its dialog: closed, it starts empty.
-  const [query, setQuery] = useState('');
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves);
   const list = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
   const chosen = filteredProject(projects, actions.filter);
-  // The Tasks matching q: the list's (no q) and the search's.
-  const rowsFor = useCallback(
-    (q: string): ListRow[] => {
-      return sidebarTasks(projects, sessions, actions.filter, q).map((task) => ({
+  const rows = useMemo(
+    () =>
+      sidebarTasks(projects, sessions, actions.filter, '').map((task) => ({
         key: task.id,
         task,
         project: activity.projectOf.get(task.project_id)!,
-      }));
-    },
+      })),
     [projects, sessions, actions.filter, activity.projectOf],
   );
-  const rows = useMemo(() => rowsFor(''), [rowsFor]);
-  const { searchOpen: spotlight, onSearchChange: setSpotlight } = actions;
-  // A pick moves focus to the Thread it opens, not back to the search button.
-  const picked = useRef(false);
-  // Wait for the search dialog to return focus before opening another view.
-  const afterSearch = useRef<(() => void) | null>(null);
-  const leaveSearch = (run: () => void) => {
-    afterSearch.current = run;
-    setSpotlight(false);
-  };
-  const searching = !!query.trim();
-  const matches = useMemo(() => (spotlight && searching ? rowsFor(query) : []), [spotlight, searching, rowsFor, query]);
   const { active, settled } = useSidebarGroups(rows, list);
   const unclear = unclearBadges(active.map((row) => row.project));
   const context = useMemo(
@@ -227,7 +198,7 @@ export const Sidebar = memo(function Sidebar({
 
   const conn = CONNECTION_TONE[connection];
 
-  // The list: a skeleton before the first snapshot, the invitation without a Project, the search's matches, or the Tasks with Settled under them.
+  // The list: a skeleton before the first snapshot, the invitation without a Project, or the Tasks with Settled under them.
   let body: ReactNode;
   let shelvesBody: ReactNode = null;
   if (!loaded) {
@@ -274,56 +245,6 @@ export const Sidebar = memo(function Sidebar({
     );
   }
 
-  // The search, spotlight-style: the names that match (cut at SPOTLIGHT_CAP), then the conversations that hold the words.
-  const named = searching ? matches.slice(0, SPOTLIGHT_CAP).map((r) => r.task) : [];
-  const spotlightBody = searching && (
-    <>
-      <h2 className="px-2 py-2 text-caption font-medium text-muted" aria-live="polite">
-        {matches.length ? 'Threads' : 'No thread names match'}
-      </h2>
-      <ThreadLists
-        label="Matching threads"
-        sections={threadTree(named, context)}
-        render={renderThread}
-        selectedId={selectedId}
-      />
-      <ConversationHits
-        query={query}
-        sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
-        listed={new Set(named.map((s) => s.id))}
-      />
-    </>
-  );
-  const pickProject = (id: string | null) => {
-    actions.onFilter(id);
-    if (id) setQuery('');
-    search.current?.focus();
-  };
-  const searchKeys = (event: KeyboardEvent<HTMLElement>) => {
-    const target = event.target as HTMLElement;
-    if (event.nativeEvent.isComposing) return;
-    if (target === search.current && event.key === 'Backspace' && !query && chosen) {
-      event.preventDefault();
-      pickProject(null);
-      return;
-    }
-    if (
-      event.key !== 'ArrowDown' &&
-      event.key !== 'ArrowUp' &&
-      !(target === search.current && event.key === 'Enter' && searching)
-    ) {
-      if (target.closest('[data-task-row]')) onListKeyDown(event);
-      return;
-    }
-    const results = target.closest('[data-popup]')?.querySelectorAll<HTMLElement>(`[data-scope], ${NAV}, [data-hit]`);
-    if (!results?.length) return;
-    event.preventDefault();
-    if (event.key === 'Enter') return results[0].click();
-    const index = Array.from(results).indexOf(target);
-    if (event.key === 'ArrowUp' && index <= 0) search.current?.focus();
-    else results[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
-  };
-
   return (
     <nav aria-label="Threads" className="flex h-full min-h-0 flex-col bg-rail text-body">
       {/* Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up. */}
@@ -347,70 +268,15 @@ export const Sidebar = memo(function Sidebar({
           </div>
         </div>
       </header>
-      <CommandDialog
-        open={spotlight}
-        onOpenChange={setSpotlight}
-        onClosed={() => {
-          setQuery('');
-          picked.current = false;
-          const run = afterSearch.current;
-          afterSearch.current = null;
-          run?.();
-        }}
-        initialFocus={search}
-        finalFocus={() => !picked.current}
-        label="Search threads"
-      >
-        <div className="flex items-center gap-2 border-b border-hairline px-3 text-muted">
-          <Search aria-hidden="true" className="size-4 shrink-0" />
-          {chosen && (
-            <Button
-              size="xs"
-              className="max-w-[42%] bg-tint-selected text-ink"
-              aria-label={`Clear project filter: ${chosen.name}`}
-              onClick={() => pickProject(null)}
-            >
-              <ProjectBadge badge={chosen.badge} />
-              <span className="truncate">{chosen.name}</span>
-              <X />
-            </Button>
-          )}
-          <input
-            ref={search}
-            type="search"
-            aria-label="Search threads"
-            placeholder={chosen ? 'Search threads and conversations' : 'Search projects, threads and conversations'}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={searchKeys}
-            className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge"
-          />
-        </div>
-        {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this relays arrow keys and closes the search once one opens its Thread. */}
-        <div
-          className="max-h-[min(60dvh,32rem)] overflow-y-auto overscroll-contain p-2 empty:hidden"
-          onKeyDown={searchKeys}
-          // On bubble, after the row's own click: closed in capture, the dialog can unmount before the row hears it.
-          onClick={(e) => {
-            if (!(e.target as Element).closest('[data-nav], [data-hit]')) return;
-            picked.current = true;
-            setSpotlight(false);
-          }}
-        >
-          {spotlight && (
-            <SearchProjects
-              projects={projects}
-              query={query}
-              filter={chosen?.id ?? null}
-              onPick={pickProject}
-              onEdit={(p) => leaveSearch(() => actions.onEditProject(p))}
-              onRoutines={(p) => leaveSearch(() => actions.onRoutines(p))}
-            />
-          )}
-          {spotlightBody}
-        </div>
-        <KeyHints />
-      </CommandDialog>
+      <SearchDialog
+        projects={projects}
+        sessions={sessions}
+        context={context}
+        selectedId={selectedId}
+        actions={actions}
+        chosen={chosen}
+        renderThread={renderThread}
+      />
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this only relays arrow keys between them. */}
       <div
         ref={list}
