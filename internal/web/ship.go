@@ -1226,9 +1226,10 @@ func fetchBranch(ctx context.Context, dir, branch string) error {
 }
 
 // shipAllowsLocked reports whether the owner's Ship click already allowed the
-// request ix, whatever s's mode. The caller holds mu.
+// request ix, whatever s's mode. To leave the provider's sandbox is more than
+// the click gave: the repository's hooks would leave it too. The caller holds mu.
 func (m *Manager) shipAllowsLocked(s *webSession, ix *interaction) bool {
-	return s.shipping() && ix.Kind == agentapi.InteractionPermission && ix.Cwd != "" &&
+	return s.shipping() && ix.Kind == agentapi.InteractionPermission && ix.Cwd != "" && !ix.LeavesSandbox &&
 		shipLimits{branch: s.ship.Branch, base: s.ship.Base, folder: s.workdir, cwd: ix.Cwd}.allow(ix.Command)
 }
 

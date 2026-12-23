@@ -413,12 +413,16 @@ func TestShipLosesNoCommitToAnUpdate(t *testing.T) {
 
 // ask raises a permission request for command in folder cwd and says whether
 // the Ship allowed it; one it left to the owner is denied.
-func (h *shipHost) ask(id, command, cwd string) bool {
+func (h *shipHost) ask(id, command, cwd string, change ...func(*agentapi.Interaction)) bool {
 	h.t.Helper()
-	h.conv.EmitInteraction(agentapi.Interaction{
+	request := agentapi.Interaction{
 		ID: id, Kind: agentapi.InteractionPermission, Title: "Run shell command", Command: command, Cwd: cwd, State: agentapi.InteractionPending,
 		Options: []agentapi.Option{{ID: "once", Label: "Allow once", AllowOnce: true}, {ID: "deny", Label: "Deny", Reject: true}},
-	})
+	}
+	for _, f := range change {
+		f(&request)
+	}
+	h.conv.EmitInteraction(request)
 	allowed := false
 	waitUntil(h.t, "the request "+command, func() bool {
 		d := detail(h.t, h.m, h.id)
@@ -436,6 +440,34 @@ func (h *shipHost) ask(id, command, cwd string) bool {
 		}
 	}
 	return allowed
+}
+
+// The click does not stand above the provider's policy: a push it wants a
+// person for, or one to run outside its sandbox, stays with the owner.
+func TestShipLeavesAPolicysRequestToTheOwner(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []store.Mode{store.ModeSafe, store.ModeAssisted} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			h := newShipHost(t, true)
+			h.ship(true)
+			waitUntil(t, "the message", func() bool { return len(sentTexts(h.conv)) == 1 })
+			h.conv.EmitTurn(agentapi.TurnWorking, "")
+			h.m.mu.Lock()
+			h.m.sessions[h.id].mode = mode
+			h.m.mu.Unlock()
+			push := "git push -u origin " + h.branch
+			if !h.ask("plain", push, h.wt) {
+				t.Fatal("the push was not allowed")
+			}
+			if h.ask("policy", push, h.wt, func(ix *agentapi.Interaction) { ix.Options[0].AllowOnce = false }) {
+				t.Error("allowed what the policy leaves to a person")
+			}
+			if h.ask("sandbox", push, h.wt, func(ix *agentapi.Interaction) { ix.LeavesSandbox = true }) {
+				t.Error("allowed to leave the sandbox")
+			}
+		})
+	}
 }
 
 // In Safe and in Assisted the click allows the plain commands of a Ship in
