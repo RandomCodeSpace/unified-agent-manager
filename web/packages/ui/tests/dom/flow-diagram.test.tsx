@@ -6,6 +6,7 @@ import { ApiContext } from '../../src/ApiContext';
 import { SessionContext } from '../../src/components/common';
 import { DiagramCard } from '../../src/components/Diagram';
 import FlowDiagram from '../../src/components/FlowDiagram';
+import { drawnHeight, keepDrawnHeight } from '../../src/lib/diagramHeights';
 import type { FlowGraph } from '../../src/lib/flowGraph';
 import { layoutFlow } from '../../src/lib/flowLayout';
 import { applyTheme } from '../../src/lib/theme';
@@ -447,5 +448,65 @@ describe('React Flow view', () => {
     const figure = screen.getByRole('figure', { name: 'Diagram' });
     expect(figure.getAttribute('aria-busy')).toBe('false');
     expect(figure.querySelector('[data-spinner]')).toBeNull();
+  });
+});
+
+describe('height before the drawing', () => {
+  const heightOf = (el: Element | null | undefined) => Number.parseFloat((el as HTMLElement)?.style.height);
+  /** The card's body: what stands under its header. */
+  const body = () => screen.getByRole('button', { name: 'Copy code' }).parentElement!.nextElementSibling;
+
+  test('a diagram drawn before stands at its height from the start', async () => {
+    const source = 'flowchart TD\n  a[One] --> b[Two] --> c[Three] --> d[Four]';
+    card(source);
+    const figure = await screen.findByRole('figure', { name: 'Diagram' });
+    await waitFor(() => expect(within(figure).getByText('Four')).toBeTruthy());
+    const drawn = heightOf(figure);
+    expect(drawn).toBeGreaterThan(120);
+    expect(drawnHeight(source)).toBe(drawn);
+    cleanup();
+    card(source);
+    expect(heightOf(screen.queryByRole('figure', { name: 'Diagram' }) ?? body())).toBe(drawn);
+  });
+
+  test('one far from the view is measured while the page is idle, without being drawn; one it cannot read keeps the least height', async () => {
+    const Native = globalThis.IntersectionObserver;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(0, 5000, 640, 120));
+    try {
+      const source = 'flowchart TD\n  a[Far] --> b[Away] --> c[Below] --> d[Fold]';
+      card(source);
+      expect(heightOf(body())).toBe(120);
+      await waitFor(() => expect(heightOf(body())).toBeGreaterThan(120));
+      expect(drawnHeight(source)).toBe(heightOf(body()));
+      expect(screen.queryByRole('figure', { name: 'Diagram' })).toBeNull();
+      cleanup();
+
+      const broken = 'graph TD; A-->';
+      card(broken, {}, 's1');
+      await new Promise((r) => setTimeout(r, 300));
+      expect(heightOf(body())).toBe(120);
+      expect(drawnHeight(broken)).toBeUndefined();
+    } finally {
+      rect.mockRestore();
+      vi.stubGlobal('IntersectionObserver', Native);
+    }
+  });
+
+  test('a Mermaid image drawn before keeps its room until it is drawn again; another view chosen shows as it comes', () => {
+    const source = 'stateDiagram-v2\n  Idle --> Busy';
+    keepDrawnHeight(source, 260);
+    card(source);
+    expect(heightOf(body())).toBe(260);
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }));
+    expect(body()?.textContent).toContain('Idle --> Busy');
   });
 });

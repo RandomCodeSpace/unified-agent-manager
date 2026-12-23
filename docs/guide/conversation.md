@@ -161,6 +161,8 @@ where available to move nodes and **Reset layout** to undo those moves.
 Switch to **Static** or **Source** to check the original. Some diagrams
 use the Utility model for conversion, which can miss details. If drawing
 fails, use the source and any parse error to request a correction.
+A diagram seen before takes its height at once, so the text under it
+stays in place.
 
 Copy a code block to get its text. Raw HTML in replies stays inert. For
 an interactive HTML report, ask the agent to save it as a file.

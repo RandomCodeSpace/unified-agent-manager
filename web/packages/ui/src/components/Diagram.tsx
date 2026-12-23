@@ -1,17 +1,20 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import type { ApiClient } from '../api';
 import { cn } from '../lib/cn';
 import { DiagramError, errorReason, renderDiagram, svgDataUrl, type Rendered } from '../lib/diagram';
+import { drawnHeight, keepDrawnHeight } from '../lib/diagramHeights';
 import { usePreview } from '../lib/previewContext';
 import { useScheme } from '../lib/theme';
 import { Lightbox } from './Attachments';
-import { CodeBlock, Note, SessionContext, Spinner } from './common';
+import { CodeBlock, DRAWN_BLOCK, Note, SessionContext, Spinner } from './common';
 import { Button } from './ui/button';
 import type { ReactNode } from 'react';
 import type { FlowEdgeState, FlowGraph, FlowNodeState, FlowVariant } from '../lib/flowGraph';
 
 const FlowDiagram = lazy(() => import('./FlowDiagram'));
+/** The card's height before a diagram never drawn here is laid out (FlowDiagram's least). */
+const LEAST_HEIGHT = 120;
 
 type View = 'flow' | 'mermaid' | 'code';
 const VIEW_LABELS: Record<View, string> = { flow: 'Diagram', mermaid: 'Static', code: 'Source' };
@@ -124,6 +127,32 @@ export function DiagramCard({
     observer.observe(el);
     return () => observer.disconnect();
   }, [near, ready, view]);
+  // The height kept is that of the view the card opens in.
+  const kept = useMemo(() => drawnHeight(source), [source]);
+  const [measured, setMeasured] = useState<number>();
+  const reserved = chosen ? undefined : (kept ?? measured);
+  const keepHeight = useCallback((height: number) => !chosen && keepDrawnHeight(source, height), [chosen, source]);
+  // A card still far from the view is measured once the page is idle, so it has its height before the reader gets to it.
+  useEffect(() => {
+    const el = flowSlot.current;
+    if (near || !ready || view !== 'flow' || reserved || !el) return;
+    let on = true;
+    const measure = async () => {
+      const { flowHeight } = await import('./FlowDiagram');
+      const height = on && (await flowHeight(source, el.clientWidth || 640, variant));
+      if (!on || !height) return;
+      keepDrawnHeight(source, height);
+      setMeasured(height);
+    };
+    // One it cannot measure keeps the least height; drawing it says why.
+    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 200));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const handle = idle(() => void measure().catch(() => {}));
+    return () => {
+      on = false;
+      cancel(handle);
+    };
+  }, [near, ready, view, reserved, source, variant]);
   // The SVG carries the scheme's colours, so a scheme change renders it again.
   const scheme = useScheme();
 
@@ -145,8 +174,13 @@ export function DiagramCard({
   const pending = ready && view === 'mermaid' && !rendered && !error;
   const url = rendered ? svgDataUrl(rendered.svg) : '';
 
+  const drawn = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (url && view === 'mermaid' && drawn.current) keepHeight(drawn.current.offsetHeight);
+  }, [url, view, keepHeight]);
   const image = rendered && view === 'mermaid' && (
     <button
+      ref={drawn}
       type="button"
       className="block w-full cursor-zoom-in px-3 py-3 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 animate-fade-in"
       aria-label="Open diagram"
@@ -175,7 +209,9 @@ export function DiagramCard({
         height={rendered.height}
         alt="Diagram"
         decoding="async"
-        className="mx-auto block h-auto max-h-[480px] w-auto max-w-full object-contain"
+        // At most 480px tall. The width is set, so the box has its size before the image has loaded.
+        style={{ width: Math.min(rendered.width, (480 * rendered.width) / rendered.height) }}
+        className="mx-auto block h-auto max-w-full"
       />
     </button>
   );
@@ -183,9 +219,11 @@ export function DiagramCard({
     ready &&
     view === 'flow' &&
     (near ? (
-      <Suspense fallback={<div className="h-[120px]" />}>
+      <Suspense fallback={<div style={{ height: reserved ?? LEAST_HEIGHT }} />}>
         <FlowDiagram
           source={source}
+          reserve={reserved}
+          onHeight={keepHeight}
           onUnavailable={unavailable}
           convert={convert}
           variant={variant}
@@ -196,9 +234,9 @@ export function DiagramCard({
         />
       </Suspense>
     ) : (
-      <div ref={flowSlot} className="h-[120px]" />
+      <div ref={flowSlot} style={{ height: reserved ?? LEAST_HEIGHT }} />
     ));
-  const renderedDiagram = Boolean(flow || image);
+  const body = flow || image || (pending && reserved ? <div style={{ height: reserved }} /> : undefined);
   const views: View[] = flowable ? ['flow', 'mermaid', 'code'] : ['mermaid', 'code'];
   const toggle = ready && (
     <div role="group" aria-label="View" className="flex items-center gap-0.5">
@@ -214,7 +252,7 @@ export function DiagramCard({
       <CodeBlock
         language="mermaid"
         text={source}
-        className={renderedDiagram ? 'rounded-none border-y border-hairline bg-transparent shadow-none' : undefined}
+        className={body ? DRAWN_BLOCK : undefined}
         head={
           <>
             {pending && <Spinner className="border-muted" />}
@@ -222,7 +260,7 @@ export function DiagramCard({
             {toggle}
           </>
         }
-        body={flow || image || undefined}
+        body={body}
         foot={
           view === 'mermaid' &&
           (error || failed) && (

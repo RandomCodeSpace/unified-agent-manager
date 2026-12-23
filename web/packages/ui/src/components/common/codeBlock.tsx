@@ -2,6 +2,7 @@ import { Check, Copy } from 'lucide-react';
 import { Suspense, createContext, lazy, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
+import { drawnHeight } from '../../lib/diagramHeights';
 import { fenceTable } from '../../lib/fence-table';
 import type { HighlightTree } from '../../lib/highlight';
 import { fenceClosed } from '../../lib/markdown';
@@ -12,6 +13,8 @@ import { VisualBoundary } from '../VisualBoundary';
 import { Button } from '../ui/button';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from '../ui/menu';
 
+/** A code block that shows a drawn diagram: hairlines above and below on the canvas, no well. */
+export const DRAWN_BLOCK = 'rounded-none border-y border-hairline bg-transparent shadow-none';
 const DiagramCard = lazy(() => import('../Diagram').then((m) => ({ default: m.DiagramCard })));
 
 /**
@@ -224,8 +227,21 @@ export function MermaidBlock({
   const { text, streaming } = useContext(MdContext);
   const ready =
     !streaming || !position || fenceClosed(text, position.start.offset ?? 0, position.end.offset ?? text.length);
+  // While the card's code loads, one drawn before already takes its height.
+  const height = ready ? drawnHeight(source) : undefined;
   return (
-    <Suspense fallback={<CodeBlock language="mermaid">{children}</CodeBlock>}>
+    <Suspense
+      fallback={
+        <CodeBlock
+          language="mermaid"
+          text={source}
+          className={height ? DRAWN_BLOCK : undefined}
+          body={height ? <div style={{ height }} /> : undefined}
+        >
+          {children}
+        </CodeBlock>
+      }
+    >
       <DiagramCard source={source} ready={ready}>
         {children}
       </DiagramCard>
