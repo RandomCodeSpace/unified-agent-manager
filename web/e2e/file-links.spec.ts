@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState, toggleDetails, turnDetails } from './harness';
+import { PNG } from './composer-helpers';
 import { yolo } from './transcript-helpers';
 import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 
@@ -126,14 +127,20 @@ test("the links of a removed worktree open the same files in the project's folde
     '<!doctype html><link rel="stylesheet" href="style.css"><h1>Site title</h1>\n',
   );
   fs.writeFileSync(path.join(workdir, 'site', 'style.css'), 'h1 { color: rgb(200, 0, 0) }\n');
+  fs.writeFileSync(path.join(workdir, 'site', 'shot.png'), PNG);
   git(workdir, 'add', '-A');
   git(workdir, 'commit', '-qm', 'site');
   const tree = path.join(workdir, '.worktrees', 'uam-name-files');
-  model.reply('name files', `See \`site/style.css\`, \`${tree}/README.md:1\`, \`index.html\` and \`docs/none.md\`.`);
+  model.reply(
+    'name files',
+    `See \`site/style.css\`, \`${tree}/README.md:1\`, \`index.html\` and \`docs/none.md\`.\n\n![the shot](site/shot.png)`,
+  );
   expect((await startWorktreeThread(page, project, 'name files')).path).toBe(tree);
   await expect(threadState(page, 'Finished')).toBeVisible();
   const conv = conversation(page);
-  const file = (name: string) => conv.getByRole('link', { name: `Open ${name}`, exact: true });
+  // What it is called once the worktree is gone, too.
+  let place = '';
+  const file = (name: string) => conv.getByRole('link', { name: `Open ${name}${place}`, exact: true });
   await file('site/style.css').click();
   const panel = page.getByRole('complementary', { name: /^Preview / });
   await expect(panel).toContainText('color: rgb');
@@ -143,6 +150,7 @@ test("the links of a removed worktree open the same files in the project's folde
   await page.getByRole('menuitem', { name: /^Settle/ }).click();
   await expect.poll(() => worktrees(workdir)).toEqual([]);
   await page.reload();
+  place = ", from the project's folder";
   const from = "From the project's folder. The thread's worktree was removed.";
   await file('site/style.css').click();
   await expect(panel).toContainText('color: rgb');
@@ -153,14 +161,19 @@ test("the links of a removed worktree open the same files in the project's folde
   await expect(panel.getByText(from)).toBeVisible();
   await file('site/index.html').click();
   await expect(panel.getByText(from)).toBeVisible();
-  // The page's own files come from the same folder, and so does its download.
-  await expect(panel.locator('iframe').contentFrame().getByRole('heading', { name: 'Site title' })).toHaveCSS(
-    'color',
-    'rgb(200, 0, 0)',
-  );
+  // The page asked for the style sheet beside it, and did not get it: its link opens that one file.
+  const title = panel.locator('iframe').contentFrame().getByRole('heading', { name: 'Site title' });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await expect(panel.getByText('Only this file is open. The page does not have the files beside it.')).toBeVisible();
   const download = await panel.getByRole('link', { name: 'Download' }).getAttribute('href');
   expect(await page.evaluate((url) => fetch(url!).then((r) => r.text()), download)).toContain('Site title');
   await expect(conv.locator('code', { hasText: 'docs/none.md' })).toBeVisible();
+  // An image of the reply comes from there, too, and says so when it is opened.
+  const shot = conv.getByRole('img', { name: 'the shot' });
+  await expect.poll(() => shot.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await conv.getByRole('button', { name: 'Open the shot' }).click();
+  await expect(page.getByRole('dialog', { name: 'the shot' }).getByText(from)).toBeVisible();
 });
 
 test('a name that several files have offers them in a menu, and nothing opens before the choice', async ({
@@ -268,6 +281,7 @@ test('every file link is one chip that keeps the height of its line: in prose, a
       '| File | State |\n| --- | --- |\n| `store/store.go` | new |',
     ].join('\n\n'),
   );
+  await page.setViewportSize({ width: 1440, height: 900 });
   await startThread(page, project, 'write the store');
   await yolo(page, uam.api);
   await expect(threadState(page, 'Finished')).toBeVisible();
@@ -300,7 +314,7 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   await expect(chip).toHaveCSS('padding-left', codePadding as string);
 
   await expect(line('The folder').getByRole('button')).toHaveText(['store/', 'uam-run.logtemporary']);
-  await expect(line('The folder').getByRole('link', { name: 'Open README.md' })).toHaveText('the guide');
+  await expect(line('The folder').getByRole('link', { name: 'the guide, open README.md' })).toHaveText('the guide');
   await expect(line('Two entries').getByRole('link')).toHaveText(['web/index.ts', 'store/index.ts']);
   await expect(conv.getByRole('table').getByRole('link', { name: 'Open store/store.go' })).toHaveText('store.go');
 
@@ -316,8 +330,20 @@ test('every file link is one chip that keeps the height of its line: in prose, a
   await step.click({ position: { x: 4, y: 12 } });
   await expect(step).toHaveAttribute('aria-expanded', 'true');
 
+  // The work column names it with that chip as well, and its rows are as high as the one without a file under them.
+  const work = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Changes' });
+  const changed = work.getByRole('button', { name: /^store\/store\.go/ });
+  await expect(changed.locator('[data-row-file] > [aria-hidden]')).toHaveText('store.go');
+  expect(Math.round((await changed.locator('[data-row-file]').boundingBox())!.height)).toBe(23);
+  const rows = await work
+    .getByRole('listitem')
+    .evaluateAll((all) => all.map((li) => li.getBoundingClientRect().height));
+  expect(Math.max(...rows)).toBeLessThan(29);
+
   // On a phone a long name is cut in its middle, and a finger has 44px, with the line as high as before.
   await page.setViewportSize({ width: 390, height: 844 });
+  // The sidebar leaves its column a moment after the window is narrow.
+  await expect(page.getByRole('button', { name: /^Show sidebar/ })).toBeVisible();
   const cut = line('The long one').getByRole('link');
   await expect(cut).toHaveText(long);
   const [head, tail] = [cut.getByText(/^a-component/), cut.getByText(/\.tsx$/).last()];
