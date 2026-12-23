@@ -78,17 +78,21 @@ minutes for the list to refresh. Set a starting choice across Projects in
 ## Model visibility
 
 Use **Settings → Models & AI → Models** to hide models from pickers.
-Existing Threads keep their selections and can still run hidden models. If
-you hide the default model of **Settings → Threads → New threads**, new
-Threads start on Fusion, or on the first model shown, until you show it
-again or pick another default. The New threads page says so and offers
-both. New models appear automatically. Hiding a model doesn't prevent
-spending on it.
+Existing Threads keep their selections and can still run hidden models.
+The top of the model menu then says **You hid this model** and opens that
+page. If you hide the default model of **Settings → Threads → New
+threads**, new Threads start on Fusion, or on the first model shown, until
+you show it again or pick another default. The New threads page says so
+and offers both. New models appear automatically. Hiding a model doesn't
+prevent spending on it.
 
 ## Effort
 
-Choose an explicit model to see supported effort levels. **Default**
-leaves the level to Copilot. Fusion offers its own levels subject to plan
+Open the model menu. The track under the list has a stop for each effort
+level that the chosen model supports, from faster to more thorough. Press
+a stop, or use the arrow keys and Enter. **Default** takes your choice
+back and leaves the level to Copilot. A level your plan does not have is
+off, with the reason under the track. Fusion offers its own levels subject to plan
 and policy, and its cost depends on the models it selects. Check the
 [[guide/usage-and-budgets#Usage and credits|per-request estimate]] before
 switching. Changes made during a turn travel with the draft and take effect
@@ -96,8 +100,8 @@ when its queued turn starts.
 
 ## Context size
 
-Open the effort menu to choose a larger prompt window where supported.
-Long context can cost more. Changes take effect between turns. Switching
+Under the effort, choose a larger prompt window where the model supports
+one. Long context can cost more. Changes take effect between turns. Switching
 models resets unsupported effort and size choices to **Default**.
 
 ## Agent
@@ -167,7 +171,7 @@ addresses unavailable to your browser. Verify the address before choosing
    models appear in the composer.
 5. Under each chat model, expand **Reasoning effort** and select the levels
    the model accepts. Leave them unchecked to keep the provider default.
-   After saving, choose a level in the composer's effort menu or in
+   After saving, choose a level in the composer's model menu or in
    **Settings → Threads → New threads**. **None** requests no reasoning and is
    available only with Responses. These levels apply to chat turns.
 

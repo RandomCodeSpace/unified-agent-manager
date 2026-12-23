@@ -16,12 +16,12 @@ covers:
 
 # Usage and budgets
 
-The **Tools** panel opens from the last rows of the composer's settings
-chip. Use **Tools → Context** to see how much the model can still read,
-**Tools → Usage** to manage one Thread's spending, and **Usage** beside
-Settings to compare token costs across models. The **Usage** button shows
-your remaining allowance, active AI calls and the number of Threads
-running local tools.
+The **Tools** panel opens from the context ring in the composer, or from
+**…** before the first context report. Use **Tools → Context** to see how
+much the model can still read, **Tools → Usage** to manage one Thread's
+spending, and **Usage** beside Settings to compare token costs across
+models. The **Usage** button shows your remaining allowance, active AI
+calls and the number of Threads running local tools.
 
 ## Context usage
 
