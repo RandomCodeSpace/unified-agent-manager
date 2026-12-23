@@ -21,6 +21,7 @@ import {
   PendingSection,
   Section,
   SwitchRow,
+  onCount,
   SETTINGS_SEGMENTS,
   type AddSetting,
   type SearchSources,
@@ -38,9 +39,7 @@ const FEATURE_KEYS = [
   'backups',
 ] as const;
 
-export function featuresSummary(settings: Settings): string {
-  return `${FEATURE_KEYS.filter((k) => settings[k]).length} of ${FEATURE_KEYS.length} on`;
-}
+export const featuresSummary = (settings: Settings) => onCount(settings, FEATURE_KEYS);
 
 /** The SDD workflows chosen in Features: Spec Kit, OpenSpec or both (each is on while absent). */
 type SddWorkflows = 'speckit' | 'openspec' | 'both' | '';

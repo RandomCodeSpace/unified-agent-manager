@@ -148,8 +148,9 @@ names can appear.
 
 ## Background AI
 
-**Settings → Models & AI → Background AI** lets you choose a Utility model
-and limit automatic calls across Threads. **Cheapest** is the default.
+**Settings → Models & AI → Background AI** lets you choose the Utility model
+and the [[guide/copilot#Decision model|Decision model]], and limit the calls
+of both across Threads. The Utility model is **Cheapest** by default.
 Choose **None** to disable Utility model calls. Titles, suggested replies, memory
 notes and decisions such as classifying a CI failure or checking a title
 can spend credits.

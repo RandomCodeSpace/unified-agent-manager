@@ -403,11 +403,11 @@ export function BranchPrefixField({
 function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: number }>) {
   const other = Math.max(0, disk.total_bytes - disk.free_bytes - worktrees);
   const width = (n: number) => `${(n / disk.total_bytes) * 100}%`;
-  const legend = (swatch: string, label: string, value: number) => (
+  const legend = (swatch: string, label: string, value?: number) => (
     <span className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn('size-2.5 rounded-xs', swatch)} />
       {label}
-      <span className="text-ink tabular-nums">{sizeText(value)}</span>
+      {value !== undefined && <span className="text-ink tabular-nums">{sizeText(value)}</span>}
     </span>
   );
   return (
@@ -441,11 +441,7 @@ function DiskCard({ disk, worktrees }: Readonly<{ disk: DiskInfo; worktrees: num
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted">
         {legend('bg-accent', 'UAM worktrees', worktrees)}
         {legend('bg-hairline-strong', 'Everything else', other)}
-        {legend(
-          disk.low ? 'bg-warning-wash ring-1 ring-warning' : 'bg-sunken ring-1 ring-hairline-strong',
-          'Free',
-          disk.free_bytes,
-        )}
+        {legend(disk.low ? 'bg-warning-wash ring-1 ring-warning' : 'bg-sunken ring-1 ring-hairline-strong', 'Free')}
       </div>
     </section>
   );
@@ -492,11 +488,8 @@ function WorktreeList({
             {RULE}
           </HelpTip>
         </div>
-        <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted" title={list.root}>
-          {list.root}
-        </span>
         {list.worktrees.length > 0 && (
-          <span className="text-ui text-body tabular-nums">
+          <span className="ml-auto text-ui text-body tabular-nums">
             {list.worktrees.length} {list.worktrees.length === 1 ? 'worktree' : 'worktrees'} · {measuring && '≥ '}
             {worktreeSizeText(total)}
           </span>

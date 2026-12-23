@@ -1,9 +1,10 @@
 import { useApi } from '../ApiContext';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { describeError, type TokenPrice, type TokenPriceCatalog } from '../api';
+import { cn } from '../lib/cn';
 import { useApp } from './common';
 import { Field } from './TaskDefaults';
-import { Button } from './ui/button';
+import { Button, coarseHit } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
@@ -207,7 +208,10 @@ export function TokenPricing() {
         <p className="text-meta text-muted">
           Prices from LiteLLM (
           <a
-            className="underline underline-offset-2"
+            className={cn(
+              "relative inline-block underline underline-offset-2 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-['']",
+              coarseHit,
+            )}
             href={`https://github.com/BerriAI/litellm/blob/${catalog.commit}/model_prices_and_context_window.json`}
             target="_blank"
             rel="noreferrer"

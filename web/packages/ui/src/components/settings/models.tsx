@@ -1,66 +1,12 @@
-import { type Model, type ProviderInfo, type Settings } from '../../api';
+import type { Model, Settings } from '../../api';
 import { MODEL_PRICE_UNIT, modelCostLine } from '../../lib/cost';
 import { customProviders, type CustomProvider } from '../../lib/customModels';
 import { byModelName } from '../../lib/models';
 import { Note, useApp } from '../common';
-import { Field } from '../TaskDefaults';
 import { TokenPricing } from '../TokenPricing';
 import { Button } from '../ui/button';
-import { Select } from '../ui/select';
 import { Switch } from '../ui/switch';
-import { PendingSection, Section, type AddSetting, type Catalog, type SettingsSave } from './parts';
-
-function DecisionSelect({
-  providers,
-  settings,
-  disabled,
-  onChange,
-}: Readonly<{ providers: ProviderInfo[]; settings: Settings; disabled: boolean; onChange: (value: string) => void }>) {
-  const active = settings.decision_model ?? '';
-  const first = providers.find((p) => p.available && p.capabilities.decision_model);
-  const items = [
-    { value: '', label: first ? `Account default · ${first.capabilities.decision_model}` : 'Account default' },
-    ...providers.flatMap((p) =>
-      (p.capabilities.decision_models ?? []).map((m) => ({
-        value: `${p.name}/${m.id}`,
-        label: `${p.display_name} · ${m.name}`,
-        disabled: !p.available,
-      })),
-    ),
-    ...(settings.custom_models ?? [])
-      .filter((m) => m.role)
-      .map((m) => ({
-        value: `custom:${m.name}/${m.model_id}`,
-        label: `${m.name} · ${m.display_name || m.model_id}`,
-        disabled: m.key_present === false,
-      })),
-  ];
-  if (!items.some((item) => item.value === active))
-    items.push({ value: active, label: `${active} (unavailable)`, disabled: true });
-  const unavailable = providers.find((p) => p.capabilities.decision_unavailable)?.capabilities.decision_unavailable;
-  return (
-    <Field
-      id="decision-model"
-      label="Decision model"
-      hint="Icon suggestions send the project name only when no local icon is found. CI failure classification and settle checks send CI details or thread excerpts."
-    >
-      <Select
-        id="decision-model"
-        aria-label="Decision model"
-        items={items}
-        value={active}
-        disabled={disabled}
-        onValueChange={onChange}
-      />
-      {!first && !active && unavailable && (
-        <Note tone="warn">
-          Decision API unavailable: {unavailable}. CI failure classification and settle checks need a decision model.
-          Project icons use a local choice.
-        </Note>
-      )}
-    </Field>
-  );
-}
+import { CatalogError, PendingSection, Section, type AddSetting, type Catalog, type SettingsSave } from './parts';
 
 /** The page's groups of models. Custom providers own their display groups, but Copilot still owns their selection IDs and visibility settings. */
 export function modelGroups(meta: Catalog, settings: Settings) {
@@ -118,8 +64,9 @@ export function ModelsPage({
   save,
   onScreen,
 }: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { onScreen: boolean }>) {
-  const { settings, meta, metaError, loaded, refreshMeta } = useApp();
+  const { settings, meta, metaError, loaded } = useApp();
   const catalogPending = !meta && !metaError;
+  const groups = modelGroups(meta, settings);
   return (
     <>
       {!loaded || catalogPending ? (
@@ -130,21 +77,9 @@ export function ModelsPage({
           title="Models"
           help="Hidden models leave the selection menus. Threads already using one keep it. New models appear automatically."
         >
-          {metaError && (
-            <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1">Could not load the model catalog: {metaError}</span>
-              <Button size="sm" variant="secondary" onClick={refreshMeta}>
-                Retry
-              </Button>
-            </Note>
-          )}
-          <DecisionSelect
-            providers={meta?.providers ?? []}
-            settings={settings}
-            disabled={saving}
-            onChange={(decision_model) => void save({ decision_model })}
-          />
-          {modelGroups(meta, settings).map((p) => {
+          <CatalogError />
+          {meta && groups.length === 0 && <Note>No models are available.</Note>}
+          {groups.map((p) => {
             const hidden = settings.hidden_models?.[p.owner] ?? [];
             return (
               <div key={p.key} role="group" aria-label={`${p.label} models`} className="flex flex-col gap-1">

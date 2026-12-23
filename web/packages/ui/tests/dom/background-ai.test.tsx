@@ -113,14 +113,27 @@ describe('Background AI', () => {
     expect(card.getByRole('status').textContent).toMatch(/^Background AI is paused until tomorrow/);
   });
 
-  test('the Utility model help and both pause notices name only the jobs UAM still runs', async () => {
+  test('each background model says what uses it; the pause notices name only the jobs UAM still runs', async () => {
     const { card, user } = await backgroundAI();
-    const select = within(screen.getByRole('region', { name: 'Utility model' })).getByRole('combobox', {
-      name: 'GitHub Copilot utility model',
-    });
-    expect(document.getElementById(select.getAttribute('aria-describedby')!)?.textContent).toBe(
-      "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams and investigate failed GitLab pipelines. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.",
+    const described = (name: string) =>
+      card
+        .getByRole('combobox', { name })
+        .getAttribute('aria-describedby')!
+        .split(' ')
+        .map((id) => document.getElementById(id)!);
+    const [uses, help] = described('GitHub Copilot utility model');
+    expect(uses.textContent).toBe(
+      'Writes titles, suggested replies, names, notes, drafts and diagrams, and investigates failed GitLab pipelines.',
     );
+    expect(uses.classList.contains('sr-only')).toBe(false);
+    expect(help.textContent).toBe(
+      "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.",
+    );
+    const [decides, sends] = described('Decision model');
+    expect(decides.textContent).toBe(
+      'Checks titles and finished Threads, names what failed in a GitLab pipeline, starts spec steps and picks Project icons.',
+    );
+    expect(sends.textContent).toMatch(/settle checks send CI details or thread excerpts/);
     expect(card.getByRole('status').textContent).toMatch(
       /^Background AI is paused until tomorrow \(midnight on the server, .+ here\)\. Until then new threads keep their first message as the title, and other background AI calls are skipped\. Raise the limit to resume now\.$/,
     );

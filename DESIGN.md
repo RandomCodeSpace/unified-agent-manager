@@ -45,7 +45,8 @@ rest in place, and rarer actions are in the row's menu.
 ## Confirmations
 
 Red is for the button that confirms a loss, and for **Stop**. A button or menu
-entry that opens the confirmation looks as those beside it.
+entry that opens the confirmation looks as those beside it, or quieter: in
+Settings, what signs out, unlinks, removes or deletes has no fill.
 
 [[guide/approvals-and-safety#Approvals and questions]] · [[guide/approvals-and-safety#Never automatic]]
 
@@ -53,5 +54,9 @@ entry that opens the confirmation looks as those beside it.
 
 Labels and help write UAM in letters. The mark is for the logo and for what
 UAM itself says or does in a conversation.
+
+A page has the settings of one topic and does not repeat its title or its
+group. In the list of a phone, the second line of a page is its state in at
+most about 40 characters, or it is absent.
 
 [[guide/settings]] · [[guide/approvals-and-safety#Terminal]]

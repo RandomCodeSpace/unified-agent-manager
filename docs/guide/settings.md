@@ -88,6 +88,10 @@ Search for the feature in **Find a setting** to turn it back on.
 - **Commits & pull requests** holds UAM's own
   [[guide/copilot#Copilot configuration|rules for commits and pull requests]].
   They apply to every Project.
+- **Pipelines & reviews** has what UAM does by itself with a Thread's branch:
+  send failed pipelines or review comments back, merge when green, and
+  investigate failed GitLab pipelines. Each switch is off by default. See
+  [[guide/agents-and-automation#Failed pipelines]].
 
 ## SDD
 
@@ -159,16 +163,16 @@ host has `glab` signed in. See [[guide/spec-tools#From a GitLab issue]].
 
 ## Models & AI
 
-Use **Models** for picker visibility and token prices, **Custom providers**
-for your own endpoint, and [[guide/usage-and-budgets#Background AI]] to
-choose the Utility model, limit calls or investigate a pause.
+Use **Models** for picker visibility and token prices, and **Custom
+providers** for your own endpoint. **Background AI** has the two models UAM
+uses itself, the Utility model and the
+[[guide/copilot#Decision model|Decision model]], with their daily limit and
+their log. See [[guide/usage-and-budgets#Background AI]].
 
 ## Accounts
 
 Use **GitHub Copilot** for [[guide/copilot#GitHub Copilot sign-in|sign-in]],
-CLI updates and runtime restarts. Its **Pipelines and reviews** controls
-let repository events start work or trigger a merge. See
-[[guide/agents-and-automation#Failed pipelines]]. Use [[guide/git-and-gitlab|GitLab]]
+CLI updates and runtime restarts. Use [[guide/git-and-gitlab|GitLab]]
 to configure and check access per host.
 
 ## Replies

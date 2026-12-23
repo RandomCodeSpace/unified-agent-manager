@@ -4,9 +4,9 @@ import { useApi } from '../../ApiContext';
 import { describeError, type Settings, type SettingsPatch } from '../../api';
 import type { Motion } from '../../lib/motion';
 import type { Theme } from '../../lib/theme';
-import { Skeleton, useApp } from '../common';
+import { Note, Skeleton, useApp } from '../common';
 import { SETTINGS_PAGES, type settingSearch } from '../SettingsNav';
-import { ROW_GRID, Row, SectionActionSlot } from '../TaskDefaults';
+import { Row, SectionActionSlot } from '../TaskDefaults';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
@@ -17,16 +17,13 @@ export const SETTINGS_SEGMENTS =
   'h-auto min-h-7 w-fit max-w-full pointer-coarse:h-auto pointer-coarse:min-h-11 [&_[role=radio]]:px-1.5 [&_[role=radio]]:whitespace-normal';
 
 /**
- * One titled group inside the Settings dialog.
- * A card that is one switch or one select takes it as `control`: the title labels it, in the rows' column system. Its
- * Add button reaches the header's right through `SectionAction`.
+ * One titled group inside the Settings dialog. Its Add button reaches the header's right through `SectionAction`.
  */
 export function Section({
   id,
   title,
   subtitle,
   help,
-  control,
   hidden = false,
   children,
 }: Readonly<{
@@ -34,34 +31,10 @@ export function Section({
   title: string;
   subtitle?: string;
   help?: ReactNode;
-  control?: ReactNode;
   hidden?: boolean;
   children?: ReactNode;
 }>) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const heading = (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      {/* A page's own title: a phone shows it in the sheet's head already (`data-page-title`, hidden there). */}
-      <div
-        data-page-title={(!control && SETTINGS_PAGES.some((p) => p.label === title)) || undefined}
-        className={control ? 'flex min-h-8 items-center gap-1' : 'flex items-center gap-1'}
-      >
-        <h2
-          id={`${id}-title`}
-          tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
-          className="text-display-sm text-ink"
-        >
-          {title}
-        </h2>
-        {help && (
-          <HelpTip label={title} id={`${id}-help`}>
-            {help}
-          </HelpTip>
-        )}
-      </div>
-      {subtitle && <p className="text-caption text-muted">{subtitle}</p>}
-    </div>
-  );
   return (
     // Plain `flex`: `not-hidden:flex` never applied (the cards stayed display block and lost their gaps); preflight keeps `[hidden]` at display none.
     <section
@@ -70,15 +43,26 @@ export function Section({
       className="flex flex-col gap-4 px-1 [&_button[role=combobox]]:w-fit [&_button[role=combobox]]:min-w-40 [&_button[role=combobox]]:max-w-80"
     >
       <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          {control ? (
-            <div className={ROW_GRID}>
-              {heading}
-              <div className="flex min-h-8 items-center">{control}</div>
-            </div>
-          ) : (
-            heading
-          )}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {/* A page's own title: a phone shows it in the sheet's head already (`data-page-title`, hidden there). */}
+          <div
+            data-page-title={SETTINGS_PAGES.some((p) => p.label === title) || undefined}
+            className="flex items-center gap-1"
+          >
+            <h2
+              id={`${id}-title`}
+              tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
+              className="text-display-sm text-ink"
+            >
+              {title}
+            </h2>
+            {help && (
+              <HelpTip label={title} id={`${id}-help`}>
+                {help}
+              </HelpTip>
+            )}
+          </div>
+          {subtitle && <p className="text-caption text-muted">{subtitle}</p>}
         </div>
         <div ref={setSlot} className="flex shrink-0 items-center gap-2 empty:hidden" />
       </div>
@@ -189,7 +173,25 @@ export function NumberRow({
   );
 }
 
+/** The model catalog did not load: the reason and a retry; nothing while it is here or on its way. */
+export function CatalogError() {
+  const { metaError, refreshMeta } = useApp();
+  if (!metaError) return null;
+  return (
+    <Note tone="error" role="alert" className="flex flex-wrap items-center gap-2">
+      <span className="min-w-0 flex-1">Could not load the model catalog: {metaError}</span>
+      <Button size="sm" variant="secondary" onClick={refreshMeta}>
+        Retry
+      </Button>
+    </Note>
+  );
+}
+
 export type Catalog = ReturnType<typeof useApp>['meta'];
+
+/** "2 of 4 on": a page of switches in the list of pages. */
+export const onCount = (settings: Settings, keys: readonly (keyof Settings)[]) =>
+  `${keys.filter((k) => settings[k]).length} of ${keys.length} on`;
 
 /** What Find a setting reads beside the pages' own words: each page adds its settings from it (`search…`). */
 export interface SearchSources {

@@ -1,16 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
-/** Opens Settings › GitHub Copilot and returns the Pipelines and reviews section. */
+/** Opens Settings › Pipelines & reviews and returns its section. */
 async function opened() {
   const view = renderApp('#settings');
-  await view.user.click(await screen.findByRole('button', { name: 'GitHub Copilot', exact: true }));
-  return { ...view, section: within(await screen.findByRole('region', { name: 'Pipelines and reviews' })) };
+  await view.user.click(await screen.findByRole('button', { name: 'Pipelines & reviews', exact: true }));
+  return { ...view, section: within(await screen.findByRole('region', { name: 'Pipelines & reviews' })) };
 }
 
-describe('Pipelines and reviews', () => {
+describe('Pipelines & reviews', () => {
   test('Send failed pipelines back to the Thread is off by default, saves on, and shows a stored on', async () => {
     const { user, section, unmount } = await opened();
     const toggle = section.getByRole('switch', { name: 'Send failed pipelines back to the Thread' });
@@ -69,5 +70,42 @@ describe('Pipelines and reviews', () => {
         section.getByRole('switch', { name: 'Merge when green' }).getAttribute('aria-describedby')!,
       )?.textContent,
     ).toMatch(/never forced, never as an admin, never past a rule/);
+  });
+
+  test('Investigate failed GitLab pipelines saves on and off', async () => {
+    const save = vi.spyOn(api, 'updateWebSettings');
+    try {
+      const { user } = renderApp('#settings');
+      const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
+      await user.click(rail.getByRole('button', { name: 'Pipelines & reviews' }));
+      const toggle = await screen.findByRole('switch', { name: 'Investigate failed GitLab pipelines' });
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      await user.click(toggle);
+      await waitFor(() => expect(save).toHaveBeenLastCalledWith({ gitlab_auto_investigate: true }));
+      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+      await waitFor(() => expect(toggle.hasAttribute('data-disabled')).toBe(false));
+      await user.click(toggle);
+      await waitFor(() => expect(save).toHaveBeenLastCalledWith({ gitlab_auto_investigate: false }));
+      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  test('a rejected automatic setting restores its saved value and explains the failure', async () => {
+    const save = vi
+      .spyOn(api, 'updateWebSettings')
+      .mockRejectedValueOnce(new Error('The setting could not be persisted.'));
+    try {
+      const { user } = renderApp('#settings');
+      const rail = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
+      await user.click(rail.getByRole('button', { name: 'Pipelines & reviews' }));
+      const toggle = await screen.findByRole('switch', { name: 'Investigate failed GitLab pipelines' });
+      await user.click(toggle);
+      expect((await screen.findByRole('alert')).textContent).toContain('The setting could not be persisted.');
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+    } finally {
+      save.mockRestore();
+    }
   });
 });

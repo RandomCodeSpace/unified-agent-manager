@@ -7,12 +7,13 @@ import type { Theme } from '../../lib/theme';
 import { purposeLabel } from '../../lib/utility';
 import { diskLowText, percentFree, sizeText } from '../../lib/worktrees';
 import type { PageAttention, SettingsPage } from '../SettingsNav';
-import { titledProviders, utilityModelName } from './background-ai';
+import { titledProviders, utilityModelInUse } from './background-ai';
 import { accountProviders } from './copilot';
 import { featuresSummary } from './features';
 import { modelGroups } from './models';
 import { newThreadsSummary } from './new-tasks';
 import type { Catalog } from './parts';
+import { pipelinesSummary } from './pipelines';
 
 /** What needs the user, marked on its page in the rail. */
 export function pageAttention({
@@ -58,40 +59,40 @@ function accountSummary(accounts: ProviderInfo[], cliUpdate: ProviderInfo['cli_u
   return [signed, cliUpdate && `CLI ${cliUpdate} available`].filter(Boolean).join(' · ');
 }
 
-/** The current values under each page's name in the phone's list. */
+/** Custom providers' line: the one provider by name, several by number; none without one. */
+function providersSummary(settings: Settings): string | undefined {
+  const configured = customProviders(settings.custom_models ?? []);
+  if (!configured.length) return undefined;
+  const models = configured.reduce((n, p) => n + p.models.length, 0);
+  const who = configured.length === 1 ? configured[0].name : `${configured.length} providers`;
+  return `${who} · ${models} ${models === 1 ? 'model' : 'models'}`;
+}
+
+/**
+ * The state under each page's name in the phone's list, in about 40 characters. A page with no state worth the line has
+ * none: its name is enough.
+ */
 export function pageSummary({
   settings,
   meta,
   theme,
 }: Readonly<{ settings: Settings; meta: Catalog; theme: Theme }>): Partial<Record<SettingsPage, string>> {
   const utility = titledProviders(meta).at(0);
-  const cliUpdate = meta?.providers.find((p) => p.cli_update)?.cli_update;
-  const configured = customProviders(settings.custom_models ?? []);
   const menuModels = modelGroups(meta, settings).flatMap((g) => g.models.map((m) => ({ owner: g.owner, id: m.id })));
-  const utilityChoice = utility ? (settings.title_model?.[utility.name] ?? '') : '';
-  const customCount = configured.reduce((n, p) => n + p.models.length, 0);
-  const customNoun = customCount === 1 ? 'model' : 'models';
   return {
+    features: featuresSummary(settings),
     'new-tasks': newThreadsSummary(meta, settings),
-    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'} · Suggested replies ${settings.suggest_replies === false ? 'off' : 'on'} · Child hand-offs ${settings.handoff_evidence ? 'on' : 'off'} · Retry failed turns ${settings.failure_retry ? 'on' : 'off'}`,
+    composer: `Enter while running: ${settings.send_default === 'steer' ? 'Send now' : 'After this turn'}`,
+    worktrees: meta?.disk && `${sizeText(meta.disk.free_bytes)} free · ${percentFree(meta.disk)}%`,
+    pipelines: pipelinesSummary(settings),
     models: meta
       ? `${menuModels.filter((m) => !settings.hidden_models?.[m.owner]?.includes(m.id)).length} of ${menuModels.length} in the menus`
       : undefined,
-    'background-ai': utility && `Utility model: ${utilityModelName(utility, utilityChoice)}`,
-    copilot: [
-      accountSummary(accountProviders(meta), cliUpdate),
-      `Failed pipelines sent back ${settings.ci_fix_loop ? 'on' : 'off'}`,
-      `Review comments sent back ${settings.review_feedback ? 'on' : 'off'}`,
-      `Merge when green ${settings.merge_when_green ? 'on' : 'off'}`,
-    ]
-      .filter(Boolean)
-      .join(' · '),
-    providers: configured.length
-      ? `${configured.map((p) => p.name).join(', ')} · ${customCount} ${customNoun}`
-      : 'None added',
+    'background-ai': utility && `Utility model: ${utilityModelInUse(utility, settings)}`,
+    providers: providersSummary(settings),
+    copilot: accountSummary(accountProviders(meta), meta?.providers.find((p) => p.cli_update)?.cli_update),
+    'output-styles': settings.output_style || "Copilot's own",
     uam: meta?.service && `Running ${meta.service.running}`,
-    features: featuresSummary(settings),
     browser: `Theme: ${{ light: 'Light', dark: 'Dark', system: 'Match system' }[theme]}`,
-    worktrees: meta?.disk && `${sizeText(meta.disk.free_bytes)} free · ${percentFree(meta.disk)}%`,
   };
 }

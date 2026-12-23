@@ -6,9 +6,6 @@ import { onListKeyDown } from './sidebar/keys';
 import { rowClass } from './ui/button';
 import { Input } from './ui/input';
 
-/** Where a group's settings are kept: the server's after its rail heading, the others' under each of its pages. */
-export type SettingsScope = 'service' | 'browser';
-
 /**
  * The Settings pages, in groups (DESIGN.md Settings view). `keywords` are words a page holds that its label does not
  * say, for Find a setting.
@@ -17,171 +14,152 @@ export const SETTINGS_GROUPS = [
   {
     // One page of its own, first in the rail without a heading: the switch of each major feature.
     label: 'Features',
-    scope: 'service',
     pages: [
       {
         id: 'features',
         label: 'Features',
-        blurb: 'Turn major features on or off. Off hides their settings and keeps your choices.',
         keywords:
-          'feature features switch on off enable disable spec-driven development sdd spec kit speckit openspec workflow workflows check gate command messaging message messages threads each other uam_send autopilot unattended event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore',
+          'feature features switch on off enable disable spec-driven development sdd spec kit speckit openspec workflow workflows check gate command messaging message messages threads each other uam_send autopilot unattended event events trigger triggers routines issue label pipeline terminal shell access backup backups export import restore major',
       },
     ],
   },
   {
     label: 'Threads',
-    scope: 'service',
     pages: [
       {
         id: 'new-tasks',
         label: 'New threads',
-        blurb: 'The model, effort, mode and compaction a new thread starts with.',
         keywords: 'model effort reasoning context size long mode safe compact compaction threshold default start',
       },
       {
         id: 'composer',
         label: 'Conversation',
-        blurb: 'What Enter does while a thread runs, suggested replies, retries, and direct Thread requests.',
         keywords:
-          'composer enter send now after this turn queue steer suggest suggested replies provider icons brand sidebar keyboard high risk launch goal retry failed turns rate limit context full child children handoff hand-off evidence checks merge conflict conflicts',
+          'composer enter send now after this turn queue steer suggest suggested replies provider icons brand sidebar keyboard high risk launch goal retry failed turns rate limit context full child children handoff hand-off evidence checks merge conflict conflicts thread direct requests',
       },
       {
         id: 'worktrees',
         label: 'Projects & worktrees',
-        blurb: 'Where projects and worktrees go, and the disk worktrees use.',
         keywords:
           'default project location folder folders directory home path worktree worktrees disk space free size branch branches prefix name remove clean settle',
       },
       {
         id: 'sdd',
         label: 'SDD',
-        blurb: 'The org files UAM adds when it sets up Spec Kit or OpenSpec in a Project.',
         keywords:
-          'spec-driven development spec kit speckit specify openspec constitution extension catalogs config yaml org organization defaults setup file path address https download',
+          'spec-driven development spec kit speckit specify openspec constitution extension catalogs config yaml org organization defaults setup file path address https download files project',
       },
       {
         id: 'archived',
         label: 'Archived',
-        blurb: 'Archived threads, read-only until you unarchive them.',
-        keywords: 'archive archived read-only delete export run again old threads',
+        keywords: 'archive archived read-only delete export run again old threads unarchive',
       },
       {
         id: 'git',
         label: 'Commits & pull requests',
-        blurb: 'Rules agents follow when they commit and open pull or merge requests.',
         keywords:
-          'git commit commits message conventional pull request pr merge request mr title description co-author coauthor co-authored-by trailer attribution rules',
+          'git commit commits message conventional pull request pr merge request mr title description co-author coauthor co-authored-by trailer attribution rules agents',
+      },
+      {
+        id: 'pipelines',
+        label: 'Pipelines & reviews',
+        keywords:
+          'pipeline ci checks actions failed fix loop back investigate investigation automatic utility gh glab github gitlab review comments feedback merge green squash pull request pr merge request mr',
       },
     ],
   },
   {
     label: 'Models & AI',
-    scope: 'service',
     pages: [
       {
         id: 'models',
         label: 'Models',
-        blurb: 'The models the menus offer, the ones subagents may use, and token prices.',
         keywords:
-          'hide show hidden visible menu subagent subagents fallback allow list token costs price prices usd dollars tokens cost cache input output estimate',
+          'hide show hidden visible menu subagent subagents fallback allow list token costs price prices usd dollars tokens cost cache input output estimate offer menus',
       },
       {
         id: 'background-ai',
         label: 'Background AI',
-        blurb: "UAM's own AI calls: titles, suggested replies and drafts.",
-        keywords: 'utility model cheapest none titles title daily limit calls budget paused credits log',
+        keywords:
+          'utility model cheapest none titles title daily limit calls budget paused credits log suggested replies drafts decision settle check classification icon retitle',
       },
       {
         id: 'providers',
         label: 'Custom providers',
-        blurb: 'Your own OpenAI-compatible endpoints and keys.',
         keywords:
-          'byom api key keys endpoint openai compatible base url provider ollama environment variable custom models',
+          'byom api key keys endpoint openai compatible base url provider ollama environment variable custom models openai-compatible endpoints',
       },
     ],
   },
   {
     label: 'Accounts',
-    scope: 'service',
     pages: [
       {
         id: 'copilot',
         label: 'GitHub Copilot',
-        blurb: 'Sign-in and the Copilot CLI on the server.',
-        keywords:
-          'sign in sign out login token account link unlink cli update version pipeline pipelines ci actions failed fix loop gh review reviews comments merge green squash pull request',
+        keywords: 'sign in sign out login token account link unlink cli update version gh sign-in server',
       },
       {
         id: 'gitlab',
         label: 'GitLab',
-        blurb: 'Pipeline investigation and GitLab sign-in.',
         keywords:
-          'glab gitlab pipeline commit investigate automatic utility account host instance token personal access pat credential manager gcm environment scopes permissions expiry expires access authentication',
+          'glab gitlab account host instance token personal access pat credential manager gcm environment scopes permissions expiry expires access authentication sign-in',
       },
     ],
   },
   {
     label: 'Replies',
-    scope: 'service',
     pages: [
       {
         id: 'output-styles',
         label: 'Output styles',
-        blurb: 'How agents write their replies: tone, length and formatting.',
         keywords:
-          'output style styles tone concise brief verbose length formatting writing simplified technical english ste asd-ste100 default library',
+          'output style styles tone concise brief verbose length formatting writing simplified technical english ste asd-ste100 default library agents write',
       },
     ],
   },
   {
     label: 'Server',
-    scope: 'service',
     pages: [
       {
         id: 'uam',
         label: 'UAM and access',
-        blurb: 'The version, restarting UAM, signing out browsers, the access token and trusted domains.',
         keywords:
-          'version restart update binary access log out logout sign out session browsers lost device token domain domains trusted allow list csp intranet',
+          'version restart update binary access log out logout sign out session browsers lost device token domain domains trusted allow list csp intranet restarting signing',
       },
       {
         id: 'health',
         label: 'Health',
-        blurb: 'What works on this server, what needs a look, and a report for someone who helps.',
         keywords:
-          'doctor diagnose diagnostic diagnosis problem trouble broken status check version node git gh glab proxy certificate boot systemd disk log error report support',
+          'doctor diagnose diagnostic diagnosis problem trouble broken status check version node git gh glab proxy certificate boot systemd disk log error report support works needs look',
       },
       {
         id: 'backups',
         label: 'Backups',
-        blurb: 'Back up Projects, Threads and settings, and import them on another machine.',
-        keywords: 'backup backups export import restore move machine migrate upload download archive passphrase',
+        keywords:
+          'backup backups export import restore move machine migrate upload download archive passphrase projects settings another',
       },
       {
         id: 'session-stats',
         label: 'Session stats',
-        blurb: 'Counts from every Copilot session, to screenshot and share.',
         keywords:
-          'stats statistics usage counts sessions history prompts turns tools failures errors permissions stops screenshot feedback',
+          'stats statistics usage counts sessions history prompts turns tools failures errors permissions stops screenshot feedback copilot share',
       },
     ],
   },
   {
     label: 'This browser',
-    scope: 'browser',
     pages: [
       {
         id: 'browser',
         label: 'Appearance & alerts',
-        blurb: 'Notifications, theme and motion.',
         keywords: 'theme dark light system motion animation reduced notifications notify push alerts',
       },
     ],
   },
 ] as const satisfies readonly {
   label: string;
-  scope: SettingsScope;
-  pages: readonly { id: string; label: string; blurb: string; keywords: string }[];
+  pages: readonly { id: string; label: string; keywords: string }[];
 }[];
 
 export type SettingsPage = (typeof SETTINGS_GROUPS)[number]['pages'][number]['id'];
@@ -201,10 +179,10 @@ export function pagePath(page: Page & { group: Group }): string {
   return page.group.label === page.label ? page.label : `${page.group.label} › ${page.label}`;
 }
 
-/** Every word of the query is in the page's group, label, blurb, keywords or current values. */
+/** Every word of the query is in the page's group, label, keywords or current values. */
 export function pageMatches(page: Page & { group: Group }, query: string, summary = ''): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const text = [page.group.label, page.label, page.blurb, page.keywords, summary].join(' ').toLowerCase();
+  const text = [page.group.label, page.label, page.keywords, summary].join(' ').toLowerCase();
   return words.every((word) => text.includes(word));
 }
 
@@ -216,6 +194,15 @@ export interface SettingResult {
   option?: string;
   current?: string;
 }
+
+/** The page a setting was on before, by the setting's id: its words still qualify it, as those of its page do. */
+const FORMER_PLACES: Record<string, string> = {
+  'ci-fix-loop': 'accounts github copilot pipelines and reviews',
+  'review-feedback': 'accounts github copilot pipelines and reviews',
+  'merge-when-green': 'accounts github copilot pipelines and reviews',
+  'gitlab-auto': 'accounts gitlab',
+  'decision-model': 'models',
+};
 
 /** A page name can qualify a setting, but words from unrelated controls must never combine into a hit. */
 export function settingSearch(query: string, pages: typeof SETTINGS_PAGES) {
@@ -237,9 +224,9 @@ export function settingSearch(query: string, pages: typeof SETTINGS_PAGES) {
     const value = typeof current === 'boolean' ? (current ? 'On' : 'Off') : current;
     const path = pagePath(owner);
     const text = [label, aliases, value, ...options].join(' ').toLowerCase();
-    if (!words.some((w) => text.includes(w)) || !words.every((w) => text.includes(w) || path.toLowerCase().includes(w)))
-      return;
-    const terms = words.filter((w) => ![path, label, aliases].join(' ').toLowerCase().includes(w));
+    const place = `${path} ${FORMER_PLACES[id] ?? ''}`.toLowerCase();
+    if (!words.some((w) => text.includes(w)) || !words.every((w) => text.includes(w) || place.includes(w))) return;
+    const terms = words.filter((w) => ![place, label, aliases].join(' ').toLowerCase().includes(w));
     const option = terms.length ? options.find((o) => terms.every((w) => o.toLowerCase().includes(w))) : undefined;
     results.push({ page, path, id, label, option, current: value });
   }
@@ -406,8 +393,9 @@ export function SettingsRail({
               const on = page.id === shownPage;
               // The current values describe the row on a phone; the button's name stays the page's.
               const describedBy =
-                [list && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`].filter(Boolean).join(' ') ||
-                undefined;
+                [list && summary[page.id] && `${id}-${page.id}-values`, mark && `${id}-${page.id}-mark`]
+                  .filter(Boolean)
+                  .join(' ') || undefined;
               return (
                 <Fragment key={page.id}>
                   <button
@@ -428,13 +416,13 @@ export function SettingsRail({
                     {lead && <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />}
                     <span className={cn('flex min-w-0 flex-1 flex-col py-1', lead && 'font-medium text-ink')}>
                       <span className="truncate">{page.label}</span>
-                      {list && (
+                      {list && summary[page.id] && (
                         <span
                           id={`${id}-${page.id}-values`}
                           aria-hidden="true"
                           className="line-clamp-2 text-caption text-muted"
                         >
-                          {summary[page.id] ?? page.blurb}
+                          {summary[page.id]}
                         </span>
                       )}
                     </span>

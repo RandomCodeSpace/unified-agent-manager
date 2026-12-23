@@ -36,6 +36,7 @@ import { Chip } from '../ui/chip';
 import { Collapse } from '../ui/collapse';
 import { HelpTip } from '../ui/tooltip';
 import {
+  CatalogError,
   PendingSection,
   Section,
   SwitchRow,
@@ -328,8 +329,14 @@ export function BackgroundAI({
   );
 }
 
+const UTILITY_NOTE =
+  'Writes titles, suggested replies, names, notes, drafts and diagrams, and investigates failed GitLab pipelines.';
 const UTILITY_HELP =
-  "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams and investigate failed GitLab pipelines. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
+  "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
+const DECISION_NOTE =
+  'Checks titles and finished Threads, names what failed in a GitLab pipeline, starts spec steps and picks Project icons.';
+const DECISION_HELP =
+  'Icon suggestions send the project name only when no local icon is found. CI failure classification and settle checks send CI details or thread excerpts.';
 
 /** The Utility model menu of one provider: Cheapest (the default), None, then its visible models with their prices. */
 function UtilitySelect({
@@ -372,11 +379,49 @@ function UtilitySelect({
   );
 }
 
+/** The Decision model's choices: the account's own, each provider's, and the custom models with that role. */
+function decisionItems(providers: ProviderInfo[], settings: Settings) {
+  const active = settings.decision_model ?? '';
+  const first = providers.find((p) => p.available && p.capabilities.decision_model);
+  const items = [
+    { value: '', label: first ? `Account default · ${first.capabilities.decision_model}` : 'Account default' },
+    ...providers.flatMap((p) =>
+      (p.capabilities.decision_models ?? []).map((m) => ({
+        value: `${p.name}/${m.id}`,
+        label: `${p.display_name} · ${m.name}`,
+        disabled: !p.available,
+      })),
+    ),
+    ...(settings.custom_models ?? [])
+      .filter((m) => m.role)
+      .map((m) => ({
+        value: `custom:${m.name}/${m.model_id}`,
+        label: `${m.name} · ${m.display_name || m.model_id}`,
+        disabled: m.key_present === false,
+      })),
+  ];
+  if (!items.some((item) => item.value === active))
+    items.push({ value: active, label: `${active} (unavailable)`, disabled: true });
+  return items;
+}
+
+/** Why no Decision model answers while the account's default is chosen; undefined while one does. */
+function decisionProblem(providers: ProviderInfo[], settings: Settings): string | undefined {
+  if (settings.decision_model || providers.some((p) => p.available && p.capabilities.decision_model)) return undefined;
+  return providers.find((p) => p.capabilities.decision_unavailable)?.capabilities.decision_unavailable;
+}
+
 /** The Utility model's name for a provider's choice: None, a model by ID (its name when the catalog lists it), or Cheapest. */
-export function utilityModelName(utility: ProviderInfo, choice: string): string {
+function utilityModelName(utility: ProviderInfo, choice: string): string {
   if (choice === UTILITY_NONE) return 'None';
   if (choice) return utility.models.find((m) => m.id === choice)?.name ?? choice;
   return cheapestLabel(utility);
+}
+
+/** The Utility model that answers now: the chosen one, else the cheapest by name. */
+export function utilityModelInUse(utility: ProviderInfo, settings: Settings): string {
+  const choice = settings.title_model?.[utility.name] || utility.cheapest_model;
+  return choice ? utilityModelName(utility, choice) : 'none priced';
 }
 
 /** The providers whose models can be the Utility model. */
@@ -400,6 +445,15 @@ export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSo
       ],
     );
   }
+  const decisions = decisionItems(meta?.providers ?? [], settings);
+  add(
+    'background-ai',
+    'decision-model',
+    'Decision model',
+    'settle checks title ci failure classification project icon spec step',
+    decisions.find((d) => d.value === (settings.decision_model ?? ''))?.label,
+    decisions.map((d) => d.label),
+  );
   add('background-ai', 'utility-limit-input', 'Daily limit (calls)', 'budget credits');
   add('background-ai', 'utility-unlimited', 'No daily limit', 'unlimited budget', !!settings.utility_unlimited);
   add(
@@ -423,84 +477,80 @@ export function BackgroundAIPage({
   }
 >) {
   const { settings, meta, metaError, loaded } = useApp();
-  const catalogPending = !meta && !metaError;
+  if (!loaded) return <PendingSection id="background-ai" title="Background AI" label="Loading settings…" />;
+  const providers = meta?.providers ?? [];
   const titled = titledProviders(meta);
+  const problem = decisionProblem(providers, settings);
   return (
-    loaded && (
-      <>
-        {/* One provider (the usual case): the card's title labels its select and the provider is the secondary line; several get a row each, named by provider. */}
-        {catalogPending ? (
-          <PendingSection id="utility" title="Utility model" label="" />
-        ) : (
-          titled.length > 0 && (
-            <Section
-              id="utility"
-              title="Utility model"
-              help={titled.length === 1 ? UTILITY_HELP : undefined}
-              subtitle={titled.length === 1 ? titled[0].display_name : undefined}
-              control={
-                titled.length === 1 ? (
-                  <UtilitySelect
-                    provider={titled[0]}
-                    settings={settings}
-                    saving={saving}
-                    describedBy="utility-help"
-                    onSave={(patch) => void save(patch)}
-                  />
-                ) : undefined
-              }
-            >
-              {titled.length === 1 && titled[0].utility_note && (
+    <Section
+      id="background-ai"
+      title="Background AI"
+      help="UAM's own AI calls. Each one costs AI credits. The log keeps every call for 30 days."
+    >
+      <CatalogError />
+      {!meta && !metaError ? (
+        <Skeleton label="Loading the model catalog…" rows={2} />
+      ) : (
+        <>
+          {titled.map((p) => (
+            <Fragment key={p.name}>
+              <Row
+                id={`utility-${p.name}`}
+                label={titled.length === 1 ? 'Utility model' : `Utility model · ${p.display_name}`}
+                note={UTILITY_NOTE}
+                help={UTILITY_HELP}
+              >
+                <UtilitySelect
+                  provider={p}
+                  settings={settings}
+                  saving={saving}
+                  describedBy={`utility-${p.name}-note utility-${p.name}-help`}
+                  onSave={(patch) => void save(patch)}
+                />
+              </Row>
+              {p.utility_note && (
                 <Note tone="warn" role="status">
-                  {titled[0].utility_note}
+                  {p.utility_note}
                 </Note>
               )}
-              {titled.length > 1 &&
-                titled.map((p) => (
-                  <Fragment key={p.name}>
-                    <Row id={`utility-${p.name}`} label={p.display_name} help={UTILITY_HELP}>
-                      <UtilitySelect
-                        provider={p}
-                        settings={settings}
-                        saving={saving}
-                        describedBy={`utility-${p.name}-help`}
-                        onSave={(patch) => void save(patch)}
-                      />
-                    </Row>
-                    {p.utility_note && (
-                      <Note tone="warn" role="status">
-                        {p.utility_note}
-                      </Note>
-                    )}
-                  </Fragment>
-                ))}
-            </Section>
-          )
-        )}
-        <Section
-          id="background-ai"
-          title="Background AI"
-          help="UAM's own AI calls on the Utility model: thread titles, suggested replies, and agent, skill and hook drafts. Each one costs AI credits. Every call is kept here for 30 days."
-        >
-          <SwitchRow
-            id="retitle-threads"
-            label="Retitle Threads as they change"
-            help="Every third reply, the Decision model checks the title and the Utility model rewrites it when it no longer fits."
-            checked={!!settings.retitle_threads}
-            disabled={saving}
-            onChange={(retitle_threads) => void save({ retitle_threads })}
-          />
-          <BackgroundAI
-            limitSetting={settings.utility_daily_limit}
-            unlimited={!!settings.utility_unlimited}
-            saving={saving}
-            onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })}
-            onSaveUnlimited={(utility_unlimited) => save({ utility_unlimited })}
-            onPaused={onPaused}
-            onPausedPurposes={onPausedPurposes}
-          />
-        </Section>
-      </>
-    )
+            </Fragment>
+          ))}
+          <Row id="decision" label="Decision model" note={DECISION_NOTE} help={DECISION_HELP}>
+            <Select
+              id="decision-model"
+              aria-label="Decision model"
+              aria-describedby="decision-note decision-help"
+              items={decisionItems(providers, settings)}
+              value={settings.decision_model ?? ''}
+              disabled={saving}
+              onValueChange={(decision_model) => void save({ decision_model })}
+            />
+          </Row>
+          {problem && (
+            <Note tone="warn">
+              Decision API unavailable: {problem}. CI failure classification and settle checks need a decision model.
+              Project icons use a local choice.
+            </Note>
+          )}
+        </>
+      )}
+      <SwitchRow
+        id="retitle-threads"
+        label="Retitle Threads as they change"
+        help="Every third reply, the Decision model checks the title and the Utility model rewrites it when it no longer fits."
+        checked={!!settings.retitle_threads}
+        disabled={saving}
+        onChange={(retitle_threads) => void save({ retitle_threads })}
+      />
+      <BackgroundAI
+        limitSetting={settings.utility_daily_limit}
+        unlimited={!!settings.utility_unlimited}
+        saving={saving}
+        onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })}
+        onSaveUnlimited={(utility_unlimited) => save({ utility_unlimited })}
+        onPaused={onPaused}
+        onPausedPurposes={onPausedPurposes}
+      />
+    </Section>
   );
 }
