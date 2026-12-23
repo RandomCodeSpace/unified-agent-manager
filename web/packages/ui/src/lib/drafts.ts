@@ -98,6 +98,41 @@ function stored(key: string, sent?: string): Draft | null {
 
 export const readDraft = (key: string): Draft | null => stored(key, sending.get(key)?.text);
 
+/** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept while watched. */
+const unsent = new Map<string, boolean>();
+const watchers = new Set<() => void>();
+const holds = (d: Draft | null) => !!d && (!!d.text.trim() || d.files.length > 0 || d.attachments.length > 0);
+/** Tells the watchers when `key` starts or stops holding something, not on each write. */
+function note(key: string, has = holds(readDraft(key))) {
+  if (unsent.get(key) === has) return;
+  unsent.set(key, has);
+  for (const changed of watchers) changed();
+}
+
+/** Whether the Thread has something typed that was not sent; a message on its way is no draft. */
+export function hasDraft(taskId: string): boolean {
+  const key = draftKey(taskId);
+  let has = unsent.get(key);
+  if (has === undefined) unsent.set(key, (has = holds(readDraft(key))));
+  return has;
+}
+
+/** Calls `changed` when a Thread's `hasDraft` does, also by another tab, until the returned call. */
+export function watchDrafts(changed: () => void): () => void {
+  if (!watchers.size) globalThis.addEventListener?.('storage', otherTab);
+  watchers.add(changed);
+  return () => {
+    watchers.delete(changed);
+    if (watchers.size) return;
+    globalThis.removeEventListener?.('storage', otherTab);
+    unsent.clear();
+  };
+}
+
+function otherTab({ key }: StorageEvent) {
+  if (key?.startsWith(DRAFT_PREFIX)) note(key);
+}
+
 export function writeDraft(key: string, draft: Draft): void {
   if (draftForgotten(key)) return;
   const raw = serializeDraft(draft);
@@ -106,6 +141,7 @@ export function writeDraft(key: string, draft: Draft): void {
   try {
     if (raw) localStorage.setItem(key, raw);
     else localStorage.removeItem(key);
+    note(key, holds(draft) && draft.text !== sending.get(key)?.text);
   } catch {
     /* The draft lives in state until the next write. */
   }
@@ -126,6 +162,7 @@ export const joinDrafts = (sent: Draft, typed: Draft | null): Draft => ({
  */
 export function draftSent(key: string, sent: Draft) {
   sending.set(key, sent);
+  note(key);
   return (gone: boolean, end: { left: Draft } | { why: string }) => {
     if (sending.get(key) === sent) sending.delete(key);
     const typed = gone ? stored(key, sent.text) : null;
@@ -133,7 +170,7 @@ export function draftSent(key: string, sent: Draft) {
       if (!typed) writeDraft(key, end.left);
       return;
     }
-    if (!gone) return;
+    if (!gone) return note(key);
     const take = takers.get(key);
     if (take) take(sent, end.why);
     else writeDraft(key, joinDrafts(sent, typed));

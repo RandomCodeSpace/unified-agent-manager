@@ -14,6 +14,7 @@ import { canRename, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button, rowClass as baseRowClass } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
+import { DraftMark } from './draftMark';
 import { NAV, navRows } from './keys';
 import { ContextActions, useLazyContextMenu } from '../ui/contextMenu';
 
@@ -303,6 +304,8 @@ export function TaskRowContent({
         </span>
       )}
       {providers && <ProviderStack use={providers} selected={selected} />}
+      {/* Beside the state, never in its place; the open Thread shows its box. */}
+      {!selected && <DraftMark id={session.id} />}
       <span
         data-slot=""
         className={cn(
@@ -478,6 +481,7 @@ export const TaskRow = memo(function TaskRow({
                 <ProjectBadge badge={project.badge} />
                 <span className="sr-only">{project.name}, </span>
                 <TaskTitle session={s} className={cn('min-w-0 flex-1 truncate', selected && 'font-semibold')} />
+                {!selected && <DraftMark id={s.id} />}
               </>
             ) : (
               <TaskRowContent

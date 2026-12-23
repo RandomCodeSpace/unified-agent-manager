@@ -80,7 +80,8 @@ At the right are the branch, **Stop** while a turn runs, and Send.
 
 A message can have 256 KiB. On the first line, Up brings back earlier messages,
 without their files. Escape returns to your draft. UAM keeps the draft of a
-Thread, with uploaded files, when you reload the page. You can type while a Thread
+Thread, with uploaded files, when you reload the page. A pencil in the sidebar marks a
+Thread with a draft. You can type while a Thread
 still loads. Send waits until it has loaded.
 
 ## Work column
