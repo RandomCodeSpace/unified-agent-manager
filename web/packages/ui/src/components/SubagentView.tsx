@@ -31,8 +31,11 @@ const threadName = (session: SessionDetail) => taskName(session) || 'this thread
 /** One glyph for every subagent level, in the trail's 16px identity box. */
 const AgentGlyph = () => <Workflow aria-hidden="true" className="size-4 shrink-0 text-muted" />;
 const SEP = <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />;
-/** A level above gives way first, down to its glyph: the name of the subagent on screen is the one to read. */
-const YIELD = 'min-w-7 shrink-999';
+/**
+ * A level above gives way first, down to its glyph: the name of the subagent on screen is the one to read. The factor is
+ * this large because the name's own share must round to nothing: a fraction of a pixel less already cuts it with a "…".
+ */
+const YIELD = 'min-w-7 shrink-99999';
 /** A crumb: a ghost `sm` Button, kept to its 6px inset and the `ui` regular weight. */
 const CRUMB = `flex justify-start overflow-hidden px-1.5 font-normal pointer-coarse:min-h-11 ${YIELD}`;
 
@@ -79,7 +82,7 @@ export function SubagentBar({
   ];
   return (
     <header className={BAR_ROW}>
-      <div role="group" aria-label={`State: ${word}`} className={BAR_BOX}>
+      <div role="group" aria-label={`State: ${word}`} className={cn(BAR_BOX, '@container/bar')}>
         {/* A phone gives the drawer's toggle to ←: the Thread it returns to has it. */}
         {!phone && leading}
         <Tip label={`Back to ${name} · Esc`}>
@@ -130,7 +133,9 @@ export function SubagentBar({
             className="flex h-7 min-w-0 items-center gap-1.5 px-1.5 text-ui font-medium text-ink"
           >
             {!phone && <AgentGlyph />}
-            <span className="truncate">{agentName(s)}</span>
+            <span className="truncate" title={agentName(s)}>
+              {agentName(s)}
+            </span>
             {phone && (
               <span className="flex size-4 shrink-0 items-center justify-center">
                 <SubagentMark status={s.status} />
@@ -148,18 +153,21 @@ export function SubagentBar({
               </span>
               {word}
             </span>
-            <span aria-hidden="true" className="text-faint">
-              ·
+            {/* A narrow bar gives this room to the name: the work column and the agents sheet have both. */}
+            <span className="flex items-center gap-2 @max-2xl/bar:hidden">
+              <span aria-hidden="true" className="text-faint">
+                ·
+              </span>
+              {s.type && (
+                <>
+                  <span>{s.type}</span>
+                  <span aria-hidden="true" className="text-faint">
+                    ·
+                  </span>
+                </>
+              )}
+              <Took subagent={s} className="text-caption text-muted" />
             </span>
-            {s.type && (
-              <>
-                <span>{s.type}</span>
-                <span aria-hidden="true" className="text-faint">
-                  ·
-                </span>
-              </>
-            )}
-            <Took subagent={s} className="text-caption text-muted" />
           </span>
         )}
         {/* The confirmed stop; a phone keeps its glyph, so the name keeps the room. */}

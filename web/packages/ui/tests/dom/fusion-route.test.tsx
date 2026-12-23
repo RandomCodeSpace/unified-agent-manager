@@ -55,7 +55,7 @@ test('a Critique turn names its route in its details, its reviewing phase on its
     'Critic · GPT-5.6 Luna · high',
     'Revision',
   ]);
-  expect(rows[0].textContent).toMatch(/Done/);
+  expect(rows[0].textContent).toMatch(/Finished/);
   expect(rows[1].textContent).toMatch(/Reviewing/);
   // The step to come has no time and reads faint; the done one keeps how long it took.
   expect(rows[2].textContent).toContain('Runs only if the review asks for changes');

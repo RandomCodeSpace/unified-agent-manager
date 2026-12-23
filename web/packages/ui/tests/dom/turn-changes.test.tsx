@@ -86,8 +86,10 @@ test('native turn facts load only when its Changed chip opens and remain histori
   expect(await within(dialog).findByText('old.txt')).toBeTruthy();
   expect(f.read).toHaveBeenCalledTimes(1);
   expect(f.read.mock.calls[0].slice(0, 2)).toEqual(['task', 'timing']);
-  expect(dialog.textContent).toContain('As this turn left it');
-  expect(dialog.textContent).toContain('historical facts');
+  expect(dialog.textContent).toContain('The files that this turn changed, as they were when it ended.');
+  expect(dialog.textContent).toContain('They can be different now.');
+  // Plain words: nothing of how UAM keeps them.
+  expect(dialog.textContent).not.toMatch(/native|captur|histor|patch/i);
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(foot));
@@ -198,7 +200,8 @@ test('unavailable native facts never display guessed zero or fetch historical ro
   await user.click(screen.getByRole('button', { name: 'Turn actions' }));
   await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: "This turn's changes" }));
   const dialog = await screen.findByRole('dialog');
-  expect(dialog.textContent).toContain('still busy');
+  expect(dialog.textContent).toContain('Copilot still wrote the files of this turn when it ended');
+  expect(dialog.textContent).not.toMatch(/native|captur|histor/i);
   expect(f.read).not.toHaveBeenCalled();
 });
 

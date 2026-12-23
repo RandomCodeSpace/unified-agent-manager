@@ -131,7 +131,7 @@ test("a background shell is a row of the work column's Agents, streams into the 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop command' }).click();
   await expect(live).toHaveCount(0);
   await expect(agents.getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
-  await agents.getByRole('button', { name: '1 finished' }).click();
+  await agents.getByRole('button', { name: /^1 (finished|stopped)$/ }).click();
   await expect(
     agents.getByRole('button', { name: /^Background command Ticker, (stopped|failed): show its output$/ }),
   ).toBeVisible();

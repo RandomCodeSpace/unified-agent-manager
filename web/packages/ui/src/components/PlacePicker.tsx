@@ -160,7 +160,13 @@ function BranchMenu({
       rows.find((r) => r.key === `${b.remote ? 'r' : 'l'}:${b.name}`)!,
       <>
         <GitBranch aria-hidden="true" className="!size-3.5" />
-        <span className={cn('min-w-0 flex-1 truncate', on && 'font-medium text-ink')}>{b.name}</span>
+        {/* The composer cuts a long name, so the branch in use has all of it here. */}
+        <span
+          title={b.name}
+          className={cn('min-w-0 flex-1', on ? 'font-medium text-ink [overflow-wrap:anywhere]' : 'truncate')}
+        >
+          {b.name}
+        </span>
         {b.updated_at && <span className="shrink-0 text-caption text-muted">{timeAgo(b.updated_at)}</span>}
       </>,
       on,
@@ -223,6 +229,12 @@ function BranchMenu({
                 />
               </div>
               <div className={separatorClass} />
+              {switching && !!data && !listed && (
+                <p className="flex items-start gap-1.5 px-2 pt-1 text-ui font-medium text-ink">
+                  <GitBranch aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted" />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{from}</span>
+                </p>
+              )}
               {reason && (
                 <p className="flex items-start gap-1.5 px-2 pt-1 pb-1.5 text-caption text-muted">
                   <Lock aria-hidden="true" className="mt-0.5 size-3 shrink-0" />

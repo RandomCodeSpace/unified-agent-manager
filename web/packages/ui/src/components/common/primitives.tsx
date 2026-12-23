@@ -149,7 +149,7 @@ export function useOffScreen(el: HTMLElement | null): boolean {
   return off;
 }
 
-/** The sentinel `useScrolled` watches: the first child of the scroll container, taking no room. */
+/** The sentinel `useScrolled` watches: the first child of the scroll container (its last tells of more below), taking no room. */
 export function ScrollSentinel({ sentinelRef }: Readonly<{ sentinelRef: (el: HTMLElement | null) => void }>) {
   return <div ref={sentinelRef} aria-hidden="true" className="-mb-px h-px" />;
 }

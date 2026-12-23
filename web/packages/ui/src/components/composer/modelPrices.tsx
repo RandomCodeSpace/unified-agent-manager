@@ -15,6 +15,12 @@ export function pricePerMillion(model: Pick<Model, 'prices'>): { input: number |
   };
 }
 
+/** Whether a price of the model is known. */
+export const hasPrice = (model: Pick<Model, 'prices'>): boolean => {
+  const { input, output } = pricePerMillion(model);
+  return input !== null || output !== null;
+};
+
 const PRICE = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 
 /** A price cell's words: the number as short as it reads (1, 2.5, 0.25), or "Unknown" so a missing price never reads as free or as a gap. */

@@ -662,9 +662,25 @@ test("a subagent's row in the column is described by its line: what it does or n
   const running = agents.getByRole('button', { name: /^Survey templates for missing alt text and labels, running/ });
   expect(described(running)).toBeTruthy();
   await user.click(agents.getByRole('button', { name: '1 finished' }));
-  const finished = agents.getByRole('button', { name: /, completed\. Show it$/ });
+  const finished = agents.getByRole('button', { name: /, finished\. Show it$/ });
   expect(finished.hasAttribute('aria-describedby')).toBe(false);
   expect(finished.querySelectorAll('.text-meta')).toHaveLength(0);
+});
+
+test('the fold of the ended agents says how each ended, as the agents sheet does', async () => {
+  wide();
+  const state = mockData.seed();
+  const task = state.tasks.find((t) => t.id === 't8')!;
+  const ended = task.subagents.find((s) => s.status === 'completed')!;
+  task.subagents = [...task.subagents, { ...ended, id: 'cut', status: 'cancelled' }];
+  vi.spyOn(mockData, 'seed').mockReturnValue(state);
+  onTestFinished(() => vi.restoreAllMocks());
+  const { user } = await openTask('t8');
+  const agents = within(await screen.findByRole('region', { name: 'Agents' }));
+  await user.click(agents.getByRole('button', { name: '1 finished · 1 stopped' }));
+  await user.click(agents.getByRole('button', { name: /, finished\. Show it$/ }));
+  // The one word for its state, in the column and in its view.
+  expect(await screen.findByRole('group', { name: 'State: Finished' })).toBeTruthy();
 });
 
 describe('a folder without git', () => {

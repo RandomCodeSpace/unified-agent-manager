@@ -91,7 +91,7 @@ export function PermissionMenu({
             {/* Shrinking starts with this, so a part of a pixel takes no word. */}
             <span aria-hidden="true" className="h-lh w-0.5" />
           </span>
-          <ChevronDown aria-hidden="true" className="!size-3 text-faint @max-md/toolbar:hidden" />
+          {!valuesOnly && <ChevronDown aria-hidden="true" className="!size-3 text-faint @max-md/toolbar:hidden" />}
         </Menu.Trigger>
       </Tip>
       <Menu.Content side="top" align="start" grows className={cn('w-72', PHONE_PICKER)}>

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { UamApp } from '@uam/ui';
-import { api, newRequestId } from '../../src/api';
+import { api, newRequestId, type SessionSummary } from '../../src/api';
 import { Picker } from '../../src/components/composer/Picker';
 import * as mockData from '../../src/mock/data';
 import { install } from '../../src/mock/install';
@@ -500,7 +500,7 @@ describe("background commands (the work column's Agents section)", () => {
     await user.click(within(confirm).getByRole('button', { name: 'Stop command' }));
     await waitFor(() => expect(agents.queryByRole('button', { name: STOP })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents, / })));
-    await user.click(agents.getByRole('button', { name: '3 finished' }));
+    await user.click(agents.getByRole('button', { name: '2 finished · 1 stopped' }));
     expect(
       agents.getByRole('button', { name: 'Background command Repeat the redraw tests, stopped: show its output' }),
     ).toBeTruthy();
@@ -657,6 +657,40 @@ describe('composer menus and notices', () => {
     expect(custom.querySelector('.sr-only')).toBeNull();
   });
 
+  test('in the example data, too, a change of the model is no activity of the thread', async () => {
+    const at = async () => {
+      const sessions = (await (await fetch('/api/sessions')).json()) as SessionSummary[];
+      return sessions.find((s) => s.id === 't3')!;
+    };
+    const { user } = await openTask('t3');
+    const before = await at();
+    await user.click(await screen.findByRole('button', { name: 'Model: Fusion' }));
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: /GPT-5 mini/ }));
+    await waitFor(async () => expect((await at()).model).toBe('gpt-5-mini'));
+    expect((await at()).updated_at).toBe(before.updated_at);
+  });
+
+  test('without a known price the model menu has no price columns, and keeps what else it knows of a model', async () => {
+    vi.restoreAllMocks();
+    const state = mockData.seed();
+    const copilot = state.meta.providers.find((p) => p.name === 'copilot')!;
+    copilot.models = copilot.models!.map((m) => ({
+      ...m,
+      prices: undefined,
+      ...(m.id === 'auto' && { discount_percent: 10 }),
+    }));
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t3');
+    await user.click(await screen.findByRole('button', { name: 'Model: Fusion' }));
+    const menu = within(await screen.findByRole('menu'));
+    for (const words of ['AI credits per 1M tokens', 'Input', 'Output', 'Unknown', 'Varies by model'])
+      expect(menu.queryByText(words)).toBeNull();
+    const rows = menu.getAllByRole('menuitemradio');
+    expect(rows.map((r) => r.textContent).join()).not.toContain('Price unknown');
+    expect(rows.find((r) => r.textContent?.startsWith('Fusion'))!.textContent).toContain('10% off');
+  });
+
   test('a model choice closes the menu and leaves focus on the same picker while it saves', async () => {
     const { user } = await openTask('t3');
     const model = await screen.findByRole('button', { name: 'Model: Fusion' });
@@ -754,6 +788,9 @@ describe('composer menus and notices', () => {
     for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
     expect(row.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
     expect(row.querySelector('[data-composer-foot] [data-place]')).not.toBeNull();
+    // The permission opens to values alone, so it has no arrow of a menu.
+    const permissions = within(row).getByRole('button', { name: 'Permissions: Safe' });
+    expect(permissions.querySelector('.lucide-chevron-down')).toBeNull();
     await openTool(user, 'Usage');
     await user.keyboard('{Escape}');
     await user.click(reopen);

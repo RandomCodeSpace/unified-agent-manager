@@ -136,7 +136,7 @@ test("a subagent's view comes back where it was left, after the Thread and after
   await expect(threadState(page, 'Finished')).toBeVisible();
   const open = async () => {
     await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
-    await agentRow(page, 'Read', /^(completed|idle)$/).click();
+    await agentRow(page, 'Read', /^(finished|idle)$/).click();
   };
   const view = page.getByRole('region', { name: /^Transcript of / });
   const line = view.getByText(said(7, 30), { exact: true });
@@ -158,7 +158,7 @@ test("a subagent's view comes back where it was left, after the Thread and after
     .toBe(0);
   await page.goBack();
   await expect(view).toHaveCount(0);
-  await agentRow(page, 'Read', /^(completed|idle)$/).click();
+  await agentRow(page, 'Read', /^(finished|idle)$/).click();
   await expect.poll(at).toBe(place);
 
   const agent = new URL(page.url()).hash;

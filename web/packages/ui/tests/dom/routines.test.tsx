@@ -179,6 +179,12 @@ describe('routines', () => {
     expect(card.getAllByText('still running')).toHaveLength(2);
   });
 
+  test('Allow all has the shield it has in the composer', async () => {
+    renderRoutines('p1');
+    const row = within(await screen.findByRole('region', { name: 'Flaky test sweep' }));
+    expect(row.getByText('Allow all').querySelector('svg')!.getAttribute('class')).toContain('lucide-shield');
+  });
+
   test('a new routine is Allow all without Autopilot; Autopilot is a choice, with the risk spelled out', async () => {
     const { user } = renderRoutines('p1');
     await screen.findByRole('region', { name: 'Dependency check' });

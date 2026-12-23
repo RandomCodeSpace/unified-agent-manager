@@ -339,12 +339,18 @@ describe('changes', () => {
       await user.click(sheet.getByRole('button', { name: 'Expand changes' }));
       expect((await row(sheet, path)).getAttribute('aria-current')).toBe('true');
       expect(sheet.getByText('1 of 3 viewed')).toBeTruthy();
+      // Esc is named by the control that does the same: beside the thread first, then Close.
+      expect(sheet.getByRole('button', { name: 'Show beside the thread' }).textContent?.trim()).toBe(
+        'Show beside the thread Esc',
+      );
+      expect(sheet.getByRole('button', { name: 'Close changes' }).title).toBe('Close changes');
       if (width === 1440) {
         expect(conversation.closest('[inert]')).toBeTruthy();
         expect(document.querySelector('aside.rail-edge[inert]')).toBeTruthy();
       }
       await user.keyboard('{Escape}');
       expect(await sheet.findByRole('button', { name: 'Expand changes' })).toBeTruthy();
+      expect(sheet.getByRole('button', { name: 'Close changes' }).title).toBe('Close changes (Esc)');
       // Back from expanded, the list is above the change again.
       expect(sheet.getByRole('navigation', { name: 'Changed files' })).toBeTruthy();
       expect(file.getByRole('textbox')).toBe(draft);
@@ -358,7 +364,7 @@ describe('changes', () => {
       expect((await row(sheet, path)).hasAttribute('aria-current')).toBe(false);
       await user.click(sheet.getByRole('button', { name: 'Next file' }));
       expect(await sheet.findByRole('region', { name: path })).toBeTruthy();
-      await user.click(sheet.getByRole('button', { name: 'Back to thread' }));
+      await user.click(sheet.getByRole('button', { name: 'Show beside the thread' }));
       expect(sheet.getByRole('button', { name: 'Send 1 comment to the thread' })).toBeTruthy();
       await user.keyboard('{Escape}');
       await waitFor(() => expect(panel.isConnected).toBe(false));
@@ -387,10 +393,10 @@ describe('changes', () => {
       await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
     };
     let sheet = await open();
-    expect(sheet.getByRole('button', { name: 'Back to thread' })).toBeTruthy();
+    expect(sheet.getByRole('button', { name: 'Show beside the thread' })).toBeTruthy();
     await close(sheet);
     sheet = await open();
-    await user.click(sheet.getByRole('button', { name: 'Back to thread' }));
+    await user.click(sheet.getByRole('button', { name: 'Show beside the thread' }));
     expect(sheet.getByRole('button', { name: 'Expand changes' })).toBeTruthy();
     await close(sheet);
     sheet = await open();

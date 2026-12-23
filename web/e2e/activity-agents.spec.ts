@@ -101,7 +101,7 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   await expect(agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
   // A background subagent that finished its work waits idle.
-  await expect(agentRow(page, 'Count files', /^(completed|idle)$/)).toBeVisible();
+  await expect(agentRow(page, 'Count files', /^(finished|idle)$/)).toBeVisible();
 
   await page.goto(subUrl);
   await expect(page.getByRole('region', { name: /^Transcript of / }).getByText('There are 3 files.')).toBeVisible();

@@ -52,12 +52,12 @@ export function phaseCaption(p: FusionPhase): string {
     case 'cancelled':
       return 'Stopped';
   }
-  if (!reviews(p)) return 'Done';
+  if (!reviews(p)) return 'Finished';
   const verdict =
     p.verdict === 'approve' || p.verdict === 'accept'
       ? 'Approved'
       : p.verdict === 'revise'
         ? 'Asked for changes'
         : (p.verdict ?? '');
-  return [verdict, p.note].filter(Boolean).join(': ') || 'Done';
+  return [verdict, p.note].filter(Boolean).join(': ') || 'Finished';
 }

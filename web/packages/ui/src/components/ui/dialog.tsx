@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { cn } from '../../lib/cn';
 import { useBackCloses } from '../../lib/sheetHistory';
+import { ScrollSentinel, useScrolled } from '../common';
 import { Button, corner } from './button';
 import { floatClass, popupClass as floatingClass } from './menu';
 import { PanelHead } from './panel';
@@ -75,6 +76,8 @@ export function Dialog({
   useBackCloses(open, () => onOpenChange(false));
   // The head fades into the body once the body scrolls beneath it (DESIGN.md Floating panels).
   const [scrolled, setScrolled] = useState(false);
+  // And into its foot while more of it lies below, which a low window can cut between two fields.
+  const [more, endRef] = useScrolled();
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && onClosed?.()}>
       <BaseDialog.Portal>
@@ -108,9 +111,13 @@ export function Dialog({
               onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
             >
               {children}
+              {footer && <ScrollSentinel sentinelRef={endRef} />}
             </div>
             {footer && (
-              <div className="panel-foot flex shrink-0 flex-wrap justify-end gap-2 px-5 pt-4 pb-5 max-sm:pb-[max(20px,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1">
+              <div
+                data-more={more || undefined}
+                className="panel-foot flex shrink-0 flex-wrap justify-end gap-2 px-5 pt-4 pb-5 max-sm:pb-[max(20px,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1"
+              >
                 {footer}
               </div>
             )}

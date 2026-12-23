@@ -32,6 +32,7 @@ import {
   type TaskDefaults,
 } from '../api';
 import { itemCursor } from '../lib/historyWindow';
+import { stripInlineMarkdown } from '../lib/markdown';
 import { gitMock } from './git';
 import { issuesMock } from './issues';
 import { worktreesMock } from './worktrees';
@@ -1870,13 +1871,17 @@ export function install(): {
         words.length === 0
           ? []
           : st.tasks.flatMap((t) => {
-              const text = t.items.find(
+              const found = t.items.find(
                 (i) =>
                   (i.kind === 'user' || i.kind === 'assistant') &&
                   words.every((w) => i.text?.toLowerCase().includes(w)),
               )?.text;
-              if (!text) return [];
-              const at = text.toLowerCase().indexOf(words[0]);
+              if (!found) return [];
+              // A passage is text, as the service sends it: no Markdown marks, on one line.
+              const text = stripInlineMarkdown(found)
+                .replace(/^\s*(?:#{1,6}|[-*+>|]|\d+[.)])\s+/gm, '')
+                .replace(/\s+/g, ' ');
+              const at = Math.max(0, text.toLowerCase().indexOf(words[0]));
               const start = Math.max(0, at - 40);
               return [
                 {
@@ -2271,7 +2276,9 @@ export function install(): {
           t.effort = checked.effort;
           t.context_size = checked.context_size;
         }
-        touch(t);
+        // As the service: a new name is activity, a change of the settings is not.
+        if (typeof body.name === 'string') touch(t);
+        else broadcast('session', { session: summary(t) });
         return json(200, summary(t));
       }
       if (method === 'DELETE') {
