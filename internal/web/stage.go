@@ -160,7 +160,7 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		s.pinned = false
 		if s.shipping() {
 			if by == settledByMerged {
-				s.ship.State, s.ship.Reason = shipMerged, ""
+				m.setShipLocked(s, shipMerged, "")
 			} else {
 				m.dropShipLocked(s)
 			}

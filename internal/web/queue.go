@@ -41,19 +41,23 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	return out
 }
 
-// loadedQueue is a saved queue made safe to hold: the owner's prompts and
-// what waits to start, in order, each within the bounds it had to meet when
-// it was queued. Its files, attachments and settings are checked again when
-// it is sent.
-func loadedQueue(saved json.RawMessage) []QueuedPrompt {
+// loadedQueue is a saved queue made safe to hold: the owner's prompts, what
+// waits to start, and with ship a running Ship's rounds, in order, each within
+// the bounds it had to meet when it was queued. Its files, attachments and
+// settings are checked again when it is sent.
+func loadedQueue(saved json.RawMessage, ship bool) []QueuedPrompt {
 	var stored, queue []QueuedPrompt
 	if len(saved) == 0 || json.Unmarshal(saved, &stored) != nil {
 		return nil
 	}
 	for _, q := range stored {
 		known := slices.ContainsFunc(queue, func(k QueuedPrompt) bool { return k.RequestID == q.RequestID })
+		own := q
+		if ship {
+			own.RequestID = strings.TrimPrefix(q.RequestID, ciRequestPrefix)
+		}
 		// A full queue and the message a stop put back before it.
-		if len(queue) > maxQueue || known || !q.wellFormed() && !q.waitedForAgent() {
+		if len(queue) > maxQueue || known || !own.wellFormed() && !q.waitedForAgent() {
 			continue
 		}
 		queue = append(queue, q)
@@ -275,7 +279,7 @@ func (m *Manager) drain(s *webSession) {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	// Not held now. A Stop from here on holds it: send checks again.
-	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.ci, step: head.step, spec: head.spec, launch: head.Launch, routine: head.Routine}
+	in := turnInput{text: head.Text, files: head.Files, settings: &head.Settings, stopMark: head.stopMark, woke: woke, ci: head.CI, step: head.step, spec: head.spec, launch: head.Launch, routine: head.Routine}
 	for _, a := range head.Attachments {
 		in.attachments = append(in.attachments, a.ID)
 	}
@@ -363,6 +367,11 @@ func (m *Manager) drain(s *webSession) {
 		before := m.summaryLocked(s)
 		m.peerEndLocked(head.From, peerFailure(head.From), string(blocked))
 		m.changedLocked(s, before)
+		m.kickDrainLocked(s)
+		return
+	}
+	if errors.Is(err, errShipStopped) {
+		// The owner stopped the Ship it is from: it is gone.
 		m.kickDrainLocked(s)
 		return
 	}

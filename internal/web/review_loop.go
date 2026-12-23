@@ -95,15 +95,13 @@ func cloneReviewLoop(r *store.WebReviewLoop) *store.WebReviewLoop {
 
 // reviewPass reads the request of each idle Thread that Settings or its Ship
 // follows, once per folder, as gitHubCIPass picks them.
-func (m *Manager) reviewPass(ctx context.Context) {
-	m.reviewThreads(ctx, func(s *webSession) bool {
-		return m.settings.ReviewFeedback || m.settings.MergeWhenGreen || s.shipping()
-	})
-}
+func (m *Manager) reviewPass(ctx context.Context) { m.reviewThreads(ctx, true, false) }
 
-// reviewThreads is reviewPass over the Threads follow reports, called with mu
-// held. In a shared folder a Ship goes before the most recent Thread.
-func (m *Manager) reviewThreads(ctx context.Context, follow func(*webSession) bool) {
+// reviewThreads reads the request of each Ship that is due, or with ships of
+// every one, and with settings of each Thread that Settings follows. In a
+// shared folder a Ship goes before the most recent Thread, and keeps the
+// folder while it is not due.
+func (m *Manager) reviewThreads(ctx context.Context, settings, ships bool) {
 	m.review.pass.Lock()
 	defer m.review.pass.Unlock()
 	type candidate struct{ id, dir string }
@@ -120,10 +118,16 @@ func (m *Manager) reviewThreads(ctx context.Context, follow func(*webSession) bo
 	})
 	for _, id := range ids {
 		s := m.sessions[id]
-		if s.removed || s.stage != StageActive || dirs[s.workdir] || s.workdir == "" || !follow(s) {
+		if s.removed || s.stage != StageActive || dirs[s.workdir] || s.workdir == "" {
+			continue
+		}
+		if !s.shipping() && (!settings || !m.settings.ReviewFeedback && !m.settings.MergeWhenGreen) {
 			continue
 		}
 		dirs[s.workdir] = true
+		if s.shipping() && !s.shipDue(m.now(), ships) {
+			continue
+		}
 		// A turn that goes on by itself, after a restart or a failure, is not
 		// over for a Ship.
 		if idleBlockedLocked(s) == "" && (!s.shipping() || s.resuming == nil && s.retry == nil) {
@@ -162,7 +166,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	if quiet && ship == nil {
 		return
 	}
-	st := m.Settings()
+	st, readAt := m.Settings(), m.now()
 	var req *reviewRequest
 	// A Ship reads the merge state itself (readShip).
 	merge := st.MergeWhenGreen && ship == nil
@@ -175,7 +179,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 		if err == nil {
 			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: path, github: host == "github.com"}, req)
 		}
-		m.shipRead(id, ship, err)
+		m.shipRead(id, ship, readAt, err)
 		return
 	}
 	if err != nil {

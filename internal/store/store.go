@@ -441,8 +441,10 @@ type WebShip struct {
 	// the request; empty when one was open already.
 	Prompt string `json:"prompt,omitempty"`
 	State  string `json:"state"`
-	// Reason says what a waiting Ship or one that needs the owner waits for.
-	Reason string `json:"reason,omitempty"`
+	// Reason says what a waiting Ship or one that needs the owner waits for,
+	// and StateAt is since when.
+	Reason  string    `json:"reason,omitempty"`
+	StateAt time.Time `json:"state_at,omitzero"`
 	// Number, Ref ("merge request !5") and URL name the request once read.
 	Number string `json:"number,omitempty"`
 	Ref    string `json:"ref,omitempty"`

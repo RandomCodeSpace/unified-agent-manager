@@ -62,6 +62,9 @@ const (
 	shipPolicy      = "policy"
 	shipCommits     = "commits"
 	shipFiles       = "files"
+	// shipRefused is the reason of a merging Ship whose merge the host
+	// refused, until it is tried again.
+	shipRefused = "refused"
 )
 
 const (
@@ -78,8 +81,14 @@ const (
 	// request the agent opened.
 	shipOpenWait = 30 * time.Second
 	// shipReadTries is how many reads in a row may fail before the owner is
-	// told.
+	// told, and shipHoldMax the longest wait between them.
 	shipReadTries = 5
+	shipHoldMax   = 15 * time.Minute
+	// A Ship that waits for a person is read every shipRest, and every
+	// shipLongRest once it has waited for shipRested.
+	shipRest     = 2 * time.Minute
+	shipLongRest = 10 * time.Minute
+	shipRested   = time.Hour
 	// maxShipFiles bounds the changed files a message names.
 	maxShipFiles = 30
 )
@@ -88,14 +97,16 @@ const (
 type ShipView struct {
 	// State is opening, checks, fixing, conflict, waiting, ready, merging,
 	// merged or needs_you; Reason says what a waiting one (approval, draft,
-	// discussions or policy) or one that needs the owner waits for.
+	// discussions or policy) or one that needs the owner waits for, what a
+	// fixing one works on (discussions, commits or files; the checks without
+	// one), or that a merging one was refused.
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
 	// Round of Of is the round a fixing or conflict Ship is in.
 	Round int `json:"round,omitempty"`
 	Of    int `json:"of,omitempty"`
-	// Held is "stopped" or "budget" while the owner's Stop or the Thread's
-	// budget holds the Ship.
+	// Held is "stopped", "budget" or "queue" while the owner's Stop, the
+	// Thread's budget or its paused queue holds the Ship.
 	Held string `json:"held,omitempty"`
 	// Ref ("merge request !5") and URL name the request once it is open.
 	Ref   string `json:"ref,omitempty"`
@@ -119,9 +130,22 @@ func cloneShip(s *store.WebShip) *store.WebShip {
 // shipping reports whether a Ship of s still runs. The caller holds mu.
 func (s *webSession) shipping() bool { return s.ship != nil && s.ship.State != shipMerged }
 
-// shipQueued reports whether s's queue holds its running Ship's message alone.
+// ships reports whether the request reqID is of s's running Ship: its message
+// or a round. The caller holds mu.
+func (s *webSession) ships(reqID string) bool {
+	return s.shipping() && (reqID == s.ship.Prompt || strings.HasPrefix(reqID, ciRequestPrefix))
+}
+
+// shipQueued reports whether s's queue holds nothing but its running Ship's.
 func (s *webSession) shipQueued() bool {
-	return s.shipping() && len(s.queue) == 1 && s.queue[0].RequestID == s.ship.Prompt
+	return s.shipping() && !slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !s.ships(q.RequestID) })
+}
+
+// setShipLocked moves s's Ship to state. The caller holds mu and saves it.
+func (m *Manager) setShipLocked(s *webSession, state, reason string) {
+	if s.ship.State != state || s.ship.Reason != reason {
+		s.ship.State, s.ship.Reason, s.ship.StateAt = state, reason, m.now()
+	}
 }
 
 // shipViewLocked is s's Ship for its summary. The caller holds mu.
@@ -146,6 +170,8 @@ func (s *webSession) shipViewLocked() ShipView {
 		v.Held = "budget"
 	case s.state() == StateCancelled || s.ownerStop != 0:
 		v.Held = "stopped"
+	case s.queuePaused && len(s.queue) > 0:
+		v.Held = "queue"
 	}
 	return v
 }
@@ -217,7 +243,7 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	if !refExists(ctx, repo, "refs/remotes/origin/"+base+"^{commit}") {
 		return SessionSummary{}, newError(http.StatusConflict, "origin has no branch %s to merge into; push it first", base)
 	}
-	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Branch: branch, Base: base, State: shipOpening}
+	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Branch: branch, Base: base, State: shipOpening, StateAt: m.now()}
 	entries, truncated, err := repo.status(ctx)
 	if saved := err == nil && !truncated && len(entries) == 0; saved && !working {
 		if n, code := git("rev-list", "--count", "refs/remotes/origin/"+base+"..HEAD"); code == 0 && n == "0" {
@@ -236,21 +262,18 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	}
 
 	m.mu.Lock()
-	if s.shipping() && s.ship.State != shipNeedsYou {
+	if err := m.shipStartLocked(s, ship); err != nil {
 		m.mu.Unlock()
-		return SessionSummary{}, newError(http.StatusConflict, "this thread is being shipped already")
+		return SessionSummary{}, err
 	}
 	if old := s.ship; s.shipping() {
 		ship.Updated, ship.UpdateOf, ship.Accepted = old.Updated, old.UpdateOf, cmp.Or(old.TheirHead, old.Accepted)
 	}
-	if ship.Prompt == "" && s.budget.Reached {
-		m.mu.Unlock()
-		return SessionSummary{}, errBudgetReached
-	}
 	before := m.summaryLocked(s)
 	last, loop, review := s.ship, s.ciLoop, cloneReviewLoop(s.review)
 	// The click starts anew: what an earlier round gave up on is tried again.
-	s.ship, s.ciLoop, s.shipErrs = ship, nil, 0
+	s.ship, s.ciLoop = ship, nil
+	s.shipErrs, s.shipHoldUntil, s.shipDropped = 0, time.Time{}, ""
 	if s.review != nil {
 		s.review.MergeTried = ""
 	}
@@ -275,6 +298,7 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 			defer m.mu.Unlock()
 			if s.ship == ship {
 				before := m.summaryLocked(s)
+				m.dropShipLocked(s)
 				s.ship, s.ciLoop, s.review = last, loop, review
 				m.persistLocked(s)
 				m.changedLocked(s, before)
@@ -286,6 +310,31 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	log.Info("ship started", "session", id, "branch", branch, "base", base, "merge", merge, "asked", ship.Prompt != "")
 	m.wakeShips()
 	return m.Summary(id)
+}
+
+// shipStartLocked reports why ship may not start in s now, after the slow
+// reads, or nil. The caller holds mu.
+func (m *Manager) shipStartLocked(s *webSession, ship *store.WebShip) error {
+	switch err := s.readOnlyLocked(); {
+	case s.removed:
+		return newError(http.StatusNotFound, msgSessionNotFound)
+	case m.closed:
+		return errShuttingDown
+	case err != nil:
+		return err
+	case !m.settings.Ship:
+		return errShipOff
+	case s.shipping() && s.ship.State != shipNeedsYou:
+		return newError(http.StatusConflict, "this thread is being shipped already")
+	case ship.Prompt == "" && s.budget.Reached:
+		return errBudgetReached
+	}
+	for _, o := range m.sessions {
+		if o != s && !o.removed && o.shipping() && o.workdir == s.workdir {
+			return newError(http.StatusConflict, "“%s” in this folder is being shipped; stop that first", clipRunes(displaytext.Sanitize(firstNonEmpty(o.name, o.title, "A thread")), maxNameRunes))
+		}
+	}
+	return nil
 }
 
 // shipPrompt asks the agent to open the request. The Thread's place note
@@ -325,14 +374,19 @@ func (m *Manager) StopShip(id string) (SessionSummary, error) {
 	return m.summaryLocked(s), nil
 }
 
-// dropShipLocked forgets s's Ship, with the messages it still has queued.
-// The caller holds mu and publishes the change.
+// errShipStopped refuses a Ship's message the owner's Stop shipping overtook.
+var errShipStopped = newError(http.StatusConflict, "you stopped shipping before the message was sent, so it was not sent")
+
+// dropShipLocked forgets s's Ship, with the messages it still has queued or
+// on their way (shipDropped). The caller holds mu and publishes the change.
 func (m *Manager) dropShipLocked(s *webSession) {
 	if s.shipping() {
+		s.shipDropped = s.ship.Prompt
+		if q := s.queueSending; q != nil && s.ships(q.RequestID) {
+			s.shipDropped = q.RequestID
+		}
 		n := len(s.queue)
-		s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool {
-			return q.RequestID == s.ship.Prompt || strings.HasPrefix(q.RequestID, ciRequestPrefix)
-		})
+		s.queue = slices.DeleteFunc(s.queue, func(q QueuedPrompt) bool { return s.ships(q.RequestID) })
 		if len(s.queue) != n {
 			s.queueChanged = true
 			s.queuePaused = s.queuePaused && len(s.queue) > 0
@@ -351,14 +405,22 @@ func (m *Manager) wakeShips() {
 }
 
 // shipPass reads the request of each idle Thread with a running Ship.
-func (m *Manager) shipPass(ctx context.Context) {
-	m.reviewThreads(ctx, (*webSession).shipping)
-}
+func (m *Manager) shipPass(ctx context.Context) { m.reviewThreads(ctx, false, true) }
 
-// shipMoves reports whether s's Ship waits for no person, so it is worth a
-// read every minute; reviewPass reads the others. The caller holds mu.
-func (s *webSession) shipMoves() bool {
-	return s.shipping() && !slices.Contains([]string{shipWaiting, shipReady, shipNeedsYou}, s.ship.State)
+// shipDue reports whether the request of s's running Ship is read now: with
+// any, whenever no failed read holds it; else also not more often than a Ship
+// that waits for a person needs. One that moves is due at every pass. The
+// caller holds mu.
+func (s *webSession) shipDue(now time.Time, any bool) bool {
+	switch {
+	case now.Before(s.shipHoldUntil):
+		return false
+	case any || !slices.Contains([]string{shipWaiting, shipReady, shipNeedsYou}, s.ship.State):
+		return true
+	case now.Sub(s.ship.StateAt) >= shipRested:
+		return now.Sub(s.shipReadAt) >= shipLongRest
+	}
+	return now.Sub(s.shipReadAt) >= shipRest
 }
 
 // shipOf is a copy of the running Ship of the Thread id, or nil.
@@ -382,6 +444,9 @@ func (m *Manager) updateShip(id string, was *store.WebShip, change func(*store.W
 	}
 	before, old := m.summaryLocked(s), cloneShip(s.ship)
 	change(s.ship)
+	if s.ship.State != old.State || s.ship.Reason != old.Reason {
+		s.ship.StateAt = m.now()
+	}
 	*was = *cloneShip(s.ship)
 	if !reflect.DeepEqual(old, s.ship) {
 		m.persistLocked(s)
@@ -398,15 +463,25 @@ func (m *Manager) shipNeedsYou(id string, ship *store.WebShip, reason string) {
 	m.shipTo(id, ship, shipNeedsYou, clipRunes(displaytext.Sanitize(reason), maxDetailRunes))
 }
 
-// shipRead counts the reads that failed in a row; at shipReadTries the owner
-// is told why nothing moves.
-func (m *Manager) shipRead(id string, ship *store.WebShip, err error) {
+// shipRead notes a read of the request at the time at. One that failed holds
+// the next for 1, 2, 4 and so on up to shipHoldMax, or for as long as the
+// host said; after shipReadTries in a row the owner is told why nothing moves.
+func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err error) {
 	m.mu.Lock()
 	s := m.sessions[id]
 	failed := 0
 	if s != nil {
-		if s.shipErrs++; err == nil {
-			s.shipErrs = 0
+		s.shipReadAt = at
+		if err == nil {
+			s.shipErrs, s.shipHoldUntil = 0, time.Time{}
+		} else {
+			hold := min(time.Minute<<min(s.shipErrs, 8), shipHoldMax)
+			var refused *gitLabAPIError
+			if errors.As(err, &refused) && refused.RetryAfter > 0 {
+				hold = refused.RetryAfter
+			}
+			s.shipErrs++
+			s.shipHoldUntil = at.Add(hold)
 		}
 		failed = s.shipErrs
 	}
@@ -505,7 +580,7 @@ func (m *Manager) readGitHubShip(ctx context.Context, at shipPlace, number strin
 	}
 	for _, c := range latest {
 		if result := cmp.Or(c.Conclusion, c.State); result != "SUCCESS" && result != "NEUTRAL" && result != "SKIPPED" {
-			v.failed = append(v.failed, clipRunes(displaytext.Sanitize(cmp.Or(c.Name, c.Context)), 80))
+			v.failed = append(v.failed, ciName(cmp.Or(c.Name, c.Context)))
 		}
 	}
 	slices.Sort(v.failed)
@@ -1051,7 +1126,7 @@ func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *st
 	var failed []string
 	for _, job := range snapshot.Jobs {
 		if job.Status == "failed" && !job.AllowFailure {
-			failed = append(failed, clipRunes(job.Name, 80))
+			failed = append(failed, ciName(job.Name))
 		}
 	}
 	if len(failed) > 0 {
@@ -1067,14 +1142,14 @@ func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *st
 func (m *Manager) shipMerge(ctx context.Context, id string, ship *store.WebShip, at shipPlace, req *reviewRequest) error {
 	since := m.now().Sub(ship.MergeAt)
 	switch {
-	case ship.State == shipMerging && since < shipMergeWait:
+	case ship.State == shipMerging && ship.Reason == "" && since < shipMergeWait:
 		return nil // the host has it, in a merge train perhaps
 	case ship.MergeTries >= shipMergeTries:
 		if ship.State != shipNeedsYou {
 			m.shipNeedsYou(id, ship, "the host did not finish the merge")
 		}
 		return nil
-	case ship.State != shipMerging && ship.MergeTries > 0 && since < shipGrace:
+	case (ship.State != shipMerging || ship.Reason != "") && ship.MergeTries > 0 && since < shipGrace:
 		return nil // refused, and tried again soon
 	}
 	if !m.updateShip(id, ship, func(w *store.WebShip) {
@@ -1094,7 +1169,7 @@ func (m *Manager) shipMerge(ctx context.Context, id string, ship *store.WebShip,
 	case mergeErr != nil && ship.MergeTries >= shipMergeTries:
 		m.shipNeedsYou(id, ship, "the merge was refused: "+shortError(mergeErr))
 	case mergeErr != nil:
-		m.shipTo(id, ship, shipChecks, "")
+		m.shipTo(id, ship, shipMerging, shipRefused)
 	}
 	return err
 }
@@ -1120,7 +1195,7 @@ func (m *Manager) shipEnded(ctx context.Context, id string, ship *store.WebShip,
 	}
 	before := m.summaryLocked(s)
 	if merged {
-		s.ship.State, s.ship.Reason = shipMerged, ""
+		m.setShipLocked(s, shipMerged, "")
 		m.persistLocked(s)
 	} else {
 		m.dropShipLocked(s)

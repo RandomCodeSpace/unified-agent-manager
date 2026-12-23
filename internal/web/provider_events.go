@@ -292,7 +292,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		m.cancelRetryLocked(s, "") // this turn takes its place
 		if s.shipping() && s.ship.State == shipNeedsYou {
 			// The turn may solve it: the read after it says what is left.
-			s.ship.State, s.ship.Reason = shipFixing, ""
+			m.setShipLocked(s, shipFixing, "")
 			m.persistLocked(s)
 		}
 		if s.wrap != nil && s.wrap.prompted {

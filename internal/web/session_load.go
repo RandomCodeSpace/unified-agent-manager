@@ -181,9 +181,9 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		if s.stage == StageActive {
 			// Nothing is sent again without the owner seeing it: the queue
 			// waits, paused, until they resume or clear it. What waited to
-			// start keeps its place in the line, and a Ship's message goes on: the
-			// owner's click asked for it.
-			s.queue = loadedQueue(web.Queue)
+			// start keeps its place in the line, and what a Ship queued goes on:
+			// the owner's click asked for it.
+			s.queue = loadedQueue(web.Queue, s.shipping())
 			s.queuePaused = slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits }) && !s.shipQueued()
 			for i := range s.queue {
 				if s.queue[i].Waits {

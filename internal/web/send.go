@@ -160,6 +160,10 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, errBudgetReached
 	}
+	if reqID == s.shipDropped {
+		m.mu.Unlock()
+		return Submission{}, errShipStopped
+	}
 	// Behind a message that is back in the queue, or may have arrived, a new
 	// one waits too, until the owner resumes the queue.
 	behind := back || s.uncheckedLocked()
@@ -530,6 +534,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.mu.Lock()
 		if s.ownerStop != 0 {
 			err = errStoppedFirst
+		} else if reqID == s.shipDropped {
+			err = errShipStopped
 		} else if in.spec != nil && !m.specStillSendingLocked(s, in.spec, mark) {
 			// A Hold, Safe, a decline or the switch off while the mark was
 			// saved: the step does not go.

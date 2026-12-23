@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -49,8 +50,12 @@ type shipHost struct {
 	other  string // a GitLab pipeline's commit when it is not the head
 	lose   bool   // an update of the branch drops the last commit
 	run    int    // the pipeline of the head, a new one for each push
+	job    string // the failed job's name; unit when empty
 	going  bool   // GitHub's list still has a run that has not finished
 	slow   bool   // a merge the host took is not finished
+	lists  int    // how often GitLab's list of requests was read
+	refuse string // the status GitLab answers with instead, and its Retry-After
+	after  string
 	// tip is the request's head once merged, when its branch may be gone.
 	tip string
 	// fail is what a command of that name answers with.
@@ -236,7 +241,7 @@ func (h *shipHost) gh(args []string) (string, error) {
 	case strings.HasPrefix(line, "run view 77") && strings.Contains(line, "--log-failed"):
 		return "--- FAIL: TestWork\n", nil
 	case strings.HasPrefix(line, "run view 77"):
-		return `{"jobs":[{"name":"unit","conclusion":"failure"}]}`, nil
+		return js(map[string]any{"jobs": []any{map[string]any{"name": cmp.Or(h.job, "unit"), "conclusion": "failure"}}})
 	}
 	return "", fmt.Errorf("unexpected gh %s", line)
 }
@@ -271,12 +276,23 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	endpoint := strings.TrimPrefix(r.URL.RequestURI(), "/api/v4/")
 	send := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	project := "projects/o%2Fr"
+	if strings.Contains(endpoint, "/merge_requests?") {
+		h.lists++
+	}
+	if h.refuse != "" {
+		if h.after != "" {
+			w.Header().Set("Retry-After", h.after)
+		}
+		code, _ := strconv.Atoi(h.refuse)
+		w.WriteHeader(code)
+		return
+	}
 	if h.fail["pr list"] != nil {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	pipeline := func() map[string]any {
-		return map[string]any{"id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.head()), "ref": "refs/merge-requests/5/head"}
+		return map[string]any{"web_url": "https://gitlab.example.com/o/r/-/pipelines/91", "id": 90 + h.run, "project_id": 42, "status": h.checks, "sha": cmp.Or(h.other, h.head()), "ref": "refs/merge-requests/5/head"}
 	}
 	switch {
 	case endpoint == project:
@@ -306,7 +322,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 	case endpoint == fmt.Sprintf("projects/42/pipelines/%d", 90+h.run):
 		send(pipeline())
 	case strings.HasPrefix(endpoint, fmt.Sprintf("projects/42/pipelines/%d/jobs", 90+h.run)):
-		send([]any{map[string]any{"id": 1, "name": "unit", "status": "failed", "failure_reason": "script_failure", "pipeline": pipeline()}})
+		send([]any{map[string]any{"id": 1, "name": cmp.Or(h.job, "unit"), "status": "failed", "failure_reason": "script_failure", "pipeline": pipeline()}})
 	case endpoint == "projects/42/jobs/1/trace":
 		_, _ = io.WriteString(w, "FAIL: TestWork\n")
 	case strings.HasPrefix(endpoint, "projects/42/"):
@@ -477,7 +493,7 @@ func TestShipFixesChecksForTwoRounds(t *testing.T) {
 				t.Fatalf("round %d = %+v", round, v)
 			}
 			text := h.turn(1+round, func() { h.push("work.txt", fmt.Sprintf("round %d\n", round)) })
-			if !strings.Contains(text, "Failed jobs: unit.") || !strings.Contains(text, "FAIL: TestWork") {
+			if !strings.Contains(text, "Failed jobs:\n> unit\n") || !strings.Contains(text, "FAIL: TestWork") {
 				t.Fatalf("round %d = %s", round, text)
 			}
 		}
@@ -624,7 +640,7 @@ func TestShipSendsAConflictOnce(t *testing.T) {
 		h.push("work.txt", "solved\n")
 		h.want(shipChecks, "")
 		h.later(shipGrace)
-		h.m.reviewPass(t.Context())
+		h.m.shipPass(t.Context())
 		if text := h.turn(3, nil); !strings.Contains(text, "It is behind main and the host could not update it.") {
 			t.Fatalf("message = %s", text)
 		}
@@ -657,7 +673,7 @@ func TestShipWaitsForPeople(t *testing.T) {
 		h.later(shipGrace)
 		h.want(shipWaiting, shipPolicy)
 		h.set(func(h *shipHost) { h.status, h.open = "mergeable", true })
-		h.m.reviewPass(t.Context())
+		h.m.shipPass(t.Context())
 		if v := h.view(); v.State != shipFixing || v.Reason != shipDiscussions || v.Round != 1 {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -696,8 +712,8 @@ func TestShipWithoutChecksAndRefusedMerge(t *testing.T) {
 			t.Fatal("merged before the checks could start")
 		}
 		h.later(shipGrace)
-		h.want(shipChecks, "")
-		h.want(shipChecks, "")
+		h.want(shipMerging, shipRefused)
+		h.want(shipMerging, shipRefused)
 		if n := h.ran("mr merge") + h.ran("pr merge"); n != 1 {
 			t.Fatalf("%d merges", n)
 		}
@@ -739,9 +755,11 @@ func TestShipNeedsYou(t *testing.T) {
 		h.set(func(h *shipHost) { h.fail["pr list"] = errors.New("not signed in") })
 		for range shipReadTries {
 			h.m.shipPass(t.Context())
+			h.later(shipHoldMax)
 		}
 		h.want(shipNeedsYou, "the request could not be read")
 		gitIn(t, h.wt, "switch", "-q", "-c", "elsewhere")
+		h.later(shipHoldMax)
 		h.want(shipNeedsYou, "this folder is on elsewhere, not on "+h.branch)
 	})
 }
@@ -939,20 +957,6 @@ func TestShipRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("settled")
-}
-
-// A minute's read is spent on a Ship that moves; one that waits for a person
-// is read with the reviews, every other minute.
-func TestShipMoves(t *testing.T) {
-	t.Parallel()
-	for state, want := range map[string]bool{shipOpening: true, shipChecks: true, shipMerging: true, shipWaiting: false, shipReady: false, shipNeedsYou: false, shipMerged: false} {
-		if got := (&webSession{ship: &store.WebShip{State: state}}).shipMoves(); got != want {
-			t.Errorf("%s moves = %v", state, got)
-		}
-	}
-	if (&webSession{}).shipMoves() {
-		t.Error("no Ship moves")
-	}
 }
 
 // The routes: the body says whether to merge, and stop is always fine.
@@ -1164,7 +1168,7 @@ func TestShipFollowsTheHost(t *testing.T) {
 			t.Fatalf("%d merges", n)
 		}
 		h.set(func(h *shipHost) { h.slow = false; h.merge() })
-		h.m.reviewPass(t.Context())
+		h.m.shipPass(t.Context())
 		if v := h.view(); v.State != shipMerged {
 			t.Fatalf("ship = %+v", v)
 		}
@@ -1197,10 +1201,12 @@ func TestShipFollowsTheHost(t *testing.T) {
 		gitIn(t, h.repo, "config", "core.sshCommand", "false")
 		for range shipReadTries {
 			h.m.shipPass(t.Context())
+			h.later(shipHoldMax)
 		}
 		h.want(shipNeedsYou, "the request could not be read")
 		h.set(func(h *shipHost) { h.merge() })
-		h.m.reviewPass(t.Context())
+		h.later(shipHoldMax)
+		h.m.shipPass(t.Context())
 		if sum := summaryOf(t, h.m, h.id); sum.Ship.State != shipMerged || sum.Stage != StageActive {
 			t.Fatalf("merged without the proof here = %+v, stage %q", sum.Ship, sum.Stage)
 		}

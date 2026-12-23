@@ -932,8 +932,8 @@ type QueuedPrompt struct {
 	// stopMark is the owner prompt's turnInput.stopMark; not saved, so after
 	// a restart a Thread the owner stopped holds its whole queue.
 	stopMark uint64
-	// ci is the failed pipeline a ci round sends back (ci_loop.go).
-	ci *store.TurnCI
+	// CI is what a ci round sends back (ci_loop.go).
+	CI *store.TurnCI `json:"ci,omitempty"`
 	// step is a queued guided step's agents (turnInput.step); not saved.
 	step *specStep
 	// spec is the spec step uam sends by itself (spec_auto.go).

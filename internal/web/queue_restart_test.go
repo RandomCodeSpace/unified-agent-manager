@@ -137,10 +137,10 @@ func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 		{RequestID: "44444444-4444-4444-8444-444444444444", Text: " "},
 	})
 	noErr(t, err)
-	if got := loadedQueue(saved); len(got) != 1 || got[0].Text != "keep" {
+	if got := loadedQueue(saved, false); len(got) != 1 || got[0].Text != "keep" {
 		t.Fatalf("loaded queue = %+v", got)
 	}
-	if got := loadedQueue(json.RawMessage(`{"not":"a list"}`)); got != nil {
+	if got := loadedQueue(json.RawMessage(`{"not":"a list"}`), false); got != nil {
 		t.Fatalf("a queue that is not a list = %+v", got)
 	}
 	var many []QueuedPrompt
@@ -148,7 +148,7 @@ func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 		many = append(many, QueuedPrompt{RequestID: mustUUID(t), Text: "x"})
 	}
 	saved, _ = json.Marshal(many)
-	if got := loadedQueue(saved); len(got) != maxQueue+1 {
+	if got := loadedQueue(saved, false); len(got) != maxQueue+1 {
 		t.Fatalf("loaded %d prompts, want %d", len(got), maxQueue+1)
 	}
 }
