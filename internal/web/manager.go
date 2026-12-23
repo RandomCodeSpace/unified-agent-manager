@@ -762,6 +762,9 @@ func (m *Manager) openLine(resume []interruptedTurn) {
 		if !s.queuePaused {
 			m.kickDrainLocked(s)
 		}
+		if s.shipping() {
+			m.wakeShips()
+		}
 	}
 	m.startWaitingLocked()
 }

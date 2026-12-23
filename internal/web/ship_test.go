@@ -1213,6 +1213,26 @@ func (h *shipHost) clickWhileSaving() (saved func() error) {
 	}
 }
 
+// passesMeanwhile makes the passes that merge a request which is ready, while
+// something else is held. One that needs what is held waits for it: that fails
+// the test. The passes have ended once the channel is closed.
+func (h *shipHost) passesMeanwhile() <-chan struct{} {
+	h.t.Helper()
+	passed := make(chan struct{})
+	go func() {
+		defer close(passed)
+		h.pass()
+		h.later(shipGrace)
+		h.pass()
+	}()
+	select {
+	case <-passed:
+	case <-time.After(20 * time.Second):
+		h.t.Error("a round began too early")
+	}
+	return passed
+}
+
 // While a click that needs no message is saved nothing knows of it: no pass
 // merges, the Stop still holds, and no page shows it. Once saved it goes on, and
 // on a full disk all is as it was.
@@ -1228,18 +1248,7 @@ func TestShipDoesNothingBeforeItsClickIsSaved(t *testing.T) {
 				free = fillDisk(t, h.m.store)
 			}
 			saved := h.clickWhileSaving()
-			passed := make(chan struct{})
-			go func() {
-				defer close(passed)
-				h.pass()
-				h.later(shipGrace)
-				h.pass()
-			}()
-			select {
-			case <-passed:
-			case <-time.After(20 * time.Second):
-				t.Error("a round that has to be saved began before the click was saved")
-			}
+			passed := h.passesMeanwhile()
 			got := summaryOf(t, h.m, h.id)
 			err := saved()
 			<-passed
@@ -1262,6 +1271,91 @@ func TestShipDoesNothingBeforeItsClickIsSaved(t *testing.T) {
 				t.Fatalf("ship = %+v", v)
 			}
 		})
+	}
+}
+
+// A click refused after its save is off the disk before the answer: a restart
+// starts no Ship that the owner was told did not start.
+func TestShipClickRefusedAfterItsSave(t *testing.T) {
+	t.Parallel()
+	for how, c := range map[string]struct {
+		end func(m *Manager, s *webSession) // the caller holds mu
+		why string
+	}{
+		"the switch goes off": {func(m *Manager, _ *webSession) {
+			m.settings.Ship = false
+			m.endShipsLocked()
+		}, errShipOff.Error()},
+		"the thread is settled": {func(m *Manager, s *webSession) {
+			_, err := m.restageLocked(s, StageSettled, "")
+			noErr(t, err)
+		}, "the thread is settled; reopen it first"},
+		"the budget is reached": {func(_ *Manager, s *webSession) { s.budget.Reached = true }, errBudgetReached.Error()},
+	} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			h, s := stoppedForShip(t)
+			done := h.clickWhileSaving()
+			h.m.mu.Lock()
+			c.end(h.m, s)
+			h.m.mu.Unlock()
+			err := done()
+			rec, _ := loadRecord(t, h.m.store, "fake", h.id)
+			if statusOf(err) != http.StatusConflict || err.Error() != c.why {
+				t.Errorf("the click = %v, want %q", err, c.why)
+			}
+			if rec.Web.Ship != nil {
+				t.Errorf("a click that was refused is saved: %+v", rec.Web.Ship)
+			}
+		})
+	}
+}
+
+// Until its message is in the queue nothing acts on a Ship: the request that is
+// open and ready has not what the message asks the agent to push.
+func TestShipWaitsForItsMessage(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state, h.checks = "opened", "success" })
+	writeRepoFile(t, h.wt, "more.txt", "more\n")
+	s := mustLookup(t, h.m, h.id)
+	s.op.Lock() // as an agent that starts holds it
+	clicked := make(chan error, 1)
+	go func() {
+		_, err := h.m.Ship(context.Background(), h.id, true)
+		clicked <- err
+	}()
+	waitUntil(t, "the Ship", func() bool { return h.view().State != "" })
+	passed := h.passesMeanwhile()
+	got := h.view()
+	s.op.Unlock()
+	noErr(t, <-clicked)
+	<-passed
+	if got.State != shipOpening || got.Ref != "" || h.ran("pr merge") != 0 {
+		t.Fatalf("before its message was queued = %+v, calls %q", got, h.calls)
+	}
+	waitUntil(t, "the message", func() bool { return len(sentTexts(h.conv)) == 1 })
+}
+
+// No pass acts on a Ship before the start is saved, so the end of that has them
+// read at once.
+func TestTheStartReadsTheShips(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state, h.checks = "opened", "running" })
+	h.ship(true)
+	h.want(shipChecks, "")
+	st, conversation := h.m.store, summaryOf(t, h.m, h.id).ConversationID
+	noErr(t, h.m.Shutdown(context.Background()))
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.AddConversation(conversation, nil)
+	h.start(st, prov)
+	select {
+	case <-h.m.review.wake:
+	default:
+		t.Fatal("the Ships wait for the next pass")
 	}
 }
 
