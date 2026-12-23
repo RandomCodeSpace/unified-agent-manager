@@ -156,7 +156,9 @@ For any change that needs it, `changes` also builds the web bundle once; every G
 job, the browser pack and the snapshot embed that artifact. `checks` type-checks it.
 On a full run `build-artifacts` builds the static `uam` and CLI test binary
 that `distros` runs; each `test-ui` shard builds its own `uam` while it installs
-the browser. `test-race` runs the race detector and `coverage` the uninstrumented
+the browser. The shards of `test-ui` and `web-tests` take about the same time, by the
+times in `web/e2e/times.json` and `web/packages/ui/tests/dom/times.json`; when they end
+far apart, `web/scripts/ci-times.ts` writes both anew from the logs of complete runs. `test-race` runs the race detector and `coverage` the uninstrumented
 tests with the report, in parallel. `test-aimock` runs the real Copilot CLI, at
 the version the workflow pins, against aimock, a local mock model, with no
 sign-in or secrets, and `test-ui` drives the web interface in Chromium against

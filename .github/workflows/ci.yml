@@ -494,7 +494,7 @@ jobs:
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Playwright shards split the cases, so the pack stays inside the timeout as it grows.
+    # Parts of whole specs that take about the same time (web/scripts/e2e-part.ts).
     strategy:
       fail-fast: false
       matrix:
@@ -545,14 +545,17 @@ jobs:
 
       # No specs means the whole pack. The specs are safe to split (see
       # web-tests); playwright through pnpm run would ignore them after --.
+      # e2e-part.ts fails rather than name none, which would run them all.
       - name: Run the browser regression pack
         env:
           UAM_E2E_BIN: ${{ github.workspace }}/bin/uam
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          PART: ${{ matrix.shard }}/${{ strategy.job-total }}
           SPECS: ${{ needs.changes.outputs.e2e_specs }}
         run: |
           read -ra specs <<<"$SPECS"
-          pnpm --dir web run test:e2e "--shard=$SHARD" "${specs[@]}"
+          part="$(cd web && node --experimental-strip-types scripts/e2e-part.ts "$PART" "${specs[@]}")"
+          read -ra specs <<<"$part"
+          pnpm --dir web run test:e2e "${specs[@]}"
 
       - name: Upload the Playwright report and traces
         if: failure()
