@@ -39,8 +39,8 @@ const (
 	// checksum list.
 	maxReleaseBytes = 512 << 20
 	maxSumsBytes    = 64 << 10
-	// minCLIVersion is the Copilot CLI release paired with SDK v2.0.14.
-	minCLIVersion = "1.0.127"
+	// minCLIVersion is the Copilot CLI release paired with SDK v2.0.16.
+	minCLIVersion = "1.0.129"
 )
 
 var (
@@ -121,7 +121,7 @@ func (p *webProvider) CLIRelease(ctx context.Context) (agentapi.CLIRelease, erro
 }
 
 // belowMinimum reports whether version is older than minCLIVersion. A
-// suffixed build of it (1.0.127-1) is not; a version that is not valid
+// suffixed build of it (1.0.129-1) is not; a version that is not valid
 // semver is never taken for too old.
 func belowMinimum(version string) bool {
 	v := "v" + version

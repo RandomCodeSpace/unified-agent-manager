@@ -402,9 +402,9 @@ func TestCLIReleaseFlagsAnInstallOlderThanTheMinimum(t *testing.T) {
 		t.Fatalf("CLIRelease with a latest below the minimum = %+v, %v", rel, err)
 	}
 	// A suffixed build of the minimum is not too old.
-	writeFile(t, filepath.Join(f.dir, "installed"), "1.0.127-1\n", 0o644)
+	writeFile(t, filepath.Join(f.dir, "installed"), minCLIVersion+"-1\n", 0o644)
 	if rel, err = p.CLIRelease(ctx); err != nil || rel.Minimum != "" {
-		t.Fatalf("CLIRelease for 1.0.127-1 = %+v, %v", rel, err)
+		t.Fatalf("CLIRelease for %s-1 = %+v, %v", minCLIVersion, rel, err)
 	}
 }
 
@@ -429,11 +429,11 @@ func TestStartReportsACLIOlderThanTheMinimum(t *testing.T) {
 	p := newWebProvider(func() (sdkClient, error) { return &fakeClient{startErr: mismatch}, nil }, time.Hour)
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 	_, err := p.ensureStarted(ctx)
-	if err == nil || err.Error() != "the installed Copilot CLI 1.0.112 is too old for this uam. Update to 1.0.127 or newer in Settings" {
+	if err == nil || err.Error() != "the installed Copilot CLI 1.0.112 is too old for this uam. Update to "+minCLIVersion+" or newer in Settings" {
 		t.Fatalf("ensureStarted on 1.0.112 = %v", err)
 	}
 	// Check reports it too, not a healthy or signed-out CLI.
-	if err := p.Check(ctx); err == nil || errors.Is(err, agentapi.ErrSignedOut) || !strings.Contains(err.Error(), "is too old for this uam. Update to 1.0.127 or newer") {
+	if err := p.Check(ctx); err == nil || errors.Is(err, agentapi.ErrSignedOut) || !strings.Contains(err.Error(), "is too old for this uam. Update to "+minCLIVersion+" or newer") {
 		t.Fatalf("Check on 1.0.112 = %v", err)
 	}
 	writeFile(t, filepath.Join(f.dir, "installed"), "1.1.95\n", 0o644)

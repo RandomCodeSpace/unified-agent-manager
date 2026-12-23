@@ -172,7 +172,7 @@ addresses unavailable to your browser. Verify the address before choosing
    available only with Responses. These levels apply to chat turns.
 
 When you switch back to **Default** on a Responses model, Copilot CLI
-1.0.127 sends an empty `reasoning.effort` string. If your endpoint rejects
+1.0.129 sends an empty `reasoning.effort` string. If your endpoint rejects
 that value, choose an explicit level it supports.
 
 If the service can't read its encryption key (`byom.key`), re-enter the
