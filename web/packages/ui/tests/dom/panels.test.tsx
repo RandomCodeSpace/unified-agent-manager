@@ -55,7 +55,7 @@ describe('changes', () => {
 
   test("the header count is read again when a turn's captured changes arrive after the turn ended", async () => {
     const { mock } = await openTask('t1');
-    await screen.findByRole('button', { name: /^Changes, 3 files/ });
+    await screen.findByRole('button', { name: /^Changes, .*3 files/ });
     const fetch = vi.spyOn(window, 'fetch');
     onTestFinished(() => fetch.mockRestore());
     const reads = () =>

@@ -81,7 +81,7 @@ test('the counts are plain text buttons, each only for what the column holds, an
   expect(names()).toEqual([
     'Todos, 3 of 6 done. Show them',
     'Agents, 3 running. Show them',
-    'Changes, 4 files, 96 added, 12 removed. Show them',
+    'Changes, +96 −12, 4 files. Show them',
     'Linked threads, 2, 1 waiting. Show them',
   ]);
   expect(screen.getByRole('button', { name: /^Todos/ }).textContent).toBe('Todos 3 of 6');

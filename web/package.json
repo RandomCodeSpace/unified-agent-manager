@@ -33,6 +33,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "@vitest/coverage-v8": "5.0.5",
+    "axe-core": "4.14.1",
     "happy-dom": "21.0.4",
     "jscpd": "5.4.3",
     "katex": "0.18.2",

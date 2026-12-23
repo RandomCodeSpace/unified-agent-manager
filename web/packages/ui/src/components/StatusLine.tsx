@@ -23,6 +23,7 @@ import {
 import { sameOutsideTranscript } from '../state';
 import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
+import { lineCountsText } from '../lib/cost';
 import { retryWords, stopWords } from '../lib/stop';
 import { backgroundCommands, commandRunning, subagentName } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
@@ -366,7 +367,7 @@ export const CountLine = memo(
                       id="changes-link"
                       type="button"
                       className={COUNT}
-                      aria-label={`Changes, ${plural(changes.files, 'file')}${changes.known ? `, ${changes.additions} added, ${changes.deletions} removed` : ''}. Show them`}
+                      aria-label={`Changes, ${changes.known ? `${lineCountsText(changes.additions, changes.deletions)}, ` : ''}${plural(changes.files, 'file')}. Show them`}
                       onClick={(e) => onOpen('changes', e.currentTarget)}
                     >
                       Changes{' '}

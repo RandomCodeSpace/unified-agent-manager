@@ -764,16 +764,16 @@ const STATUS_TONE: Record<string, string> = {
 function StatusLetter({ status }: Readonly<{ status: string }>) {
   const letter = statusLetter(status);
   return (
+    // A sign, not a word of the row: drawn by the style, so the row's text is its name's.
     <span
       aria-hidden="true"
       title={status}
+      data-letter={letter}
       className={cn(
-        'w-3 shrink-0 text-center font-mono text-code-sm font-semibold',
+        'w-3 shrink-0 text-center font-mono text-code-sm font-semibold before:content-[attr(data-letter)]',
         STATUS_TONE[letter] ?? 'text-muted',
       )}
-    >
-      {letter}
-    </span>
+    />
   );
 }
 
