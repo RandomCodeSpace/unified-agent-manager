@@ -201,22 +201,28 @@ const (
 // what it may do on top holds in its own turn, which no message joins
 // (steersPeersLocked).
 func permissionRank(s *webSession, sender bool) int {
-	switch {
-	case s.modeUnknown && sender:
-		return rankSafe
-	case s.modeUnknown || s.mode == store.ModeYolo:
-		return rankAllowAll
-	case s.mode == store.ModeAssisted:
-		return rankAssisted
+	if !s.modeUnknown {
+		switch s.mode {
+		case store.ModeSafe:
+			return rankSafe
+		case store.ModeAssisted:
+			return rankAssisted
+		case store.ModeYolo:
+			return rankAllowAll
+		}
 	}
-	return rankSafe
+	if sender {
+		return rankSafe
+	}
+	return rankAllowAll
 }
 
 func permissionName(s *webSession) string {
-	if s.modeUnknown {
+	most, least := permissionRank(s, false), permissionRank(s, true)
+	if most != least {
 		return "unknown"
 	}
-	return [...]string{"Safe", "Assisted", "Allow all"}[permissionRank(s, false)]
+	return [...]string{"Safe", "Assisted", "Allow all"}[most]
 }
 
 // messageRefusalLocked says why the agent of from may not write to the Thread
@@ -372,6 +378,19 @@ func quoteLines(text string) string {
 	return "> " + strings.ReplaceAll(lineBreaks.Replace(text), "\n", "\n> ")
 }
 
+// unquoteLines takes quoteLines' marks off the lines text starts with.
+func unquoteLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		rest, quoted := strings.CutPrefix(line, ">")
+		if !quoted {
+			break
+		}
+		lines[i] = strings.TrimPrefix(rest, " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
 // enqueuePeerLocked queues a peer prompt in s, behind the owner's, and
 // returns its place in the queue. body is a message's own text, kept to wrap
 // it again if it is steered. The caller holds mu and checked the room.
@@ -391,10 +410,11 @@ func (m *Manager) enqueuePeerLocked(s *webSession, from *store.TurnPeer, text, b
 	return len(s.queue)
 }
 
-// shipTurn reports whether a turn of s's Ship runs: it may do more than the
-// Thread's mode allows, so no message or reply joins it.
+// shipTurn reports whether a turn of s's Ship runs or is on its way to the
+// provider: it may do more than the Thread's mode allows, so no message or
+// reply joins it.
 func (s *webSession) shipTurn() bool {
-	return s.activeTiming >= 0 && s.turnOrigin == turnShip
+	return s.originArm == turnShip || s.activeTiming >= 0 && s.turnOrigin == turnShip
 }
 
 // Send now lets messages and replies join a working turn. Leave the owner's
@@ -714,6 +734,9 @@ func (m *Manager) loadMessagesLocked(stored map[string]store.WebMessagePair) boo
 		for _, x := range p.Messages {
 			if s := m.sessions[x.From]; s != nil && openMessage(x) {
 				s.outbox = append(s.outbox, x)
+				// Saved with the pairs that go: one that still waits changes
+				// no more in this start.
+				m.dirty[s.id] = struct{}{}
 			}
 		}
 		if h := p.Held; h != nil && m.sessions[h.From] != nil && m.sessions[h.From].stage == StageActive {

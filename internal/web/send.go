@@ -607,8 +607,15 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		// check before the provider has the prompt: a Stop after it finds
 		// sending set, and the turn that starts is stopped.
 		m.mu.Lock()
+		blocked := ""
+		if in.peer != nil {
+			// So did it a change of the mode of one of the two Threads.
+			blocked = m.peerBlockedLocked(s, in.peer)
+		}
 		if s.ownerStop != 0 {
 			err = errStoppedFirst
+		} else if blocked != "" {
+			err = peerBlockedError(blocked)
 		} else if reqID == s.shipDropped {
 			err = errShipStopped
 		} else if in.spec != nil && !m.specStillSendingLocked(s, in.spec, mark) {
@@ -744,8 +751,9 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.closeConversation(closing)
 	}
 	log.Warn("web prompt submission failed", "session", s.id, "error", err)
+	var blocked peerBlockedError
 	switch {
-	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken), errors.Is(err, errShuttingDown):
+	case errors.Is(err, errStoppedFirst), errors.Is(err, errSpecOvertaken), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
 		m.unreserve(s, reqID)
 		return Submission{}, err
 	case reserveErr != nil:

@@ -538,7 +538,7 @@ type webSession struct {
 	// (messages.go).
 	outbox []store.WebPeerMessage
 	// endOwed is set when the Thread ended its turn to wait for its creator's
-	// answer: the creator was not told (childEndLocked).
+	// answer: the creator was not told (childEndLocked). It is saved.
 	endOwed bool
 
 	// edits maps each file the Task's edit tools touched, as the tool gave

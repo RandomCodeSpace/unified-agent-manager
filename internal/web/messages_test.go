@@ -129,8 +129,9 @@ func TestReplyWaitsForRunningSubagents(t *testing.T) {
 				cb.EmitItem(agentapi.Item{ID: "r", Kind: agentapi.ItemAssistant, Text: "owner answer"})
 				cb.EmitTurn(agentapi.TurnCompleted, "")
 				waitUntil(t, "owner turn ends", func() bool { return mustSummary(t, m, b.ID).State == StateCompleted })
-				if p := onlyMessage(t, m); p.Status != peerInterrupted || len(ca.Sends()) != 1 || !strings.HasPrefix(ca.Sends()[0], wakePrompt) {
-					t.Fatalf("superseded message = %+v, replies = %q", p, ca.Sends())
+				sends := waitSends(t, ca, 1)
+				if p := onlyMessage(t, m); p.Status != peerInterrupted || len(sends) != 1 || !strings.HasPrefix(sends[0], wakePrompt) {
+					t.Fatalf("superseded message = %+v, replies = %q", p, sends)
 				}
 				return
 			case "wake", "reservation failure":
@@ -767,24 +768,25 @@ func TestMessageRoundTrip(t *testing.T) {
 }
 
 // An agent writes only to a Thread with the same or fewer permissions. An
-// unknown mode is the most a receiver and the least a sender can have;
-// autopilot and a Ship raise nothing.
+// unknown mode, or one this uam does not know, is the most a receiver and the
+// least a sender can have; autopilot and a Ship raise nothing.
 func TestPermissionsDecideWhoMayWrite(t *testing.T) {
 	t.Parallel()
 	m, _, _, a, _, b, _ := twoThreads(t)
-	const unknown = store.Mode("unknown")
+	const unknown, newer = store.Mode("unknown"), store.Mode("newer")
 	order := []store.Mode{store.ModeSafe, store.ModeAssisted, store.ModeYolo}
 	allowed := func(from, to store.Mode) bool {
 		rank := func(mode store.Mode, other int) int {
-			if mode == unknown {
+			if mode == unknown || mode == newer {
 				return other
 			}
 			return slices.Index(order, mode)
 		}
 		return rank(to, 2) <= rank(from, 0)
 	}
-	for _, from := range append(order, unknown) {
-		for _, to := range append(order, unknown) {
+	modes := append(slices.Clone(order), unknown, newer)
+	for _, from := range modes {
+		for _, to := range modes {
 			set := func(id string, mode store.Mode) { setModeOf(m, id, mode, mode == unknown) }
 			set(a.ID, from)
 			set(b.ID, to)
@@ -795,6 +797,9 @@ func TestPermissionsDecideWhoMayWrite(t *testing.T) {
 				t.Errorf("%s to %s: %q", from, to, why)
 			}
 		}
+	}
+	if got := permissionName(&webSession{mode: newer}); got != "unknown" {
+		t.Errorf("the name of a newer mode = %q", got)
 	}
 	setModeOf(m, a.ID, store.ModeSafe, false)
 	setModeOf(m, b.ID, store.ModeSafe, false)
@@ -906,14 +911,50 @@ func TestDeliveryJudgesAtItsCommitPoint(t *testing.T) {
 	}
 }
 
+// So does one that is raised while the send saves what it takes out of the
+// queue: the last look comes right before the provider gets the message.
+func TestDeliveryJudgesAfterTheSave(t *testing.T) {
+	t.Parallel()
+	m, _, _, a, ca, b, cb := twoThreads(t)
+	queuedMessage(t, m, ca, b)
+	setSession(m, b.ID, func(s *webSession) { s.queue[0].Waits = true })
+	m.persistMu.Lock()
+	err := m.ResumeQueue(b.ID)
+	waitUntil(t, "the send to save", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.sessions[b.ID].queueSending != nil && m.sessions[b.ID].base == StateWorking
+	})
+	setModeOf(m, b.ID, store.ModeYolo, false)
+	m.persistMu.Unlock()
+	noErr(t, err)
+	waitUntil(t, "the message to fail", func() bool { return onlyMessage(t, m).Status == peerFailed })
+	if len(cb.Sends()) != 0 || mustSummary(t, m, b.ID).State == StateWorking {
+		t.Fatalf("sent past the mode change: %q", cb.Sends())
+	}
+	waitSends(t, ca, 1)
+	if note := promptNotes(m, a.ID); !strings.Contains(note, "did not answer your message") || !strings.Contains(note, "has more permissions (Allow all)") {
+		t.Fatalf("note = %q", note)
+	}
+}
+
 // A Ship may do more than its Thread's mode allows, so no message joins its
 // turn, neither by itself nor by the owner's Send now: it waits for the next.
+// The turn is the Ship's from the moment its prompt goes to the provider.
 func TestNoMessageJoinsAShipsTurn(t *testing.T) {
 	t.Parallel()
 	m, _, _, _, ca, b, cb := twoThreads(t)
-	cb.EmitTurn(agentapi.TurnWorking, "")
-	setSession(m, b.ID, func(s *webSession) { s.turnOrigin = turnShip })
+	// As send leaves it until the provider reports the turn.
+	setSession(m, b.ID, func(s *webSession) {
+		s.setBase(StateWorking, "")
+		s.originArm = turnShip
+	})
 	sendTo(t, ca, "c1", b.ID, "one")
+	time.Sleep(20 * time.Millisecond)
+	if len(cb.Steers()) != 0 || onlyMessage(t, m).Status != peerQueued {
+		t.Fatalf("a message joined the Ship before its turn started: %q", cb.Steers())
+	}
+	cb.EmitTurn(agentapi.TurnWorking, "")
 	time.Sleep(20 * time.Millisecond)
 	if err := m.SteerQueued(b.ID, peerRequestPrefix+onlyMessage(t, m).ID); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "Ship") {
 		t.Fatalf("Send now into a Ship's turn = %v", err)
@@ -1075,6 +1116,56 @@ func TestPairsOfAnEarlierUAM(t *testing.T) {
 	noErr(t, m2.saveState())
 	if cfg, err = st.Load(); err != nil || len(cfg.WebMessagePairs) != 0 {
 		t.Fatalf("after the settle = %+v, %v", cfg.WebMessagePairs, err)
+	}
+}
+
+// A message of an earlier uam's pair that still waits in its receiver's queue
+// is saved with its sender: the pair goes at this start.
+func TestAWaitingMessageOfAnEarlierUAMIsSaved(t *testing.T) {
+	t.Parallel()
+	m, prov, st, a, _, b, _ := twoThreads(t)
+	noErr(t, m.saveState())
+	m.mu.Lock()
+	to := m.sessions[b.ID]
+	to.queuePaused, to.queue = true, []QueuedPrompt{{RequestID: peerRequestPrefix + "q1", Text: "a message", From: &store.TurnPeer{Message: "q1", From: a.ID}}}
+	m.declinedDirty = m.loadMessagesLocked(map[string]store.WebMessagePair{"old": {ID: "old", A: min(a.ID, b.ID), B: max(a.ID, b.ID), State: store.PairAllowed, Limit: 6,
+		Messages: []store.WebPeerMessage{{ID: "q1", From: a.ID, To: b.ID, Status: peerQueued}}}})
+	m.mu.Unlock()
+	noErr(t, m.saveState())
+	rec, _ := loadRecord(t, st, prov.Name(), a.ID)
+	if sent := rec.Web.SentMessages; len(sent) != 1 || sent[0].ID != "q1" || sent[0].Status != peerQueued {
+		t.Fatalf("saved messages = %+v", sent)
+	}
+}
+
+// The end of a child that waited for an answer is told also after a restart,
+// when the answer is lost and nothing wakes the child.
+func TestAnEndThatIsOwedOutlastsARestart(t *testing.T) {
+	t.Parallel()
+	m, prov, st, parent, ca, _, _ := twoThreads(t)
+	child, cb := spawnOK(t, m, prov, ca, "launch", fmt.Sprintf(`{"project":%q,"prompt":"work","wake":true}`, parent.ProjectID))
+	waitSends(t, cb, 1)
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	if res := sendTo(t, cb, "ask", parent.ID, "which port?"); res.Failed {
+		t.Fatalf("ask = %+v", res)
+	}
+	waitSends(t, ca, 1)
+	cb.EmitItem(agentapi.Item{ID: "w", Kind: agentapi.ItemAssistant, Text: "I wait for the port."})
+	cb.EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the child's turn to end", func() bool { return mustSummary(t, m, child.ID).State == StateCompleted })
+	// At its budget no turn starts in it, so the lost answer wakes nobody.
+	setSession(m, child.ID, func(s *webSession) {
+		s.budget = store.Budget{Credits: 1, Reached: true}
+		m.dirty[s.id] = struct{}{}
+	})
+	noErr(t, m.Shutdown(context.Background()))
+	m2 := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+	if note := promptNotes(m2, parent.ID); !strings.Contains(note, child.ID) || !strings.Contains(note, "ended its turn: completed") {
+		t.Fatalf("the creator's notes = %q", note)
+	}
+	noErr(t, m2.saveState())
+	if rec, _ := loadRecord(t, st, "fake", child.ID); rec.Web.EndOwed {
+		t.Fatal("the end is still owed")
 	}
 }
 

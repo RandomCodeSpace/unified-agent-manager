@@ -703,6 +703,8 @@ func (m *Manager) Start(ctx context.Context) error {
 			go m.checkSent(s, s.unconfirmed)
 		}
 		m.wakeCreatorLocked(s)
+		// Its answer may be lost with the restart, with nothing to wake it.
+		m.childEndOwedLocked(s)
 		if s.retry != nil || s.shipping() || len(s.queue) != 0 && !s.queuePaused {
 			// It goes on by itself: its save shows first that the disk takes
 			// what it does next (openLine).

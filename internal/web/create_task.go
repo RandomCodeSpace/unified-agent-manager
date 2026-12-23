@@ -846,6 +846,7 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 		// It asked its creator and ended its turn to wait: the answer starts
 		// the next one, whose end is the one to tell.
 		s.endOwed = true
+		m.persistLocked(s)
 		return
 	default:
 		end = "ended its turn: " + after.State
@@ -874,7 +875,10 @@ func (m *Manager) childEndOwedLocked(s *webSession) {
 // tellChildEndLocked logs the end of s on its creator's card and queues its
 // end note. The caller holds mu.
 func (m *Manager) tellChildEndLocked(s *webSession, after SessionSummary, end, code string, wake bool) {
-	s.endOwed = false
+	if s.endOwed {
+		s.endOwed = false
+		m.persistLocked(s)
+	}
 	parent := m.sessions[s.spawnedBy]
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return

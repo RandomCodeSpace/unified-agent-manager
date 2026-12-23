@@ -221,7 +221,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 				CreateRequest: s.createReq, SpawnedBy: s.spawnedBy, ModeInherited: key.modeInherited, ExecutionMode: s.executionMode, LeaveAutopilot: s.leaveAutopilot, WakeCreator: s.wakeCreator, RoutineID: s.routineID, AutoInvestigation: s.autoInvestigation, Pinned: s.pinned, NoSettleSuggestion: s.noSettle, RerunOf: s.rerunOf, Fork: s.fork, Rewind: s.rewind.Clone(), Outcome: s.outcome, Suggestions: s.suggestions, SettleVerdict: s.settleVerdict, UnseenEnd: s.unseenEnd, InterruptedAt: s.interruptedAt, ResumeTurn: s.savedResumeTurn(), RunningWork: savedWork(cmp.Or(key.work, s.stoppedWork), s.updatedAt), Reasked: s.reasked, PeerLed: s.peerLed,
 				StopReason: key.stopReason, OwnerStop: &ownerStop, FailureKind: string(key.failKind), Retry: key.retry, NativeChanges: s.nativeChanges, Place: s.clonedPlace(), Budget: budgetRecord(key.budget), Handoff: handoffRecord(key.handoff), Context: (*store.WebContext)(s.context),
 				ChildNotes: slices.Clone(s.childNotes), CILoop: cloneCILoop(s.ciLoop), GateRounds: s.gateRounds, Retries: s.retries, Review: cloneReviewLoop(s.review), Ship: cloneShip(s.ship), ShipReview: cloneShipReview(s.shipReview), ChildThreads: cloneChildThreads(s.childThreads), SteeredPeers: slices.Clone(s.steeredPeers),
-				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), SentMessages: slices.Clone(s.outbox),
+				MemoryNotes: slices.Clone(s.memoryNotes), SubagentLabels: maps.Clone(s.subagentLabels), NativePaths: nativePathsRecord(s), SentMessages: slices.Clone(s.outbox), EndOwed: s.endOwed,
 				Spec: cloneSpec(s.spec), Issue: s.issue, StartAfter: s.startAfter,
 			},
 		})

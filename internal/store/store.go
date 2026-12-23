@@ -815,6 +815,9 @@ type WebState struct {
 	// SentMessages are the messages the Thread's agent sent to other Threads
 	// and what became of them, oldest first.
 	SentMessages []WebPeerMessage `json:"sent_messages,omitempty"`
+	// EndOwed marks a Thread that ended its turn to wait for an answer of the
+	// Thread that started it, which was not told of that end.
+	EndOwed bool `json:"end_owed,omitempty"`
 	// Queue is the owner's prompts that wait for the Thread's turn, oldest
 	// first, as the web service holds them: the text, the files and stored
 	// attachments by reference, and the settings chosen when each was queued.
