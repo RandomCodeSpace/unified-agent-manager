@@ -17,6 +17,19 @@ covers:
 
 Part of [[guide/index]].
 
+Copilot works with the rights of your user account. The permission mode decides
+who approves what it wants to do. You choose the mode with the shield below the
+message box, and for new Threads in **Settings → Threads → New threads**.
+
+| Mode | Who approves | Use it when |
+|---|---|---|
+| **Safe** | You. | You start, or the work touches something important. This is the default. |
+| **Assisted** | A reviewer model for some requests, you for the rest. Each review is a model call. | You want fewer questions but no free hand. |
+| **Allow all** | UAM, by itself. | You trust the agent with your account. |
+
+**No mode is a sandbox.** Rules and reviews stop accidents. They cannot contain a
+command that runs as your user.
+
 ## Approvals and questions
 
 New Threads start in **Safe** unless you change the default in **Settings
@@ -24,372 +37,246 @@ New Threads start in **Safe** unless you change the default in **Settings
 you. Copilot can run some actions without requesting permission. UAM and
 provider rules can also refuse an action before you see a card.
 
-Open the Thread marked as needing input. Choose **Show** if the request
-is out of view. Review the command, path, proposed changes or URL and
-any reason the agent supplied. In Assisted, a command without a reason
-can show Copilot's summary of what it does. A model writes that summary,
-so check the command itself. Choose **Allow once** or **Deny**.
-When Copilot offers **Allow for this session**, read its scope first.
-It can cover later actions without another prompt.
+A Thread that waits shows **Permission** or **Answer** in the sidebar.
 
-A pending request can wait while you disconnect. The first answer from
-any tab wins. If automatic approval fails, UAM reports it and retries
-once if the request still qualifies. You can answer a pending request
-yourself.
+**A permission.** Read the command, the path or the address, and the reason. Then
+choose **Allow once** or **Deny**. **Allow for this session** also covers later
+actions: read what it covers first. The menu of the shield lists what you allowed in
+this way. **Revoke** there ends all of it. In Assisted, a model can write the summary
+of a command, so read the command itself.
 
-A question, plan or request that just appeared ignores Enter for a
-moment, so a key you pressed for something else cannot answer it.
+**A question.** Select an option or type your own answer, then choose **Answer**.
+**Decline** gives no answer. When the agent asks more than one question, each has
+a tab above the message box, and **Answer** sends all of them. You can add images
+if Copilot accepts them.
 
-For a question, check the preselected recommendation before pressing
-Enter or **Answer**. You can select an option, tick multiple choices
-when offered, or type your own answer. Typing replaces your selection
-and selecting replaces your text. Double-clicking an option confirms it,
-as **Answer** does. **Decline** dismisses the question. Each option is one
-line: its name, then what it does in muted text. A recommended option
-says **Recommended** there. The question takes the height it needs, but
-leaves a part of the conversation and the answer row in view; more
-options scroll inside it. While a question
-waits, **Stop** is in the **More actions** menu beside **Decline**.
-Your previous draft returns when the question is settled. When Copilot
-accepts images for the question, you can attach images to your answer or
-send images alone as the answer. Attach other files afterwards.
-
-When the agent asks several questions at once, each one gets a tab above
-the message box, and the message box answers the open tab. A tab shows a
-tick once you have opened it and it has an answer. A recommendation you
-have not looked at yet shows as **Recommended picked**. Clicking an option
-opens the next question you have not answered. Double-clicking opens the
-next question you have not opened, or sends the answers once you have
-opened them all. Enter does the same, so it never sends a recommendation
-you have not seen. **Answer** sends every answer at once.
-
-UAM asks the agent to check available context and resolve routine choices.
-When a question does appear, it waits for you even in Allow all. UAM
-does not select a recommended answer on your behalf. An unanswered
-**Fusion fallback** in an unattended Thread or routine declines after
-ten minutes, sooner if the provider resets earlier, with a minimum
-wait of two minutes.
+- A request waits while you are away. The first answer from any browser counts.
+- A request that just appeared ignores Enter for a moment, so that a key you
+  pressed for something else does not answer it.
+- UAM never answers a question for you, also not in Allow all. There is one
+  exception: a **Fusion fallback** question in a Thread or routine that runs
+  alone is declined after ten minutes at the latest.
 
 ## Passwords and tokens
 
-Turn on **Settings → Threads → Conversation → Type secrets for agents'
-commands** to give a password or token to one command without writing it
-in a message. It is off by default. A Thread reads the setting when it opens.
-Only the main agent of a Thread you started can ask. Subagents, child
-Threads and routines cannot.
+Give a password or a token to one command without writing it in a message.
 
-- **Git, SSH and sudo.** When one of them asks for a password, the message
-  box becomes a masked field that shows the prompt and the command. An SSH
-  host check is a yes or a decline.
-- **Other programs.** The agent can propose one command that needs a value,
-  such as `npm publish`, and name the environment variable that receives
-  it. UAM runs exactly the command you see, once, in the Thread's folder.
-  Its output goes to the agent with the value replaced by `******`.
+1. Turn on **Settings → Threads → Conversation → Type secrets for agents'
+   commands**. It is off by default. Threads get it when they next open.
+2. When a command needs the value, the message box becomes a masked field. It
+   shows the exact command.
+3. **Read the command.** Then type the value, or choose **Decline**.
 
-Read the command first. Your value goes to that command, not to the agent,
-and UAM keeps no copy of it. This hides the value; it does not contain the
-command:
+This works for Git, SSH and sudo, and for one command that the agent proposes,
+such as `npm publish`. Only the main agent of a Thread that you started can ask.
 
-- A command can still send the value away, save it to a file or print it in
-  a changed form. UAM masks the value and its usual encodings (JSON, URL,
-  hex and Base64). For Git, SSH and sudo, Copilot masks only the exact value.
-- Programs that run as the same user can read the environment of a running
-  command, including the commands of an agent in **Allow all**.
+UAM gives the value to that command only, hides it in the output and does not
+save it. **This does not make the command safe:**
 
-**Decline** gives nothing. **Stop** ends the request, or the command if it
-runs already. For a command the agent proposed, a declined request is
-refused if the agent repeats it, the value needs at least four characters,
-and the command stops after 30 minutes. Prefer a token that expires soon
-and has only the access the command needs.
+- The command can send the value away, save it, or print it in another form.
+- Programs of the same user can read the environment of a running command. An
+  agent in Allow all can do this too.
+
+Use a token that ends soon and has only the rights that the command needs. A
+command that the agent proposes stops after 30 minutes, and its value needs at
+least four characters.
 
 ## Native planning
 
-Use `/plan` to plan with Copilot. At **Plan ready**, choose **Read plan**
-and check **Show changes** after a revision. Type feedback to clear the
-proposed action and request a revision. To proceed, check the selected
-action and press **Approve plan** or Enter. **Leave planning** exits
-without implementing the plan.
+To see a plan before Copilot changes anything, start a message with `/plan`.
 
-Approving a plan preserves the Thread's permissions. Both **Implement
-in autopilot** and **Implement with subagents** require Autopilot enabled.
-In an Allow all Thread, the app asks for confirmation before switching
-into Autopilot.
+1. At **Plan ready**, choose **Read plan**. **Show changes** compares it with the
+   version before.
+2. To change the plan, type what is wrong.
+3. Choose what comes next and select **Approve plan**. **Leave planning** ends
+   without doing the plan.
+
+The plan keeps the Thread's permission mode. **Implement in autopilot** and
+**Implement with subagents** need [[#Execution mode|Autopilot]].
 
 ## Allow all
 
 **Only use Allow all if you trust the agent and its subagents with your
-Linux account, files and credentials.** They can run shell commands,
-change files, read outside the Project and fetch URLs without asking.
+Linux account, files and credentials.** They can run commands, change files, read
+outside the Project and open web pages without asking.
 
-In the menu, **Allow all** says only that it approves by itself, within
-spending limits. It does more than that. In a Thread you started, the
-main agent can also edit files and run Git across Projects, register a
-Project anywhere the service can work, and create missing folders. This
-includes paths outside the service user's home folder. The main agent
-starts a new Thread only at your request. In that Thread, subagents share
-the read scope and the budget. They keep their write restrictions. Child
-Threads and routine runs keep their own Project restrictions, even in
-Allow all.
-
-Switching to **Allow all** (`/yolo`) can immediately approve a waiting
-request. UAM chooses **Allow once** for each eligible request, including
-those in [[#Never automatic]] and [[#Leaving the sandbox]]. The
-conversation marks automatic approvals. Switching back to Safe affects
-future requests and cannot undo approvals.
-
-Requests requiring human approval under organisation policy and requests
-the integration cannot interpret still wait for you. The [[#Git guard]]
-checks destructive commands even in Allow all.
+- **It does more than its line in the menu says.** In a Thread that you started, the
+  main agent can also work and use Git in other Projects, add Projects, make folders,
+  and [[#Launch confirmations|start Threads]], also outside your home folder. Its
+  subagents can read there, but not write. Child Threads and routines stay in their own
+  Project.
+- **When you switch to Allow all, UAM can approve waiting requests at once**, also
+  those under [[#Never automatic]] and [[#Leaving the sandbox]]. Answer or deny
+  them first. If you switch back, these approvals stay.
+- UAM still asks you when the policy of your organization wants a person, and
+  when it cannot read a request.
+- The [[#Git guard]] still works.
+- The agent decides routine choices itself. It must still ask before it deletes,
+  pushes, merges or spends more. **This is an instruction to a model, not a
+  lock.**
 
 ### Launch confirmations
 
-In Allow all the main agent in a Thread you started decides how to carry
-out your request. It checks files, prior decisions and available tools
-before asking. It should verify the result and report important decisions.
-This replaces the separate **Allow all takes recommended choices** setting.
-A request to plan or review still limits the work. The agent must respect
-refusals and get authorization for destructive actions, pushes, merges
-and extra spending. These are instructions to the agent. UAM cannot
-infer the scope of your consent from a shell command.
-
-**Start Threads without confirmation in Allow all** is on by default
-under **Settings → Threads → Conversation → High risk**. The main agent of
-a Thread you started then starts each Thread you ask for, and one it finds
-necessary itself, without a card. Turn it off to review every launch.
-A turn that another Thread started or joined, with a message or with its
-result, keeps the card until your next message starts a turn.
-Stop and leaving Allow all end this at once. A creator can still have only
+In Allow all, the main agent of a Thread that you started starts new Threads without a
+card: those that you ask for, and those that it finds necessary. It can have
 [[guide/agents-and-automation#Threads started by an agent|five active children]].
+**Stop** ends this at once, and so does another mode.
 
-A Thread with a budget always asks before spending outside it. When such
-a launch in Allow all also registers a Project, one card covers both
-actions. Declining leaves the folder and Project list unchanged.
+UAM still shows you a card in these cases:
+
+- The Thread has a budget. The new Thread spends outside it.
+- Another Thread started or joined the turn, with a message or with its result. This
+  stays so until your next message starts a turn.
+- You turned off **Settings → Threads → Conversation → High risk → Start threads
+  without confirmation in Allow all**. It is on by default.
+
+When a card also adds a Project, it covers both. If you decline, the folder and the list
+of Projects do not change.
 
 ## Assisted
 
-A reviewer model evaluates permission requests. UAM automatically
-allows a request only if the configured reviewer approves and UAM's
-own checks permit it. A negative or missing review leaves the decision
-to you.
+A reviewer model reads each permission request. UAM allows the request only if
+the reviewer approves it and UAM's own rules permit it. All others wait for you.
 
-UAM instructs the reviewer to ask before reading credentials outside
-the working directory, deleting files outside it, pushing to main or
-master, force pushing, or sending repository contents to a host you
-didn't name. These are instructions to a model. The separate checks
-below apply even if the reviewer approves.
+The reviewer has the instruction to leave these to you: credentials outside the
+folder, deleting outside it, a push to main or master, a force push, and sending
+code to a host that you did not name. This is an instruction to a model. The
+rules under [[#Never automatic]] apply in each case.
 
-If you set Assisted as the default and the CLI, policy or reviewer
-cannot support it, new and imported Threads start in Safe. Check the
-mode after importing. Routines cannot use Assisted. After a failed mode change,
-automatic approvals pause if UAM cannot confirm the current mode.
-If you retry Assisted and the CLI confirms it is off, check the
-menu for a return to Safe.
+If Assisted is not available, new Threads start in Safe and say why. Routines
+cannot use Assisted.
 
 ## Never automatic
 
-In Safe and Assisted, UAM reserves these requests for your decision.
+In Safe and Assisted, UAM always leaves these requests to you:
 
-- Credentials and private folders, including SSH keys, cloud and Git
-  sign-ins, live `.env` files, tokens and private UAM or Copilot data.
-  Starting a Thread in your home folder does not exempt them.
-- Shell commands and fetches that appear to contact UAM itself.
-- Commands UAM cannot fully interpret. Variables, wildcards and changes
-  of directory can make a seemingly harmless command need approval. So
-  can a file name or address that the command puts together from pieces.
+- credentials and private folders, such as SSH keys, cloud and Git sign-ins,
+  `.env` files, tokens and the data of UAM and Copilot;
+- commands and web requests that go to UAM itself;
+- commands that UAM cannot read completely, for example with variables, wildcards
+  or a name put together from parts.
 
-If the Assisted reviewer approves one of these requests, its card shows
-the review and says why the request still waits for you.
+UAM can also refuse without asking you. This happens when an agent types a
+protected command into a running shell, when too many commands already wait, and
+after two refusals of the same kind by a rule. Tell the agent to run the command
+on its own, or check the rule.
 
-UAM checks shell commands before they run and can require approval
-even when Copilot would normally skip the prompt. It checks file tools
-too, so a credential or private file still needs your approval after
-**Allow for this session**. The following cases can end in a refusal
-**without a card**.
-
-- Keys sent to a running shell cannot wait for approval. UAM reads them
-  line by line, with the text already on that line. If they contain
-  a protected command, have the agent submit it as a separate command.
-  Do the same if UAM cannot match a command to its approval request.
-- If too many commands already await approval, answer pending requests
-  before trying another.
-
-Repeated policy refusals can also block a whole kind of action. For
-example, if provider rules deny two shell requests, UAM refuses further
-shell attempts in that Thread. Check the rules before retrying.
-
-These checks inspect command text to stop accidents and careless
-commands; they are not a sandbox, and a script that UAM cannot follow, or
-that takes too much work to read, counts as not read and asks you. They
-cannot predict everything a shell will do or isolate it from your account.
+UAM reads the text of a command. It cannot predict all that a shell or a script
+does.
 
 ## Leaving the sandbox
 
-Copilot can run commands in its own sandbox. UAM doesn't turn it on. When
-it is on, an agent can ask to run a command or fetch a URL outside it, and
-the request says so.
+Copilot can run commands in a sandbox of its own. UAM does not turn it on. If it
+is on, an agent can ask to work outside it.
 
-- **Safe:** the request waits for you.
-- **Assisted:** the request waits for you, even if the reviewer approves
-  it, unless Copilot's policy lets UAM act on that review.
-- **Allow all:** UAM chooses **Allow once**. If organisation policy
-  requires human approval, the request waits for you.
+- **Safe** leaves this to you.
+- **Assisted** also leaves it to you, even if the reviewer approves. UAM uses the
+  review only if Copilot's policy permits this.
+- **Allow all** approves it, unless the policy of your organization wants a person.
 
 ## Execution mode
 
-The permission button shows the permission and then the execution mode,
-such as **Safe · Autopilot**. It leaves out Interactive, the usual mode,
-in which Copilot stops after each turn and waits for you. **Plan** is for
-reviewing a proposed approach. **Autopilot** lets Copilot continue working
-across turns. Its switch is under the permissions in the menu: off is
-Interactive. When the switch cannot change, its line says why. Safe still
-holds permission requests in Autopilot. **was Autopilot** means that UAM
-read the mode before the conversation closed. **Execution unknown** means
-the current execution mode could not be confirmed. A new Thread's draft
-has the same switch, and Autopilot then starts before the first message. When an automatic continuation gives no
-reply and makes no tool call, UAM ends the run there. Copilot would
-otherwise continue up to its limit of continuations with nothing to show.
+The execution mode decides whether Copilot stops after its reply.
 
-**Allow all · Autopilot** combines continued execution with automatic
-permission grants. UAM asks you to confirm this combination, including
-when you enter it through a command or plan review.
+- **Interactive** stops after each turn. This is the usual mode, so the shield does not
+  name it.
+- **Plan** makes a plan first. See [[#Native planning]].
+- **Autopilot** continues turn after turn until the work is done or a limit
+  stops it. In Safe, it still waits for your permissions. UAM also ends a run when
+  Copilot continues without a reply and without a tool call.
+
+The shield shows the mode after the permission, such as **Safe · Autopilot**.
+**was Autopilot** means that UAM read the mode before the conversation closed.
+**Execution unknown** means that UAM could not read it. **Allow all · Autopilot** works
+without any question, so UAM asks you to confirm it.
 
 ## Autopilot is a high-risk setting, off by default
 
-Enable it in **Settings → Features → Autopilot**.
-While disabled, UAM refuses commands such as `/autopilot` or `/goal`
-that would start it and withholds the corresponding plan actions.
-[[guide/agents-and-automation#Routines]] have their own Autopilot choice.
+1. Turn on **Settings → Features → Autopilot**. When this is off, UAM refuses
+   `/autopilot` and `/goal`.
+2. Select the shield and turn on **Autopilot** under the permissions. In a new Thread,
+   it starts with the first message. If you cannot change the switch, its line tells
+   why.
 
-Turning the setting off lets the current run finish. To end it now,
-use **Stop**, which also works between turns and pauses queued follow-ups.
-Check for cancellation errors and any remaining background work.
-
-With Autopilot disabled, UAM leaves Autopilot before the next message
-starts a turn. If the mode is unknown, it first requests Interactive.
-If that fails, UAM withholds the message and reports why. A steer
-already reaching Copilot as the run ends can still start another turn
-in the previous mode.
+**Autopilot can spend many credits.** Set a
+[[guide/usage-and-budgets#Budget|budget]] first. **Stop** ends a run at once and
+pauses the queue. If you turn the setting off, the current run still finishes.
+[[guide/agents-and-automation#Routines|Routines]] have their own Autopilot
+choice.
 
 ## Git guard
 
-UAM refuses common Git commands that could lose work or bypass checks.
-Follow the alternative in the refusal. Stage specific paths instead of
-`git add .`, avoid blanket restores and hard resets, and use a named
-stash with explicit paths. Unprotected force pushes, remote branch
-deletion, `--no-verify` and an empty `core.hooksPath` for one command can
-also be refused. A `core.hooksPath` that names a folder of hooks is not.
+UAM refuses Git commands that often lose work: `git add .`, hard resets, wide
+restores, a stash without paths, `git push --force`, `-f` or `+branch`, deleting a
+remote branch, `--no-verify` and an empty `core.hooksPath`. The refusal names a
+safer command. This applies in every mode. `--force-with-lease` is allowed.
 
-In an Allow all Thread you started, the main agent checks for a safe
-alternative first. When your request still requires one of these actions,
-the agent can use `uam_request_approval` to ask once.
+**One time approval.** In an Allow all Thread that you started, the main agent
+can ask you to allow one of these:
 
-- Discard staged and unstaged changes in the current checkout. UAM
-  prepares a restore to the current commit. It leaves the branch in place.
-- Delete a local branch with commits outside the current branch. The
-  card lists the commits. Checked out and UAM-managed branches stay protected.
-- Remove a dirty linked worktree in this repository. The branch stays.
-  The worktree must be unused, attached to a branch and outside UAM's
-  Thread management.
+- throw away all changes of the current checkout;
+- delete a local branch with commits that are nowhere else;
+- remove a linked worktree with changes.
 
-Read the consequence and the agent's reason. Expand **View command and
-affected work** to check the target and the files or commits. **Decline**
-leaves the work alone. **Allow once** covers only the displayed command
-in this turn. UAM checks the target again when the agent submits it. A
-change to the affected work, Stop or leaving Allow all invalidates the
-approval. Provider policy still applies. Other processes can still change
-the files between the check and Git running.
+The card shows what gets lost. **View command and affected work** lists the files
+or commits. **Allow once** counts for this command in this turn only. If the
+files change before it runs, the approval ends.
 
-UAM refuses an incomplete preview, including unreadable files, unsupported
-index entries and changes too large to verify. A subagent or child Thread
-reports the need to its parent. A routine stays within its configured
-permissions. These approvals do not change Safe or Assisted.
+**Threads in one folder** share the branch and the staged files. Tell them to
+commit only their own files. A Thread in its own worktree stays on its branch. A
+child Thread commits there and does not push: its parent merges.
 
-Threads sharing a checkout share its index and branch even from
-different subfolders. While another unfinished Thread shares them,
-avoid branch changes, `git commit -a`, unscoped `git add -u` and
-stashing without paths. Commit only your files.
+In Allow all, the main agent of a Thread you started can use Git in other
+folders with `git -C <folder>`. UAM still protects a folder where another Thread
+works. Subagents can only read there.
 
-A Thread in its own worktree should stay on its branch. UAM checks
-direct Git commands for changes of checkout. It follows `cd` and
-variables such as `GIT_DIR` when the command spells out the folder, but
-not a folder the shell computes. If the creating Thread will merge
-the branch, commit there and report back. Pushing or opening a pull
-or merge request from the child is refused.
-
-In Allow all, the main agent of a Thread you started can use Git options
-such as `-C` to target other folders, including other Projects.
-Only the branch of the Thread's own checkout is kept. Use
-`git -C /path switch branch`, or `cd /path && git switch branch`, to change
-the branch of another checkout or a submodule.
-UAM still protects a busy shared checkout and another Thread's tracked
-worktree. The Git safeguards above still apply. Subagents in an Allow all
-Thread you started can inspect other Projects with plain Git commands
-such as `git -C /path log --oneline` and `git -C /path diff --stat`.
-UAM also recognizes common options for `status`, `show`, `ls-files` and
-`blame`. Commands with unknown options or options that can write files
-keep the existing Project and worktree checks.
+The guard reads the text of a command. A script or a computed folder can get
+past it.
 
 ## Additional folders
 
-Copilot handles access outside the Thread's folder. For a single request,
-choose **Allow once** or **Deny**. For repeated access, open **Tools → Folders**
-or **Manage folder access** on an eligible path request. Browse or enter
-the full path to an existing folder. Choose **Allow for this Thread** or
-**Allow for this Project**. You can also manage Project grants in **Edit project**.
+Copilot asks when it needs a folder outside the Thread's folder. **Allow once**
+covers one request. To give access for longer:
 
-**Only grant access to folders you trust.** Copilot can read and change
-files below the folder and load its skills and agents. Project grants
-apply to existing and future Threads and routines. No Project supports
-individual Thread grants only. A grant saves immediately and survives
-reopening. Answer any pending request separately. Copilot can still ask
-about a command or refuse it under its own policy.
+1. Open **Tools → Folders**, or **Manage folder access** on the request.
+2. Enter or select the folder.
+3. Choose **Allow for this thread** or **Allow for this Project**. The second
+   covers all its Threads and routines.
 
-Choose **Revoke** beside a grant when the affected Threads are idle.
-UAM disconnects affected idle conversations and uses the remaining grants
-when they reopen. A grant in another scope or to a parent folder can
-still provide access. Revoking a grant does not undo earlier work.
+**Only grant access to folders you trust.** Copilot can change files there and
+load the skills and agents in it. **Revoke** ends the access while no Thread
+works. It does not undo changes.
 
-In Safe and Assisted, UAM refuses direct edits, file creation and patches
-in a different registered Project, including its tracked worktrees.
-Folder grants do not change that rule. You can request a Thread in the
-other Project. In Allow all, the main agent in a Thread you started
-can work there directly. Shared specs repositories keep their separate
-Project folders in every mode.
-
-Changes outside the Thread's folder may be missing from **Changes**.
-**Shell commands can write across Project boundaries.** The Git guard
-checks common commands and cannot isolate a shell.
+In Safe and Assisted, an agent cannot edit files of another Project, also not
+with such access. Ask for a Thread in that Project. **Shell commands can still
+write across Project boundaries.** Such changes can be missing from **Changes**.
 
 ## Blocked web hosts
 
-If a fetch returns 401, 403, 407 or 451, UAM skips that host and
-first path segment for four days. A 429 blocks it for ten minutes.
-Two blocked segments can block the entire host. Blocks affect every
-Thread and survive restart. Use another source or wait until the time
-in the refusal.
+When a page answers with 401, 403, 407 or 451, UAM does not ask it again for four
+days. After a 429, it waits ten minutes. This applies to the first part of the
+address, in all Threads. After two such parts, it applies to the whole host.
 
 ## Terminal
 
 **Off by default. Enabling Terminal gives everyone signed in a shell
 as the service user, with that user's credentials and without agent
-approval checks.** Enable it only if you would grant every token holder
-that access.
+approval checks.** Turn it on only if each person with the access token may have
+that.
 
-Enable **Settings → Features → Terminal**, then open
-it from the Thread header. Check the displayed directory before running
-anything, especially after switching Threads. The panel stays open.
-Use the new Thread's Terminal button to move to its Project or worktree.
+1. Turn on **Settings → Features → Terminal**.
+2. Open the Terminal from the header of a Thread, on a phone from its menu.
+3. Check the folder that it shows. Then type a command.
 
-Each command runs in a fresh shell. The directory follows `cd`, but
-variables and functions do not persist. Interactive prompts and
-full-screen programs cannot read input. Check the log for errors or
-refusals.
+Each command runs in a new shell. The folder stays, but variables do not.
+Commands that ask for input do not work.
 
-**Stop** or Ctrl+C with nothing selected ends the command and its
-process group. Closing the panel, reloading, losing the connection,
-logging out, an expired sign-in, disabling Terminal or stopping UAM also
-ends the command. You cannot reattach.
+**When you open another Thread, the panel stays in the earlier folder.** Press the
+Terminal button of the new Thread to change to its folder.
 
-A command gets the service's environment without the `UAM_*` variables,
-which can hold model keys. Set one in the command if it needs it, such as
-`UAM_CONFIG_DIR` for a `uam` command.
+**Stop** or Ctrl+C ends a command. It also ends when you close the panel, reload
+the page, lose the connection, sign out, turn Terminal off or stop UAM. You cannot
+get it back.
+
+A command does not see the `UAM_*` variables of the service, because they can
+hold model keys. Set the variable in the command if it needs one.

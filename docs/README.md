@@ -1,7 +1,7 @@
 # Documentation
 
-Start with the [web guide](guide/index.md) to use UAM or the
-[topic index](INDEX.md) to look up a specific behaviour.
+To use UAM, start with the [web guide](guide/index.md). To find one behaviour,
+use the [topic index](INDEX.md). The other pages are for contributors.
 
 - [Terminology](../CONTEXT.md) connects browser labels to service concepts.
 - [Design](../DESIGN.md) links interface topics to the guide and theme.

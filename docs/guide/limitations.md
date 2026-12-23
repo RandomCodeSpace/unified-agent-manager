@@ -1,7 +1,7 @@
 ---
 id: guide/limitations
 kind: guide
-summary: Known limitations and out-of-scope behaviours of uam web.
+summary: What UAM cannot do, and what to check yourself.
 status: current
 topics: [limitations, caveats]
 ---
@@ -10,47 +10,42 @@ topics: [limitations, caveats]
 
 Part of [[guide/index]].
 
-- **Linux logout.** Closing an SSH tunnel normally leaves agent work
-  running. If logind sets `KillUserProcesses=yes`, logging out can
-  kill UAM started from a login shell. Check `uam web status` for a
-  warning. The [[guide/getting-started#Boot service|systemd user unit]]
-  runs outside that login session but needs lingering to stay up after
-  the last logout. To inspect explicit settings and drop-ins, run
+What UAM cannot do, and what to check yourself.
+
+- **Linux logout.** If logind uses `KillUserProcesses=yes`, your logout
+  can stop UAM. `uam web status` warns you. The
+  [[guide/getting-started#Boot service|boot service]] prevents this, if
+  lingering is on. To see the setting, run
   `systemd-analyze cat-config systemd/logind.conf | grep KillUserProcesses`.
   A commented setting leaves the distribution default in effect.
-- **Restart, crash or reboot.** With [[guide/running-the-service#Resume interrupted turns|automatic recovery]],
-  by default for Threads in Allow all, UAM asks agents to continue from
-  their saved conversations. Other interrupted turns wait for you.
-  An agent may repeat actions even when asked to check first.
-  Without a boot service, run `uam web` again. A conversation with no
-  first message may have no saved Copilot session to reopen.
-- **Before retrying, check what ran.** An **Interrupted** call may
-  already have changed files or finished. If Copilot crashed, a shell
-  command it started can keep running outside UAM's control. **Run
-  again** immediately sends a request to repeat a started call.
-  A call waiting for permission never ran. **Ask again** immediately
-  requests another try under the usual permission rules. Neither button
-  waits for a second Send. Read-only Threads and exhausted budgets
-  prevent retries.
-- **Detached shells.** After you stop a turn, Copilot may refuse to
-  cancel a detached shell. Check the host before assuming it stopped.
-  **Status unavailable** means UAM could not refresh the task list.
-  Old entries may remain visible and follow-ups waiting for a shell
-  may stall until the next successful refresh.
-- **File changes.** A closed Thread uses the last saved Copilot diff.
-  Later shell writes can be missing from Changes and may fail to
-  prevent Settle or Archive. Check the working tree yourself before
-  relying on a clean report.
-- **Conversation ownership.** Avoid using the same conversation in
-  Copilot's terminal while UAM has it open. A steer arriving just
-  after a turn ends can start a new turn.
-- **Model changes.** UAM won't force compaction to fit a smaller
-  context. If Copilot cancels or needs consent, the recorded selection
-  stays. A partial switch, failed effort reset or uncertain result can
-  close the conversation with an error. Copilot may have changed some
-  settings. The next send must restore the recorded selection first.
+- **Restart, crash or reboot.** UAM continues the interrupted turns of
+  Threads in Allow all. Others wait for you. You can
+  [[guide/running-the-service#Resume interrupted turns|change this]]. An agent can
+  do an action two times, also when UAM tells it to check first. Without a boot
+  service, run `uam web` again. Copilot possibly has no record of a
+  conversation without a first message.
+- **Before you retry, check what ran.** An **Interrupted** call can have
+  changed files or finished. After a crash of Copilot, its shell command
+  can continue outside the control of UAM. **Run again** and **Ask again**
+  send the request at once. A call that waited for a permission never ran.
+- **Detached shells.** After you stop a turn, a detached shell can
+  continue. Check the machine. When UAM cannot read Copilot's list of tasks,
+  it can show old entries, and messages that wait for a shell can stay in the
+  queue.
+- **File changes.** For a closed Thread, **Changes** shows the last saved
+  state. Later writes of a shell can be missing there, and Settle and
+  Archive do not see them. Before you remove a worktree, run `git status`
+  in it.
+- **One program for each conversation.** Do not use the same conversation
+  in the Copilot terminal while UAM has it open.
+- **Messages to a running turn.** A message that arrives just after the end
+  of the turn can start a new turn.
+- **Model changes.** UAM does not compact a conversation to fit a smaller
+  model. If a change of the model fails in part, the conversation can close
+  with an error. The next message sets the model again first.
 - **Diagrams.** Use fenced `mermaid` blocks. Only a flowchart of at most
-  60 nodes is interactive. See [[guide/conversation#Diagrams and code]].
+  60 nodes is interactive. All others are pictures. See
+  [[guide/conversation#Diagrams and code]].
 - **Upgrading from older UAM versions.** Stop old terminal hosts with
   the old binary before replacing it. Current UAM has no controls for
   those sessions.

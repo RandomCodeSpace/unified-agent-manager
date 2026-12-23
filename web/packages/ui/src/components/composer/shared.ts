@@ -85,7 +85,7 @@ export const UNKNOWN_RISK = {
 export const MODE_TEXT = {
   safe: 'Asks before risky actions.',
   assisted: 'gpt-6-luna allows what it approves; the rest ask you. Each review is a model call.',
-  yolo: 'Approves eligible requests by itself. In threads you start, the main agent can also work across projects, create folders and register projects. It starts a new thread only at your request. Spending limits still apply.',
+  yolo: 'Approves eligible requests by itself. In threads you start, the main agent can also work across projects, create folders, register projects and start new threads. Spending limits still apply.',
 } as const;
 
 export function sizeLabel(id: string): string {

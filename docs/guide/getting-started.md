@@ -16,9 +16,15 @@ covers:
 
 Part of [[guide/index]].
 
-These steps take you from nothing to the first answer. You need a Linux
-machine and a GitHub account with Copilot. Your organisation must allow
-Copilot CLI. Do the steps in order. Use one shell, as your own user.
+These steps take you from nothing to the first answer.
+
+You need:
+
+- a Linux machine;
+- a GitHub account with Copilot. Your organisation must allow Copilot CLI.
+
+Do the steps in order. Use one shell, as your own user. You do not need root,
+except to install `curl` and `git`.
 
 ## 1. Set the company proxy
 
@@ -39,13 +45,13 @@ export NODE_EXTRA_CA_CERTS=/path/to/company-ca.pem
   company. You need it when the proxy opens encrypted traffic.
 
 Set them before `uam web`. UAM and Copilot use the environment of the
-shell that starts UAM. The boot service keeps these variables after a
-reboot. Add the lines to `~/.profile` to have them in later shells.
+shell that starts UAM. Add the lines to `~/.profile` to have them in later
+shells. [[guide/running-the-service#Proxy and certificates]] lists all
+variables and tells how to change them later.
 
 ## 2. Install UAM
 
-The commands need `curl`. Debian and Ubuntu can be without it. Install
-`git` too, because UAM needs it for changes and branches.
+Install `curl` for the download and `git` for changes and branches.
 
 ```sh
 sudo apt install curl git   # Fedora: sudo dnf install git
@@ -112,13 +118,17 @@ GitHub lists [other ways to install it](https://docs.github.com/en/copilot/how-t
 uam web
 ```
 
-UAM runs in the background. It prints its address and your access token.
-**Keep the access token private.** Run `uam web` again to see both again.
-`uam web status` shows the address and version without the token.
+UAM runs in the background. You can close the shell. UAM prints its address
+and your access token. **Keep the access token private.**
 
-If another program uses the port, UAM prints the command that takes the next
-one. This can occur on a computer that you share. Then use that port in the
-steps below.
+- To see the address and the token again, run `uam web` again.
+- To see the address and the version without the token, run
+  `uam web status`.
+- To stop UAM, run `uam web stop`.
+
+If the Copilot CLI is missing or too old, UAM prints the commands that correct
+it. If another program uses the port, UAM prints the command that takes the
+next one. Then use that port in the steps below.
 
 ## 5. Open UAM and sign in
 
@@ -164,31 +174,26 @@ A Project is one folder on the Linux machine.
 2. Select the folder of your repository. Choose **Continue**.
 3. Check the name. Choose **Add project**.
 
-To try UAM without a repository, choose **Start without a project**.
+To try UAM without a repository, choose **Start without a project**. UAM then
+gives the Thread an empty folder of its own.
 
 ## 8. Start the first Thread
 
 A Thread is one conversation with Copilot in a Project.
 
 1. Choose **New thread**. Select your Project.
-2. Keep the model. Keep **Default · Safe**.
+2. Keep the model and **Safe**.
 3. Type "Explain what this project does" and press Enter.
 
 The answer appears in the conversation. You can close the browser while
 Copilot works. If Copilot asks for permission, read the request. Then
 choose **Allow once** or **Deny**.
 
-The mode decides what Copilot does without you.
+**Safe** is the permission mode. It asks you before risky actions.
+Read [[guide/approvals-and-safety]] before you choose another mode. To see a
+plan before Copilot changes a file, start the message with `/plan`.
 
-- **Safe** asks you before risky actions. New Threads start in it.
-- **Assisted** lets a reviewer model allow some requests. The rest ask you.
-- **Allow all** approves requests by itself. Use it only if you trust the
-  agent with your Linux account.
-- **Plan** proposes a plan first. Start a message with `/plan` to use it.
-- **Autopilot** continues across turns by itself. It is off by default.
-
-See [[guide/approvals-and-safety]] before you leave Safe, and
-[[guide/index]] for what to do next.
+[[guide/index]] shows what to do next.
 
 ## Use UAM from a phone
 
@@ -196,7 +201,7 @@ The phone needs an HTTPS address for UAM. Over plain HTTP you cannot
 install the app or get notifications.
 
 This example uses [Caddy](https://caddyserver.com/docs/install) on the
-same machine. `uam.example.com` stands for a name that points to it.
+same machine. Replace `uam.example.com` with a name that points to it.
 
 1. Put this in `/etc/caddy/Caddyfile`.
 
@@ -224,54 +229,53 @@ proxies and what they must forward.
 - iPhone or iPad: in Safari choose **Share → Add to Home Screen**.
 - Chrome or Edge: choose **Install UAM** or **Install app**.
 
-Open UAM from its new icon and sign in there. To turn on alerts, see
-[[guide/running-the-service#Notifications]].
+Open UAM from its new icon and sign in there. Then turn on
+[[guide/running-the-service#Notifications|notifications]].
 
 The app needs a connection to UAM. After an update it reloads by itself
 when that is safe. If it shows **Reload**, finish or save your work first.
 
 ## Update UAM
 
-UAM does not look for its own new releases. To update, run the commands of
-step 2 again. They replace `~/.local/bin/uam`. Then choose
-**Settings → Server → UAM and access → Restart onto \<version\>**.
-[[guide/running-the-service#Restart UAM]] explains what happens to busy
-Threads.
+UAM does not look for its own new releases.
+
+1. Run the commands of [step 2](#2-install-uam) again. They replace
+   `~/.local/bin/uam`.
+2. Choose **Settings → Server → UAM and access → Restart onto
+   \<version\>**. [[guide/running-the-service#Restart UAM]] tells what
+   happens to Threads that work.
 
 Update the Copilot CLI in **Settings → Accounts → GitHub Copilot**.
 
 ## Boot service
 
-With a systemd user manager, `uam web` also enables `uam-web.service`. UAM
-then starts at boot with the binary and flags you used. UAM asks systemd to
-keep it running without a login (lingering). If the system refuses, UAM
-starts at login and stops at the last logout. UAM then prints the command
-with which an administrator changes that. Without a user manager, run `uam web` after each
-reboot. `uam web status` shows which case applies. See also
-[[guide/limitations]].
+On a machine with a systemd user manager, `uam web` also makes UAM start at
+boot. It enables the user unit `uam-web.service` with the binary and the flags
+you used. `uam web status` tells if this works on your machine.
 
-The boot service keeps the proxy and certificate variables of step 1. For
-custom models it also needs their `UAM_BYOM_*` variables. Set those in the
-shell before you start UAM. UAM writes them to the owner-only file
-`boot-service.env` beside the token. If one is missing at a later start,
-UAM removes it from the file, and its models can fail after a reboot.
+- UAM asks systemd to keep it running without a login (lingering). If the
+  system refuses, UAM starts at login and stops at your last logout. UAM then
+  prints the command with which an administrator changes that.
+- Without a user manager, run `uam web` after each reboot.
+- If `uam-web.service` exists and UAM did not write it, UAM does not change it.
 
-UAM keeps `UAM_BYOM_*` variables to itself. Agents, repository hooks and
-the commands UAM runs don't get them. When an agent starts UAM from its
-shell, UAM takes the missing ones from that file.
+The boot service gets the proxy and certificate variables of
+[step 1](#1-set-the-company-proxy) and the `UAM_BYOM_*` variables of
+[[guide/copilot#Custom models (bring your own model)|custom models]]. Set them
+in the shell before you start UAM. UAM keeps them in `boot-service.env` beside
+the token, readable only by you. If a `UAM_BYOM_*` variable is missing at a
+later start, UAM removes it from the file. Its models can then fail after a
+reboot. Agents, repository hooks and the commands that UAM runs do not get
+these model keys.
 
-If `uam-web.service` exists and UAM did not write it, UAM leaves it as it
-is.
-
-`uam web service remove` disables and removes the unit and its key file. The
-running service and lingering stay. To install the unit again, remove
-`boot-service-removed` beside the token and start UAM. Use
-`loginctl disable-linger` only if no other user service needs it.
+To stop UAM from starting at boot, run `uam web service remove`. UAM itself
+keeps running, and lingering stays on. To install the unit again, delete
+`boot-service-removed` beside the token and start UAM.
 
 ## Remove UAM
 
-1. Stop UAM and remove its boot service. If you turned on lingering only
-   for UAM, turn it off with `loginctl disable-linger`.
+1. Remove the boot service and stop UAM. If no other user service needs
+   lingering, turn it off with `loginctl disable-linger`.
 
    ```sh
    uam web service remove
