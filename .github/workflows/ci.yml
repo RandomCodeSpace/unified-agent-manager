@@ -59,6 +59,7 @@ jobs:
       go_packages: ${{ steps.changes.outputs.go_packages }}
       race: ${{ steps.changes.outputs.race }}
       race_packages: ${{ steps.changes.outputs.race_packages }}
+      race_parts: ${{ steps.changes.outputs.race_parts }}
       web: ${{ steps.changes.outputs.web }}
       web_files: ${{ steps.changes.outputs.web_files }}
       e2e: ${{ steps.changes.outputs.e2e }}
@@ -398,12 +399,17 @@ jobs:
 
   # Race detection only: coverage comes from the uninstrumented run below,
   # which finishes well before this one and lets quality-gate start earlier.
+  # Two jobs: internal/web, and all other packages, which together take as long.
   test-race:
-    name: test-race
+    name: test-race (${{ matrix.part }})
     if: needs.changes.outputs.race == 'true'
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.race_parts) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -424,14 +430,21 @@ jobs:
       - name: Test with race detector
         env:
           GO_TEST_SPLIT_PACKAGES: ${{ needs.changes.outputs.race_packages }}
+          GO_TEST_SPLIT_ONLY: ${{ matrix.part }}
         run: scripts/go-test-split race
+
+      # Both jobs restore one cache. This one saves it, about once a week, so it
+      # compiles the tests of the other packages too.
+      - name: Complete the Go caches
+        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true' && matrix.part == 'internal/web'
+        run: go test -race -run '^$' ./... >/dev/null
 
   # The real Copilot CLI against aimock, a local mock of the model API, with
   # no sign-in, secrets or AI credits. The CLI version is pinned above.
   # Does not depend on internal/web, so it starts immediately without waiting for `web`.
 
       - name: Save Go caches
-        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'
+        if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true' && matrix.part == 'internal/web'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go.outputs.cache-path }}

@@ -154,20 +154,22 @@ complete run in one piece, start CI by hand.
 
 For any change that needs it, `changes` also builds the web bundle once; every Go
 job, the browser pack and the snapshot embed that artifact. `checks` type-checks it.
-On a full run `distros` builds the static `uam` and CLI test binary and runs them
-on each distro; each `test-ui` shard builds its own `uam` while it installs
-the browser. The shards of `test-ui` and `web-tests` take about the same time, by the
-times in `web/e2e/times.json` and `web/packages/ui/tests/dom/times.json`; when they end
-far apart, `web/scripts/ci-times.ts` writes both anew from the logs of complete runs. `test-race` runs the race detector and `coverage` the uninstrumented
-tests with the report, in parallel. `test-aimock` runs the real Copilot CLI, at
-the version the workflow pins, against aimock, a local mock model, with no
-sign-in or secrets, and `test-ui` drives the web interface in Chromium against
-the same CLI and mock (see [[testing/overview]]). A browser case that fails and
-then passes when repeated leaves its shard green; the job summary and a warning name
-it, and [[testing/overview#Nightly checks]] counts it. The snapshot job cross-builds
-and checks the release archives, starts the amd64 binary and rehearses the release scripts
-(`scripts/test-release-packaging`, `scripts/test-version`, the Cosign contract
-and `goreleaser check`).
+On a full run `distros` builds the static `uam` and CLI test binary and runs them on
+each distro; each `test-ui` shard builds its own `uam` while it installs the
+browser. The shards of `test-ui` and `web-tests` take about the same time, by the
+times in `web/e2e/times.json` and `web/packages/ui/tests/dom/times.json`; when they
+end far apart, `web/scripts/ci-times.ts` writes both anew from the logs of complete
+runs. `test-race` runs the race detector, in one job for `internal/web` and one for
+all other packages, and `coverage` the uninstrumented tests with the report, in
+parallel. `test-aimock` runs the real Copilot CLI, at the version the workflow pins,
+against aimock, a local mock model, with no sign-in or secrets, and `test-ui` drives
+the web interface in Chromium against the same CLI and mock (see
+[[testing/overview]]). A browser case that fails and then passes when repeated
+leaves its shard green; the job summary and a warning name it, and
+[[testing/overview#Nightly checks]] counts it. The snapshot job cross-builds and
+checks the release archives, starts the amd64 binary and rehearses the release
+scripts (`scripts/test-release-packaging`, `scripts/test-version`, the Cosign
+contract and `goreleaser check`).
 
 A release tag does not rerun CI when its source commit already has a passing
 full CI run (a `push` to `main`, which completes the queue's run, or a manual
