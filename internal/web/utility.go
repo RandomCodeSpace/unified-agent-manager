@@ -243,6 +243,15 @@ func utilityLimit(w store.WebSettings) *int {
 	return new(store.DefaultUtilityDailyLimit)
 }
 
+func loadUtilityLimit(w *store.WebSettings, s *Settings) { s.UtilityDailyLimit = utilityLimit(*w) }
+
+// saveUtilityLimit leaves the saved form of an unchanged limit as it is.
+func saveUtilityLimit(s *Settings, w *store.WebSettings) {
+	if limit := s.UtilityDailyLimit; !sameValue(limit, utilityLimit(*w)) {
+		w.UtilityDailyLimit, w.UtilityUnlimited = limit, limit == nil
+	}
+}
+
 // utilityLimitLocked is the daily limit in Settings, unlimited when there is
 // none. The caller holds mu.
 func (m *Manager) utilityLimitLocked() (limit int, unlimited bool) {

@@ -229,7 +229,7 @@ func TestExportRefusesARecordReadThatMakesNoProgress(t *testing.T) {
 	}
 }
 
-type stuckPager struct{}
+type stuckPager struct{ agentapi.HistoryPager }
 
 func (stuckPager) ReadHistoryWindow(_ context.Context, req agentapi.WindowRequest) (agentapi.HistoryWindow, error) {
 	if req.ItemID == "" {

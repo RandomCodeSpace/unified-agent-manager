@@ -26,7 +26,8 @@ func TestToolOutputStreamNegotiationAndPayload(t *testing.T) {
 			conv.EmitSubagent(agentapi.Subagent{ID: "helper", Name: "Helper", Status: agentapi.SubagentRunning})
 			srv := httptest.NewServer(ts.srv)
 			defer srv.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			// 64 whole outputs with the race detector take up to 4 s on a busy machine: only a stream that hangs meets the limit.
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events?session="+sum.ID+query, nil)
 			req.AddCookie(&http.Cookie{Name: cookieName, Value: validCookie(ts.srv, req.Host)})

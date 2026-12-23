@@ -29,12 +29,12 @@ export interface Capabilities {
   fork?: boolean;
   /** An open conversation's recorded suffix can be rewound natively, with a preview first. */
   rewind?: boolean;
-  context_size?: boolean;
+  context_size: boolean;
   /** An already-open conversation can report native context categories and sources on demand. */
   context_breakdown?: boolean;
   execution_modes?: boolean;
   /** The provider reports account quota and per-Task AI units (#188); the second parity exception. */
-  usage?: boolean;
+  usage: boolean;
   /** Readonly native per-Task metrics, separate from account quotas and recorded AI units. */
   usage_metrics?: boolean;
   /** An open conversation answers a transient aside question; nothing is saved to the transcript. */
@@ -50,10 +50,10 @@ export interface Capabilities {
   /** The decision models the account offers, the default marked; absent while unknown or unavailable. */
   decision_models?: { id: string; name: string; default?: boolean }[];
   /** A chosen model can title the provider's new Tasks (#183). */
-  titles?: boolean;
+  titles: boolean;
   /** The provider can run Utility AI jobs with host tools. */
   host_tools?: boolean;
-  import?: boolean;
+  import: boolean;
   /** The provider's runtime sign-in is shown and changed in Settings (`api.account`). */
   account?: boolean;
   /** The runtime can sign in with a GitHub device code (`api.startDeviceSignIn`). */
@@ -97,10 +97,10 @@ export interface Prices extends TierPrices {
 export interface Model {
   id: string;
   name: string;
-  efforts?: string[];
+  efforts: string[];
   /** Efforts the account cannot select now, each with the provider's reason (a Fusion level the plan lacks). */
   unavailable_efforts?: { effort: string; reason?: string }[];
-  context_sizes?: { id: string; tokens: number }[];
+  context_sizes: { id: string; tokens: number }[];
   media?: Media;
   /** The provider's relative cost of the model; absent when it reports none. */
   cost_tier?: CostTier;
@@ -418,7 +418,7 @@ export interface ProviderInfo {
   name: string;
   display_name: string;
   available: boolean;
-  reason?: string;
+  reason: string;
   /** Unavailable because the provider's runtime is signed out; `reason` then says to sign in in Settings. */
   signed_out?: boolean;
   /** Unavailable because the runtime is signed in as another account than the one this server is linked to; `reason` names both. */
@@ -455,7 +455,7 @@ export interface ProviderAccount {
   /** GitHub's reason for refusing the sign-in the runtime still reports (revoked or expired); absent while accepted. */
   rejected?: string;
   /** The one account this server is linked to; absent until the first sign-in links one. */
-  linked?: { login: string; host: string; linked_at: string };
+  linked?: { login: string; host?: string; linked_at: string };
 }
 
 /**
@@ -642,9 +642,9 @@ export interface Backups {
   items: BackupItem[];
   estimate: { projects: number; threads: number; routines: number; bytes: number; usage_detail_bytes: number };
   /** The last restore applied, for the banner after UAM restarts. */
-  last_import?: { counts: { projects: number; threads: number; routines: number }; at: string } | null;
+  last_import: { counts: { projects: number; threads: number; routines: number }; at: string } | null;
   /** When UAM last copied its own state file, which it does once a day; null before the first copy. */
-  daily_copy?: string | null;
+  daily_copy: string | null;
 }
 
 /** The SSE event `backups`: the job's state, and the whole list when a job ends or after an upload or a delete. */
@@ -705,10 +705,10 @@ export interface SessionStats {
   path: string;
   /** Empty until the first scan has ended. */
   stats: { key: string; value: string }[];
-  /** The journal counts over the last 7 days' events (no uam or config keys); absent from older servers. */
-  recent?: { key: string; value: string }[];
-  /** A scan is running in the background: the counts are the last scan's until it ends. Absent from older servers, which scan on each request. */
-  scanning?: boolean;
+  /** The journal counts over the last 7 days' events (no uam or config keys). */
+  recent: { key: string; value: string }[];
+  /** A scan is running in the background: the counts are the last scan's until it ends. */
+  scanning: boolean;
   /** Why the last background scan failed. */
   error?: string;
 }
@@ -951,7 +951,7 @@ export interface Settings {
   /** Agents' commit message instructions (`git-rules-v1`); absent for `DEFAULT_COMMIT_PROMPT`. PATCH `''` puts the default back. */
   commit_prompt?: string;
   /** The Co-authored-by trailer of agents' commits (`git-rules-v1`); an empty name lets the provider pick one. Absent while off with no name kept. */
-  coauthor?: { enabled: boolean; name?: string };
+  coauthor?: { enabled?: boolean; name?: string };
   /** The output style library (`output-style-v1`): named texts that replace the provider's own response style. PATCH replaces the list; a default no longer in it is cleared. */
   output_styles?: OutputStyle[];
   /** The default style's name; absent for the provider's own. */
@@ -986,7 +986,7 @@ export interface Settings {
 /** A first-step text in SDD, as `sdd_first_reset` names it. */
 export type SddFirstField = 'speckit_existing' | 'speckit_new' | 'openspec_existing' | 'openspec_new';
 
-export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts'>> & {
+export type SettingsPatch = Partial<Omit<Settings, 'gitlab_hosts' | 'sdd_found'>> & {
   gitlab_hosts?: GitLabHostPatch[];
   /** Puts these first-step texts back to their defaults. */
   sdd_first_reset?: SddFirstField[];

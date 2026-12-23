@@ -117,6 +117,11 @@ func (ts *testServer) do(method, target, body string, opts ...reqOpt) *httptest.
 	}
 	w := httptest.NewRecorder()
 	ts.srv.ServeHTTP(w, r)
+	if strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+		if err := noNull(method+" "+r.URL.Path, w.Body.Bytes()); err != nil {
+			panic(err)
+		}
+	}
 	return w
 }
 

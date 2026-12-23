@@ -271,7 +271,6 @@ func TestSDKClientAdapterCallsAfterStop(t *testing.T) {
 		"DiscoverAgents":       func() error { _, err := a.DiscoverAgents(ctx, nil); return err },
 		"DiscoverHooks":        func() error { _, err := a.DiscoverHooks(ctx, nil); return err },
 		"DiscoverInstructions": func() error { _, err := a.DiscoverInstructions(ctx, nil); return err },
-		"SetSkillDisabled":     func() error { return a.SetSkillDisabled(ctx, "s", true) },
 		"MCPConfigList":        func() error { _, err := a.MCPConfigList(ctx); return err },
 		"MCPDiscover":          func() error { _, err := a.MCPDiscover(ctx, "/work"); return err },
 	}

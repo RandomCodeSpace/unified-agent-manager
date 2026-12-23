@@ -57,7 +57,7 @@ type pinData struct {
 // command: an agent's pin, or one stored before pins recorded who made
 // them, shows its last rows and never runs.
 func pinSpec(c store.WebChart) ChartSpec {
-	spec := ChartSpec{Title: c.Title, Kind: c.Kind, XLabel: c.XLabel, YLabel: c.YLabel, X: c.X, Y: c.Y}
+	spec := ChartSpec{Title: c.Title, Kind: c.Kind, XLabel: c.XLabel, YLabel: c.YLabel, X: c.X, Y: append([]string{}, c.Y...)}
 	if c.ByOwner {
 		spec.Command, spec.Format = c.Command, c.Format
 	}

@@ -348,9 +348,6 @@ func (m *Manager) releaseClosedHistoryLocked(s *webSession) {
 	if _, ok := m.providers[s.provider].(agentapi.HistoryReader); !ok {
 		return
 	}
-	if _, ok := m.providers[s.provider].(agentapi.SubagentPager); !ok && len(s.subagents) != 0 {
-		return
-	}
 	for sub := range m.subs {
 		if sub.session == s.id {
 			return

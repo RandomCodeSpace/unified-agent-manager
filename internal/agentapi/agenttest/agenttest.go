@@ -384,7 +384,7 @@ func (p *Pager) ReadHistoryWindow(ctx context.Context, req agentapi.WindowReques
 }
 
 // ReadSubagents reads the subagents of a known record up to req.AgentID
-// (agentapi.SubagentPager), or fails with agentapi.ErrConversationNotFound
+// (agentapi.HistoryPager), or fails with agentapi.ErrConversationNotFound
 // or agentapi.ErrItemNotFound. Every call is recorded.
 func (p *Pager) ReadSubagents(_ context.Context, req agentapi.SubagentRequest) (agentapi.SubagentWindow, error) {
 	p.mu.Lock()

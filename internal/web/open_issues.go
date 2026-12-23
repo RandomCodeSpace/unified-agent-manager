@@ -366,7 +366,7 @@ func (m *Manager) viewIssue(ctx context.Context, repo issueRepo, number int64) (
 	if json.Unmarshal([]byte(out), &raw) != nil || raw.Number != number {
 		return SpecIssue{}, repo.unreadable()
 	}
-	issue := SpecIssue{IID: number, State: "opened", URL: repo.issueURL(number), Project: repo.Path}
+	issue := SpecIssue{IID: number, State: "opened", URL: repo.issueURL(number), Project: repo.Path, Labels: []string{}}
 	if raw.State != "OPEN" {
 		issue.State = "closed"
 	}

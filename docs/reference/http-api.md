@@ -7,6 +7,7 @@ topics: [http, api, authentication, events, history, retries]
 covers:
   - internal/web/server.go
   - internal/web/settings.go
+  - internal/web/value_settings.go
   - internal/store/switches.go
   - internal/web/events.go
   - internal/web/detail_events.go
@@ -18,6 +19,8 @@ covers:
   - internal/web/health.go
   - internal/web/alerts/
   - web/packages/ui/src/api.ts
+  - web/packages/ui/src/api/
+  - internal/web/typescript_fields_test.go
 ---
 
 # HTTP API
@@ -60,6 +63,29 @@ check has a `name`, a `state` (`ok`, `look` or `broken`) and a `text`.
 answers the report as text, with the checks of the last run and without
 their `detail`.
 
+### Add a field
+
+A field has two hand-written declarations. Add it to the Go struct with its
+`json` tag, and to the TypeScript type of the same name in
+`web/packages/ui/src/api/types-*.ts`, with a comment for the browser
+developer. Add `?` in TypeScript when Go can leave the field out
+(`omitempty`, `omitzero`). Add `| null` when Go can send null: a pointer
+without them. Never send a nil list or map without them: make an empty one.
+Use the new field in the browser mock (`web/packages/ui/src/mock/`) when a
+page needs it there.
+
+`TestTypeScriptFields` in `internal/web/typescript_fields_test.go` compares
+the two sides: the fields, the kinds of the values, the words of a list of
+words, and the events of `broadcastLocked`. It names the type and the field
+when you forget one side, and the table for a difference that is meant:
+
+- `goNames`: the two names differ.
+- `goWords`: the Go constants that the words stand for.
+- `knownDifferences`: all others, each with its reason.
+
+The other tests of `internal/web` fail when an answer or an event has a null
+that no TypeScript type allows.
+
 ### Add a switch to the settings
 
 A switch is a setting that is off until the owner turns it on. It needs
@@ -68,9 +94,13 @@ in the `Settings` type (`web/packages/ui/src/api/types-platform.ts`), and a
 row in Settings that saves it. The settings file, `GET` and
 `PATCH /api/settings` and the browser mock then have it.
 `TestEverySwitchIsInTheBrowserAndTheAPI` names a place you forgot. Code reads
-the switch as `m.settings.<Field>`. A setting that is on by default or has a
-value is not a switch: add it to `store.WebSettings`, `Settings` and
-`SettingsPatch` in `internal/web`.
+the switch as `m.settings.<Field>`.
+
+A setting that has a value or is on by default is not a switch. It needs a
+field with the same JSON key in `store.WebSettings`, `Settings` and
+`SettingsPatch`, and a row in `valueSettings`
+(`internal/web/value_settings.go`) with what `PATCH` takes and its limits.
+Load, save, `GET` and `PATCH` then have it.
 
 ### Alerts
 

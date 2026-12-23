@@ -53,23 +53,11 @@ func TestClosedHistoryKeepsProvidersWithoutRecordPaging(t *testing.T) {
 			return struct {
 				agentapi.Provider
 				agentapi.HistoryPager
-				agentapi.SubagentPager
-			}{p.Provider, p, p}
-		}},
-		{"without subagent pager", func(p *agenttest.Pager) agentapi.Provider {
-			return struct {
-				agentapi.Provider
-				agentapi.HistoryReader
-				agentapi.HistoryPager
-			}{p.Provider, p, p}
+			}{p.Provider, p}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			record := closedHistoryEvidenceRecord()
-			if tc.name == "without subagent pager" {
-				record.Subagents = []agentapi.Subagent{{ID: "child", Name: "explore", Status: agentapi.SubagentCompleted}}
-				record.Items = append(record.Items, agentapi.Item{ID: "child-answer", Kind: agentapi.ItemAssistant, AgentID: "child", Text: "child result"})
-			}
 			m, p, sum, _ := closedHistoryContractTask(t, record, tc.expose)
 			if _, err := m.Close(sum.ID); err != nil {
 				t.Fatal(err)
@@ -143,8 +131,7 @@ func TestClosedHistoryServesARetainedTruncatedUnavailableFallback(t *testing.T) 
 		agentapi.Provider
 		agentapi.HistoryReader
 		agentapi.HistoryPager
-		agentapi.SubagentPager
-	}{scripted, p, p, p}
+	}{scripted, p, p}
 	m := startManager(t, st, provider)
 	if submission, err := m.Submit(id, PromptRequest{Text: "continue", RequestID: mustUUID(t)}); err != nil || submission.Status != SubmissionAccepted {
 		t.Fatalf("submit = %+v, %v", submission, err)
@@ -214,8 +201,7 @@ func TestClosedHistoryKeepsAnUnavailableLiveRecord(t *testing.T) {
 		agentapi.Provider
 		agentapi.HistoryReader
 		agentapi.HistoryPager
-		agentapi.SubagentPager
-	}{scripted, p, p, p}
+	}{scripted, p, p}
 	m := startManager(t, st, provider)
 	if submission, err := m.Submit(id, PromptRequest{Text: "continue", RequestID: mustUUID(t)}); err != nil || submission.Status != SubmissionAccepted {
 		t.Fatalf("submit = %+v, %v", submission, err)
@@ -244,8 +230,7 @@ func TestClosedHistoryKeepsLoadedFallbackAfterLatestRecordReadFails(t *testing.T
 			agentapi.Provider
 			agentapi.HistoryReader
 			agentapi.HistoryPager
-			agentapi.SubagentPager
-		}{scripted, p, p, p}
+		}{scripted, p, p}
 	})
 	viewer, _, err := m.Subscribe(sum.ID)
 	if err != nil {

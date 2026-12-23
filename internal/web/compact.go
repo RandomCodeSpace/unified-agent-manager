@@ -489,7 +489,7 @@ func (m *Manager) CompactHistoryPage(id, agent, before, after string) (compactHi
 		}
 		// A subagent only the record lists is paged from it, which checks
 		// the boundary.
-		if agent != "" && s.subIdx[agent] == nil && m.subagentPagerLocked(s) == nil {
+		if agent != "" && s.subIdx[agent] == nil && m.pagerLocked(s) == nil {
 			m.mu.Unlock()
 			return compactHistoryPage{}, newError(404, msgSubagentNotFound)
 		}

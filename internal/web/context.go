@@ -16,24 +16,22 @@ type ContextBreakdown struct {
 	Prefix      *agentapi.ContextPrefix      `json:"prefix,omitempty"`
 }
 
+// errNoContextBreakdown is the answer for a runtime that cannot be asked.
+var errNoContextBreakdown = newError(http.StatusConflict, "this runtime does not support context breakdown")
+
 // ContextPrefix reads what fills the prompt prefix under the same rules as
 // ContextBreakdown. Nil means the runtime reports none of it, which is not an
 // error: the reader leaves the section out.
 func (m *Manager) ContextPrefix(ctx context.Context, id string) (*agentapi.ContextPrefix, error) {
 	var out *agentapi.ContextPrefix
-	err := m.readContext(ctx, id, func(ctx context.Context, conv agentapi.Conversation) error {
-		reader, ok := conv.(agentapi.ContextPrefixReader)
-		if !ok {
-			return nil
-		}
-		prefix, err := reader.ContextPrefix(ctx)
-		if errors.Is(err, agentapi.ErrUnsupported) {
-			return nil
-		}
-		out = prefix
+	err := m.readContext(ctx, id, func(ctx context.Context, reader agentapi.ContextReader) (err error) {
+		out, err = reader.ContextPrefix(ctx)
 		return err
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, errNoContextBreakdown):
+		return nil, nil
+	case err != nil:
 		return nil, err
 	}
 	return out, nil
@@ -43,12 +41,7 @@ func (m *Manager) ContextPrefix(ctx context.Context, id string) (*agentapi.Conte
 // under the same rules as ContextBreakdown.
 func (m *Manager) ContextHeaviest(ctx context.Context, id string) (*agentapi.ContextHeaviest, error) {
 	var out *agentapi.ContextHeaviest
-	err := m.readContext(ctx, id, func(ctx context.Context, conv agentapi.Conversation) error {
-		reader, ok := conv.(agentapi.ContextHeaviestReader)
-		if !ok {
-			return agentapi.ErrUnsupported
-		}
-		var err error
+	err := m.readContext(ctx, id, func(ctx context.Context, reader agentapi.ContextReader) (err error) {
 		out, err = reader.ContextHeaviestMessages(ctx)
 		return err
 	})
@@ -57,12 +50,7 @@ func (m *Manager) ContextHeaviest(ctx context.Context, id string) (*agentapi.Con
 
 func (m *Manager) ContextBreakdown(ctx context.Context, id string, attribution bool) (ContextBreakdown, error) {
 	var out ContextBreakdown
-	err := m.readContext(ctx, id, func(ctx context.Context, conv agentapi.Conversation) error {
-		reader, ok := conv.(agentapi.ContextReader)
-		if !ok {
-			return agentapi.ErrUnsupported
-		}
-		var err error
+	err := m.readContext(ctx, id, func(ctx context.Context, reader agentapi.ContextReader) (err error) {
 		if attribution {
 			out.Attribution, err = reader.ContextAttribution(ctx)
 		} else {
@@ -78,7 +66,7 @@ func (m *Manager) ContextBreakdown(ctx context.Context, id string, attribution b
 
 // readContext runs one metadata read against the Thread's open conversation
 // and discards it when the Thread or its model selection changed meanwhile.
-func (m *Manager) readContext(ctx context.Context, id string, read func(context.Context, agentapi.Conversation) error) error {
+func (m *Manager) readContext(ctx context.Context, id string, read func(context.Context, agentapi.ContextReader) error) error {
 	s, err := m.lookup(id)
 	if err != nil {
 		return err
@@ -107,7 +95,10 @@ func (m *Manager) readContext(ctx context.Context, id string, read func(context.
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
-	err = read(ctx, conv)
+	err = agentapi.ErrUnsupported
+	if reader, ok := conv.(agentapi.ContextReader); ok {
+		err = read(ctx, reader)
+	}
 	m.mu.Lock()
 	current := !m.closed && !s.removed && s.conv == conv && s.gen == gen && s.convID == convID && s.model == model && s.effort == effort && s.contextSize == tier && s.stage == StageActive
 	m.mu.Unlock()
@@ -115,7 +106,7 @@ func (m *Manager) readContext(ctx context.Context, id string, read func(context.
 		return newError(http.StatusConflict, "the thread or model selection changed; reopen context breakdown")
 	}
 	if errors.Is(err, agentapi.ErrUnsupported) {
-		return newError(http.StatusConflict, "this runtime does not support context breakdown")
+		return errNoContextBreakdown
 	}
 	if errors.Is(err, agentapi.ErrClosed) {
 		return newError(http.StatusConflict, "the thread's context is no longer available")

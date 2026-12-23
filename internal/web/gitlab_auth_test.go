@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 	// A test runs the passes itself: one of the loops' own would come in
 	// between on a machine that is slow enough.
 	gitLabFirstPass, gitHubFirstPass = time.Hour, time.Hour
+	_, _ = nullable()
 	os.Exit(m.Run())
 }
 

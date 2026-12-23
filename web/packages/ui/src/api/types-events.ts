@@ -33,7 +33,7 @@ export interface BodyData {
   seq: number;
   epoch: string;
   session_id: string;
-  agent_id?: string;
+  agent_id: string;
   item: Item;
 }
 export interface DetailSnapshot {
@@ -52,8 +52,8 @@ export interface DetailSnapshot {
 export type DetailFrame =
   | ({ name: 'detail_snapshot' | 'detail_page' } & DetailSnapshot)
   | ({ name: 'body' } & BodyData)
-  | { name: 'body_current'; seq: number; epoch: string; session_id: string; agent_id?: string; item_id: string }
-  | { name: 'body_unavailable'; seq: number; epoch: string; session_id: string; agent_id?: string; item_id: string }
+  | { name: 'body_current'; seq: number; epoch: string; session_id: string; agent_id: string; item_id: string }
+  | { name: 'body_unavailable'; seq: number; epoch: string; session_id: string; agent_id: string; item_id: string }
   | { name: 'detail_ready'; seq: number; epoch: string; session_id: string }
   | { name: 'detail_reset'; seq: number; epoch: string; session_id: string }
   | {
@@ -61,26 +61,22 @@ export type DetailFrame =
       seq: number;
       epoch: string;
       session_id: string;
-      agent_id?: string;
+      agent_id: string;
       item_id: string;
-      kind?: ItemKind;
+      kind: ItemKind;
       text: string;
     }
-  | (Extract<UpdateData, { name: 'item' | 'delta' | 'items_trimmed' }> & { epoch?: string });
+  | Extract<UpdateData, { name: 'item' | 'delta' | 'items_trimmed' }>;
 
 export interface SnapshotData extends Representation {
   seq: number;
   projects: Project[];
-  /** Absent from a service older than settings; the defaults apply then. */
-  settings?: Settings;
-  /** Absent from a service older than usage (#188). */
-  usage?: AccountUsage;
-  /** Absent from a service older than model call counts. */
-  model_calls?: ModelCalls;
-  /** Absent from a service older than messages between Threads. */
-  message_pairs?: MessagePair[];
-  /** Messages that settling or archiving a Thread of their pair left undelivered; absent from older services. */
-  message_outcomes?: PeerMessage[];
+  settings: Settings;
+  usage: AccountUsage;
+  model_calls: ModelCalls;
+  message_pairs: MessagePair[];
+  /** Messages that settling or archiving a Thread of their pair left undelivered. */
+  message_outcomes: PeerMessage[];
   /** Why saving the Threads failed, until a save succeeds; absent while saves succeed. */
   save_error?: string;
   /** Saved entries this version keeps but cannot use, such as "1 routine and 2 custom models"; absent for none. */
@@ -105,6 +101,8 @@ export type UpdateData =
   | {
       name: 'history';
       seq: number;
+      epoch?: string;
+      representation?: 'compact-v1';
       session_id: string;
       history: 'loaded' | 'loading' | 'unavailable';
       history_reason?: string;
@@ -122,11 +120,11 @@ export type UpdateData =
   | { name: 'settings'; seq: number; settings: Settings }
   | { name: 'usage'; seq: number; usage: AccountUsage }
   | { name: 'model_calls'; seq: number; model_calls: ModelCalls }
-  | { name: 'message_pairs'; seq: number; message_pairs: MessagePair[]; message_outcomes?: PeerMessage[] }
+  | { name: 'message_pairs'; seq: number; message_pairs: MessagePair[]; message_outcomes: PeerMessage[] }
   | { name: 'save_status'; seq: number; save_error?: string }
   | { name: 'disk_status'; seq: number; disk_low?: DiskLow }
   | { name: 'next_runs'; seq: number; next_runs: NextRun[] }
-  | { name: 'item'; seq: number; session_id: string; item: Item; agent_id?: string; append?: boolean }
+  | { name: 'item'; seq: number; epoch?: string; session_id: string; item: Item; agent_id?: string; append?: boolean }
   | { name: 'tool_output'; seq: number; session_id: string; item_id: string; text: string; agent_id?: string }
   | {
       name: 'items_trimmed';
@@ -147,7 +145,7 @@ export type UpdateData =
     }
   | { name: 'interaction'; seq: number; session_id: string; interaction: Interaction }
   | { name: 'submission'; seq: number; session_id: string; submission: Submission }
-  | { name: 'subagent'; seq: number; session_id: string; subagent: Subagent }
+  | { name: 'subagent'; seq: number; epoch?: string; session_id: string; subagent: Subagent }
   | { name: 'steered_peer'; seq: number; session_id: string; peer: { id: string; peer: TurnPeer }; evicted?: string }
   | { name: 'child_thread'; seq: number; session_id: string; thread: ChildThread; evicted?: string }
   | { name: 'turn_timing'; seq: number; session_id: string; turn_timing: TurnTiming }

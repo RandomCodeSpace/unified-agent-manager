@@ -41,11 +41,7 @@ func (m *Manager) startMCPSignIn(id, name string, again bool, redirectURI string
 		if err != nil {
 			return MCPSignIn{}, err
 		}
-		callback, ok := c.(agentapi.MCPCallbackController)
-		if !ok {
-			return MCPSignIn{}, agentapi.ErrUnsupported
-		}
-		return m.startMCPCallbackLocked(s, name, again, redirectURI, callback)
+		return m.startMCPCallbackLocked(s, name, again, redirectURI, c)
 	}()
 	// Unsupported is effect-free. A supported failure must not start another login.
 	if errors.Is(err, agentapi.ErrUnsupported) {
@@ -54,7 +50,7 @@ func (m *Manager) startMCPSignIn(id, name string, again bool, redirectURI string
 	return out, err
 }
 
-func (m *Manager) startMCPCallbackLocked(s *webSession, name string, again bool, redirectURI string, c agentapi.MCPCallbackController) (MCPSignIn, error) {
+func (m *Manager) startMCPCallbackLocked(s *webSession, name string, again bool, redirectURI string, c agentapi.MCPController) (MCPSignIn, error) {
 	callback, _ := url.Parse(redirectURI)
 	m.mu.Lock()
 	p := &signIn{callback: callback, id: s.id, name: name, convID: s.convID, gen: s.gen, public: true, expires: time.Now().Add(signInTTL)}
@@ -177,7 +173,7 @@ func (m *Manager) completeMCPCallback(host, rawQuery string) error {
 	}
 	m.mu.Lock()
 	current = !m.closed && !s.removed && s.conv != nil && s.gen == p.gen && s.convID == p.convID
-	controller, supported := s.conv.(agentapi.MCPCallbackController)
+	controller, supported := s.conv.(agentapi.MCPController)
 	m.mu.Unlock()
 	if !current || !supported {
 		return newError(http.StatusConflict, "this MCP sign-in is no longer waiting; start it again")

@@ -65,6 +65,8 @@ for f in "${files[@]}"; do
     internal/web/*) go=true e2e_all=true dirs+=("$(dirname "$f")") ;;
     internal/* | cmd/* | *.go) go=true dirs+=("$(dirname "$f")") ;;
     web/packages/ui/src/mock/*) web=true ;;
+    # A test of internal/web compares these types with the Go structs.
+    web/packages/ui/src/api/*) web=true e2e_all=true go=true dirs+=(internal/web) ;;
     web/packages/ui/src/* | web/packages/ui/public/* | web/packages/ui/worker/* | web/src/* | web/index.html)
       web=true e2e_all=true ;;
     web/e2e/*-helpers.ts | web/e2e/harness.ts | web/e2e/playwright.config.ts) web=true e2e_all=true ;;

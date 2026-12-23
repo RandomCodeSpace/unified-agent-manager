@@ -47,7 +47,7 @@ export function GitSettings({
         <Switch
           aria-label="Co-author"
           aria-describedby="git-coauthor-description"
-          checked={coauthor.enabled}
+          checked={!!coauthor.enabled}
           disabled={saving}
           onCheckedChange={(enabled) => void onSave({ coauthor: { ...coauthor, enabled } })}
           className="mt-0.5"

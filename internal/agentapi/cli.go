@@ -87,6 +87,6 @@ type CLIInspector interface {
 	CLISetup(ctx context.Context) CLISetup
 	// RuntimeAccount reads the sign-in of the runtime that is running. It
 	// starts and restarts none, and records nothing: without one running is
-	// false. Rejected is what AccountChecker found last.
+	// false. Rejected is what CheckAccount found last.
 	RuntimeAccount(ctx context.Context) (acct Account, running bool, err error)
 }

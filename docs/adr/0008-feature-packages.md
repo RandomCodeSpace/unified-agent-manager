@@ -148,12 +148,9 @@ Nine booleans stay as they are: they are on by default, or are stored inverted, 
 setting with a value gets one line in a table:
 
 ```go
-type rule[V any] struct {
-	key    string
-	view   func(*Settings) *V
-	stored func(*store.WebSettings) *V
-	clean  func(V) (V, error)           // limits; the default becomes the zero value
-	apply  func(m *Manager, old, new V) // nil when nothing runs
+var valueSettings = []valueSetting{
+	// The key finds the fields in SettingsPatch, Settings and store.WebSettings.
+	wholeOr("compact_threshold", store.DefaultCompactionThreshold, checkCompactThreshold),
 }
 ```
 
@@ -180,13 +177,11 @@ provider without it.
 | `ContextReader`, `ContextHeaviestReader`, `ContextPrefixReader` | `ContextReader` |
 | `MCPController`, `MCPStatusReader`, `MCPCallbackController` | `MCPController` |
 | `AccountManager`, `AccountChecker` | `AccountManager` |
-| `BackgroundTaskController`, `BackgroundOutputReader` | `BackgroundTasks` |
 | `HistoryPager`, `SubagentPager` | `HistoryPager` |
-| `ItemDiffReader`, `FusionReader`, `PlanHistoryReader` | `RecordReader` |
-| `Titler`, `UtilityRunner` | `UtilityRunner` |
 
-`SkillGlobalSetter` goes: no code asks for it. This gives 32 interfaces instead of 49. The default fake
-answers `ErrUnsupported` for each merged method. `Capabilities` stays: 25 of its values are always true in the
+`SkillGlobalSetter` goes: no code asks for it. A merge must make a helper, a branch or a check of a caller
+disappear. So the background shell pair, the three record readers and `Titler` with `UtilityRunner` stay
+apart: there a merge only moves a method name. `Capabilities` stays: 25 of its values are always true in the
 adapter (`internal/adapter/copilot/web.go:180`), but the browser reads them and the fakes turn them off. Add
 no new value that is always true.
 

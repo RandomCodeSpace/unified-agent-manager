@@ -233,7 +233,7 @@ export function detailReducer(state: DetailState, action: DetailAction): DetailS
       break;
   }
   const frame = action.data;
-  if (frame.epoch && frame.epoch !== state.epoch) return state;
+  if ('epoch' in frame && frame.epoch && frame.epoch !== state.epoch) return state;
   if (frame.name === 'detail_reset') return emptyDetails(state.epoch);
   if (frame.name === 'detail_ready') {
     const agent = state.agent;

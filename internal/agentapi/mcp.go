@@ -46,7 +46,12 @@ type MCPTool struct {
 // it opened with; its changes here last as long as it stays open and leave
 // the user-wide configuration unchanged.
 type MCPController interface {
+	// MCPStatus lists the servers with their tools. MCPStatusSnapshot is
+	// their state alone, as the runtime's events report it, and MCPTools the
+	// tools of one server.
 	MCPStatus(ctx context.Context) ([]MCPStatus, error)
+	MCPStatusSnapshot(ctx context.Context) (MCPStatusSnapshot, error)
+	MCPTools(ctx context.Context, name string) ([]MCPTool, error)
 	SetMCPServerEnabled(ctx context.Context, name string, enabled bool) error
 	RestartMCPServer(ctx context.Context, name string) error
 	// MCPSignIn starts the OAuth sign-in of a remote server and returns the
@@ -54,6 +59,12 @@ type MCPController interface {
 	// provider waits for the browser on a loopback address of this host.
 	// again discards a kept sign-in first.
 	MCPSignIn(ctx context.Context, name string, again bool) (string, error)
+	// MCPSignInCallback starts the same sign-in with a callback the host
+	// delivers to CompleteMCPSignIn. The provider owns discovery, PKCE,
+	// exchange, token storage and reconnect. ErrUnsupported is effect-free;
+	// other login errors must not start a fallback.
+	MCPSignInCallback(ctx context.Context, name string, again bool, redirectURI string) (MCPCallbackSignIn, error)
+	CompleteMCPSignIn(ctx context.Context, authorizationID, callbackURL string) error
 }
 
 // CustomizationsReloader optionally refreshes an open conversation's discovered
@@ -90,24 +101,9 @@ type MCPStatusSnapshot struct {
 	Truncated bool              `json:"truncated,omitempty"`
 }
 
-// MCPStatusReader optionally supplies event-backed state and on-demand tools.
-// The original MCPController list remains available to older providers/clients.
-type MCPStatusReader interface {
-	MCPStatusSnapshot(ctx context.Context) (MCPStatusSnapshot, error)
-	MCPTools(ctx context.Context, name string) ([]MCPTool, error)
-}
-
 // MCPCallbackSignIn is an SDK-owned authorization waiting at a fixed HTTPS
 // callback. An empty URL means kept credentials already connected the server.
 type MCPCallbackSignIn struct {
 	AuthorizationID string
 	URL             string
-}
-
-// MCPCallbackController optionally supports a host-delivered OAuth callback.
-// The provider owns discovery, PKCE, exchange, token storage and reconnect.
-// ErrUnsupported is effect-free; other login errors must not start a fallback.
-type MCPCallbackController interface {
-	MCPSignInCallback(ctx context.Context, name string, again bool, redirectURI string) (MCPCallbackSignIn, error)
-	CompleteMCPSignIn(ctx context.Context, authorizationID, callbackURL string) error
 }

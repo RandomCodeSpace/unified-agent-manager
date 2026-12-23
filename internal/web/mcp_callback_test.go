@@ -191,7 +191,7 @@ func TestMCPCallbackDenialAndSupportedFailureDoNotRetry(t *testing.T) {
 
 func TestMCPCallbackFallbackIsOnlyAbsentCapabilityOrTrustedHTTPSOrigin(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"no-origin", "http-origin", "foreign-host", "unsupported", "absent"} {
+	for _, mode := range []string{"no-origin", "http-origin", "foreign-host", "unsupported"} {
 		t.Run(mode, func(t *testing.T) {
 			origins := []string{"https://uam.example.com"}
 			if mode == "no-origin" {
@@ -208,20 +208,12 @@ func TestMCPCallbackFallbackIsOnlyAbsentCapabilityOrTrustedHTTPSOrigin(t *testin
 			if mode == "unsupported" {
 				c.startErr = agentapi.ErrUnsupported
 			}
-			if mode == "absent" {
-				ts.m.mu.Lock()
-				ts.m.sessions[id].conv = &struct {
-					agentapi.Conversation
-					agentapi.MCPController
-				}{c.Conversation, c}
-				ts.m.mu.Unlock()
-			}
 			w := ts.do(http.MethodPost, "/api/sessions/"+id+"/mcp/servers/notes/sign-in", `{}`, withHost(host), withCookie(ts), withHeader("X-Forwarded-Host", "uam.example.com"), withHeader("X-Forwarded-Proto", "https"))
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"relay":true`) || strings.Contains(w.Body.String(), `"callback":true`) || c.legacy != 1 {
 				t.Fatalf("legacy status=%d calls=%d", w.Code, c.legacy)
 			}
 			if mode != "unsupported" && c.starts != 0 {
-				t.Fatal("untrusted host or absent capability attempted callback login")
+				t.Fatal("untrusted host attempted callback login")
 			}
 		})
 	}
@@ -368,10 +360,7 @@ func TestMCPCallbackRequiresTheCurrentConversationCapability(t *testing.T) {
 	ts, id, c := newMCPCallbackServer(t, []string{"https://uam.example.com"})
 	beginMCPCallback(t, ts, id, "uam.example.com")
 	ts.m.mu.Lock()
-	ts.m.sessions[id].conv = &struct {
-		agentapi.Conversation
-		agentapi.MCPController
-	}{c.Conversation, c}
+	ts.m.sessions[id].conv = c.Conversation
 	ts.m.mu.Unlock()
 	w := ts.do(http.MethodGet, "/api/mcp/oauth/callback?code=x&state=private-sdk-state", "", withHost("uam.example.com"))
 	if w.Code != http.StatusConflict || c.completes != 0 || c.legacy != 0 {

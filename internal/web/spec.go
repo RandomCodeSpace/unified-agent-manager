@@ -85,7 +85,16 @@ func (s SpecState) MarshalJSON() ([]byte, error) {
 	if !s.Enabled {
 		return []byte(`{"enabled":false}`), nil
 	}
+	s.Tools, s.Extensions = orEmpty(s.Tools), orEmpty(s.Extensions)
 	return json.Marshal(specStateAlias(s))
+}
+
+// orEmpty is list, or an empty one for nil, which JSON has as null.
+func orEmpty[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
 }
 
 // SpecAction is a POST to a Thread's spec: accept or decline the workflow,

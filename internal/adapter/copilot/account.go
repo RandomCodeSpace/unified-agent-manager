@@ -143,7 +143,7 @@ func (p *webProvider) readAccount(ctx context.Context) (agentapi.Account, error)
 	return acct, err
 }
 
-// CheckAccount implements agentapi.AccountChecker. The CLI keeps reporting a
+// CheckAccount implements agentapi.AccountManager. The CLI keeps reporting a
 // saved sign-in after GitHub revoked it: its status, current auth and quota
 // stay as they were, also after a restart, and only a model request or a
 // fresh models.list fails, with HTTP 401 (probed 2026-12-16, CLI 1.0.127).

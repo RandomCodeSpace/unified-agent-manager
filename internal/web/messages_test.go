@@ -1457,7 +1457,7 @@ func TestMessagePairCapEvictsOldestUnlinked(t *testing.T) {
 	m.pairs = make(map[string]store.WebMessagePair)
 	for i := range store.MaxMessagePairs {
 		id := fmt.Sprintf("pair-%02d", i)
-		m.pairs[id] = store.WebMessagePair{ID: id, A: a.ID, B: id, State: store.PairDenied, Limit: pairLimit}
+		m.pairs[id] = store.WebMessagePair{ID: id, A: a.ID, B: id, State: store.PairDenied, Limit: pairLimit, Messages: []store.WebPeerMessage{}}
 	}
 	m.mu.Unlock()
 	if res := sendTo(t, ca, "first", b.ID, "hello"); !res.Failed || !strings.Contains(res.Text, "at most") {

@@ -31,6 +31,13 @@ type itemBody struct {
 	AgentID string        `json:"agent_id"`
 	Item    agentapi.Item `json:"item"`
 }
+type bodyDeltaEvent struct {
+	detailBarrier
+	AgentID string            `json:"agent_id"`
+	ItemID  string            `json:"item_id"`
+	Kind    agentapi.ItemKind `json:"kind"`
+	Text    string            `json:"text"`
+}
 type detailSnapshot struct {
 	detailBarrier
 	AgentID          string           `json:"agent_id,omitempty"`
@@ -552,12 +559,6 @@ func (m *Manager) publishBodyDeltaLocked(s *webSession, it agentapi.Item, text s
 		name = "body_output"
 	}
 	m.broadcastFilteredLocked(name, s.id, bodySubscriber(it), func(seq uint64) any {
-		return struct {
-			detailBarrier
-			AgentID string            `json:"agent_id"`
-			ItemID  string            `json:"item_id"`
-			Kind    agentapi.ItemKind `json:"kind"`
-			Text    string            `json:"text"`
-		}{detailBarrier{seq, m.epoch, s.id}, it.AgentID, it.ID, it.Kind, text}
+		return bodyDeltaEvent{detailBarrier{seq, m.epoch, s.id}, it.AgentID, it.ID, it.Kind, text}
 	})
 }
