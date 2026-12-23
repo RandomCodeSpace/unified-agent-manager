@@ -203,7 +203,8 @@ test('selection changes and closing abort reads and ignore late results', async 
 });
 
 test('a phone opens the shared sheet and reads from its owning API client', async () => {
-  vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
+  const media = { matches: true, addEventListener: () => {}, removeEventListener: () => {} };
+  vi.spyOn(window, 'matchMedia').mockReturnValue(media as unknown as MediaQueryList);
   const localRead = vi.spyOn(api, 'contextBreakdown');
   const remoteRead = vi.fn(async () => ({ info }));
   draw(session, { ...api, contextBreakdown: remoteRead });

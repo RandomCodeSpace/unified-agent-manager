@@ -137,8 +137,7 @@ export function useHashRoute({
   useEffect(() => {
     const onHash = () => followHash(window.location.hash);
     const onPop = () => {
-      onSheetsPopstate();
-      onHash();
+      if (onSheetsPopstate()) onHash();
     };
     settleSheets();
     window.addEventListener('hashchange', onHash);

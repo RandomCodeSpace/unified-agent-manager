@@ -1,11 +1,12 @@
 // What menus, lists and popovers share (ui/popupRoot.ts): on a phone Back closes the open one before it leaves the view.
+import { useState } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { Menu } from '../../src/components/ui/menu';
 import { Popover } from '../../src/components/ui/popover';
 import { Select } from '../../src/components/ui/select';
-import { onSheetsPopstate, writeView } from '../../src/lib/sheetHistory';
+import { onSheetsPopstate, useBackCloses, writeView } from '../../src/lib/sheetHistory';
 import { renderApp } from './render';
 
 const entries = () => (history.state as { sheets?: number } | null)?.sheets ?? 0;
@@ -18,7 +19,9 @@ const back = () =>
 function touch() {
   const real = window.matchMedia.bind(window);
   vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
-    query.includes('pointer: coarse') ? ({ ...real(query), matches: true } as MediaQueryList) : real(query),
+    query.includes('pointer: coarse')
+      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+      : real(query),
   );
   onTestFinished(() => {
     vi.restoreAllMocks();
@@ -75,6 +78,10 @@ function tab() {
   vi.spyOn(history, 'pushState').mockImplementation((state) => {
     stack.splice(++at, Infinity, state);
   });
+  vi.spyOn(history, 'length', 'get').mockImplementation(() => stack.length);
+  vi.spyOn(history, 'replaceState').mockImplementation((state) => {
+    stack[at] = state;
+  });
   vi.spyOn(history, 'go').mockImplementation((by = 0) => {
     setTimeout(() => {
       at += by;
@@ -83,7 +90,6 @@ function tab() {
   });
   return { ahead: () => stack.slice(0, at + 1) };
 }
-const settled = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 150)));
 
 /** The menu with one choice, which the page leaves with when `go` says so. */
 const choices = (onOpenChange?: Parameters<typeof Menu.Root>[0]['onOpenChange'], go = () => {}) => (
@@ -110,8 +116,7 @@ test.each(['a choice', 'Escape', 'a press outside', 'the end of its part of the 
     else if (by === 'a press outside') await user.click(document.body);
     else page.rerender(<main />);
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    await settled();
-    expect(ahead()).toEqual(['home', 'view']);
+    await waitFor(() => expect(ahead()).toEqual(['home', 'view']));
   },
 );
 
@@ -122,7 +127,36 @@ test('a choice that goes to another view puts that view in the place of the entr
   render(<main>{choices(undefined, () => writeView(() => history.pushState('next', '')))}</main>);
   await user.click(screen.getByText('Permissions'));
   await user.click(await screen.findByRole('menuitem', { name: 'Allow all' }));
-  await settled();
+  await waitFor(() => expect(ahead()).toEqual(['home', 'view', 'next']));
+});
+
+test('a choice of a menu on a Settings page that leaves Settings leaves neither entry behind', async () => {
+  touch();
+  const { ahead } = tab();
+  const user = userEvent.setup();
+  function Page() {
+    const [open, setOpen] = useState(true);
+    useBackCloses(open, () => setOpen(false));
+    const leave = () => {
+      setOpen(false);
+      writeView(() => history.pushState('next', ''));
+    };
+    // The action runs once the menu has closed, whose step back is on its way then.
+    const items = [{ key: 'again', label: 'Run again', onSelect: leave }];
+    return (
+      <Menu.Root>
+        <Menu.Trigger>Actions</Menu.Trigger>
+        <Menu.Content>
+          <Menu.Actions items={items} />
+        </Menu.Content>
+      </Menu.Root>
+    );
+  }
+  render(<Page />);
+  await user.click(screen.getByText('Actions'));
+  await waitFor(() => expect(ahead()).toEqual(['home', 'view', { sheets: 1 }, { sheets: 2 }]));
+  await user.click(await screen.findByRole('menuitem', { name: 'Run again' }));
+  await waitFor(() => expect(ahead().at(-1)).toBe('next'));
   expect(ahead()).toEqual(['home', 'view', 'next']);
 });
 
@@ -132,8 +166,9 @@ test('a menu that its owner refuses to open has no entry', async () => {
   const user = userEvent.setup();
   render(<main>{choices((_, details) => details.cancel())}</main>);
   await user.click(screen.getByText('Permissions'));
-  await settled();
+  await act(async () => {});
   expect(screen.queryByRole('menu')).toBeNull();
+  expect(history.pushState).not.toHaveBeenCalled();
   expect(ahead()).toEqual(['home', 'view']);
 });
 
