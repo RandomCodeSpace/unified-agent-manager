@@ -16,12 +16,14 @@ import {
   type QueuedPrompt,
   type SessionDetail,
   type SessionSummary,
-  type SpecIssueRef,
+  type SpecFeature,
+  type SpecKitChoice,
   type Subagent,
   type TaskSettings,
   type ThreadPlace,
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
+import { isConstitution, splitSpecKit } from '../../lib/specKit';
 import { peerText } from '../../lib/transcript';
 import { sameOutsideTranscript } from '../../state';
 import { type Pending } from '../Attachments';
@@ -30,7 +32,7 @@ import { type Editing } from '../EditResend';
 
 /** Why the send button and the execution mode wait while the Thread starts. */
 export const WAIT_START = 'Wait for this thread to start.';
-export const AFTER_SETUP = 'Sent after the worktree setup (Enter)';
+export const AFTER_SETUP = 'Sent after the setup (Enter)';
 /** On a phone the composer's pickers span the viewport (less the 8px collision gutters): a menu wider than the room beside its trigger would otherwise be shoved sideways and hang off it. */
 export const PHONE_PICKER = 'max-sm:w-[calc(100vw-16px)] max-sm:max-w-none';
 
@@ -111,7 +113,11 @@ export function contextReason(model: Model | undefined, supported: boolean): str
 }
 
 /** Whether the owner queued it, so they can reword it: not another Thread's message, nor a turn uam queued itself (the service refuses those). */
-export const ownQueued = (q: QueuedPrompt): boolean => !q.from && !q.request_id.startsWith('uam-');
+export const ownQueued = (q: QueuedPrompt): boolean =>
+  !q.from && !q.request_id.startsWith('uam-') && !isConstitution(q.text);
+
+/** The owner's own words of a queued message: what its row shows and edits, without the part for Spec Kit. */
+export const queuedWords = (q: QueuedPrompt): string => splitSpecKit(q.text)?.own ?? q.text;
 
 /** Another Thread's message or reply that waits: from whom it is. */
 export const queuedFrom = (from: NonNullable<QueuedPrompt['from']>): string =>
@@ -119,7 +125,7 @@ export const queuedFrom = (from: NonNullable<QueuedPrompt['from']>): string =>
 
 /** A queued prompt's name: who another Thread's is from, then its text as its row shows it, or for one without text what it carries. */
 export const queuedLabel = (q: QueuedPrompt): string =>
-  (q.from ? `${queuedFrom(q.from)}: ${peerText(q.text)}` : q.text) ||
+  (q.from ? `${queuedFrom(q.from)}: ${peerText(q.text)}` : queuedWords(q)) ||
   [...(q.attachments ?? []).map((a) => a.name), ...(q.files ?? [])].join(', ');
 
 export const MAX_FILE_REFS = 20;
@@ -187,12 +193,8 @@ export interface FirstMessage {
   place?: ThreadPlace;
   /** The Thread it starts after; absent to start now. */
   startAfter?: string;
-  /** The draft's answer to its spec tool's offer, recorded on the Thread before the message goes. */
-  spec?: 'accept' | 'decline';
-  /** The text is a spec step's turn (a Run, or the accepted draft's first step): the service adds its agent lines. */
-  spec_step?: boolean;
-  /** The GitLab issue the first step starts from, recorded with the accept. */
-  specIssue?: SpecIssueRef;
+  /** The service puts Spec Kit in the Thread's folder first, and adds what to do to the message. */
+  specKit?: SpecKitChoice;
 }
 
 /** A composer for a Task that does not exist yet: `send` creates it and delivers the message, and throws while nothing was created. */
@@ -206,6 +208,8 @@ export interface NewTask {
   send: (first: FirstMessage) => Promise<boolean>;
   /** How many open issues are ticked: Send starts a Thread from each, with the text as its instruction. */
   issues?: number;
+  /** The message can be built with Spec Kit (Settings → Features, a project with Git). */
+  specKit?: boolean;
   /** Leaves the draft for Home: Esc in an empty composer with no files. */
   onLeave?: () => void;
 }
@@ -290,6 +294,8 @@ export interface ComposerProps {
   fill?: Fill;
   /** The Task is a copy from before a switch, its present state on the way: the composer takes text, and sends nothing. */
   waiting?: boolean;
+  /** The feature the Thread builds with Spec Kit, when it has one. */
+  spec?: SpecFeature | null;
 }
 
 /**
@@ -316,6 +322,7 @@ export function sameComposerProps(a: ComposerProps, b: ComposerProps): boolean {
     a.project !== b.project ||
     a.onSent !== b.onSent ||
     a.fill !== b.fill ||
+    a.spec !== b.spec ||
     a.waiting !== b.waiting
   )
     return false;

@@ -184,11 +184,6 @@ export function useNewTask({
       const fellBack = first.settings.mode === 'assisted' && s.mode === 'safe';
       if (fellBack) refreshMeta();
       sessionsUpdate(() => dispatch({ type: 'upsert_session', session: s }));
-      // The draft's answer to the spec offer belongs to the Thread; a service without the route keeps none.
-      if (first.spec) await api.specAction(s.id, { action: first.spec }).catch(() => {});
-      // The issue its first step starts from: a refused record leaves the Thread without its "From issue" only.
-      if (first.spec === 'accept' && first.specIssue)
-        await api.specAction(s.id, { action: 'issue', issue: first.specIssue }).catch(() => {});
       // Every file goes up, so one that fails costs none of the others; the stored ones wait in the draft.
       const ups = await Promise.allSettled(first.uploads.map((u) => api.upload(s.id, u.file, () => {}).done));
       const sent: DraftAttachment[] = [];
@@ -209,16 +204,18 @@ export function useNewTask({
         lost.push(file.name);
         failed ||= `${file.name} did not upload: ${describeError(r.reason)}`;
       });
+      let sentAs: string | undefined;
       if (!failed) {
+        sentAs = newRequestId();
         try {
           const extras = {
             ...(first.files.length ? { files: first.files } : {}),
             ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}),
+            ...(first.specKit && { spec_kit: first.specKit }),
           };
-          const stepExtras = first.spec_step ? { ...extras, spec_step: true } : extras;
           const sub = command
-            ? await api.command(s.id, command.name, command.args, newRequestId(), extras)
-            : await api.prompt(s.id, text, newRequestId(), 'send', stepExtras);
+            ? await api.command(s.id, command.name, command.args, sentAs, extras)
+            : await api.prompt(s.id, text, sentAs, 'send', extras);
           if (sub.status !== 'accepted' && sub.status !== 'queued')
             failed = sub.error || `the message was ${sub.status}`;
         } catch (e) {
@@ -227,7 +224,7 @@ export function useNewTask({
       }
       if (failed) {
         // Without a storage the notice still says what happened.
-        writeDraft(draftKey(s.id), { text, files: first.files, attachments: sent });
+        writeDraft(draftKey(s.id), { text, files: first.files, attachments: sent, specKit: first.specKit, sentAs });
       }
       const fallback = fellBack ? 'Assisted is unavailable, so this thread starts in Safe.' : null;
       if (issue?.stay) {

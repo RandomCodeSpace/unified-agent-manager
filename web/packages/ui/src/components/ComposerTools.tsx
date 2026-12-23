@@ -1,12 +1,11 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { Copy, Lock, Plug, PowerOff, SlidersHorizontal } from 'lucide-react';
-import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { DirectoryAccess } from './DirectoryAccess';
 import { useApi } from '../ApiContext';
-import { readOnly, type Model, type SessionDetail, type Subagent } from '../api';
+import { type Model, type SessionDetail, type Subagent } from '../api';
 import { cn } from '../lib/cn';
 import { useCopied } from '../lib/clipboard';
-import { specTurnedOff } from '../lib/spec';
 import { runLines } from '../lib/subagents';
 import { duration } from '../lib/transcript';
 import { useLateCode } from '../lib/useLateCode';
@@ -18,7 +17,6 @@ import { clockTime, Num, useApp } from './common';
 import { useCodeLost } from './common/primitives';
 import { StyleChoices } from './OutputStyles';
 import { SkillChoices } from './SkillChoices';
-import { SpecContext, type SpecControl } from './spec/useSpec';
 import { PART_TONE, useActions } from './Subagents';
 import { Counts, Tile, UsageTab } from './TaskUsage';
 import { Button } from './ui/button';
@@ -57,8 +55,8 @@ export const TOOL_LABEL: Record<Tool, string> = {
  * The composer's Tools: the Task's context, usage and custom agent in one anchored reader (a bottom sheet on phones)
  * with a tab per tool, opened from the ring on the composer's row (`children`). A tool the Task cannot show has no
  * tab (Agent shows only when the Project has a custom agent, the Task names one, the Thread
- * loaded skills, its sandbox is on or turned off for it, a Spec Kit or OpenSpec offer is turned off for the
- * Thread or its Project, or it has MCP servers or an open conversation to close), and a Task with none has no row. Each tab mounts its body only while shown, so a native read happens on open, again when
+ * loaded skills, its sandbox is on or turned off for it, or it has MCP servers or an open conversation to close), and a
+ * Task with none has no row. Each tab mounts its body only while shown, so a native read happens on open, again when
  * the Task's pushed counts change, and is aborted on close; a change of Task, conversation,
  * selection or stage, or of the owning API, closes the panel; a Thread closing or opening does not. With `subagent` (one
  * shown in the Conversation pane) it is read-only and scoped to it: Usage (tokens, tool calls,
@@ -120,12 +118,6 @@ export function ComposerTools({
   const agent = subagent ? '' : own?.display_name || own?.name || session.agent || '';
   const skills = session.skills_loaded ?? [];
   const sandbox = sandboxLine(session.sandbox);
-  const spec = useContext(SpecContext);
-  // A read-only Thread cannot change its offers, as its composer row shows none.
-  const specOff =
-    subagent || !spec || readOnly(session)
-      ? null
-      : specTurnedOff(spec.state, { draft: spec.draft, choice: spec.choice });
   // A started, active Thread's connection: the MCP servers it sees, and the conversation Copilot holds open.
   const started = !subagent && !!session.id && (session.stage ?? 'active') === 'active';
   const mcp = started && !!session.capabilities.mcp;
@@ -147,7 +139,7 @@ export function ComposerTools({
     : [
         ...(contextShown(session) ? ['context' as const] : []),
         ...(session.capabilities.usage || session.capabilities.usage_metrics ? ['usage' as const] : []),
-        ...(agentShown || skills.length || sandbox || specOff || mcp || closes ? ['agent' as const] : []),
+        ...(agentShown || skills.length || sandbox || mcp || closes ? ['agent' as const] : []),
         ...(styleShown ? ['style' as const] : []),
         ...(skillsShown ? ['skills' as const] : []),
         ...(session.conversation_id && session.capabilities.directory_grants ? ['folders' as const] : []),
@@ -155,26 +147,6 @@ export function ComposerTools({
   const [chosen, setChosen] = useState<Tool>('context');
   if (reader && (reader.scope !== scope || reader.owner !== api)) setReader(null);
   const tab = tools.includes(chosen) ? chosen : tools[0];
-  // After an Offer again, once the offers change: the shown tab is the chosen one from now on (the Agent tab may
-  // have gone with its last offer), and focus goes to the next Offer again, else the tab, else the composer.
-  const offersKey = `${specOff?.thread ?? ''}\u0000${specOff?.project ?? ''}\u0000${tab ?? ''}`;
-  const [pressed, setPressed] = useState<string | null>(null);
-  const [refocus, setRefocus] = useState(0);
-  if (pressed !== null && pressed !== offersKey) {
-    setPressed(null);
-    if (tab) setChosen(tab);
-    setRefocus((n) => n + 1);
-  }
-  useEffect(() => {
-    if (!refocus) return;
-    const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
-    const next =
-      document.querySelector<HTMLElement>('[data-spec-offer-again]') ??
-      activeTab.current ??
-      document.getElementById('composer-text');
-    next?.focus();
-  }, [refocus]);
   const show = (tool?: Tool) => {
     if (tool) setChosen(tool);
     setReader({ open: true, phone: window.matchMedia(PHONE).matches, scope, owner: api });
@@ -251,7 +223,7 @@ export function ComposerTools({
             {tab === 'folders' && <DirectoryAccess key={session.id} id={session.id} />}
             {tab === 'usage' && <UsageTab session={session} onBudget={onBudget} />}
             {tab === 'agent' &&
-              (skills.length || sandbox || specOff || mcp || closes ? (
+              (skills.length || sandbox || mcp || closes ? (
                 <>
                   {agentShown && (
                     <PanelSection label="Agent">
@@ -274,7 +246,6 @@ export function ComposerTools({
                       <LoadedSkills skills={skills} />
                     </PanelSection>
                   )}
-                  {spec && specOff && <SpecOffers control={spec} off={specOff} onAgain={() => setPressed(offersKey)} />}
                   {(mcp || closes) && (
                     <Connection
                       onMcp={mcp ? () => leave(() => setMcpOpen(true)) : undefined}
@@ -377,70 +348,6 @@ function Connection({ onMcp, onClose, busy }: Readonly<{ onMcp?: () => void; onC
       {onClose && (
         <p className="text-caption text-muted">
           Disconnects Copilot and keeps everything. Your next message opens it again.
-        </p>
-      )}
-    </PanelSection>
-  );
-}
-
-/** The Agent tab's last section: the Spec Kit and OpenSpec offers turned off for this Thread or its Project, each with Offer again. */
-function SpecOffers({
-  control,
-  off,
-  onAgain,
-}: Readonly<{
-  control: SpecControl;
-  off: NonNullable<ReturnType<typeof specTurnedOff>>;
-  /** Before an Offer again: the row it is on will go away. */
-  onAgain: () => void;
-}>) {
-  const rows = [
-    ...(off.thread
-      ? [
-          {
-            title: `${off.thread} in this thread`,
-            reason: 'Declined: you chose Not now',
-            again: control.reoffer,
-          },
-        ]
-      : []),
-    ...(off.project
-      ? [
-          {
-            title: `Setup offer · ${control.projectName}`,
-            reason: 'Hidden: you chose Not in this Project',
-            again: control.offerSetup,
-          },
-        ]
-      : []),
-  ];
-  return (
-    <PanelSection label="Spec Kit and OpenSpec">
-      {rows.map((r) => (
-        <div key={r.title} className="flex min-w-0 items-center gap-2 rounded-md bg-fill px-2.5 py-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-ui font-medium text-ink">{r.title}</span>
-            <span className="text-caption text-muted">{r.reason}</span>
-          </div>
-          {/* Not disabled while busy: a focused button that disables loses its focus. */}
-          <Button
-            size="sm"
-            variant="secondary"
-            data-spec-offer-again=""
-            aria-label={`Offer ${r.title} again`}
-            onClick={() => {
-              if (control.busy) return;
-              onAgain();
-              void r.again();
-            }}
-          >
-            Offer again
-          </Button>
-        </div>
-      ))}
-      {control.error && (
-        <p role="alert" className="text-caption text-error">
-          {control.error}
         </p>
       )}
     </PanelSection>

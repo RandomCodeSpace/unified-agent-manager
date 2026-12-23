@@ -8,7 +8,6 @@ import {
   DEFAULT_BRANCH_PREFIX,
   DEFAULT_COMMIT_PROMPT,
   DEFAULT_MR_PROMPT,
-  DEFAULT_SDD_FIRST,
   LIVE,
   type Aside,
   type Ask,
@@ -22,7 +21,6 @@ import {
   type ModelCalls,
   type Project,
   type QueuedPrompt,
-  type SddFirstField,
   type SessionDetail,
   type SessionSummary,
   type Settings,
@@ -35,18 +33,8 @@ import { itemCursor } from '../lib/historyWindow';
 import { stripInlineMarkdown } from '../lib/words';
 import { gitMock } from './git';
 import { issuesMock } from './issues';
+import { specKitMock } from './specKit';
 import { worktreesMock } from './worktrees';
-import {
-  MOCK_PROJECT_STEP_AGENTS,
-  MOCK_STEP_AGENTS,
-  agentsScenarioMessage,
-  mockStepTurn,
-  orgSettings,
-  specMock,
-} from './spec';
-import { extensionsMock } from './spec-extensions';
-import { specsRepoMock } from './specs-repo';
-import { FIRST_KEY, specToolEnabled } from '../lib/spec';
 import { chartMock } from './charts';
 import { surfaceMock } from './surfaces';
 import { routinesMock } from './routines';
@@ -66,7 +54,6 @@ import {
   manyTasks,
   perfTask,
   seed,
-  specAutoTasks,
   type MockState,
   type MockTask,
   idle,
@@ -76,8 +63,6 @@ import { seedUtility, utilityLog } from './utility';
 import { cleanPath } from '../lib/folders';
 import { tokenPriceFixture, tokenUsageFixture } from './token-usage';
 
-/** The SDD first-step texts' Settings keys. */
-const FIRST_KEYS = Object.values(FIRST_KEY);
 /** The settings PATCH takes that are not switches: a value, on by default, or always in the answer. */
 const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'default_project_dir',
@@ -92,13 +77,10 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'suggest_settle',
   'compact_threshold',
   'thread_limit',
+  'spec_kit_constitution',
+  'spec_kit_extensions',
   'failure_retry',
   'resume_turns',
-  'spec_tools',
-  'speckit_enabled',
-  'openspec_enabled',
-  'sdd_step_agent_map',
-  'spec_auto_run',
   'allow_all_launch',
   'gitlab_hosts',
   'gitlab_mr_prompt',
@@ -108,11 +90,6 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'coauthor',
   'branch_prefix',
   'trusted_domains',
-  'sdd_speckit_constitution',
-  'sdd_speckit_catalogs',
-  'sdd_openspec_config',
-  'sdd_first_reset',
-  ...FIRST_KEYS,
 ]);
 
 /** The Project agents every mock Project offers a Task. */
@@ -395,38 +372,10 @@ export interface Received {
 export function install(): {
   received: Received[];
   broadcast: (name: string, payload: Json) => void;
-  spec: ReturnType<typeof specMock>;
 } {
   const gen = ++generation;
   const current = () => gen === generation;
   const st: MockState = seed();
-  // `?mock&spec=setup-org…`: both spec CLIs found, and the org files' defaults set in Settings → SDD.
-  st.settings = { ...st.settings, ...orgSettings(new URLSearchParams(window.location.search).get('spec')) };
-  // `?mock&spec=extensions-suggestions` starts with extension suggestions on.
-  if (new URLSearchParams(window.location.search).get('spec') === 'extensions-suggestions')
-    st.settings = { ...st.settings, sdd_suggest_extensions: true };
-  // `?mock&spec=agents-…`: the first Project sets two step agents apart from Settings, and each Thread's last message
-  // ran the scenario's step with its agent lines.
-  const agentsScenario = new URLSearchParams(window.location.search).get('spec')?.startsWith('agents');
-  if (agentsScenario && st.projects[0])
-    st.projects[0].step_agents = { 'speckit.analyze': 'reviewer', 'speckit.implement.parallel': 'implementer' };
-  const agentsMessage = agentsScenarioMessage(new URLSearchParams(window.location.search).get('spec'));
-  if (agentsMessage)
-    for (const t of st.tasks)
-      t.items.push({ id: `u-agents-${t.id}`, kind: 'user', text: agentsMessage, time: new Date().toISOString() });
-  // `?mock&specsrepo=1` turns Allow a specs repo on and gives the first Project one (mock/specs-repo.ts).
-  const specsRepo = specsRepoMock({
-    projects: () => st.projects,
-    settings: () => st.settings,
-    changed: (p) => {
-      st.projects = st.projects.map((x) => (x.id === p.id ? p : x));
-      broadcast('project', { project: p });
-    },
-  });
-  specsRepo.seed(st);
-  // `?mock&issues=1` starts with Start specs from GitLab issues on, glab signed in.
-  if (new URLSearchParams(window.location.search).get('issues') === '1')
-    st.settings = { ...st.settings, sdd_gitlab_issues: true };
   // `?mock&openissues=1` starts with Open issues on the new thread page on (mock/issues.ts).
   if (new URLSearchParams(window.location.search).has('openissues'))
     st.settings = { ...st.settings, open_issues: true };
@@ -435,6 +384,11 @@ export function install(): {
     settings: () => st.settings,
     sessions: () => st.tasks,
   });
+  const specKit = specKitMock({ settings: () => st.settings, tasks: () => st.tasks, projects: () => st.projects });
+  if (specKit.on) {
+    st.settings = { ...st.settings, spec_kit: true };
+    st.tasks.push(specKit.seed(st.tasks.find((t) => t.id === 't10')!));
+  }
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -462,12 +416,6 @@ export function install(): {
   // `?mock&perf=2000` adds Thread t-perf with that many items; a prompt there streams for about a minute (scripts/perf.ts).
   const perf = Number(new URLSearchParams(window.location.search).get('perf')) || 0;
   if (perf > 0) st.tasks.push(perfTask(st.projects.find((p) => p.id === 'p1')!.dir, perf));
-  // `?mock&specauto`: the Spec Kit Threads whose next step starts by itself (mock D), with the switch on.
-  const specAuto = new URLSearchParams(window.location.search).has('specauto');
-  if (specAuto) {
-    st.tasks.push(...specAutoTasks(st.projects.find((p) => p.id === 'p1')!.dir));
-    st.settings = { ...st.settings, spec_auto_run: true, sdd_found: { speckit: true, openspec: false } };
-  }
   const many = Number(new URLSearchParams(window.location.search).get('threads')) || 0;
   if (many > 0) st.tasks.push(...manyTasks(st.projects.find((p) => p.id === 'p1')!.dir, many));
   // Background AI: today's limit (40 here) is reached, so Settings shows the paused notice.
@@ -637,31 +585,6 @@ export function install(): {
     summary: (t) => summary(t),
   });
   const worktrees = worktreesMock();
-  // Spec Kit / OpenSpec: `?mock&spec=<scenario>` gives every Thread and Project one (mock/spec.ts); none by default.
-  // `?mock&spec=extensions` adds the Spec Kit extensions list (mock/spec-extensions.ts).
-  const extensions = extensionsMock({
-    projects: () => st.projects,
-    enabled: () => specToolEnabled(st.settings, 'speckit'),
-    suggest: () => !!st.settings.sdd_suggest_extensions,
-    state: (id) => spec.projectState(id),
-    scenario: new URLSearchParams(window.location.search).get('spec'),
-  });
-  const spec = specMock({
-    task: find,
-    live: (t) => LIVE.includes(t.state),
-    enabled: () => st.settings.spec_tools !== false,
-    settings: () => st.settings,
-    scenario: new URLSearchParams(window.location.search).get('spec'),
-    extensions,
-    decorate: (s, projectId) => specsRepo.decorate(s, projectId),
-  });
-  if (specAuto) {
-    spec.set('t-spec-yolo', 'auto-run');
-    spec.set('t-spec-assisted', 'auto-run');
-    spec.set('t-spec-question', 'auto-question');
-    spec.set('t-spec-safe', 'auto-question');
-    spec.set('t-spec-blocker', 'auto-blocker');
-  }
   // The commit panel's routes; a Task's files are the ones its edit tools name.
   const git = gitMock({
     projects: () => st.projects,
@@ -920,59 +843,6 @@ export function install(): {
     drain(t);
   }
 
-  /**
-   * A Spec Kit step's turn with Settings → SDD's extension steps on: the step's skill, the automatic git commit hook
-   * before it (its block, its skill and its commands), the work, and a reply that ends with the optional hook after it.
-   */
-  async function specKitTurn(t: MockTask, step: string, model = 'mai-code-1.1-flash') {
-    const word = step.charAt(0).toUpperCase() + step.slice(1);
-    const call = async (name: string, input: object, title: string, output = '') => {
-      await wait(fastMs(300, 10));
-      if (!busy(t) || !current()) return false;
-      const started = now();
-      pushItem(t, {
-        id: nextId('c'),
-        kind: 'tool',
-        time: started,
-        ended_at: now(),
-        tool: { name, title, status: 'completed', input: JSON.stringify(input), output },
-      });
-      return true;
-    };
-    const say = async (text: string) => {
-      await wait(fastMs(300, 10));
-      if (!busy(t) || !current()) return false;
-      pushItem(t, { id: nextId('m'), kind: 'assistant', time: now(), text });
-      return true;
-    };
-    const steps = [
-      () => call('skill', { skill: `speckit-${step}` }, `skill speckit-${step}`),
-      () =>
-        say(
-          `## Extension Hooks\n\n**Automatic Pre-Hook**: git\nExecuting: \`/speckit.git.commit\`\nEXECUTE_COMMAND: speckit.git.commit\n\nWait for the result of the hook command before proceeding to the Outline.`,
-        ),
-      () => call('skill', { skill: 'speckit-git-commit' }, 'skill speckit-git-commit'),
-      () =>
-        call(
-          'bash',
-          { command: `git commit -am "Spec Kit: before ${step}"` },
-          'git commit',
-          '[004-csv-export 3f2a1c9] Spec Kit: before implement',
-        ),
-      () => call('view', { path: 'specs/004-csv-export/tasks.md' }, 'view tasks.md'),
-      () => call('view', { path: 'specs/004-csv-export/plan.md' }, 'view plan.md'),
-      () => call('edit', { path: 'src/export/csv.ts' }, 'edit csv.ts'),
-      () => call('bash', { command: 'npm test' }, 'npm test', '38 passed'),
-      () =>
-        say(
-          `${word} is done. All 14 tasks in \`tasks.md\` are ticked, and \`npm test\` passes: 38 tests.\n\n## Extension Hooks\n\n**Optional Hook**: git\nCommand: \`/speckit.git.commit\`\nDescription: Auto-commit after ${step === 'implement' ? 'implementation' : step}\n\nPrompt: Commit ${step === 'implement' ? 'implementation' : step} changes?\nTo execute: \`/speckit.git.commit\``,
-        ),
-    ];
-    for (const next of steps) if (!(await next())) return;
-    touch(t, { state: 'completed', last_model: model });
-    drain(t);
-  }
-
   /** Sends the oldest queued prompt when no turn is running and the queue is not paused. */
   function drain(t: MockTask) {
     if (busy(t) || t.queue_paused || !t.queue?.length) return;
@@ -1160,10 +1030,6 @@ export function install(): {
     if (/\/items\/[^/]+$/.test(url.pathname)) await wait(fastMs(600, 80));
     // Re-reading changes after a confirmed revert lands after the confirm dialog closes.
     if (/\/changes$/.test(url.pathname)) await wait(fastMs(60, 20));
-    // A spec tool's setup runs its CLI's init: a moment, to watch the row say so.
-    if (/\/spec\/setup$/.test(url.pathname)) await wait(fastMs(1500, 40));
-    // Installing or removing an extension runs Spec Kit's command.
-    if (/\/spec\/extensions$/.test(url.pathname) && method === 'POST') await wait(fastMs(1200, 40));
     // An aside takes a moment to answer.
     if (/\/aside$/.test(url.pathname)) await wait(fastMs(900, 40));
     return terminal.route(method, url.pathname, body, init?.signal) ?? route(method, url, body);
@@ -1453,14 +1319,10 @@ export function install(): {
           ].map(([key, value]) => ({ key: String(key), value: String(value) })),
         ],
       });
-    const extended = extensions.route(method, url, body);
-    if (extended) return extended;
-    const specsRepoed = specsRepo.route(method, url, body);
-    if (specsRepoed) return specsRepoed;
+    const specced = specKit.route(method, url);
+    if (specced) return specced;
     const listed = issues.route(method, path, body);
     if (listed) return listed;
-    const specced = spec.route(method, path, body);
-    if (specced) return specced;
     const worktreed = worktrees.route(method, path, body);
     if (worktreed) return worktreed;
     if (path === '/api/glab' && method === 'GET')
@@ -1649,59 +1511,13 @@ export function install(): {
         if (typeof body.allow_all_launch !== 'boolean') return fail(400, 'allow_all_launch must be true or false');
         st.settings = { ...st.settings, allow_all_launch: body.allow_all_launch };
       }
-      for (const key of ['sdd_speckit_constitution', 'sdd_speckit_catalogs', 'sdd_openspec_config'] as const) {
+      for (const key of ['spec_kit_constitution', 'spec_kit_extensions'] as const) {
         if (body[key] === undefined) continue;
-        const value = typeof body[key] === 'string' ? body[key].trim() : null;
-        // As the service: '' clears; else an absolute or ~/ path, or an https address with a host.
-        if (value === null || (value && !/^(\/|~\/|https:\/\/[^/\s])/.test(value)) || value.length > 2048)
-          return fail(400, `${key} must be an absolute path, a path starting ~/ or an https:// address`);
+        // As the service: a path or an https address; a setting that is empty is absent.
+        if (key === 'spec_kit_constitution' && body[key] && !/^(\/|https:\/\/[^/\s])/.test(String(body[key])))
+          return fail(400, 'spec_kit_constitution must be an absolute path or an https address');
         const { [key]: _, ...rest } = st.settings;
-        st.settings = value ? { ...rest, [key]: value } : rest;
-        broadcast('settings', { settings: st.settings });
-      }
-      // As the service: a first-step text set and reset in one request is refused, before anything is saved.
-      const resetting = Array.isArray(body.sdd_first_reset) ? (body.sdd_first_reset as SddFirstField[]) : [];
-      const both = resetting.find((n) => n in FIRST_KEY && body[FIRST_KEY[n]] !== undefined);
-      if (both) return fail(400, `${FIRST_KEY[both]} cannot be set and reset at once`);
-      for (const key of FIRST_KEYS) {
-        const value = body[key];
-        if (value === undefined) continue;
-        // As the service: valid UTF-8 of at most 4000 bytes, no control characters but newline and tab; '' is none.
-        if (
-          typeof value !== 'string' ||
-          new TextEncoder().encode(value).length > 4000 ||
-          [...value].some((ch) => {
-            const c = ch.charCodeAt(0);
-            return (c < 32 && c !== 9 && c !== 10) || c === 127;
-          })
-        )
-          return fail(400, `${key} must be text of at most 4000 bytes without control characters`);
-        st.settings = { ...st.settings, [key]: value };
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.sdd_first_reset !== undefined) {
-        const names = body.sdd_first_reset;
-        if (!Array.isArray(names) || names.some((n) => typeof n !== 'string' || !(n in DEFAULT_SDD_FIRST)))
-          return fail(400, 'sdd_first_reset names unknown fields');
-        for (const n of names as SddFirstField[])
-          st.settings = { ...st.settings, [FIRST_KEY[n]]: DEFAULT_SDD_FIRST[n] };
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.spec_tools !== undefined || body.speckit_enabled !== undefined || body.openspec_enabled !== undefined) {
-        const next = { ...st.settings };
-        for (const key of ['spec_tools', 'speckit_enabled', 'openspec_enabled'] as const) {
-          if (body[key] === undefined) continue;
-          if (typeof body[key] !== 'boolean') return fail(400, `${key} must be true or false`);
-          next[key] = body[key];
-        }
-        if (next.spec_tools && next.speckit_enabled === false && next.openspec_enabled === false)
-          return fail(400, 'Choose at least one workflow.');
-        st.settings = next;
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.spec_auto_run !== undefined) {
-        if (typeof body.spec_auto_run !== 'boolean') return fail(400, 'spec_auto_run must be true or false');
-        st.settings = { ...st.settings, spec_auto_run: body.spec_auto_run };
+        st.settings = (body[key] as string | string[]).length ? ({ ...rest, [key]: body[key] } as Settings) : rest;
         broadcast('settings', { settings: st.settings });
       }
       if (body.resume_turns !== undefined) {
@@ -1716,13 +1532,6 @@ export function install(): {
         if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
         const { failure_retry: _, ...rest } = st.settings;
         st.settings = body.failure_retry ? rest : { ...rest, failure_retry: false };
-        broadcast('settings', { settings: st.settings });
-      }
-      if (body.sdd_step_agent_map !== undefined) {
-        const map = Object.fromEntries(
-          Object.entries((body.sdd_step_agent_map ?? {}) as Record<string, string>).filter(([, v]) => v),
-        );
-        st.settings = { ...st.settings, sdd_step_agent_map: map };
         broadcast('settings', { settings: st.settings });
       }
       if (Array.isArray(body.gitlab_hosts)) {
@@ -2001,21 +1810,12 @@ export function install(): {
           body.branch_prefix === undefined &&
           body.badge === undefined &&
           body.check_command === undefined &&
-          body.setup_command === undefined &&
-          body.step_agents === undefined
+          body.setup_command === undefined
         )
           return fail(
             400,
-            'name, branch_link, output_style, skills, branch_prefix, check_command, setup_command, step_agents or badge is required',
+            'name, branch_link, output_style, skills, branch_prefix, check_command, setup_command or badge is required',
           );
-        if (body.step_agents !== undefined) {
-          // As the service: a row that picks what Settings picks follows Settings again.
-          const base = st.settings.sdd_step_agent_map ?? {};
-          const rows = Object.entries((body.step_agents ?? {}) as Record<string, string>).filter(
-            ([k, v]) => v !== (base[k] ?? ''),
-          );
-          p.step_agents = rows.length ? Object.fromEntries(rows) : undefined;
-        }
         for (const field of ['check_command', 'setup_command'] as const) {
           if (body[field] === undefined) continue;
           const command = String(body[field]).trim();
@@ -2115,12 +1915,6 @@ export function install(): {
       return json(201, summary(t));
     }
 
-    // The agents a step can go to: outside a Project, Copilot's user, plugin and remote ones; a Project adds its own.
-    if (path === '/api/step-agents' && method === 'GET') return json(200, { agents: MOCK_STEP_AGENTS });
-    if ((r = m(/^\/api\/projects\/([^/]+)\/step-agents$/)) && method === 'GET') {
-      if (!st.projects.some((x) => x.id === decodeURIComponent(r![1]))) return fail(404, 'project not found');
-      return json(200, { agents: MOCK_PROJECT_STEP_AGENTS });
-    }
     // The custom agents a Task can run as: native discovery's user-invocable ones.
     if ((r = m(/^\/api\/projects\/([^/]+)\/agents$/)) && method === 'GET') {
       if (!st.projects.some((x) => x.id === decodeURIComponent(r![1]))) return fail(404, 'project not found');
@@ -2535,16 +2329,6 @@ export function install(): {
     if ((r = m(/^\/api\/sessions\/([^/]+)\/files\/view\/(.+)$/)) && (method === 'GET' || method === 'HEAD')) {
       const t = find(decodeURIComponent(r[1]));
       const path = r[2].split('/').map(decodeURIComponent).join('/');
-      // A file of the Project's specs repo folder (`?specs=1`): the feature's Markdown, as the specs repo holds it.
-      if (t && url.searchParams.get('specs') === '1') {
-        const md = new TextEncoder().encode(
-          `# Feature: CSV export\n\n**Branch**: 004-csv-export\n\n## User scenarios\n\nA finance user picks a month range and\nthe columns, then downloads one CSV file.\n`,
-        );
-        return new Response(method === 'HEAD' ? null : md, {
-          status: 200,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(md.length) },
-        });
-      }
       if (!t || !(st.files[t.project_id] ?? []).includes(path)) return fail(404, 'file not found');
       if (/\.png$/i.test(path))
         return new Response(method === 'HEAD' ? null : screenshotPng(path).slice(), {
@@ -2781,11 +2565,8 @@ export function install(): {
           received.push({ route: 'prompt', session: t.id, body });
           const reopens = t.stage === 'settled' && body.reopen === true;
           if (t.stage && t.stage !== 'active' && !reopens) return fail(409, `a ${t.stage} thread takes no messages`);
-          // As the service: blank text beside files or uploads goes as none; a step's Run gets its agent lines.
-          const typed = String(body.text ?? '').trim() ? String(body.text) : '';
-          const text = body.spec_step
-            ? mockStepTurn(typed, st.settings, st.projects.find((p) => p.id === t.project_id)?.step_agents)
-            : typed;
+          // As the service: blank text beside files or uploads goes as none.
+          const text = specKit.message(String(body.text ?? '').trim() ? String(body.text) : '', body.spec_kit);
           const extras = checkExtras(t, body);
           if (extras instanceof Response) return extras;
           if (!text && !extras.files.length && !extras.attachments.length)
@@ -2836,11 +2617,6 @@ export function install(): {
           t.last_submission = sub;
           touch(t, { state: 'working', state_detail: undefined, open: true });
           broadcast('submission', { session_id: t.id, submission: sub }, t.id);
-          const specStep = st.settings.sdd_extension_steps ? /^\/speckit-([a-z]+)(?=\s|$)/.exec(text)?.[1] : undefined;
-          if (specStep) {
-            void specKitTurn(t, specStep);
-            return json(202, sub);
-          }
           void reply(
             t,
             t.id === 't-perf'
@@ -3198,7 +2974,7 @@ export function install(): {
     return next;
   }
 
-  return { received, broadcast, spec };
+  return { received, broadcast };
 }
 
 /** Mirrors the server's pendingAsk: the first pending permission, else the first pending question, yolo's own left out. */

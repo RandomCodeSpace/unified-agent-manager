@@ -9,7 +9,7 @@ export interface ConfigurationDefinition {
   path?: string;
   enabled?: boolean;
   user_invocable?: boolean;
-  /** Set on an agent the model may not start as a subagent; such an agent is no step agent. */
+  /** Set on an agent the model may not start as a subagent. */
   disable_model_invocation?: boolean;
 }
 
@@ -68,30 +68,6 @@ export interface Project {
   setup_command?: string;
   /** No Project: each Thread runs in a new folder of its own under `dir` and is deleted with it. It cannot be renamed or removed; absent elsewhere. */
   scratch?: boolean;
-  /** The step agents this Project sets apart from `Settings.sdd_step_agent_map`, by step key; '' is Copilot decides. A step not listed follows Settings. */
-  step_agents?: Record<string, string>;
-  /** The specs repo its new specs go to (`Settings.sdd_specs_repo`): a git checkout's folder and this Project's folder in it; absent keeps them in `dir`. */
-  specs_repo?: SpecsRepoChoice;
-  /** UAM removed the specs repo choice as invalid: "Specs repo setting was invalid and was removed". */
-  specs_repo_note?: string;
-}
-
-/** A Project's place in a specs repo: the repo's absolute folder and the one folder name in it for this Project. */
-export interface SpecsRepoChoice {
-  dir: string;
-  folder: string;
-}
-
-/** A folder the specs repo chooser lists (`GET /api/specs-repos`): `project` names the UAM Project it is, is in or holds, which cannot be one; `used_by` the Projects whose specs repo it is. */
-export interface SpecsRepoFolder {
-  name: string;
-  path: string;
-  git: boolean;
-  branch?: string;
-  project?: string;
-  /** Why this git repo cannot be a specs repo, such as the Copilot home folder. */
-  problem?: string;
-  used_by: string[];
 }
 
 /** One component of a surface: its `id`, its catalog name and the catalog's props for it. */
@@ -537,108 +513,8 @@ export interface CheckCommandFound {
   found_in: string;
 }
 
-/** A spec tool UAM can guide a Thread through: GitHub Spec Kit or OpenSpec. */
-export type SpecTool = 'speckit' | 'openspec';
-
-/**
- * Why a configured spec tool cannot run its steps in a Thread; '' when it can. `cli_outside_path` comes from the
- * check route alone: the CLI is in the login shell's PATH but not in the one UAM started with. `unsupported_version`
- * (a version UAM does not read) comes before any other, and the feature then has no `next`.
- */
-export type SpecProblem =
-  | ''
-  | 'unsupported_version'
-  | 'cli_missing'
-  | 'cli_outside_path'
-  | 'not_for_copilot'
-  | 'store_elsewhere';
-
-/**
- * What setting a spec tool up in the Project runs and adds: `init` for a folder without the tool (with `can_setup`),
- * `add_copilot` to add Copilot's skills to a Spec Kit set up for another agent (`can_setup` stays false).
- */
-export interface SpecSetup {
-  mode: 'init' | 'add_copilot';
-  /** `new`: the Project has no code yet; `existing`: it has. */
-  kind: 'new' | 'existing';
-  command: string;
-  adds: string[];
-  /** The step the first turn after an init runs. */
-  first_step?: string;
-  /** An init's org files: one per Settings default set for the tool, in the service's order. */
-  org_files?: SpecOrgFile[];
-  /** The OpenSpec store an init makes of the Project's specs repo folder before it runs `command` in the Project. */
-  store?: string;
-}
-
-/** A file UAM writes into the Project before an init: an org's Spec Kit constitution, extension catalogs or OpenSpec config. */
-export type SpecOrgKind = 'constitution' | 'extension_catalogs' | 'openspec_config';
-
-/**
- * One org file of a setup, from the Settings default: `source` is a path on the service's machine (`origin` `file`) or an
- * https address UAM downloads at setup (`address`). `kept`: the Project already has `target`, which UAM never replaces.
- */
-export interface SpecOrgFile {
-  kind: SpecOrgKind;
-  label: string;
-  source: string;
-  origin: 'file' | 'address';
-  target: string;
-  state: 'add' | 'kept';
-}
-
-/** One Project's change to an org file's default at setup: another source, or skip it. A kind left out takes the default. */
-export type SpecOrgChoices = Partial<Record<SpecOrgKind, { source?: string; skip?: boolean }>>;
-
-/** One spec tool as UAM found it for the Thread's folder; `tools` lists both, Spec Kit first. */
-export interface SpecToolStatus {
-  tool: SpecTool;
-  label: string;
-  configured: boolean;
-  cli: { found: boolean; path?: string };
-  copilot_skills: boolean;
-  problem: SpecProblem;
-  /** The version the folder was set up with, '' when unknown; `supported` is the range UAM reads ("1.x"). */
-  version: string;
-  supported: string;
-  can_setup: boolean;
-  setup?: SpecSetup;
-  /** The specs repo folder the tool's specs are in, such as `team-specs/ledger-app`; absent when they are in the Project's folder. */
-  specs?: string;
-}
-
-/** The Thread's own answer to the offer, and the steps it ran or skipped: the record the service keeps. */
-export interface SpecThread {
-  mode: 'offered' | 'accepted' | 'declined';
-  tool?: SpecTool;
-  /** The OpenSpec change the Thread works on, when pinned. */
-  change?: string;
-  ran?: string[];
-  skipped?: string[];
-  /** The extension hook skills it loaded, each as "<step>:<when>:<skill>" (when '' for a load in a step's turn). */
-  hooks?: string[];
-  /** The extension skills it loaded on their own, not as a hook. */
-  commands?: string[];
-  /** The GitLab issue the first step started from. */
-  issue?: SpecIssueRef;
-  /** The owner's Hold: no step starts by itself until Resume. */
-  hold?: boolean;
-  /** The steps UAM started by itself, each at most once. */
-  auto_sent?: string[];
-  /** Critical issues the last Analyze reported, until a later step starts. */
-  critical?: number;
-  /** Why UAM left `next` for the owner after `after` ended. */
-  wait?: SpecWait;
-  /** Tasks done when UAM last looked at the next step; Implement's runs again for open tasks; whether it had the agent ask about them. */
-  tasks_done?: number;
-  reruns?: number;
-  asked?: boolean;
-  /** The step whose next step is due once the Thread is idle. */
-  pending?: SpecPending;
-}
-
 /** An issue of the Project's own repository on GitHub or GitLab: its number there and its web address. */
-export interface SpecIssueRef {
+export interface IssueRef {
   iid: number;
   url: string;
 }
@@ -661,283 +537,28 @@ export interface OpenIssue {
 /** What a Thread that works on an issue starts with, as the service wrote it from the issue and the owner's instruction. */
 export interface IssueStart {
   name: string;
-  issue: SpecIssueRef;
+  issue: IssueRef;
   /** The first message: the instruction, then the issue quoted as data. */
   text: string;
 }
 
-/** Whether the Project offers From issue: the SDD switch is on, its origin is GitLab, and glab is signed in for it. */
-export interface SpecIssueStatus {
-  available: boolean;
-  /** The GitLab project's path, `group/project`. */
-  project?: string;
-}
-
-/** One GitLab issue as glab read it, capped by the service. Its text is GitLab's: the turn quotes it as data. */
-export interface SpecIssue extends SpecIssueRef {
-  title: string;
-  state: 'opened' | 'closed';
-  labels: string[];
-  description: string;
-  /** The description was longer than the service keeps. */
-  truncated?: boolean;
-  project: string;
-}
-
-/**
- * A due step. `state` is `sending` while UAM sends `next`. `held` keeps it for the owner's Resume: `restart` (it was due
- * as UAM restarted), `sent` (UAM may have sent `next` before it restarted), `guard` (`reason` says what refused it).
- */
-export interface SpecPending {
-  after: string;
-  state?: 'sending';
-  next?: string;
-  held?: 'restart' | 'sent' | 'guard';
-  reason?: string;
-}
-
-/** `held`: a blocker, or the step already started by itself once; `question`: the Decision model waited; `error`: it could not answer. */
-export interface SpecWait {
-  kind: 'held' | 'question' | 'error';
-  next: string;
-  after?: string;
-  reason?: string;
-}
-
-export type SpecStepState = 'done' | 'current' | 'running' | 'pending' | 'skipped';
-
-export interface SpecStep {
-  id: string;
-  label: string;
-  state: SpecStepState;
-  optional?: boolean;
-  /** A short line under the step ("2 open in spec.md"). */
-  summary?: string;
-  /** Workdir-relative paths the step wrote or reads. */
-  files?: string[];
-  /** Open questions (Spec Kit Clarify's `[NEEDS CLARIFICATION: …]` texts). */
-  open?: string[];
-  /** The extension hooks registered on the step, each skill once, and those the Thread ran; with extension steps shown. */
-  hooks?: number;
-  hooks_ran?: number;
-}
-
-/**
- * A Spec Kit extension hook registered on a step: `command` as Spec Kit names it ("speckit.git.commit"), `skill` the
- * skill that runs it. An optional one is only offered; the others the agent runs itself.
- */
-export interface SpecHook {
-  extension: string;
-  command: string;
-  skill: string;
-  optional: boolean;
-  prompt?: string;
-  description?: string;
-  when: 'before' | 'after';
-  step: string;
-}
-
-/** An installed extension's own commands; `new_thread`: a workflow of its own, started in a new Thread. */
-export interface SpecCommandSet {
-  id: string;
-  name: string;
-  new_thread: boolean;
-  commands: { command: string; skill: string; description?: string }[];
-}
-
-/**
- * The step a Thread runs next: `command` is the tool's own skill command, sent as the turn as given (OpenSpec's names
- * the change).
- */
-export interface SpecNext {
-  step: string;
-  command: string;
-  label: string;
-  /** The step after an optional one (Spec Kit's Clarify and Analyze), for Skip to. */
-  skip_to?: string;
-}
-
-export interface SpecTaskGroup {
-  title: string;
-  done: number;
-  total: number;
-}
-
-export interface SpecDelta {
-  capability: string;
-  added: number;
-  modified: number;
-  removed: number;
-  renamed: number;
-}
-
-/** A Spec Kit feature or an OpenSpec change, read from its files; `id` is '' before the first one. */
+/** The feature that a Thread builds with Spec Kit: the last `specs/<folder>/` in which it wrote a file. */
 export interface SpecFeature {
-  id: string;
-  dir: string;
-  current: string;
-  running: boolean;
-  steps: SpecStep[];
-  next?: SpecNext;
-  blockers?: { kind: string; count: number }[];
-  tasks?: { done: number; total: number; groups?: SpecTaskGroup[] };
-  /** The tasks Spec Kit's Converge appended, for Implement to do; absent when it appended none. */
-  convergence?: { done: number; total: number };
-  deltas?: SpecDelta[];
-  complete: boolean;
-  /** An OpenSpec change under changes/archive. */
-  archived?: boolean;
-  /**
-   * The optional extension hooks at the current step boundary (after the last step done, then before the current one),
-   * each skill once, leaving out those that ran there; with extension steps shown. Auto-run skips them.
-   */
-  offered?: SpecHook[];
-  /** The hook skill the running turn loaded after its step's skill. */
-  running_hook?: string;
-  /** The specs repo folder the feature is in, such as `team-specs/ledger-app`; its `dir` and files are relative to it. Absent when it is in the Thread's folder. */
-  specs?: string;
-}
-
-/**
- * `GET /api/sessions/{id}/spec` (a Thread) or `GET /api/projects/{id}/spec` (a new Thread's draft, with no `thread` or
- * `feature`): the spec tools found on disk and where the Thread is in one. `enabled` false: the Settings switch is off.
- */
-export interface SpecState {
-  enabled: boolean;
-  /** The tool the Thread uses or is offered; '' when none is configured. */
-  tool?: SpecTool | '';
-  tools?: SpecToolStatus[];
-  setup_dismissed?: boolean;
-  /** A Thread's record; absent from a Project's state. */
-  thread?: SpecThread;
-  /** The Thread's progress; absent from a Project's state and while no tool is configured. */
-  feature?: SpecFeature;
-  /** The Spec Kit extensions installed in the Project; absent from an older service. */
-  extensions?: { id: string; name: string }[];
-  /** The hooks the Project's extensions register, and their own command sets: with extension steps shown and a Thread on Spec Kit. */
-  hooks?: SpecHook[];
-  command_sets?: SpecCommandSet[];
-  /** The agents the last step UAM sent named (Send steps to agents); absent when it named none. */
-  step_agents?: SpecStepAgents;
-  /** Where the Project's new specs go when it has a specs repo; `missing` when the repo is gone or no git checkout. */
-  specs_repo?: { label: string; dir: string; repo: string; missing?: boolean };
-}
-
-/** One agent a step's turn named: `none` marks a task kind tasks.md had no tasks of, whose line was left out; `started_at` is when Copilot started it, absent before. */
-export interface SpecStepAgent {
-  kind: 'step' | 'test' | 'parallel';
   name: string;
-  none?: boolean;
-  started_at?: string;
+  /** The feature's folder in the Thread's folder, "specs/001-csv-export". */
+  folder: string;
+  /** Its documents that somebody has written, `spec.md`, `plan.md` and `tasks.md` first. */
+  files: string[];
+  tasks?: { done: number; total: number };
+  /** The Thread wrote the tasks, and some are open: Build it can go on. */
+  build?: boolean;
 }
 
-/** The agents of the last step UAM sent, and whether the turn that ran it ended. */
-export interface SpecStepAgents {
-  step: string;
-  agents: SpecStepAgent[];
-  ended: boolean;
-}
+/** What a Thread builds with Spec Kit in its first message: all steps in one turn, or the documents only. */
+export type SpecKitChoice = 'all' | 'plan';
 
-/** `POST /api/sessions/{id}/spec/check`'s answer: the state, and why the Thread's skills were not reloaded, if not. */
-export interface SpecCheckResult extends SpecState {
-  reload_error?: string;
-}
-
-/** `POST /api/projects/{id}/spec/setup`'s answer: how the init went, and the state after it. */
-export interface SpecSetupResult {
-  ok: boolean;
-  exit_code: number;
-  stderr_tail: string;
-  state: SpecState;
-  /** The org file that could not be fetched, checked or written (`stage`); nothing ran and nothing was written. */
-  org_error?: { kind: SpecOrgKind; stage: 'fetch' | 'check' | 'write'; message: string };
-}
-
-/** A catalog listed in the SDD Extension catalogs file; `error` says why it did not load ('' when it did). */
-export interface SpecExtensionCatalog {
-  name: string;
-  url: string;
-  install_allowed: boolean;
-  error: string;
-}
-
-/**
- * A Spec Kit extension built into the `specify` CLI (`source` `builtin`) or listed in an org catalog (`source` its name).
- * `installable` is false for a catalog without `install_allowed` and for an entry with no usable version.
- * `installed_in` lists the Spec Kit Projects that have it; `installed_version` is '' unless the list was read for one
- * Project that has it.
- */
-export interface SpecExtension {
-  id: string;
-  name: string;
-  version: string;
-  description: string;
-  author: string;
-  category: string;
-  effect: string;
-  source: string;
-  builtin: boolean;
-  installable: boolean;
-  commands: number;
-  hooks: number;
-  license: string;
-  repository: string;
-  installed_in: string[];
-  installed_version: string;
-}
-
-/** A Project in the extensions list; one without Spec Kit (`speckit` false) cannot be picked. */
-export interface SpecExtensionProject {
-  id: string;
-  name: string;
-  speckit: boolean;
-  installed: number;
-  /** Suggestions left from the last check for this catalog content; absent while suggestions are off or before a check. */
-  suggested?: number;
-}
-
-/**
- * A suggested extension: `reason` is the Utility model's (`by` `utility`) or the rules' (`by` `facts`); `facts` are the
- * Project facts that matched it, such as `.github/ISSUE_TEMPLATE`.
- */
-export interface SpecSuggestion extends SpecExtension {
-  reason: string;
-  by: 'facts' | 'utility';
-  facts: string[];
-}
-
-/**
- * `GET /api/projects/{id}/spec/suggestions`: `on` false, with empty lists, while the switch is off or the Project has no
- * Spec Kit. `note` says why the Utility model gave no reasons; `dismissed` are the ones marked "Not useful".
- */
-export interface SpecSuggestions {
-  on: boolean;
-  /** The hash of the catalog content the list is for; a change names it. */
-  catalog: string;
-  checked_at?: string;
-  note: string;
-  catalogs: SpecExtensionCatalog[];
-  suggestions: SpecSuggestion[];
-  dismissed: SpecSuggestion[];
-}
-
-/**
- * `GET /api/spec/extensions`: the built-in extensions and those of the org catalogs; `found` false without `specify` or
- * with the Spec Kit and OpenSpec switch off (`note` says so, and the lists are empty).
- */
-export interface SpecExtensions {
-  found: boolean;
-  catalogs: SpecExtensionCatalog[];
-  extensions: SpecExtension[];
-  projects: SpecExtensionProject[];
-  /** Why the list is short or empty, '' when nothing is missing: the built-ins could not be read, or the switch is off. */
-  note: string;
-}
-
-/** `POST /api/projects/{id}/spec/extensions`'s answer: how Spec Kit's command ended, and the Project's spec state after it. */
-export interface SpecExtensionResult {
-  ok: boolean;
-  exit_code: number;
-  stderr_tail: string;
-  state: SpecState;
+/** GET /api/spec-kit: whether the service finds `specify`, and whether the Project's folder has Spec Kit for Copilot. */
+export interface SpecKitStatus {
+  specify: boolean;
+  ready: boolean;
 }

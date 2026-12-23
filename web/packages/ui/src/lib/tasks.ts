@@ -314,7 +314,11 @@ export function taskStatus(
     case 'starting':
       return {
         label: 'Starting',
-        text: s.setup_started_at ? 'Starting · setting up the worktree' : 'Starting',
+        text: s.setup_spec_kit
+          ? 'Starting · preparing Spec Kit'
+          : s.setup_started_at
+            ? 'Starting · setting up the worktree'
+            : 'Starting',
         tone: 'accent',
       };
     case 'working': {

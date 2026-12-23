@@ -1,5 +1,6 @@
+import { useApi } from '../ApiContext';
 import { memo, useRef, useState } from 'react';
-import { LIVE, readOnly, type PromptMode, type QueuedPrompt } from '../api';
+import { LIVE, newRequestId, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { withQuote } from '../lib/quote';
@@ -7,7 +8,6 @@ import { DropOverlay } from './Attachments';
 import { useApp } from './common';
 import { type ToolsHandle } from './ComposerTools';
 import { EditStrip } from './EditResend';
-import { SpecTopRow } from './spec/SpecRow';
 import { AnswerCard } from './composer/AnswerCard';
 import { AsideCard, useAsideCard } from './composer/AsideCard';
 import { AttachedFiles } from './composer/AttachedFiles';
@@ -42,9 +42,11 @@ import { useReopen } from './composer/useReopen';
 import { useRequest } from './composer/useRequest';
 import { useSend } from './composer/useSend';
 import { useSendRules } from './composer/useSendRules';
-import { useSpecRun, useSpecTurn } from './composer/useSpecTurn';
 import { useStop } from './composer/useStop';
 import { ChildWorkScope } from './composer/childWork';
+import { useSpecKit } from './composer/useSpecKit';
+import { BUILD_IT } from '../lib/specKit';
+import { BuildRow, SpecKitRow } from './SpecKit';
 
 export {
   MODE_TEXT,
@@ -81,8 +83,10 @@ function ComposerView({
   onSent,
   fill,
   waiting = false,
+  spec,
 }: Readonly<ComposerProps>) {
   const { meta } = useApp();
+  const api = useApi();
   const live = LIVE.includes(session.state);
   // A subagent takes no messages: everything the Thread's composer changes is locked while one is shown.
   const locked = readOnly(session) || !!subagent;
@@ -115,11 +119,12 @@ function ComposerView({
   }
 
   const picks = usePicks({ task, box, busy });
+  const specKit = useSpecKit(task, { project, spec, kept: box.draft?.specKit });
   const edit = useEditPreview(session, answering || newTask || editProp?.sessionId !== session.id ? null : editProp);
   const { editing } = edit;
   /** What nearly every action of the composer works on. */
   const parts = { task, box, request, settings, attachments, pickers, results };
-  const kept = useKeptDraft({ ...parts, picks, editing });
+  const kept = useKeptDraft({ ...parts, picks, specKit: specKit.choice, editing });
   const answer = useAnswer({ ...parts, picks, kept, confirmRisk, clearBuffer });
 
   useFill(box, fill);
@@ -147,7 +152,6 @@ function ComposerView({
   const failed = useFailedTurn({ ...parts, editing: !!editing, updateText });
   const stop = useStop({ task, request, textarea });
   const reopen = useReopen(task, textarea);
-  const spec = useSpecTurn(task, !!editing);
   const command = typedCommand(task, text, pickers.commands, !!editing);
   const { cmd } = command;
   const rules = useSendRules({
@@ -167,9 +171,9 @@ function ComposerView({
     ...parts,
     command,
     rules,
-    spec,
     kept,
     answer,
+    specKit: specKit.choice,
     editing: !!editing,
     sendEdited,
     asides,
@@ -178,17 +182,12 @@ function ComposerView({
     clearBuffer,
     onSent,
   });
-  useSpecRun(
-    spec,
-    async (command) => (await send('send', false, command)) === true,
-    !!answering || !!editing || rules.stepBlocked,
-  );
   const choices = useSettingsChoices({ ...parts, onSessionUpdate, confirmRisk });
 
   // One identity each, so the parts below that a keystroke does not change are not drawn again for one.
   const handlers = useStableHandlers({
     onSend: (m: PromptMode) => void send(m),
-    onSendWithoutCompacting: () => void send('send', false, undefined, false),
+    onSendWithoutCompacting: () => void send('send', false, false),
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
     onOpenUsage: () => {
@@ -210,6 +209,19 @@ function ComposerView({
     action: request.action,
   });
 
+  const specRow =
+    specKit.offered && !(command.draftCmd ?? cmd) ? (
+      <SpecKitRow choice={specKit.choice} onChoice={specKit.setChoice} missing={specKit.missing} />
+    ) : (
+      specKit.build &&
+      !editing && (
+        <BuildRow
+          feature={specKit.build}
+          onBuild={() => void request.action('build', () => api.prompt(session.id, BUILD_IT, newRequestId()))}
+          onHide={specKit.hide}
+        />
+      )
+    );
   return (
     <form
       ref={setFormEl}
@@ -246,9 +258,7 @@ function ComposerView({
       )}
       {asides.card && <AsideCard asides={asides} card={asides.card} anchor={formEl} textarea={textarea} />}
       {pickers.list}
-      {spec.spec && spec.row && (
-        <SpecTopRow row={spec.row} control={spec.spec} answering={!!answering} disabled={!!busy || locked} />
-      )}
+      {specRow}
       {editing && (
         <EditStrip
           workdir={session.workdir}
@@ -326,7 +336,6 @@ function ComposerView({
             pickers={pickers}
             picks={picks}
             rules={rules}
-            spec={spec}
             editing={editing}
             busy={busy}
             hasUploads={!!attachments.uploads.length}

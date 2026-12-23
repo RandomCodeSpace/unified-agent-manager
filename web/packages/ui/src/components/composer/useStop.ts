@@ -17,7 +17,7 @@ export function useStop({
   textarea: RefObject<HTMLTextAreaElement | null>;
 }) {
   const api = useApi();
-  const childrenRunning = useChildWork().running;
+  const childrenRunning = useChildWork();
   const backgroundRunning =
     session.subagents_running > 0 || (session.background_tasks_running ?? 0) > 0 || childrenRunning;
   // A message waiting for its compaction (Compact first) can be stopped: it stays in the queue, paused.

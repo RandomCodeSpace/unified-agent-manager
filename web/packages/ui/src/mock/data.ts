@@ -230,75 +230,6 @@ function removedExports(): string {
   return lines.join('\n');
 }
 
-/** `?mock&budget`: two Threads at their budget, one wrapping up and one with its handoff written. */
-/**
- * `?mock&specauto`: Spec Kit Threads at Plan for the steps that start by themselves (mock D). Each has its spec
- * scenario (install.ts): one running the Plan UAM sent in Allow all, one in Assisted with the Decision model's reason,
- * one in Assisted waiting on a question, one in Safe and one at Implement held by Analyze's critical issues.
- */
-export function specAutoTasks(dir: string): MockTask[] {
-  const done =
-    'Clarify is done. `spec.md` answers both points: the file uses ISO 8601 dates, and archived reports are left out.';
-  const asked =
-    'Clarify answered the date format. One point is still open, so FR-7 stays marked in `spec.md`: should the export include archived reports? They add a second data source.';
-  const thread = (
-    id: string,
-    name: string,
-    mode: MockTask['mode'],
-    state: MockTask['state'],
-    reply: string,
-    sent?: NonNullable<MockTask['turn_timings']>[number]['spec_auto'],
-  ): MockTask =>
-    task({
-      id,
-      project_id: 'p1',
-      workdir: dir,
-      model: 'gpt-6-luna',
-      name,
-      title: '',
-      state,
-      mode,
-      created_at: ago(30),
-      updated_at: ago(1),
-      items: [
-        { id: `${id}-u1`, kind: 'user', time: ago(8), text: '/speckit-clarify' },
-        { id: `${id}-a1`, kind: 'assistant', time: ago(6), text: reply },
-        ...(sent ? [{ id: `${id}-u2`, kind: 'user' as const, time: ago(1), text: '/speckit-plan' }] : []),
-      ],
-      turn_timings: [
-        { id: `${id}-t1`, user_item_id: `${id}-u1`, started_at: ago(8), ended_at: ago(6), state: 'completed' },
-        ...(sent
-          ? [
-              {
-                id: `${id}-t2`,
-                user_item_id: `${id}-u2`,
-                started_at: ago(1),
-                state: 'working' as const,
-                spec_auto: sent,
-              },
-            ]
-          : []),
-      ],
-    });
-  return [
-    thread('t-spec-yolo', 'CSV export · Allow all', 'yolo', 'working', done, { after: 'clarify', mode: 'yolo' }),
-    thread('t-spec-assisted', 'CSV export · Assisted', 'assisted', 'working', done, {
-      after: 'clarify',
-      mode: 'assisted',
-      reason: 'Clarify answered both points and spec.md has no open markers',
-    }),
-    thread('t-spec-question', 'CSV export · Assisted waits', 'assisted', 'completed', asked),
-    thread('t-spec-safe', 'CSV export · Safe', 'safe', 'completed', done),
-    thread(
-      't-spec-blocker',
-      'CSV export · Blocker',
-      'yolo',
-      'completed',
-      'Analyze found 2 critical issues. FR-4 (date range) has no task, and T012 writes a column that `data-model.md` does not have.',
-    ),
-  ];
-}
-
 /** A Thread whose command waits for a value: a token UAM runs it with, git's password, or an ssh host key check. */
 export function secretTask(dir: string, kind: string): MockTask {
   const asks: Record<string, { title: string; text: string; secret: NonNullable<Interaction['secret']> }> = {
@@ -558,6 +489,7 @@ export function talkTasks(dir: string): MockTask[] {
   ];
 }
 
+/** `?mock&budget`: two Threads at their budget, one wrapping up and one with its handoff written. */
 export function budgetTasks(dir: string): MockTask[] {
   return [
     // At its budget: tools are denied while the agent writes its handoff.
@@ -3601,12 +3533,6 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
       terminal: true,
       // On here, unlike the service, so a Thread's menu shows its execution modes.
       autopilot: true,
-      // On by default, as on the service; the routes answer only under `?mock&spec=<scenario>` (mock/spec.ts).
-      spec_tools: true,
-      speckit_enabled: true,
-      openspec_enabled: true,
-      // Off by default, as on the service; `?mock&specauto` turns it on.
-      spec_auto_run: false,
       // The setting names a model with effort and a long context, so the Settings section and a draft show them resolved.
       task_defaults: {
         provider: 'copilot',

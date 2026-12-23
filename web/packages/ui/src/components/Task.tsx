@@ -42,7 +42,6 @@ import { backgroundCommands, commandRunning } from '../lib/subagents';
 import { changedTurns } from '../lib/todos';
 import { defaultPlace } from '../lib/places';
 import { outcomeFailures, showsFinish, shownState } from '../lib/tasks';
-import { extensionStepsOn } from '../lib/spec';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
 import { isRealUserTurn, turnBusy } from '../lib/turnState';
 import { type AgentTranscript, type HistoryRequest } from '../state';
@@ -50,6 +49,8 @@ import { Composer, type Answering, type Fill, type FirstMessage, type NewTask } 
 import { CUT } from './Details';
 import type { Editing } from './EditResend';
 import { FileReferencesProvider } from './FileReferences';
+import { SpecSection } from './SpecKit';
+import { useSpecFeature } from './task/useSpecFeature';
 import { FinishEvidence, SinceYouLeft, away, checksResult, evidenceResult, useTurnEvidence } from './Finish';
 import { GitLabItemsContext, hasGitLab, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
 import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from './OpenIssues';
@@ -71,7 +72,6 @@ import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp 
 import { NewTaskIntro, TaskConversation } from './task/TaskConversation';
 import { RailSlot } from './task/railSlot';
 import { TaskHeader } from './task/TaskHeader';
-import { SpecContext, SpecProvider, useSpec } from './spec/useSpec';
 import { TaskColumns } from './ui/side-panel';
 import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
 import { useTaskHistory } from './task/useTaskHistory';
@@ -80,6 +80,7 @@ import { Button } from './ui/button';
 import { Sheet } from './ui/dialog';
 import { cn } from '../lib/cn';
 import { sameFacts } from '../lib/sameProps';
+import { specKitFor } from '../lib/specKit';
 
 const SubagentBar = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
 const SubagentView = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentView })));
@@ -255,7 +256,6 @@ export const Task = memo(
 
     const panels = useTaskSidePanels({
       session,
-      project,
       live,
       liveItems,
       historyGeneration,
@@ -283,11 +283,6 @@ export const Task = memo(
     });
     // A prompt sent or queued from the composer brings the latest into view; a steer leaves the reader where they are.
     const { scrollToBottom } = history;
-    // The step row's Go to question brings the latest reply, which asks it, into view.
-    const spec = useMemo(
-      () => ({ ...panels.spec, goToQuestion: history.jumpToBottom }),
-      [panels.spec, history.jumpToBottom],
-    );
     const onSent = useCallback(
       (mode: PromptMode) => {
         setSinceMark(undefined);
@@ -440,23 +435,21 @@ export const Task = memo(
     const running =
       session.subagents.filter((a) => a.status === 'running').length + commands.filter(commandRunning).length;
     const totals = noGit ? null : changeTotals(panels.changes);
+    const spec = useSpecFeature(session, live, panels.changes);
     // Without git no Changes section leads to the evidence: its row stands for claims, files and a failed read too.
     const checks = checksResult(turnEvidence.evidence) ?? (noGit ? evidenceResult(turnEvidence) : null);
-    // The issue the Thread started from: its spec step's, or the one ticked on the new thread page.
-    const issue = panels.spec?.state?.thread?.issue ?? session.issue;
     const nextLinks: WorkLinks = {
       checks: checks ? { ...checks, at: session.turn_timings?.at(-1)?.ended_at } : undefined,
       pages: session.artifacts ?? 0,
       charts: project?.charts ?? 0,
-      spec: panels.specHeader,
-      issue,
+      issue: session.issue,
       ship: session.ship,
     };
     const workLinks = useSame(nextLinks);
     const gitlabShown = hasGitLab(gitlabState);
     const linksShown = hasLinks(workLinks, gitlabShown);
-    const workShown = !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
-    // What opens a chart, a page and the spec besides the actions menu: the work column, also closed, or the count
+    const workShown = !!spec || !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
+    // What opens a chart and a page besides the actions menu: the work column, also closed, or the count
     // line's Links, which is away while the composer edits or shows a plan.
     const countsHidden = !!editing || answering?.kind === 'plan';
     const linksReached = (sidePanelInline && workShown) || (linksShown && !countsHidden);
@@ -468,10 +461,11 @@ export const Task = memo(
     const counts: WorkCounts = {
       todos: todoCounts?.total ? { done: todoCounts.done ?? 0, total: todoCounts.total } : undefined,
       agents: agentsShown ? { running, total: session.subagents.length + commands.length } : undefined,
+      spec: spec ?? undefined,
       changes: totals ?? undefined,
       links: linksShown,
     };
-    const { closeSidePanels, openChangesAt, toggleArtifacts, toggleCharts, toggleSpec } = panels;
+    const { closeSidePanels, openChangesAt, toggleArtifacts, toggleCharts } = panels;
     // The Checks row opens Changes at the evidence; every other way opens it at the files, the evidence folded.
     const [evidenceAsked, setEvidenceAsked] = useState(false);
     if (evidenceAsked && !panels.anyMounted) setEvidenceAsked(false);
@@ -484,9 +478,8 @@ export const Task = memo(
         },
         toggleArtifacts,
         toggleCharts,
-        toggleSpec,
       }),
-      [openChangesAt, toggleArtifacts, toggleCharts, toggleSpec],
+      [openChangesAt, toggleArtifacts, toggleCharts],
     );
     // The count line and the header open the column at a section: inline, in place of any panel; else as a sheet.
     const [workSheet, setWorkSheet] = useState<{ open: boolean } | null>(null);
@@ -534,6 +527,7 @@ export const Task = memo(
           {...todos}
         />
         {agentsShown && <AgentsSection sessionId={session.id} fusion={fusion} locked={readOnly(session)} />}
+        {spec && <SpecSection feature={spec} onOpen={panels.openChangedFile} />}
         {!noGit && <ChangesSection changes={panels.changes} onOpen={openChangesAt} />}
         <LinksSection sessionId={session.id} links={workLinks} actions={workActions} />
       </>
@@ -590,254 +584,249 @@ export const Task = memo(
                       }}
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>
-                        <SpecProvider value={spec} on={extensionStepsOn(settings)}>
-                          <TaskColumns inline={sidePanelInline}>
-                            <div className="task-chat flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
-                              {viewed ? (
-                                <Suspense fallback={null}>
-                                  <SubagentBar
-                                    session={session}
-                                    subagent={viewed}
-                                    badge={project?.badge}
-                                    leading={leading}
-                                    onBack={backToThread}
-                                  />
-                                </Suspense>
-                              ) : (
-                                <TaskHeader
-                                  spawnerName={spawnerName}
-                                  spawnerBadge={spawnerBadge}
-                                  leading={leading}
+                        <TaskColumns inline={sidePanelInline}>
+                          <div className="task-chat flex min-w-0 flex-1 flex-col" inert={expanded && sidePanelInline}>
+                            {viewed ? (
+                              <Suspense fallback={null}>
+                                <SubagentBar
                                   session={session}
-                                  project={project}
-                                  state={state}
-                                  changes={panels.changes}
-                                  failures={failures}
-                                  failureCause={why?.cause}
-                                  onOpenChanges={panels.openChanges}
-                                  onRefreshChanges={panels.refreshChanges}
-                                  chartsOpen={panels.chartsOpen}
-                                  onToggleCharts={panels.toggleCharts}
-                                  artifactsOpen={panels.artifactsOpen}
-                                  onToggleArtifacts={panels.toggleArtifacts}
-                                  spec={panels.specHeader}
-                                  issue={issue}
-                                  specOpen={panels.specOpen}
-                                  onToggleSpec={panels.toggleSpec}
-                                  terminal={settings.terminal}
-                                  terminalOpen={terminalOpen}
-                                  onTerminal={onTerminal}
-                                  linksShown={linksReached}
-                                  evidence={!!checks}
-                                  column={columnButton}
-                                />
-                              )}
-                              {sinceMark && sinceSummary && !historyLoading && !viewed && (
-                                <div className="shrink-0 px-3 pt-2 sm:px-4 md:px-6">
-                                  <SinceYouLeft
-                                    away={away(sinceMark, Date.parse(opened))}
-                                    text={sinceSummary.text}
-                                    onJump={() => void history.jumpTo(sinceSummary.ids)}
-                                    onDismiss={() => setSinceMark(undefined)}
-                                  />
-                                </div>
-                              )}
-                              {/* 8px below the bar before the conversation clips, so scrolled content never runs into the header. */}
-                              <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
-                                <ChartPinsContext.Provider value={project?.charts ?? 0}>
-                                  {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
-                                  {viewed && (
-                                    <Suspense fallback={null}>
-                                      <SubagentView session={session} subagent={viewed} />
-                                    </Suspense>
-                                  )}
-                                  {!viewed && !historyLoading && (
-                                    <RailSlot
-                                      session={session}
-                                      items={history.visibleItems}
-                                      view={scroller}
-                                      log={history.log}
-                                      atEnd={!history.jump}
-                                      onGo={history.jumpToMessage}
-                                    />
-                                  )}
-                                  <TaskConversation
-                                    session={session}
-                                    viewed={!!viewed}
-                                    scrollerRef={scroller}
-                                    logRef={history.log}
-                                    toward={history.toward}
-                                    onConversationPointerDown={panels.onConversationPointerDown}
-                                    onConversationClick={panels.onConversationClick}
-                                    scrollHandlers={history.scrollHandlers}
-                                    seeking={history.seeking}
-                                    historyLoading={historyLoading}
-                                    historyRequest={historyRequest}
-                                    historyGeneration={historyGeneration}
-                                    historyItemSeq={historyItemSeq}
-                                    snapshotSeq={snapshotSeq}
-                                    windowReset={history.windowReset}
-                                    visibleStart={history.visibleStart}
-                                    compactWindow={compactWindow}
-                                    visibleItems={history.visibleItems}
-                                    transcriptItems={transcriptItems}
-                                    liveItems={liveItems}
-                                    knownIds={history.knownIds}
-                                    visibleInteractions={history.visibleInteractions}
-                                    rerunOf={rerunOf}
-                                    forkSourceLive={forkSourceLive}
-                                    active={active}
-                                    connected={connected}
-                                    live={live}
-                                    working={working}
-                                    turnOver={turnOver}
-                                    compacting={compacting}
-                                    noGit={noGit}
-                                    answering={!!answering}
-                                    onOpenTurnChanges={panels.openTurnChanges}
-                                    onOpenChanges={panels.openChanges}
-                                    chooseFork={chooseFork}
-                                    chooseRewind={chooseRewind}
-                                    chooseEdit={chooseEdit}
-                                    rewindAt={rewindAt}
-                                    onCloseRewind={() => setRewindAt(null)}
-                                    editError={editError}
-                                    fork={fork}
-                                    onCloseFork={() => setFork(null)}
-                                    onSessionUpdate={onSessionUpdate}
-                                    cards={cards}
-                                    carded={carded}
-                                    onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
-                                    onInteractionUpdate={onCardDecided}
-                                    cutCall={cutCall}
-                                    why={why}
-                                    failureDetail={failureDetail}
-                                    onExplain={explain}
-                                  />
-                                  <QuoteBar
-                                    view={scroller}
-                                    onQuote={canQuote ? (text) => explain(text, 'quote') : undefined}
-                                    onAside={canAskAside ? (text) => explain(text, 'aside') : undefined}
-                                  />
-                                </ChartPinsContext.Provider>
-                              </div>
-
-                              {/* The floating control plane: the dock overlaps the transcript's foot by 40px and fades it out beneath the composer. */}
-                              {/* A press here leaves the side panels open: the next message or command about them is typed here. */}
-                              <div
-                                ref={dock}
-                                onInput={workOn}
-                                className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-3 sm:px-4 md:px-6"
-                              >
-                                {/* The count line sits just above the composer, in the overlap, so it moves neither; "Jump to bottom" is an arrow at its end. */}
-                                <div className="pointer-events-none absolute inset-x-0 top-0 flex h-8 items-center gap-2 px-3 sm:px-4 md:px-6 pointer-coarse:-top-1 pointer-coarse:h-11 *:pointer-events-auto max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
-                                  <CountLine
-                                    line={line}
-                                    session={session}
-                                    counts={counts}
-                                    showCounts={!columnShown}
-                                    hidden={countsHidden}
-                                    error={history.locateError}
-                                    jump={history.jump && !viewed}
-                                    onJump={history.jumpToBottom}
-                                    onOpen={openSection}
-                                  />
-                                  {replied && !viewed && !session.interactions.some(awaitsUser) && (
-                                    <NextThread after={session.id} scroller={scroller} onWork={workOn} />
-                                  )}
-                                  <Schedules snapshot={session.schedules} open={session.open} />
-                                </div>
-                                {history.locateError && (
-                                  <div
-                                    ref={history.locateNote}
-                                    tabIndex={-1}
-                                    role="alert"
-                                    className="mb-2 flex items-start gap-2 rounded-md bg-raised py-1.5 pr-1.5 pl-3 text-caption text-warning shadow-raised outline-hidden"
-                                  >
-                                    <span className="min-w-0 flex-1 py-0.5">{history.locateError}</span>
-                                    <Button
-                                      size="icon-sm"
-                                      aria-label="Dismiss"
-                                      className="text-muted"
-                                      onClick={() => history.setLocateError('')}
-                                    >
-                                      <X />
-                                    </Button>
-                                  </div>
-                                )}
-                                {/* A request out of view (a subagent fills the pane, or the conversation is scrolled away) still shows here; Show brings it back. */}
-                                <WaitingLine
-                                  waiting={
-                                    viewed
-                                      ? session.interactions.filter(awaitsUser)
-                                      : history.jump
-                                        ? session.interactions.filter(carded)
-                                        : NO_WAITING
-                                  }
-                                  subagents={session.subagents}
-                                  onShow={() => {
-                                    if (viewed) backToThread();
-                                    history.scrollToBottom();
-                                  }}
-                                />
-                                <Composer
-                                  key={session.id}
-                                  session={session}
-                                  onRename={renameInHeader}
-                                  onSessionUpdate={onSessionUpdate}
-                                  answering={viewed ? null : answering}
-                                  onCommandOutput={panels.showOutput}
-                                  editing={editing?.sessionId === session.id && !viewed ? editing : null}
                                   subagent={viewed}
-                                  onThread={backToThread}
-                                  project={project}
-                                  onSent={onSent}
-                                  fill={fill}
-                                  waiting={!active}
+                                  badge={project?.badge}
+                                  leading={leading}
+                                  onBack={backToThread}
+                                />
+                              </Suspense>
+                            ) : (
+                              <TaskHeader
+                                spawnerName={spawnerName}
+                                spawnerBadge={spawnerBadge}
+                                leading={leading}
+                                session={session}
+                                project={project}
+                                state={state}
+                                changes={panels.changes}
+                                failures={failures}
+                                failureCause={why?.cause}
+                                onOpenChanges={panels.openChanges}
+                                onRefreshChanges={panels.refreshChanges}
+                                chartsOpen={panels.chartsOpen}
+                                onToggleCharts={panels.toggleCharts}
+                                artifactsOpen={panels.artifactsOpen}
+                                onToggleArtifacts={panels.toggleArtifacts}
+                                terminal={settings.terminal}
+                                terminalOpen={terminalOpen}
+                                onTerminal={onTerminal}
+                                linksShown={linksReached}
+                                evidence={!!checks}
+                                column={columnButton}
+                              />
+                            )}
+                            {sinceMark && sinceSummary && !historyLoading && !viewed && (
+                              <div className="shrink-0 px-3 pt-2 sm:px-4 md:px-6">
+                                <SinceYouLeft
+                                  away={away(sinceMark, Date.parse(opened))}
+                                  text={sinceSummary.text}
+                                  onJump={() => void history.jumpTo(sinceSummary.ids)}
+                                  onDismiss={() => setSinceMark(undefined)}
                                 />
                               </div>
+                            )}
+                            {/* 8px below the bar before the conversation clips, so scrolled content never runs into the header. */}
+                            <div className="relative mt-2 flex min-h-0 flex-1 flex-col">
+                              <ChartPinsContext.Provider value={project?.charts ?? 0}>
+                                {/* The subagent shown in the Thread's place, over its conversation, which keeps its place beneath. */}
+                                {viewed && (
+                                  <Suspense fallback={null}>
+                                    <SubagentView session={session} subagent={viewed} />
+                                  </Suspense>
+                                )}
+                                {!viewed && !historyLoading && (
+                                  <RailSlot
+                                    session={session}
+                                    items={history.visibleItems}
+                                    view={scroller}
+                                    log={history.log}
+                                    atEnd={!history.jump}
+                                    onGo={history.jumpToMessage}
+                                  />
+                                )}
+                                <TaskConversation
+                                  session={session}
+                                  viewed={!!viewed}
+                                  scrollerRef={scroller}
+                                  logRef={history.log}
+                                  toward={history.toward}
+                                  onConversationPointerDown={panels.onConversationPointerDown}
+                                  onConversationClick={panels.onConversationClick}
+                                  scrollHandlers={history.scrollHandlers}
+                                  seeking={history.seeking}
+                                  historyLoading={historyLoading}
+                                  historyRequest={historyRequest}
+                                  historyGeneration={historyGeneration}
+                                  historyItemSeq={historyItemSeq}
+                                  snapshotSeq={snapshotSeq}
+                                  windowReset={history.windowReset}
+                                  visibleStart={history.visibleStart}
+                                  compactWindow={compactWindow}
+                                  visibleItems={history.visibleItems}
+                                  transcriptItems={transcriptItems}
+                                  liveItems={liveItems}
+                                  knownIds={history.knownIds}
+                                  visibleInteractions={history.visibleInteractions}
+                                  rerunOf={rerunOf}
+                                  forkSourceLive={forkSourceLive}
+                                  active={active}
+                                  connected={connected}
+                                  live={live}
+                                  working={working}
+                                  turnOver={turnOver}
+                                  compacting={compacting}
+                                  noGit={noGit}
+                                  answering={!!answering}
+                                  onOpenTurnChanges={panels.openTurnChanges}
+                                  onOpenChanges={panels.openChanges}
+                                  chooseFork={chooseFork}
+                                  chooseRewind={chooseRewind}
+                                  chooseEdit={chooseEdit}
+                                  rewindAt={rewindAt}
+                                  onCloseRewind={() => setRewindAt(null)}
+                                  editError={editError}
+                                  fork={fork}
+                                  onCloseFork={() => setFork(null)}
+                                  onSessionUpdate={onSessionUpdate}
+                                  cards={cards}
+                                  carded={carded}
+                                  onRemoveLingering={(id) => setLingering((l) => l.filter((x) => x.id !== id))}
+                                  onInteractionUpdate={onCardDecided}
+                                  cutCall={cutCall}
+                                  why={why}
+                                  failureDetail={failureDetail}
+                                  onExplain={explain}
+                                />
+                                <QuoteBar
+                                  view={scroller}
+                                  onQuote={canQuote ? (text) => explain(text, 'quote') : undefined}
+                                  onAside={canAskAside ? (text) => explain(text, 'aside') : undefined}
+                                />
+                              </ChartPinsContext.Provider>
                             </div>
 
-                            {columnMounted && <WorkColumn hidden={!columnShown}>{sections}</WorkColumn>}
-                            {workSheet && (
-                              <Sheet
-                                open={workSheet.open}
-                                onOpenChange={(o) => !o && setWorkSheet({ open: false })}
-                                onClosed={() => setWorkSheet(null)}
-                                side="right"
-                                label="Work"
-                                className={cn(
-                                  'w-full max-w-none bg-canvas',
-                                  !narrow && 'w-[min(var(--spacing-panel),100vw)]',
-                                )}
-                              >
-                                <WorkColumn sheet onClose={leaveWorkSheet}>
-                                  {sections}
-                                </WorkColumn>
-                              </Sheet>
-                            )}
-                            <TaskSidePanels
-                              session={session}
-                              project={project}
-                              active={active}
-                              sheetOpen={sheetOpen}
-                              expanded={expanded}
-                              onExpand={onExpand}
-                              sidePanelInline={sidePanelInline}
-                              onSheet={onSheet}
-                              evidence={
-                                <FinishEvidence
-                                  evidence={turnEvidence.evidence}
-                                  error={turnEvidence.error}
-                                  open={evidenceAsked || !totals}
-                                  items={liveItems}
-                                  onShowOutput={panels.showOutput}
+                            {/* The floating control plane: the dock overlaps the transcript's foot by 40px and fades it out beneath the composer. */}
+                            {/* A press here leaves the side panels open: the next message or command about them is typed here. */}
+                            <div
+                              ref={dock}
+                              onInput={workOn}
+                              className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-3 sm:px-4 md:px-6"
+                            >
+                              {/* The count line sits just above the composer, in the overlap, so it moves neither; "Jump to bottom" is an arrow at its end. */}
+                              <div className="pointer-events-none absolute inset-x-0 top-0 flex h-8 items-center gap-2 px-3 sm:px-4 md:px-6 pointer-coarse:-top-1 pointer-coarse:h-11 *:pointer-events-auto max-sm:has-data-next-thread:[&_[data-counts]]:hidden max-sm:has-data-status:[&_[data-next-thread]]:max-w-1/2">
+                                <CountLine
+                                  line={line}
+                                  session={session}
+                                  counts={counts}
+                                  showCounts={!columnShown}
+                                  hidden={countsHidden}
+                                  error={history.locateError}
+                                  jump={history.jump && !viewed}
+                                  onJump={history.jumpToBottom}
+                                  onOpen={openSection}
                                 />
-                              }
-                              panels={panels}
-                            />
-                          </TaskColumns>
-                        </SpecProvider>
+                                {replied && !viewed && !session.interactions.some(awaitsUser) && (
+                                  <NextThread after={session.id} scroller={scroller} onWork={workOn} />
+                                )}
+                                <Schedules snapshot={session.schedules} open={session.open} />
+                              </div>
+                              {history.locateError && (
+                                <div
+                                  ref={history.locateNote}
+                                  tabIndex={-1}
+                                  role="alert"
+                                  className="mb-2 flex items-start gap-2 rounded-md bg-raised py-1.5 pr-1.5 pl-3 text-caption text-warning shadow-raised outline-hidden"
+                                >
+                                  <span className="min-w-0 flex-1 py-0.5">{history.locateError}</span>
+                                  <Button
+                                    size="icon-sm"
+                                    aria-label="Dismiss"
+                                    className="text-muted"
+                                    onClick={() => history.setLocateError('')}
+                                  >
+                                    <X />
+                                  </Button>
+                                </div>
+                              )}
+                              {/* A request out of view (a subagent fills the pane, or the conversation is scrolled away) still shows here; Show brings it back. */}
+                              <WaitingLine
+                                waiting={
+                                  viewed
+                                    ? session.interactions.filter(awaitsUser)
+                                    : history.jump
+                                      ? session.interactions.filter(carded)
+                                      : NO_WAITING
+                                }
+                                subagents={session.subagents}
+                                onShow={() => {
+                                  if (viewed) backToThread();
+                                  history.scrollToBottom();
+                                }}
+                              />
+                              <Composer
+                                key={session.id}
+                                session={session}
+                                onRename={renameInHeader}
+                                onSessionUpdate={onSessionUpdate}
+                                answering={viewed ? null : answering}
+                                onCommandOutput={panels.showOutput}
+                                editing={editing?.sessionId === session.id && !viewed ? editing : null}
+                                subagent={viewed}
+                                onThread={backToThread}
+                                project={project}
+                                onSent={onSent}
+                                fill={fill}
+                                spec={spec}
+                                waiting={!active}
+                              />
+                            </div>
+                          </div>
+
+                          {columnMounted && <WorkColumn hidden={!columnShown}>{sections}</WorkColumn>}
+                          {workSheet && (
+                            <Sheet
+                              open={workSheet.open}
+                              onOpenChange={(o) => !o && setWorkSheet({ open: false })}
+                              onClosed={() => setWorkSheet(null)}
+                              side="right"
+                              label="Work"
+                              className={cn(
+                                'w-full max-w-none bg-canvas',
+                                !narrow && 'w-[min(var(--spacing-panel),100vw)]',
+                              )}
+                            >
+                              <WorkColumn sheet onClose={leaveWorkSheet}>
+                                {sections}
+                              </WorkColumn>
+                            </Sheet>
+                          )}
+                          <TaskSidePanels
+                            session={session}
+                            project={project}
+                            active={active}
+                            sheetOpen={sheetOpen}
+                            expanded={expanded}
+                            onExpand={onExpand}
+                            sidePanelInline={sidePanelInline}
+                            onSheet={onSheet}
+                            evidence={
+                              <FinishEvidence
+                                evidence={turnEvidence.evidence}
+                                error={turnEvidence.error}
+                                open={evidenceAsked || !totals}
+                                items={liveItems}
+                                onShowOutput={panels.showOutput}
+                              />
+                            }
+                            panels={panels}
+                          />
+                        </TaskColumns>
                       </GitLabItemsContext.Provider>
                     </SubagentScope>
                   </TempRootContext.Provider>
@@ -1002,8 +991,6 @@ export function NewTaskPane({
     }));
   }
   const onSettings = useCallback((s: SessionSummary) => setSession((d) => ({ ...d, ...s })), []);
-  // The Project's spec tool: offered (or offered to set up) before the first message.
-  const spec = useSpec({ projectId: project.id, projectName: project.name });
   // Where the Thread runs: chosen at the composer's foot, applied by the first message.
   const placeable = !project.no_git && (['worktree', 'branch', 'switch'] as const).some((o) => offers(project, o));
   const [pickedPlace, setPlace] = useState<ThreadPlace | null>(null);
@@ -1045,6 +1032,7 @@ export function NewTaskPane({
       return true;
     };
   });
+  const specKit = specKitFor(settings, project);
   const newTask = useMemo(
     () => ({
       projectId: project.id,
@@ -1052,9 +1040,10 @@ export function NewTaskPane({
       ...(project.scratch ? { noFiles: true } : {}),
       send: (first: FirstMessage) => send.current(first),
       issues: ticked,
+      specKit,
       onLeave,
     }),
-    [project.id, project.scratch, onLeave, filesBase, ticked],
+    [project.id, project.scratch, onLeave, filesBase, ticked, specKit],
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-rise">
@@ -1072,9 +1061,7 @@ export function NewTaskPane({
       </div>
       <div className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-4 sm:px-4 md:px-6">
         <OpenIssuesNotes control={issues} />
-        <SpecContext.Provider value={spec}>
-          <Composer session={session} onRename={noRename} onSessionUpdate={onSettings} newTask={newTask} />
-        </SpecContext.Provider>
+        <Composer session={session} onRename={noRename} onSessionUpdate={onSettings} newTask={newTask} />
         <ComposerFoot>
           {placeable ? (
             <DraftPlaceFoot

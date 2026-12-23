@@ -330,9 +330,9 @@ const UTILITY_NOTE =
 const UTILITY_HELP =
   "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None makes no such calls: a new thread then keeps its first message as the title.";
 const DECISION_NOTE =
-  'Checks titles and finished threads, names what failed in a GitLab pipeline and picks Project icons. In Assisted, it also checks whether a spec step left a question for you.';
+  'Checks titles and finished threads, names what failed in a GitLab pipeline and picks Project icons.';
 const DECISION_HELP =
-  "What it gets: a summary of the thread for a title, the last messages of a finished thread, the agent's last reply after a spec step, the end of the log of a failed job, or the Project name for an icon when no local one is found.";
+  'What it gets: a summary of the thread for a title, the last messages of a finished thread, the end of the log of a failed job, or the Project name for an icon when no local one is found.';
 
 /** The Utility model menu of one provider: Cheapest (the default), None, then its visible models with their prices. */
 function UtilitySelect({
@@ -446,7 +446,7 @@ export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSo
     'background-ai',
     'decision-model',
     'Decision model',
-    'settle checks title ci failure classification project icon spec step',
+    'settle checks title ci failure classification project icon',
     decisions.find((d) => d.value === (settings.decision_model ?? ''))?.label,
     decisions.map((d) => d.label),
   );

@@ -36,8 +36,6 @@ import {
 } from './shared';
 import { CallProduct, ToolRow, ownsProduct } from './tools';
 import { TurnHead, TurnShell } from './turnHead';
-import { SpecHookCommandsContext } from '../spec/useSpec';
-import { turnHooks } from '../../lib/specHooks';
 
 /** Per reply's subagent list, the link its bold and inline code spans draw for the one subagent they name (`namedSubagent`); kept so a streamed token re-renders none of them. */
 const linkers = new WeakMap<readonly Subagent[], (text: string, code: boolean) => ReactNode>();
@@ -319,15 +317,11 @@ export const SettledTurn = memo(
     ending,
   }: Readonly<SettledTurnProps>) {
     const gitlab = useContext(GitLabItemsContext);
-    // Spec Kit's hook blocks leave the replies for the timeline (Settings → SDD); the raw items are unchanged.
-    const registered = useContext(SpecHookCommandsContext);
-    const hooks = registered ? turnHooks(entries, registered) : null;
-    const shown = hooks?.entries ?? entries;
     const items = entries.flatMap((e) => (e.item ? [e.item] : []));
     let refs: Item[] | undefined;
     // The GitLab items the turn touched, once it is over, when the Thread's project is a signed-in GitLab one.
     if (gitlab && !agentId && !open && lastReply && end) refs = gitLabCallsFor(lastReply, items, gitlab.origin);
-    const notes = progressNotes(shown, final);
+    const notes = progressNotes(entries, final);
     const steps: StepContext = {
       notes,
       replyActions,
@@ -337,7 +331,6 @@ export const SettledTurn = memo(
       streamingId,
       approvals,
       subagentOf,
-      ...(hooks && { specHooks: hooks.hooks }),
     };
     const ctx: RenderContext = {
       ...steps,
@@ -356,7 +349,6 @@ export const SettledTurn = memo(
       scratch,
       notes,
       subagentOf,
-      ...(hooks && { hooks: [...hooks.hooks.byItem.values()].flat().length }),
     });
     const changed = changedFiles(entries, scratch);
     const edits =
@@ -381,7 +373,7 @@ export const SettledTurn = memo(
       lastReply.id === final &&
       (!timing || timing.state === 'completed') &&
       visualCaption(entries, lastReply);
-    const body = renderCompact(caption ? shown.slice(0, -1) : shown, ctx, product, ownsProduct, final);
+    const body = renderCompact(caption ? entries.slice(0, -1) : entries, ctx, product, ownsProduct, final);
     const noReply = !agentId && !open && !lastReply;
     return (
       <TurnShell

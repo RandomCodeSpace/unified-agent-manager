@@ -1,8 +1,7 @@
-import { ChevronRight, FastForward, Pencil, Sparkles } from 'lucide-react';
+import { ChevronRight, Pencil } from 'lucide-react';
 import { memo, useState, type ReactNode } from 'react';
-import type { Item, TurnPeer, TurnTiming } from '../../api';
+import type { Item, TurnPeer } from '../../api';
 import { cn } from '../../lib/cn';
-import { issueStart, specCommand, splitAgentLines, stepWord } from '../../lib/spec';
 import { parseActionLine } from '../../lib/surface';
 import { duration, endsOf, rerunShown } from '../../lib/transcript';
 import { ItemAttachments } from '../Attachments';
@@ -10,7 +9,8 @@ import { Markdown, PlainText, Summary, clockTime } from '../common';
 import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
 import { PlanNotice } from '../Plan';
 import { ReferenceProse } from '../ReferenceCite';
-import { IssueStartMessage, SpecAgentLines, SpecMessageBadge } from '../spec/SpecMessages';
+import { SpecKitNote } from '../SpecKit';
+import { splitSpecKit } from '../../lib/specKit';
 import { SurfaceActionChip } from '../SurfaceActionChip';
 import { Button } from '../ui/button';
 import { Collapse } from '../ui/collapse';
@@ -20,7 +20,6 @@ import { PeerLine, SubagentEnds } from './arrivals';
 import { CHECK_GATE, CheckGateNote, RESUME_WARNING, ResumeWarning, UamNotes, isUamNotice } from './notes';
 import { Copyable, type BranchReply } from './shared';
 import { ToolRow } from './tools';
-import { uamText } from '../ui/uam';
 
 /** The user's turn: a bubble with the text as typed, then its uploads. The item carries no list of its `@path` references, so those stay plain text. */
 export const UserBubble = memo(function UserBubble({
@@ -31,7 +30,6 @@ export const UserBubble = memo(function UserBubble({
   peer,
   onEdit,
   editBlocked = '',
-  specAuto,
 }: {
   item: Item;
   sessionId?: string;
@@ -40,7 +38,6 @@ export const UserBubble = memo(function UserBubble({
   /** Set when another Thread's message, or the reply to this Thread's, started the turn. */ peer?: TurnPeer;
   /** Set on a message of the owner's that started a turn: its Edit. */ onEdit?: BranchReply;
   editBlocked?: string;
-  /** Set when UAM sent this spec step by itself: the line under it says why. */ specAuto?: TurnTiming['spec_auto'];
 }) {
   // The CLI's autopilot nudge shows no text of its own: a note (as uam now records it), not an empty message of the owner.
   if (item.delivery === 'autopilot' && !item.text && !item.clipped && !item.attachments?.length)
@@ -73,36 +70,9 @@ export const UserBubble = memo(function UserBubble({
       editItem={editItem}
     />
   ) : (
-    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit, editItem, specAuto })
+    userBubble({ item, text: item.text ?? '', sessionId, className, asideTurn, edit, editItem })
   );
 });
-
-/** The line under a step UAM sent by itself (mock D): when it was sent, in Allow all, or the Decision model's reason. */
-function SpecAutoLine({ auto, text }: Readonly<{ auto: NonNullable<TurnTiming['spec_auto']>; text: string }>) {
-  const tool = specCommand(text)?.tool;
-  const after = tool ? stepWord(tool, auto.after) : auto.after;
-  return (
-    <p
-      data-spec-sent=""
-      className="flex max-w-[min(88%,720px)] items-start justify-end gap-1.5 text-right text-caption text-muted"
-    >
-      {auto.mode === 'yolo' ? (
-        <FastForward aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-activity" />
-      ) : (
-        <Sparkles aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-activity" />
-      )}
-      <span>
-        {uamText(
-          auto.ask
-            ? `Sent by UAM · ${auto.reason ?? `${after} left tasks open`}`
-            : auto.mode === 'yolo'
-              ? `Sent by UAM when ${after} ended · Allow all`
-              : `Sent by UAM · Decision model: ${(auto.reason || 'nothing was left for you').replace(/\.$/, '')}.`,
-        )}
-      </span>
-    </p>
-  );
-}
 
 /** A Run again request the owner sent from an interrupted card, shown as that card with when it ran again. */
 function RanAgain({ id, at, call, className }: Readonly<{ id: string; at: string; call: string; className?: string }>) {
@@ -162,21 +132,17 @@ interface MessageParts {
   /** The owner's Edit, in the message's foot. */ edit?: ReactNode;
   /** The same Edit in the message's menu (a long press on touch). */ editItem?: ActionItem;
   /** A receipt whose summary is the reply above it (an older uam sends both): no fold repeats it. */ replied?: boolean;
-  specAuto?: TurnTiming['spec_auto'];
 }
 
-function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, editItem, specAuto }: MessageParts) {
+function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, editItem }: MessageParts) {
   const attachments = item.attachments ?? [];
   const chips = attachments.length > 0 && !!sessionId;
   const accepted = item.steer_status === 'accepted';
   const width = 'min-w-0 max-w-[min(88%,720px)] max-sm:max-w-[88%] @xl:max-w-[min(88%,84ch)]';
   // A card's Button press is stored and copied as the line the model reads, and shown as a chip.
   const action = parseActionLine(text);
-  // A spec step's command shows as its badge, the owner's words after it, also in a shortened message; Copy and the
-  // hover keep the command.
-  const spec = specCommand(text);
-  // The agent lines UAM added to a step (Send steps to agents) show under it with an agent glyph.
-  const agentParts = spec ? splitAgentLines(spec.rest) : null;
+  const spec = splitSpecKit(text);
+  const shown = spec ? spec.own : text;
   const bubble = action ? (
     <SurfaceActionChip action={action} sessionId={sessionId} />
   ) : (
@@ -191,37 +157,13 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
       <span className="sr-only">{accepted ? 'You (accepted, not delivered yet): ' : 'You: '}</span>
       {item.delivery === 'autopilot' && <span className="block text-caption text-accent">Autopilot</span>}
       {item.steer_status === 'not_delivered' && <span className="block text-caption text-error">Not delivered</span>}
-      {spec && agentParts && issueStart(agentParts.rest) ? (
-        <div className="min-w-0">
-          <IssueStartMessage spec={{ ...spec, rest: agentParts.rest }} />
-          {!!agentParts.lines.length && <SpecAgentLines lines={agentParts.lines} />}
-        </div>
-      ) : spec ? (
-        <div className="min-w-0">
-          <SpecMessageBadge spec={spec} />
-          {agentParts?.rest.trim() &&
-            (whole?.status === 'whole' ? (
-              plainText(agentParts.rest)
-            ) : (
-              <Markdown
-                text={agentParts.rest}
-                className="md-own inline [&>p:first-child]:inline"
-                breaks
-                tally={false}
-                rich={false}
-                uam
-              />
-            ))}
-          {!!agentParts?.lines.length && <SpecAgentLines lines={agentParts.lines} />}
-        </div>
-      ) : (
-        text &&
+      {shown &&
         (whole?.status === 'whole' ? (
-          plainText(text)
+          plainText(shown)
         ) : (
-          <Markdown text={text} className="md-own" breaks tally={false} rich={false} uam />
-        ))
-      )}
+          <Markdown text={shown} className="md-own" breaks tally={false} rich={false} uam />
+        ))}
+      {spec && <SpecKitNote {...spec} />}
       {whole && <WholeNote whole={whole} />}
       {chips && <ItemAttachments sessionId={sessionId} attachments={attachments} />}
       {/* Nothing to show (a message of only file references, which the item does not list): say so rather than draw an empty bubble. */}
@@ -229,10 +171,7 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
     </div>
   );
   return (
-    <div
-      data-history-anchor={item.id}
-      className={cn('flex justify-end', specAuto && 'flex-col items-end gap-1', className)}
-    >
+    <div data-history-anchor={item.id} className={cn('flex justify-end', className)}>
       {/* A message without text has nothing to copy: its chips alone, with the foot only for the owner's Edit. */}
       {text || edit ? (
         <Copyable
@@ -251,7 +190,6 @@ function userBubble({ item, text, sessionId, className, whole, asideTurn, edit, 
       ) : (
         <div className={width}>{bubble}</div>
       )}
-      {specAuto && <SpecAutoLine auto={specAuto} text={text} />}
     </div>
   );
 }

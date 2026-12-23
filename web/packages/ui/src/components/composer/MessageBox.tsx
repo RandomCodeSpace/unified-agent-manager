@@ -3,7 +3,6 @@ import type { PromptMode } from '../../api';
 import { answerPlaceholder } from '../../lib/answer';
 import { cn } from '../../lib/cn';
 import { historyEntries, historyKey } from '../../lib/history';
-import { specPlaceholder, stepWord } from '../../lib/spec';
 import { SUGGESTION_ID, SuggestionGhost, useSuggestion } from '../Assist';
 import type { Editing } from '../EditResend';
 import { UamMentions } from './UamMentions';
@@ -12,7 +11,6 @@ import type { ComposerPickers } from './useComposerPickers';
 import type { MessageBoxState } from './useMessageBox';
 import type { AnswerPicks } from './usePicks';
 import type { SendRules } from './useSendRules';
-import type { SpecTurn } from './useSpecTurn';
 
 /** The text field: its placeholder or suggested reply, its marked mentions, and what each key does in it. */
 export function MessageBox({
@@ -21,7 +19,6 @@ export function MessageBox({
   pickers,
   picks,
   rules: { enter, modified, cardWaits, settingUp },
-  spec,
   editing,
   busy,
   hasUploads,
@@ -34,7 +31,6 @@ export function MessageBox({
   pickers: ComposerPickers;
   picks: AnswerPicks;
   rules: SendRules;
-  spec: SpecTurn;
   editing: Editing | null;
   busy: string | null;
   hasUploads: boolean;
@@ -113,15 +109,6 @@ export function MessageBox({
     if (editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
     if (issues) return `Instruction for ${issues === 1 ? 'the' : 'each'} issue (optional)`;
-    const { firstStep } = spec;
-    if (firstStep && !live && spec.spec?.issues) {
-      const thing = firstStep.tool === 'speckit' ? 'feature' : 'change';
-      return spec.firstIssue
-        ? `Add notes for ${stepWord(firstStep.tool, firstStep.step)} (optional)`
-        : `Describe the ${thing}, or start from a GitLab issue`;
-    }
-    const step = specPlaceholder(spec.row, !!newTask);
-    if (step && !live) return step;
     if (live && !settingUp) return 'Guide this turn…';
     // Said once, where a thread begins; No Project has no files to add.
     return newTask && !newTask.noFiles ? 'Message… Type @ to add a file.' : 'Message…';

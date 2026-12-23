@@ -23,7 +23,6 @@ import { OutputStylesPage } from './settings/output-styles';
 import { useSettingsSave } from './settings/parts';
 import { PipelinesPage } from './settings/pipelines';
 import { ProvidersPage } from './settings/providers';
-import { SddPage } from './settings/sdd';
 import { SessionStatsPage } from './settings/session-stats';
 import { pageAttention, pageSummary } from './settings/summary';
 import { UamPage } from './settings/uam';
@@ -105,7 +104,6 @@ export function SettingsView({
   tokenPricesRequest = 0,
   focusAccount,
   focusModels = false,
-  focusSdd,
   focusPage,
   focusSetting,
 }: Readonly<{
@@ -115,8 +113,6 @@ export function SettingsView({
   focusAccount?: string;
   /** Opened on Models (the model menu's Manage). */
   focusModels?: boolean;
-  /** Opened on SDD with its extensions list on this Project (Manage in the Feature panel and Project settings). */
-  focusSdd?: string;
   /** Opened on this page (the full disk line's link, a setting found in the sidebar's search). */
   focusPage?: SettingsPage;
   /** Opened at this setting of the page. */
@@ -147,10 +143,9 @@ export function SettingsView({
     if (tokenPricesRequest || focusModels) return 'models';
     // A custom provider's key is in Custom providers (lib/failure recovery `providers`).
     if (focusAccount) return focusAccount === 'providers' ? 'providers' : 'copilot';
-    if (focusSdd) return 'sdd';
     return focusPage ?? null;
   });
-  // A page this server cannot fill (SDD, Backups, an account) leaves the rail; a link to it, or its open page, shows
+  // A page this server cannot fill (Backups, an account) leaves the rail; a link to it, or its open page, shows
   // Features instead.
   const pages = offeredPages(meta, settings);
   const page = chosen && !pages.some((p) => p.id === chosen) ? 'features' : chosen;
@@ -291,7 +286,6 @@ export function SettingsView({
       <ComposerPage saving={saving} save={save} repliesPaused={repliesPaused} resetsAt={pausedPurposes.resetsAt} />
     ),
     worktrees: <WorktreesPage saving={saving} save={save} folder={projectFolder} />,
-    sdd: <SddPage saveChecked={saveChecked} project={focusSdd} />,
     archived: <ArchivedPage />,
     git: <GitPage saving={saving} save={save} />,
     pipelines: <PipelinesPage saving={saving} save={save} />,

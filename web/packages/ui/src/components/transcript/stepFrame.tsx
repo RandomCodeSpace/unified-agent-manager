@@ -8,8 +8,6 @@ import { rowClass } from '../ui/button';
 const WORD_TONE: Record<WordTone, string> = {
   muted: 'text-muted',
   error: 'text-error',
-  attention: 'text-attention',
-  positive: 'text-positive',
 };
 
 /** A step's grid (DESIGN.md steps): its clock, the rail's icon column, the step, its duration; what it opens spans the last two. A phone's clock drops the seconds. */

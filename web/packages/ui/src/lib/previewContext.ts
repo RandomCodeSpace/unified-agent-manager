@@ -16,7 +16,7 @@ interface PreviewDetails {
   from?: string;
   /** The version of a published page that it is: the panel offers its other versions. */
   published?: { artifact: string; version: number };
-  /** A short tag after the name, such as "specs repo" for a file outside the Thread's folder. */
+  /** A short tag after the name, such as the project of a file outside the Thread's folder. */
   badge?: string;
   /** An image that is a file: it is asked for as well as shown, as only that tells that it is gone or where it is. */
   file?: boolean;

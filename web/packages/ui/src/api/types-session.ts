@@ -20,7 +20,7 @@ import type {
   PermissionMode,
   SessionState,
 } from './types-platform.ts';
-import type { DiffStat, GitPending, McpStatusSnapshot, SpecIssueRef } from './types-workspace.ts';
+import type { DiffStat, GitPending, McpStatusSnapshot, IssueRef } from './types-workspace.ts';
 
 /** A Thread's handoff at its budget (SessionSummary.handoff). */
 export interface Handoff {
@@ -166,8 +166,6 @@ export interface SessionSummary {
   routine_id?: string;
   /** Shown in the sidebar's Pinned section; only an active Thread is pinned, and settling or archiving unpins it. */
   pinned?: boolean;
-  /** Changes each time UAM changes the Thread's spec workflow on its own: the spec state is read again. */
-  spec_rev?: number;
   /** The owner turned the settle suggestion off for this Thread: the settle check skips it. */
   no_settle_suggestion?: boolean;
   /** The Thread's Ship, kept once merged; absent without one. */
@@ -179,7 +177,7 @@ export interface SessionSummary {
   /** The Task whose last message this one runs again (Run again, with the same model or with another); absent otherwise. */
   rerun_of?: string;
   /** The issue on GitHub or GitLab the Task started from. */
-  issue?: SpecIssueRef;
+  issue?: IssueRef;
   /** Native recorded-history lineage, separate from a last-message rerun. */
   fork_of?: string;
   fork_user_item_id?: string;
@@ -207,6 +205,8 @@ export interface SessionSummary {
   compact_first_at?: string;
   /** When the Project's setup command started in the Thread's new worktree, while it runs (`worktree-setup-v1`): the state is `starting` and the first message waits in the queue. Absent otherwise. */
   setup_started_at?: string;
+  /** That setup puts Spec Kit in the Thread's folder. */
+  setup_spec_kit?: boolean;
   /** Why the last turn was cancelled, while the Task is (lib/stop): your Stop, a routine's time limit, autopilot's credit limit, a remote command or an MCP server; absent otherwise, also when the provider gave no reason. */
   stop_reason?: 'owner' | 'time_limit' | 'credit_limit' | 'budget' | 'remote' | 'mcp';
   /** Why the last turn failed, while the Task is Failed (lib/failure): the provider's category for the error in `state_detail`, `other` for one it does not name; absent when the failure has none. */

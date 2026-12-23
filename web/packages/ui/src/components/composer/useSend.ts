@@ -7,11 +7,11 @@ import {
   errorCode,
   isStatus,
   newRequestId,
+  type SpecKitChoice,
   type PromptMode,
 } from '../../api';
 import { entersRiskiest } from '../../lib/composer';
 import { NO_DRAFT, draftSent } from '../../lib/drafts';
-import { issueTurn, stepTurn } from '../../lib/spec';
 import { ASIDE_COMMAND } from '../AskAside';
 import { useApp } from '../common';
 import type { ComposerAsides } from './AsideCard';
@@ -26,11 +26,10 @@ import type { NextSettings } from './useNextSettings';
 import type { ComposerRequest } from './useRequest';
 import { useSendFirst } from './useSendFirst';
 import type { SendRules } from './useSendRules';
-import type { SpecTurn } from './useSpecTurn';
 import type { TypedCommand } from './typedCommand';
 
 /**
- * Send: the answer or the edit that has the box, an aside, a command, a spec step, or the message. What may go is
+ * Send: the answer or the edit that has the box, an aside, a command, or the message. What may go is
  * decided before (useSendRules); here it goes, and a refusal says what is left here and why.
  */
 export function useSend(parts: {
@@ -41,9 +40,10 @@ export function useSend(parts: {
   pickers: ComposerPickers;
   command: TypedCommand;
   rules: SendRules;
-  spec: SpecTurn;
   kept: KeptDraft;
   answer: ComposerAnswer;
+  /** A Thread's first message is built with Spec Kit. */
+  specKit: SpecKitChoice | null;
   editing: boolean;
   sendEdited: (cannotSubmit: boolean) => Promise<void>;
   asides: ComposerAsides;
@@ -54,14 +54,14 @@ export function useSend(parts: {
   clearBuffer: (prefill?: string) => void;
   onSent?: (mode: PromptMode) => void;
 }) {
-  const { task, box, attachments, settings, pickers, rules, spec, kept, answer, editing, results, request } = parts;
+  const { task, box, attachments, settings, pickers, rules, kept, answer, editing, results, request } = parts;
   const { session, newTask, answering, live, locked } = task;
   const { text, files } = box;
+  const specKit = parts.command.cmd ? null : parts.specKit;
   const { attachmentIds, extras } = attachments;
   const { selection, mode, autopilot, autopilotOffered } = settings;
-  const { cannotSubmit, stepBlocked, steerBlocked, compactOffered } = rules;
+  const { cannotSubmit, steerBlocked, compactOffered } = rules;
   const { cmd } = parts.command;
-  const { firstStep, firstIssue } = spec;
   const { setBusy, setError, setNotice } = request;
   const api = useApi();
   const { refreshMeta } = useApp();
@@ -113,54 +113,37 @@ export function useSend(parts: {
   }
 
   /**
-   * `step`: a spec step's Run, whose turn is the step command and the typed text, never a command of the CLI's; it
-   * never answers a question or sends an edit. `compact`: while Compact first is offered, whether the conversation is
-   * compacted before the message goes; on unless the Send menu's Send without compacting sent it. True once the message went.
+   * `compact`: while Compact first is offered, whether the conversation is compacted before the message goes; on unless
+   * the Send menu's Send without compacting sent it.
    */
-  return async function send(promptMode: PromptMode, confirmed = false, runStep?: string, compact = true) {
-    // With an issue on the first step, a plain Send runs that step too: the typed text is the notes.
-    const step = runStep ?? (firstIssue && firstStep && !cmd && !answering && !editing ? firstStep.command : undefined);
-    if (step !== undefined && (answering || editing)) return false;
+  return async function send(promptMode: PromptMode, confirmed = false, compact = true) {
     if (answering) return answer.send(cannotSubmit);
     if (editing) return parts.sendEdited(cannotSubmit);
-    const t =
-      step === undefined
-        ? text.trim()
-        : firstIssue && step === firstStep?.command
-          ? issueTurn(step, firstIssue, text)
-          : stepTurn(step, text);
-    const asCommand = step === undefined ? cmd : null;
-    if (step === undefined ? cannotSubmit : stepBlocked) return;
-    if (!asCommand && promptMode === 'send' && live) return;
-    if (asCommand?.name === ASIDE_COMMAND && pickers.asideOK) {
-      parts.asides.ask(asCommand.args);
+    const t = text.trim();
+    if (cannotSubmit) return;
+    if (!cmd && promptMode === 'send' && live) return;
+    if (cmd?.name === ASIDE_COMMAND && pickers.asideOK) {
+      parts.asides.ask(cmd.args);
       kept.asideAsked();
       pickers.reopen();
       return;
     }
-    if (newTask) return sendFirst(t, step !== undefined);
+    if (newTask) return sendFirst(t);
     if (
-      asCommand &&
+      cmd &&
       !confirmed &&
-      entersRiskiest(asCommand.name, asCommand.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
+      entersRiskiest(cmd.name, cmd.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
     ) {
       parts.confirmRisk(() => void send(promptMode, true));
       return;
     }
     const compacts = compactOffered && compact;
-    if (!asCommand && promptMode === 'steer' && steerBlocked) {
+    if (!cmd && promptMode === 'steer' && steerBlocked) {
       setError(steerBlocked);
       return;
     }
-    const key = JSON.stringify([
-      t,
-      files,
-      attachmentIds,
-      asCommand?.name ?? '',
-      asCommand ? null : selection,
-      compacts,
-    ]);
-    if (pending.current?.key !== key) pending.current = { key, id: newRequestId() };
+    const key = JSON.stringify([t, files, attachmentIds, cmd?.name ?? '', cmd ? null : selection, compacts, specKit]);
+    if (pending.current?.key !== key) pending.current = { key, id: box.sentAs ?? newRequestId() };
     const id = pending.current.id;
     request.giveFocusBack();
     setBusy(promptMode);
@@ -168,39 +151,38 @@ export function useSend(parts: {
     setNotice(null);
     const ended = draftSent(box.storageKey, kept.sending());
     try {
-      const sub = asCommand
-        ? await api.command(session.id, asCommand.name, asCommand.args, id, extras)
+      const sub = cmd
+        ? await api.command(session.id, cmd.name, cmd.args, id, extras)
         : await api.prompt(session.id, t, id, promptMode, {
             ...extras,
             settings: selection,
             ...(compacts && { compact_first: true }),
-            ...(step !== undefined && { spec_step: true }),
+            ...(specKit && { spec_kit: specKit }),
             // Settled: the message opens the Thread again, or is refused and leaves it settled.
             ...(locked && { reopen: true }),
           });
       results.setOutcome(sub);
       if (sub.status === 'accepted' || sub.status === 'queued') {
         pending.current = null;
+        box.setSentAs(undefined);
         const result = sub.command_result;
         const prefill = result?.kind === 'text' ? (result.prefill_input ?? '') : '';
         parts.clearBuffer(prefill);
-        if (asCommand) {
-          results.show(sub, asCommand.name);
+        if (cmd) {
+          results.show(sub, cmd.name);
           pickers.reloadCommands();
         }
         settings.setPromptSettings(null);
         // Gone at once, not after the debounce: a reload right after sending must not bring the prompt back. A draft that
         // waited for a side question is not what went: it stays.
         ended(gone.current, { left: kept.parked ? kept.draftNow : { ...NO_DRAFT, text: prefill } });
-        if (!asCommand) parts.onSent?.(promptMode);
-        const sentIssue = asCommand ? null : spec.turnIssue(t);
-        if (sentIssue) void spec.spec?.recordIssue(session.id, sentIssue);
-        return true;
+        if (!cmd) parts.onSent?.(promptMode);
+        return;
       }
       ended(gone.current, { why: sub.error || `it was ${sub.status}` });
     } catch (e) {
       ended(gone.current, { why: describeError(e) });
-      refused(e, id, !asCommand && promptMode === 'steer');
+      refused(e, id, !cmd && promptMode === 'steer');
     } finally {
       setBusy(null);
     }

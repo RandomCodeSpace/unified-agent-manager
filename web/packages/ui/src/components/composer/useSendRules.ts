@@ -10,7 +10,6 @@ import type { ComposerPickers } from './useComposerPickers';
 import type { ComposerEdit } from './useEdit';
 import type { MessageBoxState } from './useMessageBox';
 import type { TypedCommand } from './typedCommand';
-import { useChildWork, working } from './childWork';
 
 /** What Send does now, and why it cannot: nothing is sent here (useSend), only decided. */
 export function useSendRules({
@@ -40,7 +39,6 @@ export function useSendRules({
   asidePending: boolean;
 }) {
   const appSettings = useSettings();
-  const childWork = useChildWork();
   const [steerUnavailable, setSteerUnavailable] = useState('');
   const cacheExpired = usePassed(session.compact_first_at);
   const editing = !!edit.editing;
@@ -84,23 +82,6 @@ export function useSendRules({
     : !issues && !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
   const cannotSubmit =
     !!busy || shut || (session.state === 'starting' && !settingUp) || empty || !!blocked || (editing && !edit.preview);
-  // A spec step's Run needs no typed text: its command alone is a turn. It waits for the turn, an upload, the budget and a card.
-  // The Thread still works after its turn while a subagent, a background task, a compaction, a queue that is not paused,
-  // an open conversation's active objective or a working child Thread is left.
-  const stepBlocked =
-    !!busy ||
-    waiting ||
-    locked ||
-    working(session) ||
-    !!session.compacting ||
-    (!!session.queue?.length && !session.queue_paused) ||
-    childWork.working ||
-    session.state === 'starting' ||
-    attachments.uploading ||
-    !!attachments.refused ||
-    !!attachments.modelRefusal ||
-    cardWaits ||
-    atBudget;
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   const primary: 'steer' | 'queue' = enter === 'steer' ? 'steer' : 'queue';
@@ -114,7 +95,6 @@ export function useSendRules({
     steerBlocked,
     empty,
     cannotSubmit,
-    stepBlocked,
     // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
     compactOffered:
       cacheExpired && !session.compacting && !live && !newTask && !answering && !cmd && !editing && !locked,

@@ -1,28 +1,30 @@
 import {
   ChevronRight,
   DatabaseBackup,
-  FileStack,
   ListChecks,
+  ListTree,
   MessagesSquare,
   Repeat2,
   SquareTerminal,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useApi } from '../../ApiContext';
 import type { Settings } from '../../api';
-import { specToolAvailable } from '../../lib/spec';
-import { useApp } from '../common';
+import { INSTALL_SPECIFY } from '../../lib/specKit';
+import { Note, useApp, useSettings } from '../common';
+import { Field } from '../TaskDefaults';
 import type { SettingsPage } from '../SettingsNav';
 import { Button } from '../ui/button';
-import { Segmented } from '../ui/segmented';
+import { Input } from '../ui/input';
+import { Textarea } from '../ui/textarea';
 import { BACKUPS_SUBTITLE } from './backups';
 import {
   PendingSection,
   Section,
   SwitchRow,
   onCount,
-  SETTINGS_SEGMENTS,
   type AddSetting,
   type SearchSources,
   type SettingsSave,
@@ -30,7 +32,7 @@ import {
 
 /** The major features' switches, in the order Features lists them. */
 const FEATURE_KEYS = [
-  'spec_tools',
+  'spec_kit',
   'check_gate',
   'thread_messages',
   'autopilot',
@@ -41,33 +43,10 @@ const FEATURE_KEYS = [
 
 export const featuresSummary = (settings: Settings) => onCount(settings, FEATURE_KEYS);
 
-/** The SDD workflows chosen in Features: Spec Kit, OpenSpec or both (each is on while absent). */
-type SddWorkflows = 'speckit' | 'openspec' | 'both' | '';
-
-function sddWorkflows(settings: Settings): SddWorkflows {
-  const speckit = settings.speckit_enabled !== false;
-  const openspec = settings.openspec_enabled !== false;
-  if (speckit && openspec) return 'both';
-  if (speckit) return 'speckit';
-  return openspec ? 'openspec' : '';
-}
-
-const SDD_WORKFLOW_ITEMS = [
-  { value: 'speckit', label: 'Spec Kit' },
-  { value: 'openspec', label: 'OpenSpec' },
-  { value: 'both', label: 'Both' },
-];
-
 // Deep links to disabled pages open the feature switches instead.
 export function featureHidden(id: SettingsPage, settings: Settings): boolean {
-  if (id === 'sdd') return !specToolAvailable(settings, 'speckit') && !specToolAvailable(settings, 'openspec');
-  if (id === 'backups') return !settings.backups;
-  return false;
+  return id === 'backups' && !settings.backups;
 }
-
-/** The workflows' own switches: a service too old for them has Spec-driven development alone. */
-const canChooseWorkflows = (settings: Settings) =>
-  settings.speckit_enabled !== undefined && settings.openspec_enabled !== undefined;
 
 /** One row of Features: the feature's icon, then its switch row, then its choices and a link to its settings while on. */
 function FeatureRow({
@@ -88,23 +67,16 @@ function FeatureRow({
 
 /** Every feature's switch is found in Features, on or off. */
 export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
-  if (settings.spec_tools !== undefined) {
-    add(
-      'features',
-      'spec-tools',
-      'Spec-driven development',
-      'sdd spec kit speckit openspec specification feature steps workflow',
-      settings.spec_tools,
-    );
-    if (settings.spec_tools && canChooseWorkflows(settings))
-      add(
-        'features',
-        'sdd-workflows',
-        'SDD workflows',
-        'spec kit speckit openspec both',
-        SDD_WORKFLOW_ITEMS.find((i) => i.value === sddWorkflows(settings))?.label,
-        SDD_WORKFLOW_ITEMS.map((i) => i.label),
-      );
+  add(
+    'features',
+    'spec-kit',
+    'Spec Kit',
+    'specification plan tasks specify speckit company constitution extensions',
+    !!settings.spec_kit,
+  );
+  if (settings.spec_kit) {
+    add('features', 'spec-kit-constitution', 'Company constitution', 'spec kit rules principles path address');
+    add('features', 'spec-kit-extensions', 'Extensions to install', 'spec kit extension names');
   }
   add('features', 'check-gate', 'Check gate', 'check command tests', !!settings.check_gate);
   add(
@@ -126,69 +98,133 @@ export function searchFeatures(add: AddSetting, { settings }: SearchSources) {
   add('features', 'backups', 'Backups', 'backup export import restore', !!settings.backups);
 }
 
+/** One optional company setting of Spec Kit, saved with Save; the service's refusal goes to the page's error line. */
+function SpecKitField({
+  id,
+  label,
+  hint,
+  value,
+  saving,
+  lines,
+  placeholder,
+  onSave,
+}: Readonly<{
+  id: string;
+  label: string;
+  hint: string;
+  value: string;
+  saving: boolean;
+  lines?: boolean;
+  placeholder: string;
+  onSave: (value: string) => Promise<boolean>;
+}>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? value;
+  const changed = shown.trim() !== value;
+  const field = {
+    id,
+    placeholder,
+    className: 'min-w-0 flex-1 basis-48 font-mono text-code-sm',
+    spellCheck: false,
+    autoComplete: 'off',
+    'aria-describedby': `${id}-hint`,
+    value: shown,
+    readOnly: saving,
+  };
+  return (
+    <form
+      data-setting={id}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!saving && changed) void onSave(shown.trim()).then((saved) => saved && setDraft(null));
+      }}
+    >
+      <Field id={id} label={label} hint={hint} hintVisible>
+        <div className="flex flex-wrap items-start gap-2">
+          {lines ? (
+            <Textarea {...field} rows={2} onChange={(e) => setDraft(e.target.value)} />
+          ) : (
+            <Input {...field} onChange={(e) => setDraft(e.target.value)} />
+          )}
+          <Button type="submit" variant="secondary" aria-label={`Save ${label}`} disabled={saving || !changed}>
+            Save
+          </Button>
+        </div>
+      </Field>
+    </form>
+  );
+}
+
+/** Spec Kit: the switch, whether the server has its program, and what the company adds to a new setup. */
+function SpecKitSettings({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
+  const settings = useSettings();
+  const api = useApi();
+  const on = !!settings.spec_kit;
+  const [found, setFound] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const controller = new AbortController();
+    api.specKitStatus('', controller.signal).then(
+      (s) => setFound(s.specify),
+      () => {},
+    );
+    return () => controller.abort();
+  }, [api, on]);
+  return (
+    <FeatureRow icon={ListTree}>
+      <SwitchRow
+        id="spec-kit"
+        label="Spec Kit"
+        helpVisible
+        help="A new thread can write a specification, a plan and tasks before the code. UAM puts Spec Kit in the thread's folder and sends one message that names the steps. Off by default."
+        checked={on}
+        disabled={saving}
+        onChange={(spec_kit) => void save({ spec_kit })}
+      />
+      {on && (
+        <div className="flex flex-col gap-3">
+          {found === false && (
+            <Note tone="warn">
+              UAM does not find <code className="font-mono text-code-sm">specify</code> on this server. Projects that
+              have Spec Kit in Git work without it. For all others, install it:{' '}
+              <code className="block font-mono text-code-sm [overflow-wrap:anywhere]">{INSTALL_SPECIFY}</code>
+            </Note>
+          )}
+          <SpecKitField
+            id="spec-kit-constitution"
+            label="Company constitution"
+            hint="Optional. UAM copies this text file to a project that has no constitution of its own. Else the agent writes a short one first."
+            placeholder="/srv/company/constitution.md or https://…"
+            value={settings.spec_kit_constitution ?? ''}
+            saving={saving}
+            onSave={(spec_kit_constitution) => save({ spec_kit_constitution })}
+          />
+          <SpecKitField
+            id="spec-kit-extensions"
+            label="Extensions to install"
+            hint="Optional. One name in a line. UAM installs them when it puts Spec Kit in a project."
+            placeholder="git"
+            lines
+            value={(settings.spec_kit_extensions ?? []).join('\n')}
+            saving={saving}
+            onSave={(names) => save({ spec_kit_extensions: names.split('\n').flatMap((n) => n.trim() || []) })}
+          />
+        </div>
+      )}
+    </FeatureRow>
+  );
+}
+
 export function FeaturesPage({
   saving,
   save,
   open,
 }: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { open: (id: SettingsPage, target?: string) => void }>) {
   const { settings, loaded } = useApp();
-  const sddFound = settings.sdd_found;
   return loaded ? (
     <Section id="features" title="Features" subtitle="Turning a feature off hides its settings and keeps your choices.">
       <div className="flex flex-col gap-3">
-        {settings.spec_tools !== undefined && (
-          <FeatureRow
-            icon={FileStack}
-            more={
-              settings.spec_tools && (
-                <>
-                  {canChooseWorkflows(settings) && (
-                    <div data-setting="sdd-workflows">
-                      <Segmented
-                        aria-label="SDD workflows"
-                        className={SETTINGS_SEGMENTS}
-                        value={sddWorkflows(settings)}
-                        disabled={saving}
-                        items={SDD_WORKFLOW_ITEMS}
-                        onValueChange={(v) =>
-                          void save({ speckit_enabled: v !== 'openspec', openspec_enabled: v !== 'speckit' })
-                        }
-                      />
-                    </div>
-                  )}
-                  {!featureHidden('sdd', settings) ? (
-                    <Button size="sm" variant="link" onClick={() => open('sdd')}>
-                      SDD settings
-                      <ChevronRight aria-hidden="true" />
-                    </Button>
-                  ) : (
-                    sddFound && (
-                      <span className="text-caption text-muted">
-                        SDD settings appear when a selected workflow's CLI is installed.
-                      </span>
-                    )
-                  )}
-                </>
-              )
-            }
-          >
-            <SwitchRow
-              id="spec-tools"
-              label="Spec-driven development"
-              helpVisible
-              help="Offer Spec Kit or OpenSpec in new threads and show the steps above the composer. UAM reads local files and sends the tool's commands. On by default."
-              checked={settings.spec_tools}
-              disabled={saving}
-              onChange={(spec_tools) =>
-                void save(
-                  spec_tools && !sddWorkflows(settings)
-                    ? { spec_tools, speckit_enabled: true, openspec_enabled: true }
-                    : { spec_tools },
-                )
-              }
-            />
-          </FeatureRow>
-        )}
+        <SpecKitSettings saving={saving} save={save} />
         <FeatureRow
           icon={ListChecks}
           more={

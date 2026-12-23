@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
-import { describeError, newRequestId, type PromptSettings } from '../../api';
+import { describeError, newRequestId, type PromptSettings, type SpecKitChoice } from '../../api';
 import { kindOf } from '../../lib/attachments';
 import { asideWith } from '../../lib/quote';
 import { ASIDE_COMMAND } from '../AskAside';
@@ -20,10 +20,14 @@ import type { ComposerRequest } from './useRequest';
 const draftOf = (
   { text, files, uploads }: { text: string; files: string[]; uploads: Pending[] },
   settings: PromptSettings | null,
+  specKit: SpecKitChoice | null,
+  sentAs: string | undefined,
 ): Draft => ({
   text,
   files,
   ...(settings ? { settings } : {}),
+  ...(specKit && { specKit }),
+  ...(sentAs && { sentAs }),
   attachments: uploads.flatMap((u) =>
     u.status === 'done' && u.id ? [{ id: u.id, name: u.name, size: u.size, kind: u.kind }] : [],
   ),
@@ -41,6 +45,7 @@ export function useKeptDraft({
   box,
   attachments: { uploads, setUploads, restoreUploads },
   picks: { answeringId, keptText },
+  specKit,
   editing,
   settings: { promptSettings, selection },
   pickers,
@@ -51,6 +56,7 @@ export function useKeptDraft({
   box: MessageBoxState;
   attachments: ComposerAttachments;
   picks: AnswerPicks;
+  specKit: SpecKitChoice | null;
   editing: Editing | null;
   settings: NextSettings;
   pickers: ComposerPickers;
@@ -58,7 +64,7 @@ export function useKeptDraft({
   request: ComposerRequest;
 }) {
   const api = useApi();
-  const { storageKey, text, files, setFiles } = box;
+  const { storageKey, text, files, setFiles, sentAs } = box;
   const [parked, setParked] = useState<{ id: string; text: string; files: string[]; uploads: Pending[] } | null>(null);
   /** A side question that has the box while a draft waits, and its text when it got the box last. */
   const [aside, setAside] = useState<{ id: string; text: string } | null>(null);
@@ -104,7 +110,10 @@ export function useKeptDraft({
   // leaving the Task writes it at once. An accepted send clears it (see useSend).
   const buffer = useMemo(() => ({ text, files, uploads }), [text, files, uploads]);
   const kept = parked ?? buffer;
-  const draftNow = useMemo(() => draftOf(kept, promptSettings), [kept, promptSettings]);
+  const draftNow = useMemo(
+    () => draftOf(kept, promptSettings, specKit, sentAs),
+    [kept, promptSettings, specKit, sentAs],
+  );
   const latestDraft = useRef(draftNow);
   useEffect(() => {
     latestDraft.current = draftNow;
@@ -188,7 +197,7 @@ export function useKeptDraft({
     hasParkedDraft,
     draftNow,
     /** What a Send takes: the box, not the draft that waits for it. */
-    sending: () => draftOf(buffer, promptSettings),
+    sending: () => draftOf(buffer, promptSettings, specKit, sentAs),
     clearLatest,
     queueParked,
     askAside,

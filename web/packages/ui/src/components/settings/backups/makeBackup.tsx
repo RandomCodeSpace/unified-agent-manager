@@ -43,9 +43,7 @@ export function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh:
       <div className="flex items-start gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Heading>Make a backup</Heading>
-          <p className="text-caption text-muted">
-            {countsText(e, ', ')}, settings, daily usage totals and SDD org files.
-          </p>
+          <p className="text-caption text-muted">{countsText(e, ', ')}, settings and daily usage totals.</p>
           <p className="text-caption text-muted">
             Copilot session folders can hold secrets from conversations. The passphrase covers only keys and tokens.
           </p>
