@@ -341,8 +341,8 @@ the suggestion.
   Suggest settling**. The automatic settlement above stays.
 - To check all finished Threads now, right-click or long-press the UAM logo and choose
   **Suggest auto settle**. For one Thread, also one that was checked, select its state
-  beside its name, **Finished** or **Can settle**, and choose **Check now**. You see
-  there what the last check said.
+  beside its name, such as **Finished**, **Can settle** or **Budget reached**, and
+  choose **Check now**. You see there what the last check said.
 - These calls count for the [[guide/usage-and-budgets#Background AI|daily limit]].
 
 Turn off **Suggest settling** in the same place to keep a Thread out of the settle
