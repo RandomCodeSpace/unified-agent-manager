@@ -379,6 +379,12 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	s.queue = slices.Insert(s.queue, 0, QueuedPrompt{RequestID: resumeRequestPrefix + id, Text: r.prompt(), QueuedAt: s.lastTurnAt(), Waits: true, resume: r,
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}})
 	m.lineUsed = true
+	m.markResumeLocked(r)
+}
+
+// markResumeLocked saves that r is still to be continued. The caller holds mu.
+func (m *Manager) markResumeLocked(r *interruptedTurn) {
+	s := r.s
 	s.resumeTurn = r.state
 	if r.work != nil {
 		work := *r.work

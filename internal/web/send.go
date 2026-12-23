@@ -302,6 +302,16 @@ func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*uplo
 	return sub, nil
 }
 
+// unsent refuses the prompt reqID for msg before the provider had any of it. A
+// stopping service has closed what the prompt needed: it is not refused, and
+// a queued one goes back to its queue for the next start (drain).
+func (m *Manager) unsent(s *webSession, reqID, msg string) (Submission, error) {
+	if m.isClosed() {
+		return Submission{}, errShuttingDown
+	}
+	return m.recordSubmission(s, reqID, SubmissionRejected, msg, true), nil
+}
+
 // send starts a turn with in. The caller holds s.op. An error means nothing
 // was sent and nothing was recorded; otherwise the outcome is recorded, and a
 // prompt that was not accepted pauses the queue.
@@ -317,7 +327,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 			return Submission{}, err
 		}
 		_, msg := errorStatus(err)
-		return m.recordSubmission(s, reqID, SubmissionRejected, msg, true), nil
+		return m.unsent(s, reqID, msg)
 	}
 	if in.settings != nil {
 		m.mu.Lock()
@@ -330,14 +340,14 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		}
 		if selectionErr != nil {
 			_, msg := errorStatus(selectionErr)
-			return m.recordSubmission(s, reqID, SubmissionRejected, msg, true), nil
+			return m.unsent(s, reqID, msg)
 		}
 		// An unchanged empty model is a legacy provider-default selection.
 		// It needs no switch (SetModel intentionally rejects a new empty ID).
 		if current != *in.settings {
 			if _, err := m.setModelLocked(s, &in.settings.Model, &in.settings.Effort, &in.settings.ContextSize); err != nil {
 				_, msg := errorStatus(err)
-				return m.recordSubmission(s, reqID, SubmissionRejected, msg, true), nil
+				return m.unsent(s, reqID, msg)
 			}
 		}
 	}
@@ -349,7 +359,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.mu.Unlock()
 	realWorkdir := realPath(workdir)
 	if conv == nil {
-		return m.recordSubmission(s, reqID, SubmissionRejected, msgConversationNotOpen, true), nil
+		return m.unsent(s, reqID, msgConversationNotOpen)
 	}
 	var files []agentapi.File
 	var blobs []agentapi.Blob
@@ -361,7 +371,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if err != nil {
 		_, msg := errorStatus(err)
-		return m.recordSubmission(s, reqID, SubmissionRejected, msg, true), nil
+		return m.unsent(s, reqID, msg)
 	}
 	if in.command != "" {
 		if err := m.commandOffered(conv, in.command); err != nil {
@@ -383,7 +393,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if s.conv != conv {
 		m.mu.Unlock()
-		return m.recordSubmission(s, reqID, SubmissionRejected, msgConversationNotOpen, true), nil
+		return m.unsent(s, reqID, msgConversationNotOpen)
 	}
 	// Stop may have reached a spawned Thread while its first conversation
 	// was opening, or while this send reopened an existing child.
@@ -399,7 +409,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.holdStopLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
-		return m.recordSubmission(s, reqID, SubmissionRejected, "stopped by the owner before sending", true), nil
+		return m.unsent(s, reqID, "stopped by the owner before sending")
 	}
 	// Reopening can surface a turn or request the provider still has.
 	if busy(s.state()) {

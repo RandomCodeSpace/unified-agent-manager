@@ -310,8 +310,15 @@ func (m *Manager) drain(s *webSession) {
 		if failed == nil {
 			failed = m.startAutopilotLocked(s, head.stopMark)
 		}
-		if refused = failed != nil; refused {
-			sub = m.recordSubmission(s, head.RequestID, SubmissionRejected, "autopilot could not be turned on, so the run did not start: "+shortError(failed), true)
+		if failed != nil {
+			m.mu.Lock()
+			stopped := s.ownerStop > head.stopMark
+			m.mu.Unlock()
+			if refused = !stopped; stopped {
+				err = errStoppedFirst
+			} else {
+				sub, err = m.unsent(s, head.RequestID, "autopilot could not be turned on, so the run did not start: "+shortError(failed))
+			}
 		}
 	}
 	if err == nil && !refused {

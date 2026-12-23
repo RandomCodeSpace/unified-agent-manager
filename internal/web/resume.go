@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -344,6 +345,12 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 	}
 	if err != nil || sub.Status != SubmissionAccepted {
 		log.Warn("could not resume interrupted turn", "session", s.id, "status", sub.Status, "error", err)
+		if errors.Is(err, errShuttingDown) {
+			// Nothing was sent: the next start continues it.
+			m.mu.Lock()
+			m.markResumeLocked(&r)
+			m.mu.Unlock()
+		}
 		if opened {
 			m.mu.Lock()
 			defer m.mu.Unlock()
