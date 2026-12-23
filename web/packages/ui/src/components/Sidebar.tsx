@@ -230,6 +230,7 @@ export const Sidebar = memo(function Sidebar({
     // Settled sits at the foot, outside the Task list's scroller, so opening it never pushes the Tasks off screen.
     shelvesBody = (
       <div className="flex shrink-0 flex-col px-2">
+        <CanSettleButton sessions={sessions} />
         <Shelf
           label="Settled"
           rows={settled}
@@ -264,7 +265,6 @@ export const Sidebar = memo(function Sidebar({
           )}
           <div className="ml-1 flex shrink-0 items-center">
             <NewTaskButton actions={actions} id="new-task" />
-            <CanSettleButton sessions={sessions} />
           </div>
         </div>
       </header>

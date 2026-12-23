@@ -592,7 +592,7 @@ const LOOKS = [
   ],
   [
     'components/sidebar/controls.tsx',
-    /'flex h-4\.5 min-w-4\.5 shrink-0 items-center justify-center rounded-\[4px\] bg-positive /,
+    /className=\{cn\(iconBadgeClass, '-top-2\.5 rounded-\[4px\] bg-positive text-on-positive'\)\}/,
     'the rail counts differ in shape: Can settle is a square',
   ],
   [
@@ -630,11 +630,6 @@ const LOOKS = [
     'components/SettingsNav.tsx',
     /id=\{`\$\{id\}-\$\{page\.id\}-values`\} aria-hidden="true" className="line-clamp-2 text-caption text-muted"/,
     "on a phone a Settings page's values take two lines before they are cut",
-  ],
-  [
-    'components/sidebar/controls.tsx',
-    /rail \? 'absolute -top-2\.5 right-1 h-4 min-w-4 after:inset-x-0' : 'relative -mt-1 -ml-1 self-start after:left-0 after:-right-1\.5'/,
-    "the can-settle count's tap area reaches 24px wide on the side away from New thread",
   ],
   [
     'components/changes/hunk.tsx',

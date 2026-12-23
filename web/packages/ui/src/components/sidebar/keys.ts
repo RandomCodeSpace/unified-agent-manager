@@ -21,7 +21,9 @@ export function onListKeyDown(e: KeyboardEvent<HTMLElement>) {
     target.closest('[data-task-row]')?.querySelector<HTMLElement>('[data-nav]') ??
     target.closest<HTMLElement>('[data-nav]') ??
     target.closest('[data-branch]')?.querySelector<HTMLElement>('[data-nav]');
-  const i = rows.indexOf(current as HTMLElement);
+  // Not from a row: "3 can settle" and the list it opens, whose keys come here too, are no part of the list's arrows.
+  if (!current || !e.currentTarget.contains(target)) return;
+  const i = rows.indexOf(current);
   const focus = (n: number) => {
     rows[Math.max(0, Math.min(rows.length - 1, n))]?.focus();
     e.preventDefault();
