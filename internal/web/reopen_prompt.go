@@ -19,6 +19,8 @@ type settledAs struct {
 	failKind                            agentapi.ErrorKind
 	context                             *agentapi.Context
 	unseenEnd                           bool
+	// reserved is the prompt's request ID once reservePrompt recorded it.
+	reserved string
 }
 
 // reopenWorktree brings back the worktree of the settled s for a prompt that
@@ -85,6 +87,11 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 		return nil
 	}
 	s.reopening = nil
+	if was.reserved != "" {
+		// The provider did not get it, so a retry with its ID may send it.
+		s.ledgerLocked(was.reserved, nil)
+		s.sent = nil
+	}
 	before := m.summaryLocked(s)
 	if s.setup != nil {
 		m.stopSetupLocked(s)

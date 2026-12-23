@@ -599,7 +599,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.mu.Unlock()
 
 	sent, saved := m.sentPromptOf(s, in, uploads, reqID, in.resend != nil && in.resend.sent.Steer)
-	reserveErr := m.reservePrompt(s, reqID, sent, saved)
+	reserveErr := m.reservePrompt(s, reqID, sent, saved, in.reopen)
 	err = reserveErr
 	var reopening *settledAs
 	if err == nil {
@@ -790,7 +790,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		return Submission{}, err
 	}
 	sent, saved := m.sentPromptOf(s, in, uploads, reqID, true)
-	if err := m.reservePrompt(s, reqID, sent, saved); err != nil {
+	if err := m.reservePrompt(s, reqID, sent, saved, false); err != nil {
 		return Submission{}, errNotReserved(err)
 	}
 	m.mu.Lock()
@@ -931,8 +931,9 @@ func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
 // saved with it, for the next start to decide on (sent_prompt.go).
 // An error means nothing is reserved and nothing may be sent. A peer message
 // is not reserved: it is never retried by its request ID, and a restart ends it
-// as interrupted (loadPairsLocked).
-func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved bool) error {
+// as interrupted (loadPairsLocked). reopen is set for a prompt that reopens a
+// settled Thread: it is refused when a stop settled the Thread again.
+func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, saved, reopen bool) error {
 	if strings.HasPrefix(reqID, specRequestPrefix) || strings.HasPrefix(reqID, retryRequestPrefix) {
 		// A spec step's sending mark is saved before the send: a restart
 		// holds a step that may have gone (loadSpec). So is the end of a
@@ -951,6 +952,12 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt, s
 	}
 	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "prompt outcome has not been confirmed; it will not be repeated", Time: m.now()}
 	m.mu.Lock()
+	if s.reopening != nil {
+		s.reopening.reserved = reqID
+	} else if reopen {
+		m.mu.Unlock()
+		return errShuttingDown
+	}
 	s.ledgerLocked(reqID, &reserved)
 	s.sent, s.handed = nil, sent
 	if saved {

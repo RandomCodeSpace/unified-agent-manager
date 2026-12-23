@@ -239,6 +239,39 @@ func TestAReopenTheServiceStopsInLeavesTheThreadSettled(t *testing.T) {
 	}
 }
 
+// A stop between the record of the prompt and its send, or just before the
+// record: the agent never got the prompt, so nothing of it is saved and the same
+// request goes after the restart.
+func TestAStopAroundTheRecordOfAReopeningPromptRecordsNothing(t *testing.T) {
+	t.Parallel()
+	for _, recorded := range []bool{true, false} {
+		ts, _, was := settledThread(t)
+		s, err := ts.m.lookup(was.ID)
+		noErr(t, err)
+		id := mustUUID(t)
+		sent, saved := ts.m.sentPromptOf(s, turnInput{text: "go on"}, nil, id, false)
+		ts.m.mu.Lock()
+		err = ts.m.reopenForPromptLocked(s)
+		ts.m.mu.Unlock()
+		noErr(t, err)
+		if recorded {
+			noErr(t, ts.m.reservePrompt(s, id, sent, saved, true))
+		}
+		noErr(t, ts.m.Shutdown(t.Context()))
+		if !recorded {
+			if err := ts.m.reservePrompt(s, id, sent, saved, true); !errors.Is(err, errShuttingDown) {
+				t.Errorf("record after the stop = %v, want %v", err, errShuttingDown)
+			}
+		}
+		wantAsSettled(t, ts.m, was, id)
+		state, err := os.ReadFile(ts.m.store.Path())
+		noErr(t, err)
+		if strings.Contains(string(state), id) {
+			t.Errorf("recorded before the stop %t: the saved state still names the prompt", recorded)
+		}
+	}
+}
+
 // Two pages that write in one settled Thread at once: each message goes, or
 // its page hears why not, and the first failure does not take the second.
 func TestTwoPagesReopenAThreadAtOnce(t *testing.T) {
