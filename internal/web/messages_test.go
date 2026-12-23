@@ -243,6 +243,30 @@ func TestNoReplyAfterAStopOrACancel(t *testing.T) {
 	}
 }
 
+// A turn that fails gives no answer, and an answer that finds the sender's
+// queue full is lost: the sender reads which of the two it was.
+func TestNoAnswerAndALostAnswerAreTold(t *testing.T) {
+	t.Parallel()
+	m, _, _, a, ca, b, cb := twoThreads(t)
+	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	sendTo(t, ca, "c1", b.ID, "one")
+	waitSends(t, cb, 1)
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	cb.EmitTurn(agentapi.TurnFailed, "the model is gone")
+	waitUntil(t, "the message to fail", func() bool { return outboxOf(m, a.ID)[0].Status == peerFailed })
+	if note := promptNotes(m, a.ID); !strings.Contains(note, "did not answer your message") || !strings.Contains(note, "its turn failed") {
+		t.Fatalf("note = %q", note)
+	}
+	sendTo(t, ca, "c2", b.ID, "two")
+	waitSends(t, cb, 2)
+	setSession(m, a.ID, func(s *webSession) { s.queue = make([]QueuedPrompt, maxQueue) })
+	runTurn(cb, "b2", "an answer")
+	waitUntil(t, "the answer to be lost", func() bool { return outboxOf(m, a.ID)[1].Status == peerUndelivered })
+	if note := promptNotes(m, a.ID); !strings.Contains(note, "answered your message") || !strings.Contains(note, "but its answer did not arrive: your queue is full") {
+		t.Fatalf("note = %q", note)
+	}
+}
+
 // uam_send returns while the receiver's send blocks.
 func TestSendDoesNotWaitForTheReceiver(t *testing.T) {
 	t.Parallel()

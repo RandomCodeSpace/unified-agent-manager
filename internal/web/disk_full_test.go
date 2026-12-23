@@ -235,6 +235,23 @@ func TestAnUndoneQueueRemovalKeepsAnotherThreadsMessage(t *testing.T) {
 	}
 }
 
+// So does an answer that waits in the queue of the Thread that asked.
+func TestAnUndoneQueueRemovalKeepsAnAnswer(t *testing.T) {
+	t.Parallel()
+	m, _, st, a, ca, b, cb := twoThreads(t)
+	setSession(m, a.ID, func(s *webSession) { s.queuePaused = true })
+	sendTo(t, ca, "c1", b.ID, "one")
+	waitSends(t, cb, 1)
+	runTurn(cb, "b1", "an answer")
+	waitUntil(t, "the answer to wait", func() bool { return len(detail(t, m, a.ID).Queue) == 1 })
+	free := fillDisk(t, st)
+	wantNoSpace(t, "Remove", m.CancelQueued(a.ID, replyRequestPrefix+onlyMessage(t, m).ID))
+	if got := onlyMessage(t, m); got.Status != peerReplying || promptNotes(m, a.ID) != "" {
+		t.Fatalf("message = %+v", got)
+	}
+	free()
+}
+
 // The turn that takes news to a creator still goes when its removal cannot be
 // saved.
 func TestAnUndoneQueueRemovalKeepsTheNewsToTake(t *testing.T) {
