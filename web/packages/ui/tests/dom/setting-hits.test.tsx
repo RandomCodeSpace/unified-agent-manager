@@ -1,6 +1,7 @@
 // The search of the sidebar also finds a setting and opens its page at it: last, and in five rows at most.
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { api } from '../../src/api';
 import { openSearch, renderApp } from './render';
 
 // Loaded with the first word typed; read here once, it is there within a tick.
@@ -61,4 +62,20 @@ test('the arrow keys reach a setting and Enter opens it', async () => {
   const view = within(await screen.findByRole('dialog', { name: 'Settings' }));
   expect(await view.findByRole('heading', { name: 'Settings', level: 1 })).toBeTruthy();
   expect(document.querySelector('[data-settings-page="browser"][aria-current="page"]')).not.toBeNull();
+});
+
+test('a page and a setting on it of the same name are two rows, each its own', async () => {
+  const { user } = renderApp();
+  const { box, dialog } = await openSearch(user);
+  // On, the feature has its own page beside its switch under Features.
+  await act(() => api.updateWebSettings({ backups: true }));
+  const error = vi.spyOn(console, 'error');
+  onTestFinished(() => error.mockRestore());
+  await user.type(box, 'backups');
+  await waitFor(() => {
+    const settings = within(dialog.getByRole('region', { name: 'Settings' }));
+    const pages = settings.getAllByRole('button', { name: /^Backups/ }).map((b) => b.dataset.scope);
+    expect(pages).toEqual(expect.arrayContaining(['features', 'backups']));
+  });
+  expect(error.mock.calls.filter(([text]) => String(text).includes('same key'))).toEqual([]);
 });

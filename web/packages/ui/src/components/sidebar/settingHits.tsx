@@ -42,7 +42,7 @@ export function SettingHits({
       <h2 className="px-2 py-1 text-caption text-muted">Settings</h2>
       <ul className="flex flex-col gap-1">
         {hits.map((hit) => (
-          <li key={hit.id ?? hit.page}>
+          <li key={`${hit.page}/${hit.id ?? ''}`}>
             <button
               type="button"
               data-scope={hit.page}
