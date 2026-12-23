@@ -117,7 +117,7 @@ test('a published site opens from its card, republishing adds a version, and the
   // The work column names the page with its newest version.
   await page
     .getByRole('complementary', { name: 'Work' })
-    .getByRole('button', { name: 'Demo site v2. Open the page' })
+    .getByRole('button', { name: /^Demo site v2 ?\. Open the page$/ })
     .click();
   await expect(frame.getByText('second build')).toBeVisible();
   await preview.getByRole('button', { name: 'Close preview' }).click();
