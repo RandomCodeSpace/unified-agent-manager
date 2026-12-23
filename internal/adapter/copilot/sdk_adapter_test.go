@@ -220,28 +220,84 @@ func openFakeSDKSession(t *testing.T, rt *fakeRuntime) sdkSessionAdapter {
 	return s.(sdkSessionAdapter)
 }
 
-// TestSDKClientAdapterPingAfterExit: a runtime that exited keeps failing
-// Ping and AuthStatus; the SDK's own calls would connect again and hide the
+// clientCalls are the calls of a that go through the SDK's client, which
+// connects again by itself.
+func clientCalls(a sdkClientAdapter) map[string]func(context.Context) error {
+	allow := copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}
+	return map[string]func(context.Context) error{
+		"AuthStatus": func(ctx context.Context) error { _, err := a.AuthStatus(ctx); return err },
+		"CreateSession": func(ctx context.Context) error {
+			_, err := a.CreateSession(ctx, &copilot.CreateSessionOptions{SessionID: "s-1", Permissions: allow})
+			return err
+		},
+		"ResumeSession": func(ctx context.Context) error {
+			_, err := a.ResumeSession(ctx, "s-1", &copilot.ResumeSessionOptions{Permissions: allow})
+			return err
+		},
+		"DeleteSession": func(ctx context.Context) error { return a.DeleteSession(ctx, "s-1") },
+		"ListSessions":  func(ctx context.Context) error { _, err := a.ListSessions(ctx, "/work"); return err },
+	}
+}
+
+// TestSDKClientAdapterCallsAfterExit: a runtime that exited keeps failing Ping
+// and each call of the SDK's client, which would connect again and hide the
 // exit from the watchdog.
-func TestSDKClientAdapterPingAfterExit(t *testing.T) {
+func TestSDKClientAdapterCallsAfterExit(t *testing.T) {
 	t.Parallel()
 	rt := startFakeRuntime(t)
 	a := startFakeSDK(t, rt)
 	rt.hangUp()
+	calls := clientCalls(a)
+	calls["Ping"] = a.Ping
 	for i := range 20 {
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		err := a.Ping(ctx)
-		_, authErr := a.AuthStatus(ctx)
-		cancel()
-		if err == nil || authErr == nil {
-			t.Fatalf("call %d after exit: Ping %v, AuthStatus %v", i, err, authErr)
+		for name, call := range calls {
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			err := call(ctx)
+			cancel()
+			if err == nil {
+				t.Fatalf("%s %d after the exit succeeded", name, i)
+			}
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if connects := len(rt.requests["connect"]); connects != 1 {
 		t.Fatalf("connects = %d", connects)
+	}
+}
+
+// TestSDKClientAdapterExitDuringACall: a runtime that exits between the check
+// and the call has the SDK connect again. The call fails all the same, and
+// what it started is stopped.
+func TestSDKClientAdapterExitDuringACall(t *testing.T) {
+	t.Parallel()
+	rt := startFakeRuntime(t)
+	rt.set("session.create", `{"sessionId":"s-1"}`)
+	a := startFakeSDK(t, rt)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := a.sameCLI(ctx, func() error {
+		rt.hangUp()
+		for {
+			// The call only fails until the SDK has seen the exit.
+			_, err := a.c.CreateSession(ctx, &copilot.CreateSessionOptions{SessionID: "s-1", Permissions: copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll}})
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
+	if err == nil {
+		t.Fatal("a session on another runtime was reported as one of this")
+	}
+	if a.rpc.Load() != nil {
+		t.Fatal("the other runtime was not stopped")
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if connects := len(rt.requests["connect"]); connects != 2 {
+		t.Fatalf("connects = %d: the call was to connect again", connects)
 	}
 }
 
@@ -298,6 +354,10 @@ func TestSDKClientAdapterRequests(t *testing.T) {
 	if err := a.Ping(ctx); err == nil {
 		t.Fatal("Ping hid a failed ping")
 	}
+	if _, err := a.ListSessions(ctx, "/work"); err == nil || rt.last("session.list") != nil {
+		t.Fatalf("ListSessions on a CLI that does not answer = %v", err)
+	}
+	rt.set("ping", `{}`)
 
 	rt.set("models.list", `{"models":[{"id":"gpt-5","name":"GPT-5","capabilities":{}}],"auto":{"defaultTier":"balance","tiers":[{"id":"hydrafusion","fusionTier":"high","displayName":"High","description":"","type":"fusion","status":{"enabled":true}}]}}`)
 	if list, err := a.ListModels(ctx); err != nil || len(list.Models) != 1 || list.Models[0].ID != "gpt-5" || list.Auto == nil || len(list.Auto.Tiers) != 1 || *list.Auto.Tiers[0].FusionTier != "high" {

@@ -147,6 +147,23 @@ func (a sdkClientAdapter) Ping(ctx context.Context) error {
 	return err
 }
 
+// sameCLI makes call, a call of the SDK's client, and fails when the CLI is
+// gone, as Ping does. The client starts a new CLI when the connection is gone,
+// which the watchdog and every call through rpc know nothing of. The SDK has
+// no switch for that, so a CLI started during the call is stopped again: the
+// connection of the first one then no longer answers.
+func (a sdkClientAdapter) sameCLI(ctx context.Context, call func() error) error {
+	if err := a.Ping(ctx); err != nil {
+		return err
+	}
+	err := call()
+	if gone := a.Ping(ctx); gone != nil && ctx.Err() == nil {
+		a.ForceStop()
+		return gone
+	}
+	return err
+}
+
 // server is the connection's RPC surface, read once per call: a call made
 // after a stop fails instead of panicking.
 func (a sdkClientAdapter) server() (*rpc.ServerRPC, error) {
@@ -181,19 +198,24 @@ func (a sdkClientAdapter) Quota(ctx context.Context) (map[string]rpc.AccountQuot
 }
 
 func (a sdkClientAdapter) CreateSession(ctx context.Context, cfg *copilot.CreateSessionOptions) (sdkSession, error) {
-	s, err := a.c.CreateSession(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	return sdkSessionAdapter{s}, nil
+	return a.session(ctx, func() (*copilot.Session, error) { return a.c.CreateSession(ctx, cfg) })
 }
 
 func (a sdkClientAdapter) DeleteSession(ctx context.Context, id string) error {
-	return a.c.DeleteSession(ctx, id)
+	return a.sameCLI(ctx, func() error { return a.c.DeleteSession(ctx, id) })
 }
 
 func (a sdkClientAdapter) ResumeSession(ctx context.Context, id string, cfg *copilot.ResumeSessionOptions) (sdkSession, error) {
-	s, err := a.c.ResumeSession(ctx, id, cfg)
+	return a.session(ctx, func() (*copilot.Session, error) { return a.c.ResumeSession(ctx, id, cfg) })
+}
+
+// session is the session open gives on this CLI.
+func (a sdkClientAdapter) session(ctx context.Context, open func() (*copilot.Session, error)) (sdkSession, error) {
+	var s *copilot.Session
+	err := a.sameCLI(ctx, func() (err error) {
+		s, err = open()
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +230,12 @@ func (a sdkClientAdapter) ReadEvents(ctx context.Context, req *rpc.SessionsReadP
 	return server.Sessions.ReadPersistedEvents(ctx, req)
 }
 
-func (a sdkClientAdapter) ListSessions(ctx context.Context, workdir string) ([]copilot.SessionMetadata, error) {
-	return a.c.ListSessions(ctx, &copilot.SessionListFilter{WorkingDirectory: workdir})
+func (a sdkClientAdapter) ListSessions(ctx context.Context, workdir string) (list []copilot.SessionMetadata, err error) {
+	err = a.sameCLI(ctx, func() error {
+		list, err = a.c.ListSessions(ctx, &copilot.SessionListFilter{WorkingDirectory: workdir})
+		return err
+	})
+	return list, err
 }
 
 func (a sdkClientAdapter) CheckInUse(ctx context.Context, ids []string) ([]string, error) {
