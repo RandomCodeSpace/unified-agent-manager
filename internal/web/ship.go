@@ -299,6 +299,12 @@ func (m *Manager) shipAccepting(ctx context.Context, id string, merge bool, acce
 	if err != nil {
 		return failed(newError(http.StatusConflict, "nothing was started, because the requests on %s could not be read: %s", host, shortError(err)))
 	}
+	if saved && req == nil {
+		// Merged on the host a moment ago, before the sweep settles the Thread.
+		if done, err := m.findRequest(ctx, dir, branch, base, true); err == nil && done != nil && done.base == base && done.head == git.out("rev-parse", "HEAD") {
+			return failed(newError(http.StatusConflict, "%s has this work, and it is merged", done.ref))
+		}
+	}
 	if saved && !unsure && req != nil && req.base == base && git.has(req.head) && git.ask("merge-base", "--is-ancestor", "HEAD", req.head) {
 		ship.State = shipChecks
 	}

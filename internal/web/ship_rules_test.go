@@ -906,6 +906,27 @@ func TestShipAllowsOnlyInItsOwnTurns(t *testing.T) {
 	})
 }
 
+// A person merged the request before the click: there is nothing to open. With a
+// commit after it there is.
+func TestShipOfWorkMergedAlready(t *testing.T) {
+	t.Parallel()
+	bothHosts(t, func(t *testing.T, h *shipHost) {
+		h.push("work.txt", "work\n")
+		h.set(func(h *shipHost) { h.state = "merged" })
+		if _, err := h.m.Ship(t.Context(), h.id, true); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "has this work, and it is merged") {
+			t.Fatalf("Ship = %v", err)
+		}
+		if v := h.view(); v != (ShipView{}) || len(sentTexts(h.conv)) != 0 {
+			t.Fatalf("ship = %+v, messages %q", v, sentTexts(h.conv))
+		}
+		commitFile(t, h.wt, "more.txt", "more\n")
+		h.ship(true)
+		if v := h.view(); v.State != shipOpening {
+			t.Fatalf("with a new commit = %+v", v)
+		}
+	})
+}
+
 // A host that does not answer at the click is said at once, in one line, and
 // nothing starts.
 func TestShipSaysWhyTheHostDidNotAnswer(t *testing.T) {
