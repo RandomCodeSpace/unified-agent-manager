@@ -2,7 +2,7 @@
 id: adr/0008-feature-packages
 kind: adr
 summary: Decision to move features of the web service into packages below internal/web, and to declare each setting once.
-status: draft
+status: current
 topics: [adr, architecture, web, features, settings]
 covers:
   - internal/web/features.go
@@ -12,7 +12,7 @@ covers:
 
 # ADR 0008: Feature packages and one declaration per setting
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 
 Line numbers are those of commit `0995296b`. Counts come from the type-checked source.
