@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"os"
 	"slices"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // SetCustomModels replaces the models brought by the owner. The CLI registers
@@ -46,7 +46,7 @@ func (p *webProvider) customModel(id string) (agentapi.CustomModel, bool) {
 // an unauthenticated request. It is nil for any other model.
 func (p *webProvider) customKeyErr(id string) error {
 	m, ok := p.customModel(id)
-	if !ok || m.APIKey != "" || os.Getenv(m.APIKeyEnv) != "" {
+	if !ok || m.APIKey != "" || store.CustomModelKey(m.APIKeyEnv) != "" {
 		return nil
 	}
 	if m.KeyError != "" {
@@ -56,13 +56,13 @@ func (p *webProvider) customKeyErr(id string) error {
 }
 
 // byom builds the session registry for models: one provider per Name,
-// with its saved key or a key read from the service environment now, and one model each.
+// with its saved key or the one of its key variable, and one model each.
 func byom(models []agentapi.CustomModel) ([]copilot.NamedProviderConfig, []copilot.ProviderModelConfig) {
 	var providers []copilot.NamedProviderConfig
 	var out []copilot.ProviderModelConfig
 	for _, m := range models {
 		if !slices.ContainsFunc(providers, func(pc copilot.NamedProviderConfig) bool { return pc.Name == m.Name }) {
-			providers = append(providers, copilot.NamedProviderConfig{Name: m.Name, Type: "openai", WireAPI: m.WireAPI, BaseURL: m.BaseURL, APIKey: cmp.Or(m.APIKey, os.Getenv(m.APIKeyEnv)), AllowRequestRewrites: m.AllowRequestRewrites})
+			providers = append(providers, copilot.NamedProviderConfig{Name: m.Name, Type: "openai", WireAPI: m.WireAPI, BaseURL: m.BaseURL, APIKey: cmp.Or(m.APIKey, store.CustomModelKey(m.APIKeyEnv)), AllowRequestRewrites: m.AllowRequestRewrites})
 		}
 		out = append(out, copilot.ProviderModelConfig{ID: m.ModelID, Provider: m.Name, Name: cmp.Or(m.DisplayName, m.SelectionID()), Capabilities: customCapabilities(m)})
 	}

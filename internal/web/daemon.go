@@ -447,7 +447,8 @@ func RunDaemon(cfg DaemonConfig) error {
 	if cfg.Executable == "" {
 		cfg.Executable, cfg.executableErr = resolveExecutable()
 	}
-	env := os.Environ()
+	env := os.Environ() // with the custom model keys, for a restart
+	store.TakeCustomModelKeys()
 	err := runDaemon(cfg, ready)
 	if errors.Is(err, errRestart) {
 		return restartService(cfg.Executable, os.Args[1:], env)

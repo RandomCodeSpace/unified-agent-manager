@@ -414,7 +414,7 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 		cut := false
 		if d.Result != nil {
 			tc.Output, cut = t.clip(nativeConciseResult(d, tc.FileEdits), maxToolText)
-			it.Images = t.images(d.Result)
+			it.Images, tc.SavedOutput = t.images(d.Result), savedOutput(d.Result)
 			if d.Success && tc.Name == declarationToolName {
 				tc.Declaration = parseDeclarationResult(d.Result.Content)
 			}

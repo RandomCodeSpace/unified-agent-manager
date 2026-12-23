@@ -201,7 +201,7 @@ func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 		a    rpc.AssistedApprovalAssessment
 		want agentapi.AssistedReview
 	}{
-		"approve":         {&assisted, approve, agentapi.AssistedReview{Recommendation: "approve", Model: "gpt-6-luna", Reason: "writes one file"}},
+		"approve":         {&assisted, approve, agentapi.AssistedReview{Recommendation: "approve", Model: "gpt-6-luna", Reason: "writes one file", Accept: approveOnce}},
 		"escalate":        {&assisted, &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationRequireApproval}, agentapi.AssistedReview{Recommendation: "requireApproval", Model: "gpt-6-luna"}},
 		"long":            {&assisted, &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationRequireApproval, Rationale: copilot.String(strings.Repeat("x", 2*maxAssistedReason))}, agentapi.AssistedReview{Recommendation: "requireApproval", Model: "gpt-6-luna", Reason: clip(strings.Repeat("x", 2*maxAssistedReason), maxAssistedReason)}},
 		"excluded":        {&assisted, &rpc.AssistedApprovalAssessmentExcluded{Reason: "sandbox-bypass"}, agentapi.AssistedReview{Recommendation: "excluded", Reason: "sandbox bypass"}},
@@ -221,7 +221,7 @@ func TestPermissionRequestCarriesOnlyAnAssistedModeReview(t *testing.T) {
 	}
 	// The reviewer is the one uam set: none once the session is manual again.
 	mustOK(t, setter.SetAssistedPermissions(context.Background(), ""))
-	if got := send("left", &assisted, approve); got != (agentapi.AssistedReview{Recommendation: "approve", Reason: "writes one file"}) {
+	if got := send("left", &assisted, approve); got != (agentapi.AssistedReview{Recommendation: "approve", Reason: "writes one file", Accept: approveOnce}) {
 		t.Fatalf("review after leaving assisted = %+v", got)
 	}
 }

@@ -1251,9 +1251,11 @@ func shellRequest(id string) *rpc.PermissionRequestedData {
 	}
 }
 
-// Only approve_once is marked for yolo, and only when no managed policy says
-// a person must decide.
-func TestWebAllowOnceMarkerFollowsManagedPolicy(t *testing.T) {
+// Only approve_once is marked for yolo, and not when a managed policy asks for
+// a person, by the runtime's approval policy or on the request itself, nor for
+// a request this SDK cannot read. The runtime's policy also refuses a request
+// to leave the sandbox: that one keeps the mark and says that it leaves.
+func TestWebAllowOnceMarkerFollowsApprovalPolicy(t *testing.T) {
 	t.Parallel()
 	h := openWeb(t)
 	h.fs.onEvent(ev("e1", shellRequest("plain")))
@@ -1266,7 +1268,38 @@ func TestWebAllowOnceMarkerFollowsManagedPolicy(t *testing.T) {
 	unknown := shellRequest("unknown")
 	unknown.PermissionRequest = &rpc.RawPermissionRequest{Discriminator: "future-kind", Raw: []byte(`{"kind":"future-kind"}`)}
 	h.fs.onEvent(ev("e4", unknown))
-	for id, want := range map[string]string{"plain": "approve_once", "managed": "", "unreadable": "", "unknown": ""} {
+	bypass := shellRequest("bypass")
+	bypass.PermissionRequest = &rpc.PermissionRequestShell{FullCommandText: "rm -rf build", RequestSandboxBypass: copilot.Bool(true)}
+	h.fs.onEvent(ev("e5", bypass))
+	bypassPrompt := shellRequest("bypass prompt")
+	bypassPrompt.PromptRequest.(*rpc.PermissionPromptRequestCommands).RequestSandboxBypass = copilot.Bool(true)
+	h.fs.onEvent(ev("e6", bypassPrompt))
+	managedBypass := shellRequest("managed bypass")
+	managedBypass.PermissionRequest = &rpc.PermissionRequestShell{FullCommandText: "rm -rf build", RequestSandboxBypass: copilot.Bool(true), ManagedApprovalRequired: copilot.Bool(true)}
+	h.fs.onEvent(ev("e8", managedBypass))
+	allowed, refused := &rpc.PermissionApprovalPolicy{HostAutoApprovalAllowed: true}, &rpc.PermissionApprovalPolicy{CanAcceptAssistedApproval: true}
+	for id, policy := range map[string]*rpc.PermissionApprovalPolicy{"policy allows": allowed, "policy refuses": refused} {
+		d := shellRequest(id)
+		d.ApprovalPolicy = policy
+		h.fs.onEvent(ev("e-"+id, d))
+	}
+	for id, from := range map[string]*rpc.PermissionRequestedData{"policy refuses bypass": bypass, "policy refuses bypass prompt": bypassPrompt, "policy refuses managed bypass": managedBypass} {
+		d := *from
+		d.RequestID, d.ApprovalPolicy = id, &rpc.PermissionApprovalPolicy{}
+		h.fs.onEvent(ev("e-"+id, &d))
+	}
+	unknownAllowed := shellRequest("unknown, policy allows")
+	unknownAllowed.PermissionRequest, unknownAllowed.ApprovalPolicy = unknown.PermissionRequest, allowed
+	h.fs.onEvent(ev("e7", unknownAllowed))
+	for id, want := range map[string]string{
+		"plain": "approve_once", "managed": "", "unreadable": "", "unknown": "",
+		"bypass": "approve_once", "bypass prompt": "approve_once", "managed bypass": "",
+		"policy allows": "approve_once", "policy refuses": "", "unknown, policy allows": "",
+		"policy refuses bypass": "approve_once", "policy refuses bypass prompt": "approve_once", "policy refuses managed bypass": "",
+	} {
+		if got := h.sink.interaction(id).LeavesSandbox; got != strings.Contains(id, "bypass") {
+			t.Errorf("%s: leaves the sandbox = %v", id, got)
+		}
 		var marked []string
 		for _, o := range h.sink.interaction(id).Options {
 			if o.AllowOnce {
@@ -1275,6 +1308,32 @@ func TestWebAllowOnceMarkerFollowsManagedPolicy(t *testing.T) {
 		}
 		if strings.Join(marked, ",") != want {
 			t.Fatalf("%s: options marked allow-once = %v, want %q", id, marked, want)
+		}
+	}
+}
+
+// The CLI's summary of a shell command stands in for a reason the model did
+// not give; the CLI words that as "Running command". Bullet lines read as one
+// line, and a stated reason or no summary changes nothing.
+func TestWebPermissionShowsCommandSummaryWithoutAReason(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	const bullets = "- Deletes the \x1b[31mbuild folder\n- Pushes main to origin\n"
+	for i, tc := range []struct{ intention, summary, want string }{
+		{"", "Deletes the build folder.", "Deletes the build folder."},
+		{"Running command", bullets, "Deletes the build folder. Pushes main to origin"},
+		{"Clean and push", bullets, "Clean and push"},
+		{"Running command", " ", "Running command"},
+		{"", "", ""},
+	} {
+		d := shellRequest(fmt.Sprint("p", i))
+		d.PromptRequest.(*rpc.PermissionPromptRequestCommands).Intention = tc.intention
+		if tc.summary != "" {
+			d.CommandSummary = &tc.summary
+		}
+		h.fs.onEvent(ev(fmt.Sprint("e", i), d))
+		if got := h.sink.interaction(d.RequestID).Intention; got != tc.want {
+			t.Errorf("intention %q with summary %q shows %q, want %q", tc.intention, tc.summary, got, tc.want)
 		}
 	}
 }

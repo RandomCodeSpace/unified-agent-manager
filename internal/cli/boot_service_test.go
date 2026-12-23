@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/adapter/copilot"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	uamlog "github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -336,6 +337,74 @@ func TestWebStatusNamesNetworkSettingsBootLacks(t *testing.T) {
 	captureCLIStdout(t, func() { must(t, Run(ctx, []string{"web", "stop"})) })
 	if got := status(); strings.Contains(got, "ALL_PROXY") {
 		t.Fatalf("status of a stopped service = %q", got)
+	}
+}
+
+// An agent's shell has none of the keys. When it starts the service, the
+// service and the key file get them from the key file; a start by hand goes
+// by its own environment.
+func TestAgentShellStartKeepsBootKeys(t *testing.T) {
+	fakeSystemd(t, "running")
+	cfg := `{"web_settings":{"custom_models":[` +
+		`{"name":"lab","base_url":"https://lab.example","model_id":"m","api_key_env":"UAM_BYOM_LAB"},` +
+		`{"name":"new","base_url":"https://new.example","model_id":"m","api_key_env":"UAM_BYOM_NEW"}]}}`
+	if err := os.WriteFile(store.DefaultPath(), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unset := func(names ...string) {
+		for _, name := range names {
+			t.Setenv(name, "") // restores it after the test
+			_ = os.Unsetenv(name)
+		}
+	}
+	const lab = `UAM_BYOM_LAB="it's = \$kept"` + "\n"
+	for _, tc := range []struct{ name, owner, lab, newKey, file string }{
+		{"agent", "1:2", "it's = $kept", "from-shell", lab + "UAM_BYOM_NEW='from-shell'\n"},
+		{"by hand", "", "", "from-shell", "UAM_BYOM_NEW='from-shell'\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unset("UAM_BYOM_LAB")
+			t.Setenv(copilot.CLIOwnerEnv, tc.owner)
+			t.Setenv("UAM_BYOM_NEW", "from-shell")
+			if err := os.WriteFile(bootEnvPath(), []byte(lab+"UAM_BYOM_NEW='old'\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			restoreBootKeys()
+			if lab, now := os.Getenv("UAM_BYOM_LAB"), os.Getenv("UAM_BYOM_NEW"); lab != tc.lab || now != tc.newKey {
+				t.Fatalf("keys = %q, %q; want %q, %q", lab, now, tc.lab, tc.newKey)
+			}
+			must(t, writeBootEnv())
+			if data, _ := os.ReadFile(bootEnvPath()); string(data) != tc.file {
+				t.Fatalf("key file = %q, want %q", data, tc.file)
+			}
+		})
+	}
+}
+
+// The key file can hold other variables, and a value with a single quote in
+// double quotes, where systemd reads \\, \", \$ and \` as the character alone.
+// Only keys are restored, each as it was.
+func TestAgentShellStartReadsQuotedBootKeys(t *testing.T) {
+	fakeSystemd(t, "running")
+	want := map[string]string{
+		"UAM_BYOM_PLAIN":  `a "b" \$c \\ d`,
+		"UAM_BYOM_QUOTED": `it's $5 \$ "x" \` + "`y`'",
+		"HTTPS_PROXY":     "",
+	}
+	for name := range want {
+		t.Setenv(name, "") // restores it after the test
+		must(t, os.Unsetenv(name))
+	}
+	file := "UAM_BYOM_PLAIN='" + want["UAM_BYOM_PLAIN"] + "'\n" +
+		`UAM_BYOM_QUOTED="it's \$5 \\\$ \"x\" \\\` + "`y\\`'\"\n" +
+		"HTTPS_PROXY='http://proxy.example:3128'\n"
+	must(t, os.WriteFile(bootEnvPath(), []byte(file), 0o600))
+	t.Setenv(copilot.CLIOwnerEnv, "1:2")
+	restoreBootKeys()
+	for name, v := range want {
+		if got := os.Getenv(name); got != v {
+			t.Errorf("%s = %q, want %q", name, got, v)
+		}
 	}
 }
 

@@ -88,8 +88,9 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 	}
 	title, detail := describePermission(d)
 	in := &interaction{
-		Interaction: agentapi.Interaction{ID: d.RequestID, Kind: agentapi.InteractionPermission, Title: title, Detail: clip(detail, maxToolText), Intention: permissionIntention(d.PromptRequest), State: agentapi.InteractionPending, Time: at, AgentID: agentID, ToolCallID: permissionToolCallID(d.PermissionRequest), Assisted: assistedReview(d, c.assistedModel)},
+		Interaction: agentapi.Interaction{ID: d.RequestID, Kind: agentapi.InteractionPermission, Title: title, Detail: clip(detail, maxToolText), Intention: permissionIntention(d), State: agentapi.InteractionPending, Time: at, AgentID: agentID, ToolCallID: permissionToolCallID(d.PermissionRequest), Assisted: assistedReview(d, c.assistedModel), LeavesSandbox: leavesSandbox(d)},
 		decisions:   map[string]rpc.PermissionDecision{},
+		accepts:     d.ApprovalPolicy != nil && d.ApprovalPolicy.CanAcceptAssistedApproval,
 	}
 	if d.PermissionRequest != nil {
 		in.permissionUse.PermissionKind = string(d.PermissionRequest.Kind())
@@ -144,17 +145,50 @@ func (c *conversation) permissionRequestedLocked(d *rpc.PermissionRequestedData,
 		in.Options = append(in.Options, opt)
 		in.decisions[opt.ID] = dec
 	}
-	// A request the managed policy says a person must approve, or one this
-	// SDK cannot read, is never marked for automatic approval.
-	_, raw := d.PermissionRequest.(*rpc.RawPermissionRequest)
-	managed := d.PermissionRequest == nil || raw || d.PermissionRequest.RequiresManagedApproval()
-	add(agentapi.Option{ID: "approve_once", Label: "Allow once", AllowOnce: !managed}, &rpc.PermissionDecisionApproveOnce{ApprovedInteractively: copilot.Bool(true)})
+	add(agentapi.Option{ID: approveOnce, Label: "Allow once", AllowOnce: hostMayAllow(d)}, &rpc.PermissionDecisionApproveOnce{ApprovedInteractively: copilot.Bool(true)})
 	if dec, hint := sessionApproval(d.PromptRequest); dec != nil {
 		add(agentapi.Option{ID: "approve_session", Label: "Allow for this session", Hint: hint}, dec)
 	}
 	add(agentapi.Option{ID: "reject", Label: "Deny", Reject: true}, &rpc.PermissionDecisionReject{})
 	c.pending[d.RequestID] = in
 	c.emitInteractionLocked(in)
+}
+
+// approveOnce is the option that allows one request and nothing more.
+const approveOnce = "approve_once"
+
+// needsPerson reports whether d waits for a person in every mode: a managed
+// policy marks it, on the request or on its prompt, or this SDK cannot read
+// it. No approval policy of the runtime takes that away.
+func needsPerson(d *rpc.PermissionRequestedData) bool {
+	_, raw := d.PermissionRequest.(*rpc.RawPermissionRequest)
+	return raw || d.PermissionRequest == nil || readPermissionFields(d.PermissionRequest).ManagedApprovalRequired || readPermissionFields(d.PromptRequest).ManagedApprovalRequired
+}
+
+// hostMayAllow reports whether uam may allow d by itself, as Allow all does.
+// The runtime's approval policy decides, except that it also refuses a
+// request to leave the sandbox, which Allow all answers like any other.
+func hostMayAllow(d *rpc.PermissionRequestedData) bool {
+	return !needsPerson(d) && (d.ApprovalPolicy == nil || d.ApprovalPolicy.HostAutoApprovalAllowed || leavesSandbox(d))
+}
+
+// mayAcceptReview reports whether uam may act on the runtime's own approving
+// review of d. The policy says so apart from what the host may allow by
+// itself. A runtime without a policy leaves a request to leave the sandbox to
+// a person.
+func mayAcceptReview(d *rpc.PermissionRequestedData) bool {
+	if needsPerson(d) {
+		return false
+	}
+	if d.ApprovalPolicy != nil {
+		return d.ApprovalPolicy.CanAcceptAssistedApproval
+	}
+	return !leavesSandbox(d)
+}
+
+// leavesSandbox reports whether d asks to run outside the CLI's sandbox.
+func leavesSandbox(d *rpc.PermissionRequestedData) bool {
+	return readPermissionFields(d.PermissionRequest).RequestSandboxBypass || readPermissionFields(d.PromptRequest).RequestSandboxBypass
 }
 
 // permissionCompletedLocked reports a permission the CLI resolved without
@@ -286,9 +320,11 @@ func hookShellCommand(tool string, args any) string {
 // from a request's JSON, so a kind the SDK renames or cannot read still
 // yields them.
 type permissionFields struct {
-	ToolCallID       string `json:"toolCallId"`
-	Intention        string `json:"intention"`
-	AssistedApproval struct {
+	ToolCallID              string `json:"toolCallId"`
+	Intention               string `json:"intention"`
+	RequestSandboxBypass    bool   `json:"requestSandboxBypass"`
+	ManagedApprovalRequired bool   `json:"managedApprovalRequired"`
+	AssistedApproval        struct {
 		Model string `json:"model"`
 	} `json:"assistedApproval"`
 }
@@ -299,10 +335,36 @@ func readPermissionFields(request any) (f permissionFields) {
 	return f
 }
 
+// noIntention is the CLI's intention for a shell command the model gave no
+// reason for (CLI 1.0.129).
+const noIntention = "Running command"
+
 // permissionIntention is the model's stated reason for a shell, write, read
-// or URL request, bounded for one line in the permission card.
-func permissionIntention(pr rpc.PermissionPromptRequest) string {
-	return clip(strings.TrimSpace(displaytext.Sanitize(readPermissionFields(pr).Intention)), maxIntention)
+// or URL request, bounded for one line in the permission card. Without one
+// it is the CLI's own summary of what a shell command does, which the CLI has
+// a model write for a command its Assisted reviewer did not approve.
+func permissionIntention(d *rpc.PermissionRequestedData) string {
+	intention := strings.TrimSpace(displaytext.Sanitize(readPermissionFields(d.PromptRequest).Intention))
+	if intention == "" || intention == noIntention {
+		intention = cmp.Or(commandSummary(deref(d.CommandSummary)), intention)
+	}
+	return clip(intention, maxIntention)
+}
+
+// commandSummary puts the CLI's command summary, a sentence or a few bullet
+// lines, on one line.
+func commandSummary(summary string) string {
+	var parts []string
+	for line := range strings.Lines(displaytext.SanitizeText(summary)) {
+		if line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")); line == "" {
+			continue
+		}
+		if n := len(parts); n > 0 && !strings.ContainsAny(parts[n-1][len(parts[n-1])-1:], ".:;!?") {
+			parts[n-1] += "."
+		}
+		parts = append(parts, line)
+	}
+	return strings.Join(parts, " ")
 }
 
 // permissionToolCallID returns the tool call a permission request is for,

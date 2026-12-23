@@ -73,6 +73,8 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		if ev.Delta != nil && ev.Delta.ItemID != "" {
 			m.applyDeltaLocked(s, *ev.Delta)
 		}
+	case agentapi.EventItemsReplaced:
+		m.dropReplacedLocked(s, ev.Replaced)
 	case agentapi.EventTurn:
 		if ev.Turn != nil {
 			m.countTurn(*ev.Turn)

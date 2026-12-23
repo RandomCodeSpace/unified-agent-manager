@@ -91,6 +91,7 @@ func (c *conversation) observeActivityLocked(ev copilot.SessionEvent, agentID st
 		}
 		c.modelRetries[cacheBreakReason(orEmpty(d.Reason), c.modelRetries)]++
 		c.retryLocked(agentID, d.Reason, ev.Timestamp)
+		c.streamBrokeLocked(agentID)
 		return true
 	case *rpc.AssistantMessageDeltaData, *rpc.AssistantReasoningDeltaData:
 		// The reply streams, so the call went through: its retries are over

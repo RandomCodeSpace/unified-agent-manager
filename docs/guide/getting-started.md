@@ -236,6 +236,10 @@ shell before you start UAM. UAM writes them to the owner-only file
 `boot-service.env` beside the token. If one is missing at a later start,
 UAM removes it from the file, and its models can fail after a reboot.
 
+UAM keeps `UAM_BYOM_*` variables to itself. Agents, repository hooks and
+the commands UAM runs don't get them. When an agent starts UAM from its
+shell, UAM takes the missing ones from that file.
+
 If `uam-web.service` exists and UAM did not write it, UAM leaves it as it
 is.
 

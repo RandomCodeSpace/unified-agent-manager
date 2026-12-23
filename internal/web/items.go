@@ -230,11 +230,15 @@ func (m *Manager) publishItemLocked(s *webSession, it agentapi.Item, appendItem,
 // Send evictions after the item/delta that triggered them, including when an
 // update to an old item evicts that very item. A browser must not recreate it.
 func (m *Manager) publishItemsTrimmedLocked(s *webSession, removed []trimmedItem) {
+	m.publishItemsRemovedLocked(s, removed, false)
+}
+
+func (m *Manager) publishItemsRemovedLocked(s *webSession, removed []trimmedItem, replaced bool) {
 	if len(removed) == 0 {
 		return
 	}
 	m.broadcastFilteredLocked("items_trimmed", s.id, nil, func(seq uint64) any {
-		return itemsTrimmedEvent{Seq: seq, SessionID: s.id, Items: removed}
+		return itemsTrimmedEvent{Seq: seq, SessionID: s.id, Items: removed, Replaced: replaced}
 	})
 	for sub := range m.subs {
 		if sub.detail && sub.session == s.id {
@@ -347,7 +351,7 @@ func sameTool(a, b *agentapi.ToolCall) bool {
 	return a.Status == b.Status && sameText(a.Output, b.Output) && sameSlice(a.Tail, b.Tail) && a.Name == b.Name &&
 		a.Title == b.Title && a.Input == b.Input && a.EditEventID == b.EditEventID && sameSlice(a.FileEdits, b.FileEdits) &&
 		a.FileEditsTruncated == b.FileEditsTruncated && a.Progress == b.Progress && samePtr(a.ExitCode, b.ExitCode) &&
-		samePtr(a.Declaration, b.Declaration) && a.Unasked == b.Unasked
+		samePtr(a.Declaration, b.Declaration) && a.Unasked == b.Unasked && a.SavedOutput == b.SavedOutput
 }
 
 func sameCompletion(a, b *agentapi.TaskCompletion) bool {
@@ -650,6 +654,32 @@ func (m *Manager) applyDeltaLocked(s *webSession, d agentapi.Delta) {
 	}
 	m.itemPreviewLocked(s, it)
 	m.publishItemsTrimmedLocked(s, removed)
+}
+
+// dropReplacedLocked removes the items refs names that are unfinished or
+// reasoning: the provider's retry gives them again as other items. A finished
+// message stays.
+func (m *Manager) dropReplacedLocked(s *webSession, refs []agentapi.ItemRef) {
+	var removed []trimmedItem
+	for _, ref := range refs {
+		if i, ok := s.itemIdx[itemKey(ref.AgentID, ref.ID)]; ok && (s.items[i].Partial || s.items[i].Kind == agentapi.ItemReasoning) {
+			removed = append(removed, trimmedItem{ID: ref.ID, AgentID: ref.AgentID})
+		}
+	}
+	if len(removed) == 0 {
+		return
+	}
+	kept := make([]agentapi.Item, 0, len(s.items))
+	for _, it := range s.items {
+		if slices.Contains(removed, trimmedItem{ID: it.ID, AgentID: it.AgentID}) {
+			s.itemBytes -= itemSize(it)
+			continue
+		}
+		kept = append(kept, it)
+	}
+	s.items = kept
+	s.rebuildIndex()
+	m.publishItemsRemovedLocked(s, removed, true)
 }
 
 // applyHistoryLocked installs the provider's record of a conversation.

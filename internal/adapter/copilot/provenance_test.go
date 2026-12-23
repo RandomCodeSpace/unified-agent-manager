@@ -56,6 +56,45 @@ func TestWebPermissionAnswersCarryHumanProvenance(t *testing.T) {
 	}
 }
 
+// uam's own acceptance of an assisted review is attributed to that review
+// when the runtime's policy lets the host accept it; any other automated
+// answer to the same request is not.
+func TestWebAssistedAcceptanceIsAttributed(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	s := &attributingSession{fakeSession: h.fs, who: map[string]*rpc.PermissionDecisionContext{}}
+	c := h.conv.(*conversation)
+	c.mu.Lock()
+	c.sess = s
+	c.mu.Unlock()
+	acceptable := &rpc.PermissionApprovalPolicy{HostAutoApprovalAllowed: true, CanAcceptAssistedApproval: true}
+	for id, tc := range map[string]struct {
+		policy *rpc.PermissionApprovalPolicy
+		ans    agentapi.Answer
+		want   bool
+	}{
+		"accepted":    {acceptable, agentapi.Answer{Decision: "approve_once", Auto: true, Assisted: true}, true},
+		"yolo":        {acceptable, agentapi.Answer{Decision: "approve_once", Auto: true}, false},
+		"review only": {&rpc.PermissionApprovalPolicy{CanAcceptAssistedApproval: true}, agentapi.Answer{Decision: "approve_once", Auto: true, Assisted: true}, true},
+		"no accept":   {&rpc.PermissionApprovalPolicy{HostAutoApprovalAllowed: true}, agentapi.Answer{Decision: "approve_once", Auto: true, Assisted: true}, false},
+		"no policy":   {nil, agentapi.Answer{Decision: "approve_once", Auto: true, Assisted: true}, false},
+	} {
+		d := shellRequest(id)
+		d.ApprovalPolicy = tc.policy
+		mode := rpc.PermissionModeAssisted
+		d.PermissionMode, d.AssistedApprovalAssessment = &mode, &rpc.AssistedApprovalAssessmentCompleted{Recommendation: rpc.AssistedApprovalCompletedRecommendationApprove}
+		h.fs.onEvent(ev("e-"+id, d))
+		mustOK(t, h.conv.Respond(context.Background(), id, tc.ans))
+		if once, ok := h.fs.answer(id).(*rpc.PermissionDecisionApproveOnce); !ok || once.ApprovedInteractively != nil {
+			t.Errorf("%s: answered %+v, want a plain approve once", id, h.fs.answer(id))
+		}
+		who, attributed := s.who[id]
+		if attributed != tc.want || attributed && (who.Source != rpc.PermissionDecisionSourceAssistedApproval || who.Outcome != rpc.PermissionDecisionOutcomeAutoApproved) {
+			t.Errorf("%s: attributed %v to %+v, want %v", id, attributed, who, tc.want)
+		}
+	}
+}
+
 // The owner's plan answer is attributed to a person; an answer uam gives by
 // itself is not.
 func TestWebPlanReviewCarriesHumanProvenance(t *testing.T) {

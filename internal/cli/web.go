@@ -134,6 +134,7 @@ func runWeb(ctx context.Context, args []string) error {
 	if err := execpath.ValidateAbsoluteExecutable(exe); err != nil {
 		return fmt.Errorf("invalid uam binary for the web service: %w", err)
 	}
+	restoreBootKeys()
 	if err := web.Spawn(ctx, exe, opts.args()); err != nil {
 		return err
 	}

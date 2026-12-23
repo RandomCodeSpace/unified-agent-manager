@@ -923,6 +923,10 @@ type AssistedReview struct {
 	Recommendation string `json:"recommendation"`
 	Model          string `json:"model,omitempty"`
 	Reason         string `json:"reason,omitempty"`
+	// Accept is the decision that acts on an approval without asking a
+	// person, "" when the provider's policy or the request itself leaves it to
+	// one. It is apart from Option.AllowOnce: a policy can permit either alone.
+	Accept string `json:"-"`
 }
 
 // MaxHostToolArguments bounds the JSON arguments of one host tool call;
@@ -1302,6 +1306,11 @@ const (
 	EventItem EventKind = "item"
 	// EventDelta appends streamed text to Item.ID, creating it when absent.
 	EventDelta EventKind = "delta"
+	// EventItemsReplaced removes the items Event.Replaced names, unfinished
+	// text and reasoning finished or not: what a model call gave before it
+	// broke off, which the provider's retry gives again under new IDs. A
+	// finished message stays.
+	EventItemsReplaced EventKind = "items_replaced"
 	// EventTurn reports a turn state transition.
 	EventTurn EventKind = "turn"
 	// EventInteraction upserts a permission request or question by ID.
@@ -1361,6 +1370,7 @@ type Event struct {
 	Kind            EventKind
 	Item            *Item
 	Delta           *Delta
+	Replaced        []ItemRef
 	Turn            *Turn
 	Interaction     *Interaction
 	PlanPath        string
@@ -1684,6 +1694,10 @@ type ToolCall struct {
 	// because nobody could be asked (no client attached). It stays failed; a
 	// client may read it as never run only when uam's stop cut that turn.
 	Unasked bool `json:"unasked,omitempty"`
+	// SavedOutput is the file the provider saved the whole output of this
+	// call to, as the provider itself named it when the call ended. Only a
+	// live completion has it; a path in Output's text proves nothing.
+	SavedOutput string `json:"-"`
 }
 
 // FileEdit is a native committed mutation, including edits from a failed call.
@@ -1719,6 +1733,9 @@ type Delta struct {
 	// AgentID is the item's agent, as in Item.AgentID.
 	AgentID string `json:"agent_id,omitempty"`
 }
+
+// ItemRef names a transcript item, as Item.ID and Item.AgentID do.
+type ItemRef struct{ ID, AgentID string }
 
 // TurnState is the adapter-reported state of the current turn. Waiting for
 // permission or an answer is derived by the web service from pending
@@ -1833,7 +1850,8 @@ type Interaction struct {
 	// Detail is display text: command, paths, patterns, or tool arguments.
 	Detail string `json:"detail,omitempty"`
 	// Intention is the agent's own one-line reason for a permission request,
-	// when the provider sends one.
+	// when the provider sends one, else the provider's summary of what the
+	// request's command does.
 	Intention string      `json:"intention,omitempty"`
 	Plan      *PlanReview `json:"plan,omitempty"`
 	// Options lists permission decisions the provider accepts. Answer.Decision
@@ -1886,6 +1904,9 @@ type Interaction struct {
 	Files     []string `json:"-"`
 	FileWrite bool     `json:"-"`
 	URLs      []string `json:"-"`
+	// LeavesSandbox is set on a request to run outside the provider's
+	// sandbox, so that one Assisted leaves to a person can say so.
+	LeavesSandbox bool `json:"-"`
 }
 
 // Secret request inputs: how the owner answers.
@@ -1958,6 +1979,9 @@ type Answer struct {
 	// Auto marks an answer UAM gave on its own (yolo), not one a person chose.
 	// It is internal: a client can never set it.
 	Auto bool `json:"-"`
+	// Assisted marks an Auto answer that accepts the provider's assisted
+	// review of the request. It is internal too.
+	Assisted bool `json:"-"`
 	// Attachments are upload IDs of images that go with a question's answer,
 	// for a question whose Images allow them.
 	Attachments []string `json:"attachments,omitempty"`

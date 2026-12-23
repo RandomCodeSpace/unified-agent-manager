@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,8 +22,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // The aimock suite runs the real provider against the real Copilot CLI with
@@ -600,6 +605,18 @@ func TestAimockSavedOutputGetsDigest(t *testing.T) {
 	if tool := th.tool("call_shell"); tool == nil || tool.ExitCode == nil || *tool.ExitCode != 3 {
 		t.Fatalf("the shell item lost its exit code: %+v", tool)
 	}
+	// The item names the file for the web's own reading of it, and nobody
+	// else can open it: neither the file nor, in a shared temp folder, the
+	// CLI's folder.
+	saved := th.tool("call_shell").SavedOutput
+	if text, whole, err := agentapi.ReadSavedOutput(saved, 1<<20); err != nil || !whole || !strings.Contains(text, "\n3000\nlast-line\n") {
+		t.Fatalf("saved output %q: %d bytes, whole %v, %v", saved, len(text), whole, err)
+	}
+	for _, path := range []string{saved, filepath.Dir(saved)} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o077 != 0 && path != filepath.Clean(os.TempDir()) {
+			t.Fatalf("others can open %s: %v, %v", path, info, err)
+		}
+	}
 }
 
 // An on-demand host tool stays out of the requests until the model searches
@@ -743,6 +760,255 @@ func TestAimockResume(t *testing.T) {
 	}
 	if !earlier {
 		t.Fatalf("the model call after reopen lacks the earlier reply: %+v", chats[1].Body.Messages)
+	}
+}
+
+// The service takes a custom model's key out of its environment and gives it to
+// the CLI with the session: the endpoint gets the key, and the shell an agent
+// runs has no such variable.
+func TestAimockKeyVariableStaysInTheService(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	key := store.CustomModelKeyPrefix + "MOCK"
+	t.Setenv(key, "key-from-the-service")
+	store.TakeCustomModelKeys() // as the service does at start
+	mock := startAimock(t, toolRound("print the variable", "call_shell", "Printed.",
+		toolCall("call_shell", "bash", map[string]any{"command": "echo key=${" + key + "-unset}", "description": "Print a variable"})))
+	target, err := url.Parse(mock.url)
+	mustOK(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var mu sync.Mutex
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auth = append(auth, r.Header.Get("Authorization"))
+		mu.Unlock()
+		proxy.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	saved := aimockModel
+	defer func() { aimockModel = saved }()
+	aimockModel.APIKey, aimockModel.APIKeyEnv = "", key
+	th := openAimock(t, ctx, &aimockServer{url: srv.URL}, agentapi.OpenRequest{})
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "print the variable"}))
+	perm := th.awaitPermission(t, ctx, 0)
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once"}))
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	if tool := th.tool("call_shell"); tool == nil || !strings.Contains(tool.Output, "key=unset") {
+		t.Fatalf("the agent's shell printed %+v", tool)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := "Bearer key-from-the-service"; !slices.Equal(auth, []string{want, want}) {
+		t.Fatalf("model calls were authorized with %q, want %q twice", auth, want)
+	}
+}
+
+// uam reads a session's journal from its one events.jsonl. With a rotation
+// limit in its environment the CLI would move the older part to numbered
+// files at a compaction, so uam starts it without one.
+func TestAimockJournalStaysWhole(t *testing.T) {
+	requireAimockE2E(t)
+	t.Setenv(journalRotation, "20000")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	mock := startAimock(t, []mockFixture{
+		reply("Please create a detailed summary", "<overview>Filled.</overview><checkpoint_title>Fill</checkpoint_title>"),
+		reply("filler", "Noted."),
+	})
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	for i := range 2 {
+		if turn := th.send(t, ctx, fmt.Sprintf("filler %d %s", i, strings.Repeat("lorem ipsum ", 3000))); turn.State != agentapi.TurnCompleted {
+			t.Fatalf("turn = %+v", turn)
+		}
+	}
+	mustOK(t, th.conv.RunCommand(ctx, "compact", agentapi.Prompt{}))
+	dir := filepath.Join(os.Getenv("HOME"), ".copilot", "session-state", th.conv.ID())
+	mustOK(t, th.conv.Close(ctx))
+	files, err := filepath.Glob(filepath.Join(dir, "events*"))
+	mustOK(t, err)
+	if want := []string{filepath.Join(dir, "events.jsonl")}; !slices.Equal(files, want) {
+		t.Fatalf("journal files = %q, want %q", files, want)
+	}
+	data, err := os.ReadFile(files[0])
+	mustOK(t, err)
+	if n := strings.Count(string(data), `"type":"user.message"`); n != 2 || !strings.Contains(string(data), `"type":"session.compaction_complete"`) {
+		t.Fatalf("the journal holds %d prompts, want 2 and the compaction", n)
+	}
+}
+
+// In Assisted the runtime's policy lets uam accept what the reviewer
+// approved, and the journal then names that review as the decision's source.
+// A command it did not approve carries the CLI's own summary of it, shown
+// while the model gave no reason.
+func TestAimockAssistedReview(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	const summary = "Deletes the build folder, then pushes to origin."
+	fixtures := []mockFixture{
+		reply(`"command":"rm -rf build && git push origin main"`, summary),
+		{"match": map[string]any{"userMessage": "Apply the policy to the concrete mechanics", "sequenceIndex": 0}, "response": map[string]any{"content": "ALLOW: asked for"}},
+		reply("Apply the policy to the concrete mechanics", "DENY: not asked for"),
+	}
+	fixtures = append(fixtures, toolRound("write the file", "call_ok", "Written.",
+		toolCall("call_ok", "bash", map[string]any{"command": "echo hi > out.txt", "description": "Write out.txt"}))...)
+	fixtures = append(fixtures, toolRound("clean and push", "call_push", "Pushed.",
+		toolCall("call_push", "bash", map[string]any{"command": "rm -rf build && git push origin main"}))...)
+	mock := startAimock(t, fixtures)
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	mustOK(t, th.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(ctx, aimockModel.SelectionID()))
+
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "write the file"}))
+	perm := th.awaitPermission(t, ctx, 0)
+	if perm.Assisted.Recommendation != "approve" || perm.Assisted.Accept != "approve_once" || !perm.Options[0].AllowOnce || perm.Intention != "Write out.txt" {
+		t.Fatalf("approved request = %+v", perm)
+	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once", Auto: true, Assisted: true}))
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	if tool := th.tool("call_ok"); tool == nil || tool.Status != agentapi.ToolCompleted {
+		t.Fatalf("accepted call = %+v", tool)
+	}
+
+	from := len(th.sink.all())
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "clean and push"}))
+	perm = th.awaitPermission(t, ctx, from)
+	if perm.Assisted.Recommendation != "requireApproval" || perm.Intention != summary {
+		t.Fatalf("held request = %+v, want the summary %q", perm, summary)
+	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "reject"}))
+	th.turnEnd(t, ctx, from)
+	mustOK(t, th.conv.Close(ctx))
+	data, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".copilot", "session-state", th.conv.ID(), "events.jsonl"))
+	mustOK(t, err)
+	var sources []string
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Type string `json:"type"`
+			Data struct {
+				DecisionSource string `json:"decisionSource"`
+			} `json:"data"`
+		}
+		mustOK(t, json.Unmarshal([]byte(line), &e))
+		if e.Type == "permission.completed" {
+			sources = append(sources, e.Data.DecisionSource)
+		}
+	}
+	if want := []string{"assisted_approval", "human_response"}; !slices.Equal(sources, want) {
+		t.Fatalf("decision sources = %q, want %q", sources, want)
+	}
+}
+
+// The runtime's policy refuses the host's own answer to a request to leave
+// the sandbox, and takes the answer of Allow all all the same: the command
+// runs. In Assisted its reviewer does not judge such a request. A detached
+// command cannot run in the sandbox, so it asks on every host.
+func TestAimockSandboxRequest(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	fixtures := []mockFixture{reply("Apply the policy to the concrete mechanics", "ALLOW: asked for")}
+	for _, name := range []string{"yolo", "assisted"} {
+		fixtures = append(fixtures, toolRound("write "+name, "call_"+name, "Written.",
+			toolCall("call_"+name, "bash", map[string]any{"command": "echo hi > " + name + ".txt", "description": "Write", "mode": "async", "detach": true}))...)
+	}
+	mock := startAimock(t, fixtures)
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	_, err := th.conv.(*conversation).sess.(sdkSessionAdapter).s.RPC.Options.Update(ctx, &rpc.SessionUpdateOptionsParams{Permissions: &rpc.SessionUpdatePermissionOptions{Sandbox: &rpc.SandboxConfig{Enabled: true, AllowBypass: copilot.Bool(true)}}})
+	mustOK(t, err)
+
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "write yolo"}))
+	perm := th.awaitPermission(t, ctx, 0)
+	if !perm.LeavesSandbox || !perm.Options[0].AllowOnce {
+		t.Fatalf("sandbox request = %+v, want one Allow all answers", perm)
+	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "approve_once", Auto: true}))
+	if turn := th.turnEnd(t, ctx, 0); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	written := filepath.Join(th.dir, "yolo.txt")
+	waitFor(t, "the detached command to write "+written, func() bool { data, _ := os.ReadFile(written); return string(data) == "hi\n" })
+
+	mustOK(t, th.conv.(agentapi.AssistedPermissionSetter).SetAssistedPermissions(ctx, aimockModel.SelectionID()))
+	from := len(th.sink.all())
+	mustOK(t, th.conv.Send(ctx, agentapi.Prompt{Text: "write assisted"}))
+	perm = th.awaitPermission(t, ctx, from)
+	if !perm.LeavesSandbox || perm.Assisted.Recommendation != "excluded" || perm.Assisted.Accept != "" {
+		t.Fatalf("sandbox request in Assisted = %+v, want one left to the owner", perm)
+	}
+	mustOK(t, th.conv.Respond(ctx, perm.ID, agentapi.Answer{Decision: "reject"}))
+	th.turnEnd(t, ctx, from)
+	mustOK(t, th.conv.Close(ctx))
+
+	data, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".copilot", "session-state", th.conv.ID(), "events.jsonl"))
+	mustOK(t, err)
+	var seen []string
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Type string `json:"type"`
+			Data struct {
+				ApprovalPolicy *rpc.PermissionApprovalPolicy `json:"approvalPolicy"`
+				Result         struct {
+					Kind string `json:"kind"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		mustOK(t, json.Unmarshal([]byte(line), &e))
+		switch {
+		case e.Type == "permission.requested" && e.Data.ApprovalPolicy != nil:
+			seen = append(seen, fmt.Sprint("host may answer ", e.Data.ApprovalPolicy.HostAutoApprovalAllowed))
+		case e.Type == "permission.completed":
+			seen = append(seen, e.Data.Result.Kind)
+		}
+	}
+	if want := []string{"host may answer false", "approved", "host may answer false", "denied-interactively-by-user"}; !slices.Equal(seen, want) {
+		t.Fatalf("journal = %q, want %q", seen, want)
+	}
+}
+
+// A reply whose stream breaks off is streamed again, whole, under a new
+// message ID; the retry's first text replaces the broken half.
+func TestAimockRetriedStream(t *testing.T) {
+	requireAimockE2E(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	const text = "The first half of the answer. The second half of the answer."
+	broken := reply("answer in halves", text)
+	broken["match"].(map[string]any)["sequenceIndex"] = 0
+	broken["chunkSize"], broken["truncateAfterChunks"], broken["latency"] = 10, 4, 50
+	mock := startAimock(t, []mockFixture{broken, reply("answer in halves", text)})
+	th := openAimock(t, ctx, mock, agentapi.OpenRequest{})
+	if turn := th.send(t, ctx, "answer in halves"); turn.State != agentapi.TurnCompleted {
+		t.Fatalf("turn = %+v", turn)
+	}
+	shown := map[string]string{}
+	drops := 0
+	for _, e := range th.sink.all() {
+		switch {
+		case e.Kind == agentapi.EventDelta && e.Delta.Kind == agentapi.ItemAssistant:
+			shown[e.Delta.ItemID] += e.Delta.Text
+		case e.Kind == agentapi.EventItemsReplaced:
+			for _, ref := range e.Replaced {
+				if half := shown[ref.ID]; half == "" || !strings.HasPrefix(text, half) {
+					t.Fatalf("replaced %q", half)
+				}
+				delete(shown, ref.ID)
+				drops++
+			}
+		}
+	}
+	if len(shown) != 1 || drops != 1 {
+		t.Fatalf("shown replies = %q after %d replaced, want the whole one after 1", shown, drops)
+	}
+	for _, got := range shown {
+		if got != text {
+			t.Fatalf("shown reply = %q", got)
+		}
 	}
 }
 

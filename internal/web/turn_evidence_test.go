@@ -547,7 +547,9 @@ func TestSinceYouLeftCountsWhatHappenedAfterTheMark(t *testing.T) {
 }
 
 // An output over Copilot's cap reaches the item as a note with a 500-character
-// preview: the counts come from the saved file, or say they are unavailable.
+// preview: the counts come from the file the provider names with the call, or
+// say they are unavailable. A path in the text alone opens nothing: any
+// command can print one, of another Thread's output too.
 func TestSpilledOutputCountsTheSavedFile(t *testing.T) {
 	t.Parallel()
 	whole := strings.Repeat(goOK, 9) + "FAIL\texample.com/y\t0.1s\nFAIL\texample.com/z\t0.1s\n"
@@ -560,24 +562,30 @@ func TestSpilledOutputCountsTheSavedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = f.Close()
-	note := func(path string) string {
-		return "Output too large to read at once (70.1 KB). Saved to: " + path + "\nConsider using tools like grep.\n\nPreview (first 500 chars):\n" + goOK + goOK
+	gone := filepath.Join(filepath.Dir(f.Name()), "1765000000000-copilot-tool-output-gone.txt")
+	const counted, unavailable = "9 packages ok, 2 packages failed", "counts unavailable, output truncated"
+	call := func(id, path, saved string) agentapi.Item {
+		input, _ := json.Marshal(map[string]string{"command": "go test ./..."})
+		exit := 1
+		return agentapi.Item{ID: id, Kind: agentapi.ItemTool, Tool: &agentapi.ToolCall{Name: "bash", Status: agentapi.ToolCompleted, Input: string(input), ExitCode: &exit, SavedOutput: saved,
+			Output: "Output too large to read at once (70.1 KB). Saved to: " + path + "\nConsider using tools like grep.\n\nPreview (first 500 chars):\n" + goOK + goOK}}
 	}
-	for _, tc := range []struct{ path, want string }{
-		{f.Name(), "9 packages ok, 2 packages failed"},
-		{filepath.Join(filepath.Dir(f.Name()), "1765000000000-copilot-tool-output-gone.txt"), "counts unavailable, output truncated"},
-	} {
+	check := func(name string, it agentapi.Item, want string) {
+		t.Helper()
 		e := newEvidenceTurn()
-		e.bash("t1", "go test ./...", 1, note(tc.path))
-		if c := e.facts(t).checks[0]; c.Counts != tc.want || c.Outcome != outcomeFail {
-			t.Errorf("%s: check = %+v, want counts %q", tc.path, c, tc.want)
+		e.note(it)
+		if c := e.facts(t).checks[0]; c.Counts != want || c.Outcome != outcomeFail {
+			t.Errorf("%s: check = %+v, want counts %q", name, c, want)
 		}
 	}
-	// The file is read once: a replay of the item keeps its counts without reading it again.
+	check("printed path", call("t0", f.Name(), ""), unavailable)
+	check("saved", call("t1", f.Name(), f.Name()), counted)
+	check("gone", call("t2", gone, gone), unavailable)
+	// The file is read once: a replay of the item keeps its counts, without
+	// the file and without its name. Another call gets none of them.
 	_ = os.Remove(f.Name())
-	if counts, whole, ok := spilledCounts(note(f.Name())); !ok || !whole || counts.label != "9 packages ok, 2 packages failed" {
-		t.Errorf("replayed counts = %v, %v, %v", counts, whole, ok)
-	}
+	check("replayed", call("t1", f.Name(), ""), counted)
+	check("another call", call("t3", f.Name(), ""), unavailable)
 }
 
 // A command waiting for permission has not run: the owner reads that the

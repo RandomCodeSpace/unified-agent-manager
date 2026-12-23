@@ -4,15 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -24,6 +22,9 @@ import (
 // single call put several thousand tokens into the context.
 const toolOutputCap int64 = 8 << 10
 
+// largeOutput leaves the place of saved outputs to the CLI: where others can
+// write in the temp folder, a folder of its own there that only the owner can
+// open (probed on CLI 1.0.129).
 func largeOutput() *copilot.LargeToolOutputConfig {
 	limit := toolOutputCap
 	return &copilot.LargeToolOutputConfig{MaxSizeBytes: &limit}
@@ -70,8 +71,16 @@ func (c *conversation) capProgramOutput(in copilot.PostToolUseHookInput) *copilo
 // maxDigestRead bounds how much of a saved output a digest reads.
 const maxDigestRead = 4 << 20
 
-// spillName matches the files the CLI and capProgramOutput save.
-var spillName = regexp.MustCompile(`^\d+-copilot-tool-output-[\w-]+\.txt$`)
+// savedOutput is the file the CLI itself names, with the live end of a shell
+// call, as the place of the call's whole output; "" when it saved none.
+func savedOutput(res *rpc.ToolExecutionCompleteResult) string {
+	for _, part := range res.Contents {
+		if shell, ok := part.(*rpc.ToolExecutionCompleteContentShellExit); ok && shell.OutputTruncated != nil && *shell.OutputTruncated {
+			return deref(shell.OutputFilePath)
+		}
+	}
+	return ""
+}
 
 // digestOutput appends the host's digest (ToolHooks.Digest) to a result
 // that was saved to a file, so the model need not search the file for how a
@@ -79,8 +88,8 @@ var spillName = regexp.MustCompile(`^\d+-copilot-tool-output-[\w-]+\.txt$`)
 // program the digest reads the result the hook was given whole. A direct
 // call's result is saved by the CLI before the hook runs; the hook then gets
 // the note, the shell's exit code and the file's path, and its answer
-// replaces the note (probed with aimock on CLI 1.0.124). Only a file the CLI
-// names in the temp folder is read, at most maxDigestRead of it.
+// replaces the note (probed with aimock on CLI 1.0.129). Only the file the CLI
+// names with the call is read, at most maxDigestRead of it.
 func (c *conversation) digestOutput(in copilot.PostToolUseHookInput, capped *copilot.PostToolUseHookOutput) *copilot.PostToolUseHookOutput {
 	if c.hooks.Digest == nil {
 		return capped
@@ -110,19 +119,18 @@ func (c *conversation) digestOutput(in copilot.PostToolUseHookInput, capped *cop
 		}
 		return capped
 	}
-	if !spillName.MatchString(filepath.Base(path)) || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
+	if path == "" {
 		return nil
 	}
-	digest := c.hooks.Digest(context.Background(), use, exit, func() string {
-		f, err := os.Open(path) // #nosec G304 -- the CLI's own saved output: a name of its pattern in the temp folder.
-		if err != nil {
-			return ""
-		}
-		defer func() { _ = f.Close() }()
-		data, _ := io.ReadAll(io.LimitReader(f, maxDigestRead))
-		return string(data)
+	var err error
+	digest := c.hooks.Digest(context.Background(), use, exit, func() (saved string) {
+		saved, _, err = agentapi.ReadSavedOutput(path, maxDigestRead)
+		return saved
 	})
-	if digest == "" {
+	if err != nil {
+		log.Warn("read saved tool output failed", "conversation", c.id, "tool", in.ToolName, "error", err)
+	}
+	if err != nil || digest == "" {
 		return nil
 	}
 	return &copilot.PostToolUseHookOutput{ModifiedResult: copilot.ToolResult{TextResultForLLM: text + "\n\n" + digest}}

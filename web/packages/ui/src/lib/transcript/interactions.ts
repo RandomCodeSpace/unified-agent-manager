@@ -212,14 +212,14 @@ export const DECLINED_ANSWER =
   'The owner declined this question. Do not ask it again; continue without it or stop and say what you need.';
 /** How UAM's own answer to a question that did not say why it asks starts (the adapter's `bareQuestionNote`): the owner never saw that question. */
 export const SENT_BACK = 'uam, not the owner: the owner has not seen this question';
-/** How Copilot's CLI words a call UAM's preToolUse hook refused (CLI 1.0.127). */
+/** How Copilot's CLI words a call UAM's preToolUse hook refused (CLI 1.0.129). */
 const REFUSED = /^Denied by preToolUse hook:\s*/;
-/** How Copilot's CLI words a declined or dismissed `ask_user` form to the model (CLI 1.0.127). */
+/** How Copilot's CLI words a declined or dismissed `ask_user` form to the model (CLI 1.0.129). */
 const DECLINED_FORM = 'The user is not available to respond';
 
 /**
  * An `ask_user` form's answer in the owner's words, and the choices it picked. The CLI hands the
- * model "name=value, ..." (CLI 1.0.127): each value reads as its choice's label, and with several
+ * model "name=value, ..." (CLI 1.0.129): each value reads as its choice's label, and with several
  * fields each is named by its title ("Target: Beta; Ready: Yes"). Null when the answer is not that.
  */
 function askFormAnswer(fields: AskField[], answer: string): { text: string; chosen: string[] } | null {

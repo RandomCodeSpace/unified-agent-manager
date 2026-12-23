@@ -122,7 +122,14 @@ export type UpdateData =
   | { name: 'save_status'; seq: number; save_error?: string }
   | { name: 'item'; seq: number; session_id: string; item: Item; agent_id?: string; append?: boolean }
   | { name: 'tool_output'; seq: number; session_id: string; item_id: string; text: string; agent_id?: string }
-  | { name: 'items_trimmed'; seq: number; session_id: string; items: { id: string; agent_id?: string }[] }
+  | {
+      name: 'items_trimmed';
+      seq: number;
+      session_id: string;
+      items: { id: string; agent_id?: string }[];
+      /** The items are text a retry streams again, not old history the service let go. */
+      replaced?: boolean;
+    }
   | {
       name: 'delta';
       seq: number;

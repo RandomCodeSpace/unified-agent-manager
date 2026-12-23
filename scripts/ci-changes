@@ -13,7 +13,7 @@
 #   e2e         the browser pack: all of it when the UI or the web server changed, else
 #               the changed specs; e2e_specs lists the specs, empty means all of them,
 #               and ui_shards is the test-ui matrix
-#   aimock      internal/adapter/copilot or a package it imports changed
+#   aimock      internal/adapter/copilot or a package it imports changed, its tests' imports aside
 #   release     the release tooling changed (GoReleaser snapshot)
 #   docs_only   only documentation changed
 #
@@ -86,8 +86,10 @@ if [[ $full == true ]]; then
   go_packages=./...
 elif [[ $go == true ]]; then
   # Imports come from the sources, so no module needs downloading.
-  listing=$(GOPROXY=off go list -e -f '{{.ImportPath}} {{.Dir}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... 2>/dev/null)
-  affected=$(awk -v root="$PWD" -v changed="${dirs[*]}" '
+  imports='{{.ImportPath}} {{.Dir}}{{range .Imports}} {{.}}{{end}}'
+  # importers prints the changed packages and those that import them, by the
+  # imports go list gives in format $1.
+  importers() { GOPROXY=off go list -e -f "$1" ./... 2>/dev/null | awk -v root="$PWD" -v changed="${dirs[*]}" '
     { pkg[$2] = $1; line[NR] = $0 }
     END {
       n = split(changed, cs, " ")
@@ -109,7 +111,8 @@ elif [[ $go == true ]]; then
         }
       } while (grew)
       for (p in hit) print p
-    }' <<<"$listing" | sort)
+    }' | sort; }
+  affected=$(importers "$imports{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}")
   if [[ -z $affected || $affected == *UNMAPPED* ]]; then
     full=true go=true web=true e2e_all=true release=true aimock=true
     go_packages=./...
@@ -117,7 +120,7 @@ elif [[ $go == true ]]; then
     go_packages=$(tr '\n' ' ' <<<"$affected")
     go_packages=${go_packages% }
     copilot="$(go list -m)/internal/adapter/copilot"
-    ! grep -qxF "$copilot" <<<"$affected" || aimock=true
+    ! grep -qxF "$copilot" <<<"$(importers "$imports")" || aimock=true
   fi
 fi
 

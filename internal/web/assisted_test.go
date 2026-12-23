@@ -86,6 +86,9 @@ func attachModeSetter(m *Manager, id string, base *agenttest.Conversation) *mode
 func reviewed(id, recommendation, model string) agentapi.Interaction {
 	ix := onceRequest(id, "")
 	ix.Assisted = agentapi.AssistedReview{Recommendation: recommendation, Model: model, Reason: "writes one file in the workspace"}
+	if recommendation == "approve" {
+		ix.Assisted.Accept = "once"
+	}
 	return ix
 }
 
@@ -147,7 +150,7 @@ func TestAssistedReviewAllowsOnlyItsOwnApproval(t *testing.T) {
 		ix := interactionOf(t, m, sum.ID, "ok")
 		return ix.State == agentapi.InteractionAnswered && ix.Resolution == assistedResolution
 	})
-	if got := responded(conv); got != "ok=once" || !conv.Responds()[0].Answer.Auto {
+	if got := responded(conv); got != "ok=once" || !conv.Responds()[0].Answer.Auto || !conv.Responds()[0].Answer.Assisted {
 		t.Fatalf("responds = %s %+v", got, conv.Responds())
 	}
 	conv.EmitInteraction(reviewed("other-reviewer", "approve", "gpt-5.5")) // the runtime default, not the chosen reviewer
@@ -155,7 +158,7 @@ func TestAssistedReviewAllowsOnlyItsOwnApproval(t *testing.T) {
 	conv.EmitInteraction(reviewed("failed", "error", ""))
 	conv.EmitInteraction(onceRequest("unreviewed", ""))
 	managed := reviewed("managed", "approve", "gpt-6-luna")
-	managed.Options = permissionRequest("managed").Options // no allow-once option: a person must decide
+	managed.Assisted.Accept = "" // a person must decide, also where Allow all may
 	conv.EmitInteraction(managed)
 	time.Sleep(30 * time.Millisecond)
 	for _, id := range []string{"other-reviewer", "asks", "failed", "unreviewed", "managed"} {
@@ -176,6 +179,45 @@ func TestAssistedReviewAllowsOnlyItsOwnApproval(t *testing.T) {
 	time.Sleep(30 * time.Millisecond)
 	if ix := interactionOf(t, m, safe.ID, "p"); ix.State != agentapi.InteractionPending || len(safeConv.Responds()) != 0 {
 		t.Fatalf("safe Task acted on a review: %+v", ix)
+	}
+}
+
+// A request to leave the sandbox is one more request in Allow all. Assisted
+// leaves it to the owner and says so, also after an approving review, unless
+// the provider's policy lets uam act on that review.
+func TestEachModeDecidesAboutLeavingTheSandbox(t *testing.T) {
+	t.Parallel()
+	leaves := func(id string, accept bool) agentapi.Interaction {
+		ix := reviewed(id, "approve", "gpt-6-luna")
+		ix.LeavesSandbox = true
+		if !accept {
+			ix.Assisted.Accept = ""
+		}
+		return ix
+	}
+	m, prov, _ := assistedManager(t)
+	for mode, tc := range map[string]struct{ held, accepted, hold string }{
+		"yolo":     {yoloResolution, yoloResolution, ""},
+		"assisted": {"", assistedResolution, sandboxHold},
+		"safe":     {"", "", ""},
+	} {
+		sum, conv := createTask(t, m, prov, mode)
+		conv.EmitInteraction(leaves("held", false))
+		conv.EmitInteraction(leaves("accepted", true))
+		for id, want := range map[string]string{"held": tc.held, "accepted": tc.accepted} {
+			if want == "" {
+				time.Sleep(30 * time.Millisecond)
+			} else {
+				waitUntil(t, mode+" answer", func() bool { return interactionOf(t, m, sum.ID, id).State == agentapi.InteractionAnswered })
+			}
+			ix := interactionOf(t, m, sum.ID, id)
+			if ix.Resolution != want || (ix.State == agentapi.InteractionPending) != (want == "") {
+				t.Errorf("%s: %s = %+v, want %q", mode, id, ix, want)
+			}
+			if hold := map[string]string{"held": tc.hold}[id]; ix.Hold != hold {
+				t.Errorf("%s: %s is held because %q, want %q", mode, id, ix.Hold, hold)
+			}
+		}
 	}
 }
 

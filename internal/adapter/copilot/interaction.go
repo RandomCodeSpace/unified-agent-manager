@@ -23,6 +23,7 @@ type interaction struct {
 	planReply chan copilot.AttributedExitPlanModeResult // native review: one explicit owner response
 	answering bool                                      // a permission answer is in flight
 	auto      bool                                      // Auto fallback needs a person's explicit Yes
+	accepts   bool                                      // the runtime's policy takes an acceptance of its review as one
 	requestID string                                    // questions and elicitations: the CLI's request ID from the callback
 }
 
@@ -78,18 +79,26 @@ func (c *conversation) Respond(ctx context.Context, id string, ans agentapi.Answ
 		c.mu.Unlock()
 		return fmt.Errorf("copilot: unknown permission decision %q", ans.Decision)
 	}
-	if _, once := decision.(*rpc.PermissionDecisionApproveOnce); once && ans.Auto {
-		decision = &rpc.PermissionDecisionApproveOnce{} // no person approved it
+	// Only an answer a person gave carries human provenance. An automated one
+	// (Yolo, a rule) goes unattributed, except the acceptance of the CLI's own
+	// assisted review.
+	who := humanDecision()
+	if ans.Auto {
+		who = nil
+		if _, once := decision.(*rpc.PermissionDecisionApproveOnce); once {
+			decision = &rpc.PermissionDecisionApproveOnce{} // no person approved it
+			if ans.Assisted && in.accepts {
+				who = copilot.AcceptAssistedApproval().DecisionContext
+			}
+		}
 	}
 	in.answering = true
 	c.mu.Unlock()
 
 	var applied bool
 	var err error
-	// Only an answer a person gave carries human provenance; an automated
-	// one (Yolo, a rule) goes unattributed.
-	if s, ok := c.sess.(attributedPermissionSession); ok && !ans.Auto {
-		applied, err = s.RespondPermissionAs(ctx, id, decision, humanDecision())
+	if s, ok := c.sess.(attributedPermissionSession); ok && who != nil {
+		applied, err = s.RespondPermissionAs(ctx, id, decision, who)
 	} else {
 		applied, err = c.sess.RespondPermission(ctx, id, decision)
 	}

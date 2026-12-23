@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // installBinary writes a fake uam at path that runs script, replacing any
@@ -592,6 +594,83 @@ func TestDaemonStopsForARestart(t *testing.T) {
 	}
 	if prov.ShutdownCalls() != 1 || !strings.Contains(logs.String(), "uam web stopping to restart") {
 		t.Fatalf("provider shutdowns %d; logs %q", prov.ShutdownCalls(), logs.String())
+	}
+}
+
+// The service takes the custom model keys out of its environment at start: a
+// repository's hook, run by the service's git, sees no such name, while the
+// service still has the key and a restart gets it back.
+func TestServiceKeepsModelKeysFromRepositoryHooks(t *testing.T) {
+	const key = store.CustomModelKeyPrefix + "HOOK"
+	t.Setenv(key, "hook-key")
+	repo, path := gitRepoFixture(t), filepath.Join(t.TempDir(), "uam")
+	names := filepath.Join(t.TempDir(), "names")
+	noErr(t, os.WriteFile(filepath.Join(repo, ".git", "hooks", "post-checkout"), []byte("#!/bin/sh\nenv | sed 's/=.*//' > '"+names+"'\n"), 0o700))
+	installBinary(t, path, "echo v1.0.0")
+	restarted := make(chan []string, 1)
+	execve = func(_ string, _, env []string) error { restarted <- env; return syscall.ENOEXEC }
+	t.Cleanup(func() { execve = syscall.Exec })
+
+	dir := ownerOnlyDir(t)
+	t.Setenv("UAM_SESSION_DIR", dir)
+	t.Setenv("UAM_CONFIG_DIR", t.TempDir())
+	t.Setenv(readyEnv, "")
+	done := make(chan error, 1)
+	go func() {
+		done <- RunDaemon(DaemonConfig{Listen: "127.0.0.1:0", Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}, Version: "v1.0.0", Executable: path})
+	}()
+	var st DaemonState
+	waitUntil(t, "the service", func() (running bool) { st, running = ReadRunning(dir); return running })
+	token, err := LoadOrCreateToken(TokenPath())
+	noErr(t, err)
+	var cookies []*http.Cookie
+	call := func(method, path, body string, out any) {
+		t.Helper()
+		req, err := http.NewRequest(method, st.URL()+"api/"+path, strings.NewReader(body))
+		noErr(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		resp, err := daemonClient.Do(req)
+		noErr(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		data, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode/100 != 2 {
+			t.Fatalf("%s %s = %d %s", method, path, resp.StatusCode, data)
+		}
+		cookies = append(cookies, resp.Cookies()...)
+		if out != nil {
+			noErr(t, json.Unmarshal(data, out))
+		}
+	}
+	call(http.MethodPost, "login", `{"token":"`+token+`"}`, nil)
+	var project struct{ ID string }
+	call(http.MethodPost, "projects", `{"dir":"`+repo+`"}`, &project)
+	call(http.MethodPost, "sessions", `{"provider":"fake","project_id":"`+project.ID+`","place":{"mode":"branch"}}`, nil)
+	seen, err := os.ReadFile(names)
+	noErr(t, err)
+	if !strings.Contains(string(seen), "GIT_") || strings.Contains(string(seen), store.CustomModelKeyPrefix) {
+		t.Errorf("the hook ran with %d variables, a %s* one among them: %v", len(strings.Fields(string(seen))), store.CustomModelKeyPrefix, strings.Contains(string(seen), store.CustomModelKeyPrefix))
+	}
+	var settings Settings
+	call(http.MethodPatch, "settings", `{"custom_models":[{"name":"lab","base_url":"https://lab.example/v1","model_id":"m","api_key_env":"`+key+`"}]}`, &settings)
+	if len(settings.CustomModels) != 1 || !settings.CustomModels[0].KeyPresent {
+		t.Errorf("custom models = %+v, want the key present", settings.CustomModels)
+	}
+
+	installBinary(t, path, "echo v1.1.0")
+	call(http.MethodPost, "service/restart", `{"now":true}`, nil)
+	select {
+	case env := <-restarted:
+		if !slices.Contains(env, key+"=hook-key") {
+			t.Error("the restarted service gets no key")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("service did not restart")
+	}
+	if err := <-done; !errors.Is(err, syscall.ENOEXEC) {
+		t.Fatalf("RunDaemon = %v", err)
 	}
 }
 
