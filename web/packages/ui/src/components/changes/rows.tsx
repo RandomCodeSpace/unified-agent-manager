@@ -56,7 +56,11 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
             left.push(index);
           }
         }
-        setNear((old) => new Set([...old, ...came].filter((i) => i < count && !left.includes(i))));
+        // Most of what the watch reports changes nothing, such as the slices it finds as it starts.
+        setNear((old) => {
+          const next = [...new Set([...old, ...came])].filter((i) => i < count && !left.includes(i));
+          return next.length === old.size && next.every((i) => old.has(i)) ? old : new Set(next);
+        });
       },
       // One view ahead on both sides, so rows are there before they scroll in.
       { root, rootMargin: '100% 0px' },
