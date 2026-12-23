@@ -46,3 +46,22 @@ func TestOnlyTheLatestSubmissionsAreRemembered(t *testing.T) {
 		t.Fatalf("a forgotten request was not sent: %d sends", len(sends))
 	}
 }
+
+// The answer to a create can get lost because the service ended. The next
+// service knows the request, so repeating it makes no second Thread.
+func TestCreateRequestIDIsKnownAfterARestart(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	req := CreateRequest{Provider: "fake", ProjectID: addProject(t, m, t.TempDir()), RequestID: mustUUID(t)}
+	first, err := m.Create(req)
+	noErr(t, err)
+	_, err = m.Rename(first.ID, "kept") // A later save keeps the request too.
+	noErr(t, err)
+	noErr(t, m.Shutdown(t.Context()))
+
+	m = startManager(t, st, prov)
+	again, err := m.Create(req)
+	if err != nil || again.ID != first.ID || len(m.List()) != 1 {
+		t.Fatalf("repeated create = %+v, %v with %d threads; want thread %s alone", again, err, len(m.List()), first.ID)
+	}
+}
