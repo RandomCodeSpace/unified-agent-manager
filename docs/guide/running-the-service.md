@@ -15,7 +15,7 @@ covers:
   - internal/web/sent_prompt.go
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
-  - web/packages/ui/src/components/HealthSettings.tsx
+  - web/packages/ui/src/components/settings/health.tsx
   - web/e2e/act-restart.spec.ts
   - web/e2e/settings-health.spec.ts
   - web/e2e/shell-restart.spec.ts

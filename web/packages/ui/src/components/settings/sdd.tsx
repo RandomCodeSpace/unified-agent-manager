@@ -1,15 +1,14 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../api';
-import { FIRST_KEY, specToolAvailable } from '../lib/spec';
-import { OrgSourceChip } from './spec/OrgFiles';
-import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from './spec/StepAgents';
-import { Note } from './common';
-import { SddExtensions } from './SddExtensions';
-import { Row } from './TaskDefaults';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Switch } from './ui/switch';
-import { Textarea } from './ui/textarea';
+import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../../api';
+import { FIRST_KEY, specToolAvailable } from '../../lib/spec';
+import { useApp, Note } from '../common';
+import { OrgSourceChip } from '../spec/OrgFiles';
+import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from '../spec/StepAgents';
+import { SddExtensions } from '../SddExtensions';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Textarea } from '../ui/textarea';
+import { Section, SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 
 type SddKey = 'sdd_speckit_constitution' | 'sdd_speckit_catalogs' | 'sdd_openspec_config';
 
@@ -220,29 +219,23 @@ function IssuesSwitch({
 }: Readonly<{ on: boolean; onSave: (patch: SettingsPatch) => Promise<string | null> }>) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = 'Start specs from GitLab issues';
   return (
     <div className="flex flex-col gap-2 border-t border-hairline pt-4">
-      <Row
+      <SwitchRow
         id="sdd-gitlab-issues"
-        label={label}
+        label="Start specs from GitLab issues"
         helpVisible
         help="Uses glab for the Project's GitLab host. UAM reads one issue when you give its number, with one glab call. It never lists or searches issues, and never writes to them."
-      >
-        <Switch
-          aria-label={label}
-          aria-describedby="sdd-gitlab-issues-help"
-          checked={on}
-          disabled={saving}
-          onCheckedChange={(sdd_gitlab_issues) => {
-            setSaving(true);
-            void onSave({ sdd_gitlab_issues }).then((refused) => {
-              setSaving(false);
-              setError(refused);
-            });
-          }}
-        />
-      </Row>
+        checked={on}
+        disabled={saving}
+        onChange={(sdd_gitlab_issues) => {
+          setSaving(true);
+          void onSave({ sdd_gitlab_issues }).then((refused) => {
+            setSaving(false);
+            setError(refused);
+          });
+        }}
+      />
       {error && (
         <Note tone="error" role="alert">
           {error}
@@ -266,20 +259,15 @@ function AutoRunSwitch({
   };
   return (
     <section aria-label="Start the next step by itself" className="flex flex-col gap-2 border-t border-hairline pt-4">
-      <Row
+      <SwitchRow
         id="sdd-auto-run"
         label="Start the next step by itself"
         helpVisible
         help="When a guided step ends, Allow all starts the next one. Assisted asks the Decision model whether the step left a question for you, and waits only then, saying why. Safe always waits. A blocker, a question from the agent, a queued message or Stop always pauses. Hold in the step row keeps a Thread waiting until you resume. Off by default."
-      >
-        <Switch
-          aria-label="Start the next step by itself"
-          aria-describedby="sdd-auto-run-help"
-          checked={on}
-          disabled={saving}
-          onCheckedChange={(next) => void change(next)}
-        />
-      </Row>
+        checked={on}
+        disabled={saving}
+        onChange={(next) => void change(next)}
+      />
       {error && (
         <Note tone="error" role="alert">
           {error}
@@ -308,23 +296,17 @@ function StepAgentsSettings({
       setError(refused);
     });
   };
-  const label = 'Send steps to agents';
   return (
     <section aria-labelledby="sdd-step-agents-label" className="flex flex-col gap-3 border-t border-hairline pt-4">
-      <Row
+      <SwitchRow
         id="sdd-step-agents"
-        label={label}
+        label="Send steps to agents"
         helpVisible
         help="When on, UAM adds one line to a step it sends, naming the agent below. Copilot decides sends the step alone."
-      >
-        <Switch
-          aria-label={label}
-          aria-describedby="sdd-step-agents-help"
-          checked={on}
-          disabled={saving}
-          onCheckedChange={(sdd_step_agents) => save({ sdd_step_agents })}
-        />
-      </Row>
+        checked={on}
+        disabled={saving}
+        onChange={(sdd_step_agents) => save({ sdd_step_agents })}
+      />
       {(error || listError) && (
         <Note tone="error" role="alert">
           {error || listError}
@@ -372,20 +354,15 @@ function ExtensionStepsSwitch({
   };
   return (
     <section aria-label="Spec Kit extension steps" className="flex flex-col gap-2 border-t border-hairline pt-4">
-      <Row
+      <SwitchRow
         id="sdd-extension-steps"
         label="Show extension hooks and commands"
         helpVisible
         help="A Spec Kit Thread lists the hooks its extensions add to a step in the turn's steps, not in the reply, and More steps next to the next step runs an offered hook or an extension's own commands. Off by default."
-      >
-        <Switch
-          aria-label="Show extension hooks and commands"
-          aria-describedby="sdd-extension-steps-help"
-          checked={on}
-          disabled={saving}
-          onCheckedChange={change}
-        />
-      </Row>
+        checked={on}
+        disabled={saving}
+        onChange={change}
+      />
       {error && (
         <Note tone="error" role="alert">
           {error}
@@ -415,20 +392,15 @@ function SpecsRepoSwitch({
   };
   return (
     <section aria-label="Specs repos" className="flex flex-col gap-2 border-t border-hairline pt-4">
-      <Row
+      <SwitchRow
         id="sdd-specs-repo"
         label="Allow a specs repo"
         helpVisible
         help="Let a Project keep its specs in a separate git checkout, which several Projects can share. Off: every Project keeps its specs in its own repo, as today. Off by default."
-      >
-        <Switch
-          aria-label="Allow a specs repo"
-          aria-describedby="sdd-specs-repo-help"
-          checked={on}
-          disabled={saving}
-          onCheckedChange={change}
-        />
-      </Row>
+        checked={on}
+        disabled={saving}
+        onChange={change}
+      />
       {error && (
         <Note tone="error" role="alert">
           {error}
@@ -552,5 +524,90 @@ export function SddSettings({
       )}
       {speckit && <SddExtensions initialProject={project} onSave={onSave} />}
     </>
+  );
+}
+
+/** Search words for SDD's first-step texts. */
+const FIRST_STEP_WORDS = 'setup prompt text constitution explore';
+
+export function searchSdd(add: AddSetting, { settings }: SearchSources) {
+  const speckitShown = specToolAvailable(settings, 'speckit');
+  const openspecShown = specToolAvailable(settings, 'openspec');
+  const sddField = (id: string, label: string, aliases: string, value?: string) =>
+    add('sdd', id, label, aliases, value || 'None');
+  if (settings.spec_tools !== false)
+    add(
+      'sdd',
+      'sdd-step-agents',
+      'Send steps to agents',
+      'step agents custom agent subagent reviewer implementer',
+      !!settings.sdd_step_agents,
+    );
+  if ((speckitShown || openspecShown) && settings.spec_auto_run !== undefined)
+    add(
+      'sdd',
+      'sdd-auto-run',
+      'Start the next step by itself',
+      'spec kit openspec auto run next step hold resume decision model',
+      settings.spec_auto_run,
+    );
+  if (speckitShown) {
+    sddField(
+      'sdd-speckit-constitution',
+      'Constitution',
+      'spec kit speckit org file',
+      settings.sdd_speckit_constitution,
+    );
+    sddField(
+      'sdd-speckit-catalogs',
+      'Extension catalogs',
+      'spec kit speckit org file yml',
+      settings.sdd_speckit_catalogs,
+    );
+    if (settings.sdd_speckit_first_existing !== undefined) {
+      add('sdd', 'sdd-speckit-first-existing', 'Spec Kit first step for existing code', FIRST_STEP_WORDS);
+      add('sdd', 'sdd-speckit-first-new', 'Spec Kit first step for a new project', FIRST_STEP_WORDS);
+    }
+    add(
+      'sdd',
+      'sdd-extension-steps',
+      'Show extension hooks and commands',
+      'spec kit speckit hooks more steps',
+      !!settings.sdd_extension_steps,
+    );
+    add('sdd', 'sdd-extensions-title', 'Spec Kit extensions', 'install remove catalog marketplace');
+  }
+  if (openspecShown) {
+    sddField(
+      'sdd-openspec-config',
+      'OpenSpec project config',
+      'org file yaml context rules',
+      settings.sdd_openspec_config,
+    );
+    if (settings.sdd_openspec_first_existing !== undefined) {
+      add('sdd', 'sdd-openspec-first-existing', 'OpenSpec first step for existing code', FIRST_STEP_WORDS);
+      add('sdd', 'sdd-openspec-first-new', 'OpenSpec first step for a new project', FIRST_STEP_WORDS);
+    }
+  }
+}
+
+export function SddPage({
+  saveChecked,
+  project,
+}: Readonly<
+  Pick<SettingsSave, 'saveChecked'> & {
+    /** The Project the extensions list opens on (Manage in the Feature panel and Project settings). */
+    project?: string;
+  }
+>) {
+  const { settings } = useApp();
+  return (
+    <Section
+      id="sdd"
+      title="SDD"
+      subtitle="Spec-driven development with the Spec Kit and OpenSpec CLIs installed on this machine."
+    >
+      <SddSettings settings={settings} onSave={saveChecked} project={project} />
+    </Section>
   );
 }

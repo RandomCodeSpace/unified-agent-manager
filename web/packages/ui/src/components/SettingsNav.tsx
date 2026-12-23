@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-rea
 import { Fragment, useId, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import { Dot, Note, useScrolled } from './common';
-import { onListKeyDown } from './Sidebar';
+import { onListKeyDown } from './sidebar/keys';
 import { rowClass } from './ui/button';
 import { Input } from './ui/input';
 

@@ -17,6 +17,7 @@ covers:
   - web/e2e/settings*.spec.ts
   - web/packages/ui/src/components/Settings.tsx
   - web/packages/ui/src/components/SettingsNav.tsx
+  - web/packages/ui/src/components/settings/
   - web/packages/ui/src/components/OutputStyles.tsx
 ---
 

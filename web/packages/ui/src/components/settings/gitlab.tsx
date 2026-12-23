@@ -1,20 +1,21 @@
 import { Check, RefreshCw } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useApi } from '../ApiContext';
+import { useApi } from '../../ApiContext';
 import {
   describeError,
   type GitLabAuthSource,
   type GitLabHostPatch,
   type GitLabHostSetting,
   type GitLabStatus,
-} from '../api';
-import { dateTime, Note, Skeleton } from './common';
-import { Field } from './TaskDefaults';
-import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import { Input } from './ui/input';
-import { Select } from './ui/select';
-import { Switch } from './ui/switch';
+} from '../../api';
+import { useApp, dateTime, Note, Skeleton } from '../common';
+import { Field } from '../TaskDefaults';
+import { Button } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { Input } from '../ui/input';
+import { Select } from '../ui/select';
+import { Switch } from '../ui/switch';
+import { Section, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 
 const SOURCES = [
   { value: 'auto', label: 'Auto' },
@@ -359,5 +360,37 @@ export function GitLabSettings({
         </div>
       )}
     </div>
+  );
+}
+
+export function searchGitLab(add: AddSetting, { settings }: SearchSources) {
+  add('gitlab', 'gitlab-auto', 'Automatic investigation', 'failed pipelines', !!settings.gitlab_auto_investigate);
+}
+
+export function GitLabPage({ saving, save, saveList }: Readonly<Omit<SettingsSave, 'saveChecked'>>) {
+  const { settings, loaded } = useApp();
+  return (
+    <Section id="gitlab" title="GitLab">
+      <GitLabSettings
+        automatic={
+          loaded
+            ? {
+                on: !!settings.gitlab_auto_investigate,
+                saving,
+                onChange: (gitlab_auto_investigate) => void save({ gitlab_auto_investigate }),
+              }
+            : undefined
+        }
+        hosts={
+          loaded
+            ? {
+                list: settings.gitlab_hosts ?? [],
+                saving,
+                onSave: (gitlab_hosts) => saveList({ gitlab_hosts }, 'the GitLab hosts'),
+              }
+            : undefined
+        }
+      />
+    </Section>
   );
 }

@@ -606,7 +606,7 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
   // "Needs you" is only the aggregate count, never one Thread's state.
   for (const file of [
     'components/common/status.tsx',
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     'components/StatusLine.tsx',
     'components/SubagentView.tsx',
     'lib/tasks.ts',
@@ -616,8 +616,8 @@ test('"Input" is no Thread state label: waiting states read Needs answer or Need
     assert.doesNotMatch(src, /'Input'/, file);
     assert.doesNotMatch(src, /\bInput: \{/, file);
     // The inbox buttons show the aggregate. Only individual rows must use the specific state.
-    const rows = file === 'components/Sidebar.tsx' ? src.slice(src.indexOf('function RowState(')) : src;
-    if (file === 'components/Sidebar.tsx') assert.match(rows, /<StateLabel/);
+    const rows = file === 'components/sidebar/row.tsx' ? src.slice(src.indexOf('function RowState(')) : src;
+    if (file === 'components/sidebar/row.tsx') assert.match(rows, /<StateLabel/);
     assert.doesNotMatch(rows, /'Needs you'/, file);
   }
 });

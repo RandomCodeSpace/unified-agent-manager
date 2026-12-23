@@ -1,7 +1,17 @@
-import { useApi } from '../ApiContext';
+import { Fragment, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { useCallback, useContext, useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { describeError, taskName, type UtilityCall, type UtilityLog } from '../api';
+import { useApi } from '../../ApiContext';
+import {
+  describeError,
+  taskName,
+  type Model,
+  type ProviderInfo,
+  type Settings,
+  type UtilityCall,
+  type UtilityLog,
+} from '../../api';
+import { modelCostLine, formatCredits } from '../../lib/cost';
+import { UTILITY_NONE, cheapestLabel, modelChoices } from '../../lib/models';
 import {
   byDay,
   clockText,
@@ -15,18 +25,26 @@ import {
   resumeText,
   sizeText,
   tokenText,
-} from '../lib/utility';
-import { cn } from '../lib/cn';
-import { formatCredits } from '../lib/cost';
-import { Note, Num, Skeleton } from './common';
-import { Row } from './TaskDefaults';
-import { TaskList } from './taskActions';
-import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import { Collapse } from './ui/collapse';
-import { Input } from './ui/input';
-import { Switch } from './ui/switch';
-import { HelpTip } from './ui/tooltip';
+} from '../../lib/utility';
+import { cn } from '../../lib/cn';
+import { useApp, Note, Num, Skeleton } from '../common';
+import { choiceLabel, Row } from '../TaskDefaults';
+import { TaskList } from '../taskActions';
+import { Select } from '../ui/select';
+import { Button } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { Collapse } from '../ui/collapse';
+import { HelpTip } from '../ui/tooltip';
+import {
+  PendingSection,
+  Section,
+  SwitchRow,
+  NumberRow,
+  type AddSetting,
+  type Catalog,
+  type SearchSources,
+  type SettingsSave,
+} from './parts';
 
 /** How often the open section reads today's count and the newest calls again. */
 const REFRESH_MS = 15000;
@@ -120,7 +138,6 @@ export function BackgroundAI({
   const [next, setNext] = useState<number | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [older, setOlder] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [logRead, setLogRead] = useState(false);
   const shown = useRef<{ calls: UtilityCall[]; next: number | undefined }>({ calls: [], next: undefined });
@@ -171,18 +188,6 @@ export function BackgroundAI({
     } finally {
       setOlder(false);
     }
-  }
-
-  const limit = log?.today.limit ?? limitSetting;
-  const value = draft ?? (limit === undefined ? '' : String(limit));
-  const parsed = Number(value);
-  const valid = value.trim() !== '' && Number.isInteger(parsed) && parsed >= 0;
-  async function save(e: SubmitEvent) {
-    e.preventDefault();
-    if (!valid) return;
-    await onSaveLimit(parsed);
-    setDraft(null);
-    refresh();
   }
 
   if (!log) {
@@ -246,50 +251,23 @@ export function BackgroundAI({
           </Note>
         )}
       </div>
-      {/* A Settings row like the others: the label in the label column, the field and its Save together beside it. */}
-      <form aria-label="Daily limit" onSubmit={(e) => void save(e)}>
-        <Row
-          id="utility-limit"
-          label="Daily limit (calls)"
-          htmlFor="utility-limit-input"
-          help="0 turns Background AI off. The count starts again at midnight on the server."
-        >
-          <Input
-            id="utility-limit-input"
-            className="w-28"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            step={1}
-            aria-describedby="utility-limit-help"
-            aria-invalid={!valid || undefined}
-            disabled={saving || unlimited}
-            value={value}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            disabled={saving || unlimited || !valid || parsed === limit}
-          >
-            Save
-          </Button>
-        </Row>
-      </form>
-      <Row
+      <NumberRow
+        id="utility-limit"
+        name="Daily limit"
+        label="Daily limit (calls)"
+        help="0 turns Background AI off. The count starts again at midnight on the server."
+        value={log.today.limit}
+        disabled={saving || unlimited}
+        onSave={(limit) => onSaveLimit(limit).then(refresh)}
+      />
+      <SwitchRow
         id="utility-unlimited"
         label="No daily limit"
         help="Background AI calls run without a daily count. The limit above is kept for when you turn this off."
-      >
-        <Switch
-          aria-label="No daily limit"
-          aria-describedby="utility-unlimited-help"
-          checked={unlimited}
-          disabled={saving}
-          onCheckedChange={(on) => void onSaveUnlimited(on).then(refresh)}
-        />
-      </Row>
+        checked={unlimited}
+        disabled={saving}
+        onChange={(on) => void onSaveUnlimited(on).then(refresh)}
+      />
       <div className="flex flex-col gap-1">
         {error && (
           <Note tone="error" role="alert">
@@ -347,5 +325,182 @@ export function BackgroundAI({
         </Collapse>
       </div>
     </>
+  );
+}
+
+const UTILITY_HELP =
+  "The model UAM uses to title new threads, suggest replies, name subagents and branches, write memory notes, convert diagrams and investigate failed GitLab pipelines. Utility calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
+
+/** The Utility model menu of one provider: Cheapest (the default), None, then its visible models with their prices. */
+function UtilitySelect({
+  provider: p,
+  settings,
+  saving,
+  describedBy,
+  onSave,
+}: Readonly<{
+  provider: ProviderInfo;
+  settings: Settings;
+  saving: boolean;
+  describedBy: string;
+  onSave: (patch: Partial<Settings>) => void;
+}>) {
+  const current = settings.title_model?.[p.name] ?? '';
+  const choices = modelChoices(p.models, settings.hidden_models?.[p.name], current === UTILITY_NONE ? '' : current);
+  const cost = (m: Model) => (p.capabilities.usage ? modelCostLine(m) : '');
+  const cheapest = p.models.find((m) => m.id === p.cheapest_model);
+  return (
+    <Select
+      id={`utility-model-${p.name}`}
+      aria-label={`${p.display_name} utility model`}
+      aria-describedby={describedBy}
+      value={current}
+      disabled={saving}
+      className="sm:w-72"
+      items={[
+        { value: '', label: cheapestLabel(p), description: cheapest && cost(cheapest) },
+        { value: UTILITY_NONE, label: 'None (no utility AI)' },
+        ...choices.map(({ model, note }) => ({
+          value: model.id,
+          label: choiceLabel(model.name, note),
+          description: cost(model),
+          hidden: !!note,
+        })),
+      ]}
+      onValueChange={(id) => onSave({ title_model: { ...settings.title_model, [p.name]: id } })}
+    />
+  );
+}
+
+/** The Utility model's name for a provider's choice: None, a model by ID (its name when the catalog lists it), or Cheapest. */
+export function utilityModelName(utility: ProviderInfo, choice: string): string {
+  if (choice === UTILITY_NONE) return 'None';
+  if (choice) return utility.models.find((m) => m.id === choice)?.name ?? choice;
+  return cheapestLabel(utility);
+}
+
+/** The providers whose models can be the Utility model. */
+export const titledProviders = (meta: Catalog) => (meta?.providers ?? []).filter((p) => p.capabilities.titles);
+
+export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSources) {
+  for (const p of titledProviders(meta)) {
+    const choice = settings.title_model?.[p.name] ?? '';
+    add(
+      'background-ai',
+      `utility-model-${p.name}`,
+      `${p.display_name} utility model`,
+      'titles drafts',
+      utilityModelName(p, choice),
+      [
+        cheapestLabel(p),
+        'None (no utility AI)',
+        ...modelChoices(p.models, settings.hidden_models?.[p.name], choice)
+          .filter((m) => !m.note)
+          .map((m) => m.model.name),
+      ],
+    );
+  }
+  add('background-ai', 'utility-limit-input', 'Daily limit (calls)', 'budget credits');
+  add('background-ai', 'utility-unlimited', 'No daily limit', 'unlimited budget', !!settings.utility_unlimited);
+  add(
+    'background-ai',
+    'retitle-threads',
+    'Retitle Threads as they change',
+    'title rename decision',
+    !!settings.retitle_threads,
+  );
+}
+
+export function BackgroundAIPage({
+  saving,
+  save,
+  onPaused,
+  onPausedPurposes,
+}: Readonly<
+  Pick<SettingsSave, 'saving' | 'save'> & {
+    onPaused: (paused: boolean) => void;
+    onPausedPurposes: (purposes: string[], resetsAt: string) => void;
+  }
+>) {
+  const { settings, meta, metaError, loaded } = useApp();
+  const catalogPending = !meta && !metaError;
+  const titled = titledProviders(meta);
+  return (
+    loaded && (
+      <>
+        {/* One provider (the usual case): the card's title labels its select and the provider is the secondary line; several get a row each, named by provider. */}
+        {catalogPending ? (
+          <PendingSection id="utility" title="Utility model" label="" />
+        ) : (
+          titled.length > 0 && (
+            <Section
+              id="utility"
+              title="Utility model"
+              help={titled.length === 1 ? UTILITY_HELP : undefined}
+              subtitle={titled.length === 1 ? titled[0].display_name : undefined}
+              control={
+                titled.length === 1 ? (
+                  <UtilitySelect
+                    provider={titled[0]}
+                    settings={settings}
+                    saving={saving}
+                    describedBy="utility-help"
+                    onSave={(patch) => void save(patch)}
+                  />
+                ) : undefined
+              }
+            >
+              {titled.length === 1 && titled[0].utility_note && (
+                <Note tone="warn" role="status">
+                  {titled[0].utility_note}
+                </Note>
+              )}
+              {titled.length > 1 &&
+                titled.map((p) => (
+                  <Fragment key={p.name}>
+                    <Row id={`utility-${p.name}`} label={p.display_name} help={UTILITY_HELP}>
+                      <UtilitySelect
+                        provider={p}
+                        settings={settings}
+                        saving={saving}
+                        describedBy={`utility-${p.name}-help`}
+                        onSave={(patch) => void save(patch)}
+                      />
+                    </Row>
+                    {p.utility_note && (
+                      <Note tone="warn" role="status">
+                        {p.utility_note}
+                      </Note>
+                    )}
+                  </Fragment>
+                ))}
+            </Section>
+          )
+        )}
+        <Section
+          id="background-ai"
+          title="Background AI"
+          help="UAM's own AI calls on the Utility model: thread titles, suggested replies, and agent, skill and hook drafts. Each one costs AI credits. Every call is kept here for 30 days."
+        >
+          <SwitchRow
+            id="retitle-threads"
+            label="Retitle Threads as they change"
+            help="Every third reply, the Decision model checks the title and the Utility model rewrites it when it no longer fits."
+            checked={!!settings.retitle_threads}
+            disabled={saving}
+            onChange={(retitle_threads) => void save({ retitle_threads })}
+          />
+          <BackgroundAI
+            limitSetting={settings.utility_daily_limit}
+            unlimited={!!settings.utility_unlimited}
+            saving={saving}
+            onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })}
+            onSaveUnlimited={(utility_unlimited) => save({ utility_unlimited })}
+            onPaused={onPaused}
+            onPausedPurposes={onPausedPurposes}
+          />
+        </Section>
+      </>
+    )
   );
 }

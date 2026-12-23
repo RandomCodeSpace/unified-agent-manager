@@ -70,7 +70,7 @@ test('under minimal motion the two marks step at most 8 times a second; full mot
 });
 
 test('a Thread row off the sidebar skips layout at its one height, and a collapsed sidebar stops its rings', () => {
-  const sidebar = source('components/Sidebar.tsx');
+  const sidebar = source('components/sidebar/row.tsx');
   assert.match(sidebar, /'h-\[31px\] rounded-xs px-2\.5 py-0 [^']*pointer-coarse:h-11'/);
   assert.match(
     sidebar,
@@ -203,7 +203,7 @@ test('the parent Thread crumb shrinks in a narrow header instead of spilling ove
 // pattern guarantees, false when the pattern must be absent]. A restyle that changes one of these updates this table.
 const LOOKS = [
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /'flex size-\[15px\] shrink-0 items-center justify-center rounded-full bg-canvas text-ink ring-\[1\.5px\] not-first:-ml-1 dark:bg-surface',[^<]*<ModelIcon model=\{b\.model\} className="size-\[11px\]" \/>/,
     "a Thread row's provider marks are 11px in 15px discs that overlap, on the surface tone in dark, and the OpenAI mark takes the text colour",
   ],
@@ -317,27 +317,27 @@ const LOOKS = [
     'the place on the composer row shrinks and never grows to fill it',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /<TaskTitle\s+session=\{session\}\s+className=\{cn\(\s*'max-w-max min-w-0 flex-\[1_1_120px\] truncate'/,
     "a Thread row's title stays on its one line",
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /<TaskTitle\s+session=\{session\}\s+className=\{cn\((?![^)]*line-clamp)[^)]*\)\}/,
     "a Thread row's title never wraps to a second line",
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /<StateLabel(?:(?!\/>)[\s\S])*\bplain\b/,
     'a state on a Thread row is coloured text without a fill',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /const selectedRow =\s*'bg-tint-selected text-ink [^']*'[\s\S]*?selected \? selectedRow : 'group-hover\/row:bg-fill-hover'/,
     'only the open Thread row is tinted; the others tint under the pointer',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /rowClass = cn\(\s*threadRowClass,(?:(?!;)[\s\S])*?(shadow-raised|shadow-float|ring-|bg-raised|\blift\b)/,
     'a Thread row is flat on the rail: no elevation shadow, ring or raised surface',
     false,
@@ -433,23 +433,23 @@ const LOOKS = [
     'the Thread list scrolls in its own box',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/shelf.tsx',
     /<div className="max-h-\[min\(25dvh,15rem\)\] overflow-y-auto overscroll-contain">/,
     'an open shelf (Settled) scrolls on its own within a quarter of the screen, at most 15rem, so the Thread list keeps most of it',
   ],
   [
-    'components/Settings.tsx',
+    'components/settings/parts.tsx',
     /\bborder border-hairline bg-raised p-5\b/,
     'a Settings section draws no card of its own inside the dialog',
     false,
   ],
   [
-    'components/Settings.tsx',
+    'components/settings/parts.tsx',
     /<section hidden=\{hidden\} aria-labelledby=\{`\$\{id\}-title`\} className="flex flex-col gap-4 px-1 \[&_button\[role=combobox\]\]:w-fit \[&_button\[role=combobox\]\]:min-w-40 \[&_button\[role=combobox\]\]:max-w-80"/,
     "a Settings section's selects are as wide as their value, from 160px to at most 320px",
   ],
   [
-    'components/Settings.tsx',
+    'components/settings/browser.tsx',
     /<span aria-hidden="true" className="sm:hidden"> ?System ?<\/span><span className="max-sm:sr-only">\{label\}<\/span>/,
     'Motion reads System on a phone, where four segments share the width, and keeps the name Match system',
   ],
@@ -484,17 +484,17 @@ const LOOKS = [
     "the Usage footer's Estimates takes a 24px press, 44px to a touch",
   ],
   [
-    'components/WorktreesSettings.tsx',
+    'components/settings/worktrees.tsx',
     /className="relative flex min-w-0 [^"]*\bafter:-inset-y-1 [^"]*pointer-coarse:after:-inset-y-3"[^]*?<span className="min-w-0 truncate">\{w\.thread \|\| 'New thread'\}/,
     "a worktree's Thread link takes a 24px press, 44px to a touch, its name truncating inside so the hit area is not clipped",
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /if \(compact\) \{\s*rowClass = cn\((?:(?!\}\s*else)[\s\S])*!selected && cn\('text-muted'/,
     'a shelf row is quiet by colour',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/row.tsx',
     /if \(compact\) \{\s*rowClass = cn\((?:(?!\}\s*else)[\s\S])*\bopacity-/,
     'a shelf row is never quiet by opacity, so its title keeps AA',
     false,
@@ -576,22 +576,22 @@ const LOOKS = [
     "the conversation's focus mark shows only for keyboard focus, as a 1px line inside its box, so the header and the pane edge do not clip it",
   ],
   [
-    'components/WorktreesSettings.tsx',
+    'components/settings/worktrees.tsx',
     /const card = '(?![^']*(?:bg-raised|shadow-|border))[^']*'/,
     'Projects & worktrees draws no card of its own inside the dialog, as the other Settings pages',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/toggle.tsx',
     /data-badge="working"\s+className=\{cn\(\s*iconBadgeClass,\s*'border border-activity bg-rail text-activity'/,
     'the rail counts differ in shape: Working is a ring',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/controls.tsx',
     /className=\{cn\(iconBadgeClass, 'bg-attention-fill text-on-attention-fill', rail && '-top-2\.5'\)\}/,
     'the rail counts differ in shape: Needs you is a filled circle',
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/controls.tsx',
     /'flex h-4\.5 min-w-4\.5 shrink-0 items-center justify-center rounded-\[4px\] bg-positive /,
     'the rail counts differ in shape: Can settle is a square',
   ],
@@ -632,7 +632,7 @@ const LOOKS = [
     "on a phone a Settings page's values take two lines before they are cut",
   ],
   [
-    'components/Sidebar.tsx',
+    'components/sidebar/controls.tsx',
     /rail \? 'absolute -top-2\.5 right-1 h-4 min-w-4 after:inset-x-0' : 'relative -mt-1 -ml-1 self-start after:left-0 after:-right-1\.5'/,
     "the can-settle count's tap area reaches 24px wide on the side away from New thread",
   ],

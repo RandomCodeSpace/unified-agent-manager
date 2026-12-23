@@ -14,8 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { useApi } from '../ApiContext';
-import { describeError, isStatus, type BackupItem, type BackupPreview, type BackupRun, type Backups } from '../api';
+import { useApi } from '../../ApiContext';
+import { describeError, isStatus, type BackupItem, type BackupPreview, type BackupRun, type Backups } from '../../api';
 import {
   backupEventsFor,
   backupSize,
@@ -33,18 +33,19 @@ import {
   runTitle,
   seenImport,
   unmapped,
-} from '../lib/backups';
-import { cn } from '../lib/cn';
-import { Note, Skeleton, useApp } from './common';
-import type { SettingsPage } from './SettingsNav';
-import { AlertDialog, useConfirm } from './ui/dialog';
-import { Button, buttonVariants, corner } from './ui/button';
-import { Checkbox } from './ui/checkbox';
-import { Input } from './ui/input';
-import { Menu } from './ui/menu';
-import { Meter } from './ui/meter';
+} from '../../lib/backups';
+import { cn } from '../../lib/cn';
+import { Note, Skeleton, useApp } from '../common';
+import type { SettingsPage } from '../SettingsNav';
+import { AlertDialog, useConfirm } from '../ui/dialog';
+import { Button, buttonVariants, corner } from '../ui/button';
+import { Checkbox } from '../ui/checkbox';
+import { Input } from '../ui/input';
+import { Menu } from '../ui/menu';
+import { Meter } from '../ui/meter';
+import { PendingSection, Section } from './parts';
 
-const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
+const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
 /** The page's subtitle under its title and switch. */
 export const BACKUPS_SUBTITLE =
@@ -1333,5 +1334,22 @@ function ProjectFolders({
         );
       })}
     </div>
+  );
+}
+
+export function BackupsPage({ open }: Readonly<{ open: (id: SettingsPage) => void }>) {
+  const { settings, loaded } = useApp();
+  return loaded ? (
+    <BackupsSettings
+      enabled={!!settings.backups}
+      onOpenPage={open}
+      page={(body) => (
+        <Section id="backups" title="Backups" subtitle={BACKUPS_SUBTITLE}>
+          {body}
+        </Section>
+      )}
+    />
+  ) : (
+    <PendingSection id="backups" title="Backups" label="Loading settings…" />
   );
 }

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, ApiError, type Health } from '../../src/api';
-import { HealthSettings } from '../../src/components/HealthSettings';
+import { HealthSettings } from '../../src/components/settings/health';
 import * as assist from '../../src/lib/assist';
 import { renderApp } from './render';
 
