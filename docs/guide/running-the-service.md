@@ -12,6 +12,7 @@ covers:
   - internal/web/health_report.go
   - internal/web/sign_ins.go
   - internal/web/resume.go
+  - internal/web/sent_prompt.go
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
   - web/packages/ui/src/components/HealthSettings.tsx
@@ -144,6 +145,12 @@ are interrupted and do not return to the queue.
 A Thread is also **Interrupted** when its turn had ended but its
 subagents or background commands still ran. The last turn's line names
 them. A crash or a reboot has the same result as a stop.
+
+If UAM stops while it hands a message to the agent, the next start looks
+for the message in the saved Copilot conversation. A message that arrived
+counts as sent. One that did not is first in the paused queue. UAM never
+does both. If the conversation cannot be read, the message stays
+undecided until UAM can read it, for example when you open the Thread.
 
 Your next prompt reopens the saved Copilot conversation. If UAM cannot
 restore the recorded model, effort and context size, it reports the

@@ -640,6 +640,10 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.childEndLocked(s, SessionSummary{Stage: StageActive, State: StateWorking}, m.summaryLocked(s))
 	}
 	for _, s := range loaded {
+		if s.unconfirmed != nil {
+			// The record says whether the message uam was sending arrived.
+			m.viewHistoryLocked(s)
+		}
 		m.wakeCreatorLocked(s)
 	}
 	m.mu.Unlock()

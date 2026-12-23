@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -148,8 +147,8 @@ func TestLoadedQueueKeepsOnlyWellFormedOwnerPrompts(t *testing.T) {
 		many = append(many, QueuedPrompt{RequestID: mustUUID(t), Text: "x"})
 	}
 	saved, _ = json.Marshal(many)
-	if got := loadedQueue(saved); len(got) != maxQueue {
-		t.Fatalf("loaded %d prompts, want %d", len(got), maxQueue)
+	if got := loadedQueue(saved); len(got) != maxQueue+1 {
+		t.Fatalf("loaded %d prompts, want %d", len(got), maxQueue+1)
 	}
 }
 
@@ -233,48 +232,6 @@ func TestQueuedPromptTakenForSendingSurvivesACrash(t *testing.T) {
 	}
 	if sends := prov2.Last().Sends(); len(sends) != 1 || sends[0] != "B" {
 		t.Fatalf("sends after the resume = %q", sends)
-	}
-}
-
-// A kill after the send reserved the queue's head never sends it again: the
-// ledger answers its request, and the saved queue no longer holds it.
-func TestQueuedPromptReservedBeforeACrashIsNotSentAgain(t *testing.T) {
-	t.Parallel()
-	m, prov, st := newTestManager(t)
-	sum, conv := busySession(t, m, prov)
-	b := mustUUID(t)
-	mustSubmit(t, m, sum.ID, "B", b, ModeQueue, SubmissionQueued)
-	sending, release := make(chan struct{}), make(chan struct{})
-	defer close(release)
-	conv.SetSendHook(func(ctx context.Context, prompt string) error {
-		if prompt == "B" {
-			close(sending)
-			select {
-			case <-release:
-			case <-ctx.Done():
-			}
-		}
-		return nil
-	})
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	select {
-	case <-sending:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the queued prompt was not sent")
-	}
-	noErr(t, m.flush())
-	prov2 := agenttest.NewProvider("fake", allCaps)
-	prov2.AddConversation(sum.ConversationID, nil)
-	m2 := startManager(t, crashCopy(t, st), prov2)
-	if d := detail(t, m2, sum.ID); len(d.Queue) != 0 {
-		t.Fatalf("after the crash: queue %q", queueTexts(d))
-	}
-	if sub, err := m2.Submit(sum.ID, PromptRequest{Text: "B", RequestID: b, Mode: ModeQueue}); err != nil || sub.Status != SubmissionUncertain {
-		t.Fatalf("retry after the crash = %+v, %v", sub, err)
-	}
-	noErr(t, m2.ResumeQueue(sum.ID))
-	if opens := prov2.Opens(); len(opens) != 0 {
-		t.Fatalf("the reserved prompt was sent again: %d opens", len(opens))
 	}
 }
 

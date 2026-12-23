@@ -130,6 +130,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
+	m.awaitConfirmed(s)
 	m.mu.Lock()
 	if sub, ok := s.findRequest(reqID); ok {
 		m.mu.Unlock()
@@ -463,7 +464,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 
-	reserveErr := m.reservePrompt(s, reqID)
+	reserveErr := m.reservePrompt(s, reqID, m.sentPromptOf(s, in, uploads, reqID, false))
 	err = reserveErr
 	if err == nil {
 		// Saving the reservation gave a Stop time too. This is the last
@@ -612,7 +613,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 	if err != nil {
 		return Submission{}, err
 	}
-	if err := m.reservePrompt(s, reqID); err != nil {
+	if err := m.reservePrompt(s, reqID, m.sentPromptOf(s, in, uploads, reqID, true)); err != nil {
 		return Submission{}, errNotReserved(err)
 	}
 	m.mu.Lock()
@@ -692,16 +693,10 @@ func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pau
 	sub := Submission{RequestID: reqID, Status: status, Error: msg, Time: m.now()}
 	m.mu.Lock()
 	before := m.summaryLocked(s)
-	s.remember(sub)
-	// Another Thread's message is not the owner's: the composer never shows
-	// its outcome.
-	if !isPeerRequest(reqID) {
-		s.ledgerLocked(reqID, &sub)
-		last := sub
-		s.last = &last
-		m.broadcastLocked("submission", s.id, func(seq uint64) any {
-			return submissionEvent{Seq: seq, SessionID: s.id, Submission: sub}
-		})
+	m.noteSubmissionLocked(s, sub)
+	if s.sent != nil && s.sent.RequestID == reqID && (status == SubmissionAccepted || !m.closed) {
+		// What a stopping service cut off is decided at the next start.
+		s.sent = nil
 	}
 	if pauseQueue && status != SubmissionAccepted {
 		m.pauseQueueLocked(s)
@@ -716,12 +711,34 @@ func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pau
 	return sub
 }
 
+// noteSubmissionLocked keeps sub as its request's outcome and, unless it is
+// another Thread's message, as the owner's last one: the composer never shows
+// another Thread's. The caller holds mu.
+func (m *Manager) noteSubmissionLocked(s *webSession, sub Submission) {
+	s.remember(sub)
+	if isPeerRequest(sub.RequestID) {
+		return
+	}
+	s.ledgerLocked(sub.RequestID, &sub)
+	last := sub
+	s.last = &last
+	m.broadcastSubmissionLocked(s, sub)
+}
+
+func (m *Manager) broadcastSubmissionLocked(s *webSession, sub Submission) {
+	m.broadcastLocked("submission", s.id, func(seq uint64) any {
+		return submissionEvent{Seq: seq, SessionID: s.id, Submission: sub}
+	})
+}
+
 // reservePrompt saves reqID as uncertain before the provider is contacted, as
 // executeCommand does for commands: a retry after a crash is answered from the
-// record instead of being sent again. An error means nothing is reserved and
-// nothing may be sent. A peer message is not reserved: it is never retried by
-// its request ID, and a restart ends it as interrupted (loadPairsLocked).
-func (m *Manager) reservePrompt(s *webSession, reqID string) error {
+// record instead of being sent again. sent, the message itself when it is the
+// owner's, is saved with it, for the next start to decide on (sent_prompt.go).
+// An error means nothing is reserved and nothing may be sent. A peer message
+// is not reserved: it is never retried by its request ID, and a restart ends it
+// as interrupted (loadPairsLocked).
+func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt) error {
 	if strings.HasPrefix(reqID, specRequestPrefix) {
 		// A spec step's sending mark is saved before the send: a restart
 		// holds a step that may have gone (loadSpec).
@@ -733,6 +750,9 @@ func (m *Manager) reservePrompt(s *webSession, reqID string) error {
 	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "prompt outcome has not been confirmed; it will not be repeated", Time: m.now()}
 	m.mu.Lock()
 	s.ledgerLocked(reqID, &reserved)
+	// A message still undecided stays uncertain: its record could not be
+	// read, and the conversation goes on without it.
+	s.sent, s.unconfirmed = sent, nil
 	// Only saved: viewers hear the outcome, not the reservation.
 	m.dirty[s.id] = struct{}{}
 	m.mu.Unlock()
@@ -751,6 +771,7 @@ func (m *Manager) unreserve(s *webSession, reqID string) {
 	}
 	m.mu.Lock()
 	s.ledgerLocked(reqID, nil)
+	s.sent = nil
 	m.persistLocked(s)
 	m.mu.Unlock()
 }

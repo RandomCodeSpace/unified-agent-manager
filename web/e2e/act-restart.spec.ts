@@ -227,3 +227,72 @@ test('subagents still running after their turn: a restart names them and marks t
     await own.stop();
   }
 });
+
+test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  model.reply('the message on its way', 'Answered the message.');
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    // The state a crash leaves while the provider has a message: its turn runs, its outcome is not known.
+    const cut = (requestId: string, sentAt: string) => () => {
+      const file = path.join(own.root, 'config', 'sessions.json');
+      const state = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+        sessions: Record<string, { web: { model: string } & Record<string, unknown> }>;
+      };
+      for (const { web } of Object.values(state.sessions))
+        Object.assign(web, {
+          turn: 'working',
+          command_submissions: [{ request_id: requestId, status: 'uncertain', time: sentAt }],
+          sent_prompt: {
+            request_id: requestId,
+            text: 'the message on its way',
+            queued_at: sentAt,
+            sent_at: sentAt,
+            settings: { model: web.model, effort: '', context_size: 'default' },
+          },
+        });
+      fs.writeFileSync(file, JSON.stringify(state));
+    };
+    const answered = () => model.served().filter((s) => s.fixture === 'reply the message on its way').length;
+    const conv = conversation(page);
+    const resume = page.getByRole('button', { name: 'Resume', exact: true });
+    await openHome(page);
+    await newThread(page, own.project);
+    const before = new Date().toISOString();
+    await send(page, 'the message on its way');
+    await expect(conv.getByText('Answered the message.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+
+    // The journal has it: the turn was cut, nothing waits.
+    await own.restart(cut('11111111-1111-4111-8111-111111111111', before));
+    await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
+    await expect(
+      conv.getByRole('button', { name: /^Interrupted: UAM stopped while this turn was running/ }),
+    ).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    const last = async () => {
+      const [{ id }] = await (await own.context.request.get(`${own.url}/api/sessions`)).json();
+      return (await (await own.context.request.get(`${own.url}/api/sessions/${id}`)).json()).last_submission;
+    };
+    await expect.poll(last).toMatchObject({ request_id: '11111111-1111-4111-8111-111111111111', status: 'accepted' });
+
+    // The same words sent later are not in it: that message waits for the owner.
+    await own.restart(cut('22222222-2222-4222-8222-222222222222', new Date().toISOString()));
+    await expect(resume).toBeVisible({ timeout: 30_000 });
+    await expect(
+      conv.getByRole('button', { name: /^Interrupted: UAM stopped before your last message reached the agent/ }),
+    ).toBeVisible();
+    expect(answered()).toBe(1);
+    await resume.click();
+    await expect(conv.getByText('Answered the message.')).toHaveCount(2);
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(answered()).toBe(2);
+  } finally {
+    await own.stop();
+  }
+});

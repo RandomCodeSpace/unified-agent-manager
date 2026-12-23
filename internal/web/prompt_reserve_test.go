@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -91,7 +92,8 @@ func TestUnreservedPromptIsNotSent(t *testing.T) {
 }
 
 // A service that stops after the provider took a prompt but before its
-// outcome was saved finds the reservation, and a retry is not sent again.
+// outcome was saved finds it in the provider's record, and a retry is not sent
+// again.
 func TestReservedPromptIsNotResentAfterACrash(t *testing.T) {
 	t.Parallel()
 	m, prov, st := newTestManager(t)
@@ -109,12 +111,9 @@ func TestReservedPromptIsNotResentAfterACrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	prov2 := agenttest.NewProvider("fake", allCaps)
-	prov2.AddConversation(sum.ConversationID, nil)
+	prov2.AddConversation(sum.ConversationID, []agentapi.Item{{ID: "u", Kind: agentapi.ItemUser, Text: "hello", Time: time.Now()}})
 	m2 := startManager(t, st2, prov2)
-	sub, err := m2.Submit(sum.ID, PromptRequest{Text: "hello", RequestID: rid})
-	if err != nil || sub.Status != SubmissionUncertain || !strings.Contains(sub.Error, "will not be repeated") {
-		t.Fatalf("retry after the crash = %+v, %v", sub, err)
-	}
+	mustSubmit(t, m2, sum.ID, "hello", rid, ModeSend, SubmissionAccepted)
 	for _, c := range prov2.Conversations() {
 		if sends := c.Sends(); len(sends) != 0 {
 			t.Fatalf("the reserved prompt was sent again: %q", sends)

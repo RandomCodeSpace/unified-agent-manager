@@ -715,6 +715,9 @@ type WebState struct {
 	// first, as the web service holds them: the text, the files and stored
 	// attachments by reference, and the settings chosen when each was queued.
 	Queue json.RawMessage `json:"queue,omitempty"`
+	// SentPrompt is the owner's message on its way to the provider, as the
+	// web service holds it; empty once its outcome is known.
+	SentPrompt json.RawMessage `json:"sent_prompt,omitempty"`
 	// Spec is the Thread's Spec Kit or OpenSpec workflow; nil before the
 	// owner was offered one.
 	Spec *WebSpec `json:"spec,omitempty"`

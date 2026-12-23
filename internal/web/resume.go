@@ -182,7 +182,7 @@ func (m *Manager) uamSendGuardLocked(s *webSession) error {
 	if err := s.rewindHoldLocked(); err != nil {
 		return err
 	}
-	if s.last != nil && s.last.Status == SubmissionUncertain || specMaybeSent(s.spec) {
+	if s.last != nil && s.last.Status == SubmissionUncertain || s.unconfirmed != nil || specMaybeSent(s.spec) {
 		return errUncertainSend
 	}
 	if s.budget.Reached {
@@ -209,6 +209,7 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 		s.resuming = false
 		m.mu.Unlock()
 	}()
+	m.awaitConfirmed(s)
 	m.mu.Lock()
 	ok := m.canResumeLocked(&r)
 	m.mu.Unlock()
