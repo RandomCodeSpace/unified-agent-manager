@@ -452,6 +452,7 @@ function WorktreeList({
 }: Readonly<{ list: Worktrees; total: number; measuring: boolean; onChanged: () => Promise<void> }>) {
   const api = useApi();
   const { projects } = useContext(TaskList);
+  const onRemote = !useApp().settings.keep_remote_branches;
   const confirm = useConfirm<Asked>();
   const [busy, setBusy] = useState<'one' | 'all' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -513,12 +514,18 @@ function WorktreeList({
                 .join(' · ')}
             </span>
             <Button size="sm" disabled={busy !== null} onClick={() => void run('all', () => api.cleanMerged())}>
-              {busy === 'all' ? 'Cleaning up…' : 'Clean up merged'}
+              {busy === 'all' ? 'Cleaning up…' : onRemote ? 'Clean up merged, also on origin' : 'Clean up merged'}
             </Button>
           </div>
         )}
       </div>
       <div role="status">{cleaned && <Note>{cleanedText(cleaned)}</Note>}</div>
+      {error && (
+        <Note tone="error" role="alert">
+          {error}
+        </Note>
+      )}
+      <RemoteBranches remote={list.remote} />
       {none ? (
         <Note>No worktrees. A thread started in a new worktree is listed here.</Note>
       ) : (
@@ -544,11 +551,6 @@ function WorktreeList({
           ))}
         </ul>
       )}
-      {error && (
-        <Note tone="error" role="alert">
-          {error}
-        </Note>
-      )}
       <AlertDialog
         {...confirm.props}
         className="max-w-88"
@@ -566,10 +568,10 @@ function WorktreeList({
             Branch{' '}
             <Chip fill="well" className="h-auto px-1 font-mono text-ink">
               {(branch ?? worktree)?.branch}
-            </Chip>{' '}
+            </Chip>
             {worktree &&
-              `stays${worktree.unpushed ? `, with ${counted(worktree.unpushed, 'commit')} not pushed` : ''}.`}
-            {branch?.pushed && 'stays on the remote.'}
+              ` stays${worktree.unpushed ? `, with ${counted(worktree.unpushed, 'commit')} not pushed` : ''}.`}
+            {branch && (branch.pushed ? ' stays on origin.' : ' is not on origin.')}
           </p>
         )}
       </AlertDialog>
@@ -580,11 +582,34 @@ function WorktreeList({
 const worktreeLoss = (w: WorktreeEntry) =>
   `${w.uncommitted} ${w.uncommitted === 1 ? 'file is' : 'files are'} not committed and will be lost.`;
 
-/** What deleting an unproven branch loses, by the commits that are nowhere else. */
+/**
+ * What deleting an unproven branch loses, by the commits that are nowhere else. What a reset or an amend took off it is
+ * only in its reflog, which goes too and is not counted.
+ */
 const branchLoss = (b: KeptBranch) =>
   b.commits
     ? `${b.commits} ${b.commits === 1 ? 'commit is' : 'commits are'} on no other branch and will be lost.`
-    : 'Its commits are also on another branch or on the remote. Nothing is lost.';
+    : 'Its commits are also on another branch or on origin. Older versions of them, from before a reset or an amend, are lost.';
+
+/** What UAM did with the copies on origin, and the ones that origin does not let it delete, by the reason it gives. */
+function RemoteBranches({ remote }: Readonly<{ remote?: Worktrees['remote'] }>) {
+  if (!remote) return null;
+  const reasons = new Map<string, string[]>();
+  for (const r of remote.refused ?? []) reasons.set(r.reason, [...(reasons.get(r.reason) ?? []), r.branch]);
+  return (
+    <>
+      {remote.deleted > 0 && (
+        <Note>UAM also deleted {counted(remote.deleted, 'merged branch', 'merged branches')} on origin.</Note>
+      )}
+      {[...reasons].map(([reason, branches]) => (
+        <Note key={reason} tone="warn">
+          {branches.length === 1 ? branches[0] : counted(branches.length, 'merged branch', 'merged branches')} could not
+          be deleted on origin: “{reason}” UAM tries again when you choose the clean-up.
+        </Note>
+      ))}
+    </>
+  );
+}
 
 /** The worktrees settling removed on its own, newest first, faded: proof the cleanup runs. */
 function RemovedCard({ list }: Readonly<{ list: Worktrees }>) {

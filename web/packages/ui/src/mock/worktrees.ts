@@ -87,6 +87,15 @@ export function worktreesMock() {
       pushed: true,
     },
   ];
+  const remote = {
+    deleted: 7,
+    refused: [
+      {
+        branch: 'uam/release-notes',
+        reason: 'You can only delete protected branches using the web interface.',
+      },
+    ],
+  };
   const removed: RemovedWorktree[] = [
     {
       path: `${ROOT}/unified-agent-manager/drop-vterm-build-tag`,
@@ -110,7 +119,7 @@ export function worktreesMock() {
     disk,
     route(method: string, path: string, body: Record<string, unknown>): Response | null {
       if (path === '/api/worktrees' && method === 'GET') {
-        const list: Worktrees = { root: ROOT, default_root: ROOT, disk, worktrees: rows, branches, removed };
+        const list: Worktrees = { root: ROOT, default_root: ROOT, disk, worktrees: rows, branches, remote, removed };
         return new Response(JSON.stringify(list), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (path === '/api/worktrees/remove' && method === 'POST') {
@@ -136,6 +145,7 @@ export function worktreesMock() {
           worktrees: 0,
           branches: branches.length - stay.length,
           stay: stay.length + rows.filter((r) => r.kept).length,
+          remote: branches.filter((b) => b.pushed && b.kept.startsWith('merged')).length + remote.refused.length,
         };
         branches = stay;
         return new Response(JSON.stringify(out), { status: 200, headers: { 'Content-Type': 'application/json' } });

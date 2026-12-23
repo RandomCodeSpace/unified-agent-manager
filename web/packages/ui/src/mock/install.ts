@@ -1522,6 +1522,14 @@ export function install(): {
     const assisted = assist(method, url, body);
     if (assisted) return assisted;
 
+    if (path === '/api/worktrees/remote-notice' && method === 'POST') {
+      if (body.closed) {
+        const { remote_notice: _, ...rest } = st.settings;
+        st.settings = rest;
+        broadcast('settings', { settings: st.settings });
+      }
+      return new Response(null, { status: 204 });
+    }
     if (path === '/api/settings' && method === 'GET') return json(200, st.settings);
     if (path === '/api/usage/tokens' && method === 'GET') return json(200, tokenUsageFixture(st.settings));
     if (path === '/api/usage/prices' && method === 'GET') return json(200, tokenPriceFixture(st.settings));

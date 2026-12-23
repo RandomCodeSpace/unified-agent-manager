@@ -24,6 +24,9 @@ type WebRemoteBranch struct {
 	At    time.Time `json:"at"`
 	Tries int       `json:"tries,omitempty"`
 	Next  time.Time `json:"next,omitzero"`
+	// Refused is why origin or its host does not let uam delete it. It is then
+	// only tried again when the owner asks.
+	Refused string `json:"refused,omitempty"`
 }
 
 // ValidMadeBranch reports whether name can be a branch uam recorded

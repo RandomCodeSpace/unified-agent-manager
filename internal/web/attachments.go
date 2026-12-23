@@ -504,8 +504,7 @@ func (m *Manager) sweepLoop() {
 			m.settleMerged()
 			m.autoSettle()
 			m.removeLandedBranches()
-			m.findRemotes()
-			m.deleteRemoteBranches()
+			m.kickRemoteBranches()
 		case <-h.C:
 			m.sweepMinute()
 		}

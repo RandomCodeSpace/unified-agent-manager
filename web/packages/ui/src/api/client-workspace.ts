@@ -178,6 +178,8 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
     /** The hourly clean-up, now: what is merged goes, on the remote too. */
     cleanMerged: () => slow<CleanResult>('/api/worktrees/clean', {}),
+    /** A page shows that UAM deletes merged branches on origin too (`Settings.remote_notice`), or its owner closed that. */
+    remoteNotice: (closed: boolean) => call<void>('POST', '/api/worktrees/remote-notice', { closed }),
     /** Deletes one branch UAM made, merged or not, at the commit that was shown; a copy on the remote stays. */
     removeBranch: ({ project_id, branch, tip }: KeptBranch) =>
       slow<void>('/api/worktrees/branch/remove', { project_id, branch, tip }),

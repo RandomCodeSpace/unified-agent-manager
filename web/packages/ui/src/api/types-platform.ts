@@ -629,6 +629,20 @@ export interface CleanResult {
   worktrees: number;
   branches: number;
   stay: number;
+  /** The copies on origin whose deletion starts now, in the background. */
+  remote?: number;
+}
+
+/** The copies on origin of the branches UAM deleted: how many it deleted, and those that origin does not let it delete. */
+export interface RemoteBranches {
+  deleted: number;
+  refused?: RefusedBranch[];
+}
+
+export interface RefusedBranch {
+  branch: string;
+  /** What origin or its host says. */
+  reason: string;
 }
 
 /** A worktree removed on its own when its Thread settled, was archived or deleted. */
@@ -791,6 +805,8 @@ export interface Worktrees {
   worktrees: WorktreeEntry[];
   /** Absent without one, and from older servers. */
   branches?: KeptBranch[];
+  /** Absent from older servers. */
+  remote?: RemoteBranches;
   removed: RemovedWorktree[];
 }
 
@@ -985,6 +1001,8 @@ export interface Settings {
   merge_when_green?: boolean;
   /** Whether the copy on origin of a merged branch UAM made stays when UAM deletes the local one; absent while it goes too, the default. */
   keep_remote_branches?: boolean;
+  /** The pages say that UAM deletes merged branches on origin too, until the owner closes it. */
+  remote_notice?: boolean;
   /** Whether new Threads start in the Project folder; absent while they start in a new worktree from origin's default branch, the default. */
   threads_in_folder?: boolean;
   /** Whether routines can fire on repository events (an issue gets a label, a pull or merge request opens, a pipeline fails on the default branch), checked every 5 minutes with gh or glab; absent while off, the default. Off hides the choices and stored event routines do not fire. */

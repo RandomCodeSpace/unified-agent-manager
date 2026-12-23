@@ -255,6 +255,9 @@ type Settings struct {
 	UtilityDailyLimit *int `json:"utility_daily_limit"`
 	// WebSwitches are the settings that are off when absent.
 	store.WebSwitches
+	// RemoteNotice has the pages say that uam deletes merged branches on origin
+	// too, until the owner closes it (remote_notice.go).
+	RemoteNotice bool `json:"remote_notice,omitempty"`
 	// SuggestReplies is false when replies to send next are not offered
 	// after a turn (assist.go); omitted while they are, the default.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`

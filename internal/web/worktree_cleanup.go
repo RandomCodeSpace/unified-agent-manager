@@ -107,6 +107,7 @@ type Worktrees struct {
 	Disk        *DiskInfo         `json:"disk,omitempty"`
 	Worktrees   []WorktreeEntry   `json:"worktrees"`
 	Branches    []KeptBranch      `json:"branches,omitempty"`
+	Remote      RemoteBranches    `json:"remote"`
 	Removed     []RemovedWorktree `json:"removed"`
 }
 
@@ -192,7 +193,7 @@ func (m *Manager) Disk() *DiskInfo {
 func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 	// Root names where new worktrees go: the Copilot CLI's place for them.
 	root, _ := m.copilotWorktreeSettings("")
-	out := Worktrees{Root: cmp.Or(root, "<repository>/.worktrees/<branch>"), Disk: m.Disk(), Worktrees: []WorktreeEntry{}, Removed: m.removedLog()}
+	out := Worktrees{Root: cmp.Or(root, "<repository>/.worktrees/<branch>"), Disk: m.Disk(), Worktrees: []WorktreeEntry{}, Remote: m.remoteBranches(), Removed: m.removedLog()}
 	for _, dir := range m.allWorktreeDirs(ctx) {
 		out.Worktrees = append(out.Worktrees, WorktreeEntry{Path: dir})
 	}

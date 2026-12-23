@@ -51,6 +51,18 @@ func (h *shipHost) away() {
 	h.removals()
 }
 
+// awayUnasked is away while the host answers nothing, so uam does not hear of
+// the last push.
+func (h *shipHost) awayUnasked() {
+	h.t.Helper()
+	repo := repoOf(h.t.Context(), h.repo)
+	heard := h.m.hostSaid(repo, h.branch)
+	h.away()
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	h.m.worktrees.asked[repo+"\n"+h.branch] = *heard
+}
+
 // The list says of each branch of finished work why it is still here, in a few
 // words, and how many commits are on no other branch.
 func TestListSaysWhyABranchStays(t *testing.T) {
@@ -59,6 +71,7 @@ func TestListSaysWhyABranchStays(t *testing.T) {
 		setup   func(t *testing.T, h *shipHost)
 		kept    string
 		commits int
+		held    bool // no Delete, which git would always refuse
 	}{
 		"never pushed": {setup: func(t *testing.T, h *shipHost) {
 			commitFile(t, h.wt, "work.txt", "work\n")
@@ -69,7 +82,39 @@ func TestListSaysWhyABranchStays(t *testing.T) {
 			commitFile(t, h.wt, "work.txt", "work\n")
 			h.away()
 			gitIn(t, h.repo, "push", "-q", "origin", h.branch)
-		}, kept: "not merged. UAM has not asked the Git host yet"},
+		}, kept: "not merged. UAM has not asked the Git host about its last commit yet"},
+		"a new push since the host was asked": {setup: func(t *testing.T, h *shipHost) {
+			h.push("work.txt", "work\n")
+			h.m.fetchMerged(true)
+			h.push("more.txt", "more\n")
+			h.awayUnasked()
+		}, kept: "not merged. UAM has not asked the Git host about its last commit yet"},
+		"the host knows no request": {setup: func(t *testing.T, h *shipHost) {
+			h.push("work.txt", "work\n")
+			h.away()
+			h.m.fetchMerged(true)
+		}, kept: "not merged"},
+		"commits that a question does not find": {setup: func(t *testing.T, h *shipHost) {
+			h.push("work.txt", "work\n")
+			commitFile(t, h.wt, "lost.txt", "lost\n")
+			gitIn(t, h.wt, "reset", "-q", "--hard", "HEAD~1")
+			h.away()
+			gitIn(t, h.repo, "push", "-q", "origin", h.branch+":main")
+		}, kept: "it had commits that are on no branch now"},
+		"in a rebase": {setup: func(t *testing.T, h *shipHost) {
+			commitFile(t, h.wt, "work.txt", "work\n")
+			commitFile(t, h.wt, "more.txt", "more\n")
+			h.away()
+			gitIn(t, h.repo, "switch", "-q", h.branch)
+			gitIn(t, h.repo, "-c", "sequence.editor=sed -i 1s/pick/edit/", "rebase", "-q", "-i", "HEAD~2")
+		}, kept: "a rebase or a bisect in a worktree goes back to it", commits: 1, held: true},
+		"in a bisect": {setup: func(t *testing.T, h *shipHost) {
+			commitFile(t, h.wt, "work.txt", "work\n")
+			commitFile(t, h.wt, "more.txt", "more\n")
+			h.away()
+			gitIn(t, h.repo, "switch", "-q", h.branch)
+			gitIn(t, h.repo, "bisect", "start", "HEAD", "HEAD~2")
+		}, kept: "a rebase or a bisect in a worktree goes back to it", commits: 2, held: true},
 		"an open request": {setup: func(t *testing.T, h *shipHost) {
 			h.push("work.txt", "work\n")
 			h.set(func(h *shipHost) { h.state = "opened" })
@@ -114,6 +159,9 @@ func TestListSaysWhyABranchStays(t *testing.T) {
 			}
 			if (b.URL != "") != (name == "an open request") {
 				t.Fatalf("request = %q", b.URL)
+			}
+			if tc.held && len(b.Unavailable) == 0 {
+				t.Fatalf("offered for deletion: %+v", b)
 			}
 			// What the list does not offer is refused, whatever is sent.
 			if len(b.Unavailable) > 0 {
@@ -185,7 +233,7 @@ func TestCleanMerged(t *testing.T) {
 		h.merge()
 		h.onHost("main", func(dir string) { commitFile(t, dir, "work.txt", "changed again\n") })
 	})
-	if got := h.clean(); got != (CleanResult{Worktrees: 1, Branches: 1, Stay: 1}) {
+	if got := h.clean(); got != (CleanResult{Worktrees: 1, Branches: 1, Stay: 1, Remote: 1}) {
 		t.Fatalf("merged = %+v", got)
 	}
 	if !worktreeGone(h.wt) || branchExists(t, h.repo, h.branch) || !branchExists(t, h.repo, "uam/unfinished") || summaryOf(t, h.m, h.id).Stage != StageSettled {

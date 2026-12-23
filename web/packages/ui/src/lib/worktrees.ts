@@ -34,12 +34,18 @@ export function counted(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** What "Clean up merged" did: Removed 6 worktrees and 9 branches. 3 stay. */
-export function cleanedText({ worktrees, branches, stay }: CleanResult): string {
+/** What "Clean up merged" did: Removed 6 worktrees and 9 branches. 3 stay. Now deleting 9 branches on origin. */
+export function cleanedText({ worktrees, branches, stay, remote }: CleanResult): string {
   const removed = [
     worktrees && counted(worktrees, 'worktree'),
     branches && counted(branches, 'branch', 'branches'),
   ].filter(Boolean);
   const done = removed.length ? `Removed ${removed.join(' and ')}.` : 'Nothing merged to remove.';
-  return stay ? `${done} ${stay} ${stay === 1 ? 'stays' : 'stay'}.` : done;
+  return [
+    done,
+    stay && `${stay} ${stay === 1 ? 'stays' : 'stay'}.`,
+    remote && `Now deleting ${counted(remote, 'branch', 'branches')} on origin.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }

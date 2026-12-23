@@ -126,7 +126,7 @@ func readRemoteRefs(ctx context.Context, dir, remote string, branches []string) 
 		return nil, fmt.Errorf("the remote %q reads from one repository and pushes to another. Leave its branches to the owner", remote)
 	}
 	r.url = from
-	ask := []string{"ls-remote", "--symref", "--", remote, "HEAD"}
+	ask := []string{"HEAD"}
 	for _, branch := range branches {
 		if _, code := r.git("check-ref-format", "refs/heads/"+branch); code != 0 || !approvalPath(branch) {
 			return nil, fmt.Errorf("%q is not a branch name", branch)
@@ -134,18 +134,9 @@ func readRemoteRefs(ctx context.Context, dir, remote string, branches []string) 
 		ask = append(ask, "refs/heads/"+branch)
 	}
 	silent := fmt.Errorf("the remote %q did not answer, so nothing is proven. Try again later", remote)
-	out, err := runGitWrite(ctx, repo.top, nil, ask...)
-	if err != nil {
+	var tips map[string]string
+	if tips, r.def, err = lsRemote(ctx, repo.top, remote, ask...); err != nil {
 		return nil, silent
-	}
-	tips := map[string]string{}
-	for line := range strings.Lines(out) {
-		switch f := strings.Fields(line); {
-		case len(f) == 3 && f[0] == "ref:" && f[2] == "HEAD" && strings.HasPrefix(f[1], "refs/heads/"):
-			r.def = strings.TrimPrefix(f[1], "refs/heads/")
-		case len(f) == 2 && validCommit(f[0]):
-			tips[f[1]] = f[0]
-		}
 	}
 	if r.def == "" || tips["HEAD"] == "" {
 		return nil, fmt.Errorf("the remote %q does not say which branch is its default. Leave its branches to the owner", remote)
@@ -240,7 +231,10 @@ func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) s
 		if err == nil {
 			onTop, err = m.requestsOf(ctx, r.repo.top, requestOpen, branch, true)
 		}
-		if err != nil && !errors.Is(err, errNoHost) {
+		switch {
+		case errors.Is(err, errNoAccess):
+			why += ", and " + err.Error()
+		case err != nil && !errors.Is(err, errNoHost):
 			why += ", and the Git host did not answer"
 		}
 		if len(onTop) > 0 {

@@ -62,8 +62,10 @@ type hostAnswer struct {
 	// gone is the branch the request was merged into when that is not on origin
 	// and the default branch does not have the work.
 	gone string
-	// failed is set when the host, or a fetch the answer needs, did not work.
+	// failed is set when the host, or a fetch the answer needs, did not work,
+	// and mute with it the reason why uam cannot ask this host at all.
 	failed bool
+	mute   string
 }
 
 // branchProof is the proof that the work on branch has landed. dir is the
@@ -181,6 +183,8 @@ func unmerged(host *hostAnswer) string {
 	switch {
 	case host == nil:
 		return "not merged"
+	case host.mute != "":
+		return "not merged as far as UAM can see: " + host.mute
 	case host.failed:
 		return "not merged as far as UAM can see: the Git host did not answer"
 	case host.gone != "":
@@ -320,16 +324,21 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 	}
 	answers := make([]asked, len(asks))
 	var mu sync.Mutex
-	down := map[string]bool{}
+	down := map[string]error{}
 	slots := make(chan struct{}, hostAsksAtOnce)
 	var wg sync.WaitGroup
 	for i, a := range asks {
 		slots <- struct{}{}
 		mu.Lock()
-		skip := down[a.repo] || ctx.Err() != nil
+		skip := down[a.repo] != nil || ctx.Err() != nil
 		mu.Unlock()
 		if skip {
-			answers[i].err = errHostSilent
+			mu.Lock()
+			answers[i].err = down[a.repo]
+			mu.Unlock()
+			if answers[i].err == nil {
+				answers[i].err = ctx.Err()
+			}
 			<-slots
 			continue
 		}
@@ -340,7 +349,7 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 			if err != nil {
 				log.Debug("requests of a branch not read", "branch", a.branch, "error", err)
 				mu.Lock()
-				down[a.repo] = true
+				down[a.repo] = err
 				mu.Unlock()
 			}
 		})
@@ -358,6 +367,9 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 	}
 	for i, a := range asks {
 		answer := hostAnswer{tip: a.tip, at: m.now(), failed: answers[i].err != nil}
+		if err := answers[i].err; errors.Is(err, errNoAccess) || errors.Is(err, errNoHost) {
+			answer.mute = err.Error()
+		}
 		if !answer.failed {
 			m.readAnswer(ctx, a, answers[i].reqs, fetch, &answer)
 		}
@@ -502,8 +514,6 @@ func (m *Manager) oldestAsks(asks []hostAsk, limit int) []hostAsk {
 	slices.SortStableFunc(asks, func(a, b hostAsk) int { return last(a).Compare(last(b)) })
 	return asks[:min(len(asks), limit)]
 }
-
-var errHostSilent = errors.New("the host did not answer the question before")
 
 // validCommit reports whether id, the host's word, is a full commit ID and so
 // never an option to git.

@@ -53,6 +53,34 @@ type CleanResult struct {
 	Worktrees int `json:"worktrees"`
 	Branches  int `json:"branches"`
 	Stay      int `json:"stay"`
+	// Remote counts the copies on origin that are deleted now, in the
+	// background.
+	Remote int `json:"remote,omitempty"`
+}
+
+// RemoteBranches is what uam did about the copies on origin of the branches it
+// deleted: how many it deleted, and those that origin does not let it delete.
+type RemoteBranches struct {
+	Deleted int             `json:"deleted"`
+	Refused []RefusedBranch `json:"refused,omitempty"`
+}
+
+type RefusedBranch struct {
+	Branch string `json:"branch"`
+	// Reason is what origin or its host says.
+	Reason string `json:"reason"`
+}
+
+func (m *Manager) remoteBranches() RemoteBranches {
+	out := RemoteBranches{Deleted: m.counted("remote_removed")}
+	m.madeMu.Lock()
+	defer m.madeMu.Unlock()
+	for _, r := range m.remotes {
+		if r.Refused != "" {
+			out.Refused = append(out.Refused, RefusedBranch{r.Branch, r.Refused})
+		}
+	}
+	return out
 }
 
 // stay is why the branch checked out in a worktree is still here.
@@ -87,8 +115,9 @@ func (m *Manager) branchStays(ctx context.Context) (worktrees map[string]stay, b
 					why.kept = "a branch request waits for it"
 				case work.proof.unproven && host != nil && host.tip == b.tip:
 					why.url = host.url
-				case work.proof.unproven && host == nil && b.pushed:
-					why.kept += ". UAM has not asked the Git host yet"
+				case b.pushed && why.kept == unmerged(nil):
+					// Neither the refs nor an answer about this commit say more.
+					why.kept += ". UAM has not asked the Git host about its last commit yet"
 				}
 				if work.path != "" {
 					mu.Lock()
@@ -145,16 +174,9 @@ func (m *Manager) CleanMerged() CleanResult {
 	m.settleLanded()
 	// Waits for the removals the settling started, and finds what they left.
 	m.removeLandedBranches()
-	m.mu.Lock()
-	if !m.closed {
-		m.wg.Go(func() {
-			defer log.Recover("branches on origin", &m.mu)
-			m.findRemotes()
-			m.deleteRemoteBranches()
-		})
-	}
-	m.mu.Unlock()
-	var out CleanResult
+	m.tellRemoteNow()
+	out := CleanResult{Remote: m.retryRemoteBranches()}
+	m.kickRemoteBranches()
 	left := m.allWorktreeDirs(m.ctx)
 	for _, path := range trees {
 		if !slices.Contains(left, path) {

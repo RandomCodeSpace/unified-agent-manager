@@ -79,23 +79,45 @@ describe('Settings → Worktrees', () => {
 
   test('Clean up merged takes what is merged and says what stays', async () => {
     const { user, list } = await openWorktrees();
-    await user.click(screen.getByRole('button', { name: 'Clean up merged' }));
-    expect(await screen.findByText('Removed 1 branch. 3 stay.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clean up merged, also on origin' }));
+    expect(await screen.findByText('Removed 1 branch. 3 stay. Now deleting 2 branches on origin.')).toBeTruthy();
     // It is said once the list shows it.
     expect(list.queryByText('Speed up the replay test')).toBeNull();
     expect(list.getByText('Try a shorter status line')).toBeTruthy();
     vi.spyOn(api, 'cleanMerged').mockRejectedValue(new Error('no connection'));
-    await user.click(screen.getByRole('button', { name: 'Clean up merged' }));
-    expect((await screen.findByText('no connection')).closest('[role="alert"]')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clean up merged, also on origin' }));
+    const failed = (await screen.findByText('no connection')).closest('[role="alert"]')!;
+    // Where the result stood, not under a list that can be long.
+    const rows = screen.getByRole('list', { name: 'Worktrees and branches' });
+    expect(failed.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText(/3 stay/)).toBeNull();
+  });
+
+  test('says how many branches went on origin, and what origin refused; with the switch off it names no origin', async () => {
+    const { user } = await openWorktrees();
+    expect(screen.getByText('UAM also deleted 7 merged branches on origin.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^uam\/release-notes could not be deleted on origin: “You can only delete protected branches using the web interface\.”/,
+      ),
+    ).toBeTruthy();
+    await user.click(screen.getByRole('switch', { name: 'Delete merged branches on the remote too' }));
+    expect(await screen.findByRole('button', { name: 'Clean up merged' })).toBeTruthy();
   });
 
   test('Delete of a branch asks first and names what is lost', async () => {
     const { user, list } = await openWorktrees();
     await user.click(list.getByRole('button', { name: 'Delete branch uam/post-reading-time' }));
     let confirm = within(await screen.findByRole('alertdialog', { name: 'Delete this branch?' }));
-    expect(confirm.getByText(/Nothing is lost/)).toBeTruthy();
-    expect(confirm.getByText(/stays on the remote/)).toBeTruthy();
+    // What a reset took off the branch is only in its reflog, so nothing says that nothing is lost.
+    expect(
+      confirm.getByText(
+        'Its commits are also on another branch or on origin. Older versions of them, from before a reset or an amend, are lost.',
+      ),
+    ).toBeTruthy();
+    expect(confirm.getByText(/uam\/post-reading-time/).closest('p')!.textContent).toBe(
+      'Branch uam/post-reading-time stays on origin.',
+    );
     await user.click(confirm.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 
@@ -103,6 +125,9 @@ describe('Settings → Worktrees', () => {
     await user.click(list.getByRole('button', { name: 'Delete branch uam/shorter-status-line' }));
     confirm = within(await screen.findByRole('alertdialog', { name: 'Delete this branch?' }));
     expect(confirm.getByText('3 commits are on no other branch and will be lost.')).toBeTruthy();
+    expect(confirm.getByText(/uam\/shorter-status-line/).closest('p')!.textContent).toBe(
+      'Branch uam/shorter-status-line is not on origin.',
+    );
     await user.click(confirm.getByRole('button', { name: 'Delete branch' }));
     await waitFor(() => expect(list.queryByText('Try a shorter status line')).toBeNull());
     expect(spy.mock.calls[0][0]).toMatchObject({

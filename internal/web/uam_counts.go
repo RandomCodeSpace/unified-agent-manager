@@ -55,6 +55,15 @@ func (m *Manager) countN(name string, n int) {
 	}
 }
 
+// counted is the count of name.
+func (m *Manager) counted(name string) int {
+	c := &m.counts
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadLocked(m.store)
+	return c.n[name]
+}
+
 // loadLocked reads the counts file beside st once; a missing or unreadable
 // one starts from zero. Without a store the counts stay in memory.
 func (c *uamCounts) loadLocked(st *store.Store) {

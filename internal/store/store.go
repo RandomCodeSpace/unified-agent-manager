@@ -1261,6 +1261,11 @@ type WebSettings struct {
 	// WebSwitches are the settings that are off when absent.
 	WebSwitches
 
+	// RemoteNoticeAt is when a page first said that uam deletes merged
+	// branches on origin too, and RemoteNoticeClosed that the owner closed it.
+	RemoteNoticeAt     time.Time `json:"remote_notice_at,omitzero"`
+	RemoteNoticeClosed bool      `json:"remote_notice_closed,omitempty"`
+
 	TokenPrices map[string]map[string]WebTokenPrice `json:"token_prices,omitempty"`
 	// SendDefault is what Enter does while a turn runs: WebSendSteer or
 	// WebSendQueue. Empty or unrecognised values mean steer at runtime.

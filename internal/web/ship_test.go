@@ -125,6 +125,11 @@ func newShipHostWith(t *testing.T, github bool, prov *agenttest.Provider) *shipH
 // start starts a Manager on st that reaches the host. githubLoop does not
 // run in it: the test makes each pass.
 func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
+	// Its owner read long ago that uam deletes branches on origin.
+	noErr(h.t, st.Update(func(cfg *store.Config) error {
+		cfg.WebSettings.RemoteNoticeAt, cfg.WebSettings.RemoteNoticeClosed = time.Unix(1, 0), true
+		return nil
+	}))
 	m := NewManager(st, []agentapi.Provider{prov})
 	m.review.first, m.review.every = 0, 0
 	m.now = h.clock
@@ -344,8 +349,12 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		return
 	}
-	if h.fail["pr list"] != nil {
-		w.WriteHeader(http.StatusForbidden)
+	if err := h.fail["pr list"]; err != nil {
+		code := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "sign") || strings.Contains(err.Error(), "auth login") {
+			code = http.StatusForbidden
+		}
+		w.WriteHeader(code)
 		return
 	}
 	pipeline := func() map[string]any {

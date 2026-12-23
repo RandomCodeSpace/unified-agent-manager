@@ -143,6 +143,8 @@ type Manager struct {
 	// this run, by repository and name.
 	remotes     []store.WebRemoteBranch
 	remotesSeen map[string]bool
+	// remoteNotice is guarded by mu (remote_notice.go).
+	remoteNotice remoteNotice
 	// madeUnsaved is set while the last save of made failed: the hourly sweep
 	// saves it again (forgetBranch).
 	madeUnsaved bool
@@ -557,6 +559,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	m.settings = loadedSettings(cfg.WebSettings)
+	m.remoteNotice = remoteNotice{cfg.WebSettings.RemoteNoticeAt, cfg.WebSettings.RemoteNoticeClosed}
 	m.madeMu.Lock()
 	m.made, m.remotes = cfg.WebBranches, cfg.WebRemoteBranches
 	m.madeMu.Unlock()
