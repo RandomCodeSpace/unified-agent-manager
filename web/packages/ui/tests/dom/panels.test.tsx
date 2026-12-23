@@ -348,6 +348,37 @@ describe('changes', () => {
     },
   );
 
+  test("in a low window Changes opens expanded; the owner's own choice there holds, closing is none", async () => {
+    wide();
+    const original = window.matchMedia.bind(window);
+    const media = vi
+      .spyOn(window, 'matchMedia')
+      .mockImplementation((query) =>
+        query === '(height < 700px)'
+          ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+          : original(query),
+      );
+    onTestFinished(() => media.mockRestore());
+    const { user } = await openTask('t1');
+    const open = async () => {
+      await openChanges(user);
+      return within(await screen.findByRole('complementary', { name: 'Changes' }));
+    };
+    const close = async (sheet: Awaited<ReturnType<typeof open>>) => {
+      await user.click(sheet.getByRole('button', { name: 'Close changes' }));
+      await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull());
+    };
+    let sheet = await open();
+    expect(sheet.getByRole('button', { name: 'Back to thread' })).toBeTruthy();
+    await close(sheet);
+    sheet = await open();
+    await user.click(sheet.getByRole('button', { name: 'Back to thread' }));
+    expect(sheet.getByRole('button', { name: 'Expand changes' })).toBeTruthy();
+    await close(sheet);
+    sheet = await open();
+    expect(sheet.getByRole('button', { name: 'Expand changes' })).toBeTruthy();
+  });
+
   test('the narrow Changes sheet has no expansion control', async () => {
     const before = window.innerWidth;
     onTestFinished(() => {
@@ -760,7 +791,9 @@ describe('one working ring per place', () => {
     const { user } = await openTask('t8');
     await openSubagent(user, /^Verify store callers, running/);
     const transcript = await screen.findByRole('region', { name: /^Transcript of / });
-    await waitFor(() => expect(transcript.querySelector('[data-live-line]')?.textContent).toMatch(/^Working/));
+    await waitFor(() =>
+      expect(transcript.querySelector('[data-live-line]')?.textContent).toMatch(/^ReadingRead file \d of 3/),
+    );
     expect(within(transcript).queryByText(/…$/, { ignore: '.sr-only, textarea, input' })).toBeNull();
     expect(rings(transcript)).toHaveLength(0);
   });

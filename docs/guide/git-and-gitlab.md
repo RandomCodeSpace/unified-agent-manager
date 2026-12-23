@@ -130,6 +130,9 @@ Open **Changes** to review files attributed to this Thread, including
 subagent edits and committed changes. Filter by **Committed**
 or **Not committed**. Use a turn's **View changes** for that turn's
 snapshot. **Expand changes** opens a larger review when space permits.
+In a low window Changes opens expanded. Choose **Back to thread** to see
+the conversation beside it. UAM keeps that choice until you reload the
+page.
 
 A file can include edits by other people or Threads. Files marked
 **Session tracking** may include shell writes and are read-only here.
