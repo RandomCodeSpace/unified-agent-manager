@@ -694,7 +694,7 @@ export function reducer(state: State, action: Action): State {
               ...detail,
               seq: d.seq,
               history: d.history,
-              outline: undefined,
+              outline: d.outline,
               history_reason: d.history_reason,
               history_before: d.history_before,
               history_truncated: d.history_truncated,
