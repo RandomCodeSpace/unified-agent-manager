@@ -786,7 +786,7 @@ jobs:
           tar -xzf "${linux_archive}" -C /tmp/uam-release-smoke
           binary="$(find /tmp/uam-release-smoke -type f -name uam -print -quit)"
           test -n "${binary}"
-          "${binary}" version | grep -E '.+'
+          scripts/smoke-binary "${binary}"
 
       - name: Save Go caches
         if: env.GO_CACHE_SAVE == 'true' && steps.go.outputs.cache-hit != 'true'

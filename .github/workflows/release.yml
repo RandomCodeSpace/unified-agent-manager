@@ -178,3 +178,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ env.RELEASE_TAG }}
+
+  # What users download is what this run built: checked and started from the
+  # published release, on both architectures.
+  published:
+    name: Check the published release
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check-release.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}

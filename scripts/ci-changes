@@ -56,7 +56,8 @@ for f in "${files[@]}"; do
     .golangci.yml) ;; # lint runs on every change
     scripts/queue-pr | scripts/update-model-prices.py) ;; # not run by CI
     scripts/next-alpha | scripts/prepare-release | scripts/verify-release-source | scripts/version | \
-      scripts/test-next-alpha | scripts/test-release-packaging | scripts/test-version)
+      scripts/test-next-alpha | scripts/test-release-packaging | scripts/test-version | \
+      scripts/smoke-binary | scripts/check-release)
       release=true ;;
     .goreleaser.yml) release=true ;;
     internal/version/*) go=true release=true dirs+=("$(dirname "$f")") ;;

@@ -8,6 +8,9 @@ covers:
   - .goreleaser.yml
   - .github/workflows/ci.yml
   - .github/workflows/release.yml
+  - .github/workflows/check-release.yml
+  - scripts/check-release
+  - scripts/smoke-binary
   - .github/workflows/auto-queue.yml
   - scripts/queue-pr
   - scripts/ci-changes
@@ -116,7 +119,7 @@ checks its rules):
 | Docs only (`docs/`, root `*.md`) | none |
 | Go (`cmd/`, `internal/`, `*.go`) | `web`, `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
 | Web (`web/`) | `web`, six `web-tests` shards (lint and unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
-| Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`) | adds `snapshot` |
+| Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`, `scripts/smoke-binary`, `scripts/check-release`) | adds `snapshot` |
 | `scripts/queue-pr`, `scripts/update-model-prices.py` (CI never runs them) | none |
 | CI, `Makefile`, `scripts/ci-changes`, `scripts/test-ci-changes`, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
 
@@ -144,8 +147,9 @@ tests with the report, in parallel. `test-aimock` runs the real Copilot CLI, at
 the version the workflow pins, against aimock, a local mock model, with no
 sign-in or secrets, and `test-ui` drives the web interface in Chromium against
 the same CLI and mock (see [[testing/overview]]). A browser case that fails and
-then passes when repeated leaves its shard green; the job summary names it. The snapshot job cross-builds
-and checks the release archives and rehearses the release scripts
+then passes when repeated leaves its shard green; the job summary and a warning name
+it, and [[testing/overview#Nightly checks]] counts it. The snapshot job cross-builds
+and checks the release archives, starts the amd64 binary and rehearses the release scripts
 (`scripts/test-release-packaging`, `scripts/test-version`, the Cosign contract
 and `goreleaser check`).
 
@@ -154,6 +158,14 @@ full CI run (a `push` to `main` or a manual run): the release verify job checks
 the tag and ancestry, validates the GoReleaser configuration, rebuilds and
 compares the tagged bundle, and runs govulncheck. A source commit without one (a
 run still going, or an unmerged alpha or beta source) runs the whole CI first.
+
+After it published, the release workflow calls `check-release.yml`. On an amd64
+and on an arm64 runner, `scripts/check-release` downloads the archive, checks its
+signature and checksum with the commands of the README, and starts the binary
+once: its version, the web service, a signed-in request and a stop. A red check
+means that users have a broken download: publish a fixed version. To check an
+older release again, run `gh workflow run check-release.yml -f tag=v0.24.39`, or
+`scripts/check-release v0.24.39` on a machine with `cosign`.
 
 `main` requires three checks: the `ci` job of `ci.yml`, CodeQL and Socket
 Security. The last two are not workflows in this repository: CodeQL runs from
