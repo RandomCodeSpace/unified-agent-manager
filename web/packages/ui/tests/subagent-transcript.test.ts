@@ -82,10 +82,10 @@ const modules = {
   },
   // The subagent UI itself needs its Task scope; here it only reports what the transcript hands it.
   './Subagents': {
-    SubagentChip: ({ subagents, calls, tones, reply }) =>
+    SubagentChip: ({ subagents, calls, reply }) =>
       React.createElement(
         'button',
-        { 'data-reply-key': reply, 'data-tones': subagents.map((s) => tones.get(s.id) ?? '-').join(',') },
+        { 'data-reply-key': reply },
         `CHIP ${subagents.map((s) => s.name).join(',')} OF ${calls}`,
       ),
     useSubagentReplies: () => scopeReplies,
@@ -391,11 +391,11 @@ test("a reply's subagents are a chip in its details, which opens the strip sheet
   const running = draw(true);
   assert.doesNotMatch(running, /CHIP |LIVE|ROW |LISTED /);
   assert.match(running, /Answer[\s\S]*data-live-line/);
-  // Settled, the details hold one chip for the reply, in spawn order with identity tones, keyed to its message.
+  // Settled, the details hold one chip for the reply, in spawn order, keyed to its message.
   expanded = true;
   try {
     const open = draw(false);
-    assert.match(open, /data-reply-key="request1" data-tones="lime,pink"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</);
+    assert.match(open, /data-reply-key="request1"[^>]*>CHIP RUNNING_AGENT,SETTLED_AGENT OF 2</);
     // No list unfolds under the line: the chip opens the strip's sheet instead.
     assert.doesNotMatch(open, /item-call|LIVE/);
   } finally {
@@ -446,7 +446,7 @@ test('a reply past five subagents draws them neutral; a turn of only subagent ca
   assert.match(draw(), /Show this turn&#x27;s details/);
   expanded = true;
   try {
-    assert.match(draw(), /data-tones="-,-,-,-,-,-"[^>]*>CHIP AGENT_1/);
+    assert.match(draw(), /CHIP AGENT_1/);
   } finally {
     expanded = false;
   }

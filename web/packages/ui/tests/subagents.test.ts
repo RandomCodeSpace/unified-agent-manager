@@ -95,37 +95,25 @@ test('a task call that failed before a subagent started is no call of its reply;
   assert.equal(r.ofCall.has('c1'), false);
 });
 
-test('identity tones follow the call order within a reply of at most five calls; a bigger reply stays neutral', () => {
+test("a subagent's mark is its call's place in the reply, for any number of them; one alone has none", () => {
   const items = [
     user('u1', 0),
     call('c1', 1),
     call('c2', 2),
     user('u2', 3),
     ...Array.from({ length: 6 }, (_, n) => call(`d${n}`, 4 + n)),
+    user('u3', 12),
+    call('e1', 13),
   ];
-  const subagents = [
+  const { places } = replyIndex(items, [
     agent('a2', 'c2'),
     agent('a1', 'c1'),
-    ...Array.from({ length: 6 }, (_, n) => agent(`b${n}`, `d${n}`)),
-  ];
-  const { tones } = replyIndex(items, subagents);
-  assert.equal(tones.get('a1'), 'lime');
-  assert.equal(tones.get('a2'), 'pink');
-  for (let n = 0; n < 6; n++) assert.equal(tones.has(`b${n}`), false);
-  // Five is still coloured: lime, pink, cyan, amber, teal (no red, green or blue: those are states; no purple).
-  const five = [user('u', 0), ...Array.from({ length: 5 }, (_, n) => call(`e${n}`, n + 1))];
-  assert.deepEqual(
-    [
-      ...replyIndex(
-        five,
-        Array.from({ length: 5 }, (_, n) => agent(`f${n}`, `e${n}`)),
-      ).tones.values(),
-    ],
-    ['lime', 'pink', 'cyan', 'amber', 'teal'],
-  );
-  // Six calls with only two loaded: the full count decides, so no colours.
-  const six = [user('u', 0), ...Array.from({ length: 6 }, (_, n) => call(`g${n}`, n + 1))];
-  assert.equal(replyIndex(six, [agent('h0', 'g0'), agent('h1', 'g1')]).tones.size, 0);
+    // Of six calls two are loaded: each keeps its place.
+    agent('b0', 'd0'),
+    agent('b5', 'd5'),
+    agent('alone', 'e1'),
+  ]);
+  assert.deepEqual(Object.fromEntries(places), { a1: 1, a2: 2, b0: 1, b5: 6 });
 });
 
 test('background commands join the reply whose span holds their start, Fusion turns the message they routed; one without a start, the last group', () => {

@@ -4,7 +4,6 @@ import { retryText } from '../../lib/failure';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
 import { checkReceipt } from '../../lib/receipts';
-import type { IdentityTone } from '../../lib/subagents';
 import {
   completedDuration,
   formatMs,
@@ -28,10 +27,8 @@ import { UamMark } from '../ui/uam';
 import { LiveLine } from './liveLine';
 import {
   NO_SUBAGENTS,
-  NO_TONES,
   sameEntries,
   sameList,
-  sameTones,
   streamingIn,
   type ReplyEnd,
   type StepContext,
@@ -144,7 +141,6 @@ export const TurnHead = memo(
     subagents = NO_SUBAGENTS,
     calls = subagents.length,
     replyKey,
-    tones = NO_TONES,
     reply,
     noReply = false,
     caption,
@@ -171,7 +167,6 @@ export const TurnHead = memo(
     /** The subagents the reply spawned: a chip in the details that opens their list in the agents sheet. */ subagents?: Subagent[];
     /** The reply's `task` calls, loaded or not. */ calls?: number;
     /** The reply's key (its message's id, "start" before any): the chip opens the sheet's list filtered to it. */ replyKey?: string;
-    tones?: ReadonlyMap<string, IdentityTone>;
   }>) {
     // Item IDs are local to their agent; main-turn identities stay unchanged.
     const scope = agentId ? 'agent-turn' : 'turn';
@@ -414,9 +409,7 @@ export const TurnHead = memo(
                         {`Todos ${todo.done ?? 0} of ${todo.total}`}
                       </Button>
                     )}
-                    {subagents.length > 0 && (
-                      <SubagentChip subagents={subagents} calls={calls} tones={tones} reply={replyKey} />
-                    )}
+                    {subagents.length > 0 && <SubagentChip subagents={subagents} calls={calls} reply={replyKey} />}
                     {ledger.summary && (
                       <Button
                         data-turn-references=""
@@ -471,7 +464,6 @@ export const TurnHead = memo(
       // What it says, whatever it was counted from.
       summary: (x, y) => JSON.stringify(x) === JSON.stringify(y),
       subagents: (x = NO_SUBAGENTS, y = NO_SUBAGENTS) => sameList(x, y),
-      tones: (x = NO_TONES, y = NO_TONES) => sameTones(x, y, b.subagents ?? NO_SUBAGENTS),
       ctx: (x, y) =>
         sameProps(x, y, {
           streamingId: (m, n) => streamingIn(a.entries, m) === streamingIn(b.entries, n),

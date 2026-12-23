@@ -590,12 +590,8 @@ const LOOKS = [
     /className=\{cn\(iconBadgeClass, '-top-2\.5 rounded-\[4px\] bg-positive text-on-positive'\)\}/,
     'the rail counts differ in shape: Can settle is a square',
   ],
-  [
-    'components/Subagents.tsx',
-    /BADGE_TEXT/,
-    "a subagent's name is ink, never an identity hue that reads as a state; the identity dot keeps the hue",
-    false,
-  ],
+  ['components/Subagents.tsx', /\bbg-badge-/, "a subagent's mark is its number: a hue would read as a state", false],
+  ['components/Subagents.tsx', /BADGE_TEXT/, "a subagent's name is ink, never a hue that reads as a state", false],
   [
     'App.tsx',
     /label="Settings"[\s\S]*?className="[^"]*\bbg-canvas\b[^"]*\bdark:\[--color-canvas:var\(--color-float\)\]/,
@@ -760,7 +756,7 @@ test('the looks the DOM tests cannot see stay where they are set', () => {
   assert.deepEqual(broken, []);
 });
 
-test('no tone of purple: working and loading are blue, in light and dark; identity tones and charts hold no violet', () => {
+test('no tone of purple: working and loading are blue, in light and dark; charts hold no violet', () => {
   const hue = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
     const max = Math.max(r, g, b);
@@ -784,5 +780,4 @@ test('no tone of purple: working and loading are blue, in light and dark; identi
   );
   assert.deepEqual(purple, []);
   assert.doesNotMatch(source('index.css'), /--color-badge-violet/);
-  assert.doesNotMatch(source('lib/subagents.ts'), /IDENTITY_TONES = \[[^\]]*'violet'/);
 });
