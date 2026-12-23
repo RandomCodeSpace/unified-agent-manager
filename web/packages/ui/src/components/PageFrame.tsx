@@ -1,7 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../ApiContext';
 import { describeError } from '../api';
 import { linkedPage } from '../lib/framedPage';
+import { currentScheme, useScheme } from '../lib/theme';
 import { Button } from './ui/button';
 
 /** A page that did not load, in one sentence, with the way to try again. */
@@ -20,6 +21,14 @@ export function PageFailure({ reason, onRetry }: Readonly<{ reason: string; onRe
 const MESSAGE_MS = 1000;
 /** The time a page may take to begin: the script that answers stands at its start. */
 const START_MS = 15_000;
+
+/** Tells a page the theme on the screen, which its own media query does not know. */
+const tellScheme = (frame: HTMLIFrameElement | null) =>
+  frame?.contentWindow?.postMessage({ type: 'uam:scheme', scheme: currentScheme() }, '*');
+
+/** Whether a message can come from a press in the frame, and not from a script that opens one file after another. */
+const pressed = (frame: HTMLIFrameElement) =>
+  document.activeElement === frame && navigator.userActivation?.isActive !== false;
 
 /**
  * A page of the Thread in its sandboxed frame. The sandbox gives the page an origin of its own, so the app cannot look
@@ -49,9 +58,13 @@ export function PageFrame({
   const api = useApi();
   const [address, setAddress] = useState(url);
   const [failure, setFailure] = useState<string | null>(null);
+  const scheme = useScheme();
+  const page = useRef<HTMLIFrameElement>(null);
+  useEffect(() => tellScheme(page.current), [scheme]);
   const attach = useCallback(
     (frame: HTMLIFrameElement | null) => {
       if (!frame || !name) return;
+      page.current = frame;
       const check = new AbortController();
       let shown = address;
       // True from the app's own request until the page answers: what the page itself opens later is not watched.
@@ -73,12 +86,15 @@ export function PageFrame({
       };
       wait();
       const receive = (event: MessageEvent) => {
-        if (event.source !== frame.contentWindow) return;
+        // The sandbox gives each page of the frame this origin.
+        if (event.source !== frame.contentWindow || event.origin !== 'null') return;
         const { type, height, ...link } = (event.data ?? {}) as Record<string, unknown>;
-        if (type === 'uam:page-ready') settle();
-        else if (type === 'uam:page-height' && typeof height === 'number' && Number.isFinite(height) && height > 0)
+        if (type === 'uam:page-ready') {
+          settle();
+          tellScheme(frame);
+        } else if (type === 'uam:page-height' && typeof height === 'number' && Number.isFinite(height) && height > 0)
           onHeight?.(height, frame);
-        else if (type === 'uam:page-link' && !still) {
+        else if (type === 'uam:page-link' && !still && pressed(frame)) {
           const next = linkedPage(url, link);
           if (!next) return;
           shown = next;
@@ -101,6 +117,7 @@ export function PageFrame({
       window.addEventListener('message', receive);
       frame.addEventListener('load', loaded);
       return () => {
+        page.current = null;
         window.removeEventListener('message', receive);
         frame.removeEventListener('load', loaded);
         window.clearTimeout(timer);
@@ -119,7 +136,8 @@ export function PageFrame({
   return (
     <iframe
       ref={attach}
-      name={name}
+      // With the theme, so the first picture of the page has it.
+      name={name && `${name} ${scheme}`}
       title={title}
       src={address}
       sandbox={sandbox}

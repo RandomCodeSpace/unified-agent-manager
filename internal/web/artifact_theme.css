@@ -1,4 +1,4 @@
-/* Published HTML runs in an opaque frame. The embedding page supplies its color scheme.
+/* Published HTML runs in an opaque frame.
    Keep defaults in the first cascade layer so the author's rules take precedence. */
 @layer uam {
   :root {
@@ -18,6 +18,9 @@
     color: var(--uam-ink);
     accent-color: var(--uam-accent);
   }
+  /* UAM's own theme, which page_script.js keeps on the page; without it the computer's counts. */
+  :root[data-uam-scheme="light"] { color-scheme: light; }
+  :root[data-uam-scheme="dark"] { color-scheme: dark; }
   /* HTML fragments without a doctype otherwise stretch to the frame height. */
   html[data-uam-quirks], html[data-uam-quirks] body { height: fit-content; }
   body { background-color: var(--uam-bg); }

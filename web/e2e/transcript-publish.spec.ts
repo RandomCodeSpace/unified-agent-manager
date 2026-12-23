@@ -311,6 +311,16 @@ test('the card has its height from the first draw, the wheel over the page scrol
   await expect(card('Long page')).toHaveCSS('border-bottom-style', 'solid');
   await expect(card('Long page')).toHaveCSS('border-bottom-width', '1px');
   await expect(fade('Long page')).toBeHidden();
+
+  // A page that does not load has room for its message also where a page of one line was.
+  await page.evaluate(() => {
+    const heights = JSON.parse(localStorage.getItem('uam.pages')!) as Record<string, number>;
+    localStorage.setItem('uam.pages', JSON.stringify(Object.fromEntries(Object.keys(heights).map((id) => [id, 20]))));
+  });
+  await page.route(/\/artifacts\/[^/]+\/v\/\d+\//, (route) => route.abort());
+  await page.reload();
+  await card('Short page').scrollIntoViewIfNeeded();
+  await expect(card('Short page').getByRole('button', { name: 'Try again' })).toBeInViewport({ ratio: 1 });
 });
 
 test('a page without an end to its movement stands still in its card and runs in the panel', async ({
@@ -355,12 +365,12 @@ test('a page without an end to its movement stands still in its card and runs in
 
   await card.getByRole('button', { name: 'Open Busy page' }).click();
   const running = page.getByRole('complementary', { name: 'Preview Busy page' }).locator('iframe').contentFrame();
-  await expect
-    .poll(async () => Number((await now(running))[1]), { timeout: 15_000 })
-    .toBeGreaterThan(Number(stopped[1]) + 40);
+  // It goes on for longer than a page in a card plays.
+  const begun = Number((await now(running))[1]);
+  await expect.poll(async () => Number((await now(running))[1]) - begun, { timeout: 30_000 }).toBeGreaterThan(80);
 });
 
-test('a page in its card plays when it is seen, plays again at another width, and comes to rest also when its load never ends', async ({
+test('a page in its card rests before it is seen, plays when it is seen and at another width, and rests also when its load never ends', async ({
   page,
   project,
   model,
@@ -369,7 +379,8 @@ test('a page in its card plays when it is seen, plays again at another width, an
   // The chart draws in its first frame, and again when it gets another width.
   fs.writeFileSync(
     path.join(workdir, 'chart.html'),
-    `<!doctype html><h1>Chart page</h1><p id="drawn">0</p><p id="ticks">0</p><img src="never.png" alt=""><script>
+    `<!doctype html><style>@keyframes turn { to { rotate: 360deg } } #wheel { width: 9px; height: 9px; animation: turn 1s linear infinite }</style>
+     <h1>Chart page</h1><div id="wheel"></div><p id="drawn">0</p><p id="ticks">0</p><img src="never.png" alt=""><script>
        const count = (id) => { const el = document.getElementById(id); el.textContent = Number(el.textContent) + 1; };
        requestAnimationFrame(() => count('drawn'));
        addEventListener('resize', () => requestAnimationFrame(() => count('drawn')));
@@ -381,57 +392,65 @@ test('a page in its card plays when it is seen, plays again at another width, an
     [{ id: 'call_chart', name: 'uam_publish', arguments: { path: 'chart.html', title: 'Chart page' } }],
     Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the reply.`).join('\n\n'),
   );
-  let hold = true;
+  // Before any script of a frame, UAM's included: the intervals that the browser runs.
+  await page.addInitScript(() => {
+    const running = new Set<number>();
+    const [start, end] = [window.setInterval, window.clearInterval];
+    window.setInterval = ((...args: Parameters<typeof start>) => {
+      const id = start.apply(window, args) as unknown as number;
+      running.add(id);
+      return id;
+    }) as typeof start;
+    window.clearInterval = (id) => {
+      running.delete(Number(id));
+      end.call(window, id);
+    };
+    Object.assign(window, { running });
+  });
+  let hold = false;
   await page.route('**/never.png', (route) => (hold ? undefined : route.abort()));
   await startThread(page, project, 'publish the chart');
   await expect(threadState(page, 'Finished')).toBeVisible();
   const card = conversation(page).getByRole('region', { name: 'Published: Chart page' });
   const chart = card.locator('iframe').contentFrame();
   const read = async (id: string) => Number(await chart.locator(id).textContent());
+  const state = () =>
+    chart.locator('#wheel').evaluate((el) => {
+      const { running } = window as unknown as { running: Set<number> };
+      return `${running.size} running, ${getComputedStyle(el).animationPlayState}, ${el.getAnimations()[0].playState}`;
+    });
+  const RESTS = '0 running, paused, paused';
+  const PLAYS = '1 running, running, running';
 
-  // Its place comes near the reader and stays out of view, for longer than it plays.
+  // Its place comes near the reader and stays out of view: it comes to rest there.
   const scroller = page.getByRole('region', { name: 'Conversation' });
-  hold = false;
   await expect(async () => {
     const [top, box] = [(await scroller.boundingBox())!.y, (await card.boundingBox())!];
     await scroller.evaluate((el, by) => (el.scrollTop += by), box.y + box.height - top + 200);
     await expect(card.locator('iframe')).toBeAttached({ timeout: 500 });
   }).toPass();
-  await expect.poll(() => read('#ticks'), { timeout: 30_000 }).toBeGreaterThan(75);
-  expect(await read('#drawn')).toBe(0);
+  await expect(card.locator('iframe')).not.toBeInViewport();
+  await expect.poll(state).toBe(RESTS);
+  // When it is seen it plays for 3 s, with what it had no time to draw.
+  const unseen = await read('#ticks');
   await card.scrollIntoViewIfNeeded();
+  await expect.poll(state).toBe(PLAYS);
   await expect.poll(() => read('#drawn')).toBe(1);
-  // Its interval ends, so it does not count for nothing.
-  await chart.locator('body').evaluate(() => {
-    const end = window.clearInterval;
-    window.clearInterval = (id) => {
-      document.body.dataset.ended = String(id);
-      end(id);
-    };
-  });
-  await expect(chart.locator('body')).toHaveAttribute('data-ended', /\d/);
-  const rest = await read('#ticks');
-  // At rest it still draws for a new width.
+  await expect.poll(state).toBe(RESTS);
+  expect((await read('#ticks')) - unseen).toBeGreaterThan(20);
+  // At another width it draws again, moves for as long, and rests.
   await page.setViewportSize({ width: 700, height: 900 });
   await card.scrollIntoViewIfNeeded();
+  await expect.poll(state).toBe(PLAYS);
   await expect.poll(() => read('#drawn')).toBeGreaterThan(1);
-  expect(await read('#ticks')).toBe(rest);
+  await expect.poll(state).toBe(RESTS);
 
   // A file that never comes keeps the load event back, and the page comes to rest without it.
   hold = true;
   await page.reload();
   await card.scrollIntoViewIfNeeded();
   await expect.poll(() => read('#drawn')).toBeGreaterThan(0);
-  await expect
-    .poll(
-      async () => {
-        const before = await read('#ticks');
-        await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
-        return (await read('#ticks')) - before;
-      },
-      { timeout: 30_000 },
-    )
-    .toBe(0);
+  await expect.poll(state, { timeout: 30_000 }).toBe(RESTS);
   await expect(card.getByRole('alert')).toHaveCount(0);
 });
 
@@ -486,4 +505,58 @@ test('in the dark theme a published page does not flash white, and one with ligh
     });
     expect(contrast, name).toBeGreaterThan(4.5);
   }
+});
+
+test('a published page has the theme of UAM and not that of the computer, also when it changes', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  fs.writeFileSync(path.join(workdir, 'plain.html'), '<!doctype html><h1>Plain page</h1>');
+  fs.writeFileSync(
+    path.join(workdir, 'own.html'),
+    '<!doctype html><style>:root { color-scheme: light } body { background: #ffe }</style><h1>Own page</h1>',
+  );
+  const publish = (name: string, title: string) => ({
+    id: `call_${title.split(' ')[0].toLowerCase()}`,
+    name: 'uam_publish',
+    arguments: { path: name, title },
+  });
+  model.toolRound(
+    'publish both pages',
+    [publish('own.html', 'Own page'), publish('plain.html', 'Plain page')],
+    'Published.',
+  );
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => {
+    if (window === top && !localStorage.getItem('uam.theme')) localStorage.setItem('uam.theme', 'dark');
+  });
+  await startThread(page, project, 'publish both pages');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const card = (title: string) => conversation(page).getByRole('region', { name: `Published: ${title}` });
+  await card('Plain page').getByRole('button', { name: 'Open Plain page' }).click();
+  const panel = page.getByRole('complementary', { name: 'Preview Plain page' });
+  const views = [card('Plain page'), panel].map((place) => place.locator('iframe').contentFrame());
+  const own = card('Own page').locator('iframe').contentFrame();
+  const DARK = ['rgb(0, 0, 0)', 'rgb(243, 246, 250)'];
+  const LIGHT = ['rgb(243, 241, 236)', 'rgb(23, 33, 43)'];
+  const show = async ([paper, ink]: string[]) => {
+    for (const view of views) {
+      await expect(view.locator('body')).toHaveCSS('background-color', paper);
+      await expect(view.locator('h1')).toHaveCSS('color', ink);
+    }
+    // One with a scheme and colours of its own keeps them.
+    await card('Own page').scrollIntoViewIfNeeded();
+    await expect(own.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 238)');
+    await expect(own.locator('h1')).toHaveCSS('color', LIGHT[1]);
+    await card('Plain page').scrollIntoViewIfNeeded();
+  };
+  await show(DARK);
+  // The setting becomes Light, and the computer dark, while the pages are open.
+  await views[1].locator('h1').evaluate((el) => (el.dataset.kept = 'yes'));
+  await page.evaluate(() => localStorage.setItem('uam.theme', 'light'));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await show(LIGHT);
+  await expect(views[1].locator('h1')).toHaveAttribute('data-kept', 'yes');
 });

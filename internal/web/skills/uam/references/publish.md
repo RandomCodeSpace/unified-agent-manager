@@ -25,6 +25,7 @@ Avoid full-viewport minimum heights, duplicate titles and version controls.
 The preview adapts to light and dark mode through
 `--uam-bg`, `--uam-surface`, `--uam-ink`, `--uam-muted`, `--uam-border`,
 `--uam-accent`, `--uam-success`, `--uam-warning` and `--uam-error`.
+They follow the theme of UAM; a `prefers-color-scheme` query follows the computer.
 Use CSS fallbacks for a page that also runs outside UAM.
 
 Build with a relative base. Include local dependencies, fonts and data.

@@ -57,7 +57,8 @@ function PageStart({
     <div
       ref={observe}
       role="presentation"
-      className="relative h-87.5 cursor-pointer overflow-hidden bg-canvas max-sm:h-70 forced-colors:border-t"
+      // A failure needs more room than a page of one line had.
+      className="relative h-87.5 cursor-pointer overflow-hidden bg-canvas max-sm:h-70 has-[[role=alert]]:max-h-none! forced-colors:border-t"
       style={{ maxHeight: known }}
       onClick={(e) => {
         // A page that did not load has a button here.
