@@ -637,9 +637,9 @@ func (r *gitRepo) markWhitespace(ctx context.Context, base string, files []Chang
 			continue
 		}
 		args := append([]string{literalPathspecs, "diff", noExtDiff, noTextconv, noColor, "--no-renames", "--ignore-all-space", "--numstat", "-z", rev, "--"}, slices.Sorted(maps.Keys(at))...)
-		out, code, _, err := runGit(ctx, r.git, r.top, maxStatusBytes, args...)
-		if err != nil || code != 0 {
-			continue
+		out, code, _, err := runGit(ctx, r.git, r.top, maxStatusBytes+1, args...)
+		if err != nil || code != 0 || len(out) > maxStatusBytes {
+			continue // of a cut answer no file is known to be missing
 		}
 		// git leaves such a file out, or counts 0 for it.
 		for _, rec := range strings.Split(string(out), "\x00") {

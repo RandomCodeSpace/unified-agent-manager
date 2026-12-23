@@ -245,3 +245,17 @@ func TestChangesMarkOnlyWhitespace(t *testing.T) {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
 }
+
+// Output of git that was cut can lack a file with real changes: no file is
+// marked then.
+func TestMarkWhitespaceNeedsAllOfGitsOutput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	git := filepath.Join(dir, "git")
+	noErr(t, os.WriteFile(git, fmt.Appendf(nil, "#!/bin/sh\nhead -c %d /dev/zero | tr '\\0' x\nprintf '\\0001\\t1\\treal.txt\\0'\n", maxStatusBytes), 0o700))
+	files := []ChangedFile{{Path: "real.txt", Additions: 1, Deletions: 1}}
+	(&gitRepo{git: git, top: dir}).markWhitespace(t.Context(), "base", files)
+	if files[0].OnlyWhitespace {
+		t.Fatal("a file that git's cut output did not reach reads as only white space")
+	}
+}

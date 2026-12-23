@@ -60,17 +60,17 @@ export function OpenFile({
     return () => controller.abort();
   }, [api, sessionId, f.path, key, diff?.key, diff?.file]);
   const file = diff?.file ?? null;
+  const patch = useMemo(() => filePatch(file), [file]);
   const quiet = useMemo(() => {
-    const patch = hideWhitespace ? filePatch(file) : null;
-    if (!patch || patch instanceof Error) return undefined;
+    if (!hideWhitespace || !patch || patch instanceof Error) return undefined;
     const shown = withoutWhitespace(patch.hunks);
     // A line asked for shows with the whole diff when it is a hidden one.
     const lost = draftLine !== undefined && lineIndex(shown.hunks, { side: 'new', line: draftLine }) < 0;
     return lost ? undefined : shown;
-  }, [hideWhitespace, file, draftLine]);
+  }, [hideWhitespace, patch, draftLine]);
   // A whole file is reverted only when all that goes was on screen: not with a change hidden, nor before the diff of
-  // the file as it is now is read.
-  const unseen = hideWhitespace && (f.only_whitespace || quiet?.hides || diff?.key !== key);
+  // the file as it is now is read, nor when that read failed.
+  const unseen = hideWhitespace && (f.only_whitespace || quiet?.hides || diff?.key !== key || !!diff.error);
   const [, copy] = useCopied();
   const items: ActionItem[] = [
     { key: 'copy', label: 'Copy path', icon: <Copy />, onSelect: () => copy(f.path) },
@@ -203,6 +203,7 @@ export function OpenFile({
           <FileView
             path={f.path}
             file={file}
+            patch={patch}
             error={diff?.error ?? null}
             bare
             comments={fileComments}

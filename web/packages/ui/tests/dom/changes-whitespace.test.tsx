@@ -127,3 +127,48 @@ test('shown again, each part reverts whole, and what is written of a comment sta
   await user.click(view.getAllByRole('button', { name: 'Revert' })[0]);
   expect(revert.mock.calls).toEqual([['t1', 'src/app.ts', `${MIXED}\n`]]);
 });
+
+test('hidden, a new version of the file that cannot be read keeps Revert file off', async () => {
+  localStorage.setItem('uam.changes.hideWhitespace', 'true');
+  const { user, sheet } = await changes();
+  await open(user, sheet, 'src/zed.ts');
+  const revertFile = async () => {
+    const menu = await openMenu(user, 'Actions for src/zed.ts');
+    const off = menu.getByRole('menuitem', { name: /Revert file/ }).getAttribute('aria-disabled') === 'true';
+    await user.keyboard('{Escape}');
+    return off;
+  };
+  expect(await revertFile()).toBe(false);
+  // The agent changes it again, and the read of its diff fails.
+  vi.mocked(api.changeFile).mockRejectedValue(new Error('git did not finish in time'));
+  vi.mocked(api.changes).mockResolvedValue({
+    scope: 'task',
+    label: '',
+    supported: true,
+    files: files.map((f) => (f.path === 'src/zed.ts' ? { ...f, digest: '2' } : f)),
+  });
+  await user.click(sheet.getByRole('button', { name: /^Refresh/ }));
+  expect(await sheet.findByText(/git did not finish in time/)).toBeTruthy();
+  expect(await revertFile()).toBe(true);
+});
+
+test('hidden, a diff is parsed once', async () => {
+  localStorage.setItem('uam.changes.hideWhitespace', 'true');
+  const { user, sheet } = await changes();
+  const parses = async (path: string) => {
+    let reads = 0;
+    const { patch, ...rest } = diffs[path];
+    vi.mocked(api.changeFile).mockResolvedValue({
+      ...rest,
+      get patch() {
+        reads++;
+        return patch;
+      },
+    });
+    await open(user, sheet, path);
+    await waitFor(() => expect(lines().length).toBeGreaterThan(0));
+    return reads;
+  };
+  // One parse asks whether there is a patch, and takes it.
+  expect(await parses('src/zed.ts')).toBe(2);
+});

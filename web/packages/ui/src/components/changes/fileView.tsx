@@ -24,9 +24,12 @@ export function FileView({
   bare = false,
   draftLine,
   quiet,
+  patch: given,
 }: Readonly<{
   path: string;
   file: FileDiffData | null;
+  /** `file` as hunks (filePatch), from a caller that has them. */
+  patch?: ReturnType<typeof filePatch>;
   error: string | null;
   viewed?: boolean;
   onViewed?: (viewed: boolean) => void;
@@ -43,7 +46,8 @@ export function FileView({
   /** The diff without its whitespace changes, shown in its place. */
   quiet?: QuietDiff;
 }>) {
-  const patch = useMemo(() => filePatch(file), [file]);
+  const own = useMemo(() => (given === undefined ? filePatch(file) : null), [given, file]);
+  const patch = given === undefined ? own : given;
   const [draft, setDraft] = useState<Anchor | null>(null);
   const written = useRef<string | null>(null);
   const [asked, setAsked] = useState<number | undefined>(undefined);
