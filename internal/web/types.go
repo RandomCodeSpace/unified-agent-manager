@@ -243,9 +243,8 @@ type Settings struct {
 	// UtilityDailyLimit is how many Utility model calls UAM makes a day, 0
 	// for none; omitted for store.DefaultUtilityDailyLimit (utility.go).
 	UtilityDailyLimit *int `json:"utility_daily_limit,omitempty"`
-	// UtilityUnlimited lifts the daily limit; UtilityDailyLimit is kept for
-	// when it is turned off.
-	UtilityUnlimited bool `json:"utility_unlimited,omitempty"`
+	// WebSwitches are the settings that are off when absent.
+	store.WebSwitches
 	// SuggestReplies is false when replies to send next are not offered
 	// after a turn (assist.go); omitted while they are, the default.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`
@@ -261,57 +260,9 @@ type Settings struct {
 	// a Task's conversation starts compacting; omitted for the provider
 	// default, store.DefaultCompactionThreshold.
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
-	// CheckGate runs a Project's check command after a turn that edited
-	// files (check_gate.go); omitted while off, the default.
-	CheckGate bool `json:"check_gate,omitempty"`
-	// FailureRetry continues a turn that failed on a rate limit or a full
-	// context by itself (failure_retry.go); omitted while off, the default.
-	FailureRetry bool `json:"failure_retry,omitempty"`
-	// RetitleThreads has the Decision model check a Thread's title every
-	// third turn that ends with a reply, and the Utility model retitle it
-	// when it is out of date (titles.go); omitted while off, the default.
-	RetitleThreads bool `json:"retitle_threads,omitempty"`
-	// AutoModeRecovery lets the provider offer to finish a rate-limited
-	// request on Fusion (agentapi.AutoModeRecoveryUser); omitted while off,
-	// the default.
-	AutoModeRecovery bool `json:"auto_mode_recovery,omitempty"`
-	// ResumeInterrupted asks agents to continue turns interrupted by the last service stop.
-	ResumeInterrupted bool `json:"resume_interrupted,omitempty"`
-	// SecretInput lets the owner give a command a password or a token that the
-	// agent does not see (secret_run.go); omitted while off, the default.
-	SecretInput bool `json:"secret_input,omitempty"`
-	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
-	// (ci_loop.go); omitted while off, the default.
-	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
-	// MergeWhenGreen merges a Thread's green pull or merge request (review_loop.go); omitted while off, the default.
-	MergeWhenGreen bool `json:"merge_when_green,omitempty"`
-	// ReviewFeedback sends new review comments back to the Thread (review_loop.go); omitted while off, the default.
-	ReviewFeedback bool `json:"review_feedback,omitempty"`
-	// RoutineEvents lets routines fire on repository events
-	// (routine_events.go); omitted while off, the default.
-	RoutineEvents bool `json:"routine_events,omitempty"`
-	// Backups turns on Settings → Backups and its routes (backups.go);
-	// omitted while off, the default.
-	Backups bool `json:"backups,omitempty"`
-	// ThreadMessages lets Threads message each other with uam_send
-	// (messages.go); omitted while off, the default.
-	ThreadMessages bool `json:"thread_messages,omitempty"`
-	// HandoffEvidence adds a child Thread's outcome, failed or unverified
-	// checks, commits ahead and merge check to its creator's end notes
-	// (handoff.go); omitted while off, the default.
-	HandoffEvidence bool `json:"handoff_evidence,omitempty"`
-	// ProviderIcons shows on each Thread's sidebar row the brands of the
-	// models it used (SessionSummary.Usage); omitted while off, the default.
-	ProviderIcons bool `json:"provider_icons,omitempty"`
-	// Autopilot lets the owner turn autopilot on in a Thread
-	// (autopilot.go); omitted while off, the default.
-	Autopilot bool `json:"autopilot,omitempty"`
 	// AllowAllLaunch lets an explicit owner command skip one launch card
 	// in an unbudgeted Allow all Thread. Send false to confirm every launch.
 	AllowAllLaunch bool `json:"allow_all_launch"`
-	// GitLabAutoInvestigate starts an investigation when a Task's own
-	// GitLab pipeline fails; omitted while off, the default.
-	GitLabAutoInvestigate bool `json:"gitlab_auto_investigate,omitempty"`
 	// GitLabMRPrompt is the owner's instructions for pull and merge requests
 	// (git_rules.go); omitted while the default is used.
 	GitLabMRPrompt string `json:"gitlab_mr_prompt,omitempty"`
@@ -344,23 +295,9 @@ type Settings struct {
 	// SpecTools is never on with both off.
 	SpecKitEnabled  bool `json:"speckit_enabled"`
 	OpenSpecEnabled bool `json:"openspec_enabled"`
-	// SDDSuggestExtensions suggests Spec Kit extensions for each Project
-	// with Spec Kit set up (spec_suggest.go); off by default.
-	SDDSuggestExtensions bool `json:"sdd_suggest_extensions,omitempty"`
-	// SDDStepAgents sends guided steps to the agents SDDStepAgentMap names
-	// by step key (spec_agents.go); off by default, and an unnamed step is
-	// Copilot decides.
-	SDDStepAgents   bool              `json:"sdd_step_agents,omitempty"`
+	// SDDStepAgentMap names the agent of a guided step by step key
+	// (spec_agents.go), while SDDStepAgents is on.
 	SDDStepAgentMap map[string]string `json:"sdd_step_agent_map,omitempty"`
-	// SDDGitLabIssues starts a first spec step from a GitLab issue read
-	// with glab (spec_issue.go); off by default.
-	SDDGitLabIssues bool `json:"sdd_gitlab_issues,omitempty"`
-	// SDDExtensionSteps shows Spec Kit extension hooks and command sets in
-	// a Thread's spec state (spec.go); off by default.
-	SDDExtensionSteps bool `json:"sdd_extension_steps,omitempty"`
-	// SDDSpecsRepo lets a Project keep its specs in a specs repo
-	// (specs_repo.go); off by default.
-	SDDSpecsRepo bool `json:"sdd_specs_repo,omitempty"`
 	// SDDSpecKitConstitution, SDDSpecKitCatalogs and SDDOpenSpecConfig are
 	// the org files a setup adds to a Project (spectools.CleanOrgSource);
 	// omitted when unset.

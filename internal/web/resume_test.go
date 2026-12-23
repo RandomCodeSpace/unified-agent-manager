@@ -14,7 +14,7 @@ func TestResumeInterruptedCleanStop(t *testing.T) {
 	t.Parallel()
 	m, provider, st := newTestManager(t)
 	on := true
-	_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}})
 	noErr(t, err)
 	session, conv := busySession(t, m, provider)
 	mustSubmit(t, m, session.ID, "later", mustUUID(t), ModeQueue, SubmissionQueued)
@@ -61,7 +61,7 @@ func TestResumeInterruptedReasksAQuestionOnce(t *testing.T) {
 	t.Parallel()
 	m, provider, st := newTestManager(t)
 	on := true
-	_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}})
 	noErr(t, err)
 	session, conv := busySession(t, m, provider)
 	ask := func(c *agenttest.Conversation, id string) {

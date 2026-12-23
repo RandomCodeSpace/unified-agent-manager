@@ -19,7 +19,7 @@ import (
 // autopilotSetting turns Settings → Autopilot on or off.
 func autopilotSetting(t *testing.T, m *Manager, on bool) {
 	t.Helper()
-	if _, err := m.UpdateSettings(SettingsPatch{Autopilot: &on}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"autopilot": on}}); err != nil {
 		t.Fatal(err)
 	}
 }

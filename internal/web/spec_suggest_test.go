@@ -74,7 +74,7 @@ func suggestManager(t *testing.T) (*Manager, *agenttest.Pager, string, string) {
 	builtins := fakeSpecifyBuiltins(t, bin, map[string]string{"bug": bugManifest, "gh-sync": syncManifest, "git": testGitManifest})
 	prov := newAssistProvider()
 	m, _ := assistManager(t, openTestStore(t), prov)
-	_, err := m.UpdateSettings(SettingsPatch{SDDSuggestExtensions: new(true)})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_suggest_extensions": true}})
 	noErr(t, err)
 	return m, prov, addProject(t, m, suggestFolder(t)), builtins
 }
@@ -316,7 +316,7 @@ func TestSpecSuggestOffAndNoSpecKit(t *testing.T) {
 	if err := m.ChangeSpecSuggestion(plain, SpecSuggestionAction{Action: "dismiss", ID: "bug", Source: "builtin", Catalog: "x"}); err == nil {
 		t.Fatal("dismissed in a Project without Spec Kit")
 	}
-	for _, patch := range []SettingsPatch{{SDDSuggestExtensions: new(false)}, {SDDSuggestExtensions: new(true), SpecTools: new(false)}} {
+	for _, patch := range []SettingsPatch{{Switches: map[string]bool{"sdd_suggest_extensions": false}}, {Switches: map[string]bool{"sdd_suggest_extensions": true}, SpecTools: new(false)}} {
 		_, err := m.UpdateSettings(patch)
 		noErr(t, err)
 		got, err := m.SpecSuggestions(t.Context(), id, false)

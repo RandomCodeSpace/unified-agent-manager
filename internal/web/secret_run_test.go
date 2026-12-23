@@ -26,7 +26,7 @@ const testSecret = `Zq7/"Fake+Value"&31x`
 func secretOn(t *testing.T, m *Manager) {
 	t.Helper()
 	on := true
-	_, err := m.UpdateSettings(SettingsPatch{SecretInput: &on})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"secret_input": on}})
 	noErr(t, err)
 }
 
@@ -180,7 +180,7 @@ func TestRunWithSecretRefusals(t *testing.T) {
 	}
 
 	off := false
-	_, err = f.m.UpdateSettings(SettingsPatch{SecretInput: &off})
+	_, err = f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"secret_input": off}})
 	noErr(t, err)
 	if ix, done := f.secretCall(t, "echo three"); ix.ID != "" || !strings.Contains(awaitResult(t, done).Text, "turned secret input off") {
 		t.Fatal("asked for a secret with the setting off")

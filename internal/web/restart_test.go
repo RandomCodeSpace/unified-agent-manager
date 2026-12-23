@@ -343,7 +343,7 @@ func TestRestartNowBeginsWhileBusyAndDoesNotResume(t *testing.T) {
 	_, w, _ := fakeBinary(t, "v1.0.0")
 	m, prov, ts, auth := restartManager(t, w)
 	on := true
-	if _, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}}); err != nil {
 		t.Fatal(err)
 	}
 	sum, conv := createSession(t, m, prov)

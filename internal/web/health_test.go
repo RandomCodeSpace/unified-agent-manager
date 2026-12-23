@@ -199,7 +199,7 @@ func TestHealthOfGitAndGH(t *testing.T) {
 	answer("2.63.1", out)
 	check().is(t, "signed out, not needed", healthOK, "2.63.1 is installed but not signed in. No feature")
 	on := true
-	_, err := ts.m.UpdateSettings(SettingsPatch{CIFixLoop: &on})
+	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": on}})
 	noErr(t, err)
 	check().is(t, "signed out", healthLook, "not signed in", "gh auth login")
 	answer("", nil)
@@ -308,7 +308,7 @@ func TestHealthOfBackups(t *testing.T) {
 	ts, _ := newHealthServer(t)
 	ts.m.checkBackups().is(t, "none, feature off", healthLook, "There is no backup.", "features")
 	on := true
-	_, err := ts.m.UpdateSettings(SettingsPatch{Backups: &on})
+	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"backups": on}})
 	noErr(t, err)
 	ts.m.checkBackups().is(t, "none", healthLook, "There is no backup.", "backups")
 	id, err := ts.m.StartBackup(BackupRequest{}, "test")

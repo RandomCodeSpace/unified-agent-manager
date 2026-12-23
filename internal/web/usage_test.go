@@ -456,7 +456,7 @@ func TestProviderIconsSetting(t *testing.T) {
 		t.Fatal("the setting was lost across a restart")
 	}
 	off := false
-	_, err = again.UpdateSettings(SettingsPatch{ProviderIcons: &off})
+	_, err = again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"provider_icons": off}})
 	noErr(t, err)
 	if cfg, err = st.Load(); err != nil || cfg.WebSettings.ProviderIcons {
 		t.Fatalf("stored settings after turning it off = %+v, %v", cfg.WebSettings, err)

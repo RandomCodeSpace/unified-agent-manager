@@ -149,7 +149,7 @@ func TestReviewFeedbackGitHub(t *testing.T) {
 	if gh.count() != 0 {
 		t.Fatalf("off: %d gh calls", gh.count())
 	}
-	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"review_feedback": true}}); err != nil {
 		t.Fatal(err)
 	}
 	gh.set(func(g *fakeReviewGH) {
@@ -232,7 +232,7 @@ func TestMergeWhenGreenGitHub(t *testing.T) {
 	m, _, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "merge"})
 	noErr(t, err)
-	if _, err := m.UpdateSettings(SettingsPatch{MergeWhenGreen: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"merge_when_green": true}}); err != nil {
 		t.Fatal(err)
 	}
 	gh.set(func(g *fakeReviewGH) { g.state = "CLEAN" })
@@ -298,7 +298,7 @@ func TestReviewNeedsWriteAccess(t *testing.T) {
 	_, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "review"})
 	noErr(t, err)
 	conv := prov.Last()
-	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"review_feedback": true}}); err != nil {
 		t.Fatal(err)
 	}
 	gh.set(func(g *fakeReviewGH) {
@@ -326,7 +326,7 @@ func TestReviewIgnoresForkPullRequest(t *testing.T) {
 	m, prov, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
 	_, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "fork"})
 	noErr(t, err)
-	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true), MergeWhenGreen: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"review_feedback": true, "merge_when_green": true}}); err != nil {
 		t.Fatal(err)
 	}
 	gh.set(func(g *fakeReviewGH) { g.fork, g.state, g.threads = true, "CLEAN", nil })
@@ -350,7 +350,7 @@ func TestReviewRoundRemembersOnlySent(t *testing.T) {
 		many = append(many, [3]string{fmt.Sprintf("n%d", i), "alice", fmt.Sprintf("Note %d.", i)})
 	}
 	gh.set(func(g *fakeReviewGH) { g.threads = []fakeThread{{comments: many}} })
-	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"review_feedback": true}}); err != nil {
 		t.Fatal(err)
 	}
 	m.reviewPass(t.Context())
@@ -393,7 +393,7 @@ func gitLabReview(t *testing.T, resolved bool) (gitLabWorkflowFixture, func() []
 		glab = append(glab, args)
 		return "", nil
 	})
-	if _, err := f.m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true), MergeWhenGreen: new(true)}); err != nil {
+	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"review_feedback": true, "merge_when_green": true}}); err != nil {
 		t.Fatal(err)
 	}
 	return f, func() [][]string {
@@ -483,7 +483,7 @@ func TestReviewSettings(t *testing.T) {
 	if s := m.Settings(); s.ReviewFeedback || s.MergeWhenGreen {
 		t.Fatal("on by default")
 	}
-	if _, err := m.UpdateSettings(SettingsPatch{ReviewFeedback: new(true), MergeWhenGreen: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"review_feedback": true, "merge_when_green": true}}); err != nil {
 		t.Fatal(err)
 	}
 	noErr(t, m.Shutdown(context.Background()))
@@ -583,7 +583,7 @@ func TestMergeWhenGreenFailedCount(t *testing.T) {
 	m, _, gh := reviewThreadOnGitHub(t, openTestStore(t), repo)
 	_, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "merge"})
 	noErr(t, err)
-	_, err = m.UpdateSettings(SettingsPatch{MergeWhenGreen: new(true)})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"merge_when_green": true}})
 	noErr(t, err)
 	gh.set(func(g *fakeReviewGH) { g.threads = nil; g.state = "CLEAN" })
 	m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {

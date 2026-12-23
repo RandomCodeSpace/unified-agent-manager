@@ -35,7 +35,7 @@ func gateThreadIn(t *testing.T, on bool, mode store.Mode) (*Manager, SessionSumm
 		t.Fatal(err)
 	}
 	if on {
-		if _, err := m.UpdateSettings(SettingsPatch{CheckGate: new(true)}); err != nil {
+		if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": true}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -180,7 +180,7 @@ func TestCheckGateSkips(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*testing.T, *Manager, SessionSummary, *agenttest.Conversation){
 		"switch off": func(t *testing.T, m *Manager, sum SessionSummary, conv *agenttest.Conversation) {
-			_, err := m.UpdateSettings(SettingsPatch{CheckGate: new(false)})
+			_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": false}})
 			noErr(t, err)
 			ownerPrompt(t, m, sum, conv, "fix", editItem("e1"))
 		},

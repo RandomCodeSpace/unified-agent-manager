@@ -338,7 +338,7 @@ func TestSpecAutoRunAfterTheCheckGate(t *testing.T) {
 	command := "true"
 	_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, projectPatch{CheckCommand: &command})
 	noErr(t, err)
-	_, err = m.UpdateSettings(SettingsPatch{CheckGate: new(true)})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": true}})
 	noErr(t, err)
 	_ = dir
 	ownerStep(t, m, sum, conv, "/speckit-specify", "speckit-specify", "Spec written.", editItem("e1"))
@@ -880,7 +880,7 @@ func TestSpecAutoRunChecksStillFail(t *testing.T) {
 	command := "false"
 	_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, projectPatch{CheckCommand: &command})
 	noErr(t, err)
-	_, err = m.UpdateSettings(SettingsPatch{CheckGate: new(true)})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": true}})
 	noErr(t, err)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "/speckit-specify", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
@@ -1042,7 +1042,7 @@ func TestSpecAutoRunGateRounds(t *testing.T) {
 		m, _, sum, conv, dir := autoThread(t, store.ModeYolo)
 		_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, projectPatch{CheckCommand: &command})
 		noErr(t, err)
-		_, err = m.UpdateSettings(SettingsPatch{CheckGate: new(true)})
+		_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": true}})
 		noErr(t, err)
 		return m, sum, conv, dir
 	}
@@ -1327,7 +1327,7 @@ func TestSpecAutoRunCountsBeforeTheGate(t *testing.T) {
 	command := "until [ -e gate-go ]; do :; done"
 	_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, projectPatch{CheckCommand: &command})
 	noErr(t, err)
-	_, err = m.UpdateSettings(SettingsPatch{CheckGate: new(true)})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": true}})
 	noErr(t, err)
 	st, err := m.ThreadSpec(sum.ID)
 	noErr(t, err)
@@ -1443,7 +1443,7 @@ func TestSpecAutoRunDueAfterWork(t *testing.T) {
 	command := "true"
 	_, err := m.patchProject(mustSummary(t, m, sum.ID).ProjectID, projectPatch{CheckCommand: &command})
 	noErr(t, err)
-	_, err = m.UpdateSettings(SettingsPatch{CheckGate: new(true)})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"check_gate": true}})
 	noErr(t, err)
 	if _, err := m.Submit(sum.ID, PromptRequest{Text: "/speckit-specify", RequestID: mustUUID(t)}); err != nil {
 		t.Fatal(err)
@@ -1717,7 +1717,7 @@ func restartSending(t *testing.T, resume bool) (*Manager, *agenttest.Provider, S
 		s.spec.Pending = &store.WebSpecPending{After: "specify", Ran: true, State: specSending, Next: "clarify"}
 		m.persistLocked(s)
 	})
-	_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: new(resume)})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": resume}})
 	noErr(t, err)
 	noErr(t, m.flush())
 	noErr(t, m.Shutdown(context.Background()))

@@ -18,7 +18,7 @@ import (
 func messagesOn(t *testing.T, m *Manager) {
 	t.Helper()
 	on := true
-	if _, err := m.UpdateSettings(SettingsPatch{ThreadMessages: &on}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"thread_messages": on}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -773,7 +773,7 @@ func allowedQueued(t *testing.T, m *Manager, ca *agenttest.Conversation, b Sessi
 func messagesOff(t *testing.T, m *Manager) {
 	t.Helper()
 	off := false
-	if _, err := m.UpdateSettings(SettingsPatch{ThreadMessages: &off}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"thread_messages": off}}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -73,7 +73,7 @@ func (f gitLabWorkflowFixture) record(t *testing.T) {
 func TestGitLabMonitorCommitScope(t *testing.T) {
 	t.Parallel()
 	f := newGitLabWorkflowFixture(t)
-	if _, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: new(true)}); err != nil {
+	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": true}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
@@ -155,7 +155,7 @@ func TestGitLabInvestigationConcurrentAutoManualAndRestart(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
 	on := true
-	if _, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: &on, TaskDefaults: &TaskDefaults{Provider: "fake", Model: "a", Mode: "yolo"}}); err != nil {
+	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}, TaskDefaults: &TaskDefaults{Provider: "fake", Model: "a", Mode: "yolo"}}); err != nil {
 		t.Fatal(err)
 	}
 	const requests = 8
@@ -238,7 +238,7 @@ func TestGitLabAutoInvestigationSkipsRunnerFailures(t *testing.T) {
 	})
 	f.record(t)
 	on := true
-	if _, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: &on, TaskDefaults: &TaskDefaults{Provider: "fake", Model: "a", Mode: "yolo"}}); err != nil {
+	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}, TaskDefaults: &TaskDefaults{Provider: "fake", Model: "a", Mode: "yolo"}}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
@@ -303,7 +303,7 @@ func TestGitLabAutoSettingRoutesAndRestart(t *testing.T) {
 		t.Fatal("global automation setting did not survive restart")
 	}
 	off := false
-	if _, err := again.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: &off}); err != nil {
+	if _, err := again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": off}}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := ts.m.store.Load()
@@ -460,7 +460,7 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 			m.glab.useClient(f.gate.api)
 			if change == "Auto disabled" {
 				on := true
-				if _, err := m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: &on}); err != nil {
+				if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -473,7 +473,7 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 						gitIn(t, f.repo, "remote", "set-url", "origin", "https://gitlab.example.com/group/other.git")
 					case "Auto disabled":
 						off := false
-						_, err := m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: &off})
+						_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": off}})
 						return err
 					}
 					return nil
@@ -550,7 +550,7 @@ func TestGitLabInvestigationShowsSourcePipeline(t *testing.T) {
 	}
 	assertSource(f.m, false)
 	on := true
-	if _, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: &on}); err != nil {
+	if _, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}}); err != nil {
 		t.Fatal(err)
 	}
 	assertSource(f.m, true)
@@ -851,7 +851,7 @@ func TestGitLabStateWithoutAGitLabOrigin(t *testing.T) {
 func TestGitLabAutoInvestigationIsNotOwnerStarted(t *testing.T) {
 	f := newGitLabWorkflowFixture(t)
 	f.record(t)
-	_, err := f.m.UpdateSettings(SettingsPatch{GitLabAutoInvestigate: new(true)})
+	_, err := f.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": true}})
 	noErr(t, err)
 	state, err := f.m.gitLabState(t.Context(), f.source.ID, true)
 	noErr(t, err)

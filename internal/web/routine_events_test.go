@@ -106,7 +106,7 @@ func TestRoutineIssueLabelEvents(t *testing.T) {
 	if _, err := m.CreateRoutine(project, labelRoutine("Triage")); statusOf(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "Event triggers for routines") {
 		t.Fatalf("an event routine while off = %v", err)
 	}
-	if _, err := m.UpdateSettings(SettingsPatch{RoutineEvents: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}}); err != nil {
 		t.Fatal(err)
 	}
 	r := mustRoutine(t, m, project, labelRoutine("Triage"))
@@ -159,7 +159,7 @@ func TestRoutineIssueLabelEvents(t *testing.T) {
 	if n := len(routine(t, again, project, r.ID).Runs); n != 2 {
 		t.Fatalf("a restart fired a seen issue: %d runs", n)
 	}
-	if _, err := again.UpdateSettings(SettingsPatch{RoutineEvents: new(false)}); err != nil {
+	if _, err := again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": false}}); err != nil {
 		t.Fatal(err)
 	}
 	calls := gh2.count()
@@ -293,7 +293,7 @@ func TestRoutineIssueLabelNeedsTriageAccess(t *testing.T) {
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
 	m, _, gh, project := githubRoutineManager(t, openTestStore(t), repo)
-	if _, err := m.UpdateSettings(SettingsPatch{RoutineEvents: new(true)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}}); err != nil {
 		t.Fatal(err)
 	}
 	r := mustRoutine(t, m, project, labelRoutine("Triage"))
@@ -391,7 +391,7 @@ func TestRoutineIssueLabelConcurrentPoll(t *testing.T) {
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
 	m, _, gh, project := githubRoutineManager(t, openTestStore(t), repo)
-	_, err := m.UpdateSettings(SettingsPatch{RoutineEvents: new(true)})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"routine_events": true}})
 	noErr(t, err)
 	r := mustRoutine(t, m, project, labelRoutine("Triage"))
 	pollNow(m, r.ID)

@@ -245,7 +245,7 @@ func TestUtilityUnlimitedAndRebuild(t *testing.T) {
 	m, _, st, _ := titleManager(t)
 	limit, on := new(int), true
 	*limit = 1
-	if _, err := m.UpdateSettings(SettingsPatch{UtilityLimit: &limit, UtilityUnlimited: &on}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"utility_unlimited": on}, UtilityLimit: &limit}); err != nil {
 		t.Fatal(err)
 	}
 	run := func(context.Context, func(agentapi.UtilityUsage)) (string, error) { return "A title", nil }
@@ -260,7 +260,7 @@ func TestUtilityUnlimitedAndRebuild(t *testing.T) {
 		t.Fatalf("today=%+v", today)
 	}
 	off := false
-	if _, err := again.UpdateSettings(SettingsPatch{UtilityUnlimited: &off}); err != nil {
+	if _, err := again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"utility_unlimited": off}}); err != nil {
 		t.Fatal(err)
 	}
 	if today := again.UtilityLog(0, 10).Today; today.Unlimited || !today.Paused {

@@ -6,6 +6,8 @@ status: current
 topics: [http, api, authentication, events, history, retries]
 covers:
   - internal/web/server.go
+  - internal/web/settings.go
+  - internal/store/switches.go
   - internal/web/events.go
   - internal/web/detail_events.go
   - internal/web/event_socket.go
@@ -52,6 +54,18 @@ check has a `name`, a `state` (`ok`, `look` or `broken`) and a `text`.
 `page` names the Settings page that takes it. `GET /api/health/report`
 answers the report as text, with the checks of the last run and without
 their `detail`.
+
+### Add a switch to the settings
+
+A switch is a setting that is off until the owner turns it on. It needs
+three lines: a field in `WebSwitches` (`internal/store/switches.go`), its key
+in the `Settings` type (`web/packages/ui/src/api/types-platform.ts`), and a
+row in Settings that saves it. The settings file, `GET` and
+`PATCH /api/settings` and the browser mock then have it.
+`TestEverySwitchIsInTheBrowserAndTheAPI` names a place you forgot. Code reads
+the switch as `m.settings.<Field>`. A setting that is on by default or has a
+value is not a switch: add it to `store.WebSettings`, `Settings` and
+`SettingsPatch` in `internal/web`.
 
 ### Event stream
 

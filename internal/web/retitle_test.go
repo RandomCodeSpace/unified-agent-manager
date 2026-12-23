@@ -264,7 +264,7 @@ func TestRenameDuringTitleCheckWins(t *testing.T) {
 
 func setRetitle(t *testing.T, m *Manager, on bool) {
 	t.Helper()
-	if _, err := m.UpdateSettings(SettingsPatch{RetitleThreads: &on}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"retitle_threads": on}}); err != nil {
 		t.Fatal(err)
 	}
 }

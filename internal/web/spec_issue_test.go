@@ -51,7 +51,7 @@ func specIssueProject(t *testing.T) (ts *testServer, id, bin string) {
 	gitIn(t, repo, "init", "-q")
 	gitIn(t, repo, "remote", "add", "origin", "git@git.corp.example:finance/ledger-app.git")
 	id = addProject(t, ts.m, repo)
-	_, err := ts.m.UpdateSettings(SettingsPatch{SDDGitLabIssues: new(true)})
+	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_gitlab_issues": true}})
 	noErr(t, err)
 	return ts, id, bin
 }
@@ -97,7 +97,7 @@ func TestSpecIssueStatus(t *testing.T) {
 		t.Fatalf("the environment's token reached glab for another host:\n%s", glabLog(t, bin))
 	}
 
-	_, err := ts.m.UpdateSettings(SettingsPatch{SDDGitLabIssues: new(false)})
+	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_gitlab_issues": false}})
 	noErr(t, err)
 	if st := status(); st.Available {
 		t.Fatal("available with the switch off")
@@ -255,7 +255,7 @@ func TestThreadSpecIssueRecord(t *testing.T) {
 		t.Fatalf("after Specify = %+v", st.Thread.Issue)
 	}
 
-	_, err = ts.m.UpdateSettings(SettingsPatch{SDDGitLabIssues: new(false)})
+	_, err = ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_gitlab_issues": false}})
 	noErr(t, err)
 	specPost(t, ts, http.StatusConflict, path, `{"action":"issue",`+good+`}`)
 

@@ -13,7 +13,7 @@ import (
 
 func retryOn(t *testing.T, m *Manager, on bool) {
 	t.Helper()
-	if _, err := m.UpdateSettings(SettingsPatch{FailureRetry: new(on)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"failure_retry": on}}); err != nil {
 		t.Fatal(err)
 	}
 }

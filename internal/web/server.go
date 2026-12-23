@@ -784,18 +784,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			case "openspec_enabled":
 				patch.OpenSpecEnabled = &enabled
 			}
-		case "sdd_suggest_extensions":
-			patch.SDDSuggestExtensions = new(bool)
-			if json.Unmarshal(raw, patch.SDDSuggestExtensions) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "sdd_suggest_extensions must be true or false")
-				return
-			}
-		case "sdd_step_agents":
-			patch.SDDStepAgents = new(bool)
-			if json.Unmarshal(raw, patch.SDDStepAgents) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "sdd_step_agents must be true or false")
-				return
-			}
 		case "sdd_step_agent_map":
 			var agents map[string]string
 			if json.Unmarshal(raw, &agents) != nil {
@@ -803,28 +791,10 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			patch.SDDStepAgentMap = &agents
-		case "sdd_gitlab_issues":
-			patch.SDDGitLabIssues = new(bool)
-			if json.Unmarshal(raw, patch.SDDGitLabIssues) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "sdd_gitlab_issues must be true or false")
-				return
-			}
-		case "sdd_extension_steps":
-			patch.SDDExtensionSteps = new(bool)
-			if json.Unmarshal(raw, patch.SDDExtensionSteps) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "sdd_extension_steps must be true or false")
-				return
-			}
 		case "spec_auto_run":
 			patch.SpecAutoRun = new(bool)
 			if json.Unmarshal(raw, patch.SpecAutoRun) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "spec_auto_run must be true or false")
-				return
-			}
-		case "sdd_specs_repo":
-			patch.SDDSpecsRepo = new(bool)
-			if json.Unmarshal(raw, patch.SDDSpecsRepo) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "sdd_specs_repo must be true or false")
 				return
 			}
 		case "sdd_speckit_constitution", "sdd_speckit_catalogs", "sdd_openspec_config":
@@ -902,12 +872,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			patch.CustomModels = &list
-		case "gitlab_auto_investigate":
-			patch.GitLabAutoInvestigate = new(bool)
-			if json.Unmarshal(raw, patch.GitLabAutoInvestigate) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "gitlab_auto_investigate must be true or false")
-				return
-			}
 		case "gitlab_hosts":
 			// token_present and token_error are output only; a token is write-only.
 			var list []GitLabHostPatch
@@ -920,18 +884,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.GitLabMRPrompt = new(string)
 			if json.Unmarshal(raw, patch.GitLabMRPrompt) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "gitlab_mr_prompt must be a string")
-				return
-			}
-		case "thread_messages":
-			patch.ThreadMessages = new(bool)
-			if json.Unmarshal(raw, patch.ThreadMessages) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "thread_messages must be true or false")
-				return
-			}
-		case "autopilot":
-			patch.Autopilot = new(bool)
-			if json.Unmarshal(raw, patch.Autopilot) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "autopilot must be true or false")
 				return
 			}
 		case "allow_all_launch":
@@ -976,94 +928,10 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "suggest_settle must be true or false")
 				return
 			}
-		case "check_gate":
-			patch.CheckGate = new(bool)
-			if json.Unmarshal(raw, patch.CheckGate) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "check_gate must be true or false")
-				return
-			}
-		case "failure_retry":
-			patch.FailureRetry = new(bool)
-			if json.Unmarshal(raw, patch.FailureRetry) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "failure_retry must be true or false")
-				return
-			}
-		case "retitle_threads":
-			patch.RetitleThreads = new(bool)
-			if json.Unmarshal(raw, patch.RetitleThreads) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "retitle_threads must be true or false")
-				return
-			}
-		case "auto_mode_recovery":
-			patch.AutoModeRecovery = new(bool)
-			if json.Unmarshal(raw, patch.AutoModeRecovery) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "auto_mode_recovery must be true or false")
-				return
-			}
-		case "resume_interrupted":
-			patch.ResumeInterrupted = new(bool)
-			if json.Unmarshal(raw, patch.ResumeInterrupted) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "resume_interrupted must be true or false")
-				return
-			}
-		case "review_feedback":
-			patch.ReviewFeedback = new(bool)
-			if json.Unmarshal(raw, patch.ReviewFeedback) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "review_feedback must be true or false")
-				return
-			}
-		case "merge_when_green":
-			patch.MergeWhenGreen = new(bool)
-			if json.Unmarshal(raw, patch.MergeWhenGreen) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "merge_when_green must be true or false")
-				return
-			}
-		case "ci_fix_loop":
-			patch.CIFixLoop = new(bool)
-			if json.Unmarshal(raw, patch.CIFixLoop) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "ci_fix_loop must be true or false")
-				return
-			}
-		case "routine_events":
-			patch.RoutineEvents = new(bool)
-			if json.Unmarshal(raw, patch.RoutineEvents) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "routine_events must be true or false")
-				return
-			}
-		case "backups":
-			patch.Backups = new(bool)
-			if json.Unmarshal(raw, patch.Backups) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "backups must be true or false")
-				return
-			}
-		case "secret_input":
-			patch.SecretInput = new(bool)
-			if json.Unmarshal(raw, patch.SecretInput) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "secret_input must be true or false")
-				return
-			}
-		case "provider_icons":
-			patch.ProviderIcons = new(bool)
-			if json.Unmarshal(raw, patch.ProviderIcons) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "provider_icons must be true or false")
-				return
-			}
-		case "handoff_evidence":
-			patch.HandoffEvidence = new(bool)
-			if json.Unmarshal(raw, patch.HandoffEvidence) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "handoff_evidence must be true or false")
-				return
-			}
 		case "task_defaults":
 			patch.TaskDefaults = new(TaskDefaults)
 			if json.Unmarshal(raw, patch.TaskDefaults) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "task_defaults must be an object with provider, model, effort, context_size and mode")
-				return
-			}
-		case "utility_unlimited":
-			patch.UtilityUnlimited = new(bool)
-			if json.Unmarshal(raw, patch.UtilityUnlimited) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "utility_unlimited must be true or false")
 				return
 			}
 		case "utility_daily_limit":
@@ -1088,6 +956,18 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		default:
+			if store.IsWebSwitch(key) {
+				var on bool
+				if json.Unmarshal(raw, &on) != nil || string(raw) == "null" {
+					writeError(w, http.StatusBadRequest, key+" must be true or false")
+					return
+				}
+				if patch.Switches == nil {
+					patch.Switches = map[string]bool{}
+				}
+				patch.Switches[key] = on
+				continue
+			}
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown setting %q", key))
 			return
 		}

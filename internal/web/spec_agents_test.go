@@ -53,7 +53,7 @@ func ids(defs []agentapi.ConfigurationDefinition) []string {
 func TestStepAgentChoices(t *testing.T) {
 	m, prov, project := stepAgentManager(t)
 	on := true
-	_, err := m.UpdateSettings(SettingsPatch{SDDStepAgents: &on})
+	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_step_agents": on}})
 	noErr(t, err)
 	got, err := m.StepAgentChoices("", "fake")
 	if err != nil || !slices.Equal(ids(got), []string{"implementer", "tester", "kit:researcher"}) || prov.projects[len(prov.projects)-1] != nil {
@@ -107,7 +107,7 @@ func TestStepAgentSettingsAndProjectRows(t *testing.T) {
 		}
 	}
 	agents := map[string]string{"speckit.plan": " planner ", "speckit.tasks": "", "openspec.apply": "implementer"}
-	got, err := m.UpdateSettings(SettingsPatch{SDDStepAgents: &on, SDDStepAgentMap: &agents})
+	got, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_step_agents": on}, SDDStepAgentMap: &agents})
 	want := map[string]string{"speckit.plan": "planner", "openspec.apply": "implementer"}
 	if err != nil || !got.SDDStepAgents || !maps.Equal(got.SDDStepAgentMap, want) {
 		t.Fatalf("settings = %v %v, %v", got.SDDStepAgents, got.SDDStepAgentMap, err)
@@ -183,7 +183,7 @@ func TestSpecStepTurn(t *testing.T) {
 	}
 	on := true
 	agents := map[string]string{"speckit.implement": "implementer", "speckit.implement.test": "tester", "speckit.implement.parallel": "implementer", "speckit.analyze": "spec-critic", "speckit.clarify": "kit:researcher", "speckit.specify": "implementer"}
-	_, err = m.UpdateSettings(SettingsPatch{SDDStepAgents: &on, SDDStepAgentMap: &agents})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_step_agents": on}, SDDStepAgentMap: &agents})
 	noErr(t, err)
 
 	got, rec := m.SpecStepTurn(sum.ID, "/speckit-implement go ")
@@ -240,7 +240,7 @@ func TestSpecStepTurnSettingsRowsSkipProjectAgents(t *testing.T) {
 	noErr(t, err)
 	on := true
 	agents := map[string]string{"speckit.analyze": "reviewer", "speckit.plan": "evil", "speckit.tasks": "parent"}
-	_, err = m.UpdateSettings(SettingsPatch{SDDStepAgents: &on, SDDStepAgentMap: &agents})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_step_agents": on}, SDDStepAgentMap: &agents})
 	noErr(t, err)
 	for _, text := range []string{"/speckit-analyze", "/speckit-plan", "/speckit-tasks"} {
 		if got, rec := m.SpecStepTurn(sum.ID, text); got != text || rec != nil {
@@ -272,7 +272,7 @@ func TestSpecStepSendRecordsAtTheTurn(t *testing.T) {
 	conv := prov.Last()
 	on := true
 	agents := map[string]string{"speckit.implement": "implementer", "speckit.plan": "tester"}
-	_, err = m.UpdateSettings(SettingsPatch{SDDStepAgents: &on, SDDStepAgentMap: &agents})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_step_agents": on}, SDDStepAgentMap: &agents})
 	noErr(t, err)
 	spec := func() (out *store.WebSpec) {
 		setSession(m, sum.ID, func(s *webSession) { out = cloneSpec(s.spec) })
@@ -339,7 +339,7 @@ func TestSpecStepSendRecordsAtTheTurn(t *testing.T) {
 
 	// The switch off hides the record and lists no agents.
 	off := false
-	_, err = m.UpdateSettings(SettingsPatch{SDDStepAgents: &off})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_step_agents": off}})
 	noErr(t, err)
 	asked := len(prov.projects)
 	if a := read(); a != nil {
@@ -348,7 +348,7 @@ func TestSpecStepSendRecordsAtTheTurn(t *testing.T) {
 	if _, err := m.StepAgentChoices(project, "fake"); statusOf(err) != http.StatusConflict || len(prov.projects) != asked {
 		t.Fatalf("choices off = %v; discoveries %d", err, len(prov.projects)-asked)
 	}
-	_, err = m.UpdateSettings(SettingsPatch{SDDStepAgents: &on})
+	_, err = m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"sdd_step_agents": on}})
 	noErr(t, err)
 
 	// The next step replaces the record, also with no agent to name.
