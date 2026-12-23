@@ -117,14 +117,17 @@ export const Sidebar = memo(function Sidebar({
   const [settledAll, setSettledAll] = useState(false);
   // A row settling out of the list flashes the closed shelf's header: where it went.
   const wasActive = useRef<ReadonlySet<string>>(new Set());
+  const flash = useRef<number>(undefined);
   useEffect(() => {
     const moved = !settledOpen && settled.some((r) => wasActive.current.has(r.key));
     wasActive.current = new Set(active.map((r) => r.key));
     const header = moved && list.current?.querySelector<HTMLElement>('[data-nav="shelf:Settled"]');
     if (!header) return;
+    window.clearTimeout(flash.current);
     header.classList.add('animate-flash');
-    window.setTimeout(() => header.classList.remove('animate-flash'), FLASH_MS);
-  });
+    flash.current = window.setTimeout(() => header.classList.remove('animate-flash'), FLASH_MS);
+  }, [active, settled, settledOpen]);
+  useEffect(() => () => window.clearTimeout(flash.current), []);
   // A progressive list first mounts the rows that fill the list, then a batch per frame while it is on screen: each
   // row's menu and tip set themselves up as it mounts, and the whole list at once is a long task (a phone, a cold
   // open beside a long Thread). Rows
