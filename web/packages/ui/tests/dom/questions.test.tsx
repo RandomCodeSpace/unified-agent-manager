@@ -6,7 +6,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { ADVANCE_MS } from '../../src/components/composer/usePicks';
-import { LATE_CLICK_MS } from '../../src/components/Interactions';
+import { LATE_CLICK_MS } from '../../src/components/interactions/composerQuestion';
 import { PHONE } from '../../src/components/ui/dialog';
 import { composer, log, openMenu, openTask, readIt } from './render';
 

@@ -116,7 +116,7 @@ const modules = {
     clockTime: (at) => new Date(at).toISOString().slice(11, 19),
     dateTime: (at) => new Date(at).toISOString(),
   },
-  './Interactions': { DecidedRow: ({ interaction }) => React.createElement('p', null, interaction.id) },
+  './interactions/parts': { DecidedRow: ({ interaction }) => React.createElement('p', null, interaction.id) },
   './LiveOutput': { LiveOutput: () => null },
   './StatusLine': { todoBlocks: () => [], liveLine: () => null, liveClock: (ms) => `${Math.floor(ms / 1000)}s` },
   './ui/spinner': { StepDots: () => null },

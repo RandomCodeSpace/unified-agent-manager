@@ -1,7 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Interaction, SessionDetail } from '../../src/api';
-import { DecidedRow, InteractionCard } from '../../src/components/Interactions';
+import { InteractionCard } from '../../src/components/Interactions';
+import { DecidedRow } from '../../src/components/interactions/parts';
 import { choose, openMenu, openTask, withUam } from './render';
 
 test('Assisted is an opt-in, clearly labelled mode where the provider supports it', async () => {

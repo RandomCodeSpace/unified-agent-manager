@@ -3,7 +3,9 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import type { Interaction, Question, SessionDetail } from '../../src/api';
 import { ApiContext } from '../../src/ApiContext';
 import { DirectoryAccess } from '../../src/components/DirectoryAccess';
-import { ComposerQuestion, InteractionCard, permissionButtons } from '../../src/components/Interactions';
+import { InteractionCard } from '../../src/components/Interactions';
+import { ComposerQuestion } from '../../src/components/interactions/composerQuestion';
+import { permissionButtons } from '../../src/components/interactions/permission';
 import { ARRIVAL_GUARD_MS } from '../../src/lib/arrivalGuard';
 import { composer, openTask } from './render';
 
