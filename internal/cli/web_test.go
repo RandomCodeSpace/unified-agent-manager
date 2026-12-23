@@ -170,7 +170,7 @@ func TestWebServiceOutlivesLauncherTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent || len(resp.Cookies()) != 1 {
+	if resp.StatusCode != http.StatusNoContent || len(resp.Cookies()) != 2 {
 		t.Fatalf("login = %d", resp.StatusCode)
 	}
 
