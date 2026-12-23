@@ -59,3 +59,39 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   await expect(panel.getByRole('button', { name: 'Next file' })).toBeFocused();
   await expect(notes.getByRole('row', { name: /\+ second line$/ })).toBeVisible();
 });
+
+// The agent can name the Project's folder by a link to it.
+test('a file the agent writes through a link is counted and listed in Changes', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  const link = path.join(path.dirname(workdir), `${path.basename(workdir)}-link`);
+  fs.symlinkSync(workdir, link);
+  try {
+    model.toolRound(
+      'write through the link',
+      [
+        {
+          id: 'call_edit',
+          name: 'edit',
+          arguments: { path: path.join(link, 'README.md'), old_str: '# Fixture', new_str: '# Edited fixture' },
+        },
+      ],
+      'The file changed.',
+    );
+    await startThread(page, project, 'write through the link');
+    await conversation(page).getByRole('button', { name: 'Allow once' }).click();
+    await expect(conversation(page).getByText('The file changed.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(fs.readFileSync(path.join(workdir, 'README.md'), 'utf8')).toBe('# Edited fixture\n');
+
+    await page.getByRole('button', { name: /^Open changes, 1 file/ }).click();
+    const panel = await changesPanel(page);
+    const readme = panel.getByRole('region', { name: 'README.md' });
+    await expect(readme.getByRole('row', { name: /\+ # Edited fixture$/ })).toBeVisible();
+  } finally {
+    fs.unlinkSync(link);
+  }
+});

@@ -107,11 +107,8 @@ func (m *Manager) created(s *webSession, top, path string) bool {
 	m.mu.Lock()
 	dir, paths := s.workdir, slices.Collect(maps.Keys(s.created))
 	m.mu.Unlock()
-	resolve := repoPaths(top, dir)
-	return slices.ContainsFunc(paths, func(p string) bool {
-		rel, ok := resolve(p)
-		return ok && rel == path
-	})
+	names := newRepoPaths(top, dir)
+	return slices.ContainsFunc(paths, func(p string) bool { return slices.Contains(names.of(p), path) })
 }
 
 // has reports whether the commit source holds path. A repository with no

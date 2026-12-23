@@ -820,16 +820,16 @@ func TestRepoPathsOutsideRepository(t *testing.T) {
 	top, err := filepath.EvalSymlinks(t.TempDir())
 	noErr(t, err)
 	noErr(t, os.Mkdir(filepath.Join(top, "sub"), 0o755))
-	elsewhere := repoPaths(top, t.TempDir())
-	if rel, ok := elsewhere("README.md"); ok {
-		t.Fatalf("relative path from another folder mapped to %q", rel)
+	elsewhere := newRepoPaths(top, t.TempDir())
+	if names := elsewhere.written("README.md"); names != nil {
+		t.Fatalf("relative path from another folder mapped to %q", names)
 	}
-	if rel, ok := elsewhere(filepath.Join(top, "README.md")); !ok || rel != "README.md" {
-		t.Fatalf("absolute path in the repository = %q, %v", rel, ok)
+	if names := elsewhere.of(filepath.Join(top, "README.md")); !slices.Equal(names, []string{"README.md"}) {
+		t.Fatalf("absolute path in the repository = %q", names)
 	}
-	inside := repoPaths(top, filepath.Join(top, "sub"))
-	if rel, ok := inside("README.md"); !ok || rel != "sub/README.md" {
-		t.Fatalf("relative path from a folder inside = %q, %v", rel, ok)
+	inside := newRepoPaths(top, filepath.Join(top, "sub"))
+	if names := inside.of("README.md"); !slices.Equal(names, []string{"sub/README.md"}) {
+		t.Fatalf("relative path from a folder inside = %q", names)
 	}
 }
 

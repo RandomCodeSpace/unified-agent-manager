@@ -837,28 +837,58 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// repoPaths returns a function mapping a tool's file path, relative to dir
-// or absolute, to its slash-separated path in the work tree at top. dir may
-// reach the work tree through a symbolic link, as a Task's tools see it.
-func repoPaths(top, dir string) func(string) (string, bool) {
-	dir = filepath.Clean(dir)
-	// Relative paths count only from a dir inside the work tree: another
-	// repository's README.md is not this one's.
-	roots := []struct{ dir, prefix string }{{top, ""}}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		if rel, err := filepath.Rel(top, real); err == nil && filepath.IsLocal(rel) {
-			roots = append([]struct{ dir, prefix string }{{dir, rel}}, roots...)
+// repoPaths names a Thread's files as git lists them in one work tree.
+type repoPaths struct {
+	top, dir string            // resolved: the work tree and the Thread's folder
+	folders  map[string]string // resolved folders, by the path given
+}
+
+func newRepoPaths(top, dir string) repoPaths {
+	return repoPaths{resolvedPath(top), resolvedPath(dir), map[string]string{}}
+}
+
+// of returns the names in the work tree, slash-separated, of the file a tool
+// gave as p, relative to the Thread's folder or absolute: its place once the
+// links on the way to it are followed, then the path as written, which a
+// folder since replaced by a link still has in git. A path outside the work
+// tree has none. A link to a file is named itself, not its target.
+func (r repoPaths) of(p string) []string {
+	return r.names(r.real(p), rawJoin(r.dir, p))
+}
+
+// written is of for a file an edit tool wrote. Writing to a link changes
+// the file it points to, so that file is named first.
+func (r repoPaths) written(p string) []string {
+	file := r.real(p)
+	target := file
+	if info, err := os.Lstat(file); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		target = resolvedPath(file)
+	}
+	return r.names(target, file, rawJoin(r.dir, p))
+}
+
+// real is p with the links in its folder resolved.
+func (r repoPaths) real(p string) string {
+	folder, name := filepath.Split(rawJoin(r.dir, p))
+	real, ok := r.folders[folder]
+	if !ok {
+		real = resolvedPath(folder)
+		r.folders[folder] = real
+	}
+	return filepath.Join(real, name)
+}
+
+// names are the paths inside the work tree, relative to it, each once.
+func (r repoPaths) names(paths ...string) []string {
+	var names []string
+	for _, p := range paths {
+		rel, err := filepath.Rel(r.top, p)
+		if err != nil || !filepath.IsLocal(rel) || rel == "." {
+			continue
+		}
+		if rel = filepath.ToSlash(rel); !slices.Contains(names, rel) {
+			names = append(names, rel)
 		}
 	}
-	return func(p string) (string, bool) {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
-		}
-		for _, root := range roots {
-			if rel, err := filepath.Rel(root.dir, p); err == nil && filepath.IsLocal(rel) && rel != "." {
-				return filepath.ToSlash(filepath.Join(root.prefix, rel)), true
-			}
-		}
-		return "", false
-	}
+	return names
 }

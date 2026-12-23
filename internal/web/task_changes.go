@@ -268,16 +268,16 @@ func listTaskChanges(ctx context.Context, workdir string, edits map[string]time.
 	if rel, err := filepath.Rel(realPath(repo.top), realPath(workdir)); err == nil && rel != "." && filepath.IsLocal(rel) {
 		l.prefix = filepath.ToSlash(rel) + "/"
 	}
-	resolve := repoPaths(repo.top, workdir)
+	names := newRepoPaths(repo.top, workdir)
 	inTask, inTurn, edited := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for p, at := range edits {
-		if rel, ok := resolve(p); ok {
+		for _, rel := range names.written(p) {
 			inTask[rel], edited[rel] = true, true
 			inTurn[rel] = inTurn[rel] || !at.Before(turnStart)
 		}
 	}
 	for _, p := range tracked {
-		if rel, ok := resolve(p); ok {
+		for _, rel := range names.of(p) {
 			inTask[rel] = true
 		}
 	}
@@ -538,10 +538,10 @@ func (m *Manager) gitChanges(ctx context.Context, id, scope string) (Changes, er
 		// As RevertChange decides: a file is reverted from the session base
 		// when committed since, else from HEAD, which lacks a file of these
 		// statuses; without either, only one the Thread created reverts.
-		resolve := repoPaths(l.repo.top, workdir)
+		names := newRepoPaths(l.repo.top, workdir)
 		mine := map[string]bool{}
 		for _, p := range created {
-			if rel, ok := resolve(p); ok {
+			for _, rel := range names.of(p) {
 				mine[rel] = true
 			}
 		}
@@ -609,9 +609,9 @@ func (m *Manager) taskFileDiff(ctx context.Context, id, scope, path string) (age
 	if repo == nil {
 		return agentapi.FileDiff{}, newError(http.StatusConflict, "%s", reason)
 	}
-	resolve := repoPaths(repo.top, workdir)
+	names := newRepoPaths(repo.top, workdir)
 	for p, at := range edits {
-		if rel, ok := resolve(p); ok && rel == path && (scope == ScopeTask || !at.Before(start)) {
+		if (scope == ScopeTask || !at.Before(start)) && slices.Contains(names.written(p), path) {
 			if base := repo.committedBase(ctx, since, path); base != "" {
 				return repo.baseFileDiff(ctx, base, path)
 			}
