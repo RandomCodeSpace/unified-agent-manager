@@ -1,7 +1,8 @@
-import { ArrowUp, Check, CircleDot, TriangleAlert } from 'lucide-react';
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { FolderOpen, ArrowUp, Check, CircleDot, TriangleAlert } from 'lucide-react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import {
+  DEFAULT_BRANCH_PREFIX,
   ApiError,
   describeError,
   offers,
@@ -13,14 +14,16 @@ import {
 } from '../../api';
 import { cn } from '../../lib/cn';
 import { percentFree, sizeText } from '../../lib/worktrees';
-import { Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from '../common';
+import { useApp, Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from '../common';
 import { Field } from '../TaskDefaults';
 import { TaskList, useTaskActions } from '../taskActions';
+import { Collapse, usePresence } from '../ui/collapse';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { HelpTip } from '../ui/tooltip';
+import type { AddSetting, SearchSources, SettingsSave } from './parts';
 
 const RULE =
   'Settling, archiving or deleting a Thread removes its worktree. The branch UAM made for it stays until it is merged: then deleting the Thread removes it, and so does the hourly check once the work is on the default branch, which settles the Thread too. A worktree with changes not committed is kept until you remove it here. Using the Thread again brings it back.';
@@ -715,5 +718,119 @@ function FolderCard({ list, projectFolder }: Readonly<{ list: Worktrees; project
         </code>
       </div>
     </section>
+  );
+}
+
+const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
+
+export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
+  add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
+  add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
+  add('worktrees', 'setup-commands', 'Worktree setup', 'setup command install dependencies ports .worktreeinclude');
+  if (settings.check_gate) add('worktrees', 'check-commands', 'Check commands', 'check gate command tests');
+}
+
+/**
+ * What is typed and open at Default project location. The window keeps it, since this page leaves the tree with
+ * every move to another one. `dirRefused`: the typed folder was refused, and stays marked until it changes.
+ */
+export function useProjectFolder() {
+  const [projectDir, setProjectDir] = useState<string | null>(null);
+  const [projectBrowsing, setProjectBrowsing] = useState(false);
+  const [dirRefused, setDirRefused] = useState(false);
+  return { projectDir, setProjectDir, projectBrowsing, setProjectBrowsing, dirRefused, setDirRefused };
+}
+
+export function WorktreesPage({
+  saving,
+  save,
+  folder,
+}: Readonly<Pick<SettingsSave, 'saving' | 'save'> & { folder: ReturnType<typeof useProjectFolder> }>) {
+  const { settings, loaded } = useApp();
+  const { projectDir, setProjectDir, projectBrowsing, setProjectBrowsing, dirRefused, setDirRefused } = folder;
+  const projectPicker = usePresence(projectBrowsing);
+  const projectInput = useRef<HTMLInputElement>(null);
+  const projectBrowse = useRef<HTMLButtonElement>(null);
+  const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
+  const branchPrefix = loaded && (
+    <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
+  );
+
+  // Where Add project starts browsing: the first field of Projects & worktrees' Folders card.
+  const projectFolder = loaded && (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!saving && !projectBrowsing)
+          void save({ default_project_dir: (projectDir ?? settings.default_project_dir ?? '').trim() }, () =>
+            setProjectDir(null),
+          ).then((ok) => setDirRefused(!ok));
+      }}
+    >
+      <Field
+        id="default-project-dir"
+        label="Default project location"
+        hint={`Add project starts browsing here on this instance. Use this folder saves your choice; press Enter to save a typed path. Leave empty to use the home directory. Existing projects stay where they are.`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            ref={projectInput}
+            id="default-project-dir"
+            className="min-w-0 flex-1 basis-full text-ui sm:basis-48"
+            spellCheck={false}
+            autoComplete="off"
+            placeholder="/path/to/projects"
+            aria-describedby="default-project-dir-hint"
+            aria-invalid={dirRefused || undefined}
+            value={projectDir ?? settings.default_project_dir ?? ''}
+            readOnly={saving}
+            onChange={(e) => {
+              setProjectDir(e.target.value);
+              setDirRefused(false);
+            }}
+          />
+          <Button
+            ref={projectBrowse}
+            variant="secondary"
+            disabled={saving}
+            aria-expanded={projectBrowsing}
+            aria-controls={projectBrowsing ? 'default-project-dir-picker' : undefined}
+            onClick={() => setProjectBrowsing(!projectBrowsing)}
+          >
+            <FolderOpen />
+            Browse
+          </Button>
+        </div>
+      </Field>
+      {projectPicker.mounted && (
+        <Collapse open={projectBrowsing} appear onClosed={projectPicker.onClosed}>
+          <Suspense fallback={null}>
+            <FolderPicker
+              id="default-project-dir-picker"
+              start={projectDir ?? settings.default_project_dir ?? ''}
+              onUse={(path) => {
+                setProjectDir(path);
+                setDirRefused(false);
+                void save({ default_project_dir: path }, () => setProjectDir(null)).then((ok) => setDirRefused(!ok));
+                setProjectBrowsing(false);
+                projectInput.current?.focus();
+              }}
+              onClose={() => {
+                setProjectBrowsing(false);
+                projectBrowse.current?.focus();
+              }}
+            />
+          </Suspense>
+        </Collapse>
+      )}
+    </form>
+  );
+  return (
+    <WorktreesSettings
+      projectFolder={projectFolder}
+      branchPrefix={branchPrefix}
+      checkGate={loaded && !!settings.check_gate}
+    />
   );
 }

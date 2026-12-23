@@ -438,18 +438,18 @@ const LOOKS = [
     'an open shelf (Settled) scrolls on its own within a quarter of the screen, at most 15rem, so the Thread list keeps most of it',
   ],
   [
-    'components/Settings.tsx',
+    'components/settings/parts.tsx',
     /\bborder border-hairline bg-raised p-5\b/,
     'a Settings section draws no card of its own inside the dialog',
     false,
   ],
   [
-    'components/Settings.tsx',
+    'components/settings/parts.tsx',
     /<section hidden=\{hidden\} aria-labelledby=\{`\$\{id\}-title`\} className="flex flex-col gap-4 px-1 \[&_button\[role=combobox\]\]:w-fit \[&_button\[role=combobox\]\]:min-w-40 \[&_button\[role=combobox\]\]:max-w-80"/,
     "a Settings section's selects are as wide as their value, from 160px to at most 320px",
   ],
   [
-    'components/Settings.tsx',
+    'components/settings/browser.tsx',
     /<span aria-hidden="true" className="sm:hidden"> ?System ?<\/span><span className="max-sm:sr-only">\{label\}<\/span>/,
     'Motion reads System on a phone, where four segments share the width, and keeps the name Match system',
   ],

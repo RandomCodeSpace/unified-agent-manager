@@ -43,6 +43,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Menu } from '../ui/menu';
 import { Meter } from '../ui/meter';
+import { PendingSection, Section } from './parts';
 
 const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
@@ -1333,5 +1334,22 @@ function ProjectFolders({
         );
       })}
     </div>
+  );
+}
+
+export function BackupsPage({ open }: Readonly<{ open: (id: SettingsPage) => void }>) {
+  const { settings, loaded } = useApp();
+  return loaded ? (
+    <BackupsSettings
+      enabled={!!settings.backups}
+      onOpenPage={open}
+      page={(body) => (
+        <Section id="backups" title="Backups" subtitle={BACKUPS_SUBTITLE}>
+          {body}
+        </Section>
+      )}
+    />
+  ) : (
+    <PendingSection id="backups" title="Backups" label="Loading settings…" />
   );
 }

@@ -4,11 +4,12 @@ import { useApi } from '../../ApiContext';
 import { describeError, type SessionStats } from '../../api';
 import { useCopied } from '../../lib/clipboard';
 import { formatCount } from '../../lib/cost';
-import { Note, Skeleton } from '../common';
 import { cn } from '../../lib/cn';
+import { Note, Skeleton } from '../common';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { Segmented } from '../ui/segmented';
+import { Section } from './parts';
 
 /** A key that may wrap after each `_` or `-` (wbr: copied text stays the key). */
 function breakable(name: string) {
@@ -693,5 +694,17 @@ export function SessionStatsSettings() {
     >
       {body}
     </Dialog>
+  );
+}
+
+export function SessionStatsPage() {
+  return (
+    <Section
+      id="session-stats"
+      title="Session stats"
+      help="Counts from every Copilot session on this server: prompts, turns, tools, stops, failures and permission prompts. No prompt or reply text is read into it. Take a screenshot to share it."
+    >
+      <SessionStatsSettings />
+    </Section>
   );
 }

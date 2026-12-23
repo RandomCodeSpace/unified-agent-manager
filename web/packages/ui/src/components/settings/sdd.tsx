@@ -1,15 +1,16 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_SDD_FIRST, type SddFirstField, type Settings, type SettingsPatch, type SpecTool } from '../../api';
 import { FIRST_KEY, specToolAvailable } from '../../lib/spec';
+import { useApp, Note } from '../common';
 import { OrgSourceChip } from '../spec/OrgFiles';
 import { StepAgentsTable, stepAgentProvider, useStepAgentChoices } from '../spec/StepAgents';
-import { Note } from '../common';
 import { SddExtensions } from '../SddExtensions';
 import { Row } from '../TaskDefaults';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { Textarea } from '../ui/textarea';
+import { Section, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 
 type SddKey = 'sdd_speckit_constitution' | 'sdd_speckit_catalogs' | 'sdd_openspec_config';
 
@@ -552,5 +553,90 @@ export function SddSettings({
       )}
       {speckit && <SddExtensions initialProject={project} onSave={onSave} />}
     </>
+  );
+}
+
+/** Search words for SDD's first-step texts. */
+const FIRST_STEP_WORDS = 'setup prompt text constitution explore';
+
+export function searchSdd(add: AddSetting, { settings }: SearchSources) {
+  const speckitShown = specToolAvailable(settings, 'speckit');
+  const openspecShown = specToolAvailable(settings, 'openspec');
+  const sddField = (id: string, label: string, aliases: string, value?: string) =>
+    add('sdd', id, label, aliases, value || 'None');
+  if (settings.spec_tools !== false)
+    add(
+      'sdd',
+      'sdd-step-agents',
+      'Send steps to agents',
+      'step agents custom agent subagent reviewer implementer',
+      !!settings.sdd_step_agents,
+    );
+  if ((speckitShown || openspecShown) && settings.spec_auto_run !== undefined)
+    add(
+      'sdd',
+      'sdd-auto-run',
+      'Start the next step by itself',
+      'spec kit openspec auto run next step hold resume decision model',
+      settings.spec_auto_run,
+    );
+  if (speckitShown) {
+    sddField(
+      'sdd-speckit-constitution',
+      'Constitution',
+      'spec kit speckit org file',
+      settings.sdd_speckit_constitution,
+    );
+    sddField(
+      'sdd-speckit-catalogs',
+      'Extension catalogs',
+      'spec kit speckit org file yml',
+      settings.sdd_speckit_catalogs,
+    );
+    if (settings.sdd_speckit_first_existing !== undefined) {
+      add('sdd', 'sdd-speckit-first-existing', 'Spec Kit first step for existing code', FIRST_STEP_WORDS);
+      add('sdd', 'sdd-speckit-first-new', 'Spec Kit first step for a new project', FIRST_STEP_WORDS);
+    }
+    add(
+      'sdd',
+      'sdd-extension-steps',
+      'Show extension hooks and commands',
+      'spec kit speckit hooks more steps',
+      !!settings.sdd_extension_steps,
+    );
+    add('sdd', 'sdd-extensions-title', 'Spec Kit extensions', 'install remove catalog marketplace');
+  }
+  if (openspecShown) {
+    sddField(
+      'sdd-openspec-config',
+      'OpenSpec project config',
+      'org file yaml context rules',
+      settings.sdd_openspec_config,
+    );
+    if (settings.sdd_openspec_first_existing !== undefined) {
+      add('sdd', 'sdd-openspec-first-existing', 'OpenSpec first step for existing code', FIRST_STEP_WORDS);
+      add('sdd', 'sdd-openspec-first-new', 'OpenSpec first step for a new project', FIRST_STEP_WORDS);
+    }
+  }
+}
+
+export function SddPage({
+  saveChecked,
+  project,
+}: Readonly<
+  Pick<SettingsSave, 'saveChecked'> & {
+    /** The Project the extensions list opens on (Manage in the Feature panel and Project settings). */
+    project?: string;
+  }
+>) {
+  const { settings } = useApp();
+  return (
+    <Section
+      id="sdd"
+      title="SDD"
+      subtitle="Spec-driven development with the Spec Kit and OpenSpec CLIs installed on this machine."
+    >
+      <SddSettings settings={settings} onSave={saveChecked} project={project} />
+    </Section>
   );
 }

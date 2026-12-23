@@ -3,11 +3,12 @@ import { useContext, useState } from 'react';
 import { taskName, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
 import { matchesTask } from '../../lib/tasks';
-import { Note, ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from '../common';
+import { useApp, Note, ProjectBadge, TaskTitle, dateTime, timeAgo, useMinuteTick } from '../common';
 import { TaskList, taskMenuItems, useTaskActions } from '../taskActions';
 import { Button, rowClass } from '../ui/button';
 import { Input } from '../ui/input';
 import { Menu } from '../ui/menu';
+import { PendingSection, Section } from './parts';
 
 /** The filter box shows once the list is longer than this. */
 const FILTER_FROM = 8;
@@ -101,5 +102,20 @@ export function ArchivedTasks() {
         <Note>No archived threads match “{filter.trim()}”.</Note>
       )}
     </>
+  );
+}
+
+export function ArchivedPage() {
+  const { loaded } = useApp();
+  return loaded ? (
+    <Section
+      id="archived"
+      title="Archived"
+      help="Open an archived thread to read its conversation. Choose Unarchive from its menu to return it to Finished. Search in the sidebar finds archived threads too."
+    >
+      <ArchivedTasks />
+    </Section>
+  ) : (
+    <PendingSection id="archived" title="Archived" label="Loading threads…" />
   );
 }

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { DEFAULT_COMMIT_PROMPT, DEFAULT_MR_PROMPT, type Settings } from '../../api';
-import { Note } from '../common';
+import { useApp, Note } from '../common';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { Textarea } from '../ui/textarea';
+import { PendingSection, Section, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 
 type GitPatch = Pick<Settings, 'commit_prompt' | 'gitlab_mr_prompt' | 'coauthor'>;
 type SaveResult = boolean | void | Promise<boolean | void>;
@@ -172,5 +173,27 @@ function CoAuthorName({
         </Button>
       </div>
     </form>
+  );
+}
+
+export function searchGit(add: AddSetting, { settings }: SearchSources) {
+  add('git', 'git-commit-prompt', 'Commit messages', 'git conventional prompt');
+  add('git', 'git-mr-prompt', 'Pull and merge requests', 'git pr mr description prompt');
+  add('git', 'git-coauthor', 'Co-author', 'coauthor co-authored-by attribution trailer', !!settings.coauthor?.enabled);
+}
+
+/** UAM's own rules for commits and pull requests, saved on the server for every project. */
+export function GitPage({ saving, save }: Readonly<Pick<SettingsSave, 'saving' | 'save'>>) {
+  const { settings, loaded } = useApp();
+  return loaded ? (
+    <Section
+      id="git"
+      title="Commits & pull requests"
+      help="UAM's own rules for every project. Agents and their subagents follow them when they commit and open pull or merge requests. A thread already open picks up a change the next time it reopens."
+    >
+      <GitSettings settings={settings} saving={saving} onSave={save} />
+    </Section>
+  ) : (
+    <PendingSection id="git" title="Commits & pull requests" label="Loading settings…" />
   );
 }

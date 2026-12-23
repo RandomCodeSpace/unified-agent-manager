@@ -8,6 +8,7 @@ import { Note, Skeleton, dateTime, timeAgo } from '../common';
 import { SETTINGS_PAGES, type SettingsPage } from '../SettingsNav';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
+import { Section } from './parts';
 
 const STATES: Record<HealthCheck['state'], { label: string; icon: LucideIcon; tone: string }> = {
   ok: { label: 'OK', icon: Check, tone: 'text-success' },
@@ -157,5 +158,14 @@ export function HealthSettings({ onOpenPage }: Readonly<{ onOpenPage: (id: Setti
         </section>
       </Dialog>
     </div>
+  );
+}
+
+export function HealthPage({ searching, open }: Readonly<{ searching: boolean; open: (id: SettingsPage) => void }>) {
+  return (
+    <Section id="health" title="Health">
+      {/* Finding a setting mounts every page that matches, at each key: that must not run the checks. */}
+      {searching ? <Note>Open Health to run the checks.</Note> : <HealthSettings onOpenPage={open} />}
+    </Section>
   );
 }

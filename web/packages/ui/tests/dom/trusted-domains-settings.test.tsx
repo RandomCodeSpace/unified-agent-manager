@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { describeTrustedDomain } from '../../src/components/Settings';
+import { describeTrustedDomain } from '../../src/components/settings/uam';
 import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
