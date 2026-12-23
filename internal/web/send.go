@@ -278,11 +278,14 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	}
 	m.countLargeText(in.text, uploads)
 	sub, err = m.send(s, in, reqID)
-	if errors.Is(err, errSettingUp) && in.command == "" {
+	settingUp = errors.Is(err, errSettingUp) && in.command == ""
+	if settingUp || errors.Is(err, errStoppedFirst) && in.launch {
 		// The first prompt in a new worktree waits in the queue for its setup.
+		// One the owner's Stop held waits there for the owner (drain): the
+		// browser dropped its draft with the new Thread.
 		in.settings = &selection
 		m.mu.Lock()
-		return m.queuePromptLocked(s, in, uploads, reqID, true, false)
+		return m.queuePromptLocked(s, in, uploads, reqID, settingUp, false)
 	}
 	return sub, err
 }
@@ -324,10 +327,13 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		return sub, err
 	}
 	m.mu.Lock()
-	stopSeq, reopeningChild := s.stopSeq, s.conv == nil && s.spawnedBy != ""
+	stopped := s.conv == nil && s.ownerStop > in.stopMark
 	m.mu.Unlock()
+	if stopped {
+		return Submission{}, errStoppedFirst // no agent starts for it
+	}
 	if err := m.openLocked(s, true); err != nil {
-		if errors.Is(err, errShuttingDown) {
+		if errors.Is(err, errShuttingDown) || errors.Is(err, errStoppedFirst) {
 			return Submission{}, err
 		}
 		_, msg := errorStatus(err)
@@ -400,9 +406,8 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		return m.unsent(s, reqID, msgConversationNotOpen)
 	}
 	// Stop may have reached a spawned Thread while its first conversation
-	// was opening, or while this send reopened an existing child.
-	spawn := m.spawns[s.id]
-	if (spawn != nil && spawn.stopped && reqID == s.createReq) || (reopeningChild && s.stopSeq != stopSeq) {
+	// was opening.
+	if spawn := m.spawns[s.id]; spawn != nil && spawn.stopped && reqID == s.createReq {
 		before := m.summaryLocked(s)
 		if !busy(s.state()) {
 			s.setBase(StateCancelled, "")

@@ -57,12 +57,19 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	if sub, found, err := m.checkedPrompt(s, req.RequestID); found || err != nil {
 		return sub, err
 	}
+	m.mu.Lock()
+	reopens := s.conv == nil
+	m.mu.Unlock()
 	if err = m.openLocked(s, true); err != nil {
 		return Submission{}, err
 	}
 	m.mu.Lock()
 	conv, state, workdir := s.conv, s.state(), s.workdir
+	stopped := reopens && s.ownerStop > stopMark
 	m.mu.Unlock()
+	if stopped {
+		return Submission{}, errStoppedFirst
+	}
 	if conv == nil {
 		return Submission{}, newError(http.StatusConflict, msgConversationNotOpen)
 	}

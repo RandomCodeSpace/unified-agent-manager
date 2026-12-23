@@ -288,6 +288,11 @@ stop running child Threads and prevent children still opening from
 starting work. A detached shell can survive. Check the notice and end
 it from a terminal if necessary. Changes already made remain on disk.
 
+You can also stop while the Thread starts, for example when Copilot is slow
+to open it. UAM ends that start and does not send the message. A message you
+just typed stays in the box of the page that sent it. The first message of a
+new Thread waits in the paused queue.
+
 Stopping pauses the queue. A prompt leaving the queue goes back to the
 front if stopped before delivery. Undelivered instructions sent as
 steers are dropped with a notice. Check [[guide/conversation#Paused queue]]

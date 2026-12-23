@@ -39,7 +39,7 @@ export function StopButton(props: Readonly<StopProps>) {
           aria-label={stopLabel(props)}
           className="rounded-full"
           loading={busy === 'stop'}
-          disabled={!!busy || locked || !cancel}
+          disabled={stop.waits || locked || !cancel}
           onClick={stop.stop}
         >
           <Square className="!size-3" fill="currentColor" />
@@ -51,7 +51,7 @@ export function StopButton(props: Readonly<StopProps>) {
 
 /** The answer row's menu with Stop: beside Decline and Answer a slip would stop the turn. */
 export function StopMenu(props: Readonly<StopProps>) {
-  const { session, stop, busy, locked } = props;
+  const { session, stop, locked } = props;
   const { cancel } = session.capabilities;
   if (!stop.shown) return null;
   return (
@@ -78,7 +78,7 @@ export function StopMenu(props: Readonly<StopProps>) {
               key: 'stop',
               label: stopLabel(props),
               danger: true,
-              disabled: !!busy || !cancel,
+              disabled: stop.waits || !cancel,
               reason: cancel ? undefined : 'This provider cannot cancel a turn',
               onSelect: stop.stop,
             },

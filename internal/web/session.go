@@ -553,6 +553,8 @@ type webSession struct {
 	// opens, and turnOrigin that of the last opened turn (turnOwner,
 	// turnSpec, turnShip or turnOther).
 	originArm, turnOrigin int
+	// stopOpen ends the open under way, with the reason.
+	stopOpen context.CancelCauseFunc
 	// resuming is this Thread's interrupted turn, from the start until its
 	// continuation is sent or dropped.
 	resuming *interruptedTurn

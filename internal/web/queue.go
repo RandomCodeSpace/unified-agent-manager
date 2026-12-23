@@ -327,7 +327,7 @@ func (m *Manager) drain(s *webSession) {
 		}
 		if failed != nil {
 			m.mu.Lock()
-			stopped := s.ownerStop > head.stopMark
+			stopped := s.ownerStop > head.stopMark || errors.Is(failed, errStoppedFirst)
 			m.mu.Unlock()
 			if refused = !stopped; stopped {
 				err = errStoppedFirst

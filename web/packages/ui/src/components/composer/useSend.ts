@@ -62,7 +62,7 @@ export function useSend(parts: {
   const { cannotSubmit, stepBlocked, steerBlocked, compactOffered } = rules;
   const { cmd } = parts.command;
   const { firstStep, firstIssue } = spec;
-  const { setBusy, setError } = request;
+  const { setBusy, setError, setNotice } = request;
   const api = useApi();
   const { refreshMeta } = useApp();
   /** The last request that did not go through: the same message with the same settings repeats it under its ID. */
@@ -84,6 +84,10 @@ export function useSend(parts: {
       setError(
         'This agent cannot take a message during a turn. Your message is still here; Enter sends it after this turn.',
       );
+      return;
+    }
+    if (isStatus(e, 409) && e.message.includes('stopped this thread before the message was sent')) {
+      setNotice('You stopped this thread before the message was sent. Your message is still here.');
       return;
     }
     if (errorCode(e) === BUDGET_REACHED) {
@@ -161,6 +165,7 @@ export function useSend(parts: {
     request.giveFocusBack();
     setBusy(promptMode);
     setError(null);
+    setNotice(null);
     const ended = draftSent(box.storageKey, kept.draftNow);
     try {
       const sub = asCommand

@@ -337,7 +337,9 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 	defer func() {
 		m.mu.Lock()
 		if !m.closed { // a stopping service leaves what it did not send to the next start
+			before := m.summaryLocked(s)
 			m.unmarkResumeLocked(s)
+			m.changedLocked(s, before)
 		}
 		m.startWaitingLocked() // a Thread that starts after this one
 		m.mu.Unlock()
