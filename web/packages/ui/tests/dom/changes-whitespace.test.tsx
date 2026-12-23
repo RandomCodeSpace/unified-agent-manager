@@ -297,6 +297,8 @@ test('a comment outlives new versions of its file: the box keeps the reader in i
     alone.getByText('Line 1 of src/zed.ts changed or is not in the diff any more. Your comment stays here.'),
   ).toBeTruthy();
   expect(document.activeElement).toBe(alone.getByRole('textbox'));
+  // Beside the diff that scrolls: the reader can be far down in it.
+  expect(alone.getByRole('textbox').closest('[data-diff-scroller]')).toBeNull();
   await user.keyboard('{End}?');
   await become('4');
   await sheet.findByText(/^Line 1 of src\/zed\.ts has no changes any more\./);

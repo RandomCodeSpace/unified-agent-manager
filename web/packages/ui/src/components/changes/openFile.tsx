@@ -226,15 +226,10 @@ export function OpenFile({
           </div>
         </div>
       </div>
-      {/* Its place comes back once there is something to scroll. The panel's own background again: the browser scrolls only an opaque pane without drawing the page anew (css.test.ts). */}
-      <div
-        ref={diff?.file ? scroller : undefined}
-        data-diff-scroller=""
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas px-3 pb-3"
-      >
-        {drafts &&
-          onComment &&
-          away.map((c) => (
+      {/* Over the diff, not in it: a line that goes while its comment is written takes the box out of no reader's sight. */}
+      {drafts && onComment && away.length > 0 && (
+        <div className="max-h-1/2 shrink-0 overflow-y-auto px-3">
+          {away.map((c) => (
             <AwayComment
               key={c.id}
               at={c}
@@ -243,6 +238,14 @@ export function OpenFile({
               onComment={onComment}
             />
           ))}
+        </div>
+      )}
+      {/* Its place comes back once there is something to scroll. The panel's own background again: the browser scrolls only an opaque pane without drawing the page anew (css.test.ts). */}
+      <div
+        ref={diff?.file ? scroller : undefined}
+        data-diff-scroller=""
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas px-3 pb-3"
+      >
         <div className="overflow-hidden rounded-md bg-raised shadow-raised">
           <FileView
             path={f.path}

@@ -62,6 +62,7 @@
       constructor(...options) {
         super(...options);
         sounds.add(this);
+        this.addEventListener("statechange", () => this.state === "closed" && sounds.delete(this));
       }
     };
   const pause = document.createElement("style");
@@ -98,6 +99,7 @@
     pause.remove();
     for (const drawing of document.querySelectorAll("svg")) drawing.unpauseAnimations();
     for (const moving of held) moving.play()?.catch(() => {});
+    held = [];
     for (const task of [...tasks.values()]) task.start();
     pass(false);
   };
