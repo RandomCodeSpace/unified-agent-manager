@@ -261,7 +261,8 @@ test('a subagent named in a reply wraps with the words around it and opens the s
   await pickMode(page, 'Allow all');
   await send(page, 'delegate the review');
   await page.setViewportSize({ width: 420, height: 900 });
-  const tag = conversation(page).getByRole('button', { name, exact: true });
+  // In the reply: the line above it, where the subagent's end arrived, names it too.
+  const tag = conversation(page).locator('p').getByRole('button', { name, exact: true });
   await expect(tag).toBeVisible();
   // An inline box: the long name breaks across lines and starts on the line of the words before it.
   const rects = await tag.evaluate((el) => {
