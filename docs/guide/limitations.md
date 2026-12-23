@@ -49,9 +49,8 @@ Part of [[guide/index]].
   stays. A partial switch, failed effort reset or uncertain result can
   close the conversation with an error. Copilot may have changed some
   settings. The next send must restore the recorded selection first.
-- **Diagrams.** Use fenced `mermaid` blocks. Large or unsupported
-  diagrams may stay static. Interactive conversion can use a paid
-  Utility model call. See [[guide/conversation#Diagrams and code]].
+- **Diagrams.** Use fenced `mermaid` blocks. Only a flowchart of at most
+  60 nodes is interactive. See [[guide/conversation#Diagrams and code]].
 - **Upgrading from older UAM versions.** Stop old terminal hosts with
   the old binary before replacing it. Current UAM has no controls for
   those sessions.

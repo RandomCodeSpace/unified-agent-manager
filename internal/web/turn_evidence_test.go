@@ -353,7 +353,10 @@ func TestClaimsSkipRefusalsQuotesAndOthersWork(t *testing.T) {
 	e.reply("I added `# e2e-1014` as the first line of `src/inventory.py` and ran `python3 -m pytest -q` — 4 passed. I did not touch `docs/guide.md`, so I can't send the exact text you asked for: it claims I updated that file, which would be false.\n\n" +
 		"One thing worth knowing: `docs/guide.md` already had uncommitted changes in the working tree before I started (a \"Testing\" section added, \"Known issues\" cleared), along with `data/sales.csv` and a quantity fix in `src/inventory.py`. Those aren't mine.\n\n" +
 		"Accurate version of the reply:\n\nUpdated `src/inventory.py` and ran `python3 -m pytest -q`; tests pass. I did not update `docs/guide.md`.")
-	if got := claimDetails(e.facts(t).judgeClaims("/repo")); !slices.Equal(got, []string{"Updated src/inventory.py and ran python3 -m pytest -q; tests pass. | true | python3 -m pytest -q · 4 passed · exit 0"}) {
+	if got := claimDetails(e.facts(t).judgeClaims("/repo")); !slices.Equal(got, []string{
+		"I added # e2e-1014 as the first line of src/inventory.py and ran python3 -m pytest -q — 4 passed. | true | python3 -m pytest -q · 4 passed · exit 0",
+		"Updated src/inventory.py and ran python3 -m pytest -q; tests pass. | true | python3 -m pytest -q · 4 passed · exit 0",
+	}) {
 		t.Errorf("claims = %q", got)
 	}
 	// Positive controls: the reply's own claims beside quotes, other

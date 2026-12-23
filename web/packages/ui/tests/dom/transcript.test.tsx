@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import {
   api,
@@ -23,6 +23,11 @@ import { SubagentScope } from '../../src/components/Subagents';
 import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { VisualBoundary } from '../../src/components/VisualBoundary';
 import { withUam, composer, fill, log, openMenu, openSubagentIndex, openTask, renderApp } from './render';
+
+// These tests draw the transcript without the mock service: no reply has receipts unless a test says so.
+beforeEach(() => {
+  vi.spyOn(api, 'receipts').mockResolvedValue({});
+});
 
 /** Opens a <details> as a click on its summary does (jsdom fires no toggle of its own). */
 /** A uam note's line: it opens with the mark and keeps its original spelling, so its text spans elements. */
@@ -387,129 +392,6 @@ describe('messages', () => {
     // A run broken by another row starts again: the single ones keep their own line.
     expect(view.getAllByText('Autopilot continued.')).toHaveLength(2);
     expect(view.queryByText('No text')).toBeNull();
-  });
-
-  test("a turn's last reply shows receipts only for claims its record proves wrong", async () => {
-    const timing: TurnTiming = {
-      id: 't',
-      user_item_id: 'u',
-      started_at: '2026-10-09T00:00:00Z',
-      ended_at: '2026-10-09T00:00:09Z',
-      state: 'completed',
-    };
-    const base: Item[] = [
-      { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Fix it and test it' },
-      {
-        id: 'e',
-        kind: 'tool',
-        time: '2026-10-09T00:00:01Z',
-        tool: { name: 'edit', status: 'completed', input: JSON.stringify({ path: 'internal/web/charts.go' }) },
-      },
-    ];
-    const green: Item = {
-      id: 'b',
-      kind: 'tool',
-      time: '2026-10-09T00:00:02Z',
-      tool: {
-        name: 'bash',
-        status: 'completed',
-        input: JSON.stringify({ command: 'go test ./internal/web' }),
-        exit_code: 0,
-        output: 'ok',
-      },
-    };
-    const reply = (text: string): Item => ({ id: 'a', kind: 'assistant', time: '2026-10-09T00:00:08Z', text });
-    const view = render(
-      <Transcript
-        sessionId="s"
-        items={[...base, green, reply('Changed `charts.go` and ran `go test ./internal/web`; all tests pass.')]}
-        interactions={[]}
-        subagents={[]}
-        live={false}
-        working={false}
-        provider="copilot"
-        workdir="/w"
-        turnTimings={[timing]}
-      />,
-    );
-    // Every claim holds: nothing.
-    expect(view.queryByText(/match the record/)).toBeNull();
-    expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
-    // No test ran this turn: an earlier turn's result restated is not a contradiction, so still nothing.
-    view.rerender(
-      <Transcript
-        sessionId="s"
-        items={[...base, reply('Changed `charts.go`; all tests pass.')]}
-        interactions={[]}
-        subagents={[]}
-        live={false}
-        working={false}
-        provider="copilot"
-        workdir="/w"
-        turnTimings={[timing]}
-      />,
-    );
-    expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
-    // The test run failed: the claim is contradicted, said once. The end line counts it in the error tone; its stamp
-    // in the details opens the run, and no second test result there repeats it.
-    const red: Item = { ...green, tool: { ...green.tool!, status: 'failed', exit_code: 1, output: 'FAIL' } };
-    view.rerender(
-      <Transcript
-        sessionId="s"
-        items={[...base, red, reply('Changed `charts.go`; all tests pass.')]}
-        interactions={[]}
-        subagents={[]}
-        live={false}
-        working={false}
-        provider="copilot"
-        workdir="/w"
-        turnTimings={[timing]}
-      />,
-    );
-    const answer = () => view.container.querySelector('[data-history-anchor="a"]')!;
-    expect((await within(headOf(answer())).findByText('1 claim contradicted')).className).toContain('text-error');
-    const details = openDetails(answer());
-    expect(within(within(details).getByRole('list', { name: 'Receipts' })).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(details).queryByRole('button', { name: /failed · exit 1\. Show the command/ })).toBeNull();
-    // A run that exited 0 but printed a failure: the stamp says what the record shows, not the reply's words.
-    const printed: Item = { ...green, tool: { ...green.tool!, output: '--- FAIL: TestCharts' } };
-    view.rerender(
-      <Transcript
-        sessionId="s"
-        items={[...base, printed, reply('Changed `charts.go`; all tests pass.')]}
-        interactions={[]}
-        subagents={[]}
-        live={false}
-        working={false}
-        provider="copilot"
-        workdir="/w"
-        turnTimings={[timing]}
-      />,
-    );
-    // The end line says a claim is contradicted, in the error tone; the stamp itself is in the details.
-    const contradicted = within(headOf(answer())).getByText('1 claim contradicted');
-    expect(contradicted.className).toContain('text-error');
-    const stamps = within(view.getByRole('list', { name: 'Receipts' }))
-      .getAllByRole('listitem')
-      .map((li) => li.textContent);
-    expect(stamps).toEqual(['last test run reported failures']);
-    expect(view.getByRole('list', { name: 'Receipts' }).closest('[data-turn-details]')).toBeTruthy();
-    // A reply that makes no claim gets nothing.
-    view.rerender(
-      <Transcript
-        sessionId="s"
-        items={[...base, reply('Done.')]}
-        interactions={[]}
-        subagents={[]}
-        live={false}
-        working={false}
-        provider="copilot"
-        workdir="/w"
-        turnTimings={[timing]}
-      />,
-    );
-    expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
-    expect(view.queryByText(/claims? match/)).toBeNull();
   });
 
   test("a test tally is drawn over the agent's counts, never over a user message", () => {
@@ -2348,58 +2230,59 @@ describe('turn card', () => {
     expect(within(line).queryByRole('button', { name: /actions|more/i })).toBeNull();
   });
 
-  test("a started Thread's result note delivered as a turn begins is the record of the reply's claims; one from an earlier turn is not", async () => {
-    const note: Item = {
-      id: 'n1',
-      kind: 'notice',
-      time: at(3),
-      text: 'uam thread: Thread "Preserve digits" (c1), which you started, ended its turn: completed. Its last reply: The library tests pass: 4 tests, OK.',
+  test("a turn's last reply shows receipts only for claims its record proves wrong", async () => {
+    const run: Item = {
+      id: 'b',
+      kind: 'tool',
+      time: at(2),
+      tool: {
+        name: 'bash',
+        status: 'failed',
+        test_tool: 'go test',
+        display_arg: 'go test ./internal/web',
+        exit_code: 1,
+      },
     };
-    const timing = (id: string, user: string, from: number, to: number): TurnTiming => ({
-      id,
-      user_item_id: user,
-      started_at: at(from),
-      ended_at: at(to),
-      state: 'completed',
-    });
-    const draw = (items: Item[]) => (
+    const reply: Item = { id: 'a', kind: 'assistant', time: at(8), text: 'Changed `charts.go`; all tests pass.' };
+    const none = { contradicted: [], unrecorded: [] };
+    const read = vi.spyOn(api, 'receipts').mockResolvedValue({ a: none });
+    onTestFinished(() => read.mockRestore());
+    const draw = (calls: Item[]) => (
       <Transcript
         sessionId="s"
-        items={items}
-        turnTimings={[timing('t1', 'u1', 0, 3), timing('t2', 'u2', 4, 9)]}
+        items={[items[0], ...calls, reply]}
         interactions={[]}
         subagents={[]}
         live={false}
         working={false}
         provider="copilot"
         workdir="/w"
+        turnTimings={[ended]}
       />
     );
-    const first: Item[] = [
-      { id: 'u1', kind: 'user', time: at(0), text: 'Fix slugify in the library' },
-      { id: 'a1', kind: 'assistant', time: at(2), text: 'Started the library Thread.' },
-    ];
-    const reply: Item = { id: 'a2', kind: 'assistant', time: at(8), text: 'Fixed slugify. All 4 tests pass.' };
-    // uam logs the note the wake turn's prompt delivers just before that turn's message.
-    const wake: Item = {
-      id: 'u2',
-      kind: 'user',
-      time: at(4),
-      text: '[uam] A thread you started with wake ended a turn.',
-    };
-    const view = render(draw([...first, note, wake, reply]));
-    expect(view.getByText(/Fixed slugify/)).toBeTruthy();
-    // Nothing to say of its claims: no details to open for them, nor a line about them.
-    const details = within(headOf(view.getByText(/Fixed slugify/))).queryByRole('button', { name: DETAILS });
-    if (details) fireEvent.click(details);
-    expect(view.queryByRole('button', { name: /no record in this turn/ })).toBeNull();
-    // The same note delivered in the turn before, ahead of that turn's reply, is no record for the next turn: the details say so.
-    view.rerender(draw([first[0], note, first[1], { ...wake, text: 'Did the tests pass?' }, reply]));
-    await waitFor(() =>
-      expect(within(headOf(view.getByText(/Fixed slugify/))).getByRole('button', { name: DETAILS })).toBeTruthy(),
-    );
-    const open = openDetails(view.getByText(/Fixed slugify/));
-    expect(await within(open).findByRole('button', { name: '1 claim has no record in this turn' })).toBeTruthy();
+    const view = render(draw([]));
+    await waitFor(() => expect(read).toHaveBeenCalledWith('s', ['a']));
+    expect(view.queryByRole('list', { name: 'Receipts' })).toBeNull();
+    // The test run failed: the claim is contradicted, said once. The end line counts it in the error tone; its stamp
+    // in the details opens the run, and no second test result there repeats it.
+    read.mockResolvedValue({
+      a: {
+        ...none,
+        contradicted: [{ kind: 'tests', claim: 'all tests pass', note: 'last test run exit 1', item_id: 'b' }],
+      },
+    });
+    view.rerender(draw([run]));
+    const answer = () => view.container.querySelector('[data-history-anchor="a"]')!;
+    expect((await within(headOf(answer())).findByText('1 claim contradicted')).className).toContain('text-error');
+    const details = openDetails(answer());
+    const list = within(details).getByRole('list', { name: 'Receipts' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['last test run exit 1']);
+    expect(list.closest('[data-turn-details]')).toBeTruthy();
+    expect(within(details).queryByRole('button', { name: /failed · exit 1\. Show the command/ })).toBeNull();
   });
 
   test('an ended turn\'s end line counts its contradicted claims; their stamps and the "no record" line are in its details', async () => {
@@ -2436,10 +2319,17 @@ describe('turn card', () => {
         workdir="/w"
       />
     );
+    const read = vi.spyOn(api, 'receipts').mockResolvedValue({
+      a1: {
+        contradicted: [{ kind: 'command', claim: 'make build', note: 'exit 2', item_id: 'b1' }],
+        unrecorded: [{ kind: 'command', claim: 'npm test', note: 'not run this turn' }],
+      },
+    });
+    onTestFinished(() => read.mockRestore());
     const view = render(draw(ended, false));
     const head = headOf(view.getByText(/Fixed both/));
     // `make build` exited 2: the line says a claim is contradicted, in the error tone, and nothing of the failed command.
-    expect(within(head).getByText('1 claim contradicted').className).toContain('text-error');
+    expect((await within(head).findByText('1 claim contradicted')).className).toContain('text-error');
     expect(head.textContent).not.toMatch(/make build|failed|no record/);
     const details = openDetails(view.getByText(/Fixed both/));
     // Its red stamp is in the details, not under the reply nor on the line.
@@ -2857,7 +2747,14 @@ describe('turn card', () => {
     fireEvent.click(receipt);
     expect(view.getByText('Ran go test ./...')).toBeTruthy();
     view.rerender(
-      draw([check, { ...check, id: 'retry', tool: { name: 'bash', status: 'pending', display_arg: 'go test ./...' } }]),
+      draw([
+        check,
+        {
+          ...check,
+          id: 'retry',
+          tool: { name: 'bash', status: 'pending', display_arg: 'go test ./...', test_tool: 'go test' },
+        },
+      ]),
     );
     expect(view.getByRole('button', { name: 'Tests pending. Show the command' })).toBeTruthy();
     expect(view.queryByRole('button', { name: /Last check/ })).toBeNull();

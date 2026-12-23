@@ -119,12 +119,13 @@ export function SwitchRow({
   );
 }
 
-/** A whole number from 0 with its Save. The field, `<id>-input`, keeps what is typed until it is saved. */
+/** A whole number from 0 with its Save; an empty field is null, which `empty` names. The field, `<id>-input`, keeps what is typed until it is saved. */
 export function NumberRow({
   id,
   name,
   label,
   help,
+  empty,
   value: saved,
   disabled,
   onSave,
@@ -134,14 +135,16 @@ export function NumberRow({
   name: string;
   label: string;
   help: ReactNode;
-  value: number | undefined;
+  empty: string;
+  value: number | null;
   disabled: boolean;
-  onSave: (value: number) => Promise<unknown>;
+  onSave: (value: number | null) => Promise<unknown>;
 }>) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const value = draft ?? (saved === undefined ? '' : String(saved));
-  const parsed = Number(value);
-  const valid = value.trim() !== '' && Number.isInteger(parsed) && parsed >= 0;
+  // `unread`: the field holds text that is no number, which it reports as empty; that is never null.
+  const [draft, setDraft] = useState<{ text: string; unread: boolean } | null>(null);
+  const value = draft?.text ?? (saved === null ? '' : String(saved));
+  const parsed = value.trim() === '' ? null : Number(value);
+  const valid = !draft?.unread && (parsed === null || (Number.isInteger(parsed) && parsed >= 0));
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (!valid) return;
@@ -159,11 +162,12 @@ export function NumberRow({
           inputMode="numeric"
           min={0}
           step={1}
+          placeholder={empty}
           aria-describedby={`${id}-help`}
           aria-invalid={!valid || undefined}
           disabled={disabled}
           value={value}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => setDraft({ text: e.target.value, unread: e.target.validity.badInput })}
         />
         <Button type="submit" variant="primary" size="lg" disabled={disabled || !valid || parsed === saved}>
           Save

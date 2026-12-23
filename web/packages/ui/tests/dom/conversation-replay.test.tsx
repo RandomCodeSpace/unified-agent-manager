@@ -132,9 +132,7 @@ test('a chart replay preserves the open data view, its focus and the original ex
     'type,lines\ngo,41280\ntsx,18950\nts,9120\nmd,4310\ncss,1180\nyml,640\n',
   );
   expect(mock.received).toEqual([]);
-  expect(fetch.mock.calls.map(([url]) => String(url)).filter((url) => /\/chart\?|\/diagram-graph/.test(url))).toEqual(
-    [],
-  );
+  expect(fetch.mock.calls.map(([url]) => String(url)).filter((url) => /\/chart\?/.test(url))).toEqual([]);
 });
 
 // Start with the same creation call the transcript restores from history. Only a
@@ -175,11 +173,9 @@ async function openPipeline(callId: string, question = 'Compare the stages.') {
   };
   const read = vi.spyOn(api, 'surface').mockResolvedValue(surface);
   const action = vi.spyOn(api, 'surfaceAction');
-  const convert = vi.spyOn(api, 'diagramGraph');
   onTestFinished(() => {
     read.mockRestore();
     action.mockRestore();
-    convert.mockRestore();
   });
   const { user, mock } = await openTask(task.id);
   const update = (newStages: object[]) => {
@@ -192,7 +188,6 @@ async function openPipeline(callId: string, question = 'Compare the stages.') {
   const checkLocal = () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(action).not.toHaveBeenCalled();
-    expect(convert).not.toHaveBeenCalled();
     expect(mock.received).toEqual([]);
   };
   await log().findByRole('table');

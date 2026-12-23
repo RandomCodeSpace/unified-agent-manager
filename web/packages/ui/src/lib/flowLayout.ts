@@ -55,8 +55,6 @@ export interface FlowLayout {
 
 export interface FlowLayoutOptions {
   variant?: FlowVariant;
-  /** True for model-converted graphs whose lines after the first render as smaller left-aligned details below a rule. */
-  detailed?: boolean;
   nodeStates?: Readonly<Record<string, FlowNodeState>>;
   edgeStates?: Readonly<Record<string, FlowEdgeState>>;
 }
@@ -64,16 +62,12 @@ export interface FlowLayoutOptions {
 // Measure at selected bold weight (700) so selecting a node never wraps or shifts layout.
 const FLOW_FONT = '700 14px "Figtree Variable", system-ui, sans-serif';
 const INLINE_FONT = '700 13.5px "Figtree Variable", system-ui, sans-serif';
-const DETAIL_FONT = '450 12px "Figtree Variable", system-ui, sans-serif';
 const LABEL_FONT = '600 12px "Figtree Variable", system-ui, sans-serif';
 const GROUP_FONT = '600 11px "Figtree Variable", system-ui, sans-serif';
 
 const FLOW_LINE = 18;
 const INLINE_LINE = 17;
-const DETAIL_LINE = 16;
 const EDGE_LABEL_LINE = 15;
-/** FlowDiagram.css: .flow-details .flow-detail's margin, padding and rule. */
-const DETAIL_RULE = 11;
 
 const MAX_FLOW_TEXT = 216;
 const MAX_INLINE_TEXT = 172;
@@ -165,7 +159,6 @@ function wrapNodeLabel(
   label: string,
   kind: FlowKind,
   variant: FlowVariant,
-  detailed: boolean,
 ): { wrapped: string; nameLines: string[]; detailLines: string[] } {
   const font = variant === 'inline' ? INLINE_FONT : FLOW_FONT;
   const maxWidth = kind === 'decision' ? MAX_DECISION_TEXT : variant === 'inline' ? MAX_INLINE_TEXT : MAX_FLOW_TEXT;
@@ -173,8 +166,7 @@ function wrapNodeLabel(
   const wrappedName = wrapLabel(rawName ?? '', font, maxWidth);
   const nameLines = wrappedName.split('\n');
   if (rawRest.length === 0) return { wrapped: wrappedName, nameLines, detailLines: [] };
-  const detailFont = detailed ? DETAIL_FONT : font;
-  const wrappedRest = wrapLabel(rawRest.join('\n'), detailFont, maxWidth);
+  const wrappedRest = wrapLabel(rawRest.join('\n'), font, maxWidth);
   const detailLines = wrappedRest.split('\n');
   return {
     wrapped: `${wrappedName}\n${wrappedRest}`,
@@ -185,23 +177,19 @@ function wrapNodeLabel(
 
 export function nodeSize(
   n: Pick<FlowNode, 'label' | 'kind'>,
-  options: { variant?: FlowVariant; detailed?: boolean; state?: FlowNodeState } = {},
+  options: { variant?: FlowVariant; state?: FlowNodeState } = {},
 ): { width: number; height: number; wrappedLabel: string; title: string; detail?: string } {
   const variant = options.variant ?? 'flow';
-  const detailed = options.detailed ?? false;
   const font = variant === 'inline' ? INLINE_FONT : FLOW_FONT;
   const lineHeight = variant === 'inline' ? INLINE_LINE : FLOW_LINE;
-  const { wrapped, nameLines, detailLines } = wrapNodeLabel(n.label, n.kind, variant, detailed);
+  const { wrapped, nameLines, detailLines } = wrapNodeLabel(n.label, n.kind, variant);
   const title = nameLines.join('\n');
   const detail = detailLines.length > 0 ? detailLines.join('\n') : undefined;
 
   const nameWidth = measureLines(nameLines, font);
-  const detailWidth = detailLines.length > 0 ? measureLines(detailLines, detailed ? DETAIL_FONT : font) : 0;
+  const detailWidth = detailLines.length > 0 ? measureLines(detailLines, font) : 0;
   const textWidth = Math.max(nameWidth, detailWidth);
-  const textHeight =
-    nameLines.length * lineHeight +
-    detailLines.length * (detailed ? DETAIL_LINE : lineHeight) +
-    (detailLines.length > 0 && detailed ? DETAIL_RULE : 0);
+  const textHeight = (nameLines.length + detailLines.length) * lineHeight;
 
   const hasStateIcon = options.state !== undefined && options.state !== 'pending';
 
@@ -254,7 +242,6 @@ export async function layoutFlow(
 ): Promise<FlowLayout> {
   await waitForFonts();
   const variant = options.variant ?? 'flow';
-  const detailed = options.detailed ?? false;
   const inline = variant === 'inline';
 
   const root: ElkNode = {
@@ -314,7 +301,7 @@ export async function layoutFlow(
   for (const n of graph.nodes) {
     const state = options.nodeStates && Object.hasOwn(options.nodeStates, n.id) ? options.nodeStates[n.id] : n.state;
     stateById.set(n.id, state);
-    const sized = nodeSize(n, { variant, detailed, state });
+    const sized = nodeSize(n, { variant, state });
     sizedById.set(n.id, sized);
     const internalId = allocId('n', n.id);
     const node: ElkNode = { id: internalId, width: sized.width, height: sized.height };

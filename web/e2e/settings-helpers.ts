@@ -35,8 +35,6 @@ const UNSET: Record<string, unknown> = {
   merge_when_green: false,
   gitlab_auto_investigate: false,
   compact_threshold: null,
-  utility_daily_limit: null,
-  utility_unlimited: false,
   branch_prefix: 'uam/',
   task_defaults: { provider: 'copilot', model: 'mock/mock-1', effort: '', context_size: 'default', mode: 'safe' },
 };

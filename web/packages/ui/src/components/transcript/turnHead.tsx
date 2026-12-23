@@ -3,7 +3,7 @@ import { memo, useCallback, useId, useRef, useState, type ReactNode } from 'reac
 import { retryText } from '../../lib/failure';
 import type { Item, Subagent, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
-import { checkReceipt, type Stamp } from '../../lib/receipts';
+import { checkReceipt } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
 import {
   completedDuration,
@@ -40,8 +40,6 @@ import {
 } from './shared';
 import { Timeline } from './timeline';
 import { useTurnOutcome } from './turnOutcome';
-
-const NO_STAMPS: Stamp[] = [];
 
 /**
  * One turn: what stands in the answer, then its end line (or, while it runs, its live line). The words and the line
@@ -153,7 +151,6 @@ export const TurnHead = memo(
     end,
     edits,
     gitlab,
-    stamps = NO_STAMPS,
     ending,
   }: Readonly<{
     /** The reply that ends the turn: the line copies it. */ reply?: Item;
@@ -162,7 +159,6 @@ export const TurnHead = memo(
     /** The turn's end, once a reply ends it: its outcome and menu. */ end?: ReplyEnd;
     /** The files the turn's edit calls named. */ edits?: TurnChange;
     /** The turn's items that can name GitLab items. */ gitlab?: Item[];
-    /** The final reply's claims against the turn's record. */ stamps?: Stamp[];
     /** How the Thread's last turn ended early, said once: on this line. */ ending?: TurnEnding;
     id: string;
     agentId?: string;
@@ -190,7 +186,12 @@ export const TurnHead = memo(
       end: end?.at,
     });
     const outcome = useTurnOutcome({ reply, end, edits, gitlab, replyActions: ctx.replyActions, anchorRef: lineRef });
-    const { contradicted, unrecorded } = useReceipts(stamps);
+    // Judged again when the turn's end moves or a subagent of it ends: its calls are part of the record.
+    const { contradicted, unrecorded } = useReceipts(
+      ctx.sessionId,
+      !working && !agentId && end && reply?.text ? reply.id : undefined,
+      `${at}:${entries.length}:${subagents.map((s) => s.status).join()}`,
+    );
     const locate = useLocateItem();
     const showTodos = useActions()?.todos;
     // The todo list the turn left, once it changed one: the work column shows its rows.
@@ -199,7 +200,7 @@ export const TurnHead = memo(
       !working && end && !agentId ? checkReceipt(entries.flatMap((e) => (e.item ? [e.item] : []))) : null;
     // A failed test run a contradicted claim already stamps is said once, by the stamp, which opens it too.
     const check =
-      lastCheck && !(lastCheck.tone === 'error' && contradicted.some((s) => s.itemId === lastCheck.id))
+      lastCheck && !(lastCheck.tone === 'error' && contradicted.some((s) => s.item_id === lastCheck.id))
         ? lastCheck
         : null;
     const domId = `${scope}-${scopedId}`;

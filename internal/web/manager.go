@@ -320,11 +320,10 @@ type Manager struct {
 	fetchFuses         map[string]*fetchFuse // guarded by mu; saved beside the store (fuses.go)
 	fetchFusesMu       sync.Mutex            // orders the writes of that file; taken before mu
 	suggestPauseLogged atomic.Bool
-	diagramGraphs      diagramGraphCache // guarded by mu (diagram_graph.go)
-	tokens             tokenLedger       // guarded by mu; persisted by the existing flush loop
-	harness            *harnessUsage     // optional local harness collector; snapshots guarded by mu
-	usageHome          string            // set by RunDaemon before Start; empty disables local discovery
-	ownPort            string            // guarded by mu; this service's port and public hosts (never_auto.go)
+	tokens             tokenLedger   // guarded by mu; persisted by the existing flush loop
+	harness            *harnessUsage // optional local harness collector; snapshots guarded by mu
+	usageHome          string        // set by RunDaemon before Start; empty disables local discovery
+	ownPort            string        // guarded by mu; this service's port and public hosts (never_auto.go)
 	ownHosts           []string
 	address            DaemonState // guarded by mu; where a browser opens this service
 	// routines is the routine scheduler (routines.go).
@@ -534,7 +533,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	m.settings = Settings{WebSwitches: cfg.WebSettings.WebSwitches, TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, DecisionModel: cfg.WebSettings.DecisionModel,
-		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit,
+		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: utilityLimit(cfg.WebSettings),
 		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, FailureRetry: suggestSetting(cfg.WebSettings.FailureRetry == nil || *cfg.WebSettings.FailureRetry), ResumeTurns: cfg.WebSettings.ResumeTurns, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,

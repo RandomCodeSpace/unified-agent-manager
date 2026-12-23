@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, test, vi } from 'vitest';
 import type { UtilityLog } from '../../src/api';
 import { renderApp } from './render';
 
@@ -96,19 +96,27 @@ describe('Background AI', () => {
     expect(card.queryByRole('status')).toBeNull();
   });
 
-  test('no daily limit lifts the pause and keeps the limit for later', async () => {
+  test('an empty limit means no limit: it lifts the pause; text that is no number is not saved as one', async () => {
     const { card, user } = await backgroundAI();
-    const lift = card.getByRole('switch', { name: 'No daily limit' });
-    await user.click(lift);
+    const input = card.getByRole('spinbutton', { name: 'Daily limit (calls)' }) as HTMLInputElement;
+    const save = card.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    // A browser reports unreadable text, such as "12e", as an empty value.
+    const bad = vi.spyOn(input, 'validity', 'get').mockReturnValue({ badInput: true } as ValidityState);
+    fireEvent.change(input, { target: { value: '' } });
+    expect(save.disabled).toBe(true);
+    bad.mockRestore();
+    await user.type(input, '7');
+    await user.clear(input);
+    await user.click(save);
     await waitFor(() => expect(card.getByText('calls today · no daily limit')).toBeTruthy());
     expect(card.getByText('40')).toBeTruthy();
     expect(card.queryByRole('meter')).toBeNull();
     expect(card.queryByRole('status')).toBeNull();
-    const input = card.getByRole('spinbutton', { name: 'Daily limit (calls)' }) as HTMLInputElement;
-    expect(input.disabled).toBe(true);
-    expect(input.value).toBe('40');
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('No limit');
 
-    await user.click(card.getByRole('switch', { name: 'No daily limit' }));
+    await user.type(input, '40');
+    await user.click(save);
     await waitFor(() => expect(card.getByText('40 of 40')).toBeTruthy());
     expect(card.getByRole('status').textContent).toMatch(/^Background AI is paused until tomorrow/);
   });
@@ -123,7 +131,7 @@ describe('Background AI', () => {
         .map((id) => document.getElementById(id)!);
     const [uses, help] = described('GitHub Copilot utility model');
     expect(uses.textContent).toBe(
-      'Writes titles, suggested replies, branch names for messages in another alphabet, notes, drafts and diagrams, and investigates failed GitLab pipelines.',
+      'Writes titles, suggested replies, branch names for messages in another alphabet, notes and drafts, and investigates failed GitLab pipelines.',
     );
     expect(uses.classList.contains('sr-only')).toBe(false);
     expect(help.textContent).toBe(

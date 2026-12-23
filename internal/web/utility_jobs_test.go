@@ -58,7 +58,7 @@ func TestUtilityInvalidStreakPausesUntilMidnight(t *testing.T) {
 func TestUtilityInvalidAnswersWithoutFallbackPause(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	for _, purpose := range []string{purposeSuggestReplies, purposeBranchName, memoryPurpose, purposeDiagramGraph} {
+	for _, purpose := range []string{purposeSuggestReplies, purposeBranchName, memoryPurpose, purposeSpecSuggest} {
 		l := utilityLog{}
 		l.mu.Lock()
 		l.rollLocked(now)

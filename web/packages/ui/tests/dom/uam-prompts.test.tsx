@@ -1,9 +1,14 @@
 // The prompts UAM sends on its own (a restart's note, the budget's wrap-up) are captions, never the owner's message;
 // restarts in a row fold into one; a started Thread's hand-off report is on its card; a turn's follow-ups close it.
 import { fireEvent, render, within } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
-import type { ChildThread, Item, TurnTiming } from '../../src/api';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { api, type ChildThread, type Item, type TurnTiming } from '../../src/api';
 import { Transcript } from '../../src/components/Transcript';
+
+// These tests draw the transcript without the mock service: no reply has receipts unless a test says so.
+beforeEach(() => {
+  vi.spyOn(api, 'receipts').mockResolvedValue({});
+});
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 13, 15, 41, 0) + s * 1000).toISOString();
 const resumeText =
@@ -231,12 +236,16 @@ describe('a turn with follow-ups', () => {
       },
       { id: 'a2', kind: 'assistant', time: at(35), text: 'Ran `make t1`.' },
     ];
+    const read = vi.spyOn(api, 'receipts').mockResolvedValue({
+      a2: { contradicted: [{ kind: 'command', claim: 'make t1', note: 'exit 2', item_id: 'b' }], unrecorded: [] },
+    });
+    onTestFinished(() => read.mockRestore());
     const view = show(items, [
       { id: 't', user_item_id: 'u', started_at: at(0), ended_at: at(10), state: 'completed' },
       { id: 'f', started_at: at(30), ended_at: at(40), state: 'completed' },
     ]);
     // The end line counts the contradicted claim; its stamp is in the details the line opens.
-    fireEvent.click(view.getByRole('button', { name: /1 claim contradicted\. Show this turn's details$/ }));
+    fireEvent.click(await view.findByRole('button', { name: /1 claim contradicted\. Show this turn's details$/ }));
     expect(within(await view.findByRole('list', { name: 'Receipts' })).getByText(/make t1/)).toBeTruthy();
   });
 });

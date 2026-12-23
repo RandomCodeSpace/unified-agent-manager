@@ -378,8 +378,8 @@ func (m *Manager) RegenerateTitle(id string) (SessionSummary, error) {
 		return SessionSummary{}, err
 	}
 	// The job would stop at once without a title, so the owner hears why.
-	limit := m.utilityLimitLocked()
-	if reason := m.utility.blocked(m.now(), purposeTitle, limit, m.settings.UtilityUnlimited); reason != "" {
+	limit, unlimited := m.utilityLimitLocked()
+	if reason := m.utility.blocked(m.now(), purposeTitle, limit, unlimited); reason != "" {
 		return SessionSummary{}, pausedError(reason, limit)
 	}
 	// A rename made while the record is read ends the request.

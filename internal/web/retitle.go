@@ -330,9 +330,10 @@ func (m *Manager) retitleAfterTurnLocked(s *webSession, state agentapi.TurnState
 	if s.titling || s.titleWait != nil || s.budget.Reached || m.budgetOverLocked(s) != "" || !m.decisionAvailableLocked() {
 		return
 	}
-	now, limit := m.now(), m.utilityLimitLocked()
+	now := m.now()
+	limit, unlimited := m.utilityLimitLocked()
 	for _, purpose := range []string{purposeTitle, "decision-" + purposeTitleCheck} {
-		if m.utility.blocked(now, purpose, limit, m.settings.UtilityUnlimited) != "" {
+		if m.utility.blocked(now, purpose, limit, unlimited) != "" {
 			return
 		}
 	}

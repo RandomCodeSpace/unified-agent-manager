@@ -158,8 +158,8 @@ can spend credits.
 days. Token counts can be estimates.
 
 The default is 400 calls a day. Set zero to turn Background AI off, or
-choose **No daily limit** to keep counting without pausing. At the limit,
-new Threads keep their first message as the title and suggestions stop.
+empty **Daily limit** to keep counting without pausing. At the limit, new
+Threads keep their first message as the title and suggestions stop.
 Raise the limit to resume immediately or wait until midnight on the server.
 If just one feature stops, check for a separate pause after repeated
 unusable answers. It resets the next day.

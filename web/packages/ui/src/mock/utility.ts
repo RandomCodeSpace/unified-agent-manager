@@ -86,13 +86,7 @@ export function seedUtility(limit: number): UtilityCall[] {
 }
 
 /** GET /api/utility over `calls` (oldest first) with `limit` in force, `page` calls a page. */
-export function utilityLog(
-  calls: UtilityCall[],
-  limit: number,
-  before: number,
-  page = 50,
-  unlimited = false,
-): UtilityLog {
+export function utilityLog(calls: UtilityCall[], limit: number | null, before: number, page = 50): UtilityLog {
   const now = new Date();
   const today = localDay(now);
   const reset = new Date(now);
@@ -130,9 +124,9 @@ export function utilityLog(
     today: {
       day: today,
       calls: used,
-      limit,
-      ...(unlimited && { unlimited }),
-      paused: !unlimited && used >= limit,
+      limit: limit ?? 0,
+      ...(limit === null && { unlimited: true }),
+      paused: limit !== null && used >= limit,
       resets_at: reset.toISOString(),
     },
     days: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)),
