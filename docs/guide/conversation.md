@@ -122,6 +122,10 @@ on a phone, the line above the composer counts the same things, such as
 The line above the composer also says why a turn stopped when you did not
 stop it, that Autopilot paused, that a model call is retried, and that
 background work ended.
+A screen reader hears these too. It also hears, once each, when a turn
+starts or finishes, and what the agent asks, such as **Needs answer:
+Which export format should payouts use?** What was on the page when it
+opened is not announced.
 After a stop, read the reason before retrying. A time or credit limit
 may still apply. The current step and the turn's time are at the end of
 the running turn.
