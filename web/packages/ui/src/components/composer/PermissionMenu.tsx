@@ -7,6 +7,7 @@ import { Tip } from '../ui/tooltip';
 import { AutopilotItems } from './AutopilotItems';
 import { PermissionItems } from './PermissionItems';
 import { permissionFace } from './permissionFace';
+import { Value } from './ReadOnlyValues';
 import { PHONE_PICKER, type ComposerTask } from './shared';
 import type { ExecutionControl } from './useComposerPickers';
 import type { NextSettings, SettingsChoices } from './useNextSettings';
@@ -129,15 +130,5 @@ export function PermissionMenu({
         )}
       </Menu.Content>
     </Menu.Root>
-  );
-}
-
-/** A setting that cannot change here, as its name and value. */
-function Value({ label, tone, children }: Readonly<{ label: string; tone?: string; children: string }>) {
-  return (
-    <p className="flex items-baseline gap-3 px-2 py-1 text-ui">
-      <span className="w-24 shrink-0 text-caption text-muted">{label}</span>
-      <span className={cn('min-w-0 text-body', tone)}>{children}</span>
-    </p>
   );
 }

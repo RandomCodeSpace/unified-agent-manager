@@ -260,4 +260,38 @@ test.describe('on a phone', () => {
       await restore();
     }
   });
+
+  test('the bar of a settled Thread has its state and Reopen first, and its values behind one button', async ({
+    page,
+    uam,
+    project,
+    model,
+  }) => {
+    model.reply('warm the settled bar', 'Ready.');
+    const thread = (await startThread(page, project, 'warm the settled bar')).split('#task=')[1];
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await uam.api('POST', `/api/sessions/${thread}/settle`);
+    const bar = page.locator('#composer-form');
+    const reopen = bar.getByRole('button', { name: 'Reopen' });
+    const values = bar.getByRole('button', { name: /^Model, permission/ });
+    // Wide, the values stand on the row.
+    await expect(reopen).toBeVisible();
+    await expect(bar.getByRole('button', { name: /^Model: Mock\./ })).toBeVisible();
+    await expect(values).toBeHidden();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(bar.getByText('Settled', { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(bar.getByRole('button', { name: /^Model: |^Permissions: / })).toHaveCount(0);
+      for (const b of [reopen, values, toolsButton(page)]) await expect(b).toBeInViewport({ ratio: 1 });
+      await usable(page, bar);
+    }
+    await values.tap();
+    const shown = page.getByRole('dialog').filter({ hasText: 'This thread is read-only. Reopen it to change them.' });
+    await expect(shown).toContainText('ModelMock');
+    await expect(shown).toContainText('PermissionsSafe');
+    await page.keyboard.press('Escape');
+    await expect(shown).toBeHidden();
+    await reopen.tap();
+    await expect(permissionButton(page)).toBeVisible();
+  });
 });

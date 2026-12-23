@@ -224,7 +224,8 @@ describe('settings in the toolbar', () => {
     const model = await screen.findByRole('button', {
       name: 'Model: Fusion. Default context. This thread is read-only.',
     });
-    const row = model.parentElement!;
+    const row = screen.getByRole('button', { name: 'Unarchive' }).parentElement!;
+    expect(row.contains(model)).toBe(true);
     expect(row.textContent).toMatch(/^ArchivedUnarchiveThis thread is read-only\.Fusion/);
     expect(within(row).queryByRole('button', { name: 'Reopen' })).toBeNull();
     for (const id of ['composer-model', 'composer-text']) expect(document.getElementById(id)).toBeNull();
@@ -234,6 +235,19 @@ describe('settings in the toolbar', () => {
     expect(menu.queryByRole('menuitemradio')).toBeNull();
     expect(menu.getByText('Permissions').nextElementSibling!.textContent).toBe('Safe');
     expect(menu.getByText('This thread is read-only.')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    // A narrow row has them all behind one button instead (css and the phone's spec), with the way to change them.
+    await user.click(within(row).getByRole('button', { name: 'Model, permission and branch' }));
+    const values = within(await screen.findByRole('dialog'));
+    const value = (label: string) => values.getByText(label).nextElementSibling!.textContent;
+    expect(['Model', 'Effort', 'Context size', 'Permissions'].map(value)).toEqual([
+      'Fusion',
+      'Default',
+      'Default',
+      'Safe',
+    ]);
+    expect(value('Branch')).toBeTruthy();
+    expect(values.getByText('This thread is read-only. Unarchive it to change them.')).toBeTruthy();
   });
 
   test("an archived thread's bar unarchives it in one press, as a settled one's Reopen", async () => {
