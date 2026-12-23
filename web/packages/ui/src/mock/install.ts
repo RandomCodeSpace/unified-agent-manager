@@ -2410,6 +2410,11 @@ export function install(): {
       const t = find(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
       if (!r[2] && !t.ship_base) return fail(409, 'this thread has no branch of its own to ship');
+      if (body.accept_review && body.accept_review !== t.ship?.accept_review)
+        return fail(
+          409,
+          'the thread changed since you were asked, so nothing was accepted or started; look at it again',
+        );
       t.ship = r[2]
         ? undefined
         : {

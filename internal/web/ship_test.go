@@ -80,6 +80,11 @@ const shipRepoPath = "o/r"
 // is the host, with work it has not committed.
 func newShipHost(t *testing.T, github bool) *shipHost {
 	t.Helper()
+	return newShipHostWith(t, github, agenttest.NewProvider("fake", allCaps))
+}
+
+func newShipHostWith(t *testing.T, github bool, prov *agenttest.Provider) *shipHost {
+	t.Helper()
 	root := t.TempDir()
 	h := &shipHost{t: t, github: github, bare: filepath.Join(root, "remote.git"), host: filepath.Join(root, "host"), base: "main", status: "mergeable", checks: "success", fail: map[string]error{}}
 	h.repo = worktreeRepo(t)
@@ -99,7 +104,6 @@ func newShipHost(t *testing.T, github bool) *shipHost {
 	gitIn(t, h.repo, "remote", "add", "origin", server+shipRepoPath+".git")
 	gitIn(t, h.repo, "fetch", "-q", "origin")
 	gitIn(t, h.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	prov := agenttest.NewProvider("fake", allCaps)
 	h.start(openTestStore(t), prov)
 	srv, err := NewServer(ServerConfig{Manager: h.m, Token: testToken, Version: "test"})
 	noErr(t, err)
@@ -439,13 +443,20 @@ func (h *shipHost) turn(n int, work func()) string {
 	return sentTexts(h.conv)[n-1]
 }
 
-// openRequest is the agent's opening turn: commit, push, open.
+// openRequest is the agent's opening turn: commit, push, open. It ends with a
+// reply, which no later turn may be judged by.
 func (h *shipHost) openRequest() string {
 	h.t.Helper()
 	return h.turn(1, func() {
 		h.push("work.txt", "work\n")
 		h.set(func(h *shipHost) { h.state = "opened" })
+		h.says("I opened the request.")
 	})
+}
+
+// says ends the agent's turn with text.
+func (h *shipHost) says(text string) {
+	h.conv.EmitItem(agentapi.Item{ID: fmt.Sprintf("reply-%d", len(sentTexts(h.conv))), Kind: agentapi.ItemAssistant, Text: text})
 }
 
 func (h *shipHost) push(name, text string) {

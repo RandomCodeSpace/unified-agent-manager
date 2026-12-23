@@ -1,25 +1,24 @@
 // Ship: one click takes a Thread's work to a merged request. It is asked about once, from the header's menu or the
 // Changes head; the request's row in the work column says how far it is, and Stop shipping ends it.
 import { render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import { api, type GitLabPipelineState, type Ship } from '../../src/api';
 import { GitLabItemsContext } from '../../src/components/GitLabStrip';
 import { LinksSection } from '../../src/components/workColumn/links';
 import { CICaption } from '../../src/components/transcript/captions';
 import * as data from '../../src/mock/data';
-import { openMenu, openTask, sidebar, wide, withUam } from './render';
+import { openMenu, openTask, sidebar, type User, wide, withUam } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
 const TASK = 't-chart';
 function seed(extra: object) {
   const state = data.seed();
-  Object.assign(
-    state.tasks.find((t) => t.id === TASK)!,
-    { branch: 'uam/chart', ...extra },
-  );
+  const task = state.tasks.find((t) => t.id === TASK)!;
+  Object.assign(task, { branch: 'uam/chart', ...extra });
   vi.spyOn(data, 'seed').mockReturnValue(state);
+  return task;
 }
 const confirmation = () => screen.findByRole('alertdialog', { name: 'Ship this thread?' });
 const stopItem = { name: 'Stop shipping' };
@@ -32,8 +31,9 @@ test('the menu ships a Thread after one question, and stops it', async () => {
   const ask = await confirmation();
   expect(ask.textContent).toContain('pushes uam/chart and opens a request into main');
   expect(ask.textContent).toContain('You allow the push and the merge now, in every permission mode.');
+  expect(ask.textContent).not.toContain('Ship accepts');
   await user.click(within(ask).getByRole('button', { name: 'Ship' }));
-  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true));
+  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true, undefined));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', stopItem));
   expect((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' })).toBeTruthy();
@@ -48,7 +48,7 @@ test('Changes offers Ship in its head, and the second choice opens the request o
   const panel = await screen.findByRole('complementary', { name: 'Changes' });
   await user.click(within(panel).getByRole('button', { name: 'Ship…' }));
   await user.click(within(await confirmation()).getByRole('button', { name: 'Open it, do not merge' }));
-  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, false));
+  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, false, undefined));
   await within(panel).findByRole('button', stopItem);
 });
 
@@ -88,7 +88,64 @@ test('a new click on a stuck Ship accepts the commits of others it names; it can
   const ask = await confirmation();
   expect(ask.textContent).toContain('The request has 2 commits that are not from this thread. Ship accepts them.');
   await user.click(within(ask).getByRole('button', { name: 'Ship' }));
-  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true));
+  await waitFor(() => expect(ship).toHaveBeenCalledWith(TASK, true, undefined));
+});
+
+describe('a Ship that needs you for the faults of a review', () => {
+  const ship: Ship = {
+    state: 'needs_you',
+    reason: 'the review found: a.go:1: it stops',
+    accept_review: 'a1',
+    base: 'main',
+  };
+  const ask = async (user: User) => {
+    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Ship…' }));
+    return confirmation();
+  };
+
+  test('a new click says that it accepts them, and names the commit', async () => {
+    seed({ ship_base: 'main', ship });
+    const send = vi.spyOn(api, 'ship');
+    const { user } = await openTask(TASK);
+    const question = await ask(user);
+    expect(question.textContent).toContain(
+      'found faults in the newest commit; they are in the thread. Ship accepts them.',
+    );
+    expect(question.textContent).toContain('UAM merges it when its checks pass.');
+    await user.click(within(question).getByRole('button', { name: 'Ship' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, true, 'a1'));
+  });
+
+  test('to open the request only accepts nothing', async () => {
+    seed({ ship_base: 'main', ship });
+    const send = vi.spyOn(api, 'ship');
+    const { user } = await openTask(TASK);
+    await user.click(within(await ask(user)).getByRole('button', { name: 'Open it, do not merge' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, false, undefined));
+  });
+
+  test('faults on the way into another branch are not accepted', async () => {
+    seed({ ship_base: 'release', ship });
+    const send = vi.spyOn(api, 'ship');
+    const { user } = await openTask(TASK);
+    const question = await ask(user);
+    expect(question.textContent).not.toContain('Ship accepts');
+    await user.click(within(question).getByRole('button', { name: 'Ship' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(TASK, true, undefined));
+  });
+
+  test('a question that is too old is asked again as things are now', async () => {
+    const task = seed({ ship_base: 'main', ship });
+    const { user } = await openTask(TASK);
+    const old = await ask(user);
+    task.ship = { ...ship, accept_review: undefined, theirs: 1 };
+    await user.click(within(old).getByRole('button', { name: 'Ship' }));
+    await waitFor(async () =>
+      expect((await confirmation()).textContent).toContain('1 commit that is not from this thread'),
+    );
+    expect((await confirmation()).textContent).not.toContain('found faults');
+    expect(document.body.textContent).toContain('nothing was accepted or started');
+  });
 });
 
 const url = 'https://gitlab.example.com/group/repo/-/merge_requests/5';
@@ -136,6 +193,14 @@ test('a pull request, and one not open yet, get a row of their own', () => {
   expect(screen.getByRole('link', { name: 'Pull request #12: waiting for approval' })).toBeTruthy();
   const box = links({ state: 'opening' });
   expect(within(box).getByRole('listitem').textContent).toBe('ShipOpening');
+});
+
+test('the row says that a second model reviews, and that the agent checks what it found', () => {
+  const row = { ref: 'merge request !5', url, reason: 'review' };
+  links({ ...row, state: 'checks' });
+  expect(screen.getByRole('link', { name: 'Merge request !5: reviewing' })).toBeTruthy();
+  const box = links({ ...row, state: 'fixing', round: 1, of: 2 });
+  expect(within(box).getByRole('link', { name: 'Merge request !5: checking findings (round 1 of 2)' })).toBeTruthy();
 });
 
 test("a Ship's round says what keeps the request from merging", () => {

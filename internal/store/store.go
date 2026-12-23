@@ -471,8 +471,33 @@ type WebShip struct {
 	TheirHead string `json:"their_head,omitempty"`
 	Theirs    int    `json:"theirs,omitempty"`
 	Accepted  string `json:"accepted,omitempty"`
+	// Reviews counts the reviews by a second model this Ship started.
+	// FaultyHead is the commit whose faults the owner was told, and
+	// AcceptedReview the one whose faults the click took.
+	Reviews        int    `json:"reviews,omitempty"`
+	FaultyHead     string `json:"faulty_head,omitempty"`
+	AcceptedReview string `json:"accepted_review,omitempty"`
 	// Files are the changed files the agent was asked about once.
 	Files []string `json:"files,omitempty"`
+}
+
+// WebShipReview is the last review of a Thread's request by a second model
+// (internal/web/ship_review.go). It counts for the commit Head on its way into
+// Base only, and outlives the Ship, so that a new click does not have the same
+// commit read again.
+type WebShipReview struct {
+	Head string `json:"head"`
+	Base string `json:"base"`
+	// State is clean or faults, or says why there is no verdict: unseen, off,
+	// limit, paused, time or failed.
+	State string `json:"state"`
+	// Faults are what it found, one line each; without a verdict, what the one
+	// before found. Sent is set once the agent was told of them: they are read
+	// again after its turn.
+	Faults []string `json:"faults,omitempty"`
+	Sent   bool     `json:"sent,omitempty"`
+	// Left names the changed files it did not see, as a message does.
+	Left []string `json:"left,omitempty"`
 }
 
 // MaxShipUpdated bounds the updated heads a Ship remembers.
@@ -699,6 +724,7 @@ type WebState struct {
 	Retries    int            `json:"retries,omitempty"`
 	Review     *WebReviewLoop `json:"review,omitempty"`
 	Ship       *WebShip       `json:"ship,omitempty"`
+	ShipReview *WebShipReview `json:"ship_review,omitempty"`
 	// RoutineID is the routine whose run created this Task; empty
 	// otherwise.
 	RoutineID string `json:"routine_id,omitempty"`

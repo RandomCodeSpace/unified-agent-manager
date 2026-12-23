@@ -37,6 +37,9 @@ type WebSwitches struct {
 	// Ship offers Ship, which takes one Thread's work to a merged pull or
 	// merge request (ship.go).
 	Ship bool `json:"ship,omitempty"`
+	// ShipReview has a second model look at the changes a Ship is about to
+	// merge, once (ship_review.go).
+	ShipReview bool `json:"ship_review,omitempty"`
 	// RoutineEvents lets routines fire on repository events
 	// (routine_events.go).
 	RoutineEvents bool `json:"routine_events,omitempty"`

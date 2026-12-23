@@ -55,7 +55,7 @@ export interface WaitingToStart {
 /** A Thread's Ship (ship.go): its work on the way to a merged pull or merge request, until it is merged, closed or stopped. */
 export interface Ship {
   state: 'opening' | 'checks' | 'fixing' | 'conflict' | 'waiting' | 'ready' | 'merging' | 'merged' | 'needs_you';
-  /** What a `waiting` one waits for (`approval`, `draft`, `discussions`, `policy`), why a `needs_you` one is stuck, what `fixing` works on besides the checks (`discussions`, `commits`, `files`), or `refused` for a merge that is tried again. */
+  /** What a `waiting` one waits for (`approval`, `draft`, `discussions`, `policy`), why a `needs_you` one is stuck, what `fixing` works on besides the checks (`discussions`, `commits`, `files`, `review`), `review` for `checks` while a second model reviews, or `refused` for a merge that is tried again. */
   reason?: string;
   /** The round a `fixing` or `conflict` one is in. */
   round?: number;
@@ -71,6 +71,8 @@ export interface Ship {
   merge?: boolean;
   /** Commits on the request that are not the Thread's: a new Ship accepts them. */
   theirs?: number;
+  /** The commit whose faults, found by a second model, the Ship needs you for: a new Ship that names it accepts them. */
+  accept_review?: string;
 }
 
 export interface SessionSummary {

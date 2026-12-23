@@ -10,15 +10,20 @@ import {
   type SettingsSave,
 } from './parts';
 
-/** The page's switches, for its line in the list. */
+/** The page's switches, for its line in the list; the review is one while Ship is on. */
 const PIPELINE_KEYS = [
   'ci_fix_loop',
   'review_feedback',
   'merge_when_green',
   'ship',
+  'ship_review',
   'gitlab_auto_investigate',
 ] as const;
-export const pipelinesSummary = (settings: Settings) => onCount(settings, PIPELINE_KEYS);
+export const pipelinesSummary = (settings: Settings) =>
+  onCount(
+    settings,
+    PIPELINE_KEYS.filter((key) => key !== 'ship_review' || settings.ship),
+  );
 
 export function searchPipelines(add: AddSetting, { settings }: SearchSources) {
   add(
@@ -43,6 +48,14 @@ export function searchPipelines(add: AddSetting, { settings }: SearchSources) {
     !!settings.merge_when_green,
   );
   add('pipelines', 'ship', 'Ship', 'commit push open merge pull request one click', !!settings.ship);
+  if (settings.ship)
+    add(
+      'pipelines',
+      'ship-review',
+      'Review by a second model',
+      'ship second opinion reviewer check',
+      !!settings.ship_review,
+    );
   add(
     'pipelines',
     'gitlab-auto',
@@ -90,6 +103,16 @@ export function PipelinesPage({ saving, save }: Readonly<Pick<SettingsSave, 'sav
         disabled={saving}
         onChange={(ship) => void save({ ship })}
       />
+      {settings.ship && (
+        <SwitchRow
+          id="ship-review"
+          label="Review by a second model"
+          help="Before Ship merges, another model looks once for real faults in the changes."
+          checked={!!settings.ship_review}
+          disabled={saving}
+          onChange={(ship_review) => void save({ ship_review })}
+        />
+      )}
       <SwitchRow
         id="gitlab-auto"
         label="Investigate failed GitLab pipelines"

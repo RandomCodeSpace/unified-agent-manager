@@ -242,6 +242,9 @@ type UtilityRequest struct {
 	CallTool func(context.Context, HostToolCall) HostToolResult
 	// Timeout, when positive, also bounds the whole call.
 	Timeout time.Duration
+	// Effort is the reasoning effort wanted; the lowest the model has when it
+	// is empty or not one of the model's.
+	Effort string
 	// ResponseSchema is an optional JSON Schema the provider enforces;
 	// callers still validate.
 	ResponseSchema map[string]any

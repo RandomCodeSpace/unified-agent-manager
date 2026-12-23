@@ -325,17 +325,32 @@ func readGitLabJobTrace(ctx context.Context, gate glabGate, projectID, jobID int
 // sends it to the Utility model. A match keeps groups 1 and 2 and replaces
 // the text between them. A key after "/" is URL userinfo, handled last.
 var traceCredentialPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?s:.*?)(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`),
-	regexp.MustCompile(`(?i)(\b(?:proxy-)?authorization[ \t]*[:=][ \t]*)(?:(?:bearer|basic|token)[ \t]+)?\S+`),
-	regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[A-Za-z0-9._~+/-]{8,}=*`),
+	privateKeyPattern,
+	authorizationPattern,
+	bearerPattern,
 	regexp.MustCompile(`(?im)((?:^|[^A-Za-z0-9_./-])[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credential)[A-Za-z0-9_.-]*["']?[ \t]*[:=][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\S+)`),
-	regexp.MustCompile(`()\b(?:glpat|glptt|gldt|glrt|glrtr|glcbt|glimt|glagent|gloas|glsoat|glffct|glft|glwt)-[0-9A-Za-z_.-]{8,}`),
+	gitLabTokenPattern,
 	regexp.MustCompile(`()\bGR1348941[0-9A-Za-z_-]{8,}`),
-	regexp.MustCompile(`(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+(@)`),
+	urlPasswordPattern,
 }
 
+// The credentials that look like nothing else, in a log or in code.
+var (
+	// An "=" cannot start the value: "authorization := read()" is code.
+	authorizationPattern = regexp.MustCompile(`(?i)(\b(?:proxy-)?authorization[ \t]*[:=][ \t]*)(?:(?:bearer|basic|token)[ \t]+)?[^\s=]\S*`)
+	bearerPattern        = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[A-Za-z0-9._~+/-]{8,}=*`)
+
+	privateKeyPattern  = regexp.MustCompile(`(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?s:.*?)(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`)
+	gitLabTokenPattern = regexp.MustCompile(`()\b(?:glpat|glptt|gldt|glrt|glrtr|glcbt|glimt|glagent|gloas|glsoat|glffct|glft|glwt)-[0-9A-Za-z_.-]{8,}`)
+	urlPasswordPattern = regexp.MustCompile(`(\b[a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+(@)`)
+)
+
 func redactTraceCredentials(text string) string {
-	for _, pattern := range traceCredentialPatterns {
+	return redactCredentials(text, traceCredentialPatterns)
+}
+
+func redactCredentials(text string, patterns []*regexp.Regexp) string {
+	for _, pattern := range patterns {
 		text = pattern.ReplaceAllString(text, "${1}"+redactedValue+"${2}")
 	}
 	return text

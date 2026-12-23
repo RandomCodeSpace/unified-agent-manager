@@ -161,6 +161,9 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 		m.dropShipClickLocked(s)
 		if s.shipping() {
 			if by == settledByMerged {
+				if note := m.shipReviewNoteLocked(s, s.ship.Head, s.ship.Base); note != "" {
+					m.noteShipLocked(s, "", upperFirst(s.ship.Ref)+" is merged into "+s.ship.Base+"."+note)
+				}
 				m.setShipLocked(s, shipMerged, "")
 			} else {
 				m.dropShipLocked(s)

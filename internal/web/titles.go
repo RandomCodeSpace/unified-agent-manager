@@ -111,12 +111,11 @@ func (m *Manager) cheapestModelLocked(provider string, withHidden bool) string {
 	}
 	var best *candidate
 	for _, mo := range m.infos[provider].Models {
-		p := mo.Prices
-		if mo.ID == "auto" || p == nil || p.Input == nil || p.Output == nil || !withHidden && slices.Contains(m.settings.HiddenModels[provider], mo.ID) {
+		total, input, ok := tokenPrice(mo.Prices)
+		if mo.ID == "auto" || !ok || !withHidden && slices.Contains(m.settings.HiddenModels[provider], mo.ID) {
 			continue
 		}
-		batch := float64(cmp.Or(p.BatchSize, defaultPriceBatch))
-		c := candidate{id: mo.ID, total: (*p.Input + *p.Output) / batch, input: *p.Input / batch}
+		c := candidate{id: mo.ID, total: total, input: input}
 		if best == nil || c.total < best.total || c.total == best.total && (c.input < best.input || c.input == best.input && c.id < best.id) {
 			best = &c
 		}
@@ -130,6 +129,16 @@ func (m *Manager) cheapestModelLocked(provider string, withHidden bool) string {
 // defaultPriceBatch is the token count a price is for when the provider
 // reports no batch size, as the browser assumes too.
 const defaultPriceBatch = 1_000_000
+
+// tokenPrice is what one token in and one out cost together, and the one in;
+// ok is false when the provider reports no such prices.
+func tokenPrice(p *agentapi.Prices) (total, input float64, ok bool) {
+	if p == nil || p.Input == nil || p.Output == nil {
+		return 0, 0, false
+	}
+	batch := float64(cmp.Or(p.BatchSize, defaultPriceBatch))
+	return (*p.Input + *p.Output) / batch, *p.Input / batch, true
+}
 
 // titleCandidate is a model a title job may ask. images is set when the
 // first message's images go with the request.

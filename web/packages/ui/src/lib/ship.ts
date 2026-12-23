@@ -12,6 +12,7 @@ const FIXING: Record<string, string> = {
   discussions: 'Answering review',
   commits: 'Pushing commits',
   files: 'Checking changed files',
+  review: 'Checking findings',
 };
 const HELD = {
   budget: 'On hold: budget reached',
@@ -33,7 +34,7 @@ export function shipWords(ship: Ship): string {
     case 'opening':
       return 'Opening';
     case 'checks':
-      return 'Checks running';
+      return ship.reason === 'review' ? 'Reviewing' : 'Checks running';
     case 'fixing':
       if (!round) return 'Working on it';
       return (FIXING[ship.reason ?? ''] ?? 'Fixing checks') + round;

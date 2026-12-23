@@ -214,7 +214,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	}
 	// Only into the default branch: a request aimed elsewhere is not merged.
 	if st.MergeWhenGreen && req.green && !req.draft && req.unresolved == 0 && req.base == originDefaultBranch(ctx, dir) {
-		m.mergeWhenGreen(ctx, id, dir, host == "github.com", req)
+		m.mergeWhenGreen(ctx, id, dir, host == "github.com", shipRepo(host, path), branch, req)
 	}
 }
 
@@ -288,14 +288,17 @@ func reviewEntry(c reviewNote) string {
 
 // mergeWhenGreen squash-merges req once per head commit, while the Thread
 // is idle and has that head checked out. It never forces or bypasses a
-// rule: gh and glab merge as the owner would, pinned to the head read.
-func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github bool, req *reviewRequest) {
+// rule: gh and glab merge as the owner would, pinned to the head read. A Ship of
+// repo's branch, in any Thread, merges it itself, and only a Ship can take the
+// owner's click on faults that a review found.
+func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github bool, repo, branch string, req *reviewRequest) {
 	if local, err := glabGit(ctx, dir, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(local) != req.head {
 		return
 	}
 	m.mu.Lock()
 	s := m.sessions[id]
-	if !m.settings.MergeWhenGreen || m.idleBlockedLocked(s) != "" || s.review != nil && s.review.MergeTried == req.head {
+	ships, faults := m.shipHoldsMergeLocked(repo, branch, req)
+	if !m.settings.MergeWhenGreen || m.idleBlockedLocked(s) != "" || ships || s.review != nil && s.review.MergeTried == req.head {
 		m.mu.Unlock()
 		return
 	}
@@ -305,7 +308,10 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	s.review.MergeTried = req.head
 	m.persistLocked(s)
 	m.mu.Unlock()
-	err := m.mergeRequest(ctx, dir, github, req)
+	err := errFaultsOpen
+	if !faults {
+		err = m.mergeRequest(ctx, dir, github, req)
+	}
 	short := req.head[:min(len(req.head), 12)]
 	text := fmt.Sprintf("uam merged %s (squash, %s): its checks passed and no review thread was open.", req.ref, short)
 	if err != nil {
