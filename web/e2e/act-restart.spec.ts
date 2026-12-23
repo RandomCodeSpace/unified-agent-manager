@@ -76,6 +76,8 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
+    // The cards are for a turn nobody continues.
+    await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_turns: 'never' } });
     await openHome(page);
     await newThread(page, own.project);
     await send(page, 'draw then wait');
@@ -184,14 +186,19 @@ test('subagents still running after their turn: a restart names them and marks t
     const row = page
       .getByRole('list', { name: 'Unsettled threads' })
       .getByRole('button', { name: rowName({ project: own.project.name, state: 'Interrupted' }) });
+    const resumeTurns = async (value: string) => {
+      const set = await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_turns: value } });
+      expect(set.ok()).toBe(true);
+    };
+    await resumeTurns('never');
     await openHome(page);
     await newThread(page, own.project);
     await pickMode(page, 'Allow all');
     await send(page, 'delegate two jobs');
     const conv = conversation(page);
     await expect(conv.getByText('Both are at work.')).toBeVisible();
-    await expect(agentRow(page, 'writer', 'running')).toBeVisible();
-    await expect(agentRow(page, 'tester', 'running')).toBeVisible();
+    await expect(agentRow(page, 'Run writer', 'running')).toBeVisible();
+    await expect(agentRow(page, 'Run tester', 'running')).toBeVisible();
     // The turn has ended; the subagents keep the Thread working.
     await expect.poll(() => state()).toEqual(['completed', 2]);
     // A deploy that waits for idle sees the work.
@@ -202,20 +209,24 @@ test('subagents still running after their turn: a restart names them and marks t
     // Named in the order they started, which the CLI chooses for calls of one step.
     await expect(
       conv.getByRole('button', {
-        name: /^Interrupted: UAM stopped while 2 subagents were running: (writer, tester|tester, writer)\. They were not started again\./,
+        name: /^Interrupted: UAM stopped while 2 subagents were running: (Run writer, Run tester|Run tester, Run writer)\. They were not started again\./,
       }),
     ).toBeVisible();
     await expect(row).toBeVisible();
     expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(0);
 
-    const on = await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_interrupted: true } });
-    expect(on.ok()).toBe(true);
+    await resumeTurns('allow_all');
     await send(page, 'delegate one more');
     await expect(conv.getByText('Second is at work.')).toBeVisible();
     await expect.poll(() => state()).toEqual(['completed', 1]);
-    // The running work is on disk before the crash.
-    const saved = () => fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8');
-    await expect.poll(saved).toMatch(/"running_work":\s*\{\s*"agents":\s*\[\s*\{\s*"name":\s*"second"/);
+    // The running work and the end of its turn are on disk before the crash: without that end UAM continues the turn itself.
+    const saved = () => {
+      const { sessions } = JSON.parse(fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8')) as {
+        sessions: Record<string, { web: { turn: string; running_work?: { agents?: { name: string }[] } } }>;
+      };
+      return Object.values(sessions).map(({ web }) => [web.turn, web.running_work?.agents?.map((a) => a.name)]);
+    };
+    await expect.poll(saved).toEqual([['completed', ['Run second']]]);
     await own.crash();
     await expect(conv.getByText('Started what is still needed.')).toBeVisible({ timeout: 30_000 });
     await expect(threadState(page, 'Finished')).toBeVisible();
@@ -228,7 +239,7 @@ test('subagents still running after their turn: a restart names them and marks t
   }
 });
 
-test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once, one uam cannot check says so and waits', async ({
+test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once, one uam cannot check says so and waits; in Allow all one it never got is sent by uam', async ({
   browser,
   uam,
   workdir,
@@ -321,6 +332,17 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     await resume.click();
     await expect(mark).toHaveCount(0);
     await expect.poll(answered).toBe(3);
+    await expect(conv.getByText('Answered the later one.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+
+    // In Allow all the message goes without the owner, once.
+    await pickMode(page, 'Allow all');
+    const last = (await detail()).items.findLast((i: { kind: string }) => i.kind === 'user').id;
+    await own.restart(cut('44444444-4444-4444-8444-444444444444', new Date().toISOString(), last));
+    await expect(conv.getByText('Answered the message.')).toHaveCount(4, { timeout: 30_000 });
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    expect(answered()).toBe(4);
   } finally {
     await own.stop();
   }

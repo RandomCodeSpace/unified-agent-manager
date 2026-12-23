@@ -21,7 +21,8 @@ test("a subagent's view keeps its own name readable, and its step reads the same
           name: 'task',
           arguments: {
             name,
-            description: 'Survey the pages',
+            // Too long to name it, so its own name stays.
+            description: 'Survey every page of the settings for labels said twice',
             prompt: 'Survey the pages',
             agent_type: 'general-purpose',
           },

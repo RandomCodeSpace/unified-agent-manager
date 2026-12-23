@@ -7,6 +7,7 @@ import { formatCount, formatCredits } from './cost.ts';
 const PURPOSES: Record<string, string> = {
   title: 'Thread title',
   'memory-notes': 'Memory notes',
+  // Made only by older versions; their calls stay in the 30-day log.
   'subagent-label': 'Subagent name',
   'branch-name': 'Branch name',
   'suggest-replies': 'Suggested replies',

@@ -233,7 +233,7 @@ test("the Agent tab lists the Project's custom agents, holds the choice during a
   );
 });
 
-test("Settings, Background AI logs uam's Utility calls, and a subagent's name costs one call", async ({
+test("Settings, Background AI logs uam's Utility calls, and a subagent's name costs none", async ({
   page,
   project,
   model,
@@ -241,11 +241,6 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
 }) => {
   const restore = await useMockUtility(uam);
   try {
-    uam.scripts.push({
-      match: { predicate: (req) => systemText(req).includes("You name a coding agent's subagent") },
-      response: () => ({ content: JSON.stringify({ name: 'Tallier' }) }),
-    });
-    uam.apply();
     delegate(
       model,
       { userMessage: 'delegate the tally for the log' },
@@ -284,12 +279,12 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     await send(page, 'delegate the tally for the log');
     await expect(conversation(page).getByText('Tally back.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
-    // Check the saved name even when the subagent finishes before the naming call.
+    // What the agent said it does names it.
     await agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' }).click();
     await expect(
       page
         .getByRole('dialog', { name: 'Agents and commands' })
-        .getByRole('button', { name: /^Tallier \(counter\) in the background, / }),
+        .getByRole('button', { name: /^Count files \(counter\) in the background, / }),
     ).toContainText('There are 3 files.');
     const id = page.url().split('#task=')[1];
 
@@ -301,10 +296,9 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     const section = page.getByRole('region', { name: 'Background AI' });
     await section.getByRole('button', { name: 'Show log' }).click();
     await expect(section.getByText('Thread title', { exact: true }).first()).toBeVisible();
-    await expect(section.getByText('Subagent name', { exact: true }).first()).toBeVisible();
-    // The log's own record: this Thread's subagent was named by exactly one call.
+    // The log's own record: only the title asked a model.
     const log = (await uam.api('GET', '/api/utility')) as { calls: { purpose: string; task_id?: string }[] };
-    expect(log.calls.filter((c) => c.purpose === 'subagent-label' && c.task_id === id)).toHaveLength(1);
+    expect(log.calls.filter((c) => c.task_id === id).map((c) => c.purpose)).not.toContain('subagent-label');
   } finally {
     await restore();
   }

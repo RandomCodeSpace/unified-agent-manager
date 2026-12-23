@@ -25,6 +25,20 @@ type interruptedTurn struct {
 	work *store.WebWork
 	// sent is the message uam was sending as it stopped, if any.
 	sent *sentPrompt
+	// queueOpen is set when only the stop paused the Thread's queue: what
+	// waits there follows the turn once it is continued.
+	queueOpen bool
+}
+
+// openQueueLocked lets s's queue follow the turn that r's prompt starts, and
+// reports whether it was paused. It opens before the send, so a turn that
+// fails at once pauses it again. The caller holds mu and publishes the change.
+func (r interruptedTurn) openQueueLocked() bool {
+	if !r.queueOpen || !r.s.queuePaused {
+		return false
+	}
+	r.s.queuePaused, r.s.queueChanged = false, true
+	return true
 }
 
 // resumeBackground is the state of a Thread whose turn had ended while its
@@ -35,6 +49,40 @@ func (r interruptedTurn) prompt() string {
 	if r.work == nil {
 		return r.turnPrompt()
 	}
+	what := r.stopped()
+	switch r.state {
+	case resumeBackground:
+		return "UAM restarted while your background work was running. The restart stopped " + what + " Check the conversation and workspace for what already completed, start again only what is still needed, then continue the unfinished work. Do not repeat completed actions. Ask me before retrying any action whose outcome is uncertain."
+	case StateAwaitingAnswer:
+		return r.turnPrompt() + " The restart also stopped " + what + " Once I have answered, start again only what is still needed."
+	default:
+		return r.turnPrompt() + " The restart also stopped " + what + " Start again only what is still needed."
+	}
+}
+
+// sentLeads reports whether r's message is the first in the queue. The caller
+// holds mu.
+func (r interruptedTurn) sentLeads() bool {
+	return len(r.s.queue) != 0 && r.s.queue[0].RequestID == r.sent.RequestID
+}
+
+// note is what the agent is told beside the owner's message uam sends again
+// (resend): what the restart cut. "" when it cut nothing else.
+func (r interruptedTurn) note() string {
+	note := "uam restart: UAM restarted before this message reached you."
+	if r.sent.Steer {
+		note = "uam restart: UAM restarted during your last turn, before this message reached you. Check the conversation and workspace for what already completed and do not repeat it. Follow the message and continue the unfinished work. Ask the owner before retrying any action whose outcome is uncertain."
+	} else if r.work == nil {
+		return ""
+	}
+	if r.work != nil {
+		note += " The restart stopped " + r.stopped() + " Start again only what is still needed."
+	}
+	return note
+}
+
+// stopped names the background work that stopped, as the agent knows it.
+func (r interruptedTurn) stopped() string {
 	var stopped []string
 	if n := len(r.work.Agents); n != 0 {
 		stopped = append(stopped, fmt.Sprintf("%s %s", plural(n, "your subagent", "your subagents"), workOwnNames(r.work.Agents)))
@@ -46,14 +94,7 @@ func (r interruptedTurn) prompt() string {
 	if len(r.work.Commands) != 0 {
 		what += " A detached command can still run: check before you start it again."
 	}
-	switch r.state {
-	case resumeBackground:
-		return "UAM restarted while your background work was running. The restart stopped " + what + " Check the conversation and workspace for what already completed, start again only what is still needed, then continue the unfinished work. Do not repeat completed actions. Ask me before retrying any action whose outcome is uncertain."
-	case StateAwaitingAnswer:
-		return r.turnPrompt() + " The restart also stopped " + what + " Once I have answered, start again only what is still needed."
-	default:
-		return r.turnPrompt() + " The restart also stopped " + what + " Start again only what is still needed."
-	}
+	return what
 }
 
 // workOwnNames lists items as the agent knows them.
@@ -105,7 +146,7 @@ func (s *webSession) runningWork() *store.WebWork {
 	if s.conv != nil {
 		for _, sa := range s.subagents {
 			if sa.Status == agentapi.SubagentRunning && !s.stoppedSubagents[sa.ID] {
-				next.Agents = append(next.Agents, store.WebWorkItem{Name: clipRunes(cmp.Or(s.subagentLabels[sa.ID], sa.Name, "subagent"), maxWorkName), Own: clipRunes(sa.Name, maxWorkName)})
+				next.Agents = append(next.Agents, store.WebWorkItem{Name: clipRunes(cmp.Or(s.subagentLabels[sa.ID], subagentLabel(sa.Description), sa.Name, "subagent"), maxWorkName), Own: clipRunes(sa.Name, maxWorkName)})
 			}
 		}
 		if s.backgroundTasks != nil {
@@ -192,10 +233,23 @@ func workInWords(work *store.WebWork) (what, list string, total int) {
 	return strings.Join(counts, " and "), list, total
 }
 
+// resumeAllowAll is the default of Settings.ResumeTurns as PATCH names it.
+const resumeAllowAll = "allow_all"
+
+// resumes reports whether an interrupted turn of s is continued. The caller
+// holds mu.
+func (s Settings) resumes(t *webSession) bool { return s.ResumesIn(string(t.mode), t.modeUnknown) }
+
+// ResumesIn reports whether an interrupted turn of a Thread in mode, which
+// may not be the runtime's when unknown, is continued.
+func (s Settings) ResumesIn(mode string, unknown bool) bool {
+	return s.ResumeTurns == store.ResumeAlways || s.ResumeTurns == "" && mode == string(store.ModeYolo) && !unknown
+}
+
 // The caller holds m.mu. Recheck after a slow provider open or git write.
 func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
 	s := r.s
-	return m.settings.ResumeInterrupted && !m.closed && !s.removed && s.stage == StageActive &&
+	return m.settings.resumes(s) && !m.closed && !s.removed && s.stage == StageActive &&
 		s.state() == StateInterrupted && s.turnSeq == r.seq && s.convID != "" &&
 		s.routineID == "" && s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil &&
 		m.uamSendGuardLocked(s) == nil
@@ -242,27 +296,39 @@ func (m *Manager) resumeInterrupted(turns []interruptedTurn) {
 	}
 }
 
+// resumeTurn continues r with one prompt: the owner's message when the stop
+// surely kept it from the agent, else uam's own.
 func (m *Manager) resumeTurn(r interruptedTurn) {
 	s := r.s
 	s.op.Lock()
 	defer s.op.Unlock()
 	defer func() {
 		m.mu.Lock()
-		s.resuming = false
+		s.resuming = nil
 		m.mu.Unlock()
 	}()
 	m.awaitConfirmed(s)
 	m.mu.Lock()
 	ok := m.canResumeLocked(&r)
-	if r.sent != nil && r.sent.back && !r.sent.Steer {
-		// Its message never began the turn: only the work stopped.
+	back := r.sent != nil && r.sent.back
+	resend := back && r.sentLeads()
+	if back && !resend && !r.sent.Steer {
+		// The owner took the message back, and it never began the turn:
+		// only the work stopped.
 		r.state = resumeBackground
 		ok = ok && r.work != nil
 	}
-	m.mu.Unlock()
-	if !ok {
+	if !ok || resend {
+		m.mu.Unlock()
+		if ok {
+			m.resend(r)
+		}
 		return
 	}
+	before := m.summaryLocked(s)
+	opened := r.openQueueLocked()
+	m.changedLocked(s, before)
+	m.mu.Unlock()
 	id, err := newUUID()
 	if err == nil {
 		err = m.refuseSignedOut(s, nil)
@@ -273,5 +339,12 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	}
 	if err != nil || sub.Status != SubmissionAccepted {
 		log.Warn("could not resume interrupted turn", "session", s.id, "status", sub.Status, "error", err)
+		if opened {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			before := m.summaryLocked(s)
+			m.pauseQueueLocked(s)
+			m.changedLocked(s, before)
+		}
 	}
 }

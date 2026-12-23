@@ -61,8 +61,11 @@ Search for the feature in **Find a setting** to turn it back on.
   and child Thread reports. **Show provider icons
   on Threads** adds the [[guide/threads#Sidebar|model providers]] a Thread
   used to its sidebar row. **Retry failed turns**
-  continues after rate limits or compacts a full context and continues once.
-  Your next message, Stop or settling cancels a pending retry. **Type
+  waits for a rate limit to lift and continues, or compacts a full context and
+  continues once. Your next message, Stop or settling cancels a pending retry.
+  **Resume interrupted turns** chooses which Threads
+  [[guide/running-the-service#Resume interrupted turns|continue after a restart]]:
+  **Never**, **In Allow all** or **Always**. **Type
   secrets for agents' commands** lets you give a
   [[guide/approvals-and-safety#Passwords and tokens|password or token]]
   to one command in a masked field. **Offer

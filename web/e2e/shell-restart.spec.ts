@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, newThread, openHome, send, test, threadState, rowName } from './harness';
+import { pickMode } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
 const LOST = 'Connection lost, reconnecting. Work continues on the server.';
@@ -35,6 +36,50 @@ test('a service restart reconnects the open page and resends nothing', async ({ 
     await send(page, 'again after restart');
     await expect(conversation(page).getByText('ok after restart')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
+  } finally {
+    await own.stop();
+  }
+});
+
+test('a turn in Allow all goes on by itself after the service restarts, its message is not sent again, and the queued ones follow it', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  model.reply('slow work in allow all', Array.from({ length: 60 }, (_, i) => `slow line ${i + 1}`).join('\n\n'), {
+    latency: 250,
+    chunkSize: 4,
+  });
+  model.reply('UAM restarted during your last turn', 'Went on after the restart.');
+  model.reply('queued one', 'Reply to queued one.');
+  model.reply('queued two', 'Reply to queued two.');
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    await openHome(page);
+    await newThread(page, own.project);
+    await pickMode(page, 'Allow all');
+    await send(page, 'slow work in allow all');
+    await expect(conversation(page).getByText('slow line 1', { exact: true })).toBeVisible();
+    const box = page.getByRole('textbox', { name: 'Message' });
+    for (const q of ['queued one', 'queued two']) {
+      await box.fill(q);
+      await box.press('Control+Enter');
+      await expect(box).toHaveValue('');
+    }
+    await expect(page.getByRole('button', { name: '2 waiting' })).toBeVisible();
+
+    await own.restart();
+    await expect(conversation(page).getByText('Went on after the restart.')).toBeVisible({ timeout: 30_000 });
+    await expect(conversation(page).getByText('Reply to queued two.')).toBeVisible();
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    expect(model.served().map((s) => s.fixture)).toEqual([
+      'reply slow work in allow all',
+      'reply UAM restarted during your last turn',
+      'reply queued one',
+      'reply queued two',
+    ]);
   } finally {
     await own.stop();
   }
@@ -109,7 +154,8 @@ test('a routine of a newer version is told once and stays saved unchanged', asyn
     await notice.getByRole('button', { name: 'Dismiss' }).click();
     await expect(notice).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole('navigation', { name: 'Threads' })).toBeVisible();
+    // Once the first data says there are no Threads, the sidebar is closed to its rail.
+    await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
     await expect(notice).toHaveCount(0);
 
     // A save of anything else writes the routine back as it was.

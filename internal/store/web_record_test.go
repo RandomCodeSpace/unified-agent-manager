@@ -564,3 +564,28 @@ func TestWorktreeSetupFieldsPersistAndClear(t *testing.T) {
 		}
 	}
 }
+
+// The old on of resuming interrupted turns becomes Always, and its off,
+// which was never written, the default; an unknown value is the default too.
+func TestResumeSettingOfEarlierVersions(t *testing.T) {
+	for raw, want := range map[string]string{
+		`"resume_interrupted":true`:                        ResumeAlways,
+		`"resume_interrupted":false`:                       "",
+		`"resume_interrupted":true,"resume_turns":"never"`: ResumeNever,
+		`"resume_turns":"always"`:                          ResumeAlways,
+		`"resume_turns":"tomorrow"`:                        "",
+	} {
+		s := openTestStore(t)
+		writeLegacyV4State(t, s, `,"web_settings":{`+raw+`}`)
+		cfg, err := s.Load()
+		ok(t, err)
+		if cfg.WebSettings.ResumeTurns != want {
+			t.Errorf("%s loaded as %q, want %q", raw, cfg.WebSettings.ResumeTurns, want)
+		}
+		ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = WebSendQueue; return nil }))
+		settings := webSettingsMap(t, s.Path())
+		if _, old := settings["resume_interrupted"]; old || want != "" && string(settings["resume_turns"]) != `"`+want+`"` {
+			t.Errorf("%s saved as %v", raw, settings)
+		}
+	}
+}

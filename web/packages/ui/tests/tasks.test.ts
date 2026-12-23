@@ -256,6 +256,8 @@ test('Ready for you holds the Threads whose last turn ended unseen and that ask 
   // It works again, or its subagents still do.
   assert.equal(row({ state: 'working' }), false);
   assert.equal(row({ state: 'completed', subagents_running: 1 }), false);
+  // UAM goes on with this one by itself.
+  assert.equal(row({ state: 'failed', retry: { at, attempt: 1, of: 3 } }), false);
   // Needs you lists these.
   assert.equal(row({ state: 'failed' }), false);
   assert.equal(row({ state: 'awaiting_answer' }), false);
@@ -282,6 +284,24 @@ test('a task whose turn ended shows Working while a subagent still runs', () => 
   // A request waiting for the user, or a failure, still says so.
   assert.equal(shownState({ state: 'awaiting_permission', subagents_running: 1 }), 'awaiting_permission');
   assert.equal(shownState({ state: 'failed', subagents_running: 1 }), 'failed');
+});
+
+test('a failed Thread that UAM tries again reads Retrying in the calm tone, and Error once UAM gave up', async () => {
+  const { taskStatus } = await import('../src/lib/tasks.ts');
+  const retry = { at: '2026-10-01T12:01:00Z', attempt: 1, of: 3 };
+  const failed = { state: 'failed', failure_kind: 'rate_limit' } as const;
+  const status = (extra: object) => taskStatus(s('t', 'p1', '2026-10-01T12:00:00Z', { ...failed, ...extra }), true);
+  assert.equal(shownState({ ...failed, subagents_running: 0, retry }), 'retrying');
+  assert.deepEqual(status({ retry }), {
+    label: 'Retrying',
+    text: 'Retrying · Rate limit reached',
+    tone: 'warning',
+  });
+  assert.deepEqual(status({ retry, failure_kind: 'other' }), { label: 'Retrying', text: 'Retrying', tone: 'warning' });
+  assert.deepEqual(status({}), { label: 'Error', text: 'Rate limit reached', tone: 'error' });
+  // What works now, or waits for you, is said first.
+  assert.equal(status({ retry, compacting: true }).label, 'Working');
+  assert.equal(status({ retry, pending: 1 }).label, 'Needs answer');
 });
 
 test('a compacting Task shows Working, compacting in its detail', async () => {
@@ -316,6 +336,12 @@ test('the Tasks that need the user: a waiting request, or a failure not opened s
     s('held', 'p1', '7', { state: 'idle', messages_held: 1 }),
     s('failed*', 'p1', '3', { state: 'failed', unread: true }),
     s('failed-read', 'p1', '4', { state: 'failed' }),
+    // UAM goes on with this one by itself.
+    s('retries*', 'p1', '8', {
+      state: 'failed',
+      unread: true,
+      retry: { at: '2026-10-01T12:00:00Z', attempt: 1, of: 3 },
+    }),
     s('broke*', 'p1', '5', { state: 'interrupted', unread: true }),
     s('done*', 'p1', '6', { state: 'completed', unread: true }),
     s('work', 'p1', '9', { state: 'working' }),

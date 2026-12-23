@@ -16,7 +16,7 @@ test('Allow all has one launch preference and no separate switch for routine cho
   const { user, toggle, unmount } = await opened();
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /one Thread without a card.*agent messages never count.*A thread with a budget always asks/,
+    /starts that many without a card.*agent messages never count.*A thread with a budget always asks/,
   );
 
   const fetch = vi.spyOn(window, 'fetch');

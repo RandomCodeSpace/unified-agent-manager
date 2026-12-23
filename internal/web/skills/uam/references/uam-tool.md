@@ -16,6 +16,22 @@ The main agent can read its own children in any mode.
   worktrees. Verify against the actual diff. Check cached pipeline results
   against the commit before reporting them.
 
+Use `routine` to manage a routine of this Project, for work the owner
+wants repeated. `do` is `create`, `change`, `run` or `delete`. Every `do`
+except `create` takes the `id` that `routines` lists.
+
+- `create` needs `name`, `prompt` (each run's first message, standalone)
+  and `schedule`: `{"kind": "daily", "time": "09:00"}`, `weekdays` with a
+  time, `weekly` with a time and `weekday` (0 is Sunday), or `hours` with
+  `hours` (1 to 24). Times are the server's.
+- `change` takes only the fields that change. `"enabled": false` pauses.
+- Both take `mode` (`safe` or `yolo`, never above this Thread's mode),
+  `model`, `max_runs_per_day`, `max_minutes`, `budget` (`credits`,
+  `quota_percent`) and `worktree`.
+
+Outside Allow all UAM asks the owner once. Say in your reply what now
+runs and when.
+
 A pinned chart captures a snapshot. Tighten a budget only within the
 owner's limits. Check outstanding messages and unsaved work before ending
 an exchange or closing a Thread you started.

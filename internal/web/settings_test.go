@@ -120,13 +120,22 @@ func TestSettingsRoutes(t *testing.T) {
 		}
 		return strings.TrimSpace(w.Body.String())
 	}
-	patch(`{"resume_interrupted":null}`, http.StatusBadRequest)
-	patch(`{"resume_interrupted":"true"}`, http.StatusBadRequest)
-	patch(`{"resume_interrupted":true}`, http.StatusOK)
-	if got := get(); !strings.Contains(got, `"resume_interrupted":true`) {
-		t.Fatalf("resume setting missing: %s", got)
+	for _, bad := range []string{`null`, `true`, `"sometimes"`, `""`} {
+		patch(`{"resume_turns":`+bad+`}`, http.StatusBadRequest)
 	}
-	patch(`{"resume_interrupted":false}`, http.StatusOK)
+	for _, turns := range []string{store.ResumeNever, store.ResumeAlways} {
+		patch(`{"resume_turns":"`+turns+`"}`, http.StatusOK)
+		if got := get(); !strings.Contains(got, `"resume_turns":"`+turns+`"`) {
+			t.Fatalf("resume setting missing: %s", got)
+		}
+	}
+	patch(`{"resume_turns":"allow_all"}`, http.StatusOK)
+	// Off is the choice that shows; on is the default.
+	patch(`{"failure_retry":false}`, http.StatusOK)
+	if got := get(); !strings.Contains(got, `"failure_retry":false`) || strings.Contains(got, "resume_turns") {
+		t.Fatalf("retry setting missing, or the default resume shown: %s", got)
+	}
+	patch(`{"failure_retry":true}`, http.StatusOK)
 	if got := patch(queue, http.StatusOK); got != queued {
 		t.Fatalf("PATCH queue = %s", got)
 	}

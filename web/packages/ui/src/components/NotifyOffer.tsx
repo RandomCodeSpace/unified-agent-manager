@@ -10,7 +10,7 @@ export const CATCH_UP_MS = 5000;
 
 /** What a Thread calls its owner for, as the service's notices do (`noticeKind` in internal/web/notify.go); '' for nothing. */
 function call(s: SessionSummary): string {
-  if (readOnly(s)) return '';
+  if (readOnly(s) || s.retry) return '';
   if (s.state === 'completed') return s.subagents_running || s.background_tasks_running || s.queued ? '' : s.state;
   return s.state === 'awaiting_permission' || s.state === 'awaiting_answer' || s.state === 'failed' ? s.state : '';
 }

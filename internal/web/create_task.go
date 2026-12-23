@@ -71,11 +71,68 @@ const (
 // Only a standalone command can replace a launch card. Never search prose
 // for keywords or take the agent's assertion of consent. A named destination
 // must match the resolved Project. More complex requests keep the card.
-var directThreadCommand = regexp.MustCompile(`(?i)^(?:please )?(?:start|create|open|launch) (?:a )?(?:new )?thread(?: in (.+?))?[.!]?$`)
+var (
+	directThreadCommand = regexp.MustCompile(`(?i)^(?:please )?(?:start|create|open|launch) (?:(a|one|two|three|four|five|[1-5]) )?(?:new )?(threads?)(?: in (.+?))?[.!]?$`)
+	threadTargetSplit   = regexp.MustCompile(`\s*,\s*(?:and\s+)?|\s+and\s+`)
+	threadListItem      = regexp.MustCompile(`^\s*(?:[-*•]|\d+[.)])\s+\S`)
+	threadCounts        = map[string]int{"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+)
 
+// threadRequest is an owner's direct command to start Threads. targets has
+// one entry for each Thread it still covers: the Project it named, or "".
 type threadRequest struct {
-	target string
-	used   bool
+	targets []string
+}
+
+// parseThreadRequest reads a direct command: "Start a new thread", "Start 3
+// threads in Web", "Start threads in Web and API", or such a line ending in
+// a colon over a list with one item for each Thread. nil for anything whose
+// number of Threads is not that plain.
+func parseThreadRequest(text string) *threadRequest {
+	head, list, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	head = strings.TrimSpace(head)
+	items := 0
+	if list != "" {
+		var listed bool
+		if head, listed = strings.CutSuffix(head, ":"); !listed {
+			return nil
+		}
+		for line := range strings.Lines(list) {
+			switch {
+			case strings.TrimSpace(line) == "":
+			case threadListItem.MatchString(line):
+				items++
+			default:
+				return nil
+			}
+		}
+	}
+	match := directThreadCommand.FindStringSubmatch(head)
+	if match == nil {
+		return nil
+	}
+	count, target := threadCounts[strings.ToLower(match[1])], match[3]
+	if count == 0 && match[1] != "" {
+		count, _ = strconv.Atoi(match[1])
+	}
+	if strings.EqualFold(match[2], "thread") {
+		if count > 1 || items > 0 {
+			return nil
+		}
+		return &threadRequest{targets: []string{target}}
+	}
+	targets := threadTargetSplit.Split(target, -1)
+	want := cmp.Or(count, items)
+	if len(targets) > 1 {
+		want = cmp.Or(want, len(targets))
+	}
+	if want < 2 || want > maxSpawns || items > 0 && items != want || len(targets) > 1 && len(targets) != want {
+		return nil
+	}
+	if len(targets) == 1 {
+		targets = slices.Repeat(targets, want)
+	}
+	return &threadRequest{targets: targets}
 }
 
 func (s *webSession) recordThreadRequest(in turnInput, reqID string) {
@@ -86,9 +143,7 @@ func (s *webSession) recordThreadRequest(in turnInput, reqID string) {
 		in.ci != nil || in.woke != nil || in.spec != nil || in.step != nil || in.command != "" {
 		return
 	}
-	if match := directThreadCommand.FindStringSubmatch(strings.TrimSpace(in.text)); match != nil {
-		s.launchRequest = &threadRequest{target: match[1]}
-	}
+	s.launchRequest = parseThreadRequest(in.text)
 }
 
 var createTaskTool = agentapi.HostTool{
@@ -98,7 +153,7 @@ var createTaskTool = agentapi.HostTool{
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
 		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread. "+
 		"Give project or path, not both. A path uses its containing project or adds one, creating a missing folder. Outside Allow all, new projects must be under home. "+
-		"UAM handles required confirmations. Do not ask again with ask_user. UAM can recognize a direct launch command in Allow all. If the owner chooses subagents instead, use the task tool here and do not retry. "+
+		"UAM handles required confirmations. Do not ask again with ask_user. UAM can recognize a direct launch command in Allow all, for as many threads as it asks for. If the owner chooses subagents instead, use the task tool here and do not retry. "+
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. It cannot delegate or add projects. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
 		"In this thread's project it runs by default on a new branch in a git worktree; pass worktree false only when the owner asks for the project's own folder. In another project it runs by default in that project's own folder; pass worktree true for a worktree. "+
@@ -420,17 +475,21 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	skipCard := request != nil && request == caller.launchRequest && m.settings.AllowAllLaunch && !dest.asked &&
 		!budgeted && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
 	if request != nil && request == caller.launchRequest {
-		if request.used {
+		if len(request.targets) == 0 {
 			m.mu.Unlock()
 			return "", errors.New("the launch request was already handled. Do not retry or ask again")
 		}
-		if request.target != "" && request.target != projectDir {
-			id, _, err := m.spawnProjectLocked(request.target)
-			skipCard = skipCard && err == nil && id == req.ProjectID
-		}
-		// Reserve the command before releasing the lock, even when a card
-		// is required. A refusal cannot be retried with another destination.
-		request.used = true
+		at := slices.IndexFunc(request.targets, func(target string) bool {
+			if target == "" || target == projectDir {
+				return true
+			}
+			id, _, err := m.spawnProjectLocked(target)
+			return err == nil && id == req.ProjectID
+		})
+		skipCard = skipCard && at >= 0
+		// Reserve one launch of the command before releasing the lock, even
+		// when a card is required.
+		request.targets = slices.Delete(request.targets, max(at, 0), max(at, 0)+1)
 	}
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
@@ -467,6 +526,12 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if !skipCard {
 		if err := m.confirmLaunch(ctx, taskID, call.CallID, start, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %s%s%sIts first message: %s",
 			where, modeText, modelName, outside, link, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt)), crossProject); err != nil {
+			// A refusal cannot be retried with another destination.
+			if request != nil {
+				m.mu.Lock()
+				request.targets = nil
+				m.mu.Unlock()
+			}
 			return "", err
 		}
 	}
@@ -595,15 +660,9 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 // projectToolCallerLocked checks authority and limits before adding a
 // Project or launching a Thread, including after an approval. The caller holds mu.
 func (m *Manager) projectToolCallerLocked(ctx context.Context, call agentapi.HostToolCall, launch bool) (*webSession, bool, error) {
-	caller, err := m.uamCallerLocked(ctx, call.TaskID)
+	caller, err := m.ownerCallerLocked(ctx, call)
 	if err != nil {
 		return nil, false, err
-	}
-	if caller.ownerStop != 0 {
-		return nil, false, errors.New("the owner stopped this thread")
-	}
-	if !caller.ownerAgent(call.AgentID) {
-		return nil, false, errors.New("only the main agent in an owner-started thread can add projects or start threads")
 	}
 	if !launch {
 		if caller.budget.Reached {
@@ -835,7 +894,7 @@ func spawnRoom(cfg *store.Config, rec store.SessionRecord) error {
 // is queued for a creator that is no longer active. The caller holds mu.
 func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 	ended, ran := s.turnEnded(before, after), s.turnRan || turnRunning(before.State)
-	s.turnRan = !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
+	s.turnRan = after.Retry != nil || !s.sendUndone && (turnRunning(after.State) || ran && (after.State == StateStarting || after.SubagentsRunning > 0))
 	parent := m.sessions[s.spawnedBy]
 	if s.spawnedBy == "" || parent == nil || parent.removed || parent.stage != StageActive {
 		return
@@ -901,9 +960,10 @@ func (m *Manager) childEndLocked(s *webSession, before, after SessionSummary) {
 // conversation (starting) is no turn, so a reopen the provider refuses ends
 // none, and neither does a send that was undone. A turn whose subagents
 // still run has not ended: its reply only says what it waits for, and it
-// ends when they have. childEndLocked, last to read it, keeps turnRan.
+// ends when they have. Nor has a failed turn uam continues by itself
+// (failure_retry.go). childEndLocked, last to read it, keeps turnRan.
 func (s *webSession) turnEnded(before, after SessionSummary) bool {
-	return !s.sendUndone && (s.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 &&
+	return !s.sendUndone && (s.turnRan || turnRunning(before.State)) && !busy(after.State) && after.SubagentsRunning == 0 && after.Retry == nil &&
 		after.State != StateIdle && after.State != StateClosed
 }
 

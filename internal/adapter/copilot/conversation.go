@@ -49,6 +49,7 @@ type conversation struct {
 	subs             *subagentLog
 	turnErr          string
 	turnFailure      agentapi.TurnFailure // what came with turnErr; read only while it is set
+	rateReset        time.Time            // the reset a Fusion offer of this turn reported; zero for none
 	idles            int
 	// Once the provider reports foreground idle, session.idle is only its
 	// broader background-work boundary and must not end another turn.
@@ -219,6 +220,9 @@ func (c *conversation) isClosed() bool {
 }
 
 func (c *conversation) emitLocked(e agentapi.Event) {
+	if e.Kind == agentapi.EventSubagent {
+		c.emitTodosLocked() // uam's row for it (subagentTodo)
+	}
 	if !c.closed {
 		c.sink.Emit(e)
 	}

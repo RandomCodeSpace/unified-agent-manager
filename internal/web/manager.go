@@ -526,7 +526,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = Settings{WebSwitches: cfg.WebSettings.WebSwitches, TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, DecisionModel: cfg.WebSettings.DecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit,
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch,
+		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, FailureRetry: suggestSetting(cfg.WebSettings.FailureRetry == nil || *cfg.WebSettings.FailureRetry), ResumeTurns: cfg.WebSettings.ResumeTurns, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch,
 		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
@@ -573,11 +573,12 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.dirty[s.id] = struct{}{}
 		}
 		if cut := busy(s.base); cut || work != nil && !work.Stopped {
-			if cut || len(work.Agents) != 0 {
+			if cut || len(work.Agents) != 0 || s.retry != nil {
 				// Subagents still running had not ended the turn for the
-				// creator (childEndLocked).
+				// creator (childEndLocked), nor had a wait for a retry.
 				interrupted = append(interrupted, s)
 			}
+			s.retry = nil
 			if !cut {
 				prior = resumeBackground
 			}
@@ -589,9 +590,10 @@ func (m *Manager) Start(ctx context.Context) error {
 		// it waiting for the owner.
 		// A Thread whose spec step UAM may have sent as it stopped is never
 		// continued by itself: it shows that hold (loadSpec).
-		if m.settings.ResumeInterrupted && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
-			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed})
-			s.resuming = true
+		if m.settings.resumes(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
+			r := interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)}
+			resume = append(resume, r)
+			s.resuming = &r
 		}
 		s.persisted = s.key()
 		m.sessions[s.id] = s
@@ -656,6 +658,7 @@ func (m *Manager) Start(ctx context.Context) error {
 			go m.checkSent(s, s.unconfirmed)
 		}
 		m.wakeCreatorLocked(s)
+		m.restoreRetryLocked(s)
 	}
 	m.mu.Unlock()
 	m.wg.Add(8)
@@ -683,7 +686,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		log.Warn("persist interrupted web sessions failed", "error", err)
 		m.mu.Lock()
 		for _, r := range resume {
-			r.s.resuming = false // no continuation goes
+			r.s.resuming = nil // no continuation goes
 		}
 		m.mu.Unlock()
 	} else if len(resume) != 0 {
@@ -775,6 +778,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			s.setBase(StateInterrupted, s.interruptedWhy(cut, work))
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
+			m.cancelRetryLocked(s, "")
 			if failedOrInterrupted(before.State) {
 				// The end of its work is new. noteEndLocked marks the first
 				// end of a Thread only.
@@ -783,7 +787,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			if !cut {
 				st = resumeBackground
 			}
-			if m.settings.ResumeInterrupted && mode != shutdownForceRestart {
+			if m.settings.resumes(s) && mode != shutdownForceRestart {
 				s.resumeTurn = st
 			}
 			if work != nil {
@@ -797,6 +801,9 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			s.conv = nil
 		}
 		s.gen++
+		if s.retryTimer != nil {
+			s.retryTimer.Stop() // the wait is saved, for the next start
+		}
 		m.expirePendingLocked(s, "the uam web service stopped")
 		m.endSubagentsLocked(s)
 		m.forgetBackgroundTaskStateLocked(s)

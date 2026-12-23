@@ -51,6 +51,7 @@ func (c *conversation) startTurnLocked() {
 		c.planEpoch++
 		c.planStopped = false
 		c.turnAt = time.Now()
+		c.rateReset = time.Time{}
 		c.forgetUnendedToolsLocked()
 	}
 	c.startActivityLocked()
@@ -115,7 +116,17 @@ func turnFailure(d *rpc.SessionErrorData) agentapi.TurnFailure {
 	if d.Remediation != nil {
 		f.Remediation = clip(displaytext.Sanitize(string(*d.Remediation)), maxErrorCode)
 	}
+	f.ResetAt = resetAt(d.RetryAfterSeconds)
 	return f
+}
+
+// resetAt is the time the provider's seconds until a reset name; zero for
+// none and for a value no reset has.
+func resetAt(seconds *float64) time.Time {
+	if seconds == nil || !(*seconds >= 0 && *seconds <= (366*24*time.Hour).Seconds()) { // NaN fails both
+		return time.Time{}
+	}
+	return time.Now().Add(time.Duration(*seconds * float64(time.Second)))
 }
 
 func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
@@ -160,6 +171,9 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 		}
 	case c.turnErr != "":
 		failure := c.turnFailure
+		if failure.Kind == agentapi.ErrorRateLimit && failure.ResetAt.IsZero() {
+			failure.ResetAt = c.rateReset
+		}
 		turn.State, turn.Error, turn.Failure = agentapi.TurnFailed, c.turnErr, &failure
 	}
 	c.turnErr, c.turnModel = "", ""

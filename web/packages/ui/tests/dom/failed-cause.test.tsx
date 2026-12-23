@@ -181,27 +181,44 @@ test('a failure with no known cause uses the Error vocabulary, folds detail into
   expect(screen.getByRole('button', { name: 'Resend last prompt' })).toBeTruthy();
 });
 
-test('a pending retry counts down in the failure notice instead of asking to send again', async () => {
+test('while UAM retries by itself nothing reads as an error: the row, the header, the turn line and the composer', async () => {
   withFailed((t) => {
     t.failure_kind = 'rate_limit';
     t.state_detail = '429 too many requests';
     t.items = t.items.filter((i) => i.kind !== 'notice');
     t.retry = { at: new Date(Date.now() + 90_000).toISOString(), attempt: 1, of: 3 };
+    // The failed turn paused its queue; it goes on after the retry.
+    t.queued = 1;
+    t.queue = [{ request_id: 'q', text: 'Then the docs.', queued_at: t.updated_at }];
+    t.queue_paused = true;
   });
-  await openTask('t4');
-  const notice = (await log().findByText('Rate limit reached.')).closest('[data-turn-end]')!;
-  expect(notice.textContent).toMatch(/Rate limit reached\. Retrying in 2m \(1 of 3\)\./);
+  const { user } = await openTask('t4');
+  const line = (await log().findByText('Rate limit reached.')).closest<HTMLElement>('[data-turn-end]')!;
+  expect(line.textContent).toMatch(/^Rate limit reached\. Retrying in 2m \(1 of 3\)\./);
   // No alert while it counts: the count is not read out each second.
-  expect(notice.querySelector('[role="alert"]')).toBeNull();
+  expect(line.querySelector('[role="alert"]')).toBeNull();
   expect(screen.queryByText(/send your message again/)).toBeNull();
+  const head = await screen.findByRole('group', { name: 'State: Retrying' });
+  const word = within(head).getByText('Retrying');
+  expect(word.title).toBe('Rate limit reached');
+  expect(word.className).toContain('text-warning');
+  expect(within(row()).getByText('Retrying').className).toContain('text-warning');
+  // Red is for what is lost.
+  for (const el of [line, head, row()]) expect(el.querySelector('.text-error')).toBeNull();
+  await user.click(
+    within(line).getByRole('button', { name: /^Retrying: Rate limit reached\..*Show this turn's details$/ }),
+  );
+  const details = line.parentElement!.querySelector<HTMLElement>('[data-turn-details]')!;
+  expect(within(details).getByText(/^Rate limit reached\. Retrying in/).className).toContain('text-warning');
+  expect(screen.queryByRole('button', { name: 'Resend last prompt' })).toBeNull();
 });
 
-test('Retry failed turns is off by default and saves on', async () => {
+test('Retry failed turns is on by default and saves off', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
   const toggle = await screen.findByRole('switch', { name: 'Retry failed turns' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
     /never sends your message again/,
   );
@@ -210,11 +227,11 @@ test('Retry failed turns is off by default and saves on', async () => {
   await waitFor(() =>
     expect(
       fetch.mock.calls.some(
-        ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"failure_retry":true}',
+        ([url, init]) => url === '/api/settings' && init?.method === 'PATCH' && init.body === '{"failure_retry":false}',
       ),
     ).toBe(true),
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
 });
 
 test('Offer Fusion when a model is rate-limited is off by default and saves on', async () => {
@@ -239,30 +256,42 @@ test('Offer Fusion when a model is rate-limited is off by default and saves on',
   await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
 });
 
-test('Resume interrupted turns is opt-in and sends the service setting', async () => {
+test('Resume interrupted turns is Never, In Allow all or Always, with In Allow all as the default', async () => {
   const { user } = renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
   await user.click(screen.getByRole('button', { name: 'Conversation', exact: true }));
-  const toggle = await screen.findByRole('switch', { name: 'Resume interrupted turns' });
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  const choices = within(await screen.findByRole('radiogroup', { name: 'Resume interrupted turns' }));
+  expect(choices.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Never', 'In Allow all', 'Always']);
+  const chosen = () =>
+    choices.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true')?.textContent;
+  expect(chosen()).toBe('In Allow all');
   const fetch = vi.spyOn(window, 'fetch');
-  await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
-  expect(fetch).toHaveBeenCalledWith(
-    '/api/settings',
-    expect.objectContaining({ method: 'PATCH', body: '{"resume_interrupted":true}' }),
-  );
-  await user.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  for (const [name, value] of [
+    ['Always', 'always'],
+    ['Never', 'never'],
+    ['In Allow all', 'allow_all'],
+  ]) {
+    await user.click(choices.getByRole('radio', { name }));
+    await waitFor(() => expect(chosen()).toBe(name));
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/settings',
+      expect.objectContaining({ method: 'PATCH', body: `{"resume_turns":"${value}"}` }),
+    );
+  }
 });
 
-test('retryText counts seconds under a minute, whole minutes above, and "now" once due', () => {
+test('retryText counts seconds under a minute, whole minutes above, the time of day from an hour on, and "now" once due', () => {
   const at = Date.parse('2026-12-10T09:00:00Z');
   const retry = { at: new Date(at).toISOString(), attempt: 2, of: 3 };
   expect(retryText(retry, at - 28_500)).toBe('Retrying in 29s (2 of 3)');
   expect(retryText(retry, at - 120_000)).toBe('Retrying in 2m (2 of 3)');
   expect(retryText(retry, at - 61_000)).toBe('Retrying in 2m (2 of 3)');
   expect(retryText(retry, at + 1)).toBe('Retrying now (2 of 3)');
+  // A long wait names the time of day instead.
+  const clock = new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  expect(retryText(retry, at - 3 * 3_600_000)).toBe(`Retrying at ${clock} (2 of 3)`);
+  expect(retryText(retry, at - 60 * 60_000)).toBe(`Retrying at ${clock} (2 of 3)`);
+  expect(retryText(retry, at - 59 * 60_000)).toBe('Retrying in 59m (2 of 3)');
 });
 
 test.each([

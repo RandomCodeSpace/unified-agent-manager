@@ -524,13 +524,14 @@ func (m *Manager) generateTitle(id, provider string, titler agentapi.Titler, mod
 		}
 		call.Model, call.Retry = c.model, false
 		attempt, stop := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(models)-i))
-		title, err := m.askTitle(attempt, titler, call, req)
+		last := i == len(models)-1
+		title, err := m.askTitle(attempt, titler, call, req, last)
 		if rejected := (*rejectedTitle)(nil); errors.As(err, &rejected) && attempt.Err() == nil {
 			// Asked for 2 to 6 words, a model often gives 8; told why, it
 			// usually keeps to the rules.
 			log.Info("task title rejected; asking again", "session", id, "model", req.Model, "error", err)
 			call.Retry, req.Rejected = true, rejected.feedback()
-			title, err = m.askTitle(attempt, titler, call, req)
+			title, err = m.askTitle(attempt, titler, call, req, last)
 		}
 		stop()
 		if err == nil {
@@ -546,8 +547,10 @@ func (m *Manager) generateTitle(id, provider string, titler agentapi.Titler, mod
 }
 
 // askTitle makes one title call to req.Model and returns the title in its
-// reply, or a *rejectedTitle when the reply holds none.
-func (m *Manager) askTitle(ctx context.Context, titler agentapi.Titler, call UtilityCall, req agentapi.TitleRequest) (string, error) {
+// reply, or a *rejectedTitle when the reply holds none. last is set for the
+// job's last model: its rejected retry ends the job without a title, which
+// counts toward the purpose's pause.
+func (m *Manager) askTitle(ctx context.Context, titler agentapi.Titler, call UtilityCall, req agentapi.TitleRequest, last bool) (string, error) {
 	var title string
 	var invalid error
 	_, err := m.runUtilityChecked(ctx, call, req.Text+req.Reply+req.Current+req.Summary+req.Rejected, func(ctx context.Context, onUsage func(agentapi.UtilityUsage)) (string, error) {
@@ -558,8 +561,10 @@ func (m *Manager) askTitle(ctx context.Context, titler agentapi.Titler, call Uti
 			return
 		}
 		var why error
-		if title, why = generatedTitle(reply, call.Retry); why != nil {
-			call.Reason = "invalid_answer"
+		title, why = generatedTitle(reply, call.Retry)
+		call.Valid = new(why == nil)
+		if why != nil {
+			call.Reason, call.Fallback = "invalid_answer", last && call.Retry
 			invalid = &rejectedTitle{reply: reply, why: why}
 		}
 	})

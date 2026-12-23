@@ -199,8 +199,8 @@ function RowState({ session, unread }: Readonly<{ session: SessionSummary; unrea
   const { label } = taskStatus(session, unread);
   const when = relTime(session.updated_at);
   const live = label === 'Working' || label === 'Starting';
-  // A queue that waits for the owner's Resume says so in place of the resting state.
-  const paused = !live && !SHORT[label] && label !== 'Error' && !!session.queue_paused;
+  // A queue that waits for the owner's Resume says so in place of the resting state. After a retry it goes on by itself.
+  const paused = !live && !SHORT[label] && label !== 'Error' && label !== 'Retrying' && !!session.queue_paused;
   // A Thread held at its budget says so in place of Finished.
   const held = label === 'Finished' && !paused && !!session.budget?.reached;
   const rested = !paused && !held && (label === 'Finished' || label === 'Idle');

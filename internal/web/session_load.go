@@ -125,6 +125,10 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		if web.FailureKind != "" && s.base == StateFailed {
 			s.failKind = agentapi.ErrorKindOf(web.FailureKind)
 		}
+		if s.retry = loadedRetry(web.Retry, s.base, s.failKind); s.retry != nil {
+			s.retries = s.retry.Attempt - 1
+			s.turnRan = true // the failed turn has not ended (childEndLocked)
+		}
 		s.projectID, s.model, s.title = web.ProjectID, web.Model, cleanTitle(web.Title)
 		s.terminalID = web.TerminalSession
 		s.imported = web.Imported

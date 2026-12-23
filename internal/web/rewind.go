@@ -578,12 +578,6 @@ func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 		conv = m.suspendLocked(s, false)
 	}
 	m.cancelRetryLocked(s, "")
-	// The timer may have queued its continuation while the native rewind
-	// held s.op. The drain cannot send it until the rewind releases s.op.
-	if len(s.queue) > 0 && strings.HasPrefix(s.queue[0].RequestID, retryRequestPrefix) {
-		s.queue = slices.Delete(s.queue, 0, 1)
-		s.queueChanged = true
-	}
 	m.cancelHistoryLocked(s)
 	m.dropHistoryLocked(s)
 	m.expireOwnLocked(s, "the conversation was rewound")

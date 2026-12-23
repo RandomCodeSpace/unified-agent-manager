@@ -2,8 +2,11 @@ package web
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -13,8 +16,7 @@ import (
 func TestResumeInterruptedCleanStop(t *testing.T) {
 	t.Parallel()
 	m, provider, st := newTestManager(t)
-	on := true
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}})
+	_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
 	noErr(t, err)
 	session, conv := busySession(t, m, provider)
 	mustSubmit(t, m, session.ID, "later", mustUUID(t), ModeQueue, SubmissionQueued)
@@ -28,12 +30,9 @@ func TestResumeInterruptedCleanStop(t *testing.T) {
 	if sent := p.Last().Sends(); len(sent) != 1 || !strings.Contains(sent[0], "unanswered question") {
 		t.Fatalf("continuation = %q", sent)
 	}
-	if d := detail(t, next, session.ID); !d.QueuePaused || queueTexts(d) != "later" {
+	quiet(next, session.ID)
+	if d := detail(t, next, session.ID); d.QueuePaused || queueTexts(d) != "later" || summaryOf(t, next, session.ID).QueuePaused {
 		t.Fatalf("queue paused=%t, messages=%q", d.QueuePaused, queueTexts(d))
-	}
-	// The list's row says so too: the summary carries the pause.
-	if !summaryOf(t, next, session.ID).QueuePaused {
-		t.Fatal("the summary does not say the queue is paused")
 	}
 	// The turn the continuation starts is uam's, not the owner's message.
 	p.Last().EmitTurn(agentapi.TurnWorking, "")
@@ -45,11 +44,113 @@ func TestResumeInterruptedCleanStop(t *testing.T) {
 		t.Fatal("startup did not consume the restart marker")
 	}
 	p.Last().EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the queued message", func() bool { return len(p.Last().Sends()) == 2 })
+	quiet(next, session.ID)
+	p.Last().EmitTurn(agentapi.TurnWorking, "")
+	p.Last().EmitTurn(agentapi.TurnCompleted, "")
 	noErr(t, next.Shutdown(context.Background()))
 	third := agenttest.NewProvider("fake", allCaps)
 	again := startManager(t, st, third)
 	if detail(t, again, session.ID).State != StateCompleted || len(third.Opens()) != 0 {
 		t.Fatal("completed work reopened on the next start")
+	}
+}
+
+// What waited behind a turn the restart cut goes on after that turn, once uam
+// continues it: the owner sent it to follow that turn. It waits for the owner
+// when the turn is not continued, and when it was paused before the restart.
+func TestTheQueueGoesOnAfterAContinuedTurn(t *testing.T) {
+	t.Parallel()
+	for _, end := range []string{"planned", "crash"} {
+		for name, goesOn := range map[string]bool{
+			"continued": true, "the continuation fails": false, "refused": false, "no conversation": false,
+			"paused before": false, "never": false, "an older version went on": false,
+		} {
+			t.Run(end+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				m, prov, st := newTestManager(t)
+				setting := store.ResumeAlways
+				if name == "never" {
+					setting = store.ResumeNever
+				}
+				_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: &setting})
+				noErr(t, err)
+				sum, conv := busySession(t, m, prov)
+				mustSubmit(t, m, sum.ID, "C", mustUUID(t), ModeQueue, SubmissionQueued)
+				mustSubmit(t, m, sum.ID, "D", mustUUID(t), ModeQueue, SubmissionQueued)
+				if name == "paused before" {
+					conv.EmitTurn(agentapi.TurnFailed, "broken")
+					mustSubmit(t, m, sum.ID, "again", mustUUID(t), ModeSend, SubmissionAccepted)
+					conv.EmitTurn(agentapi.TurnWorking, "")
+				}
+				if end == "crash" {
+					noErr(t, m.flush())
+					st = crashCopy(t, st)
+				} else {
+					noErr(t, m.Shutdown(context.Background()))
+				}
+				if name == "an older version went on" {
+					noErr(t, st.Update(func(cfg *store.Config) error {
+						for _, r := range cfg.Sessions {
+							r.Web.UpdatedAt = r.Web.UpdatedAt.Add(time.Minute)
+						}
+						return nil
+					}))
+				}
+				p := agenttest.NewProvider("fake", allCaps)
+				p.AddConversation(sum.ConversationID, nil)
+				switch name {
+				case "refused":
+					p.SetOpenHook(func(c *agenttest.Conversation) {
+						c.SetSendHook(func(context.Context, string) error { return errors.New("not now") })
+					})
+				case "no conversation":
+					p.SetOpenError(errors.New("no network yet"))
+				}
+				next := startManager(t, st, p)
+				waitUntil(t, "the end of the recovery", func() bool {
+					next.mu.Lock()
+					defer next.mu.Unlock()
+					return next.sessions[sum.ID].resuming == nil
+				})
+				sends := func() string {
+					if p.Last() == nil {
+						return ""
+					}
+					var own []string
+					for _, s := range p.Last().Sends() {
+						if !strings.HasPrefix(s, "UAM restarted") {
+							own = append(own, s)
+						}
+					}
+					return strings.Join(own, ",")
+				}
+				if c := p.Last(); c != nil && name != "refused" {
+					c.EmitTurn(agentapi.TurnWorking, "")
+					if got := detail(t, next, sum.ID); queueTexts(got) != "C,D" || got.QueuePaused != (name == "paused before" || name == "an older version went on") {
+						t.Fatalf("during the continued turn: queue %q, paused %t", queueTexts(got), got.QueuePaused)
+					}
+					if name == "the continuation fails" {
+						c.EmitTurn(agentapi.TurnFailed, "broken")
+					} else {
+						c.EmitTurn(agentapi.TurnCompleted, "")
+					}
+				}
+				if !goesOn {
+					quiet(next, sum.ID)
+					if d := detail(t, next, sum.ID); queueTexts(d) != "C,D" || !d.QueuePaused || sends() != "" {
+						t.Fatalf("queue %q, paused %t, sent %q", queueTexts(d), d.QueuePaused, sends())
+					}
+					return
+				}
+				for _, want := range []string{"C", "C,D"} {
+					waitUntil(t, "the message behind the turn", func() bool { return sends() == want })
+					quiet(next, sum.ID)
+					p.Last().EmitTurn(agentapi.TurnWorking, "")
+					p.Last().EmitTurn(agentapi.TurnCompleted, "")
+				}
+			})
+		}
 	}
 }
 
@@ -60,8 +161,7 @@ func TestResumeInterruptedCleanStop(t *testing.T) {
 func TestResumeInterruptedReasksAQuestionOnce(t *testing.T) {
 	t.Parallel()
 	m, provider, st := newTestManager(t)
-	on := true
-	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}})
+	_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
 	noErr(t, err)
 	session, conv := busySession(t, m, provider)
 	ask := func(c *agenttest.Conversation, id string) {
@@ -145,7 +245,7 @@ func TestResumeInterruptedCrash(t *testing.T) {
 	seedWebRecord(t, st, mustUUID(t), "uncertain", StateWorking)
 	seedWebRecord(t, st, mustUUID(t), "owner", StateWorking)
 	noErr(t, st.Update(func(cfg *store.Config) error {
-		cfg.WebSettings.ResumeInterrupted = true
+		cfg.WebSettings.ResumeTurns = store.ResumeAlways
 		for _, r := range cfg.Sessions {
 			switch r.ProviderSessionID {
 			case "routine":
@@ -184,7 +284,7 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 	s, err := m.lookup(sum.ID)
 	noErr(t, err)
 	m.mu.Lock()
-	m.settings.ResumeInterrupted = true
+	m.settings.ResumeTurns = store.ResumeAlways
 	s.setBase(StateInterrupted, interruptedDetail)
 	r := interruptedTurn{s: s, state: StateAwaitingPermission, seq: s.turnSeq}
 	// The tool asks again through the permission gate, never through ask_user.
@@ -203,5 +303,67 @@ func TestResumeInterruptedSkipsChangedTurn(t *testing.T) {
 	m.resumeTurn(r)
 	if len(p.Last().Sends()) != 0 {
 		t.Fatal("sent a stale continuation")
+	}
+}
+
+// After a crash each setting resumes its Threads: the default those in
+// Allow all only, and the true of earlier versions every one.
+func TestResumeTurnsByMode(t *testing.T) {
+	t.Parallel()
+	for s, want := range map[*webSession]bool{{mode: store.ModeAssisted}: false, {mode: store.ModeYolo}: true, {mode: store.ModeYolo, modeUnknown: true}: false} {
+		if got := (Settings{}).resumes(s); got != want {
+			t.Errorf("default resumes %+v = %v", s.mode, got)
+		}
+	}
+	for name, c := range map[string]struct {
+		set  string
+		old  bool
+		want []string
+	}{
+		"default":              {"", false, []string{"yolo"}},
+		"always":               {store.ResumeAlways, false, []string{"safe", "yolo"}},
+		"never":                {store.ResumeNever, false, nil},
+		"on in a version ago":  {"", true, []string{"safe", "yolo"}},
+		"never over an old on": {store.ResumeNever, true, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := openTestStore(t)
+			modes := map[string]store.Mode{"safe": store.ModeSafe, "yolo": store.ModeYolo}
+			p := agenttest.NewProvider("fake", allCaps)
+			for conv := range modes {
+				seedWebRecord(t, st, mustUUID(t), conv, StateWorking)
+				p.AddConversation(conv, nil)
+			}
+			noErr(t, st.Update(func(cfg *store.Config) error {
+				cfg.WebSettings.ResumeTurns, cfg.WebSettings.LegacyResumeInterrupted = c.set, c.old
+				for key, r := range cfg.Sessions {
+					r.Mode = modes[r.ProviderSessionID]
+					cfg.Sessions[key] = r
+				}
+				return nil
+			}))
+			m := startManager(t, st, p)
+			waitUntil(t, "the resumes to end", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				for _, s := range m.sessions {
+					if s.resuming != nil {
+						return false
+					}
+				}
+				return true
+			})
+			var got []string
+			for _, s := range m.List() {
+				if s.State == StateWorking || s.State == StateStarting {
+					got = append(got, s.ConversationID)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("resumed %v, want %v", got, c.want)
+			}
+		})
 	}
 }

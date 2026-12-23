@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -14,10 +15,11 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
-// The agents keep the todo list in the session's SQL `todos` table with the
-// sql tool (taskSystem and subagentSystem ask them to). session.todos_changed
-// says a statement changed it and which agent ran it, without the rows, so
-// they are read through the experimental plan RPCs.
+// The main agent keeps the todo list in the session's SQL `todos` table with
+// the sql tool (taskSystem asks it to). session.todos_changed says a statement
+// changed it and which agent ran it, without the rows, so they are read
+// through the experimental plan RPCs. uam adds a row for each subagent from
+// its start and end events (subagentTodo), so no agent spends a call on it.
 const (
 	// todosDebounce gathers the changes of a burst into one read.
 	todosDebounce = 250 * time.Millisecond
@@ -33,8 +35,10 @@ const (
 
 // todoReads is the conversation's todo list and the reads that keep it.
 type todoReads struct {
-	// last is the list last emitted; nil before the first.
-	last *agentapi.TodoList
+	// table is the table's list as last read; nil before the first read of
+	// a resumed conversation. last is the list last emitted, with uam's
+	// subagent rows; nil before the first.
+	table, last *agentapi.TodoList
 	// rows are the last read's rows by id, with their owner and the time
 	// their status last changed.
 	rows map[string]agentapi.Todo
@@ -133,13 +137,14 @@ func (c *conversation) readTodos(sess sdkSession) {
 		case c.closed:
 		case err != nil:
 			log.Debug("copilot todo read failed", "session", c.id, "error", errText(err))
-			if t.last != nil && t.last.Known {
-				list := *t.last
-				list.Known = false
-				c.emitTodosLocked(list)
+			if t.table != nil {
+				t.table.Known = false
+				c.emitTodosLocked()
 			}
 		default:
-			c.emitTodosLocked(t.apply(res.Rows, res.Dependencies))
+			list := t.apply(res.Rows, res.Dependencies)
+			t.table = &list
+			c.emitTodosLocked()
 		}
 		if held != nil && t.held == held {
 			c.releaseTurnLocked()
@@ -232,9 +237,43 @@ func todoTime(s string) time.Time {
 	return time.Time{}
 }
 
-// emitTodosLocked emits list unless it is the one last emitted.
-func (c *conversation) emitTodosLocked(list agentapi.TodoList) {
+// subagentTodo is uam's row for a subagent: in progress while it runs, done
+// once it finished, blocked with the reason when it failed or was stopped.
+func subagentTodo(sa *agentapi.Subagent) agentapi.Todo {
+	todo := agentapi.Todo{
+		ID: "subagent:" + sa.ID, Title: clipRuneCount(cmp.Or(sa.Description, sa.Name, "Subagent"), maxTodoTitleRunes), AgentID: sa.ID,
+		CreatedAt: sa.StartedAt, ChangedAt: sa.EndedAt, Reopened: max(len(sa.Runs)-1, 0),
+	}
+	switch sa.Status {
+	case agentapi.SubagentCompleted, agentapi.SubagentIdle:
+		todo.Status = agentapi.TodoDone
+	case agentapi.SubagentFailed:
+		todo.Status, todo.Note = agentapi.TodoBlocked, clipRuneCount(cmp.Or(sa.Error, "Failed."), maxTodoNoteRunes)
+	case agentapi.SubagentCancelled:
+		todo.Status, todo.Note = agentapi.TodoBlocked, clipRuneCount(cmp.Or(sa.Error, "Stopped before it finished."), maxTodoNoteRunes)
+	default:
+		todo.Status, todo.ChangedAt = agentapi.TodoInProgress, sa.StartedAt
+		if n := len(sa.Runs); n > 0 {
+			todo.ChangedAt = sa.Runs[n-1].StartedAt
+		}
+	}
+	return todo
+}
+
+// emitTodosLocked emits the table's list and uam's row for each subagent
+// that wrote none itself, unless that is the list last emitted.
+func (c *conversation) emitTodosLocked() {
 	t := &c.todos
+	if t.table == nil {
+		return
+	}
+	list := agentapi.TodoList{Known: t.table.Known, Todos: slices.Clone(t.table.Todos)}
+	for _, id := range c.subs.order {
+		if sa := c.subs.byID[id]; sa.Status != "" && !c.subs.wroteTodos[id] {
+			list.Todos = append(list.Todos, subagentTodo(sa))
+		}
+	}
+	list.Todos, _ = agentapi.RecentTodos(list.Todos, maxTodos)
 	if t.last != nil && t.last.Known == list.Known && slices.EqualFunc(t.last.Todos, list.Todos, agentapi.Todo.Equal) {
 		return
 	}

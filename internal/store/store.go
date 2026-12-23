@@ -667,8 +667,8 @@ type WebState struct {
 	// SettleVerdict is the decision model's verdict on the last completed
 	// turn, behind the "can be settled" suggestion.
 	SettleVerdict *WebSettleVerdict `json:"settle_verdict,omitempty"`
-	// SubagentLabels are the Utility model's short names of the Thread's
-	// subagents, by agent ID.
+	// SubagentLabels are the names an earlier uam gave the Thread's
+	// subagents, by agent ID; new ones are named from their description.
 	SubagentLabels map[string]string `json:"subagent_labels,omitempty"`
 	// UnseenEnd marks a Task whose turn ended while no visible page showed
 	// it, and that none has shown since: its unread mark in every browser.
@@ -696,6 +696,8 @@ type WebState struct {
 	// FailureKind is the provider's category for the error that failed the
 	// last turn (an agentapi.ErrorKind); empty otherwise.
 	FailureKind string `json:"failure_kind,omitempty"`
+	// Retry is the continuation of the failed turn that waits; nil without one.
+	Retry *WebRetry `json:"retry,omitempty"`
 	// Budget is the owner's spending limit for the Thread; nil without one.
 	Budget *Budget `json:"budget,omitempty"`
 	// Handoff is what the Thread left for whoever continues its work when it
@@ -722,6 +724,10 @@ type WebState struct {
 	// first, as the web service holds them: the text, the files and stored
 	// attachments by reference, and the settings chosen when each was queued.
 	Queue json.RawMessage `json:"queue,omitempty"`
+	// QueueOpenAt is UpdatedAt while the queue goes on by itself, and unset
+	// while it is paused. Of another time, it is of the past, as
+	// WebWork.UpdatedAt.
+	QueueOpenAt time.Time `json:"queue_open_at,omitzero"`
 	// SentPrompt is the owner's message on its way to the provider, as the
 	// web service holds it; empty once its outcome is known.
 	SentPrompt json.RawMessage `json:"sent_prompt,omitempty"`
@@ -959,6 +965,14 @@ func (w *WebState) Update(v WebState) {
 	w.unknown = unknown
 }
 
+// WebRetry is a failed turn's continuation uam will send: at At, the
+// Attempt-th of Of in a row.
+type WebRetry struct {
+	At      time.Time `json:"at"`
+	Attempt int       `json:"attempt"`
+	Of      int       `json:"of"`
+}
+
 type webStateAlias WebState
 
 var knownWebStateFields = knownKeys[WebState](
@@ -1187,6 +1201,16 @@ type WebSettings struct {
 	// MaxCompactionThreshold; nil means the provider default
 	// (DefaultCompactionThreshold).
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
+	// FailureRetry, when false, does not continue a turn that failed on a
+	// rate limit or a full context by itself; absent means on.
+	FailureRetry *bool `json:"failure_retry,omitempty"`
+	// ResumeTurns says whose turns, interrupted by the last service stop,
+	// uam asks the agents to continue: ResumeNever, ResumeAlways or, when
+	// absent, those of Threads in Allow all.
+	ResumeTurns string `json:"resume_turns,omitempty"`
+	// LegacyResumeInterrupted is the switch ResumeTurns replaced, read once
+	// into it: on is ResumeAlways.
+	LegacyResumeInterrupted bool `json:"resume_interrupted,omitempty"`
 	// AllowAllLaunch lets a direct owner request skip one launch card in
 	// an unbudgeted Allow all Thread. An explicit false keeps confirmations.
 	AllowAllLaunch *bool `json:"allow_all_launch,omitempty"`
@@ -1499,6 +1523,19 @@ func cleanHiddenModels(w *WebSettings, a *aside) {
 	}
 }
 
+// cleanResumeTurns reads the switch ResumeTurns replaced and drops a value
+// this version does not know.
+func cleanResumeTurns(w *WebSettings) {
+	if w.ResumeTurns == "" && w.LegacyResumeInterrupted {
+		w.ResumeTurns = ResumeAlways
+	}
+	w.LegacyResumeInterrupted = false
+	if w.ResumeTurns != "" && w.ResumeTurns != ResumeNever && w.ResumeTurns != ResumeAlways {
+		log.Warn("clearing unknown stored resume setting")
+		w.ResumeTurns = ""
+	}
+}
+
 func validProvider(name string) bool {
 	return name != "" && !hasControlChar(name) && len(name) <= maxWebModelBytes
 }
@@ -1520,6 +1557,12 @@ func cleanTitleModels(w *WebSettings, a *aside) {
 // WebTitleModelNone is the WebSettings.TitleModel value that opts a provider
 // out of the Utility model, so UAM makes no AI call of its own for it.
 const WebTitleModelNone = "none"
+
+// The stored values of WebSettings.ResumeTurns.
+const (
+	ResumeNever  = "never"
+	ResumeAlways = "always"
+)
 
 // The values of WebSettings.SendDefault.
 const (
@@ -1821,6 +1864,7 @@ func (s *Store) clean(cfg *Config, data []byte) (dropped []string, plainKeys boo
 		log.Warn("clearing invalid stored settle check interval")
 		cfg.WebSettings.SettleCheckMinutes = nil
 	}
+	cleanResumeTurns(&cfg.WebSettings)
 	migrateProjectDefaults(cfg)
 	return dropped, plainKeys
 }

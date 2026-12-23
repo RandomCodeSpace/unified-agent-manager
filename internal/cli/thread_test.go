@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -22,6 +23,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web"
 )
 
@@ -385,18 +387,21 @@ func TestThreadRefusesAgentShells(t *testing.T) {
 // with what the Thread did then.
 func TestThreadWaitSurvivesARestart(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		resume bool
-		code   int
-		state  string
+		name, resume, mode string
+		code               int
+		state              string
 	}{
-		{"interrupted", false, exitFailed, stateInterrupted},
-		{"resumed", true, 0, stateFinished},
+		{"never", store.ResumeNever, "allow-all", exitFailed, stateInterrupted},
+		{"always", store.ResumeAlways, "safe", 0, stateFinished},
+		{"default in Allow all", "", "allow-all", 0, stateFinished},
+		{"default in Safe", "", "safe", exitFailed, stateInterrupted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := startThreadService(t)
-			must(t, newService().call(t.Context(), http.MethodPatch, "api/settings", map[string]bool{"resume_interrupted": tc.resume}, nil))
-			id := s.begin(t, "gate")
+			if tc.resume != "" {
+				must(t, newService().call(t.Context(), http.MethodPatch, "api/settings", map[string]string{"resume_turns": tc.resume}, nil))
+			}
+			id := s.begin(t, "--mode", tc.mode, "gate")
 			type result struct {
 				threads []web.SessionSummary
 				code    int
@@ -648,12 +653,25 @@ func TestThreadRefusalCodes(t *testing.T) {
 }
 
 // While UAM resumes interrupted turns one after the other, an interrupted
-// Thread has not ended; without that, or before a restart, it has.
+// Thread has not ended; without that, or before a restart, it has. Which
+// Threads it resumes is its setting.
 func TestThreadWaitHoldsForAResume(t *testing.T) {
-	for _, tc := range []struct{ restarted, resumes, holds bool }{{true, true, true}, {true, false, false}, {false, true, false}} {
-		th := &waited{id: "a", seen: true, t: web.SessionSummary{ID: "a", State: web.StateWorking}}
-		w := &waiting{threads: []*waited{th}, restarted: tc.restarted, resumes: tc.resumes}
-		w.update(th, web.SessionSummary{ID: "a", State: web.StateInterrupted})
+	for _, tc := range []struct {
+		restarted        bool
+		settings, thread string
+		holds            bool
+	}{
+		{true, `{}`, `"mode":"yolo"`, true},
+		{false, `{}`, `"mode":"yolo"`, false},
+		{true, `{}`, `"mode":"yolo","mode_unknown":true`, false},
+		{true, `{}`, `"mode":"safe"`, false},
+		{true, `{"resume_turns":"always"}`, `"mode":"safe"`, true},
+		{true, `{"resume_turns":"never"}`, `"mode":"yolo"`, false},
+	} {
+		w := &waiting{threads: []*waited{{id: "a"}}, restarted: tc.restarted}
+		for _, state := range []string{web.StateWorking, web.StateInterrupted} {
+			must(t, w.take(streamEvent{name: "snapshot", data: fmt.Appendf(nil, `{"sessions":[{"id":"a","state":%q,%s}],"settings":%s}`, state, tc.thread, tc.settings)}))
+		}
 		if left, works := w.left(); works || left > endWait != tc.holds {
 			t.Errorf("%+v = %v, %v", tc, left, works)
 		}

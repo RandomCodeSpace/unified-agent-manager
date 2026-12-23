@@ -11,6 +11,7 @@ import {
   needsYouNow,
   outcomeFailures,
   reportedAbove,
+  shownState,
   taskNeed,
   taskStatus,
 } from '../lib/tasks';
@@ -235,7 +236,7 @@ function Elsewhere({ rows, onShowAll }: Readonly<{ rows: Row[]; onShowAll?: () =
 
 /** Leading icon for an Other row: error for failed, warning for interrupted or held. */
 function needLeading(session: SessionSummary): ReactNode {
-  if (session.state === 'failed') return <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />;
+  if (shownState(session) === 'failed') return <CircleX aria-hidden="true" className="size-4 shrink-0 text-error" />;
   return <Clock3 aria-hidden="true" className="size-4 shrink-0 text-warning" />;
 }
 
@@ -251,7 +252,7 @@ function NeedsYou({
         const owed = rows.filter(({ session }) => (taskNeed(session)?.kind ?? 'other') === kind);
         if (!owed.length) return null;
         // A glyph every row shares says nothing the heading does not: those rows lead with their Project, as Budgets.
-        const mixed = kind === 'other' && new Set(owed.map(({ session }) => session.state === 'failed')).size > 1;
+        const mixed = kind === 'other' && new Set(owed.map(({ session }) => shownState(session) === 'failed')).size > 1;
         return (
           <section key={kind} aria-label={label} className="mt-5.5 first:mt-0">
             <div className="mb-1.5 flex items-baseline gap-2 px-1 text-caption min-[960px]:px-2.5">

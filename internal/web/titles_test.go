@@ -1003,6 +1003,45 @@ func TestRejectedTitleIsAskedAgainWithTheReason(t *testing.T) {
 	}
 }
 
+// A title job whose every reply is unusable counts once toward the day's
+// pause, and a usable retry counts as usable: after four such jobs no title
+// is asked for that day, and the log says so.
+func TestUnusableTitlesPauseTitling(t *testing.T) {
+	t.Parallel()
+	m, prov, _, project := titleManager(t)
+	reply := "Sure, here is a title: it is about the parser because you asked."
+	prov.SetTitleHook(func(_ context.Context, req agentapi.TitleRequest) (string, error) {
+		if req.Rejected != "" && strings.HasPrefix(req.Text, "good") {
+			return "Fix the parser", nil
+		}
+		return reply, nil
+	})
+	start := func(text string) {
+		t.Helper()
+		sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: project, Prompt: text})
+		noErr(t, err)
+		waitUntil(t, "the title job", func() bool {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return !m.sessions[sum.ID].titling
+		})
+	}
+	for _, text := range []string{"good one", "bad 1", "bad 2", "bad 3"} {
+		start(text)
+	}
+	if got := m.UtilityLog(0, 1).Today.PausedPurposes; len(got) != 0 || len(prov.TitleRequests()) != 8 {
+		t.Fatalf("paused=%v after three unusable jobs, %d requests", got, len(prov.TitleRequests()))
+	}
+	start("bad 4")
+	start("bad 5")
+	if n := len(prov.TitleRequests()); n != 10 {
+		t.Fatalf("title requests = %d, want none after the fourth unusable job", n)
+	}
+	if got := m.UtilityLog(0, 1).Today.PausedPurposes; !slices.Equal(got, []string{purposeTitle}) {
+		t.Fatalf("paused = %v", got)
+	}
+}
+
 // A model told its first reply was too long that answers with a few words
 // more, within the character limit, gives the title (R3-2): the Thread does
 // not keep its cut first message.

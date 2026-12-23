@@ -387,6 +387,9 @@ type webSession struct {
 	// noBranchNote); toldBranch is the one the agent's instructions or last
 	// delivered note named. Neither is persisted.
 	branchNoteFor, toldBranch string
+	// restartNote goes to the agent with the message uam sends again after a
+	// restart (interruptedTurn.note); not persisted.
+	restartNote string
 	// branchSeq counts this Thread's branch switches; a branch read taken
 	// before the latest one is not applied.
 	branchSeq uint64
@@ -408,7 +411,10 @@ type webSession struct {
 	// sends it, and retries counts those sent in a row (failure_retry.go).
 	retry      *FailureRetry
 	retryTimer *time.Timer
-	retries    int
+	// gaveUp is set while uam reports that it ended the wait itself
+	// (giveUpRetryLocked).
+	gaveUp  bool
+	retries int
 	// wokeArm names the started Threads a wake turn's send delivers the
 	// notes of, until that turn starts (turn_timing.go).
 	wokeArm []store.TurnWoke
@@ -471,7 +477,7 @@ type webSession struct {
 	memoryRun     chan struct{}
 	memoryPin     string
 
-	// subagentLabels are the Utility model's short subagent names by agent
+	// subagentLabels are the subagent names an earlier uam saved, by agent
 	// ID (subagent_labels.go).
 	subagentLabels map[string]string
 
@@ -515,9 +521,9 @@ type webSession struct {
 	// opens, and turnOrigin that of the last opened turn (turnOwner,
 	// turnSpec or turnOther).
 	originArm, turnOrigin int
-	// resuming is set from the start until resumeInterrupted looked at
-	// this Thread's interrupted turn.
-	resuming bool
+	// resuming is this Thread's interrupted turn, from the start until
+	// resumeInterrupted looked at it.
+	resuming *interruptedTurn
 	// gateFailed is set while the check gate's last run failed, until a
 	// run passes or the owner sends.
 	gateFailed bool
@@ -615,6 +621,7 @@ type persistKey struct {
 	outcome                                                                                                          string
 	stopReason                                                                                                       string
 	failKind                                                                                                         agentapi.ErrorKind
+	retry                                                                                                            *FailureRetry // never changed once set
 	budget                                                                                                           store.Budget
 	handoff                                                                                                          store.WebHandoff
 	agent                                                                                                            string
@@ -717,7 +724,7 @@ func (s *webSession) durableState() string {
 
 func (s *webSession) key() persistKey {
 	k := persistKey{timingRevision: s.timingRevision, turn: s.durableState(), detail: s.detail, name: s.name, convID: s.convID, projectID: s.projectID, model: s.model, effort: s.effort, contextSize: s.contextSize, agent: s.agent, style: s.style, skills: skillsKey(s.skillChoice), title: s.title, mode: s.mode, modeInherited: s.modeInherited,
-		stage: s.stage, settledAt: s.settledAt, archivedAt: s.archivedAt, settledBy: s.settledBy, outcome: s.outcome, stopReason: s.stopCode, failKind: s.failKind, budget: s.budget}
+		stage: s.stage, settledAt: s.settledAt, archivedAt: s.archivedAt, settledBy: s.settledBy, outcome: s.outcome, stopReason: s.stopCode, failKind: s.failKind, retry: s.retry, budget: s.budget}
 	if s.handoff != nil {
 		k.handoff = *s.handoff
 	}

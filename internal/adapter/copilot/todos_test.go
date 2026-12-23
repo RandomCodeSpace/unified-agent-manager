@@ -3,6 +3,7 @@ package copilot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,11 +71,15 @@ func TestSubagentStartHookOnCreateAndResume(t *testing.T) {
 			t.Fatalf("%s subagent start = %+v, %v", name, out, err)
 		}
 	}
-	for _, rule := range []string{"Keep your own row in the session's `todos` table with the sql tool", "set it to done right when you finish", "not in Markdown files in the project",
+	for _, rule := range []string{"Do not write plans or step lists to Markdown files in the project",
 		"Do the work yourself: do not start uam threads (uam_create_task)", "inspect files, Git history and UAM data across Projects", "Keep edits within scope."} {
 		if !strings.Contains(subagentSystem, rule) {
 			t.Errorf("subagentSystem lacks %q", rule)
 		}
+	}
+	// uam keeps a subagent's row, so none is asked to spend a call on it.
+	if strings.Contains(subagentSystem, "todos") {
+		t.Error("subagentSystem asks for todo rows")
 	}
 	// The owner's git rules reach subagents started afterwards.
 	h.p.SetGitRules("Commit messages:\nBe brief.", false)
@@ -455,4 +460,166 @@ func TestTodoApplyKeepsDependenciesAndCountsReopens(t *testing.T) {
 			t.Fatalf("step %d: fix reopened %d", i, list.Todos[1].Reopened)
 		}
 	}
+}
+
+// uam keeps a row for each subagent from its start and end events, whatever
+// kind it is: no agent writes it. A subagent that writes to the todos table
+// itself keeps its own rows alone.
+func TestWebTodosHoldARowPerSubagent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := openWeb(t)
+		n := len(h.sink.all())
+		start := func(id, call, kind, description string, sec int64) {
+			task := ev("t"+id, &rpc.ToolExecutionStartData{ToolCallID: call, ToolName: taskTool, Arguments: map[string]any{"description": description, "prompt": "Do it", "agent_type": kind}})
+			task.Timestamp = time.Unix(sec, 0)
+			h.fs.onEvent(task)
+			begin := agentEv("s"+id, id, &rpc.SubagentStartedData{ToolCallID: call, AgentName: kind})
+			begin.Timestamp = time.Unix(sec, 0)
+			h.fs.onEvent(begin)
+		}
+		at := func(e copilot.SessionEvent, sec int64) copilot.SessionEvent {
+			e.Timestamp = time.Unix(sec, 0)
+			return e
+		}
+		last := func() []agentapi.Todo {
+			t.Helper()
+			synctest.Wait()
+			lists := todoLists(h, n)
+			if len(lists) == 0 || !lists[len(lists)-1].Known {
+				t.Fatalf("lists = %+v", lists)
+			}
+			return lists[len(lists)-1].Todos
+		}
+		start("a", "call-a", "explore", "Find the callers", 100)
+		want := []agentapi.Todo{{ID: "subagent:a", Title: "Find the callers", Status: agentapi.TodoInProgress, AgentID: "a", ChangedAt: time.Unix(100, 0), CreatedAt: time.Unix(100, 0)}}
+		if got := last(); !slices.EqualFunc(got, want, agentapi.Todo.Equal) {
+			t.Fatalf("started = %+v", got)
+		}
+		start("b", "call-b", "general-purpose", "Write the fix", 101)
+		h.fs.onEvent(at(agentEv("ea", "a", &rpc.SubagentCompletedData{ToolCallID: "call-a", AgentName: "explore"}), 110))
+		h.fs.onEvent(at(agentEv("eb", "b", &rpc.SubagentFailedData{ToolCallID: "call-b", AgentName: "general-purpose", Error: "The model refused"}), 111))
+		// The table's own rows come first, and a read keeps uam's.
+		h.fs.setTodos(todoRow("plan", "Plan the work", "done"))
+		h.fs.onEvent(todosChanged("c1", "", 112))
+		time.Sleep(2 * todosDebounce)
+		got := last()
+		if len(got) != 3 || got[0].ID != "plan" ||
+			got[1].Status != agentapi.TodoDone || !got[1].ChangedAt.Equal(time.Unix(110, 0)) ||
+			got[2].Status != agentapi.TodoBlocked || got[2].Note != "The model refused" || got[2].AgentID != "b" {
+			t.Fatalf("ended = %+v", got)
+		}
+		// One that writes its own rows gets none from uam.
+		start("c", "call-c", "general-purpose", "Update the docs", 120)
+		if got := last(); len(got) != 4 {
+			t.Fatalf("before its own row = %+v", got)
+		}
+		h.fs.onEvent(at(agentEv("w", "c", &rpc.ToolExecutionStartData{ToolCallID: "sql-c", ToolName: "sql", Arguments: map[string]any{"query": "INSERT INTO todos (id, title) VALUES ('docs', 'Docs')"}}), 121))
+		h.fs.onEvent(at(agentEv("we", "c", &rpc.ToolExecutionCompleteData{ToolCallID: "sql-c", Success: true}), 121))
+		h.fs.setTodos(todoRow("plan", "Plan the work", "done"), todoRow("docs", "Docs", "in_progress"))
+		h.fs.onEvent(todosChanged("c2", "c", 121))
+		time.Sleep(2 * todosDebounce)
+		if got := last(); len(got) != 4 || got[1].ID != "docs" || slices.ContainsFunc(got, func(t agentapi.Todo) bool { return t.ID == "subagent:c" }) {
+			t.Fatalf("with its own row = %+v", got)
+		}
+		// Reading the table is no writing, nor is a failed statement, one on
+		// another table or one that only names it.
+		start("d", "call-d", "general-purpose", "Check the plan", 130)
+		for i, sql := range []struct {
+			query string
+			ok    bool
+		}{
+			{"SELECT * FROM todos", true},
+			{"INSERT INTO todos (id, title) VALUES ('docs', 'Docs')", false},
+			{"INSERT INTO notes (text) VALUES ('update todos; insert into todos')", true},
+			{`INSERT INTO notes (text) VALUES ("it''s for todos")`, true},
+			{"UPDATE notes SET text = (SELECT title FROM todos LIMIT 1)", true},
+			{"INSERT INTO todo_deps (todo_id, depends_on) VALUES ('a', 'b') -- insert into todos", true},
+		} {
+			call := fmt.Sprintf("sql-d%d", i)
+			h.fs.onEvent(at(agentEv("r"+call, "d", &rpc.ToolExecutionStartData{ToolCallID: call, ToolName: "sql", Arguments: map[string]any{"query": sql.query}}), 131))
+			h.fs.onEvent(at(agentEv("e"+call, "d", &rpc.ToolExecutionCompleteData{ToolCallID: call, Success: sql.ok}), 131))
+			if got := last(); len(got) != 5 || got[4].ID != "subagent:d" {
+				t.Fatalf("after %s = %+v", sql.query, got)
+			}
+		}
+		// The list is right also when the read came before the call's end.
+		h.fs.onEvent(at(agentEv("u", "d", &rpc.ToolExecutionStartData{ToolCallID: "sql-u", ToolName: "sql", Arguments: map[string]any{"query": "WITH x AS (SELECT 1) UPDATE OR IGNORE \"todos\" SET status = 'done' WHERE id = 'docs'"}}), 132))
+		h.fs.onEvent(at(agentEv("ue", "d", &rpc.ToolExecutionCompleteData{ToolCallID: "sql-u", Success: true}), 132))
+		if got := last(); len(got) != 4 {
+			t.Fatalf("after its own update = %+v", got)
+		}
+	})
+}
+
+// A subagent's row follows its state: a follow-up reopens it, a stop says
+// who stopped it.
+func TestSubagentTodo(t *testing.T) {
+	t.Parallel()
+	at := func(sec int64) time.Time { return time.Unix(sec, 0) }
+	run := func(from, to int64) agentapi.SubagentRun {
+		return agentapi.SubagentRun{StartedAt: at(from), EndedAt: at(to)}
+	}
+	for name, tc := range map[string]struct {
+		in     agentapi.Subagent
+		status string
+		note   string
+		sec    int64
+		again  int
+		title  string
+	}{
+		"running":       {agentapi.Subagent{Description: "Look", Status: agentapi.SubagentRunning}, agentapi.TodoInProgress, "", 1, 0, "Look"},
+		"idle":          {agentapi.Subagent{Description: "Look", Status: agentapi.SubagentIdle, EndedAt: at(5)}, agentapi.TodoDone, "", 5, 0, "Look"},
+		"running again": {agentapi.Subagent{Description: "Look", Status: agentapi.SubagentRunning, Runs: []agentapi.SubagentRun{run(1, 5), run(9, 0)}}, agentapi.TodoInProgress, "", 9, 1, "Look"},
+		"stopped":       {agentapi.Subagent{Name: "looker", Status: agentapi.SubagentCancelled, Error: stopCauseUser, EndedAt: at(6)}, agentapi.TodoBlocked, stopCauseUser, 6, 0, "looker"},
+		"ended early":   {agentapi.Subagent{Name: "looker", Status: agentapi.SubagentCancelled, EndedAt: at(6)}, agentapi.TodoBlocked, "Stopped before it finished.", 6, 0, "looker"},
+		"failed":        {agentapi.Subagent{Name: "looker", Status: agentapi.SubagentFailed, EndedAt: at(7)}, agentapi.TodoBlocked, "Failed.", 7, 0, "looker"},
+	} {
+		tc.in.ID, tc.in.StartedAt = "x", at(1)
+		want := agentapi.Todo{ID: "subagent:x", Title: tc.title, Status: tc.status, Note: tc.note, AgentID: "x", ChangedAt: at(tc.sec), CreatedAt: at(1), Reopened: tc.again}
+		if got := subagentTodo(&tc.in); !got.Equal(want) {
+			t.Errorf("%s = %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+// A reopened conversation gets uam's rows for the subagents in its record;
+// one whose subagent wrote its own row, as an earlier uam asked, does not
+// show it twice.
+func TestWebTodosOfRecordedSubagents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fc := &fakeClient{}
+		p := newWebProvider(func() (sdkClient, error) { return fc, nil }, time.Hour)
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		sink := &recSink{}
+		conv, err := p.Open(context.Background(), agentapi.OpenRequest{SessionID: "s", ConversationID: "c", Workdir: "/work", Events: sink})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := fc.sessions[0]
+		fs.mu.Lock()
+		fs.events = []copilot.SessionEvent{
+			ev("t1", &rpc.ToolExecutionStartData{ToolCallID: "call-a", ToolName: taskTool, Arguments: map[string]any{"description": "Find the callers"}}),
+			agentEv("s1", "a", &rpc.SubagentStartedData{ToolCallID: "call-a", AgentName: "explore"}),
+			agentEv("e1", "a", &rpc.SubagentCompletedData{ToolCallID: "call-a", AgentName: "explore"}),
+			ev("t2", &rpc.ToolExecutionStartData{ToolCallID: "call-b", ToolName: taskTool, Arguments: map[string]any{"description": "Write the fix"}}),
+			agentEv("s2", "b", &rpc.SubagentStartedData{ToolCallID: "call-b", AgentName: "general-purpose"}),
+			agentEv("w2", "b", &rpc.ToolExecutionStartData{ToolCallID: "sql-b", ToolName: "sql", Arguments: map[string]any{"query": "insert or replace into todos (id, title, status) values ('fix', 'Write the fix', 'done')"}}),
+			agentEv("w3", "b", &rpc.ToolExecutionCompleteData{ToolCallID: "sql-b", Success: true}),
+			agentEv("e2", "b", &rpc.SubagentCompletedData{ToolCallID: "call-b", AgentName: "general-purpose"}),
+		}
+		fs.todoRows = []rpc.PlanSQLTodosRow{todoRow("fix", "Write the fix", "done")}
+		fs.mu.Unlock()
+		if _, err := conv.History(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		lists := todoLists(webHarness{sink: sink}, 0)
+		if len(lists) == 0 {
+			t.Fatal("no list")
+		}
+		got := lists[len(lists)-1].Todos
+		if len(got) != 2 || got[0].ID != "fix" || got[1].ID != "subagent:a" || got[1].Title != "Find the callers" || got[1].Status != agentapi.TodoDone {
+			t.Fatalf("rows = %+v", got)
+		}
+	})
 }

@@ -26,8 +26,6 @@ const (
 	maxErrorText    = 512
 	maxErrorCode    = 64 // the provider's error code or remediation action
 	maxIntention    = 300
-	// subagentPromptBytes bounds the prompt a subagent's Utility name reads.
-	subagentPromptBytes = 2 << 10
 	// Read-only history retains at most webReadBytes of events (heldBytes) from
 	// webReadPages newest pages. Older pages are drained to release the snapshot.
 	webReadEvents = 1000

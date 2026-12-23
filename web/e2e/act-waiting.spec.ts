@@ -69,12 +69,12 @@ test("a request out of view stays in the waiting line: scrolled away, in a subag
   await expect(line).toHaveCount(0);
 
   // A subagent filling the pane covers the Thread's cards: the line stays above the composer and says who asked.
-  const writer = agentRow(page, 'writer', 'running');
+  const writer = agentRow(page, 'Run writer', 'running');
   await expect(writer).toHaveAccessibleDescription(/^Needs permission/);
   await writer.click();
   await expect(page.getByRole('navigation', { name: 'Trail' })).toBeVisible();
   await expect(line).toContainText('1 request');
-  await expect(line).toContainText('subagent writer');
+  await expect(line).toContainText('subagent Run writer');
   // On a phone as well, with the request's words kept to one line.
   await page.setViewportSize({ width: 390, height: 780 });
   await expect(line).toBeInViewport();

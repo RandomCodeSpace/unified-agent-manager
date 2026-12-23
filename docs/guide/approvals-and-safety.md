@@ -151,9 +151,9 @@ infer the scope of your consent from a shell command.
 
 **Skip confirmation for direct Thread requests in Allow all** is on by
 default under **Settings → Threads → Conversation → High risk**. Turn it
-off to review every launch. A standalone command such as "Start thread"
-can authorize one launch in that turn. If you name a Project, UAM checks
-its name, ID or folder against the destination. Longer instructions and
+off to review every launch. A standalone command such as "Start thread" or
+"Start 3 threads" authorizes that many launches in that turn. If you name a
+Project, UAM checks its name, ID or folder against the destination. Longer instructions and
 requests relayed by agents keep the launch card. A steer, Stop or leaving
 Allow all clears the shortcut. Asking to delegate never authorizes a
 Thread.

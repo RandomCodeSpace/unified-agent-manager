@@ -71,6 +71,7 @@ describe('the offer to turn notifications on', () => {
     ['sends a queued message next', { state: 'completed', queued: 1 }],
     ['is put away', { state: 'completed', stage: 'settled' }],
     ['goes on working', { state: 'working' }],
+    ['failed and is tried again', { state: 'failed', retry: { at: '2026-10-01T12:01:00Z', attempt: 1, of: 3 } }],
   ] as const)('does not come when a Thread %s', (_, end) => {
     browser();
     const p = page();

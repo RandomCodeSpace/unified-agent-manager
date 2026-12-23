@@ -458,7 +458,14 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 		case StateInterrupted:
 			return m.failInterruptedLocked(s)
 		case StateFailed:
-			return RunFailed, cmp.Or(s.detail, "the turn failed"), false
+			if s.retry == nil {
+				return RunFailed, cmp.Or(s.detail, "the turn failed"), false
+			}
+			if now.Sub(run.started) < limit {
+				return "", "", false // uam continues the turn (failure_retry.go)
+			}
+			m.giveUpRetryLocked(s)
+			return RunTimeLimit, limitReason, false
 		case StateIdle:
 			if run.limited {
 				return RunTimeLimit, limitReason, false
@@ -475,6 +482,19 @@ func (m *Manager) runOutcome(r *store.WebRoutine, run *activeRun, now time.Time)
 	}
 	run.limited, run.cancelAt = true, now.Add(routineCancelRetry)
 	return "", "", true
+}
+
+// routineOverLimit reports whether s is the Thread of a routine's run that
+// has reached its time limit. The caller holds neither routines.mu nor mu.
+func (m *Manager) routineOverLimit(s *webSession) bool {
+	m.mu.Lock()
+	id := s.routineID
+	m.mu.Unlock()
+	rs := &m.routines
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	run, r := rs.active[id], rs.list[id]
+	return run != nil && r != nil && run.taskID == s.id && m.now().Sub(run.started) >= time.Duration(r.MaxMinutes)*time.Minute
 }
 
 // endRun records how r's run runID ended.
@@ -839,12 +859,39 @@ func (m *Manager) failInterruptedLocked(s *webSession) (outcome, reason string, 
 // input says otherwise. Nobody watches a run, so it is Yolo unless the input
 // says otherwise; autopilot is on only when the input asks for it.
 func (m *Manager) CreateRoutine(projectID string, in RoutineInput) (Routine, error) {
+	return m.createRoutine(projectID, in, nil)
+}
+
+// createRoutine is CreateRoutine with a last check of the routine, when not
+// nil, before it is saved.
+func (m *Manager) createRoutine(projectID string, in RoutineInput, check func(*store.WebRoutine) error) (Routine, error) {
+	rs := &m.routines
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	r, err := m.newRoutine(projectID, in)
+	if err == nil && check != nil {
+		err = check(&r)
+	}
+	if err != nil {
+		return Routine{}, err
+	}
+	if err := m.saveNewRoutine(r); err != nil {
+		return Routine{}, err
+	}
+	rs.list[r.ID] = &r
+	log.Info("routine created", "routine", r.ID, "project", projectID)
+	return routineView(&r), nil
+}
+
+// newRoutine is the routine a create with in makes, checked and not saved.
+// The caller holds routines.mu.
+func (m *Manager) newRoutine(projectID string, in RoutineInput) (store.WebRoutine, error) {
 	if in.Name == nil || in.Prompt == nil || in.Schedule == nil {
-		return Routine{}, newError(http.StatusBadRequest, "name, prompt and schedule are required")
+		return store.WebRoutine{}, newError(http.StatusBadRequest, "name, prompt and schedule are required")
 	}
 	id, err := newUUID()
 	if err != nil {
-		return Routine{}, fmt.Errorf("generate routine id: %w", err)
+		return store.WebRoutine{}, fmt.Errorf("generate routine id: %w", err)
 	}
 	now := m.now()
 	r := store.WebRoutine{ID: id, ProjectID: projectID, Enabled: true, Mode: store.ModeYolo, MaxRunsPerDay: defaultRoutineRunsPerDay, MaxMinutes: defaultRoutineMinutes, CreatedAt: now}
@@ -853,26 +900,18 @@ func (m *Manager) CreateRoutine(projectID string, in RoutineInput) (Routine, err
 	r.Provider, r.Model = m.newTaskSelectionLocked()
 	m.mu.Unlock()
 	if !known {
-		return Routine{}, errProjectNotFound
+		return store.WebRoutine{}, errProjectNotFound
 	}
 	if in.Enabled != nil {
 		r.Enabled = *in.Enabled
 	}
-	rs := &m.routines
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
 	if err := m.applyRoutine(&r, in, true); err != nil {
-		return Routine{}, err
+		return store.WebRoutine{}, err
 	}
 	if r.Enabled {
 		r.NextRun = nextRun(r.Schedule, time.Time{}, now)
 	}
-	if err := m.saveNewRoutine(r); err != nil {
-		return Routine{}, err
-	}
-	rs.list[id] = &r
-	log.Info("routine created", "routine", id, "project", projectID)
-	return routineView(&r), nil
+	return r, nil
 }
 
 // saveNewRoutine stores r under its Project, which must still exist.
@@ -897,6 +936,12 @@ func (m *Manager) saveNewRoutine(r store.WebRoutine) error {
 // or changing its schedule while enabled, sets the next one from now. A run
 // in progress is not affected.
 func (m *Manager) UpdateRoutine(id string, in RoutineInput) (Routine, error) {
+	return m.updateRoutine(id, in, nil)
+}
+
+// updateRoutine is UpdateRoutine with a last check of the edited routine,
+// when not nil, before it replaces the old one.
+func (m *Manager) updateRoutine(id string, in RoutineInput, check func(*store.WebRoutine) error) (Routine, error) {
 	rs := &m.routines
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
@@ -904,10 +949,25 @@ func (m *Manager) UpdateRoutine(id string, in RoutineInput) (Routine, error) {
 	if held == nil {
 		return Routine{}, errRoutineNotFound
 	}
+	next, err := m.editedRoutine(held, in)
+	if err == nil && check != nil {
+		err = check(&next)
+	}
+	if err != nil {
+		return Routine{}, err
+	}
+	*held = next
+	m.saveRoutinesLocked(id)
+	return routineView(held), nil
+}
+
+// editedRoutine is held with in applied, checked and not saved. The caller
+// holds routines.mu.
+func (m *Manager) editedRoutine(held *store.WebRoutine, in RoutineInput) (store.WebRoutine, error) {
 	next := *held
 	next.Runs = slices.Clone(held.Runs)
 	if err := m.applyRoutine(&next, in, false); err != nil {
-		return Routine{}, err
+		return store.WebRoutine{}, err
 	}
 	if in.Enabled != nil {
 		next.Enabled = *in.Enabled
@@ -920,19 +980,27 @@ func (m *Manager) UpdateRoutine(id string, in RoutineInput) (Routine, error) {
 		// An event routine starts from the events there now.
 		next.Events = nil
 	}
-	*held = next
-	m.saveRoutinesLocked(id)
-	return routineView(held), nil
+	return next, nil
 }
 
 // DeleteRoutine removes a routine and its run history. Tasks its runs
 // started stay, a running one included.
-func (m *Manager) DeleteRoutine(id string) error {
+func (m *Manager) DeleteRoutine(id string) error { return m.deleteRoutine(id, nil) }
+
+// deleteRoutine is DeleteRoutine with a last check of the routine, when not
+// nil, before it goes.
+func (m *Manager) deleteRoutine(id string, check func(*store.WebRoutine) error) error {
 	rs := &m.routines
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	if rs.list[id] == nil {
+	held := rs.list[id]
+	if held == nil {
 		return errRoutineNotFound
+	}
+	if check != nil {
+		if err := check(held); err != nil {
+			return err
+		}
 	}
 	delete(rs.list, id)
 	delete(rs.active, id)
@@ -944,7 +1012,11 @@ func (m *Manager) DeleteRoutine(id string) error {
 // RunRoutine fires a routine now, paused or not, under the same rules as its
 // schedule (fireLocked): a firing that may not start is recorded as skipped.
 // Its next scheduled run does not move.
-func (m *Manager) RunRoutine(id string) (Routine, error) {
+func (m *Manager) RunRoutine(id string) (Routine, error) { return m.runRoutine(id, nil) }
+
+// runRoutine is RunRoutine with a last check of the routine, when not nil,
+// before it fires.
+func (m *Manager) runRoutine(id string, check func(*store.WebRoutine) error) (Routine, error) {
 	done, err := m.beginChange()
 	if err != nil {
 		return Routine{}, err
@@ -952,10 +1024,15 @@ func (m *Manager) RunRoutine(id string) (Routine, error) {
 	defer done()
 	rs := &m.routines
 	rs.mu.Lock()
+	defer rs.mu.Unlock()
 	held := rs.list[id]
 	if held == nil {
-		rs.mu.Unlock()
 		return Routine{}, errRoutineNotFound
+	}
+	if check != nil {
+		if err := check(held); err != nil {
+			return Routine{}, err
+		}
 	}
 	start, ok := m.fireLocked(held, TriggerManual, m.now())
 	m.saveRoutinesLocked(id)
@@ -963,7 +1040,6 @@ func (m *Manager) RunRoutine(id string) (Routine, error) {
 	if ok {
 		m.goRun(start)
 	}
-	rs.mu.Unlock()
 	return view, nil
 }
 

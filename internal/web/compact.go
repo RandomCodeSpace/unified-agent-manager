@@ -55,7 +55,7 @@ type compactTestCounts struct {
 }
 type compactSubagent struct {
 	agentapi.Subagent
-	// Label is the Utility model's short name for it; Name stays the agent's.
+	// Label is a short name for it from its description; Name stays the agent's.
 	Label         string `json:"label,omitempty"`
 	Preview       string `json:"preview"`
 	ResultSummary string `json:"result_summary"`
@@ -321,7 +321,7 @@ func (s *webSession) projectSubagent(sa agentapi.Subagent, grouped map[string][]
 	if preview == "" {
 		preview = s.subagentTails[sa.ID].preview
 	}
-	return compactSubagent{Subagent: sa, Label: s.subagentLabels[sa.ID], Preview: boundedPreview(preview, 512), ResultSummary: boundedResultSummary(result)}
+	return compactSubagent{Subagent: sa, Label: cmp.Or(s.subagentLabels[sa.ID], subagentLabel(sa.Description)), Preview: boundedPreview(preview, 512), ResultSummary: boundedResultSummary(result)}
 }
 
 // subagentResult is the result text of one item: a subagent's own assistant

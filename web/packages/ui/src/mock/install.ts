@@ -88,6 +88,8 @@ const VALUE_SETTINGS: ReadonlySet<string> = new Set([
   'suggest_replies',
   'suggest_settle',
   'compact_threshold',
+  'failure_retry',
+  'resume_turns',
   'spec_tools',
   'speckit_enabled',
   'openspec_enabled',
@@ -1652,6 +1654,20 @@ export function install(): {
       if (body.spec_auto_run !== undefined) {
         if (typeof body.spec_auto_run !== 'boolean') return fail(400, 'spec_auto_run must be true or false');
         st.settings = { ...st.settings, spec_auto_run: body.spec_auto_run };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.resume_turns !== undefined) {
+        const turns = body.resume_turns;
+        if (turns !== 'never' && turns !== 'allow_all' && turns !== 'always')
+          return fail(400, 'resume_turns must be "never", "allow_all" or "always"');
+        const { resume_turns: _, ...rest } = st.settings;
+        st.settings = turns === 'allow_all' ? rest : { ...rest, resume_turns: turns };
+        broadcast('settings', { settings: st.settings });
+      }
+      if (body.failure_retry !== undefined) {
+        if (typeof body.failure_retry !== 'boolean') return fail(400, 'failure_retry must be true or false');
+        const { failure_retry: _, ...rest } = st.settings;
+        st.settings = body.failure_retry ? rest : { ...rest, failure_retry: false };
         broadcast('settings', { settings: st.settings });
       }
       if (body.sdd_step_agent_map !== undefined) {

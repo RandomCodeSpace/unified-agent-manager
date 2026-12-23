@@ -338,12 +338,11 @@ func TestRestartSameVersionBeginsWhenIdle(t *testing.T) {
 
 // POST /api/service/restart with {"now": true} begins immediately while a
 // Thread is busy, and the forced shutdown marks it Interrupted without queuing
-// a ResumeInterrupted continuation.
+// a continuation (ResumeTurns).
 func TestRestartNowBeginsWhileBusyAndDoesNotResume(t *testing.T) {
 	_, w, _ := fakeBinary(t, "v1.0.0")
 	m, prov, ts, auth := restartManager(t, w)
-	on := true
-	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": on}}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)}); err != nil {
 		t.Fatal(err)
 	}
 	sum, conv := createSession(t, m, prov)

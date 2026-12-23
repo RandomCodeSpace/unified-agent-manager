@@ -1,4 +1,4 @@
-import type { SendDefault } from '../../api';
+import type { SendDefault, Settings } from '../../api';
 import { cn } from '../../lib/cn';
 import { resumeText } from '../../lib/utility';
 import { Note, useApp } from '../common';
@@ -17,6 +17,12 @@ import {
 /** How often finished Threads are checked for the settle suggestion, in minutes (store.SettleCheckMinutes). */
 const SETTLE_CHECK_MINUTES = [5, 15, 30, 60];
 const DEFAULT_SETTLE_CHECK_MINUTES = 15;
+/** The choices of Resume interrupted turns; In Allow all is the default. */
+const RESUME_TURNS = [
+  { value: 'never', label: 'Never' },
+  { value: 'allow_all', label: 'In Allow all' },
+  { value: 'always', label: 'Always' },
+];
 
 export function searchComposer(add: AddSetting, { settings }: SearchSources) {
   add(
@@ -46,7 +52,7 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
     'sidebar row model brand claude openai gemini',
     !!settings.provider_icons,
   );
-  add('composer', 'failure-retry', 'Retry failed turns', 'rate limit context full', !!settings.failure_retry);
+  add('composer', 'failure-retry', 'Retry failed turns', 'rate limit context full', settings.failure_retry !== false);
   add(
     'composer',
     'auto-mode-recovery',
@@ -58,8 +64,8 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
     'composer',
     'resume-interrupted',
     'Resume interrupted turns',
-    'restart reboot crash',
-    !!settings.resume_interrupted,
+    'restart reboot crash never always allow all',
+    RESUME_TURNS.find((r) => r.value === (settings.resume_turns ?? 'allow_all'))!.label,
   );
   add(
     'composer',
@@ -181,8 +187,8 @@ export function ComposerPage({
         <SwitchRow
           id="failure-retry"
           label="Retry failed turns"
-          help="When a turn fails on a rate limit, UAM tells the agent to continue after 30 seconds, then 2 and 5 minutes, at most 3 times in a row; when the context is full, it compacts and continues once. It never sends your message again. Your next message, Stop or settling cancels a retry that waits."
-          checked={!!settings.failure_retry}
+          help="When a turn fails on a rate limit, UAM waits until the limit lifts, up to 24 hours, then tells the agent to continue. If Copilot gives no time, it waits 30 seconds, then 2 and 5 minutes. It tries at most 3 times in a row. When the context is full, it compacts and continues once. It never sends your message again. Your next message, Stop or settling cancels a retry that waits."
+          checked={settings.failure_retry !== false}
           disabled={saving}
           onChange={(failure_retry) => void save({ failure_retry })}
         />
@@ -194,14 +200,21 @@ export function ComposerPage({
           disabled={saving}
           onChange={(auto_mode_recovery) => void save({ auto_mode_recovery })}
         />
-        <SwitchRow
+        <Row
           id="resume-interrupted"
           label="Resume interrupted turns"
-          help="When UAM starts, ask agents to continue work interrupted by the last shutdown or crash. Agents use their saved permissions and may repeat actions or use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Queued messages stay paused."
-          checked={!!settings.resume_interrupted}
-          disabled={saving}
-          onChange={(resume_interrupted) => void save({ resume_interrupted })}
-        />
+          help="Whose agents UAM asks at its start to continue work that the last shutdown or crash interrupted. Agents use their saved permissions and may repeat actions or use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Messages queued behind a continued turn go after it."
+        >
+          <Segmented
+            aria-labelledby="resume-interrupted-label"
+            aria-describedby="resume-interrupted-help"
+            className={SETTINGS_SEGMENTS}
+            value={settings.resume_turns ?? 'allow_all'}
+            disabled={saving}
+            items={RESUME_TURNS}
+            onValueChange={(v) => void save({ resume_turns: v as NonNullable<Settings['resume_turns']> })}
+          />
+        </Row>
         <SwitchRow
           id="handoff-evidence"
           label="Report child Threads' checks and merge conflicts"
@@ -229,7 +242,7 @@ export function ComposerPage({
           id="allow-all-launch"
           label="Skip confirmation for direct Thread requests in Allow all"
           helpVisible
-          help="A direct command like “Start thread” can start one Thread without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
+          help="A direct command like “Start thread” or “Start 3 threads” starts that many without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
           checked={!!settings.allow_all_launch}
           disabled={saving}
           onChange={(allow_all_launch) => void save({ allow_all_launch })}

@@ -29,7 +29,7 @@ func cutSendOf(t *testing.T, how, end string, resume bool, prepare func(m *Manag
 	t.Helper()
 	m, prov, st := newTestManager(t)
 	if resume {
-		_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"resume_interrupted": resume}})
+		_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
 		noErr(t, err)
 	}
 	sum, conv := busySession(t, m, prov)
@@ -183,39 +183,271 @@ func TestAMessageCutOnItsWayIsSentOrBackInTheQueue(t *testing.T) {
 	}
 }
 
+// recovered waits for the first prompt the next start sends, and for the
+// recovery to end.
+func recovered(t *testing.T, m *Manager, p *agenttest.Provider, id string) []string {
+	t.Helper()
+	waitUntil(t, "a prompt of the recovery", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
+	quiet(m, id)
+	return p.Last().Sends()
+}
+
 // Resume interrupted turns continues the turn of a message the provider
-// took. One it did not take started no turn: it waits for the owner.
+// took. One it surely did not take is sent itself, once, with its own request
+// ID. What was queued behind it goes after the turn.
 func TestResumeFollowsWhatTheJournalSaysOfTheLastMessage(t *testing.T) {
 	t.Parallel()
-	for _, end := range []string{"crash", "planned"} {
+	for _, end := range []string{"crash", "planned", "planned, not yet written"} {
 		for _, took := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/took=%t", end, took), func(t *testing.T) {
 				t.Parallel()
-				sum, _, st := cutSend(t, "queued", end, true)
+				sum, b, st := cutSend(t, "queued", end, true)
 				p := agenttest.NewProvider("fake", allCaps)
 				p.AddConversation(sum.ConversationID, journal(took))
 				m := startManager(t, st, p)
+				sent := recovered(t, m, p, sum.ID)
+				if took && (len(sent) != 1 || !strings.Contains(sent[0], "during your last turn")) || !took && (len(sent) != 1 || sent[0] != "B") {
+					t.Fatalf("sends = %q", sent)
+				}
+				d := detail(t, m, sum.ID)
+				if queueTexts(d) != "C" || d.QueuePaused {
+					t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+				}
 				if took {
-					waitUntil(t, "continuation", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
-					if sent := p.Last().Sends(); len(sent) != 1 || !strings.Contains(sent[0], "during your last turn") {
-						t.Fatalf("sends = %q", sent)
-					}
-					if d := detail(t, m, sum.ID); queueTexts(d) != "C" || !d.QueuePaused {
-						t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
-					}
 					return
 				}
-				waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B,C" })
-				waitUntil(t, "the end of the recovery", func() bool {
-					m.mu.Lock()
-					defer m.mu.Unlock()
-					return !m.sessions[sum.ID].resuming
-				})
-				if last := p.Last(); last != nil && len(last.Sends()) != 0 {
-					t.Fatalf("sends = %q", last.Sends())
+				if d.LastSubmission == nil || d.LastSubmission.RequestID != b || d.LastSubmission.Status != SubmissionAccepted {
+					t.Fatalf("last submission = %+v", d.LastSubmission)
+				}
+				if note := p.Last().Request().Hooks.Prompt(t.Context()); note != "" {
+					t.Errorf("nothing else stopped, but the agent is told %q", note)
+				}
+				// It is the owner's turn, and a page's retry sends nothing.
+				p.Last().EmitTurn(agentapi.TurnWorking, "")
+				if tt := detail(t, m, sum.ID).TurnTimings; len(tt) == 0 || tt[len(tt)-1].UAMPrompt != "" {
+					t.Errorf("turn timings = %+v", tt)
+				}
+				mustSubmit(t, m, sum.ID, "B", b, ModeSend, SubmissionAccepted)
+				p.Last().EmitTurn(agentapi.TurnCompleted, "")
+				waitUntil(t, "the message behind it", func() bool { return strings.Join(p.Last().Sends(), ",") == "B,C" })
+				quiet(m, sum.ID)
+				p.Last().EmitTurn(agentapi.TurnWorking, "")
+				p.Last().EmitTurn(agentapi.TurnCompleted, "")
+				noErr(t, m.Shutdown(context.Background()))
+				p = agenttest.NewProvider("fake", allCaps)
+				m = startManager(t, st, p)
+				quiet(m, sum.ID)
+				if got := detail(t, m, sum.ID); got.State != StateCompleted || queueTexts(got) != "" || len(p.Opens()) != 0 {
+					t.Fatalf("after one more restart: %s, queue %q, %d opens", got.State, queueTexts(got), len(p.Opens()))
 				}
 			})
 		}
+	}
+}
+
+// A steer that never arrived goes with the continuation of the turn it was
+// for: one message, and the agent is told what the restart cut.
+func TestASteerThatNeverArrivedContinuesItsTurn(t *testing.T) {
+	t.Parallel()
+	sum, _, st := cutSend(t, "steer", "crash", true)
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	m := startManager(t, st, p)
+	if sent := recovered(t, m, p, sum.ID); len(sent) != 1 || sent[0] != "B" {
+		t.Fatalf("sends = %q", sent)
+	}
+	note := func() string { return p.Last().Request().Hooks.Prompt(t.Context()) }
+	if got := note(); !strings.Contains(got, "during your last turn") || !strings.Contains(got, "continue the unfinished work") {
+		t.Fatalf("note = %q", got)
+	}
+	if got := note(); got != "" {
+		t.Fatalf("told twice: %q", got)
+	}
+}
+
+// What the owner sends while uam looks for the lost message goes after it,
+// without a Resume.
+func TestANewMessageFollowsTheOneSentByItself(t *testing.T) {
+	t.Parallel()
+	sum, _, st := cutSend(t, "direct", "crash", true)
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	reading, release := make(chan struct{}), make(chan struct{})
+	p.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+		close(reading)
+		<-release
+		return agentapi.History{Items: journal(false)}, nil
+	})
+	m := startManager(t, st, p)
+	<-reading
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		_, err := m.Submit(sum.ID, PromptRequest{Text: "D", RequestID: mustUUID(t), Mode: ModeQueue})
+		if err != nil {
+			t.Error(err)
+		}
+	}()
+	close(release)
+	<-answered
+	recovered(t, m, p, sum.ID)
+	p.Last().EmitTurn(agentapi.TurnWorking, "")
+	p.Last().EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the message after it", func() bool { return len(p.Last().Sends()) == 2 })
+	if sent := p.Last().Sends(); sent[0] != "B" || sent[1] != "D" {
+		t.Fatalf("sends = %q", sent)
+	}
+}
+
+// Threads are continued one after the other. Until uam gets to a Thread whose
+// message came back, a new message and a command still do not pass it.
+func TestANewMessageWaitsForTheOneUAMIsAboutToSend(t *testing.T) {
+	t.Parallel()
+	sum, _, st := cutSend(t, "direct", "crash", false)
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	m := startManager(t, st, p)
+	waitUntil(t, "the message is back", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
+	_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
+	noErr(t, err)
+	s := mustLookup(t, m, sum.ID)
+	m.mu.Lock()
+	r := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: &sentPrompt{QueuedPrompt: s.queue[0], back: true}, queueOpen: true}
+	s.resuming = &r // its turn to be continued has not come
+	m.mu.Unlock()
+	if _, err := m.executeCommand(s, CommandRequest{Name: "review", RequestID: mustUUID(t)}); !errors.Is(err, errMessageWaits) {
+		t.Errorf("command = %v", err)
+	}
+	mustSubmit(t, m, sum.ID, "D", mustUUID(t), ModeSend, SubmissionQueued)
+	m.resumeTurn(r)
+	p.Last().EmitTurn(agentapi.TurnWorking, "")
+	p.Last().EmitTurn(agentapi.TurnCompleted, "")
+	waitUntil(t, "the message after it", func() bool { return len(p.Last().Sends()) == 2 })
+	if sent := p.Last().Sends(); sent[0] != "B" || sent[1] != "D" {
+		t.Fatalf("sends = %q", sent)
+	}
+}
+
+// A message uam sends by itself and cannot hand over is back in the queue,
+// whole: the owner sends it once the reason is gone.
+func TestAMessageUAMCannotSendByItselfIsKept(t *testing.T) {
+	t.Parallel()
+	for _, why := range []string{"no conversation", "refused", "stopped again"} {
+		t.Run(why, func(t *testing.T) {
+			t.Parallel()
+			sum, b, st := cutSend(t, "queued", "crash", true)
+			p := agenttest.NewProvider("fake", allCaps)
+			p.AddConversation(sum.ConversationID, journal(false))
+			sending := make(chan struct{})
+			switch why {
+			case "no conversation":
+				p.SetOpenError(errors.New("no network yet"))
+			case "refused":
+				p.SetOpenHook(func(c *agenttest.Conversation) {
+					c.SetSendHook(func(context.Context, string) error { return errors.New("not now") })
+				})
+			default:
+				p.SetOpenHook(func(c *agenttest.Conversation) {
+					c.SetSendHook(func(ctx context.Context, _ string) error {
+						close(sending)
+						<-ctx.Done()
+						return fmt.Errorf("%w: %w", agentapi.ErrSubmissionUncertain, ctx.Err())
+					})
+				})
+			}
+			m := startManager(t, st, p)
+			if why == "stopped again" {
+				// The next start decides on it again, and sends it once.
+				select {
+				case <-sending:
+				case <-time.After(5 * time.Second):
+					t.Fatal("uam did not send the message")
+				}
+				noErr(t, m.Shutdown(context.Background()))
+				p = agenttest.NewProvider("fake", allCaps)
+				p.AddConversation(sum.ConversationID, journal(false))
+				m = startManager(t, st, p)
+				if sent := recovered(t, m, p, sum.ID); len(sent) != 1 || sent[0] != "B" || queueTexts(detail(t, m, sum.ID)) != "C" {
+					t.Fatalf("sends = %q, queue %q", sent, queueTexts(detail(t, m, sum.ID)))
+				}
+				return
+			}
+			waitUntil(t, "the try", func() bool { return len(p.Opens()) != 0 })
+			quiet(m, sum.ID)
+			d := detail(t, m, sum.ID)
+			if queueTexts(d) != "B,C" || !d.QueuePaused || unchecked(t, d) || d.State == StateWorking {
+				t.Fatalf("queue %q, paused %t, state %s", queueTexts(d), d.QueuePaused, d.State)
+			}
+			p.SetOpenError(nil)
+			if c := p.Last(); c != nil {
+				c.SetSendHook(nil)
+			}
+			noErr(t, m.ResumeQueue(sum.ID))
+			if last := waitLastSubmission(t, m, sum.ID, b); last.Status != SubmissionAccepted {
+				t.Fatalf("resumed message = %+v", last)
+			}
+		})
+	}
+}
+
+// Between the look at the queue and the send the owner can clear it, put
+// another message first or stop the Thread: uam sends nothing then.
+func TestResendLooksAtTheQueueAgain(t *testing.T) {
+	t.Parallel()
+	for _, now := range []string{"another message", "stopped", "cleared"} {
+		t.Run(now, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			sum, conv := createSession(t, m, prov)
+			s := mustLookup(t, m, sum.ID)
+			p := &sentPrompt{QueuedPrompt: QueuedPrompt{RequestID: mustUUID(t), Text: "B"}, back: true}
+			m.mu.Lock()
+			m.settings.ResumeTurns = store.ResumeAlways
+			s.setBase(StateInterrupted, interruptedDetail)
+			s.queuePaused = true
+			switch now {
+			case "another message":
+				s.queue = []QueuedPrompt{{RequestID: mustUUID(t), Text: "C"}}
+			case "stopped":
+				s.queue, s.ownerStop = []QueuedPrompt{p.QueuedPrompt}, 1
+			}
+			r, waiting := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: p}, len(s.queue)
+			m.mu.Unlock()
+			m.resend(r)
+			if d := detail(t, m, sum.ID); len(conv.Sends()) != 0 || len(d.Queue) != waiting || d.State != StateInterrupted {
+				t.Fatalf("sends %q, queue %q, state %s", conv.Sends(), queueTexts(d), d.State)
+			}
+		})
+	}
+}
+
+// The owner can remove or stop the message before uam gets to it: then only
+// a turn that was cut goes on.
+func TestAMessageTheOwnerTookBackIsNotSentByItself(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		steer, stopped bool
+		want           string
+	}{"removed": {}, "removed, its turn was cut": {steer: true, want: "UAM restarted during your last turn."}, "stopped": {steer: true, stopped: true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			sum, conv := createSession(t, m, prov)
+			s := mustLookup(t, m, sum.ID)
+			p := &sentPrompt{QueuedPrompt: QueuedPrompt{RequestID: mustUUID(t), Text: "B"}, Steer: c.steer, back: true}
+			m.mu.Lock()
+			m.settings.ResumeTurns = store.ResumeAlways
+			s.setBase(StateInterrupted, interruptedDetail)
+			if c.stopped {
+				s.queue, s.queuePaused, s.ownerStop = []QueuedPrompt{p.QueuedPrompt}, true, 1
+			}
+			r := interruptedTurn{s: s, state: StateWorking, seq: s.turnSeq, sent: p}
+			m.mu.Unlock()
+			m.resumeTurn(r)
+			if got := strings.Join(conv.Sends(), "|"); !strings.HasPrefix(got, c.want) || c.want == "" && got != "" {
+				t.Fatalf("sends = %q", got)
+			}
+		})
 	}
 }
 
@@ -396,7 +628,8 @@ func TestWhatTheRecordSaysOfAMessageCutOnItsWay(t *testing.T) {
 }
 
 // A message that never arrived began no turn. Work that ran beside it still
-// stopped: the Thread names both, and the agent hears only of the work.
+// stopped: the Thread names both. With resume on, the message goes by itself, and
+// the agent hears of the work with it.
 func TestAMessageThatNeverArrivedCutNoTurnBesideRunningWork(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"crash", "planned"} {
@@ -409,18 +642,22 @@ func TestAMessageThatNeverArrivedCutNoTurnBesideRunningWork(t *testing.T) {
 				p := agenttest.NewProvider("fake", allCaps)
 				p.AddConversation(sum.ConversationID, journal(false))
 				m := startManager(t, st, p)
-				waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
 				if !resume {
+					waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
 					if d := detail(t, m, sum.ID); d.State != StateInterrupted || !strings.Contains(d.StateDetail, "waits in the queue") || !strings.Contains(d.StateDetail, "writer") {
 						t.Fatalf("state %s, detail %q", d.State, d.StateDetail)
 					}
 					return
 				}
 				waitUntil(t, "continuation", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
-				if sent := p.Last().Sends(); len(sent) != 1 || !strings.HasPrefix(sent[0], "UAM restarted while your background work was running.") || !strings.Contains(sent[0], "writer") {
-					t.Fatalf("continuation = %q", sent)
+				if sent := p.Last().Sends(); len(sent) != 1 || sent[0] != "B" {
+					t.Fatalf("sends = %q", sent)
 				}
-				if d := detail(t, m, sum.ID); queueTexts(d) != "B" || !d.QueuePaused {
+				note := p.Last().Request().Hooks.Prompt(t.Context())
+				if !strings.Contains(note, "writer") || strings.Contains(note, "during your last turn") {
+					t.Fatalf("note = %q", note)
+				}
+				if d := detail(t, m, sum.ID); queueTexts(d) != "" || d.QueuePaused {
 					t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
 				}
 			})

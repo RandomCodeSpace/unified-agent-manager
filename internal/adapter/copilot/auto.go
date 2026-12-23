@@ -60,6 +60,7 @@ func (c *conversation) confirmAuto(req copilot.AutoModeSwitchRequest, inv copilo
 		return rpc.AutoModeSwitchResponseNo, nil
 	}
 	c.pending[in.ID] = in
+	c.rateReset = resetAt(req.RetryAfterSeconds)
 	c.emitInteractionLocked(in)
 	c.mu.Unlock()
 	if c.hooks.Unattended != nil && c.hooks.Unattended() {

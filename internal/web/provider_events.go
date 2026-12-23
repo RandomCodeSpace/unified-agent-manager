@@ -102,11 +102,7 @@ func (m *Manager) handleEvent(s *webSession, gen uint64, ev agentapi.Event) {
 		}
 	case agentapi.EventSubagent:
 		if ev.Subagent != nil && ev.Subagent.ID != "" {
-			fresh := s.subIdx[ev.Subagent.ID] == nil
 			m.upsertSubagentLocked(s, *ev.Subagent, true)
-			if fresh && s.subIdx[ev.Subagent.ID] != nil {
-				m.kickSubagentLabelLocked(s, *ev.Subagent)
-			}
 		}
 	case agentapi.EventExecution:
 		if ev.Execution != nil {
@@ -285,6 +281,7 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 			break
 		}
 		s.setBase(StateWorking, "")
+		m.cancelRetryLocked(s, "") // this turn takes its place
 		if s.wrap != nil && s.wrap.prompted {
 			s.wrap.started = true
 		}
@@ -322,9 +319,8 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		s.stopReason, s.stopBy = "", ""
 		m.pauseQueueLocked(s)
 		m.kickSignedOutLocked(s, detail)
-		// A weekly limit does not lift within the retries' waits.
-		if turn.Failure == nil || !strings.Contains(turn.Failure.Code, "weekly") {
-			m.scheduleRetryLocked(s)
+		if turn.Failure != nil {
+			m.scheduleRetryLocked(s, *turn.Failure)
 		}
 	}
 	if finalizedTiming != nil {

@@ -468,6 +468,37 @@ func TestSettleCheckTick(t *testing.T) {
 	judged(t, m, sum.ID)
 }
 
+// The unsaved work that would hide the suggestion is looked for before the
+// model is asked, by the check and by a forced one.
+func TestSettleCheckAsksNothingWhileWorkIsUnsaved(t *testing.T) {
+	t.Parallel()
+	m, prov, _, sum, conv := settleFixture(t)
+	finished(t, m, sum.ID, conv, "do it", "Done.")
+	unsaved := func(what string) {
+		t.Helper()
+		checked(t, m, 0)
+		if _, err := m.CheckThreadSettle(sum.ID); err == nil || !strings.Contains(err.Error(), "unsaved work") {
+			t.Fatalf("%s: forced = %v", what, err)
+		}
+		if n := len(prov.requests()); n != 0 {
+			t.Fatalf("%s: %d calls", what, n)
+		}
+	}
+	setSession(m, sum.ID, func(s *webSession) { s.diff, s.diffUnsaved = &DiffStat{Files: 2}, 1 })
+	unsaved("its own files")
+	setSession(m, sum.ID, func(s *webSession) {
+		s.diff, s.place = nil, &store.WebPlace{Worktree: s.workdir}
+		m.pendingTop, m.gitPending = map[string]string{s.workdir: s.workdir}, map[string]*GitPending{s.workdir: {Unpushed: 1}}
+	})
+	unsaved("its worktree")
+	// Saved, the turn is checked as usual.
+	setSession(m, sum.ID, func(s *webSession) { s.place = nil })
+	checked(t, m, 1)
+	if v := judged(t, m, sum.ID); v.Choice != settleDone || len(prov.requests()) != 1 {
+		t.Fatalf("once saved = %+v after %d calls", v, len(prov.requests()))
+	}
+}
+
 // Unsaved work Settle's guard would stop on hides the suggestion without a
 // call of its own; the verdict stays, so saving the work shows it. A Thread
 // put away has none.

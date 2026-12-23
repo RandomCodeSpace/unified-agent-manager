@@ -675,6 +675,90 @@ func TestCreateTaskDirectCommandIsSingleUse(t *testing.T) {
 	call("unsolicited", other, true, true)
 }
 
+// An owner's command that names a number of Threads, or lists them, covers
+// that many launches; anything less clear covers none.
+func TestThreadCommandCountsThreads(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string][]string{
+		"Start a new thread":                                   {""},
+		"Please start a new thread in Elsewhere.":              {"Elsewhere"},
+		"Start 3 threads":                                      {"", "", ""},
+		"please create two new threads in Elsewhere":           {"Elsewhere", "Elsewhere"},
+		"Start threads in Web and API":                         {"Web", "API"},
+		"Open 3 new threads in Web, API and Docs.":             {"Web", "API", "Docs"},
+		"Start new threads:\n- Fix the login\n- Update docs":   {"", ""},
+		"Start 2 threads:\n\n1. Fix the login\n2. Update docs": {"", ""},
+		"Launch 2 threads in Web:\n* Fix the login\n* Docs":    {"Web", "Web"},
+		// Unclear: no number, a number that does not fit, or more than one
+		// Thread may start.
+		"Start threads":        nil,
+		"Start threads in Web": nil,
+		"Start 2 thread":       nil,
+		"Start 1 threads":      nil,
+		"Start 6 threads":      nil,
+		"Start 0 threads":      nil,
+		"Start 3 threads:\n- Fix the login\n- Update docs": nil,
+		"Start 2 threads: fix the login, update docs":      nil,
+		"Start 2 threads\nActually wait.":                  nil,
+		"Start 2 threads:\n- Fix the login\nNo, wait.":     nil,
+		"Should I start 3 threads?":                        nil,
+		"Start 3 threads if needed":                        nil,
+		"Do not start 3 threads":                           nil,
+	} {
+		s := &webSession{mode: store.ModeYolo}
+		s.recordThreadRequest(turnInput{owner: true, text: text}, "owner")
+		var got []string
+		if s.launchRequest != nil {
+			got = s.launchRequest.targets
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// Each launch the message asked for goes without a card, and no more.
+func TestCreateTaskStartsAsManyThreadsAsAsked(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	web, api := namedProject(t, m, "Web"), namedProject(t, m, "API")
+	call := func(id, project string, wantCard, wantFailure bool) {
+		t.Helper()
+		args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, project))
+		result, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: id, Arguments: args}, "")
+		if (card.ID != "") != wantCard || result.Failed != wantFailure {
+			t.Fatalf("%s: card=%s, result=%+v", id, card.ID, result)
+		}
+		waitSpawns(t, m)
+	}
+	ask := func(text string) {
+		t.Helper()
+		conv.EmitTurn(agentapi.TurnCompleted, "")
+		mustSubmit(t, m, caller.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
+		conv.EmitTurn(agentapi.TurnWorking, "")
+	}
+	ask("Start 2 threads in Web")
+	call("one", web, false, false)
+	call("two", web, false, false)
+	call("three", web, false, true)
+	// Each named Project gets one, in any order.
+	ask("Start threads in Web and API")
+	call("api", api, false, false)
+	call("api-again", api, true, true)
+	// The owner declined, so the rest of the command is spent too.
+	call("web-after-refusal", web, false, true)
+	// A budget still asks for each.
+	ask("Start 2 threads")
+	setSession(m, caller.ID, func(s *webSession) { s.budget.Credits = 50 })
+	call("budget", web, true, true)
+	setSession(m, caller.ID, func(s *webSession) { s.budget = store.Budget{} })
+	// The cap of active children stays.
+	ask("Start 5 threads in Web")
+	call("fourth", web, false, false)
+	call("fifth", web, false, false)
+	call("past-cap", web, false, true)
+}
+
 // Automatic launches cover both own and other Projects. Another mode,
 // a budget or the switch off still shows the card.
 func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
