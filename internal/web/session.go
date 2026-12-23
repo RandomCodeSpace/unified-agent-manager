@@ -467,13 +467,9 @@ type webSession struct {
 	shipErrs                  int
 	shipReadAt, shipHoldUntil time.Time
 	// shipReview is the last review of a Ship's request (ship_review.go), and
-	// shipReviewStop ends the one that runs in this service, nil when none does.
-	// reviewArm is the round with its findings that a send starts, or goes on
-	// with, until its turn opens (reviewRoundOf), and reviewFrom the last item
-	// before that turn.
-	shipReview            *store.WebShipReview
-	shipReviewStop        context.CancelFunc
-	reviewArm, reviewFrom string
+	// shipReviewRun the one that runs now, nil when none does.
+	shipReview    *store.WebShipReview
+	shipReviewRun *shipReviewRun
 	// shipDropped is the request ID of a stopped Ship's message that was on
 	// its way: it is not sent (send).
 	shipDropped string

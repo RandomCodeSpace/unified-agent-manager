@@ -1574,8 +1574,13 @@ export default function App() {
                     {ShipDialog && (
                       <ShipDialog
                         {...shipConfirm}
-                        onShip={(id, merge) =>
-                          void runTask(id, () => api.ship(id, merge), 'ship the thread').catch(() => {})
+                        onShip={(id, merge, accept) =>
+                          void runTask(id, () => api.ship(id, merge, accept), 'ship the thread').catch(async () => {
+                            if (!accept) return;
+                            // The question was older than the Ship: it is asked again as things are now.
+                            const now = await api.session(id).catch(() => null);
+                            if (now && now.ship?.accept_review !== accept) askShip(now);
+                          })
                         }
                       />
                     )}

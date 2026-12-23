@@ -71,8 +71,8 @@ export interface Ship {
   merge?: boolean;
   /** Commits on the request that are not the Thread's: a new Ship accepts them. */
   theirs?: number;
-  /** The Ship needs you for what the agent left unsolved of the review by a second model: a new Ship accepts it. */
-  unsolved?: boolean;
+  /** The commit whose faults, found by a second model, the Ship needs you for: a new Ship that names it accepts them. */
+  accept_review?: string;
 }
 
 export interface SessionSummary {

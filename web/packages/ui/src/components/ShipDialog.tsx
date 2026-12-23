@@ -34,7 +34,7 @@ export function ShipDialog({
   onShip,
 }: Readonly<
   ReturnType<typeof useShipConfirm>['shipConfirm'] & {
-    onShip: (id: string, merge: boolean) => void;
+    onShip: (id: string, merge: boolean, accept?: string) => void;
   }
 >) {
   if (!target) return null;
@@ -43,12 +43,14 @@ export function ShipDialog({
   const accept = theirs
     ? `The request has ${theirs} ${theirs === 1 ? 'commit that is' : 'commits that are'} not from this thread. Ship accepts them. `
     : '';
-  const unsolved = session.ship?.unsolved
-    ? 'The agent did not solve all that the review by a second model found. Ship accepts what is unsolved. '
+  // A review counts for the branch it was made for.
+  const faulty = session.ship?.base === session.ship_base ? session.ship?.accept_review : undefined;
+  const faults = faulty
+    ? 'The review by a second model found faults in the newest commit; they are in the thread. Ship accepts them. '
     : '';
   const go = (merge: boolean) => {
     onOpenChange(false);
-    onShip(session.id, merge);
+    onShip(session.id, merge, merge ? faulty : undefined);
   };
   return (
     <AlertDialog
@@ -57,7 +59,7 @@ export function ShipDialog({
       onClosed={onClosed}
       anchor={anchor}
       title="Ship this thread?"
-      description={`${accept}${unsolved}The agent commits this thread's work, pushes ${session.branch} and opens a request into ${session.ship_base}. UAM merges it when its checks pass. You allow the push and the merge now, in every permission mode.`}
+      description={`${accept}${faults}The agent commits this thread's work, pushes ${session.branch} and opens a request into ${session.ship_base}. UAM merges it when its checks pass. You allow the push and the merge now, in every permission mode.`}
       confirmLabel="Ship"
       danger={false}
       onConfirm={() => go(true)}

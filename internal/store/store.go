@@ -471,38 +471,33 @@ type WebShip struct {
 	TheirHead string `json:"their_head,omitempty"`
 	Theirs    int    `json:"theirs,omitempty"`
 	Accepted  string `json:"accepted,omitempty"`
-	// ReviewAccepted is set when the click took what the agent had left
-	// unsolved of the review, which the owner was told (WebShipReview.Shown).
-	ReviewAccepted bool `json:"review_accepted,omitempty"`
+	// Reviews counts the reviews by a second model this Ship started.
+	// FaultyHead is the commit whose faults the owner was told, and
+	// AcceptedReview the one whose faults the click took.
+	Reviews        int    `json:"reviews,omitempty"`
+	FaultyHead     string `json:"faulty_head,omitempty"`
+	AcceptedReview string `json:"accepted_review,omitempty"`
 	// Files are the changed files the agent was asked about once.
 	Files []string `json:"files,omitempty"`
 }
 
-// WebShipReview is the look of a second model at the request of a Ship
-// (internal/web/ship_review.go). It outlives the Ship, so that a new click does
-// not have the same commit reviewed again.
+// WebShipReview is the last review of a Thread's request by a second model
+// (internal/web/ship_review.go). It counts for the commit Head on its way into
+// Base only, and outlives the Ship, so that a new click does not have the same
+// commit read again.
 type WebShipReview struct {
-	// ShipAt is the StartedAt of the Ship it is the review of, and Head the
-	// commit it read.
-	ShipAt time.Time `json:"ship_at"`
-	Head   string    `json:"head"`
-	// State is running, found, sent, unsolved or done, or says why it was not
-	// done: unseen, off, limit, paused, time or failed.
+	Head string `json:"head"`
+	Base string `json:"base"`
+	// State is clean or faults, or says why there is no verdict: unseen, off,
+	// limit, paused, time or failed.
 	State string `json:"state"`
-	// Round is the request ID of the message that takes the findings to the
-	// agent while State is sent, and Turn the turn it started, once it did: a
-	// round without one never reached the agent.
-	Round string `json:"round,omitempty"`
-	Turn  string `json:"turn,omitempty"`
-	// Why says how that turn left them unsolved: failed, cancelled,
-	// interrupted, silent or unsure; empty when the agent said so. Shown is set
-	// once the Ship needed the owner for it.
-	Why   string `json:"why,omitempty"`
-	Shown bool   `json:"shown,omitempty"`
-	// Faults are what it found, one line each, and Left names the changed
-	// files it did not see, as a message does.
+	// Faults are what it found, one line each; without a verdict, what the one
+	// before found. Sent is set once the agent was told of them: they are read
+	// again after its turn.
 	Faults []string `json:"faults,omitempty"`
-	Left   []string `json:"left,omitempty"`
+	Sent   bool     `json:"sent,omitempty"`
+	// Left names the changed files it did not see, as a message does.
+	Left []string `json:"left,omitempty"`
 }
 
 // MaxShipUpdated bounds the updated heads a Ship remembers.

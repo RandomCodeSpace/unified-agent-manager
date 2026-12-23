@@ -343,7 +343,6 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		}
 	}
 	if finalizedTiming != nil {
-		m.endReviewRoundLocked(s, *finalizedTiming)
 		m.kickTurnChangesLocked(s, *finalizedTiming)
 		if turn.State == agentapi.TurnCompleted {
 			m.startCheckGateLocked(s, finalizedTiming.EndedAt)
