@@ -56,7 +56,8 @@ have separate expandable [[guide/agents-and-automation#Messages between Threads|
 Scroll up without interrupting the agent. **Jump to bottom** resumes
 following the reply. Go to another Thread and come back: the
 conversation is where you left it, until you reload the page. A Thread
-left at its end opens at its end.
+left at its end opens at its end. A subagent's view keeps its place in
+the same way.
 
 A streaming reply grows a few times a second, so a
 remote display repaints less. **Show full message** opens long messages
