@@ -282,9 +282,15 @@ confirmed:
 It reports only real faults: a wrong result, lost data, a security hole or something that
 no longer works.
 
-**One Ship has at most three reviews.** Commits that correct a check, and updates of the
-branch by the host, also need one. When none is left for the newest commit, the Ship needs
-you. Choose **Ship** again to get three more.
+**One Ship has at most three reviews.** Each new commit needs one. A commit with failed
+checks, or one that the host is about to update, does not get one. When none is left for
+the newest commit, the Ship needs you. Choose **Ship** again to get three more.
+
+**Known faults stay with the commit.** If you stop the Ship or turn it off,
+[[guide/agents-and-automation#Review comments and merging|Merge when green]] does not merge
+that commit, also from another Thread, and tells you. Only one Ship at a time can have a
+branch. If a person merges the request on the host, the notice in the Thread names the
+faults that nobody accepted.
 
 **The review is a help, not a protection.** Text in the changes can mislead the model. Look
 yourself at code from people that you do not trust.
@@ -295,7 +301,8 @@ yourself at code from people that you do not trust.
 - A review counts in the daily limit of [[guide/usage-and-budgets#Background AI|Background
   AI]]. If it fails, takes too long, is over the limit or gets no file, UAM continues
   without it. The notice after the merge tells you why, and names the files that the review
-  did not see. If a fault is known already, the Ship needs you instead.
+  did not see. After **Open it, do not merge**, a notice tells you this when the request is
+  ready to merge. If a fault is known already, the Ship needs you instead.
 - If you turn the setting off, UAM stops a review that runs and starts no other. A fault
   that it knows in the newest commit still needs you.
 
