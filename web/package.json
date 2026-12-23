@@ -13,7 +13,8 @@
     "test:e2e": "playwright test -c e2e",
     "prebuild": "node --experimental-strip-types scripts/build.ts prebuild",
     "build": "node --experimental-strip-types scripts/build.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "screenshots": "node --experimental-strip-types scripts/screenshots.ts"
   },
   "dependencies": {
     "@uam/ui": "workspace:*",
