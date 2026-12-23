@@ -510,7 +510,7 @@ export const TaskRow = memo(function TaskRow({
             data-settle=""
             aria-label={`Settle ${taskName(s) || 'New thread'}`}
             className="pointer-events-none absolute inset-y-0 right-1.5 my-auto text-muted opacity-0 after:inset-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 pointer-coarse:after:inset-0"
-            onClick={() => settle.onSelect()}
+            onClick={settle.onSelect}
           >
             <SettleIcon aria-hidden="true" />
           </Button>
