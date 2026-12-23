@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"maps"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,11 +29,14 @@ const (
 // one file a bare name (`gen.py`) or a partial path (`lib/gen.py`) means, with
 // Kind "file" and Exists false, so a client that predates Target links nothing.
 // A folder the tree route lists is Kind "directory", also with Exists false.
+// Search says the Thread's folder must be searched for the name, which a
+// request with "search" does.
 type resolvedFile struct {
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
 	Kind   string `json:"kind"`
 	Target string `json:"target,omitempty"`
+	Search bool   `json:"search,omitempty"`
 }
 
 func validResolvePath(path string) bool { return toolargs.ValidPath(path) }
@@ -54,7 +55,8 @@ func (s *Server) handleResolveFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Paths []string `json:"paths"`
+		Paths  []string `json:"paths"`
+		Search bool     `json:"search"`
 	}
 	if !utf8.Valid(body) || json.Unmarshal(body, &req) != nil || len(req.Paths) == 0 {
 		writeError(w, http.StatusBadRequest, "paths must be a nonempty array of file paths")
@@ -76,7 +78,7 @@ func (s *Server) handleResolveFiles(w http.ResponseWriter, r *http.Request) {
 			paths = append(paths, path)
 		}
 	}
-	files, err := s.m.resolveFiles(r.Context(), r.PathValue("id"), paths)
+	files, err := s.m.resolveFiles(r.Context(), r.PathValue("id"), paths, req.Search)
 	if err != nil {
 		if r.Context().Err() == nil {
 			writeFailure(w, err)
@@ -88,16 +90,18 @@ func (s *Server) handleResolveFiles(w http.ResponseWriter, r *http.Request) {
 	}{files})
 }
 
-func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string) ([]resolvedFile, error) {
+// resolveFiles answers paths. What the disk and the Thread's record tell is
+// answered at once; the search of the folder, which can take long, runs only
+// with search.
+func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, search bool) ([]resolvedFile, error) {
 	m.mu.Lock()
 	s := m.sessions[id]
 	if s == nil {
 		m.mu.Unlock()
 		return nil, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	workdir, roots := s.workdir, []string{s.workdir, s.realWorkdir}
-	recorded := slices.Collect(maps.Keys(s.edits))
-	recorded = append(recorded, s.nativePaths...)
+	in := s.nameSearchLocked()
+	workdir := s.workdir
 	m.mu.Unlock()
 
 	files := make([]resolvedFile, 0, len(paths))
@@ -119,31 +123,43 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	m.findTargets(ctx, s, workdir, roots, recorded, files)
+	if err := m.findTargets(ctx, in, files, search); err != nil {
+		return nil, err
+	}
 	return files, nil
 }
 
-// Bounds of the folder search for a name the record does not settle: the
-// entries one search visits, and how long its answers are reused.
-const (
-	maxTargetWalk = 200_000
-	targetTTL     = 30 * time.Second
-)
+// nameSearch is what a name without its folder is looked up in: the Thread's
+// record, then its folder.
+type nameSearch struct {
+	workdir string
+	// roots are the spellings of workdir an absolute record path may use.
+	roots []string
+	// recorded are the files the Thread's edit tools touched and its native
+	// session diff listed; changed is when the last one was edited.
+	recorded []string
+	changed  time.Time
+}
 
-// targetAnswer is a folder search's answer for one name: the file, or "".
-type targetAnswer struct {
-	target string
-	until  time.Time
+func (s *webSession) nameSearchLocked() nameSearch {
+	in := nameSearch{workdir: s.workdir, roots: []string{s.workdir, s.realWorkdir}, recorded: slices.Collect(maps.Keys(s.edits))}
+	for _, at := range s.edits {
+		if at.After(in.changed) {
+			in.changed = at
+		}
+	}
+	in.recorded = append(in.recorded, s.nativePaths...)
+	return in
 }
 
 // findTargets sets the Target of each missing relative path that names
-// exactly one file, never a guess between several. The Thread's record (the
-// files its edit tools touched and its native session diff listed) decides
-// first: one recorded match is the file, and several leave the name unlinked.
-// Without a recorded match, the Thread's folder is searched for the one file
-// whose path ends in the name, skipping .git and node_modules.
-func (m *Manager) findTargets(ctx context.Context, s *webSession, workdir string, roots, recorded []string, files []resolvedFile) {
-	search := map[string]bool{}
+// exactly one file, never a guess between several. The Thread's record
+// decides first: one recorded match is the file, and several leave the name
+// unlinked. Without a recorded match, the one file of the Thread's folder
+// whose path ends in the name is the file: with search the folder's list is
+// read for it, else the name is marked for a search.
+func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolvedFile, search bool) error {
+	asked := map[string][]int{}
 	for i := range files {
 		f := &files[i]
 		if f.Exists || f.Kind == "directory" || filepath.IsAbs(f.Path) || strings.ContainsAny(f.Path, "\\\r\n") {
@@ -153,70 +169,63 @@ func (m *Manager) findTargets(ctx context.Context, s *webSession, workdir string
 		if !filepath.IsLocal(name) {
 			continue
 		}
-		switch matches := recordedMatches(workdir, roots, recorded, name); len(matches) {
+		switch matches := in.recordedMatches(name); len(matches) {
 		case 0:
-			search[name] = true
+			f.Search = !search
+			asked[name] = append(asked[name], i)
 		case 1:
 			f.Kind, f.Target = "file", matches[0]
 		}
 	}
-	if len(search) == 0 {
-		return
+	if !search || len(asked) == 0 {
+		return nil
 	}
-	now := time.Now()
-	answers := make(map[string]string, len(search))
-	var walk []string
-	m.mu.Lock()
-	for name := range search {
-		if a, ok := s.targets[name]; ok && a.until.After(now) {
-			answers[name] = a.target
-		} else {
-			walk = append(walk, name)
-		}
+	since := in.changed
+	if now := time.Now(); since.After(now) {
+		since = now
 	}
-	m.mu.Unlock()
-	if len(walk) > 0 {
-		found, complete := searchFolder(ctx, workdir, walk)
-		// An unfinished search proves no name unique. One stopped by its bound
-		// is kept as that, so a huge folder is not walked again per request;
-		// one a cancelled request stopped is not kept.
-		keep := complete || ctx.Err() == nil
-		if !complete {
-			found = nil
-		}
-		m.mu.Lock()
-		if s.targets == nil || len(s.targets) > 4096 {
-			s.targets = map[string]targetAnswer{}
-		}
-		for _, name := range walk {
-			answers[name] = found[name]
-			if keep {
-				s.targets[name] = targetAnswer{found[name], now.Add(targetTTL)}
+	list, err := m.filesUnder(ctx, in.workdir, since)
+	if err != nil {
+		return err
+	}
+	if !list.complete {
+		return nil
+	}
+	for name, found := range list.named(slices.Collect(maps.Keys(asked))) {
+		if matches := regularFiles(in.workdir, found, 2); len(matches) == 1 {
+			for _, i := range asked[name] {
+				files[i].Kind, files[i].Target = "file", matches[0]
 			}
 		}
-		m.mu.Unlock()
 	}
-	for i := range files {
-		f := &files[i]
-		if f.Exists || f.Target != "" {
+	return nil
+}
+
+// regularFiles are the first of paths, at most limit, that are readable files
+// of workdir now, a symbolic link to one not among them.
+func regularFiles(workdir string, paths []string, limit int) []string {
+	var out []string
+	for _, p := range paths[:min(len(paths), maxNamedChecks)] {
+		if info, err := os.Lstat(filepath.Join(workdir, filepath.FromSlash(p))); err != nil || !info.Mode().IsRegular() || !readableTaskFile(workdir, p) {
 			continue
 		}
-		if target := answers[filepath.ToSlash(filepath.Clean(f.Path))]; target != "" && readableTaskFile(workdir, target) {
-			f.Kind, f.Target = "file", target
+		if out = append(out, p); len(out) == limit {
+			break
 		}
 	}
+	return out
 }
 
 // recordedMatches lists the distinct readable files of the record, relative
 // to workdir, whose path is name or ends in "/" + name. An absolute record
 // path counts through either root: workdir or its real location.
-func recordedMatches(workdir string, roots, recorded []string, name string) []string {
+func (in nameSearch) recordedMatches(name string) []string {
 	var matches []string
-	for _, p := range recorded {
+	for _, p := range in.recorded {
 		rel := p
 		if filepath.IsAbs(p) {
 			rel = ""
-			for _, root := range roots {
+			for _, root := range in.roots {
 				if r, err := filepath.Rel(root, filepath.Clean(p)); root != "" && err == nil && filepath.IsLocal(r) {
 					rel = r
 					break
@@ -227,72 +236,11 @@ func recordedMatches(workdir string, roots, recorded []string, name string) []st
 			}
 		}
 		rel = filepath.ToSlash(filepath.Clean(rel))
-		if (rel == name || strings.HasSuffix(rel, "/"+name)) && !slices.Contains(matches, rel) && readableTaskFile(workdir, rel) {
+		if (rel == name || strings.HasSuffix(rel, "/"+name)) && !slices.Contains(matches, rel) && readableTaskFile(in.workdir, rel) {
 			matches = append(matches, rel)
 		}
 	}
 	return matches
-}
-
-// searchFolder walks workdir once for names and maps each to the one regular
-// file whose relative path is the name or ends in "/" + name; a name with no
-// file or several maps to "". complete is false when the walk stopped early
-// (its bound, a cancelled request), which leaves uniqueness unproven.
-func searchFolder(ctx context.Context, workdir string, names []string) (map[string]string, bool) {
-	root, err := filepath.EvalSymlinks(workdir)
-	if err != nil {
-		return nil, false
-	}
-	byBase := map[string][]string{}
-	for _, name := range names {
-		base := path.Base(name)
-		byBase[base] = append(byBase[base], name)
-	}
-	found := map[string]string{}
-	several := map[string]bool{}
-	visited := 0
-	errStop := errors.New("stop")
-	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if visited++; visited > maxTargetWalk || ctx.Err() != nil {
-			return errStop
-		}
-		if d.IsDir() {
-			if p != root && (d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == worktreesFolder) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		candidates := byBase[d.Name()]
-		if len(candidates) == 0 || !d.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-		for _, name := range candidates {
-			if rel != name && !strings.HasSuffix(rel, "/"+name) {
-				continue
-			}
-			if _, ok := found[name]; ok {
-				several[name] = true
-			} else {
-				found[name] = rel
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, false
-	}
-	for name := range several {
-		found[name] = ""
-	}
-	return found, true
 }
 
 // The opened descriptor proves readability and type at this instant. It does

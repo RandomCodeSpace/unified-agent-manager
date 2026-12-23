@@ -23,6 +23,7 @@ import type {
   ContextBreakdown,
   ContextHeaviest,
   FileGrant,
+  ResolvedFile,
   FileList,
   PermissionMode,
   Suggestions,
@@ -276,14 +277,30 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       call<FileGrant>('POST', `/api/sessions/${enc(id)}/file-grants`, { path }, false, signal),
     revokeFileGrant: (id: string, grantId: string) =>
       call<void>('DELETE', `/api/sessions/${enc(id)}/file-grants/${enc(grantId)}`),
+    /** Which of `paths` are files or folders of the Task's directory; a name marked `search` needs `searchFiles`. */
     resolveFiles: (id: string, paths: string[], signal?: AbortSignal) =>
       foregroundRead(
         () =>
-          call<{
-            files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[];
-          }>('POST', `/api/sessions/${enc(id)}/files/resolve`, { paths }, false, signal, true),
+          call<{ files: ResolvedFile[] }>(
+            'POST',
+            `/api/sessions/${enc(id)}/files/resolve`,
+            { paths },
+            false,
+            signal,
+            true,
+          ),
         signal,
         'low',
+      ),
+    /** `resolveFiles` with a search of the directory. It can take long, so it takes no place from the other reads. */
+    searchFiles: (id: string, paths: string[], signal?: AbortSignal) =>
+      call<{ files: ResolvedFile[] }>(
+        'POST',
+        `/api/sessions/${enc(id)}/files/resolve`,
+        { paths, search: true },
+        false,
+        signal,
+        true,
       ),
     attachmentUrl: (id: string, attachmentId: string) => `/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`,
     /** An image file of the Task's directory, by absolute path or one relative to it. */

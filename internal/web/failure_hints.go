@@ -2,10 +2,8 @@ package web
 
 import (
 	"context"
-	"maps"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -42,9 +40,8 @@ func (m *Manager) viewHint(ctx context.Context, s *webSession, use agentapi.Tool
 	raw, _ := use.Args["path"].(string)
 	m.mu.Lock()
 	live := m.hintableLocked(s)
-	workdir, roots := s.workdir, []string{s.workdir, s.realWorkdir}
-	recorded := slices.Collect(maps.Keys(s.edits))
-	recorded = append(recorded, s.nativePaths...)
+	in := s.nameSearchLocked()
+	workdir := s.workdir
 	m.mu.Unlock()
 	if !live || raw == "" || workdir == "" {
 		return ""
@@ -52,7 +49,7 @@ func (m *Manager) viewHint(ctx context.Context, s *webSession, use agentapi.Tool
 	name := raw
 	if filepath.IsAbs(raw) {
 		name = ""
-		for _, root := range roots {
+		for _, root := range in.roots {
 			if r, err := filepath.Rel(root, filepath.Clean(raw)); root != "" && err == nil && filepath.IsLocal(r) {
 				name = r
 				break
@@ -69,7 +66,9 @@ func (m *Manager) viewHint(ctx context.Context, s *webSession, use agentapi.Tool
 	// An unfinished search proves nothing unique, so a slow folder gives no hint.
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	m.findTargets(ctx, s, workdir, roots, recorded, files)
+	if m.findTargets(ctx, in, files, true) != nil {
+		return ""
+	}
 	for _, f := range files {
 		if f.Target != "" {
 			m.count("hints_view_path")

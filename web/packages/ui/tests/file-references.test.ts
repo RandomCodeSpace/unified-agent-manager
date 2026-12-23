@@ -151,6 +151,99 @@ test('visible overflow drains once without starvation or eviction retry loops', 
   assert.equal(owner.cache.size, 256);
 });
 
+/** A page root with one mention for each of `paths`; `place.top` moves them all out of view or back. */
+function mentions(t, paths) {
+  dom(t, 0);
+  const place = { top: 10 };
+  const candidates = paths.map((path) => ({
+    dataset: { fileReference: path },
+    getBoundingClientRect: () => ({ top: place.top, bottom: place.top + 10 }),
+    getClientRects: () => [1],
+  }));
+  return { place, root: { querySelectorAll: () => candidates } };
+}
+
+test('exact paths do not wait for the search of a name, which is asked for once and outlives a scroll', async (t) => {
+  const { place, root } = mentions(t, ['src/a.ts', 'gen.py']);
+  const asked = [];
+  let found;
+  const owner = new FileReferences('/repo', (paths, signal, search) => {
+    asked.push([search, ...paths]);
+    if (search)
+      return new Promise((resolve, reject) => {
+        found = () => resolve({ files: [{ path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' }] });
+        signal.addEventListener('abort', () => reject(signal.reason));
+      });
+    return Promise.resolve({
+      files: paths.map((path) =>
+        path === 'gen.py'
+          ? { path, exists: false, kind: 'unavailable', search: true }
+          : { path, exists: true, kind: 'file' },
+      ),
+    });
+  });
+  t.after(() => owner.stop());
+  owner.observe(root);
+  owner.start();
+  await tick();
+  await tick();
+  assert.equal(owner.cache.get('src/a.ts'), true);
+  assert.equal(owner.cache.get('gen.py'), undefined);
+  place.top = 5000;
+  owner.scrolled();
+  await new Promise((resolve) => setTimeout(resolve, 130));
+  owner.focus();
+  await tick();
+  found();
+  await tick();
+  assert.equal(owner.cache.target('gen.py'), 'tools/gen.py');
+  assert.deepEqual(asked, [
+    [false, 'src/a.ts', 'gen.py'],
+    [true, 'gen.py'],
+  ]);
+});
+
+test('a name that was missing while a tool changed a file is searched for again; a failed search is tried again later', async (t) => {
+  const { root } = mentions(t, ['gen.py']);
+  const answers = [];
+  const owner = new FileReferences('/repo', (paths, _signal, search) =>
+    search
+      ? new Promise((resolve, reject) => answers.push({ resolve, reject }))
+      : Promise.resolve({ files: paths.map((path) => ({ path, exists: false, kind: 'unavailable', search: true })) }),
+  );
+  t.after(() => owner.stop());
+  owner.observe(root);
+  owner.start();
+  await tick();
+  await tick();
+  assert.equal(answers.length, 1);
+  owner.setItems('main', [tool('create', ['/repo/tools/gen.py'])]);
+  await tick();
+  answers[0].resolve({ files: [{ path: 'gen.py', exists: false, kind: 'unavailable' }] });
+  await tick();
+  assert.equal(owner.cache.get('gen.py'), undefined, 'the answer is from before the edit');
+  assert.equal(answers.length, 2);
+  answers[1].resolve({ files: [{ path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' }] });
+  await tick();
+  assert.equal(owner.cache.target('gen.py'), 'tools/gen.py');
+
+  owner.cache.clear();
+  owner.focus();
+  await tick();
+  await tick();
+  assert.equal(answers.length, 3);
+  answers[2].reject(new Error('transport'));
+  await tick();
+  assert.equal(owner.cache.get('gen.py'), undefined);
+  owner.focus();
+  await tick();
+  await tick();
+  assert.equal(answers.length, 4);
+  answers[3].resolve({ files: [{ path: 'gen.py', exists: false, kind: 'unavailable' }] });
+  await tick();
+  assert.equal(owner.cache.get('gen.py'), false);
+});
+
 for (const exists of [true, false])
   test(`an expired ${exists ? 'available' : 'missing'} reference resolves again without leaving the conversation`, async (t) => {
     const root = dom(t, 1);

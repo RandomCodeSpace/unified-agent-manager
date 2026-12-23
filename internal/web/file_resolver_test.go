@@ -51,7 +51,7 @@ func TestResolveFilesEnvelopeAndCaps(t *testing.T) {
 		Files []resolvedFile `json:"files"`
 	}
 	noErr(t, json.Unmarshal(w.Body.Bytes(), &response))
-	want := []resolvedFile{{Path: "notes.txt", Exists: true, Kind: "file"}, {Path: "missing", Kind: "unavailable"}}
+	want := []resolvedFile{{Path: "notes.txt", Exists: true, Kind: "file"}, {Path: "missing", Kind: "unavailable", Search: true}}
 	if !reflect.DeepEqual(response.Files, want) || w.Header().Get("Location") != "" {
 		t.Fatalf("unexpected resolver results: %+v", response.Files)
 	}
@@ -95,7 +95,7 @@ func TestResolveFilesConfinedReadableAndCanceled(t *testing.T) {
 		{"missing", false}, {"shots", false}, {"pipe", false},
 		{`back\slash.txt`, false}, {"line\nbreak.txt", false},
 	} {
-		got, err := ts.m.resolveFiles(context.Background(), sum.ID, []string{tc.path})
+		got, err := ts.m.resolveFiles(context.Background(), sum.ID, []string{tc.path}, true)
 		if err != nil || len(got) != 1 || got[0].Exists != tc.available || got[0].Path != tc.path {
 			t.Fatalf("path %q: %+v, %v", tc.path, got, err)
 		}
@@ -105,7 +105,7 @@ func TestResolveFilesConfinedReadableAndCanceled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if got, err := ts.m.resolveFiles(ctx, sum.ID, []string{literal}); !errors.Is(err, context.Canceled) || got != nil {
+	if got, err := ts.m.resolveFiles(ctx, sum.ID, []string{literal}, true); !errors.Is(err, context.Canceled) || got != nil {
 		t.Fatalf("canceled lookup returned %+v, %v", got, err)
 	}
 }
@@ -129,7 +129,7 @@ func TestResolveFilesAnswersFoldersOnlyInsideTheWorkdir(t *testing.T) {
 		{outside, "unavailable"}, {realDir, "unavailable"}, {filepath.Join(realDir, "shots"), "unavailable"},
 		{"notes.txt", "file"}, {"missing", "unavailable"},
 	} {
-		got, err := ts.m.resolveFiles(context.Background(), sum.ID, []string{tc.path})
+		got, err := ts.m.resolveFiles(context.Background(), sum.ID, []string{tc.path}, true)
 		if err != nil || len(got) != 1 || got[0].Kind != tc.kind || got[0].Target != "" || got[0].Exists != (tc.kind == "file") {
 			t.Errorf("path %q: %+v, %v; want kind %s", tc.path, got, err, tc.kind)
 		}
@@ -146,13 +146,13 @@ func TestResolveFilesTargetsTheOneFileABareNameMeans(t *testing.T) {
 	}
 	resolve := func(path string) resolvedFile {
 		t.Helper()
-		got, err := ts.m.resolveFiles(context.Background(), sum.ID, []string{path})
+		got, err := ts.m.resolveFiles(context.Background(), sum.ID, []string{path}, true)
 		if err != nil || len(got) != 1 {
 			t.Fatalf("path %q: %+v, %v", path, got, err)
 		}
 		return got[0]
 	}
-	aliases, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"gen.py", "./gen.py"})
+	aliases, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"gen.py", "./gen.py"}, true)
 	noErr(t, err)
 	if len(aliases) != 2 || aliases[0].Target != "tools/gen.py" || aliases[1].Target != "tools/gen.py" {
 		t.Errorf("aliases = %+v", aliases)

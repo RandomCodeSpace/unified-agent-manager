@@ -41,7 +41,8 @@ export function FileReferencesProvider({
       new FileReferences(
         workdir,
         // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by session/workdir/generation/active; api is stable.
-        (paths, signal) => api.resolveFiles(sessionId, paths, signal),
+        (paths, signal, search) =>
+          search ? api.searchFiles(sessionId, paths, signal) : api.resolveFiles(sessionId, paths, signal),
         taskFileCache(api, sessionId, workdir),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally recreated when generation or active flips.

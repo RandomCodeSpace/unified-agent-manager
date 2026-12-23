@@ -1,4 +1,4 @@
-import type { Item } from '../api';
+import type { Item, ResolvedFile } from '../api';
 import { looksLikePath, hintPath } from './filePaths.ts';
 import { isFileDeclaration } from './transcript.ts';
 
@@ -9,6 +9,8 @@ export const FILE_BODY_BYTES = 512 * 1024;
 const encoder = new TextEncoder();
 const localTools = new Set(['view', 'create', 'edit', 'apply_patch', 'uam_show_file']);
 const changingTools = new Set(['create', 'edit', 'apply_patch']);
+const EXISTS_MS = 30_000;
+const MISSING_MS = 5_000;
 const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 const SCROLL_COALESCE_MS = 100;
@@ -84,7 +86,7 @@ export class FileCache {
     if (bytes > FILE_CACHE_BYTES) return;
     this.entries.set(path, {
       exists,
-      until: now + (exists ? 30_000 : 5_000),
+      until: now + (exists ? EXISTS_MS : MISSING_MS),
       bytes,
       ...(target ? { target } : {}),
       ...(folder ? { folder } : {}),
@@ -113,12 +115,8 @@ export function fitsFileBatch(paths: string[], path: string): boolean {
   );
 }
 
-type Resolve = (
-  paths: string[],
-  signal: AbortSignal,
-) => Promise<{
-  files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[];
-}>;
+/** Asks for the exact paths, or with `search` for the files that names without their folder mean. */
+type Resolve = (paths: string[], signal: AbortSignal, search: boolean) => Promise<{ files: ResolvedFile[] }>;
 interface Root {
   visible: boolean;
 }
@@ -155,7 +153,9 @@ export class FileReferences {
   private readonly changeListeners = new Set<() => void>();
   private observer?: IntersectionObserver;
   private controller?: AbortController;
-  private resolving = new Set<string>();
+  /** The names to search the folder for, in a request of its own: exact paths do not wait for it. */
+  private readonly names = new Set<string>();
+  private searching?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
   private demandFrame?: number;
   private retry?: ReturnType<typeof setTimeout>;
@@ -241,6 +241,8 @@ export class FileReferences {
     this.active = false;
     this.epoch++;
     this.controller?.abort();
+    this.searching?.abort();
+    this.names.clear();
     clearTimeout(this.timer);
     this.timer = undefined;
     if (this.demandFrame !== undefined) cancelAnimationFrame(this.demandFrame);
@@ -379,21 +381,8 @@ export class FileReferences {
         });
       }
     }
-    if (this.controller) {
-      let wanted = false;
-      for (const [element, root] of this.roots) {
-        if (root.visible)
-          this.forCandidates(element, (candidate) => {
-            if (this.resolving.has(candidate.dataset.fileReference ?? '') && this.near(candidate, replyNear))
-              wanted = true;
-          });
-      }
-      if (!wanted) {
-        this.epoch++;
-        this.controller.abort();
-      }
-      return;
-    }
+    // One request for exact paths at a time. It is short, and its answers keep, so scrolling on does not stop it.
+    if (this.controller) return;
     const paths: string[] = [];
     const included = new Set<string>();
     for (const [element, root] of this.roots) {
@@ -410,7 +399,7 @@ export class FileReferences {
         if (!fitsFileBatch(paths, path)) return;
         if (!this.near(candidate, replyNear)) return;
         this.nearby.add(candidate);
-        if (this.cache.fresh(path)) {
+        if (this.cache.fresh(path) || this.names.has(path)) {
           this.attempted.add(candidate);
           return;
         }
@@ -423,43 +412,76 @@ export class FileReferences {
     const epoch = this.epoch;
     const controller = new AbortController();
     this.controller = controller;
-    this.resolving = included;
     // Stop showing expired answers before the request returns.
     this.emit();
     try {
-      const result = await this.resolve(paths, controller.signal);
+      const result = await this.resolve(paths, controller.signal, false);
       if (!this.active || controller.signal.aborted || epoch !== this.epoch) return;
       for (const file of result.files) {
         if (!included.has(file.path)) continue;
-        if (file.exists === true && file.kind === 'file') this.cache.set(file.path, true);
-        else if (file.exists === false && file.kind === 'file' && file.target)
-          this.cache.set(file.path, true, undefined, file.target);
-        else if (file.exists === false && file.kind === 'directory')
-          this.cache.set(file.path, true, undefined, undefined, true);
-        else if (file.exists === false && file.kind === 'unavailable') this.cache.set(file.path, false);
+        if (file.search) this.names.add(file.path);
+        else this.keep(file);
       }
       this.retryDelay = RETRY_MS;
       this.emit();
+      void this.searchNames();
     } catch (error) {
-      // Never cache transport or auth failures. Retry the visible candidates with backoff,
-      // as a slow or briefly unreachable instance must not leave them unlinked for good;
-      // a refusal (an instance without file lookups) waits for new demand instead.
-      const status = (error as { status?: unknown }).status;
-      const transient = typeof status !== 'number' || status === 0 || status === 429 || status >= 500;
-      if (transient && this.active && !controller.signal.aborted && this.retry === undefined) {
-        this.retry = setTimeout(() => {
-          this.retry = undefined;
-          this.attempted = new WeakSet();
-          this.demand();
-        }, this.retryDelay);
-        this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);
-      }
+      this.failed(error, controller.signal);
     } finally {
-      if (this.controller === controller) {
-        this.controller = undefined;
-        this.resolving.clear();
-      }
+      if (this.controller === controller) this.controller = undefined;
       this.demand();
     }
+  }
+  /** Searches the folder for the names that wait, one request at a time, also when their mentions are out of view by now. */
+  private async searchNames() {
+    if (!this.active || this.searching) return;
+    const paths: string[] = [];
+    for (const name of this.names) if (fitsFileBatch(paths, name)) paths.push(name);
+    if (!paths.length) return;
+    const epoch = this.epoch;
+    const controller = new AbortController();
+    this.searching = controller;
+    try {
+      const result = await this.resolve(paths, controller.signal, true);
+      if (!this.active || controller.signal.aborted) return;
+      const missing = new Set(result.files.filter((file) => file.kind === 'unavailable').map((file) => file.path));
+      for (const path of paths) {
+        // A tool changed a file meanwhile: a name that was missing is searched for again.
+        if (epoch === this.epoch || !missing.has(path)) this.names.delete(path);
+      }
+      for (const file of result.files) if (!this.names.has(file.path)) this.keep(file);
+      this.retryDelay = RETRY_MS;
+      this.emit();
+    } catch (error) {
+      for (const path of paths) this.names.delete(path);
+      this.failed(error, controller.signal);
+    } finally {
+      if (this.searching === controller) this.searching = undefined;
+      void this.searchNames();
+    }
+  }
+  private keep(file: ResolvedFile) {
+    if (file.exists === true && file.kind === 'file') this.cache.set(file.path, true);
+    else if (file.exists === false && file.kind === 'file' && file.target)
+      this.cache.set(file.path, true, undefined, file.target);
+    else if (file.exists === false && file.kind === 'directory')
+      this.cache.set(file.path, true, undefined, undefined, true);
+    else if (file.exists === false && file.kind === 'unavailable') this.cache.set(file.path, false);
+  }
+  /**
+   * Never cache transport or auth failures. Retry the visible candidates with backoff, as a slow or briefly unreachable
+   * instance must not leave them unlinked for good; a refusal (an instance without file lookups) waits for new demand
+   * instead.
+   */
+  private failed(error: unknown, signal: AbortSignal) {
+    const status = (error as { status?: unknown }).status;
+    const transient = typeof status !== 'number' || status === 0 || status === 429 || status >= 500;
+    if (!transient || !this.active || signal.aborted || this.retry !== undefined) return;
+    this.retry = setTimeout(() => {
+      this.retry = undefined;
+      this.attempted = new WeakSet();
+      this.demand();
+    }, this.retryDelay);
+    this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);
   }
 }

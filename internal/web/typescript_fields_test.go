@@ -70,6 +70,7 @@ var goNames = map[string]string{
 	"Project":              "web.Project",
 	"ProviderAccount":      "web.AccountView",
 	"Quota":                "web.Quota",
+	"ResolvedFile":         "web.resolvedFile",
 	"RewindPreview":        "web.RewindPreview",
 	"RoutineRun":           "store.WebRoutineRun",
 	"SearchResults":        "search.Results",

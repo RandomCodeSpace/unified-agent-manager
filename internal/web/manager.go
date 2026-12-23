@@ -117,6 +117,9 @@ type Manager struct {
 	turnFiles turnFilesCache
 	// referenceScans bounds concurrent reference scans (references.go).
 	referenceScans chan struct{}
+	// fileLists holds each folder's files while they answer the names of
+	// replies, by resolved path; under mu (file_lists.go).
+	fileLists map[string]*fileList
 
 	// timeSplits caches each journal's model/local time split.
 	timeSplits timeSplitCache

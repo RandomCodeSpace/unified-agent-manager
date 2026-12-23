@@ -1,0 +1,167 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// heldFileList stands in for a read of dir that is still running; end gives
+// it paths and lets its questions go on.
+func heldFileList(m *Manager, dir string) (end func(paths string)) {
+	list := &fileList{started: time.Now(), done: make(chan struct{})}
+	m.mu.Lock()
+	m.fileLists = map[string]*fileList{resolvedPath(dir): list}
+	m.mu.Unlock()
+	return func(paths string) {
+		list.paths, list.complete = paths, true
+		close(list.done)
+	}
+}
+
+func TestExactPathsDoNotWaitForTheSearchOfAName(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, realDir, _ := rawImageTask(t, ts)
+	noErr(t, os.MkdirAll(filepath.Join(realDir, "tools"), 0o755))
+	noErr(t, os.WriteFile(filepath.Join(realDir, "tools/gen.py"), []byte("x"), 0o600))
+	end := heldFileList(ts.m, realDir)
+
+	paths := []string{"notes.txt", "gen.py", "shots"}
+	got, err := ts.m.resolveFiles(t.Context(), sum.ID, paths, false)
+	noErr(t, err)
+	if want := []resolvedFile{{Path: "notes.txt", Exists: true, Kind: "file"}, {Path: "gen.py", Kind: "unavailable", Search: true}, {Path: "shots", Kind: "directory"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("answers during a search: %+v, want %+v", got, want)
+	}
+
+	// A search that is given up ends for its own question only.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := ts.m.resolveFiles(ctx, sum.ID, []string{"gen.py"}, true); !errors.Is(err, context.Canceled) {
+		t.Fatalf("given up search: %+v, %v", got, err)
+	}
+	answers := make(chan []resolvedFile, 2)
+	for range 2 {
+		go func() {
+			got, _ := ts.m.resolveFiles(t.Context(), sum.ID, []string{"gen.py"}, true)
+			answers <- got
+		}()
+	}
+	end("tools/gen.py\x00")
+	for range 2 {
+		if got := <-answers; !reflect.DeepEqual(got, []resolvedFile{{Path: "gen.py", Kind: "file", Target: "tools/gen.py"}}) {
+			t.Fatalf("answer of the shared read: %+v", got)
+		}
+	}
+}
+
+func TestAFolderIsReadAgainAfterTheThreadChangedAFile(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, realDir, _ := rawImageTask(t, ts)
+	noErr(t, os.MkdirAll(filepath.Join(realDir, "out"), 0o755))
+	noErr(t, os.WriteFile(filepath.Join(realDir, "out/late.csv"), []byte("x"), 0o600))
+	heldFileList(ts.m, realDir)("notes.txt\x00")
+	resolve := func() string {
+		t.Helper()
+		got, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"late.csv"}, true)
+		noErr(t, err)
+		return got[0].Target
+	}
+	if got := resolve(); got != "" {
+		t.Fatalf("the list was not shared: %q", got)
+	}
+	// An edit stamped ahead of this clock counts as made now.
+	ts.m.mu.Lock()
+	ts.m.sessions[sum.ID].edits = map[string]time.Time{filepath.Join(realDir, "notes.txt"): time.Now().Add(time.Hour)}
+	ts.m.mu.Unlock()
+	if got := resolve(); got != "out/late.csv" {
+		t.Fatalf("after an edit: %q", got)
+	}
+}
+
+func TestReadFilesTakesGitsListAndWalksOnlyWithoutGit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name string) {
+		t.Helper()
+		noErr(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755))
+		noErr(t, os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600))
+	}
+	for _, name := range []string{"src/a.go", "out/built.js", "node_modules/pkg/b.js"} {
+		write(name)
+	}
+	noErr(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("/out/\n"), 0o600))
+	paths, complete, err := readFileNames(t.Context(), dir)
+	if want := ".gitignore\x00out/built.js\x00src/a.go\x00"; paths != want || !complete || err != nil {
+		t.Fatalf("without git: %q, %v, %v; want %q", paths, complete, err, want)
+	}
+	if paths, complete, err := walkFiles(t.Context(), dir, 2); complete || err != nil {
+		t.Fatalf("past its bound: %q, %v, %v", paths, complete, err)
+	}
+	noErr(t, exec.Command("git", "-C", dir, "init", "-q").Run())
+	noErr(t, os.RemoveAll(filepath.Join(dir, "node_modules")))
+	paths, complete, err = readFileNames(t.Context(), dir)
+	if want := ".gitignore\x00src/a.go\x00"; paths != want || !complete || err != nil {
+		t.Fatalf("with git: %q, %v, %v; want %q", paths, complete, err, want)
+	}
+	// A list git cannot give is a failure, never "no such file".
+	noErr(t, os.WriteFile(filepath.Join(dir, ".git/index"), []byte("broken"), 0o600))
+	if paths, _, err := readFileNames(t.Context(), dir); err == nil {
+		t.Fatalf("broken index gave %q", paths)
+	}
+}
+
+func TestANameCountsOnlyFilesThatAreThereNow(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, realDir, _ := rawImageTask(t, ts)
+	noErr(t, os.MkdirAll(filepath.Join(realDir, "a"), 0o755))
+	noErr(t, os.WriteFile(filepath.Join(realDir, "a/one.go"), []byte("x"), 0o600))
+	noErr(t, os.Symlink("a/one.go", filepath.Join(realDir, "one.go.link")))
+	noErr(t, os.MkdirAll(filepath.Join(realDir, "b"), 0o755))
+	noErr(t, os.Symlink("../a/one.go", filepath.Join(realDir, "b/one.go")))
+	// The list still names a deleted file, and one with a conflict twice.
+	heldFileList(ts.m, realDir)("a/one.go\x00a/one.go\x00b/one.go\x00gone/one.go\x00")
+	got, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"one.go"}, true)
+	noErr(t, err)
+	if got[0].Target != "a/one.go" {
+		t.Fatalf("one.go = %+v", got[0])
+	}
+}
+
+func TestAFolderThatCannotBeListedIsNotReadForEachQuestion(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	sum, realDir, _ := rawImageTask(t, ts)
+	noErr(t, exec.Command("git", "-C", realDir, "init", "-q").Run())
+	index := filepath.Join(realDir, ".git", "index")
+	noErr(t, os.WriteFile(index, []byte("broken"), 0o600))
+	failed := func() error {
+		_, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"x.txt"}, true)
+		return err
+	}
+	first := failed()
+	noErr(t, os.Remove(index))
+	if second := failed(); first == nil || !errors.Is(second, first) {
+		t.Fatalf("first %v, then %v", first, second)
+	}
+	setSession(ts.m, sum.ID, func(s *webSession) { s.edits = map[string]time.Time{filepath.Join(realDir, "notes.txt"): time.Now()} })
+	if err := failed(); err != nil {
+		t.Fatalf("after an edit: %v", err)
+	}
+}
+
+func TestNoFolderIsReadOnceTheServiceStops(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	noErr(t, ts.m.Shutdown(t.Context()))
+	if _, err := ts.m.filesUnder(t.Context(), t.TempDir(), time.Now()); !errors.Is(err, errShuttingDown) {
+		t.Fatalf("read after the stop: %v", err)
+	}
+}

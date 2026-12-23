@@ -758,6 +758,18 @@ export interface Worktrees {
   removed: RemovedWorktree[];
 }
 
+/** One path as the resolve route answers it. */
+export interface ResolvedFile {
+  path: string;
+  /** `path` itself is a readable file. */
+  exists: boolean;
+  kind: 'file' | 'directory' | 'unavailable';
+  /** The one file that a name or partial path means, when `path` itself is none. */
+  target?: string;
+  /** The Task's directory was not searched for this name: `searchFiles` does. */
+  search?: boolean;
+}
+
 export interface FileGrant {
   id: string;
   url: string;
