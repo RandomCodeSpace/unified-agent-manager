@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
@@ -134,17 +136,82 @@ func withFeatureFlag(env []string, flag string) []string {
 	return append(out, cliFeatureFlags+"="+flag)
 }
 
+const (
+	cliMissing = "GitHub Copilot CLI (copilot) is not installed or not on PATH"
+	// cliInstallCommand installs the CLI, and updates the one npm installed.
+	cliInstallCommand = "npm install -g " + copilotPackage
+	// minNodeMajor is the oldest Node.js the CLI's npm package supports
+	// (docs.github.com, "Installing GitHub Copilot CLI").
+	minNodeMajor = 22
+	// startAgain ends an error the browser shows with what makes the running
+	// service see a changed PATH.
+	startAgain = ", then start uam web again from that shell (uam web stop, then uam web)"
+)
+
 func resolveCopilot() (string, error) {
 	path, err := exec.LookPath("copilot")
 	if err != nil {
-		return "", errors.New("GitHub Copilot CLI (copilot) is not installed or not on PATH")
+		return "", errors.New(cliMissing + ". On the server, run " + cliInstallCommand + startAgain)
 	}
 	if nodeScript(path) {
 		if _, err := exec.LookPath("node"); err != nil {
-			return "", fmt.Errorf("%s is a Node.js script but node is not on PATH", path)
+			return "", fmt.Errorf("%s is a Node.js script but node is not on PATH. On the server, install Node.js %d or newer%s", path, minNodeMajor, startAgain)
 		}
 	}
 	return path, nil
+}
+
+// CheckSetup looks on PATH for the Copilot CLI and the Node.js its npm
+// package needs, for uam web to report at start. It returns what is missing
+// or too old and the steps that fix it, or "" when the CLI is ready.
+func CheckSetup(ctx context.Context) (problem string, fix []string) {
+	ctx, cancel := context.WithTimeout(ctx, webCheckTimeout)
+	defer cancel()
+	path, err := exec.LookPath("copilot")
+	missing := err != nil
+	fromNPM := !missing && nodeScript(path)
+	if missing || fromNPM {
+		if node := nodeProblem(ctx); node != "" {
+			problem = fmt.Sprintf("the GitHub Copilot CLI needs Node.js %d or newer, and %s", minNodeMajor, node)
+			fix = append(fix, fmt.Sprintf("Install Node.js %d or newer: https://nodejs.org/en/download", minNodeMajor))
+		}
+	}
+	if missing {
+		return cliMissing, append(fix, cliInstallCommand)
+	}
+	if problem != "" {
+		return problem, fix
+	}
+	installed, err := cliVersion(ctx, path)
+	switch {
+	case err != nil:
+		return err.Error(), nil
+	case !belowMinimum(installed):
+		return "", nil
+	case fromNPM:
+		fix = []string{cliInstallCommand}
+	default:
+		fix = []string{"copilot update"}
+	}
+	return fmt.Sprintf("the installed Copilot CLI %s is too old for this uam, which needs %s or newer", installed, minCLIVersion), fix
+}
+
+// nodeProblem says why the node on PATH cannot run the CLI's npm package, or
+// "" when it can or does not tell its version.
+func nodeProblem(ctx context.Context) string {
+	path, err := exec.LookPath("node")
+	if err != nil {
+		return "node is not on PATH"
+	}
+	version, err := runCLI(ctx, webCheckTimeout, path, "--version")
+	if err != nil {
+		return ""
+	}
+	major, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), ".")
+	if n, err := strconv.Atoi(major); err != nil || n >= minNodeMajor {
+		return ""
+	}
+	return "node is " + cleanText(version)
 }
 
 func nodeScript(path string) bool {
