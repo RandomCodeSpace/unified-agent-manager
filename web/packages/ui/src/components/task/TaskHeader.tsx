@@ -412,6 +412,8 @@ export const TaskHeader = memo(
                 className="h-8 max-w-md text-title"
                 onSave={(v) => void actions.rename(session.id, v)}
                 onCancel={actions.cancelRename}
+                onSuggest={actions.regenerateTitle && (() => actions.regenerateTitle!(session.id))}
+                suggesting={!!session.title_pending || !!actions.titling?.[session.id]}
               />
             ) : (
               <h1

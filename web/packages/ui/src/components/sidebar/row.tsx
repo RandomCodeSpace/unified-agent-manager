@@ -449,7 +449,9 @@ export const TaskRow = memo(function TaskRow({
               endRename();
               a.cancelRename();
             }}
-            className="h-7 min-w-0 flex-1"
+            onSuggest={a.regenerateTitle && (() => a.regenerateTitle!(s.id))}
+            suggesting={!!s.title_pending || !!a.titling?.[s.id]}
+            className="h-7"
             label="Thread name"
           />
         </div>
