@@ -14,7 +14,9 @@ import {
   todoOrigins,
   todoSections,
   todoTally,
+  todoTurns,
   todoWord,
+  turnList,
   turnSections,
   turnTally,
 } from '../src/lib/todos.ts';
@@ -371,6 +373,73 @@ test("a row's turn of origin is the first record holding it; a row no record hol
       ['t1', undefined],
     ],
   );
+});
+
+test("the turns that changed the list: one the provider began on its own is its prompt's, whose list is then the last kept", () => {
+  const timings = [
+    { id: 't1', user_item_id: 'u1', todo: { total: 2 } },
+    { id: 't2', user_item_id: 'u2' },
+    { id: 't2b', todo: { total: 1 } },
+    { id: 't2c', todo: { total: 3 } },
+    // It changed nothing: the list before it stands.
+    { id: 't2d', todo: {} },
+    // A wake is a turn of its own, before its prompt lands too.
+    { id: 't3', woke: [{ thread: 't', name: 'n', end: 'finished' }], todo: { total: 1 } },
+    { id: 't4', user_item_id: 'u4' },
+  ];
+  assert.deepEqual(
+    todoTurns(timings).map((t) => [t.timing.id, t.kept.id]),
+    [
+      ['t1', 't1'],
+      ['t2', 't2c'],
+      ['t3', 't3'],
+    ],
+  );
+  assert.deepEqual(todoTurns(), []);
+  // The oldest turn held can be one whose prompt's turn is gone.
+  assert.deepEqual(
+    todoTurns([{ id: 'b', todo: { total: 1 } }]).map((t) => t.timing.id),
+    ['b'],
+  );
+});
+
+test("a turn's list holds the rows it changed, and is partial once a row that was there before it is not in it", () => {
+  const at = (h) => `2026-01-01T${h}:00Z`;
+  const turn = (id, from, to) => ({
+    timing: { id, started_at: at(from), ended_at: at(to) },
+    kept: { id, started_at: at(from), ended_at: at(to) },
+  });
+  const rec = (id, to, todos, extra = {}) => ({ timing_id: id, ended_at: at(to), todos, counts: {}, ...extra });
+  const [first, second, third] = [
+    turn('t1', '10:00', '10:30'),
+    turn('t2', '11:00', '11:30'),
+    turn('t3', '12:00', '12:30'),
+  ];
+  const history = {
+    live: null,
+    turns: [
+      rec('t1', '10:30', [row('a', 'done'), row('b', 'pending')], { counts: { omitted: 3 } }),
+      rec('t2', '11:30', [row('b', 'blocked')]),
+      rec('t3', '12:30', [row('a', 'pending'), row('b', 'done'), row('c', 'done')]),
+    ],
+  };
+  // The first turn wrote the list: what a later one added was not there yet.
+  assert.deepEqual(turnList(first, history), {
+    todos: history.turns[0].todos,
+    omitted: 3,
+    partial: false,
+  });
+  // Row a, of the turn before, was left as it was; the third turn changed every row there was.
+  assert.equal(turnList(second, history).partial, true);
+  assert.equal(turnList(third, history).partial, false);
+  // Without a record of its own a row says when it came: one from before the turn was there, one from after it was not.
+  const live = (extra) => ({ ...history, live: view([row('x', 'pending', extra)]) });
+  assert.equal(turnList(first, live({ created_at: at('09:00') })).partial, true);
+  assert.equal(turnList(first, live({ changed_at: at('09:00') })).partial, true);
+  assert.equal(turnList(first, live({ created_at: at('11:10'), changed_at: at('11:20') })).partial, false);
+  assert.equal(turnList(first, live({})).partial, false);
+  // A turn whose record is gone has no list.
+  assert.equal(turnList(turn('t0', '08:00', '08:30'), history), undefined);
 });
 
 test("a row's detail: the rows it waits on and unblocks, and its history from the records then the live list", () => {

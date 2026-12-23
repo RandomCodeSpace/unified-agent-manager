@@ -393,7 +393,7 @@ export interface TodoView {
   now?: string;
 }
 
-/** A turn's todo list as uam kept it when the turn ended: the rows it changed and those still open, at most 50 (`counts.omitted` past them), each with the name its subagent had then. */
+/** A turn's todo list as uam kept it when the turn ended: the rows it added or changed, open work first, at most 50 (`counts.omitted` past them), each with the name its subagent had then. */
 export interface TurnTodos {
   timing_id: string;
   ended_at: string;

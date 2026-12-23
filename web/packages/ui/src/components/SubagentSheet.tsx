@@ -1,6 +1,6 @@
 import { useApi } from '../ApiContext';
 import { flushSync } from 'react-dom';
-import { HistoryAnchor } from './HistoryAnchor';
+import { HistoryAnchor, historyRow, placeOf, showPlace, type Place } from './HistoryAnchor';
 import { windowInteractions } from '../lib/transcript';
 import { BodyNotice, useDetailAgent, useItemBody } from './Details';
 import { ArrowLeft, Check, ChevronDown, Copy, CornerUpLeft, Square, X } from 'lucide-react';
@@ -86,6 +86,9 @@ import {
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
 const BOTTOM_SLACK = 32;
 const NO_ITEMS: Item[] = [];
+
+/** The place each subagent's transcript was left at, by Thread and subagent, for the life of the page. One left where it opens has none. */
+const places = new Map<string, Place>();
 
 /** Whether the view is within reach (two screens, 200px to 1000px) of the window's `direction` edge. */
 function nearEdge(el: HTMLElement, direction: 'older' | 'newer'): boolean {
@@ -992,8 +995,11 @@ export function AgentTranscriptView({
   const { dispatch } = useApp();
   const scroller = useRef<HTMLDivElement>(null);
   const live = subagent.status === 'running';
+  // The place to come back to, until the view is there.
+  const placeKey = `${sessionId} ${subagent.id}`;
+  const [returning, setReturning] = useState(() => places.get(placeKey));
   // A running one follows its output; a finished one opens at the top of what is held.
-  const atBottom = useRef(live);
+  const atBottom = useRef(live && !returning);
   const [attempt, setAttempt] = useState(0);
   const detail = useDetailAgent(subagent.id, open);
   const transcript = detail.compact ? detail.agent : legacyTranscript;
@@ -1235,6 +1241,41 @@ export function AgentTranscriptView({
     return () => cancelAnimationFrame(frame);
   }, [seeking, items, transcript?.loading, transcript?.error, detail.agent?.page, detail.agent?.pageError]);
 
+  // Back where the reader left it: at once when the row is held, else once the pages up to it are read (`read`). A
+  // place that is gone, a failed read or the reader scrolling meanwhile lets it go.
+  const returnToPlace = useEffectEvent((read: boolean) => {
+    const el = scroller.current;
+    if (!returning || !el || !transcript || transcript.loading || detail.agent?.page) return;
+    const row = userAt.current ? null : historyRow(el, returning.id);
+    const failed = !!transcript.error || !!detail.agent?.pageError;
+    if (!row && !failed && !userAt.current && detail.compact && detail.agent?.before) {
+      if (read) loadOlder();
+      return;
+    }
+    setReturning(undefined);
+    if (row) showPlace(el, el.querySelector<HTMLElement>('[data-history-window]') ?? row, row, returning.offset);
+    else if (live && !userAt.current) {
+      atBottom.current = true;
+      el.scrollTop = el.scrollHeight;
+    }
+  });
+  useLayoutEffect(() => {
+    if (!returning) return;
+    returnToPlace(false);
+    const frame = requestAnimationFrame(() => returnToPlace(true));
+    return () => cancelAnimationFrame(frame);
+  }, [returning, items, transcript?.loading, transcript?.error, detail.agent?.page, detail.agent?.pageError]);
+  const keepPlace = useEffectEvent((el: HTMLElement | null) => {
+    const home = !el || (live ? atBottom.current : el.scrollTop < 1);
+    const place = returning ?? (home ? undefined : placeOf(el));
+    if (place) places.set(placeKey, place);
+    else places.delete(placeKey);
+  });
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    return () => keepPlace(el);
+  }, []);
+
   // Its live line names the step in the words its row in Agents shows.
   const step = agentNow(useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '');
   const visibleInteractions = detail.compact
@@ -1281,7 +1322,7 @@ export function AgentTranscriptView({
           itemIds={detail.compact ? items.map((item) => item.id) : undefined}
           knownIds={detail.agent?.index?.map((item) => item.id)}
           resetKey={`${detail.store?.value.epoch}:${windowReset}`}
-          className="flex flex-col gap-4"
+          className={cn('flex flex-col gap-4', returning && 'invisible')}
         >
           <LiveNowContext value={step}>
             <AgentItems

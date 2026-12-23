@@ -59,7 +59,7 @@ function chips() {
       .filter((row) => !end || row.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING)
       .at(-1);
   };
-  return screen.queryAllByRole('button', { name: /in this turn/ }).map((chip) => ({
+  return screen.queryAllByRole('button', { name: /asides? in this turn/ }).map((chip) => ({
     chip,
     item: (
       chip.closest('[data-history-anchor]:not([data-history-anchor^="turn-head-"])') ??

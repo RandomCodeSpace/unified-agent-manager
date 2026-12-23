@@ -484,15 +484,18 @@ export const Task = memo(
     if (workSheet && (sidePanelInline || !workShown)) setWorkSheet(null);
     const leaveWorkSheet = useCallback(() => setWorkSheet((s) => s && { open: false }), []);
     const [seek, setSeek] = useState<{ section: WorkSection; n: number } | null>(null);
+    const openColumn = useCallback(() => {
+      if (sidePanelInline) {
+        closeSidePanels();
+        setColumnOpen(true);
+      } else setWorkSheet({ open: true });
+    }, [sidePanelInline, closeSidePanels, setColumnOpen]);
     const openSection = useCallback(
       (section: WorkSection) => {
-        if (sidePanelInline) {
-          closeSidePanels();
-          setColumnOpen(true);
-        } else setWorkSheet({ open: true });
+        openColumn();
         setSeek((x) => ({ section, n: (x?.n ?? 0) + 1 }));
       },
-      [sidePanelInline, closeSidePanels, setColumnOpen],
+      [openColumn],
     );
     useEffect(() => {
       if (!seek) return;
@@ -573,6 +576,10 @@ export const Task = memo(
                       onOutput={(output) => {
                         leaveWorkSheet();
                         panels.showOutput(output);
+                      }}
+                      onTodos={(turn) => {
+                        todos.onEarlierOpen({ ...todos.earlierOpen, asked: turn });
+                        openColumn();
                       }}
                     >
                       <GitLabItemsContext.Provider value={gitlabItems}>

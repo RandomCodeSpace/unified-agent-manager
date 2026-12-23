@@ -196,6 +196,8 @@ interface ScopeActions {
   seek: (run: Omit<Seek, 'n'>) => void;
   /** Opens a background command's output in the command output panel. */
   output: (output: CommandOutput) => void;
+  /** Shows the todos a turn left, by its timing's id, in the work column. */
+  todos: (turn: string) => void;
 }
 
 class ScopeStore {
@@ -295,6 +297,7 @@ export function SubagentScope({
   onJumpToReply,
   onShow,
   onOutput,
+  onTodos,
   children,
 }: Readonly<{
   session: SessionDetail;
@@ -305,6 +308,7 @@ export function SubagentScope({
   onJumpToReply: (key: string) => void;
   onShow: (agentId: string) => void;
   onOutput?: (output: CommandOutput) => void;
+  onTodos?: (turn: string) => void;
   children: ReactNode;
 }>) {
   const [stops, stopNow] = useStops(session.id, session.subagents);
@@ -381,9 +385,9 @@ export function SubagentScope({
   );
   const [store] = useState(() => new ScopeStore(data));
   useLayoutEffect(() => store.set(data), [store, data]);
-  const handlers = useRef({ onLocate, onJumpToReply, onShow, onOutput, ask: stopConfirm.ask });
+  const handlers = useRef({ onLocate, onJumpToReply, onShow, onOutput, onTodos, ask: stopConfirm.ask });
   useLayoutEffect(() => {
-    handlers.current = { onLocate, onJumpToReply, onShow, onOutput, ask: stopConfirm.ask };
+    handlers.current = { onLocate, onJumpToReply, onShow, onOutput, onTodos, ask: stopConfirm.ask };
   });
   const [value] = useState(() => {
     const request = (to: SheetTo | null) => setSheet((r) => ({ to, n: (r?.n ?? 0) + 1 }));
@@ -410,6 +414,7 @@ export function SubagentScope({
           request(null);
           handlers.current.onOutput?.(output);
         },
+        todos: (turn: string) => handlers.current.onTodos?.(turn),
       } satisfies ScopeActions,
     };
   });

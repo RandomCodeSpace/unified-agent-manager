@@ -80,7 +80,7 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
 }
 
 /** A wake, pipeline delivery or peer starts its own turn, even before its prompt arrives. */
-const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
+export const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
 
 const folded = new WeakMap<TurnTiming, { tail: TurnTiming[]; out: TurnTiming }>();
 const sum = (
@@ -99,7 +99,7 @@ const sum = (
 /**
  * A prompt's turn with the ended turns the provider began on its own after it (a background subagent's result: no
  * user message, so the same visible turn) folded in: its end, pauses and model calls run to the last of them, so its
- * duration is the time the owner waited. One still working is not folded until it ends. The same object comes back
+ * duration is the time the owner waited, and its todo list is the last they kept. One still working is not folded until it ends. The same object comes back
  * while nothing changed, so memoized rows keep their props.
  */
 export function turnWithFollowUps(timings: TurnTiming[], timing: TurnTiming | undefined): TurnTiming | undefined {
@@ -126,6 +126,7 @@ export function turnWithFollowUps(timings: TurnTiming[], timing: TurnTiming | un
     nano_aiu: sum(all, 'nano_aiu'),
     premium_cost: sum(all, 'premium_cost'),
     model: timing!.model || last.model,
+    todo: all.filter((t) => t.todo?.total).at(-1)?.todo,
   };
   folded.set(timing!, { tail, out });
   return out;

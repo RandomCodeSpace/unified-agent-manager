@@ -1,6 +1,18 @@
 // The reader's place in each Thread: leaving one and coming back shows it where it was left, and at its end only if it was left there.
 import type { Page } from '@playwright/test';
-import { conversation, expect, send, startThread, test, threadState, type Model, type Project } from './harness';
+import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
+import {
+  conversation,
+  expect,
+  newThread,
+  openHome,
+  send,
+  startThread,
+  test,
+  threadState,
+  type Model,
+  type Project,
+} from './harness';
 import { expectPinned, frames, gap, offsetOf, settledScrollTop, threadId, topItem } from './transcript-helpers';
 
 const TURNS = 16;
@@ -96,4 +108,64 @@ test('a Thread comes back where it was left, also in its older history, and at i
   await show(page, url, said(91, 30));
   await expectPinned(page);
   await expect(jump).toHaveCount(0);
+});
+
+test("a subagent's view comes back where it was left, after the Thread and after another Thread", async ({
+  page,
+  project,
+  model,
+}) => {
+  const task = { name: 'reader', description: 'Read', prompt: 'Read the log', agent_type: 'general-purpose' };
+  delegate(
+    model,
+    { userMessage: 'delegate the log' },
+    [[{ id: 'call_task', name: 'task', arguments: task }], 'Reader is at work.'],
+    'reader',
+    'The log is read.',
+  );
+  script(model, subagentAsked('Read the log'), [
+    [{ id: 'call_sub', name: 'bash', arguments: { command: 'echo log', description: 'Read' } }],
+    reply(7, 60),
+  ]);
+  model.reply('the other thread', reply(90));
+  await openHome(page);
+  await newThread(page, project);
+  await pickMode(page, 'Allow all');
+  await send(page, 'delegate the log');
+  await expect(conversation(page).getByText('The log is read.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const open = async () => {
+    await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
+    await agentRow(page, 'reader', /^(completed|idle)$/).click();
+  };
+  const view = page.getByRole('region', { name: /^Transcript of / });
+  const line = view.getByText(said(7, 30), { exact: true });
+  const at = async () => Math.round((await line.boundingBox())!.y);
+
+  await open();
+  await expect(line).toBeAttached();
+  await view.hover();
+  await page.mouse.wheel(0, 900);
+  await expect(line).toBeInViewport();
+  let place = await at();
+  // The wheel's scroll has come to rest.
+  await expect
+    .poll(async () => {
+      const was = place;
+      place = await at();
+      return place - was;
+    })
+    .toBe(0);
+  await page.goBack();
+  await expect(view).toHaveCount(0);
+  await agentRow(page, 'reader', /^(completed|idle)$/).click();
+  await expect.poll(at).toBe(place);
+
+  const agent = new URL(page.url()).hash;
+  await newThread(page, project);
+  await send(page, 'the other thread');
+  await expect(conversation(page).getByText(said(90, 30), { exact: true })).toBeAttached();
+  await page.evaluate((hash) => (location.hash = hash), agent);
+  await expect(line).toBeAttached();
+  await expect.poll(at).toBe(place);
 });

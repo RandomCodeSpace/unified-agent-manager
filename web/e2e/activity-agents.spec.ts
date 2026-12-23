@@ -287,13 +287,11 @@ test("a later turn's todo count holds only the rows it changes, as Earlier turns
   await send(page, 'close the fix');
   await expect(conv.getByText('Fix closed.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  // Each earlier turn keeps its own count: the docs turn counts only the row it changed, not the rows left open.
+  // Each turn keeps its own count: the docs turn counts only the row it changed, not the rows left open.
   await todos.getByRole('button', { name: /^Earlier turns/ }).click();
+  await expect(todos.getByRole('button', { name: /^Turn at .*, “add the docs step”: 1 of 1 done$/ })).toBeVisible();
   await expect(
-    todos.getByRole('button', { name: /^Turn at .*, “add the docs step”: 1 of 1 done\. Show the todo history$/ }),
-  ).toBeVisible();
-  await expect(
-    todos.getByRole('button', { name: /^Turn at .*, “start the list”: 1 of 3 done, 2 to do\. Show the todo history$/ }),
+    todos.getByRole('button', { name: /^Turn at .*, “start the list”: 1 of 3 done, 2 to do$/ }),
   ).toBeVisible();
 });
 
