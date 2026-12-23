@@ -31,6 +31,10 @@ request ID when retrying a prompt. Treat uncertain delivery as unresolved
 and inspect the Thread before issuing fresh work.
 See [[guide/conversation#Prompt delivery]].
 
+`POST /api/sessions` takes a `request_id`, a UUID, too. The Thread keeps it,
+so the same request answers with the same Thread, also after a restart of the
+service. [[guide/scripts|`uam thread`]] uses this API from the command line.
+
 Treat file preview URLs as credentials. See [[guide/running-the-service#File links]]
 for the difference between HTTP and HTTPS file access.
 

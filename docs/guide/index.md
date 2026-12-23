@@ -35,6 +35,7 @@ See [[guide/limitations]] before relying on it across logout or restart.
 ## More ways to work
 
 - [[guide/agents-and-automation]] covers subagents, messages and routines.
+- [[guide/scripts]] starts and follows Threads from a shell, cron or CI.
 - [[guide/usage-and-budgets]] explains limits, credits and cost estimates.
 - [[guide/spec-tools]] guides a Thread through Spec Kit or OpenSpec steps.
 - [[guide/settings]] covers preferences.

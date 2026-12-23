@@ -138,6 +138,7 @@ required.
 | `uam web stop` | Stop UAM and the Copilot sessions it runs |
 | `uam web service remove` | Stop UAM starting at boot |
 | `uam web token set` | Set the access token from standard input |
+| `uam thread --help` | [Start and follow Threads from a script](docs/guide/scripts.md) |
 | `uam version` | Print the version |
 | `uam help` | Show help |
 
