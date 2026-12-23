@@ -23,9 +23,13 @@ export function findIssues(issues: readonly OpenIssue[], query: string): readonl
   return issues.filter((i) => [`#${i.number}`, i.title, ...(i.labels ?? [])].some((t) => t.toLowerCase().includes(q)));
 }
 
-/** How many of the `chosen` issues' Threads wait to start, as the line says it: '' when each has a place (Settings: Threads that work at the same time), or for one, whose own page says it. */
+/**
+ * How many of the `chosen` issues' Threads wait to start, as the line says it: '' when each has a place (Settings:
+ * Threads that work at the same time), or for one, whose own page says it. What takes a place is the service's rule
+ * (takesPlace in thread_limit.go): a turn that runs or is on its way, not a page that opens a conversation.
+ */
 export function issuesWaitText(chosen: number, limit: number, sessions: readonly SessionSummary[]): string {
-  const works = sessions.filter((s) => s.state === 'starting' || s.state === 'working').length;
+  const works = sessions.filter((s) => s.state === 'working' || s.sending || s.setup_started_at).length;
   const waits = chosen - Math.max(limit - works, 0);
   if (!limit || chosen < 2 || waits < 1) return '';
   const who = waits === chosen ? `these ${waits} wait` : `${waits} of these ${waits === 1 ? 'waits' : 'wait'}`;

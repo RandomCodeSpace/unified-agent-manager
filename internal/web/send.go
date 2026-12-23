@@ -501,6 +501,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.ciLoop.Rounds = 0
 	}
 	s.setBase(StateWorking, "")
+	s.starting = false // it works from here
 	// Only an owner's action newer than the Stop gets here while it holds,
 	// and lifts it. What uam sends by itself lifts nothing.
 	var lift stopLift

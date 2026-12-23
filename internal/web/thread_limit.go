@@ -293,7 +293,11 @@ func (m *Manager) holdHeadLocked(s *webSession) {
 func (m *Manager) releasePlace(s *webSession) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s.starting = false
+	if s.starting {
+		before := m.summaryLocked(s)
+		s.starting = false
+		m.changedLocked(s, before)
+	}
 	m.startWaitingLocked()
 }
 

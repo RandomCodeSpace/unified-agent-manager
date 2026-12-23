@@ -6,7 +6,7 @@ import { effortLabel } from '../../lib/composer';
 import { waitingWhy } from '../../lib/tasks';
 import { peerText } from '../../lib/transcript';
 import { QueuedExtras } from '../Attachments';
-import { Summary } from '../common';
+import { Summary, useApp } from '../common';
 import { Button } from '../ui/button';
 import { Collapse, usePresence } from '../ui/collapse';
 import { AlertDialog, useConfirm } from '../ui/dialog';
@@ -36,6 +36,7 @@ export function ComposerQueue({
   action: (label: string, op: () => Promise<unknown>) => Promise<void>;
 }>) {
   const api = useApi();
+  const { openAccount } = useApp();
   // Cancelling a queued prompt or clearing the queue loses its text, so each is confirmed first (DESIGN.md Confirmations).
   const discard = useConfirm<
     { kind: 'one'; id: string; text: string; label: string } | { kind: 'all'; count: number }
@@ -98,7 +99,17 @@ export function ComposerQueue({
                     {paused ? 'Paused' : session.setup_started_at ? 'Sent after the setup' : 'Sent after compacting'}
                   </span>
                 )}
-                {waiting && (
+                {waiting?.reason === 'account' && openAccount && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-6"
+                    onClick={() => openAccount(session.provider || 'copilot')}
+                  >
+                    Sign in
+                  </Button>
+                )}
+                {waiting && waiting.reason !== 'account' && (
                   <Button
                     size="sm"
                     variant="secondary"

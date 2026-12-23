@@ -243,6 +243,7 @@ func (m *Manager) drain(s *webSession) {
 	s.refused = false
 	if head.CompactFirst {
 		s.starting = true
+		m.changedLocked(s, before)
 		m.mu.Unlock()
 		defer m.releasePlace(s)
 		m.compactFirst(s, head)

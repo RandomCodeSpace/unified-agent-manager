@@ -126,14 +126,16 @@ comes, so more Threads than the limit can work for a while. UAM never
 stops work that has begun. Subagents and background commands do not count,
 but the [[guide/git-and-gitlab#Worktree setup|setup of a new worktree]] does.
 A Thread that is stopped, over its budget or signed out, or whose queue is
-paused, is skipped.
+paused, is skipped. For one that is signed out, **Sign in** takes the place
+of **Start now**.
 
 To start a Thread after another one, choose **Start now → After** below
 the composer of the new Thread. UAM lists the Threads of the same Project
 that have not finished. The new Thread begins once the other one has ended
 its turn, with nothing queued and no background work. If the other Thread
 fails or you stop, archive or delete it, the new one keeps waiting and
-says so. Choose **Start now**, or continue the other Thread.
+says so. Choose **Start now**, or continue the other Thread. If you remove
+the waiting message, your next one no longer waits for the other Thread.
 
 A restart of UAM keeps the waiting Threads and their order. While a
 [[guide/running-the-service#Restart UAM|planned restart]] is pending, no

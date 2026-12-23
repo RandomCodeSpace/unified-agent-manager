@@ -1,6 +1,6 @@
 // Threads that wait to start: the row, the header and the queue strip say so once, with why and Start now; the draft's choice
 // to start after another Thread; and the limit in Settings.
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type WaitingToStart } from '../../src/api';
 import * as data from '../../src/mock/data';
@@ -47,6 +47,15 @@ describe('a Thread that waits to start', () => {
     expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
   });
 
+  test('signed out, offers the sign-in in place of a start that cannot work', async () => {
+    seedWaiting({ reason: 'account' });
+    const { user } = await openTask('t-chart');
+    expect(await screen.findByText('Its account is signed out')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+  });
+
   test('is not paused when a paused message waits behind its own', async () => {
     seedWaiting({ reason: 'limit', limit: 1 }, { queue_paused: true });
     await openTask('t-chart');
@@ -89,6 +98,25 @@ describe('the start of a new Thread', () => {
     await user.click(screen.getByRole('button', { name: /^Start: after/ }));
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: 'Now' }));
     expect(await send(2)).not.toHaveProperty('start_after');
+  });
+
+  test('is now again once the chosen Thread is deleted', async () => {
+    const seed = data.seed();
+    vi.spyOn(data, 'seed').mockReturnValue(seed);
+    const create = vi.spyOn(api, 'createSession').mockRejectedValue(new Error('refused'));
+    const { user, mock } = await draft(/unified-agent-manager/);
+    await user.click(screen.getByRole('button', { name: 'Start: now' }));
+    const chosen = within(await screen.findByRole('menu')).getAllByRole('menuitemradio')[1];
+    const title = chosen.textContent!;
+    await user.click(chosen);
+    await screen.findByRole('button', { name: `Start: after ${title}` });
+    const { id } = seed.tasks.find((t) => (t.name || t.title) === title)!;
+    act(() => mock.broadcast('session_removed', { session_id: id }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: `Start: after ${title}` })).toBeNull());
+    await user.type(composer(), 'Go');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.lastCall![0]).not.toHaveProperty('start_after');
   });
 
   test('is not offered in a Project where nothing works', async () => {

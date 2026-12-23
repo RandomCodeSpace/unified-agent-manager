@@ -36,12 +36,15 @@ export function useOpenIssues({
   project,
   place,
   setPlace,
+  after,
   onStart,
   onNotice,
 }: {
   project: Project;
   place: ThreadPlace;
   setPlace: (place: ThreadPlace) => void;
+  /** The Thread they all start after, '' for none: beside the composer it says that they wait. */
+  after: string;
   onStart: StartIssue;
   /** Says what failed after the owner left the page. */
   onNotice: (text: string) => void;
@@ -147,7 +150,7 @@ export function useOpenIssues({
     starting,
     /** UAM picked the worktree each of several issues gets. */
     worktreeEach: !!ownPlace && chosen.length > 1,
-    waits: issuesWaitText(chosen.length, settings.thread_limit ?? 0, sessions),
+    waits: after ? '' : issuesWaitText(chosen.length, settings.thread_limit ?? 0, sessions),
     /** The owner picks the place: it stays as picked. */
     keepPlace: () => setOwnPlace(null),
   };

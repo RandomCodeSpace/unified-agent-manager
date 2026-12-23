@@ -77,6 +77,7 @@ func waitWorks(t *testing.T, m *Manager, sums ...SessionSummary) {
 			got := m.sessions[s.ID]
 			return got.state() == StateWorking && !got.starting && got.queueSending == nil && got.shownWaiting == (WaitingToStart{})
 		})
+		quiet(m, s.ID) // the send has returned
 	}
 }
 

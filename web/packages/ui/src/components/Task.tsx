@@ -4,6 +4,7 @@ import {
   lazy,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -82,7 +83,7 @@ import { SpecContext, SpecProvider, useSpec } from './spec/useSpec';
 import { TaskColumns } from './ui/side-panel';
 import { TaskSidePanels, useTaskSidePanels } from './task/TaskSidePanels';
 import { useTaskHistory } from './task/useTaskHistory';
-import { useTaskActions } from './taskActions';
+import { TaskList, useTaskActions } from './taskActions';
 import { Button } from './ui/button';
 import { Sheet } from './ui/dialog';
 import { cn } from '../lib/cn';
@@ -987,6 +988,9 @@ export function NewTaskPane({
   const placed = placeable && place.mode !== 'current';
   // The Thread it starts after; '' starts it at once.
   const [after, setAfter] = useState('');
+  const { sessions } = useContext(TaskList);
+  // The service refuses one that is gone, so the choice goes with it.
+  if (after && !sessions.some((s) => s.id === after && s.stage !== 'archived')) setAfter('');
   // The @ picker lists the branch the Thread will run on.
   const filesBase = !placed
     ? undefined
@@ -1004,6 +1008,7 @@ export function NewTaskPane({
     project,
     place,
     setPlace,
+    after,
     onStart: (first, issue) => onSend(project.id, placeIn(first), issue),
     onNotice,
   });
