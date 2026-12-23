@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +18,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-// The failed-pipeline loop (Settings › ci_fix_loop) sends a Thread's failed
+// The failed-pipeline loop (Settings › ci_fix_loop, or a Thread's Ship,
+// ship.go) sends a Thread's failed
 // pipeline back to it as a uam turn: the failing job names and the end of
 // their logs. GitLab pipelines come from the GitLab monitor; GitHub Actions
 // runs are read with gh. See docs/guide/agents-and-automation.md "Failed
@@ -61,7 +64,7 @@ func cloneCILoop(c *store.WebCILoop) *store.WebCILoop {
 // holds mu.
 func (m *Manager) ciBlockedLocked(s *webSession) string {
 	switch {
-	case !m.settings.CIFixLoop:
+	case !m.settings.CIFixLoop && (s == nil || !s.shipping()):
 		return "off"
 	case s != nil && s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds:
 		return "rounds used"
@@ -113,9 +116,20 @@ func (m *Manager) queueCIRound(id string, f ciFailure) bool {
 	if m.ciBlockedLocked(s) != "" || ciSentLocked(s, f.key) {
 		return false
 	}
+	return m.queueRoundLocked(s, f.key, "ci_rounds", func(round int) (string, store.TurnCI, string, string) {
+		f.note.Round, f.note.Of = round, maxCIRounds
+		return ciPrompt(f), f.note, shipFixing, ""
+	})
+}
+
+// queueRoundLocked queues a round as a uam turn in s: it counts against
+// maxCIRounds, key ("" for none) is remembered as sent, and a Ship of s moves
+// to the state and reason compose gives with the round's message and note.
+// counter counts it. The caller holds mu and checked that a round may start.
+func (m *Manager) queueRoundLocked(s *webSession, key, counter string, compose func(round int) (text string, note store.TurnCI, state, reason string)) bool {
 	reqID, err := newUUID()
 	if err != nil {
-		log.Warn("ci loop: generate request id", "session", id, "error", err)
+		log.Warn("generate a round's request id", "session", s.id, "error", err)
 		return false
 	}
 	before := m.summaryLocked(s)
@@ -123,17 +137,21 @@ func (m *Manager) queueCIRound(id string, f ciFailure) bool {
 		s.ciLoop = &store.WebCILoop{}
 	}
 	s.ciLoop.Rounds++
-	s.ciLoop.Sent = append(s.ciLoop.Sent, f.key)
-	s.ciLoop.Sent = s.ciLoop.Sent[max(0, len(s.ciLoop.Sent)-maxCISent):]
-	f.note.Round, f.note.Of = s.ciLoop.Rounds, maxCIRounds
-	note := f.note
-	s.queue = append(s.queue, QueuedPrompt{RequestID: ciRequestPrefix + reqID, Text: ciPrompt(f), QueuedAt: m.now(),
+	if key != "" {
+		s.ciLoop.Sent = append(s.ciLoop.Sent, key)
+		s.ciLoop.Sent = s.ciLoop.Sent[max(0, len(s.ciLoop.Sent)-maxCISent):]
+	}
+	text, note, state, reason := compose(s.ciLoop.Rounds)
+	if s.shipping() {
+		s.ship.State, s.ship.Reason = state, reason
+	}
+	s.queue = append(s.queue, QueuedPrompt{RequestID: ciRequestPrefix + reqID, Text: text, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, ci: &note})
 	s.queueChanged = true
 	m.persistLocked(s)
 	m.changedLocked(s, before)
 	m.kickDrainLocked(s)
-	m.count("ci_rounds")
+	m.count(counter)
 	return true
 }
 
@@ -169,16 +187,17 @@ func ciTail(text string) string {
 }
 
 // sendGitLabFailure sends a failed GitLab pipeline of the Thread id back to
-// it. The caller holds gitlab.work and read state just now.
-func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGate, state GitLabPipelineState) {
+// it, and reports whether it did. The caller holds gitlab.work and read state
+// just now.
+func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGate, state GitLabPipelineState) bool {
 	// head: the monitor follows a branch HEAD UAM did not commit, which may be
 	// someone else's work; like auto-investigate, only UAM's own commits.
 	if state.head || state.pipelineID > 0 || state.Pipeline == nil || state.Pipeline.Status != "failed" || state.Commit == nil || gitLabInfraOnly(state.Jobs) {
-		return
+		return false
 	}
 	key := fmt.Sprintf("gitlab:%s/%s:%d", gate.Host, gate.Path, state.Pipeline.ID)
 	if !m.ciWanted(id, key) {
-		return
+		return false
 	}
 	f := ciFailure{key: key, note: store.TurnCI{Pipeline: fmt.Sprintf("#%d", state.Pipeline.ID), URL: state.Pipeline.WebURL, Branch: state.Commit.Branch}}
 	for _, job := range state.Jobs {
@@ -197,12 +216,13 @@ func (m *Manager) sendGitLabFailure(ctx context.Context, id string, gate glabGat
 		}
 		f.logs = append(f.logs, ciJobLog{name: job.Name, tail: ciTail(trace.Text)})
 	}
-	m.queueCIRound(id, f)
+	return m.queueCIRound(id, f)
 }
 
 // githubLoop reads GitHub Actions every minute (gitHubCIPass), and every
 // other minute the review comments and merge state of both hosts' pull and
-// merge requests (reviewPass).
+// merge requests (reviewPass). A Ship that moves is read every minute, and
+// at once when its Thread's turn ends (shipPass).
 func (m *Manager) githubLoop() {
 	pass := 0
 	timer := time.NewTimer(5 * time.Second)
@@ -211,11 +231,16 @@ func (m *Manager) githubLoop() {
 		select {
 		case <-m.ctx.Done():
 			return
+		case <-m.review.wake:
+			m.shipPass(m.ctx)
+			continue
 		case <-timer.C:
 		}
 		m.gitHubCIPass(m.ctx)
 		if pass++; pass%2 == 1 {
 			m.reviewPass(m.ctx)
+		} else {
+			m.reviewThreads(m.ctx, (*webSession).shipMoves)
 		}
 		timer.Reset(time.Minute)
 	}
@@ -293,23 +318,38 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	if err != nil || !validGitLabSHA(sha) || strings.TrimSpace(head) != sha {
 		return
 	}
+	_, err = m.gitHubFailedRuns(ctx, id, dir, repo, branch, sha)
+	if err != nil {
+		log.Debug("ci loop: runs not read", "session", id, "error", err)
+	}
+}
+
+// errRunsGoing is gitHubFailedRuns before every run has finished.
+var errRunsGoing = errors.New("the runs have not finished")
+
+// gitHubFailedRuns sends the failed Actions runs of sha, the pushed commit
+// of branch checked out in dir, back to the Thread id, and reports whether it
+// did.
+func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, sha string) (bool, error) {
 	done := dir + "\n" + sha
 	if m.ciDone(done) {
-		return
+		return false, nil
 	}
 	out, err := m.runGH(ctx, dir, "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
 	var runs []gitHubRun
-	if err != nil || json.Unmarshal([]byte(out), &runs) != nil {
-		log.Debug("ci loop: gh run list failed", "session", id, "error", err)
-		return
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal([]byte(out), &runs); err != nil {
+		return false, fmt.Errorf("gh run list: %w", err)
 	}
 	if len(runs) == 0 {
 		// No Actions for this commit: ask again after the settle interval only.
 		m.ciMarkDone(done, true)
-		return
+		return false, nil
 	}
 	if slices.ContainsFunc(runs, func(r gitHubRun) bool { return r.Status != "completed" }) {
-		return
+		return false, errRunsGoing
 	}
 	var failed []gitHubRun
 	var keys []string
@@ -322,7 +362,7 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	key := "github:" + sha + ":" + strings.Join(keys, ",")
 	if len(failed) == 0 || !m.ciWanted(id, key) {
 		m.ciMarkDone(done, len(failed) == 0 || m.ciSent(id, key))
-		return
+		return false, nil
 	}
 	f := ciFailure{key: key, note: store.TurnCI{Pipeline: fmt.Sprintf("#%d", failed[0].ID), URL: failed[0].URL, Branch: branch}}
 	for _, r := range failed {
@@ -338,9 +378,11 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 		}
 		f.logs = append(f.logs, ciJobLog{name: clipRunes(displaytext.Sanitize(r.Workflow), 80), tail: ciTail(text)})
 	}
-	if m.queueCIRound(id, f) {
-		m.ciMarkDone(done, true)
+	if !m.queueCIRound(id, f) {
+		return false, nil
 	}
+	m.ciMarkDone(done, true)
+	return true, nil
 }
 
 // originDefaultBranch is origin's default branch as the local refs record
@@ -385,6 +427,13 @@ func (m *Manager) ciDone(key string) bool {
 	m.ci.mu.Lock()
 	defer m.ci.mu.Unlock()
 	return m.now().Sub(m.ci.done[key]) < gitLabSettleAfter
+}
+
+// ciForget has the runs of the commits pushed from dir read again.
+func (m *Manager) ciForget(dir string) {
+	m.ci.mu.Lock()
+	defer m.ci.mu.Unlock()
+	maps.DeleteFunc(m.ci.done, func(key string, _ time.Time) bool { return strings.HasPrefix(key, dir+"\n") })
 }
 
 func (m *Manager) ciMarkDone(key string, done bool) {

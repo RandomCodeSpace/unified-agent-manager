@@ -158,6 +158,13 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 	if to != StageActive {
 		// Pinning is for active Tasks; Reopen and Unarchive do not pin again.
 		s.pinned = false
+		if s.shipping() {
+			if by == settledByMerged {
+				s.ship.State, s.ship.Reason = shipMerged, ""
+			} else {
+				m.dropShipLocked(s)
+			}
+		}
 		m.releaseClosedHistoryLocked(s)
 		m.kickWorktreeRemoveLocked(s)
 		m.endCheckGateLocked(s, "")

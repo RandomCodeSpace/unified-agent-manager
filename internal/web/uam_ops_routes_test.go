@@ -135,6 +135,8 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/sessions/{id}/git/branch":                        "agents use git in their shell",
 	"POST /api/sessions/{id}/aside":                             "the owner's side question to a Utility model",
 	"POST /api/sessions/{id}/suggestions":                       "the owner's composer suggestions",
+	"POST /api/sessions/{id}/ship":                              "the owner's click is the permission to push and merge",
+	"POST /api/sessions/{id}/ship/stop":                         "ends what the owner's click started",
 	"POST /api/sessions/{id}/title":                             "starts a Utility model run the owner pays for; agents rename",
 	"POST /api/sessions/{id}/rerun":                             "rewrites the owner's conversation",
 	"POST /api/sessions/{id}/fork":                              "rewrites the owner's conversation",

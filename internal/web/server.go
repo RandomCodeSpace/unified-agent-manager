@@ -349,6 +349,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/sessions/{id}/settle-check", s.handleStage((*Manager).CheckThreadSettle))
 	mux.HandleFunc("POST /api/sessions/{id}/pin", s.handleStage((*Manager).Pin))
 	mux.HandleFunc("POST /api/sessions/{id}/unpin", s.handleStage((*Manager).Unpin))
+	mux.HandleFunc("POST /api/sessions/{id}/ship", s.handleShip)
+	mux.HandleFunc("POST /api/sessions/{id}/ship/stop", s.handleStage((*Manager).StopShip))
 	mux.HandleFunc("POST /api/sessions/{id}/settle-suggestions/on", s.handleStage(func(m *Manager, id string) (SessionSummary, error) { return m.SuggestSettle(id, true) }))
 	mux.HandleFunc("POST /api/sessions/{id}/settle-suggestions/off", s.handleStage(func(m *Manager, id string) (SessionSummary, error) { return m.SuggestSettle(id, false) }))
 	mux.HandleFunc("POST /api/sessions/{id}/archive", s.handlePutAway((*Manager).Archive))

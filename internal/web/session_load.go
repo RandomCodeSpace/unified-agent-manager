@@ -142,6 +142,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		s.childNotes = loadChildNotes(web.ChildNotes)
 		s.ciLoop = cloneCILoop(web.CILoop)
 		s.review = cloneReviewLoop(web.Review)
+		s.ship = cloneShip(web.Ship)
 		s.childThreads = cloneChildThreads(web.ChildThreads[max(0, len(web.ChildThreads)-maxChildThreads):])
 		s.routineID, s.pinned, s.noSettle = web.RoutineID, web.Pinned, web.NoSettleSuggestion
 		s.spec, s.issue = loadSpec(web.Spec), loadIssue(web.Issue)
@@ -180,9 +181,10 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 		if s.stage == StageActive {
 			// Nothing is sent again without the owner seeing it: the queue
 			// waits, paused, until they resume or clear it. What waited to
-			// start keeps its place in the line.
+			// start keeps its place in the line, and a Ship's message goes on: the
+			// owner's click asked for it.
 			s.queue = loadedQueue(web.Queue)
-			s.queuePaused = slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits })
+			s.queuePaused = slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits }) && !s.shipQueued()
 			for i := range s.queue {
 				if s.queue[i].Waits {
 					s.queue[i].stopMark = s.stopSeq // no Stop held it

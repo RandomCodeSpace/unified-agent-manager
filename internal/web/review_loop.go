@@ -29,7 +29,8 @@ import (
 // threads back to the Thread as a uam turn, each comment once; with
 // merge_when_green it squash-merges the request once it is mergeable with its
 // checks passed, no review thread is unresolved, and the Thread is idle with
-// the request's head checked out. See docs/guide/agents-and-automation.md
+// the request's head checked out. A Thread's Ship (ship.go) has both for that
+// Thread, whatever Settings says. See docs/guide/agents-and-automation.md
 // "Review comments and merging".
 const (
 	// maxReviewComments bounds the comments a round sends; reviewComment
@@ -49,6 +50,9 @@ var gitHubWriters = []string{"OWNER", "MEMBER", "COLLABORATOR"}
 type reviewState struct {
 	mu   sync.Mutex
 	none map[string]time.Time
+	// pass is held through a pass, and wake asks githubLoop for a shipPass.
+	pass sync.Mutex
+	wake chan struct{}
 	// glab runs the GitLab CLI for a merge; tests replace it (useGlab).
 	glab func(ctx context.Context, dir string, env []string, args ...string) (string, error)
 }
@@ -83,29 +87,40 @@ func cloneReviewLoop(r *store.WebReviewLoop) *store.WebReviewLoop {
 	return &store.WebReviewLoop{Seen: slices.Clone(r.Seen), MergeTried: r.MergeTried}
 }
 
-// reviewPass reads each idle Thread's request, once per folder, as
-// gitHubCIPass picks them.
+// reviewPass reads the request of each idle Thread that Settings or its Ship
+// follows, once per folder, as gitHubCIPass picks them.
 func (m *Manager) reviewPass(ctx context.Context) {
+	m.reviewThreads(ctx, func(s *webSession) bool {
+		return m.settings.ReviewFeedback || m.settings.MergeWhenGreen || s.shipping()
+	})
+}
+
+// reviewThreads is reviewPass over the Threads follow reports, called with mu
+// held. In a shared folder a Ship goes before the most recent Thread.
+func (m *Manager) reviewThreads(ctx context.Context, follow func(*webSession) bool) {
+	m.review.pass.Lock()
+	defer m.review.pass.Unlock()
 	type candidate struct{ id, dir string }
 	var todo []candidate
 	m.mu.Lock()
-	if !m.settings.ReviewFeedback && !m.settings.MergeWhenGreen {
-		m.mu.Unlock()
-		return
-	}
 	dirs := make(map[string]bool)
 	ids := make([]string, 0, len(m.sessions))
 	for id := range m.sessions {
 		ids = append(ids, id)
 	}
-	slices.SortFunc(ids, func(a, b string) int { return m.sessions[b].updatedAt.Compare(m.sessions[a].updatedAt) })
+	slices.SortFunc(ids, func(a, b string) int {
+		x, y := m.sessions[a], m.sessions[b]
+		return cmp.Or(b2i(y.shipping())-b2i(x.shipping()), y.updatedAt.Compare(x.updatedAt))
+	})
 	for _, id := range ids {
 		s := m.sessions[id]
-		if s.removed || s.stage != StageActive || dirs[s.workdir] || s.workdir == "" {
+		if s.removed || s.stage != StageActive || dirs[s.workdir] || s.workdir == "" || !follow(s) {
 			continue
 		}
 		dirs[s.workdir] = true
-		if idleBlockedLocked(s) == "" {
+		// A turn that goes on by itself, after a restart or a failure, is not
+		// over for a Ship.
+		if idleBlockedLocked(s) == "" && (!s.shipping() || s.resuming == nil && s.retry == nil) {
 			todo = append(todo, candidate{id, s.workdir})
 		}
 	}
@@ -129,19 +144,33 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	if err != nil || branch == "" {
 		return
 	}
+	ship := m.shipOf(id)
+	if ship != nil && ship.Branch != branch {
+		m.shipNeedsYou(id, ship, "this folder is on "+branch+", not on "+ship.Branch)
+		return
+	}
 	key := dir + "\n" + branch
 	m.review.mu.Lock()
 	quiet := m.now().Sub(m.review.none[key]) < reviewNoRequest
 	m.review.mu.Unlock()
-	if quiet {
+	if quiet && ship == nil {
 		return
 	}
 	st := m.Settings()
 	var req *reviewRequest
+	// A Ship reads the merge state itself (readShip).
+	merge := st.MergeWhenGreen && ship == nil
 	if host == "github.com" {
-		req, err = m.readGitHubReview(ctx, dir, path, branch, st.MergeWhenGreen)
+		req, err = m.readGitHubReview(ctx, dir, path, branch, merge)
 	} else {
-		req, err = m.readGitLabReview(ctx, dir, branch, st.MergeWhenGreen)
+		req, err = m.readGitLabReview(ctx, dir, branch, merge)
+	}
+	if ship != nil {
+		if err == nil {
+			err = m.shipStep(ctx, id, ship, shipPlace{dir: dir, repo: path, github: host == "github.com"}, req)
+		}
+		m.shipRead(id, ship, err)
+		return
 	}
 	if err != nil {
 		log.Debug("review loop: request not read", "session", id, "error", err)
@@ -155,10 +184,6 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 		m.review.none[key] = m.now()
 		m.review.mu.Unlock()
 		return
-	}
-	for i := range req.comments {
-		c := &req.comments[i]
-		c.author, c.path = clipRunes(displaytext.Sanitize(c.author), 80), clipRunes(displaytext.Sanitize(c.path), 200)
 	}
 	if st.ReviewFeedback {
 		m.queueReviewRound(id, branch, req)
@@ -176,8 +201,12 @@ func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	if !m.settings.ReviewFeedback || idleBlockedLocked(s) != "" || s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds {
+	if s == nil || !m.settings.ReviewFeedback && !s.shipping() || idleBlockedLocked(s) != "" || s.ciLoop != nil && s.ciLoop.Rounds >= maxCIRounds {
 		return false
+	}
+	for i := range req.comments {
+		c := &req.comments[i]
+		c.author, c.path = clipRunes(displaytext.Sanitize(c.author), 80), clipRunes(displaytext.Sanitize(c.path), 200)
 	}
 	// Oldest first, as many as fit both limits; the rest wait for a later round.
 	var fresh []reviewNote
@@ -195,32 +224,16 @@ func (m *Manager) queueReviewRound(id, branch string, req *reviewRequest) bool {
 	if len(fresh) == 0 {
 		return false
 	}
-	reqID, err := newUUID()
-	if err != nil {
-		log.Warn("review loop: generate request id", "session", id, "error", err)
-		return false
-	}
-	before := m.summaryLocked(s)
-	if s.review == nil {
-		s.review = &store.WebReviewLoop{}
-	}
-	for _, c := range fresh {
-		s.review.Seen = append(s.review.Seen, c.id)
-	}
-	s.review.Seen = s.review.Seen[max(0, len(s.review.Seen)-store.MaxReviewSeen):]
-	if s.ciLoop == nil {
-		s.ciLoop = &store.WebCILoop{}
-	}
-	s.ciLoop.Rounds++
-	note := store.TurnCI{Ref: req.ref, URL: req.url, Branch: branch, Comments: len(fresh)}
-	s.queue = append(s.queue, QueuedPrompt{RequestID: ciRequestPrefix + reqID, Text: reviewPrompt(req.ref, fresh), QueuedAt: m.now(),
-		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, ci: &note})
-	s.queueChanged = true
-	m.persistLocked(s)
-	m.changedLocked(s, before)
-	m.kickDrainLocked(s)
-	m.count("review_rounds")
-	return true
+	return m.queueRoundLocked(s, "", "review_rounds", func(int) (string, store.TurnCI, string, string) {
+		if s.review == nil {
+			s.review = &store.WebReviewLoop{}
+		}
+		for _, c := range fresh {
+			s.review.Seen = append(s.review.Seen, c.id)
+		}
+		s.review.Seen = s.review.Seen[max(0, len(s.review.Seen)-store.MaxReviewSeen):]
+		return reviewPrompt(req.ref, fresh), store.TurnCI{Ref: req.ref, URL: req.url, Branch: branch, Comments: len(fresh)}, shipFixing, shipDiscussions
+	})
 }
 
 func reviewPrompt(ref string, comments []reviewNote) string {
@@ -268,12 +281,7 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	s.review.MergeTried = req.head
 	m.persistLocked(s)
 	m.mu.Unlock()
-	var err error
-	if github {
-		_, err = m.runGH(ctx, dir, "pr", "merge", req.number, "--repo", req.repo, "--squash", "--match-head-commit", req.head)
-	} else {
-		_, err = m.runGlab(ctx, dir, req.glabEnv, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
-	}
+	err := m.mergeRequest(ctx, dir, github, req)
 	short := req.head[:min(len(req.head), 12)]
 	text := fmt.Sprintf("uam merged %s (squash, %s): its checks passed and no review thread was open.", req.ref, short)
 	if err != nil {
@@ -293,9 +301,44 @@ func (m *Manager) mergeWhenGreen(ctx context.Context, id, dir string, github boo
 	}
 }
 
-func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch string, merge bool) (*reviewRequest, error) {
+// mergeRequest squash-merges req, pinned to the head read.
+func (m *Manager) mergeRequest(ctx context.Context, dir string, github bool, req *reviewRequest) error {
+	var err error
+	if github {
+		_, err = m.runGH(ctx, dir, "pr", "merge", req.number, "--repo", req.repo, "--squash", "--match-head-commit", req.head)
+	} else {
+		_, err = m.runGlab(ctx, dir, req.glabEnv, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
+	}
+	return err
+}
+
+// findRequest is branch's newest pull or merge request on dir's origin that
+// is open, or with merged, merged; nil without one. Its reviews are not read.
+func (m *Manager) findRequest(ctx context.Context, dir, branch string, merged bool) (*reviewRequest, error) {
+	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
+	host, path, ok := parseRemote(remote)
+	if err != nil || !ok {
+		return nil, errNoHost
+	}
+	if host == "github.com" {
+		return m.gitHubRequest(ctx, dir, path, branch, merged)
+	}
+	gate, err := m.gitLabGate(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	return gitLabRequest(ctx, gate, branch, merged)
+}
+
+var errNoHost = errors.New("origin is not a GitHub or GitLab address")
+
+func (m *Manager) gitHubRequest(ctx context.Context, dir, repoPath, branch string, merged bool) (*reviewRequest, error) {
+	state := "open"
+	if merged {
+		state = "merged"
+	}
 	// --repo everywhere: gh would otherwise pick another remote, such as upstream.
-	out, err := m.runGH(ctx, dir, "pr", "list", "--repo", repoPath, "--head", branch, "--state", "open", "--limit", "20", "--json", "number,url,headRefOid,isDraft,isCrossRepository,baseRefName")
+	out, err := m.runGH(ctx, dir, "pr", "list", "--repo", repoPath, "--head", branch, "--state", state, "--limit", "20", "--json", "number,url,headRefOid,isDraft,isCrossRepository,baseRefName")
 	type pullRequest struct {
 		Number int    `json:"number"`
 		URL    string `json:"url"`
@@ -317,6 +360,14 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 	req := &reviewRequest{number: strconv.Itoa(pr.Number), ref: fmt.Sprintf("pull request #%d", pr.Number), head: pr.Head, draft: pr.Draft, repo: repoPath, base: pr.Base}
 	if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil {
 		req.url = u.String()
+	}
+	return req, nil
+}
+
+func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch string, merge bool) (*reviewRequest, error) {
+	req, err := m.gitHubRequest(ctx, dir, repoPath, branch, false)
+	if err != nil || req == nil {
+		return nil, err
 	}
 	reviews, err := m.gitHubReviewPages(ctx, dir, repoPath, req.number)
 	if err != nil {
@@ -377,15 +428,26 @@ func (m *Manager) readGitHubReview(ctx context.Context, dir, repoPath, branch st
 	return req, nil
 }
 
-func (m *Manager) readGitLabReview(ctx context.Context, dir, branch string, merge bool) (*reviewRequest, error) {
+// gitLabGate is dir's GitLab origin with its web address, which a request's
+// link has to be on, unless its host has no credentials now.
+func (m *Manager) gitLabGate(ctx context.Context, dir string) (glabGate, error) {
 	gate, ok := m.glab.origin(ctx, dir)
 	if !ok {
-		return nil, errors.New("no GitLab origin")
+		return gate, errors.New("no GitLab origin")
 	}
 	if m.glab.noAuthActive(gate.Host, m.now()) {
-		return nil, errGitLabNoCredentials
+		return gate, errGitLabNoCredentials
 	}
-	project := "projects/" + url.PathEscape(gate.Path)
+	return m.glab.withWeb(ctx, gate), nil
+}
+
+func gitLabProject(gate glabGate) string { return "projects/" + url.PathEscape(gate.Path) }
+
+func gitLabRequest(ctx context.Context, gate glabGate, branch string, merged bool) (*reviewRequest, error) {
+	state := "opened"
+	if merged {
+		state = "merged"
+	}
 	type mergeRequest struct {
 		IID          int64  `json:"iid"`
 		WebURL       string `json:"web_url"`
@@ -396,7 +458,7 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch string, merg
 		TargetBranch string `json:"target_branch"`
 	}
 	var mrs []mergeRequest
-	if _, err := gitLabGetJSON(ctx, gate, project+"/merge_requests?state=opened&per_page=20&source_branch="+url.QueryEscape(branch), &mrs); err != nil {
+	if _, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests?state="+state+"&per_page=20&source_branch="+url.QueryEscape(branch), &mrs); err != nil {
 		return nil, err
 	}
 	// A fork's merge request can carry the same branch name: never the Thread's.
@@ -405,7 +467,19 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch string, merg
 		return nil, nil
 	}
 	mr := mrs[i]
-	req := &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, glabEnv: gate.client().glabTokenEnv(gate.Host)}
+	return &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, glabEnv: gate.client().glabTokenEnv(gate.Host)}, nil
+}
+
+func (m *Manager) readGitLabReview(ctx context.Context, dir, branch string, merge bool) (*reviewRequest, error) {
+	gate, err := m.gitLabGate(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	project := gitLabProject(gate)
+	req, err := gitLabRequest(ctx, gate, branch, false)
+	if err != nil || req == nil {
+		return nil, err
+	}
 	var me struct {
 		Username string `json:"username"`
 	}

@@ -449,6 +449,10 @@ type webSession struct {
 	promptArm string
 	// review is what the review loop remembers (review_loop.go).
 	review *store.WebReviewLoop
+	// ship is the owner's Ship (ship.go), nil without one; shipErrs counts
+	// the failed reads of its request in a row.
+	ship     *store.WebShip
+	shipErrs int
 	// wokeTook is set once a delivery replaced wokeArm with the Threads it
 	// delivered: later ones before the turn starts add theirs.
 	wokeTook bool
@@ -613,6 +617,8 @@ type interaction struct {
 	// switched the Thread to Allow all while it waited.
 	switched    bool
 	autoRetried bool
+	// shipped is set when the owner's Ship allowed it (ship.go).
+	shipped bool
 	// ownerDenied is set once the owner denied this permission request.
 	ownerDenied bool
 	// told is set once the creator of a started Thread was told the owner

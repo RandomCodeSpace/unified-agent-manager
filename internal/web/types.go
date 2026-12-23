@@ -603,6 +603,11 @@ type SessionSummary struct {
 	// branch. Both are omitted without a link or a branch.
 	BranchLinkURL    string `json:"branch_link_url,omitempty"`
 	BranchLinkBranch string `json:"branch_link_branch,omitempty"`
+	// Ship is the Thread's Ship (ship.go), kept once merged; omitted without
+	// one. ShipBase is the branch a Ship would merge into, omitted for a
+	// Thread that cannot ship.
+	Ship     ShipView `json:"ship,omitzero"`
+	ShipBase string   `json:"ship_base,omitempty"`
 	// Worktree is the git worktree the Thread was started in and the branch
 	// made for it; omitted for a Thread in its Project's folder.
 	Worktree WorktreeInfo `json:"worktree,omitzero"`

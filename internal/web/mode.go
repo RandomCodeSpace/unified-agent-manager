@@ -20,6 +20,7 @@ const (
 	yoloResolution     = "allowed (yolo)"
 	assistedResolution = "allowed (assisted review)"
 	switchedResolution = "allowed (switched to Allow all)"
+	shipResolution     = "allowed (Ship)"
 )
 
 // assistedApprovalModel is the only reviewer assisted Tasks use. A
@@ -51,6 +52,9 @@ func autoResolution(ix *interaction) string {
 	}
 	if ix.switched {
 		return switchedResolution
+	}
+	if ix.shipped {
+		return shipResolution
 	}
 	return yoloResolution
 }
@@ -112,8 +116,9 @@ func (m *Manager) syncAssisted(provider string) {
 
 // autoAllowLocked answers a pending permission request with the provider's
 // single-use allow option, through the same claim as a browser's answer:
-// any request of a yolo Task, and a request of an assisted Task that
-// assistedApprovalModel reviewed and approved. Questions and requests without
+// any request of a yolo Task, a request of an assisted Task that
+// assistedApprovalModel reviewed and approved, and in any mode what the
+// owner's Ship allowed (shipAllowsLocked). Questions and requests without
 // that option (the provider's policy says a person must decide) stay with
 // the user. Assisted answers with the decision its review carries, none when
 // the provider's policy or the request (one to leave the sandbox) leaves it to
@@ -122,12 +127,15 @@ func (m *Manager) syncAssisted(provider string) {
 func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 	ix.Hold = ""
 	assisted := s.mode == store.ModeAssisted && !s.leavingAssisted && ix.Assisted.Recommendation == "approve" && ix.Assisted.Model == assistedApprovalModel
-	if s.mode != store.ModeYolo && !assisted || !m.autoAnswerableLocked(s, ix) {
+	shipped := s.mode != store.ModeYolo && !assisted && m.shipAllowsLocked(s, ix)
+	if s.mode != store.ModeYolo && !assisted && !shipped || !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
 	decision := allowOnceDecision(ix)
 	if s.mode != store.ModeYolo {
-		decision = ix.Assisted.Accept
+		if !shipped {
+			decision = ix.Assisted.Accept
+		}
 		// The request the CLI raises for a call preToolUse made ask says
 		// why in its own text; another held one tells the owner here.
 		if s.askedLocked(ix) {
@@ -140,6 +148,7 @@ func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
 			return false
 		}
 	}
+	ix.shipped = shipped
 	return m.allowOnceLocked(s, ix, decision, assisted)
 }
 

@@ -359,6 +359,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		ctx:            ctx,
 		cancel:         cancel,
 		wake:           make(chan struct{}, 1),
+		review:         reviewState{wake: make(chan struct{}, 1)},
 		referenceScans: make(chan struct{}, referenceScanLimit),
 		infos:          map[string]ProviderInfo{},
 		modelsAt:       map[string]time.Time{},
@@ -603,7 +604,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		// it waiting for the owner.
 		// A Thread whose spec step UAM may have sent as it stopped is never
 		// continued by itself: it shows that hold (loadSpec).
-		if m.settings.resumes(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
+		if m.resumesLocked(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
 			r := interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)}
 			resume = append(resume, r)
 			s.resuming = &r
@@ -679,6 +680,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		m.wakeCreatorLocked(s)
 		m.restoreRetryLocked(s)
+		if s.shipping() {
+			m.kickDrainLocked(s)
+		}
 	}
 	m.mu.Unlock()
 	m.wg.Add(8)
@@ -816,7 +820,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			if !cut {
 				st = resumeBackground
 			}
-			if m.settings.resumes(s) && mode != shutdownForceRestart {
+			if m.resumesLocked(s) && mode != shutdownForceRestart {
 				s.resumeTurn = st
 			}
 			if work != nil {
