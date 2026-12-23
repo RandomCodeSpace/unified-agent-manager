@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, describeError, type Command, type FileEntry } from '../../api';
 import {
@@ -79,7 +79,7 @@ export function useComposerPickers({
     if (heldByClose) setHeldByClose(false);
   };
   /** Asks the Task for its commands again: one of them can have changed the list. */
-  const reloadCommands = () => setCommandVersion((v) => v + 1);
+  const reloadCommands = useCallback(() => setCommandVersion((v) => v + 1), []);
   const autopilotCommand = commands?.find(
     (c) => c.kind === 'command' && (c.name === 'autopilot' || c.aliases?.includes('autopilot')),
   );
@@ -304,7 +304,13 @@ export function useComposerPickers({
     pendingCommand,
     autopilotCommand,
     executionReason,
-    setExecutionOpen,
+    /** What the settings menu needs for the execution mode, which is a command of the Task. */
+    execution: {
+      reason: executionReason,
+      error: commandsError,
+      retry: reloadCommands,
+      onOpenChange: setExecutionOpen,
+    },
     onText,
     takeKey,
     onBlur,
@@ -329,3 +335,4 @@ export function useComposerPickers({
 }
 
 export type ComposerPickers = ReturnType<typeof useComposerPickers>;
+export type ExecutionControl = ComposerPickers['execution'];

@@ -17,7 +17,7 @@ vi.mock('../../src/components/Subagents', async (original) => {
 });
 
 const { Transcript } = await import('../../src/components/Transcript');
-const { sameProps } = await import('../../src/components/transcript/shared');
+const { sameProps } = await import('../../src/lib/sameProps');
 
 test("an ended turn's head holds while the turn draws again for something else", () => {
   const items = [

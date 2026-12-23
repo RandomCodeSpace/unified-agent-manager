@@ -212,6 +212,10 @@ export type Answering = ({ kind: 'question'; questions: Question[] } | { kind: '
   onAnswered: (i: Interaction) => void;
 };
 
+/** The password or token a command waits for (`ComposerSecret`), when that is what is asked. */
+export const secretOf = (answering: Answering | null) =>
+  answering?.kind === 'question' ? answering.interaction.secret : undefined;
+
 /** No option chosen: one array, so nothing derived from it changes between renders. */
 export const NO_CHOICES: string[] = [];
 /** Why files cannot be added while a question waits: an answer is an option or typed text, nothing else. */

@@ -71,7 +71,7 @@ function ComposerView({
   fill,
   waiting = false,
 }: Readonly<ComposerProps>) {
-  const { meta, settings: appSettings } = useApp();
+  const { meta } = useApp();
   const live = LIVE.includes(session.state);
   // A subagent takes no messages: everything the Thread's composer changes is locked while one is shown.
   const locked = readOnly(session) || !!subagent;
@@ -84,7 +84,6 @@ function ComposerView({
   const request = useRequest(textarea);
   const { busy, error, setError, notice, setNotice, action } = request;
   const settings = useNextSettings(session, newTask, box.draft?.settings);
-  const { selection, selectionChanged, mode, autopilot, autopilotOffered } = settings;
   const tools = useRef<ToolsHandle>(null);
   const results = useCommandResults({ session, onCommandOutput, onRename, request, tools });
   const risk = useRiskConfirm();
@@ -93,8 +92,7 @@ function ComposerView({
   const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
 
   const attachments = useComposerAttachments({ task, box, settings, setNotice });
-  const { answerImages } = attachments;
-  const pickers = useComposerPickers({ task, box, request, autopilotOffered });
+  const pickers = useComposerPickers({ task, box, request, autopilotOffered: settings.autopilotOffered });
 
   /** What an accepted send leaves behind: nothing (a command's prefill aside). */
   function clearBuffer(prefill = '') {
@@ -137,12 +135,11 @@ function ComposerView({
     command,
     edit,
     busy,
-    selectionChanged,
+    selectionChanged: settings.selectionChanged,
     answerEmpty: answer.empty,
     atBudget: budget.reached,
     asidePending: asides.asides.pending,
   });
-  const { blocked, empty, cannotSubmit, stepBlocked, enter, modified } = rules;
   const issues = newTask?.issues ?? 0;
   const refuseAtBudget = budget.refuse;
   const sendEdited = useSendEdited({
@@ -180,7 +177,7 @@ function ComposerView({
   useSpecRun(
     spec,
     async (command) => (await send('send', false, command)) === true,
-    !!answering || !!editing || stepBlocked,
+    !!answering || !!editing || rules.stepBlocked,
   );
   const choices = useSettingsChoices({
     task,
@@ -192,15 +189,11 @@ function ComposerView({
     confirmRisk,
   });
 
-  const toolbarHandlers = useStableHandlers({
-    onReopen: reopen.reopen,
-    onAddFiles: attachments.addFiles,
-    onRetryCommands: pickers.reloadCommands,
-    onStop: stop.stop,
-    onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
+  const handlers = useStableHandlers({
     onSend: (m: PromptMode) => void send(m),
     onSendWithoutCompacting: () => void send('send', false, undefined, false),
     onSendPress: pickers.wakeCommands,
+    onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
   });
 
   return (
@@ -228,13 +221,13 @@ function ComposerView({
       )}
       onSubmit={(e) => {
         e.preventDefault();
-        void send(enter);
+        void send(rules.enter);
       }}
       onKeyDownCapture={answer.guard}
       onKeyUpCapture={answer.guard}
       {...attachments.dragProps}
     >
-      {attachments.dragging > 0 && (!answering || answerImages) && (
+      {attachments.dragging > 0 && (!answering || attachments.answerImages) && (
         <DropOverlay note={attachments.gateNote || LIMITS_TEXT} />
       )}
       <AsideCard asides={asides} anchor={formEl} textarea={textarea} />
@@ -262,7 +255,7 @@ function ComposerView({
           answer={answer}
           kept={kept}
           busy={busy}
-          cannotSubmit={cannotSubmit}
+          cannotSubmit={rules.cannotSubmit}
           onClearText={() => text && updateText('', 0)}
         />
       )}
@@ -288,7 +281,7 @@ function ComposerView({
         steerUnavailable={rules.steerUnavailable}
         settingsSteerReason={rules.settingsSteerReason}
         steerBlocked={rules.steerBlocked}
-        selectionChanged={selectionChanged}
+        selectionChanged={settings.selectionChanged}
         onOpenUsage={() => {
           if (!tools.current?.open('usage')) setError('The usage control is unavailable now.');
         }}
@@ -346,84 +339,32 @@ function ComposerView({
             hasUploads={!!attachments.uploads.length}
             onText={updateText}
             onPaste={attachments.onPaste}
-            onSend={(m) => void send(m)}
+            onSend={handlers.onSend}
           />
         )}
 
-        {/* One control row (DESIGN.md Composer): Attach, the model chip and the settings chip at left; the branch, Stop and
-          Send at right. A settled or archived Thread has this row alone, 44px: its state and Reopen first. While a
-          question, a plan or a secret waits, the row holds only its buttons, beside the answer's text field. */}
         <ComposerToolbar
-          session={session}
-          meta={meta}
-          appSettings={appSettings}
-          project={project}
-          newTask={newTask}
-          subagent={subagent}
-          answering={answering}
-          unopened={picks.unopened}
-          editing={!!editing}
-          hasText={!!text.trim()}
-          staged={picks.staged}
-          cmdName={cmd?.name ?? ''}
-          cmdArgs={!!cmd?.args}
-          asideOK={pickers.asideOK}
-          locked={locked}
-          settledRow={settledRow}
-          live={live}
-          busy={busy}
-          stopping={stop.stopping}
-          stopShown={stop.shown}
-          backgroundOnly={stop.backgroundOnly}
-          reopenBusy={reopen.busy}
-          onReopen={toolbarHandlers.onReopen}
-          fileInput={attachments.fileInput}
-          answerImages={answerImages}
-          attachReason={attachments.attachReason}
-          gateNote={attachments.gateNote}
-          onAddFiles={toolbarHandlers.onAddFiles}
-          catalogPending={settings.catalogPending}
-          catalog={settings.catalog}
-          models={settings.models}
-          selectedModel={settings.selectedModel}
-          selection={selection}
-          hiddenModel={settings.hiddenModel}
-          modelLabel={settings.modelLabel}
-          routed={settings.routed}
+          task={task}
+          message={{
+            hasText: !!text.trim(),
+            cmdName: cmd?.name ?? '',
+            cmdArgs: !!cmd?.args,
+            asideOK: pickers.asideOK,
+            editing: !!editing,
+            staged: picks.staged,
+            unopened: picks.unopened,
+          }}
+          rules={rules}
+          handlers={handlers}
+          settings={settings}
+          choices={choices}
+          execution={pickers.execution}
+          attach={attachments.attach}
+          stop={stop}
+          reopen={reopen}
           tools={tools}
-          onSettings={choices.onSettings}
-          onChooseAgent={choices.onChooseAgent}
-          onChooseStyle={choices.onChooseStyle}
-          onChooseSkills={choices.onChooseSkills}
-          onChooseBudget={choices.onChooseBudget}
-          mode={mode}
-          modeUnknown={settings.modeUnknown}
-          autopilot={autopilot}
-          autopilotOffered={autopilotOffered}
-          executionReason={pickers.executionReason}
-          commandsError={pickers.commandsError}
-          onRetryCommands={toolbarHandlers.onRetryCommands}
-          onExecutionOpenChange={pickers.setExecutionOpen}
-          onChooseMode={choices.onChooseMode}
-          onChooseExecution={choices.onChooseExecution}
-          stopButton={stop.button}
-          onStop={toolbarHandlers.onStop}
-          onDecline={toolbarHandlers.onDecline}
-          twoChoices={rules.twoChoices}
-          enter={enter}
-          modified={modified}
-          primary={rules.primary}
-          other={rules.other}
-          blocked={blocked}
-          empty={empty}
-          cannotSubmit={cannotSubmit}
-          sendOff={rules.sendOff}
-          settingsSteerReason={rules.settingsSteerReason}
-          steerBlocked={rules.steerBlocked}
-          onSend={toolbarHandlers.onSend}
-          compactOffered={rules.compactOffered}
-          onSendWithoutCompacting={toolbarHandlers.onSendWithoutCompacting}
-          onSendPress={toolbarHandlers.onSendPress}
+          busy={busy}
+          project={project}
         />
       </div>
       {busy && busy !== 'settings' && <output className="sr-only">Updating {busy}…</output>}

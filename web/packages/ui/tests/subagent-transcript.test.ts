@@ -14,6 +14,7 @@ import * as specHooksLib from '../src/lib/specHooks.ts';
 import * as history from '../src/lib/historyState.ts';
 import * as subagentsLib from '../src/lib/subagents.ts';
 import * as receiptsLib from '../src/lib/receipts.ts';
+import * as samePropsLib from '../src/lib/sameProps.ts';
 import * as gitlabRefsLib from '../src/lib/gitlabRefs.ts';
 import * as turnStateLib from '../src/lib/turnState.ts';
 import * as tasksLib from '../src/lib/tasks.ts';
@@ -69,6 +70,7 @@ const modules = {
   '../lib/tasks': tasksLib,
   '../lib/subagents': subagentsLib,
   '../lib/receipts': receiptsLib,
+  '../lib/sameProps': samePropsLib,
   '../lib/gitlabRefs': gitlabRefsLib,
   './GitLabStrip': { GitLabItemsContext: React.createContext(null), TurnStrip: () => null },
   './ReferenceCite': { ReferenceProse: ({ children }) => children },

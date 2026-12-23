@@ -276,12 +276,12 @@ const LOOKS = [
     "the catalog's Loading line sits over a bar in the pickers' 28px height, so the row does not move when they land",
   ],
   [
-    'components/composer/ComposerToolbar.tsx',
+    'components/composer/SettingsMenu.tsx',
     /<span key=\{p\.text\} className=\{p\.tone \?\? 'max-sm:hidden'\}>/,
     'on a phone the settings chip keeps only its risky words (Allow all, Autopilot, a nearly full context)',
   ],
   [
-    'components/composer/ComposerToolbar.tsx',
+    'components/composer/SettingsMenu.tsx',
     /\{!risky && <Ellipsis aria-hidden="true" className="sm:hidden" \/>\}/,
     'on a phone a settings chip with nothing risky to say reads …',
   ],

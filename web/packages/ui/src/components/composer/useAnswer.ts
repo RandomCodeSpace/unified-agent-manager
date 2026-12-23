@@ -4,7 +4,7 @@ import { formAnswers } from '../../lib/answer';
 import { useArrivalGuard } from '../../lib/arrivalGuard';
 import { autopilotAction } from '../../lib/composer';
 import { rememberFormAnswers } from '../../lib/transcript';
-import { COARSE, reportRespondError, type ComposerTask } from './shared';
+import { COARSE, reportRespondError, type ComposerTask, secretOf } from './shared';
 import type { ComposerAttachments } from './useComposerAttachments';
 import type { KeptDraft } from './useKeptDraft';
 import type { MessageBoxState } from './useMessageBox';
@@ -52,7 +52,7 @@ export function useAnswer({
    * A command waits for a password or a token. Its value lives here, bound to that request, and never in `text`: the
    * message box is kept in the tab's storage, and its text can become a message to the agent.
    */
-  const secret = answering?.kind === 'question' ? answering.interaction.secret : undefined;
+  const secret = secretOf(answering);
   const secretId = secret ? answering!.interaction.id : '';
   const [typedSecret, setTypedSecret] = useState({ id: '', value: '' });
   if (typedSecret.id !== secretId) setTypedSecret({ id: secretId, value: '' });

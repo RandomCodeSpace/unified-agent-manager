@@ -14,6 +14,7 @@ import { type Pending } from '../Attachments';
 import { ANSWER_FIRST, IMAGES_ONLY, hasFiles, sentence, storedUpload, type ComposerTask } from './shared';
 import { type MessageBoxState } from './useMessageBox';
 import { type NextSettings } from './useNextSettings';
+import { useStableHandlers } from './stable';
 
 /** The files that go with the message: added by the button, a drop or a paste, uploaded, and refused with a reason. */
 export function useComposerAttachments({
@@ -219,20 +220,19 @@ export function useComposerAttachments({
 
   return {
     answerImages,
-    fileInput,
+    /** What the Attach button needs. */
+    attach: { fileInput, answerImages, reason: attachReason, gateNote, ...useStableHandlers({ addFiles }) },
     uploads,
     setUploads,
     restoreUploads,
     dragging,
     gateNote,
     held,
-    addFiles,
     removeUpload,
     expireRestored,
     keepAsText,
     dragProps,
     onPaste,
-    attachReason,
     uploading,
     refused,
     modelRefusal,
@@ -242,3 +242,4 @@ export function useComposerAttachments({
 }
 
 export type ComposerAttachments = ReturnType<typeof useComposerAttachments>;
+export type AttachControl = ComposerAttachments['attach'];
