@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { api } from '../../src/api';
+import { ApiError, api } from '../../src/api';
 import { TabStrip } from '../../src/components/task/TabStrip';
 import {
   bringBack,
@@ -94,7 +94,7 @@ test('the arrow keys go through the tabs; Delete and the × close one, the X clo
   expect(front()).toBe('Pinned charts');
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Pinned charts');
   // One behind goes with its ×: what shows stays.
-  await user.click(screen.getByRole('button', { name: 'Close tab Changes' }));
+  await user.click(screen.getByTitle('Close tab Changes'));
   expect(tabs()).toEqual(['redraw_test.go', 'Pinned charts']);
   expect(front()).toBe('Pinned charts');
   await user.keyboard('{Delete}');
@@ -226,7 +226,7 @@ test('an image opens over the page, and the panel under it stays', async () => {
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Open attach-flow.png');
 });
 
-test('an image of Changes is asked for as well, as its answer alone says where it is', async () => {
+test('an image of Changes is asked for as well, as its answer alone says where it is, or over the page that it is gone', async () => {
   wide();
   const path = 'docs/shot.png';
   const file = { path, status: 'added', additions: 0, deletions: 0, digest: '1' } as const;
@@ -242,6 +242,18 @@ test('an image of Changes is asked for as well, as its answer alone says where i
   const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));
   expect(await viewer.findByText(/^From the project's folder\./)).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(1);
+  await user.click(viewer.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  read.mockRejectedValue(new ApiError(404, 'It is gone.'));
+  await user.click(changes.getByRole('button', { name: `Open ${path}` }));
+  const again = within(await screen.findByRole('dialog', { name: 'shot.png' }));
+  expect(await again.findByText('It is gone.')).toBeTruthy();
+  expect(again.queryByRole('img')).toBeNull();
+  // It is no second panel beside the tabs.
+  expect([...document.querySelectorAll('aside')].map((el) => el.getAttribute('aria-label'))).not.toContain(
+    'Preview shot.png',
+  );
 });
 
 test('a narrow window has no tabs: the last sheet shows, and it closes alone', async () => {
@@ -458,16 +470,97 @@ test('a window that is narrow for a while keeps the tabs, the comment and the pl
   resize();
   await waitFor(() => expect(tabs()).toEqual(['Changes', 'redraw_test.go', 'Pinned charts']));
   expect(front()).toBe('Pinned charts');
-  // What the reader closes in a narrow window stays closed.
+  // What the reader closes in a narrow window stays closed, and only that.
   resize(1000);
   await user.click(
     within(await screen.findByRole('dialog', { name: 'Pinned charts' })).getByRole('button', { name: /^Close/ }),
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   resize();
+  await waitFor(() => expect(tabs()).toEqual(['Changes', 'redraw_test.go']));
+});
+
+test('what a narrow window opens one after the other takes no place of the tabs that a wide one had', async () => {
+  wide();
+  withPages();
+  const { user } = await openTask('t1');
+  await openFile(user, path);
+  await openFile(user, 'internal/vterm/redraw.go');
+  await openFromMenu(user, /^Published pages/);
+  await openFromMenu(user, 'Pinned charts, 2');
+  await user.click(screen.getByRole('tab', { name: 'Changes' }));
+  const all = ['Changes', 'redraw_test.go', 'redraw.go', 'Published pages', 'Pinned charts'];
+  expect(tabs()).toEqual(all);
+  resize(1000);
+  const sheet = async (name: string) => within(await screen.findByRole('dialog', { name }));
+  const open = async (name: string) => {
+    const changes = await sheet('Changes');
+    await user.click(
+      await changes.findByRole('button', { name: new RegExp(`^Go to ${name.replaceAll('.', '\\.')},`) }),
+    );
+    await user.click(await changes.findByRole('button', { name: `Open ${name}` }));
+    return sheet(`Preview ${name.split('/').pop()}`);
+  };
+  const ci = '.github/workflows/ci.yml';
+  await user.click(await (await open(ci)).findByRole('button', { name: 'Back to Changes' }));
+  const again = await open(ci);
+  await user.click(again.getByRole('button', { name: 'Close preview' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  resize();
+  await waitFor(() => expect(tabs()).toEqual(all));
+});
+
+test('Close all tabs of a file that was opened inside another panel leaves the focus on the conversation', async () => {
+  wide();
+  const { user } = await openTask('t1');
+  await openFile(user, path);
+  await user.click(panel().getByRole('button', { name: 'Close all tabs' }));
+  expect(document.activeElement?.contains(document.querySelector('[role="log"]'))).toBe(true);
+  expect(document.activeElement).not.toBe(document.body);
+  await waitFor(() => expect(document.querySelector('aside[aria-label^="Preview"]')).toBeNull());
   await act(async () => {});
-  expect(tabs()).toEqual([]);
-  expect(rememberedTabs.has('t1')).toBe(false);
+  expect(document.activeElement).not.toBe(document.body);
+  // Changes that a button of the file opened gives the focus to where it opens from elsewhere, not to that button.
+  await openFile(user, path);
+  await user.click(await panel().findByRole('button', { name: 'Comment' }));
+  await screen.findByRole('complementary', { name: 'Changes' });
+  await user.click(panel().getByRole('button', { name: 'Close all tabs' }));
+  await waitFor(() => expect(document.querySelector('[data-panels]')).toBeNull());
+  await waitFor(() => expect(document.activeElement?.id).toMatch(/^(changes-link|thread-actions)$/));
+});
+
+test('an image of the temporary folder opens over the page, asked for by its click, and gives the focus back', async () => {
+  wide();
+  const shot = '/tmp/shot.png';
+  const grant = { id: 'g1', url: '/grant/shot.png', name: 'shot.png', mime: 'image/png', size: 3, expires_at: '' };
+  let come = () => {};
+  const asked = vi.spyOn(api, 'createFileGrant').mockReturnValue(new Promise((r) => (come = () => r(grant as never))));
+  const ended = vi.spyOn(api, 'revokeFileGrant').mockResolvedValue(undefined as never);
+  onTestFinished(() => void vi.restoreAllMocks());
+  const real = api.meta.bind(api);
+  vi.spyOn(api, 'meta').mockImplementation(async (...of) => ({ ...(await real(...of)), temp_root: '/tmp' }));
+  const { mock, user } = await openTask('t1');
+  await openFile(user, path);
+  vi.spyOn(api, 'filePreview').mockResolvedValue({ mime: 'image/png', kind: 'image', size: 3 });
+  act(() =>
+    mock.broadcast('item', {
+      session_id: 't1',
+      item: { id: 'shot', kind: 'assistant', time: new Date().toISOString(), text: `See \`${shot}\`.` },
+    }),
+  );
+  const link = await screen.findByRole('button', { name: `Open temporary file ${shot}` });
+  expect(asked).not.toHaveBeenCalled();
+  await user.click(link);
+  const viewer = within(await screen.findByRole('dialog', { name: 'shot.png' }));
+  expect(document.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  await act(async () => come());
+  expect((await viewer.findByRole('img', { name: 'shot.png' })).getAttribute('src')).toBe('/grant/shot.png');
+  expect(viewer.getByText(/^This file's contents can change\./)).toBeTruthy();
+  await user.click(viewer.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(tabs()).toEqual(['Changes', 'redraw_test.go']);
+  expect(document.activeElement).toBe(link);
+  await waitFor(() => expect(ended).toHaveBeenCalledWith('t1', 'g1'));
 });
 
 test('a deleted thread takes its tabs with it', async () => {
@@ -484,6 +577,22 @@ const file = (target: Partial<PreviewTarget>): PanelTab => {
   const full = { name: 'a.go', ...target } as PreviewTarget;
   return { kind: 'file', key: fileKey(full), target: full, opener: null, place: { top: 0 } };
 };
+/** The row of `open`, the last in front. */
+function strip(open: PanelTab[]) {
+  const close = vi.fn();
+  render(
+    <TabStrip
+      id="t"
+      panelId={String}
+      tabs={open}
+      front={open.at(-1)!.key}
+      changes={null}
+      onShow={() => {}}
+      onClose={close}
+    />,
+  );
+  return close;
+}
 const output = (id: string): PanelTab => ({
   kind: 'output',
   key: 'output:/context',
@@ -520,20 +629,29 @@ test('two files with one path in two projects are two tabs, told apart by the pr
   const other = file({ url, name: 'README.md', description: 'README.md', badge: 'Shop', alone: true });
   const state = openTab(openTab(NO_PANELS, own), other);
   expect(openTab(state, file({ url: `${url}#L4`, name: 'README.md', badge: 'Shop' })).tabs).toHaveLength(2);
-  const none = () => {};
-  render(
-    <TabStrip
-      id="t"
-      panelId={String}
-      tabs={state.tabs}
-      front={other.key}
-      changes={null}
-      onShow={none}
-      onClose={none}
-    />,
-  );
-  expect(tabs()).toEqual(['README.md', 'Shop README.md']);
-  expect(screen.getAllByRole('tab').map((t) => t.title)).toEqual(['README.md', 'Shop README.md']);
+  strip(state.tabs);
+  expect(tabs()).toEqual(['README.md', 'Shop/README.md']);
+  expect(screen.getAllByRole('tab').map((t) => t.title)).toEqual(['README.md', 'Shop/README.md']);
+});
+
+test('files with one name show the shortest end of their paths that tells them apart; the tip has the whole path', () => {
+  const at = (path: string) => file({ path, name: path.split('/').pop(), description: path });
+  const paths = ['src/components/Button/index.tsx', 'src/components/Card/index.tsx', 'src/components/Card/card.tsx'];
+  strip(paths.map(at));
+  expect(tabs()).toEqual(['Button/index.tsx', 'Card/index.tsx', 'card.tsx']);
+  expect(screen.getAllByRole('tab').map((t) => t.title)).toEqual(paths);
+});
+
+test('the row is a list of tabs and nothing else to a screen reader; a tab says how it is closed', () => {
+  const close = strip([file({ path: 'a.go', name: 'a.go' }), file({ path: 'b.go', name: 'b.go' })]);
+  const list = within(screen.getByRole('tablist', { name: 'Open panels' }));
+  expect(list.getAllByRole('tab')).toHaveLength(2);
+  expect(list.queryAllByRole('button')).toEqual([]);
+  const [first] = list.getAllByRole('tab');
+  const said = document.getElementById(first.getAttribute('aria-describedby') ?? '');
+  expect(said?.textContent).toBe('Delete closes this tab.');
+  fireEvent.click(screen.getByTitle('Close tab b.go'));
+  expect(close).toHaveBeenCalledExactlyOnceWith('file:b.go');
 });
 
 test('a closed panel takes no more changes, and what opens next starts its own row', () => {
@@ -566,16 +684,19 @@ test('the tabs of a thread are kept without the page elements that opened them, 
   expect(rememberedTabs.has('t39')).toBe(false);
 });
 
-test('what a wide window had stands behind what a narrow one opened, the tabs looked at last while there is room', () => {
+test('what a wide window had stands behind what shows in a narrow one, the tabs looked at last while there is room', () => {
   const paths = ['a', 'b', 'c', 'd', 'e'];
   const was = showTab(
     paths.reduce((p, name) => openTab(p, file({ path: name })), NO_PANELS),
     'file:a',
   );
+  // Only what shows: a sheet that another one replaced is gone.
   const now = [output('1'), file({ path: 'c' })].reduce(openTab, NO_PANELS);
   const joined = joinTabs(now, was);
-  expect(joined.tabs.map((t) => t.key)).toEqual(['file:a', 'file:d', 'file:e', 'output:/context', 'file:c']);
-  expect(joined).toMatchObject({ active: 'file:c', seen: ['file:d', 'file:e', 'file:a', 'output:/context', 'file:c'] });
-  expect(joinTabs(was, now).tabs).toEqual(was.tabs);
+  expect(joined.tabs.map((t) => t.key)).toEqual(['file:a', 'file:b', 'file:c', 'file:d', 'file:e']);
+  expect(joined).toMatchObject({ active: 'file:c', seen: ['file:b', 'file:d', 'file:e', 'file:a', 'file:c'] });
+  // A sixth takes the place of the one not looked at for the longest time, as ever.
+  const sixth = joinTabs(openTab(now, output('1')), was).tabs.map((t) => t.key);
+  expect(sixth).toEqual(['file:a', 'file:c', 'file:d', 'file:e', 'output:/context']);
   expect(joinTabs(NO_PANELS, was)).toBe(was);
 });

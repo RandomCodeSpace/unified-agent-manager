@@ -32,10 +32,11 @@ import {
   closeTab,
   closeTabs,
   fileKey,
-  forgetTabs,
+  forgetTab,
   isClosed,
   joinTabs,
   markPlace,
+  onlyFront,
   openTab,
   recallTabs,
   rememberTabs,
@@ -47,6 +48,7 @@ import {
 import type { OpenPreview, PreviewTarget } from '../../lib/previewContext';
 import { sameFacts, sameProps } from '../../lib/sameProps';
 import { completedChanges } from '../../lib/transcript';
+import { inPanels } from '../../lib/overlays';
 import { useChangesSheet } from '../../lib/useChangesSheet';
 import type { ChangesTurn } from '../changes/useShownFile';
 import { CommandOutputPanel, outputHeading, type CommandOutput } from '../CommandOutput';
@@ -103,15 +105,15 @@ export function useTaskSidePanels({
   const [changesTick, setChangesTick] = useState(0);
   // A sheet never comes back by itself: it would cover the Thread.
   const [panels, setPanels] = useState(() => (sidePanelInline ? recallTabs(session.id) : NO_PANELS));
-  // A window that grows wide shows what it had open before it was narrow.
+  // A window that turns narrow keeps the tab in front as its sheet; one that grows wide has the others again.
   const [wasInline, setWasInline] = useState(sidePanelInline);
   if (wasInline !== sidePanelInline) {
     setWasInline(sidePanelInline);
-    if (sidePanelInline) setPanels((p) => joinTabs(p, recallTabs(session.id)));
+    setPanels((p) => (sidePanelInline ? joinTabs(p, recallTabs(session.id)) : onlyFront(p)));
   }
   useEffect(() => {
     if (sidePanelInline) rememberTabs(session.id, panels);
-    else if (isClosed(panels)) forgetTabs(session.id, panels);
+    else if (isClosed(panels)) forgetTab(session.id, panels);
   }, [session.id, panels, sidePanelInline]);
   // What is open is drawn anew as the window turns narrow or wide, at the place where the reader is.
   const hold = useEffectEvent(() => {
@@ -137,7 +139,7 @@ export function useTaskSidePanels({
   const openFile = useCallback<OpenPreview>(
     (target, opener) => {
       if (!active) return;
-      if (target.image || (target.url && IMAGE_FILE.test(target.name)))
+      if (target.image || (target.folder === undefined && IMAGE_FILE.test(target.name)))
         // One known by its name alone is a file, which is asked for as well.
         setImage({
           target: { ...target, image: true, file: target.file ?? !target.image },
@@ -169,7 +171,7 @@ export function useTaskSidePanels({
   const close = useCallback(() => {
     closeSidePanels();
     if (front?.kind === 'changes') giveBack();
-    else if (front?.kind === 'file') refocus(front.opener);
+    else if (front?.kind === 'file') refocus(inPanels(front.opener) ? null : front.opener);
     // A close from inside the panel lands on the conversation.
     else if (front?.kind === 'output' && document.activeElement?.closest('[data-command-output]')) refocus(null);
   }, [closeSidePanels, giveBack, refocus, front]);
@@ -226,9 +228,9 @@ export function useTaskSidePanels({
     return () => window.clearTimeout(timer);
   }, [edits]);
 
-  // The panel before the one in front: inline it stays while the code of that one loads, so that the column keeps its
-  // width and the row its tabs, and a sheet until its exit has run. A file gives way to the Changes sheet at once, and
-  // every panel to the work column.
+  // The panel before the one in front: inline the last that was drawn stays while the code of that one loads, so that the
+  // column keeps its width and the row its tabs, and a sheet until its exit has run. A file gives way to the Changes
+  // sheet at once, and every panel to the work column.
   const [shown, setShown] = useState<{ now: string | null; before: string | null; drawn: boolean }>({
     now: panels.active,
     before: null,
@@ -237,7 +239,8 @@ export function useTaskSidePanels({
   if (shown.now !== panels.active) {
     const drawn = !!front && loaded.has(front.kind);
     const atOnce = sidePanelInline ? panels.aside || drawn : sheetOpen && shown.now?.startsWith('file');
-    setShown({ now: panels.active, before: atOnce ? null : shown.now, drawn });
+    const last = sidePanelInline && !shown.drawn ? shown.before : shown.now;
+    setShown({ now: panels.active, before: atOnce ? null : last, drawn });
   }
   const dropBefore = useCallback(
     () => setShown((s) => (s.before === null && s.drawn ? s : { ...s, before: null, drawn: true })),
@@ -541,7 +544,7 @@ function OpenPanels({
   if (!tabs.length && !p.image) return null;
   return (
     <PanelWidth>
-      <div ref={root} className="contents">
+      <div ref={root} data-panels="" className="contents">
         {tabs.map((tab, i) => {
           const shown = tab.key === last || tab.key === before;
           if (!inline && !shown) return null;

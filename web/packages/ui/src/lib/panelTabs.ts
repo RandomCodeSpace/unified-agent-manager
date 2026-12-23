@@ -119,26 +119,28 @@ export function rememberTabs(sessionId: string, p: PanelTabs) {
     });
 }
 
-/** A narrow window, which has no tabs, closed `closed`: the others stay for a wide one. */
-export function forgetTabs(sessionId: string, closed: PanelTabs) {
+/** What a narrow window shows of them: the one in front, as a sheet. It has no tabs; the others stay for a wide one. */
+export const onlyFront = (p: PanelTabs): PanelTabs =>
+  p.active === null ? NO_PANELS : { ...p, tabs: p.tabs.filter((t) => t.key === p.active), seen: [p.active] };
+
+/** A narrow window closed the sheet it showed last, `closed`: that tab goes, and no other. */
+export function forgetTab(sessionId: string, closed: PanelTabs) {
   const was = rememberedTabs.get(sessionId);
-  if (was)
-    rememberTabs(
-      sessionId,
-      closed.tabs.reduce((p, t) => closeTab(p, t.key), was),
-    );
+  const key = closed.seen.at(-1);
+  if (was && key !== undefined) rememberTabs(sessionId, closeTab(was, key));
 }
 
-/** What a window that grows wide shows: the tabs it had before it was narrow, behind what is open now. */
+/** What a window that grows wide shows: the tabs it had before it was narrow, with what shows now in front. */
 export function joinTabs(now: PanelTabs, was: PanelTabs): PanelTabs {
-  if (isClosed(now)) return was;
-  const room = MAX_TABS - now.tabs.length;
-  const others = was.seen.filter((key) => !now.tabs.some((t) => t.key === key));
-  const behind = room > 0 ? others.slice(-room) : [];
+  const { tabs, active, focus } = onlyFront(now);
+  if (active === null) return was;
+  const behind = was.seen.filter((key) => key !== active).slice(1 - MAX_TABS);
+  const kept = was.tabs.filter((t) => t.key === active || behind.includes(t.key));
   return {
-    ...now,
-    tabs: [...was.tabs.filter((t) => behind.includes(t.key)), ...now.tabs],
-    seen: [...behind, ...now.seen],
+    tabs: kept.some((t) => t.key === active) ? kept.map((t) => (t.key === active ? tabs[0] : t)) : [...kept, ...tabs],
+    active,
+    seen: [...behind, active],
+    focus,
   };
 }
 

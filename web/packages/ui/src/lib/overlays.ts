@@ -3,6 +3,9 @@ import { startTransition } from 'react';
 /** The Thread's actions menu in its header: where the focus goes when what opened a panel is gone. */
 export const THREAD_ACTIONS = 'thread-actions';
 
+/** Whether it is in a panel beside the Thread. As they close, what is in one of them, in front or behind another, can take no focus. */
+export const inPanels = (el: Element | null) => !!el?.closest('[data-panels]');
+
 /** True while a Base UI popup (menu, dialog, tooltip) is open; app-level Esc handlers stand back. */
 export const popupOpen = () => !!document.querySelector('[data-popup]');
 /** A menu, dialog or other popup owns the keyboard; an open tooltip (Base UI marks it `data-popup="tooltip"`, with no role) does not. */
