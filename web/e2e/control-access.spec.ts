@@ -216,7 +216,7 @@ test('in forced colours a control shows whether it is on, chosen, highlighted, d
 
     const pane = page.getByRole('region', { name: 'Conversation' });
     const on = pane.getByRole('switch', { name: 'Suggest replies' });
-    const off = pane.getByRole('switch', { name: 'Retry failed turns' });
+    const off = pane.getByRole('switch', { name: 'Show provider icons on Threads' });
     await expect(on).toBeChecked();
     await expect(off).not.toBeChecked();
     expect(await css(on, 'background-color')).toBe(highlight);
