@@ -34,6 +34,10 @@ history.
 You need a Linux machine with `curl` and `git`, and a GitHub account with
 Copilot. You do not need root.
 
+Behind a company proxy?
+[Set it first](docs/guide/getting-started.md#1-set-the-company-proxy), in the same
+shell.
+
 1. **Install UAM.** These commands put the newest release in `~/.local/bin`.
 
    ```sh
@@ -44,6 +48,8 @@ Copilot. You do not need root.
    install -D -m 755 uam ~/.local/bin/uam
    export PATH="$HOME/.local/bin:$PATH"
    ```
+
+   If a new shell does not find `uam`, add the `export PATH` line to `~/.profile`.
 
 2. **Install the [GitHub Copilot CLI](https://github.com/github/copilot-cli).**
 
@@ -62,9 +68,9 @@ Copilot. You do not need root.
    sign in at **Settings → Accounts → GitHub Copilot**. Then add a Project and
    send your first message.
 
-[Getting started](docs/guide/getting-started.md) explains each step: a company
-proxy, an SSH tunnel to a remote machine, a phone, an installation with Go or
-npm, and updates. On systems with systemd, UAM also
+[Getting started](docs/guide/getting-started.md) explains each step, and also an
+SSH tunnel to a remote machine, a phone, an installation with Go or npm, and
+updates. On systems with systemd, UAM also
 [starts at boot](docs/guide/getting-started.md#boot-service).
 
 ## A tour
