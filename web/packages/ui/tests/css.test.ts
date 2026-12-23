@@ -470,6 +470,11 @@ const LOOKS = [
   ],
   [
     'components/Usage.tsx',
+    /<PanelFoot className="[^"]*\bpointer-coarse:gap-y-7\.5 [^"]*\bmax-\[959px\]:flex-wrap\b/,
+    'the lines of the Usage footer stand 30px apart to a touch: the 44px of two of its controls do not meet',
+  ],
+  [
+    'components/Usage.tsx',
     /href="#settings" className=\{cn\(\s*"relative [^"]*\bafter:-inset-y-1\.5 after:content-\[''\]",\s*coarseHit/,
     "the Usage footer's Add prices takes a 24px press, 44px to a touch",
   ],

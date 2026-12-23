@@ -344,8 +344,8 @@ export function UsageContent({
           </PanelSection>
         </div>
       </div>
-      {/* Narrow, the foot wraps rather than cutting "Updated" short. */}
-      <PanelFoot className="gap-x-3 gap-y-1 max-[959px]:h-auto max-[959px]:flex-wrap max-[959px]:py-2 pointer-coarse:py-3.5">
+      {/* Narrow, the foot wraps rather than cutting "Updated" short. For a finger its lines stand apart: each control reacts on 44px. */}
+      <PanelFoot className="gap-x-3 gap-y-1 pointer-coarse:gap-y-7.5 max-[959px]:h-auto max-[959px]:flex-wrap max-[959px]:py-2 pointer-coarse:py-3.5">
         {report?.collection?.updated_at && (
           <p role="status" className="shrink-0">
             Updated{' '}
