@@ -639,7 +639,7 @@ func (m *Manager) addWorktree(ctx context.Context, project Project, repo *gitRep
 	} else if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", nil, none, newError(http.StatusConflict, "could not make the worktrees folder: %s", shortError(err))
 	}
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := lstatInParent(path); !errors.Is(err, fs.ErrNotExist) {
 		return "", nil, none, newError(http.StatusConflict, "the worktree folder %s already exists", path)
 	}
 	if _, err := runGitWrite(ctx, repo.top, nil, append(append([]string{"worktree", "add"}, opts...), path, start)...); err != nil {

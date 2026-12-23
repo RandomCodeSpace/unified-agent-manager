@@ -335,7 +335,7 @@ func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
 	seen := map[string]bool{}
 	for _, path := range paths {
 		real := resolvedPath(path)
-		info, err := os.Lstat(path)
+		info, err := lstatInParent(path)
 		if seen[real] || err != nil || !info.IsDir() || slices.ContainsFunc(kept, func(dir string) bool { return withinDir(real, dir) }) {
 			continue
 		}
@@ -1163,7 +1163,7 @@ func (m *Manager) worktreeBase(ctx context.Context, repo *gitRepo, path, branch 
 // branch that is gone is made again when worktreeBase has what it held. The
 // caller holds worktrees.ops.
 func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string, existing, removed bool, into string) (made bool, err error) {
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := lstatInParent(path); !errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	repo, reason, err := openRepo(ctx, dir)
