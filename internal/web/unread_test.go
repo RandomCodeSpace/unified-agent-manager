@@ -192,3 +192,27 @@ func TestAnUnreadFinishedThreadStillSettlesItself(t *testing.T) {
 		t.Fatalf("after a quiet week: stage %q, unread %v", got.Stage, got.Unread)
 	}
 }
+
+// The Thread list carries the state of the branch's merge request as the
+// last GitLab read found it: an open one first, then the newest.
+func TestSummaryCarriesTheMergeRequest(t *testing.T) {
+	t.Parallel()
+	m, prov, _ := newTestManager(t)
+	sum, _ := createSession(t, m, prov)
+	page := openPage(t, m, "page", "")
+	m.noteGitLabState(sum.ID, GitLabPipelineState{MergeRequests: []GitLabMergeRequest{
+		{IID: 9, State: "closed"}, {IID: 4, State: "opened", Draft: true}, {IID: 7, State: "opened"}, {IID: 5, State: "opened"},
+	}})
+	if got := nextSession(t, page); got.MergeRequest != (MergeRequestState{IID: 7, State: "opened"}) || !got.UpdatedAt.Equal(sum.UpdatedAt) {
+		t.Fatalf("merge request = %+v, updated %v, want %v", got.MergeRequest, got.UpdatedAt, sum.UpdatedAt)
+	}
+	// A failed read says nothing new.
+	m.noteGitLabState(sum.ID, GitLabPipelineState{Error: "offline"})
+	if got := mustSummary(t, m, sum.ID); got.MergeRequest.IID != 7 {
+		t.Fatalf("after a failed read = %+v", got.MergeRequest)
+	}
+	m.noteGitLabState(sum.ID, GitLabPipelineState{})
+	if got := mustSummary(t, m, sum.ID); got.MergeRequest != (MergeRequestState{}) {
+		t.Fatalf("without a merge request = %+v", got.MergeRequest)
+	}
+}

@@ -395,6 +395,7 @@ func (m *Manager) noteGitLabState(id string, out GitLabPipelineState) {
 		m.gitlab.mu.Unlock()
 		return
 	}
+	m.noteMergeRequest(id, out.MergeRequests)
 	var mark string
 	if out.Commit != nil {
 		mark = out.Commit.SHA
@@ -418,6 +419,25 @@ func (m *Manager) noteGitLabState(id string, out GitLabPipelineState) {
 	m.mu.Lock()
 	m.broadcastLocked("gitlab", id, func(seq uint64) any { return gitLabStateEvent{Seq: seq, SessionID: id} })
 	m.mu.Unlock()
+}
+
+// noteMergeRequest keeps the state of the merge request the Thread's header
+// names, an open one first, then the newest, for the Thread list.
+func (m *Manager) noteMergeRequest(id string, mrs []GitLabMergeRequest) {
+	var shown MergeRequestState
+	for _, mr := range mrs {
+		open, was := mr.State == "opened", shown.State == "opened"
+		if shown.IID == 0 || open && !was || open == was && mr.IID > shown.IID {
+			shown = MergeRequestState{IID: mr.IID, State: mr.State, Draft: mr.Draft}
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.sessions[id]; s != nil && s.mergeRequest != shown {
+		before := m.summaryLocked(s)
+		s.mergeRequest = shown
+		m.changedLocked(s, before)
+	}
 }
 
 // gitLabInfraReasons are GitLab failure reasons that blame the runner or

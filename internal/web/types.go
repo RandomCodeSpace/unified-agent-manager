@@ -667,6 +667,10 @@ type SessionSummary struct {
 	// Worktree is the git worktree the Thread was started in and the branch
 	// made for it; omitted for a Thread in its Project's folder.
 	Worktree WorktreeInfo `json:"worktree,omitzero"`
+	// MergeRequest is the branch's GitLab merge request as uam last read
+	// it, an open one first, then the newest; omitted while none is known.
+	// Live only, never persisted.
+	MergeRequest MergeRequestState `json:"merge_request,omitzero"`
 	// Unread is set when an active Task's turn ended while no visible page
 	// showed it, until one does or the owner marks it as read (notify.go).
 	Unread bool `json:"unread,omitempty"`
@@ -714,6 +718,14 @@ type SessionSummary struct {
 	// Retry is the continuation uam will send to the failed turn
 	// (failure_retry.go); omitted when none is pending.
 	Retry *FailureRetry `json:"retry,omitempty"`
+}
+
+// MergeRequestState is a merge request in the Thread list: State is
+// GitLab's (opened, closed, locked or merged).
+type MergeRequestState struct {
+	IID   int64  `json:"iid"`
+	State string `json:"state"`
+	Draft bool   `json:"draft,omitempty"`
 }
 
 // TurnActivity is the open conversation's live activity in its running

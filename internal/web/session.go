@@ -191,6 +191,9 @@ type webSession struct {
 	// unseenEnd is set when the Task's turn ended while no visible page
 	// showed it, until one does (noteEndLocked). It survives a restart.
 	unseenEnd bool
+	// mergeRequest is the branch's merge request as last read
+	// (noteGitLabState); not persisted.
+	mergeRequest MergeRequestState
 	// finishedHold is the Finished notice that waits for a turn Copilot may
 	// start once the last background task ended (notify.go); nil otherwise.
 	finishedHold *time.Timer
