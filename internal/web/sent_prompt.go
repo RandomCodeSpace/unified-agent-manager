@@ -51,8 +51,6 @@ type sentPrompt struct {
 	// message then went back to the queue; guarded by mu.
 	checked chan struct{}
 	back    bool
-	// alone is set when nothing waited behind it as it went back.
-	alone bool
 }
 
 // sentPromptOf is the message in sends as reqID. It is nil for a command,
@@ -121,8 +119,7 @@ func (m *Manager) resend(r interruptedTurn) {
 	before := m.summaryLocked(s)
 	p.QueuedPrompt = s.queue[0] // the owner can have edited it
 	s.queue = slices.Delete(s.queue, 0, 1)
-	if p.alone || len(s.queue) == 0 {
-		// Only what waited before the stop still waits for the owner.
+	if !r.openQueueLocked() && len(s.queue) == 0 {
 		s.queuePaused = false
 	}
 	s.queueSending, s.queueChanged = &p.QueuedPrompt, true
@@ -201,7 +198,7 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 			}
 		}
 	} else {
-		p.Unchecked, p.alone = !known, len(s.queue) == 0
+		p.Unchecked = !known
 		m.backInQueueLocked(s, p)
 	}
 	m.persistLocked(s)

@@ -203,7 +203,7 @@ export function ComposerPage({
         <Row
           id="resume-interrupted"
           label="Resume interrupted turns"
-          help="Whose agents UAM asks at its start to continue work that the last shutdown or crash interrupted. Agents use their saved permissions and may repeat actions or use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Queued messages stay paused."
+          help="Whose agents UAM asks at its start to continue work that the last shutdown or crash interrupted. Agents use their saved permissions and may repeat actions or use more tokens. An unanswered question is asked again once; after later restarts it waits for your answer. Messages queued behind a continued turn go after it."
         >
           <Segmented
             aria-labelledby="resume-interrupted-label"

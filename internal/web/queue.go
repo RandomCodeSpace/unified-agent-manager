@@ -108,9 +108,11 @@ func (m *Manager) saveQueued(s *webSession, reqID string) error {
 }
 
 // pauseQueueLocked keeps a non-empty queue from draining until the user
-// resumes or clears it. The caller publishes the change.
+// resumes or clears it. A stopping service pauses none: what its stop cuts
+// is for the next start to decide (interruptedTurn.queueOpen). The caller
+// publishes the change.
 func (m *Manager) pauseQueueLocked(s *webSession) {
-	if len(s.queue) > 0 && !s.queuePaused {
+	if len(s.queue) > 0 && !s.queuePaused && !m.closed {
 		s.queuePaused = true
 		s.queueChanged = true
 	}

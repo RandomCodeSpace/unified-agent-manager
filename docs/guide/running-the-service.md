@@ -221,7 +221,8 @@ uam web stop
 
 This interrupts active turns and stops the provider processes UAM
 started. After `uam web` starts again, your queued messages return
-paused. Review, remove or resume them. Messages from another Thread
+paused, unless UAM [[#Resume interrupted turns|continues the turn]] they
+wait for. Review, remove or resume them. Messages from another Thread
 are interrupted and do not return to the queue.
 
 A Thread is also **Interrupted** when its turn had ended but its
@@ -274,7 +275,9 @@ it, the Thread stays interrupted and asks nothing. Type your answer in the
 composer to continue. Once you answer or send a message, a new question
 cut off by a later restart is asked again once.
 
-Messages that were in the queue stay paused. Stopped turns, older
+Messages that waited behind a turn go after it once UAM continues it, in
+their order. They stay paused when the turn is not continued, or when the
+queue was already paused before the restart. Stopped turns, older
 interruptions, routine runs, exhausted budgets and unconfirmed submissions
 are skipped. If the provider cannot reopen a conversation, check its
 status and continue manually.

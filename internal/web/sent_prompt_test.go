@@ -194,7 +194,7 @@ func recovered(t *testing.T, m *Manager, p *agenttest.Provider, id string) []str
 
 // Resume interrupted turns continues the turn of a message the provider
 // took. One it surely did not take is sent itself, once, with its own request
-// ID. What was queued behind it before the stop still waits for the owner.
+// ID. What was queued behind it goes after the turn.
 func TestResumeFollowsWhatTheJournalSaysOfTheLastMessage(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"crash", "planned", "planned, not yet written"} {
@@ -210,7 +210,7 @@ func TestResumeFollowsWhatTheJournalSaysOfTheLastMessage(t *testing.T) {
 					t.Fatalf("sends = %q", sent)
 				}
 				d := detail(t, m, sum.ID)
-				if queueTexts(d) != "C" || !d.QueuePaused {
+				if queueTexts(d) != "C" || d.QueuePaused {
 					t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
 				}
 				if took {
@@ -229,11 +229,15 @@ func TestResumeFollowsWhatTheJournalSaysOfTheLastMessage(t *testing.T) {
 				}
 				mustSubmit(t, m, sum.ID, "B", b, ModeSend, SubmissionAccepted)
 				p.Last().EmitTurn(agentapi.TurnCompleted, "")
+				waitUntil(t, "the message behind it", func() bool { return strings.Join(p.Last().Sends(), ",") == "B,C" })
+				quiet(m, sum.ID)
+				p.Last().EmitTurn(agentapi.TurnWorking, "")
+				p.Last().EmitTurn(agentapi.TurnCompleted, "")
 				noErr(t, m.Shutdown(context.Background()))
 				p = agenttest.NewProvider("fake", allCaps)
 				m = startManager(t, st, p)
 				quiet(m, sum.ID)
-				if got := detail(t, m, sum.ID); got.State != StateCompleted || queueTexts(got) != "C" || len(p.Opens()) != 0 {
+				if got := detail(t, m, sum.ID); got.State != StateCompleted || queueTexts(got) != "" || len(p.Opens()) != 0 {
 					t.Fatalf("after one more restart: %s, queue %q, %d opens", got.State, queueTexts(got), len(p.Opens()))
 				}
 			})
@@ -262,7 +266,7 @@ func TestASteerThatNeverArrivedContinuesItsTurn(t *testing.T) {
 }
 
 // What the owner sends while uam looks for the lost message goes after it,
-// without a Resume: nothing waited from before the stop.
+// without a Resume.
 func TestANewMessageFollowsTheOneSentByItself(t *testing.T) {
 	t.Parallel()
 	sum, _, st := cutSend(t, "direct", "crash", true)
@@ -578,8 +582,8 @@ func TestAMessageThatNeverArrivedCutNoTurnBesideRunningWork(t *testing.T) {
 				p := agenttest.NewProvider("fake", allCaps)
 				p.AddConversation(sum.ConversationID, journal(false))
 				m := startManager(t, st, p)
-				waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
 				if !resume {
+					waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
 					if d := detail(t, m, sum.ID); d.State != StateInterrupted || !strings.Contains(d.StateDetail, "waits in the queue") || !strings.Contains(d.StateDetail, "writer") {
 						t.Fatalf("state %s, detail %q", d.State, d.StateDetail)
 					}

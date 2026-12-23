@@ -145,9 +145,11 @@ type recordPatch struct {
 	mode                       store.Mode
 	updated                    time.Time
 	web                        store.WebState
-	// queue becomes web.Queue, and sent web.SentPrompt, outside mu.
-	queue []QueuedPrompt
-	sent  *sentPrompt
+	// queue becomes web.Queue, and sent web.SentPrompt, outside mu; paused is
+	// the queue's.
+	queue  []QueuedPrompt
+	sent   *sentPrompt
+	paused bool
 }
 
 // flush writes the durable state of every dirty session, then the token
@@ -199,7 +201,7 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 			commandResult, _ = json.Marshal(key.commandResult)
 		}
 		patches = append(patches, recordPatch{
-			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(), sent: s.savedSentPrompt(),
+			id: s.id, provider: s.provider, name: s.name, convID: s.convID, mode: s.mode, updated: s.updatedAt, queue: s.savedQueue(), sent: s.savedSentPrompt(), paused: s.queuePaused,
 			web: store.WebState{
 				Turn: key.turn, TurnTimings: timings, RequestID: key.reqID, RequestStatus: key.reqStatus, RequestError: key.reqError, CommandResult: commandResult, CommandSubmissions: json.RawMessage(key.commandLedger), UpdatedAt: s.updatedAt, Detail: s.detail,
 				ProjectID: key.projectID, Model: key.model, Effort: key.effort, ContextSize: key.contextSize, Agent: key.agent, OutputStyle: key.style, Skills: keySkills(key.skills), Title: key.title,
@@ -236,6 +238,9 @@ func (m *Manager) flushParts() (err, ledgerErr error) {
 		}
 		if patches[i].sent != nil {
 			patches[i].web.SentPrompt, _ = json.Marshal(patches[i].sent)
+		}
+		if !patches[i].paused && (len(patches[i].queue) > 0 || patches[i].sent != nil) {
+			patches[i].web.QueueOpenAt = patches[i].updated
 		}
 	}
 	// Turn todo snapshots land before the counts that point at them.

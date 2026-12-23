@@ -598,7 +598,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		// A Thread whose spec step UAM may have sent as it stopped is never
 		// continued by itself: it shows that hold (loadSpec).
 		if m.settings.resumes(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
-			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed})
+			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)})
 			s.resuming = true
 		}
 		s.persisted = s.key()

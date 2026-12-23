@@ -25,6 +25,20 @@ type interruptedTurn struct {
 	work *store.WebWork
 	// sent is the message uam was sending as it stopped, if any.
 	sent *sentPrompt
+	// queueOpen is set when only the stop paused the Thread's queue: what
+	// waits there follows the turn once it is continued.
+	queueOpen bool
+}
+
+// openQueueLocked lets s's queue follow the turn that r's prompt starts, and
+// reports whether it was paused. It opens before the send, so a turn that
+// fails at once pauses it again. The caller holds mu and publishes the change.
+func (r interruptedTurn) openQueueLocked() bool {
+	if !r.queueOpen || !r.s.queuePaused {
+		return false
+	}
+	r.s.queuePaused, r.s.queueChanged = false, true
+	return true
 }
 
 // resumeBackground is the state of a Thread whose turn had ended while its
@@ -298,14 +312,17 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 		r.state = resumeBackground
 		ok = ok && r.work != nil
 	}
+	if !ok || resend {
+		m.mu.Unlock()
+		if ok {
+			m.resend(r)
+		}
+		return
+	}
+	before := m.summaryLocked(s)
+	opened := r.openQueueLocked()
+	m.changedLocked(s, before)
 	m.mu.Unlock()
-	if !ok {
-		return
-	}
-	if resend {
-		m.resend(r)
-		return
-	}
 	id, err := newUUID()
 	if err == nil {
 		err = m.refuseSignedOut(s, nil)
@@ -316,5 +333,12 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	}
 	if err != nil || sub.Status != SubmissionAccepted {
 		log.Warn("could not resume interrupted turn", "session", s.id, "status", sub.Status, "error", err)
+		if opened {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			before := m.summaryLocked(s)
+			m.pauseQueueLocked(s)
+			m.changedLocked(s, before)
+		}
 	}
 }

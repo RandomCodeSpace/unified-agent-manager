@@ -724,6 +724,10 @@ type WebState struct {
 	// first, as the web service holds them: the text, the files and stored
 	// attachments by reference, and the settings chosen when each was queued.
 	Queue json.RawMessage `json:"queue,omitempty"`
+	// QueueOpenAt is UpdatedAt while the queue goes on by itself, and unset
+	// while it is paused. Of another time, it is of the past, as
+	// WebWork.UpdatedAt.
+	QueueOpenAt time.Time `json:"queue_open_at,omitzero"`
 	// SentPrompt is the owner's message on its way to the provider, as the
 	// web service holds it; empty once its outcome is known.
 	SentPrompt json.RawMessage `json:"sent_prompt,omitempty"`

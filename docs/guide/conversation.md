@@ -364,8 +364,10 @@ this turn** to queue it.
 
 ## Paused queue
 
-A stop, failure, closed conversation, service restart or problem saving
-or delivering a message can pause the queue. Review what already ran and
+A stop, failure, closed conversation, problem saving or delivering a
+message, or a service restart whose
+[[guide/running-the-service#Resume interrupted turns|turn is not continued]]
+can pause the queue. Review what already ran and
 check the first waiting prompt. Fix any account, model or session conflict.
 Remove unwanted prompts or clear the queue. **Resume** can send the next
 prompt immediately if idle.
