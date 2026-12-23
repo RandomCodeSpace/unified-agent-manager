@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -72,5 +73,44 @@ func TestSDKClientAdapterCallsDuringAStop(t *testing.T) {
 	calls.Wait()
 	if err := a.Ping(context.Background()); err == nil {
 		t.Fatal("a stopped client answered")
+	}
+}
+
+// Autopilot withholds a turn's end until the CLI is idle or another mode is
+// known. The change to another mode, and the idle after it, end the turn also
+// when the mode cannot be read, so the next message is not refused for good.
+func TestWebAutopilotTurnEndsWithoutAModeRead(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"mode changed", "idle"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			h, runtime := runtimeHarness(t)
+			startTurn(t, h)
+			h.fs.onEvent(ev("idle-1", &rpc.AssistantIdleData{}))
+			h.fs.onEvent(ev("sidle-1", &rpc.SessionIdleData{}))
+			runtime.set("autopilot", nil, nil)
+			h.conv.(*conversation).refreshExecution(context.Background())
+			startTurn(t, h)
+			runtime.set("autopilot", errors.New("the runtime is busy"), nil)
+			h.fs.onEvent(ev("idle-2", &rpc.AssistantIdleData{}))
+			if turn := lastTurn(h.sink); turn.State != agentapi.TurnWorking {
+				t.Fatalf("autopilot's idle ended the turn: %+v", turn)
+			}
+			if how == "idle" {
+				// As before the mode change was seen: only the idle is left.
+				c := h.conv.(*conversation)
+				c.mu.Lock()
+				c.autopilotTurn = false
+				c.mu.Unlock()
+				mode := rpc.SessionModeInteractive
+				h.fs.onEvent(ev("sidle-2", &rpc.SessionIdleData{Mode: &mode}))
+			} else {
+				h.fs.onEvent(ev("mode", &rpc.SessionModeChangedData{PreviousMode: rpc.SessionModeAutopilot, NewMode: rpc.SessionModeInteractive}))
+			}
+			if turn := lastTurn(h.sink); turn.State != agentapi.TurnCompleted {
+				t.Fatalf("the turn goes on: %+v", turn)
+			}
+			mustOK(t, h.conv.Send(context.Background(), agentapi.Prompt{Text: "next"}))
+		})
 	}
 }
