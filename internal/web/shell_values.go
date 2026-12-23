@@ -432,7 +432,8 @@ func (v *shellValues) wordTexts(parts []syntax.WordPart, glob *bool) []string {
 		if len(texts)*len(alts) > maxTexts {
 			return []string{built}
 		}
-		joined, size := make([]string, 0, len(texts)*len(alts)), 0
+		var joined []string
+		size := 0
 		for _, text := range texts {
 			for _, alt := range alts {
 				joined = append(joined, text+alt)
