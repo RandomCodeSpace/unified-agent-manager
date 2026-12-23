@@ -65,7 +65,7 @@ export const TONE_TEXT: Record<Tone, string> = {
 const TONE_BG: Record<Tone, string> = {
   accent: 'bg-activity',
   attention: 'bg-attention',
-  success: 'bg-success',
+  success: 'bg-positive',
   error: 'bg-error',
   warning: 'bg-warning',
   muted: 'bg-muted',

@@ -70,7 +70,7 @@ export function FileRow({
           {splitPath(f.path).name}
         </span>
         {risk && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}>
+          <span className="inline-flex shrink-0 items-center gap-1 text-meta text-warning" title={risk.detail}>
             <ShieldAlert aria-hidden="true" className="size-3" />
             {risk.label}
           </span>
