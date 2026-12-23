@@ -765,15 +765,15 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	return err
 }
 
-// shutdownIfIdle is Shutdown unless a Task works or waits or a CLI update
-// installs, decided under mu, so no turn starts in between. It reports
+// shutdownIfIdle is Shutdown unless a Task works or waits, a backup runs or a
+// CLI update installs, decided under mu, so no turn starts in between. It reports
 // whether the manager is shut down.
 func (m *Manager) shutdownIfIdle(ctx context.Context) (bool, error) {
 	return m.shutdown(ctx, shutdownIdleOnly)
 }
 
 // shutdownForRestart shuts down for a binary restart. When force is false it
-// waits until no Task works or waits and no CLI update installs; when force is
+// waits until no Task works or waits, no backup runs and no CLI update installs; when force is
 // true only a CLI update holds it back, and interrupted turns are not marked
 // to resume on startup.
 func (m *Manager) shutdownForRestart(ctx context.Context, force bool) (bool, error) {
@@ -791,7 +791,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 		m.mu.Unlock()
 		return true, nil
 	}
-	if mode == shutdownIdleOnly && (m.restartBusyLocked() > 0 || m.updatingCLI()) {
+	if mode == shutdownIdleOnly && (m.restartWaitsLocked() || m.updatingCLI()) {
 		m.mu.Unlock()
 		return false, nil
 	}

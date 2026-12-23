@@ -286,6 +286,9 @@ func (m *Manager) releaseTurnsLocked() {
 	}
 	m.startWaitingLocked()
 	m.kickRoutines()
+	if m.binary != nil {
+		m.binary.nudge()
+	}
 }
 
 type busyError struct{ running int }

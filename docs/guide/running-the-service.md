@@ -310,7 +310,7 @@ or waiting, UAM lists them and asks how to proceed:
   the restart back until it finishes.
 - **Restart when idle** waits until no Thread has an active turn, pending
   answer or permission, queued prompt, running subagent or background work,
-  and no Copilot CLI update is installing. A Thread that only
+  no [[guide/backups|backup]] runs and no Copilot CLI update is installing. A Thread that only
   [[guide/threads#Threads that wait to start|waits to start]] does not hold
   the restart: it stays in its place and starts after it. While waiting, both
   Settings and the logo menu list what holds the restart back and offer

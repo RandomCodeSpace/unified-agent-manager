@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, ApiError, type ServiceStatus } from '../../src/api';
+import { restartWaitCaption } from '../../src/components/UamService';
 import { withUam, renderApp } from './render';
 
 const NOTICE = 'UAM v0.16.0 installed; restart to run it';
@@ -129,6 +130,27 @@ describe('UAM version and restart', () => {
     await user.click(force);
     expect(spy).toHaveBeenCalledWith({ now: true });
     expect(await group.findByText(withUam('Restarting UAM dev-mock…'))).toBeTruthy();
+  });
+
+  test('a restart that waits for a backup says so, in Settings and above the logo menu', async () => {
+    const waits: ServiceStatus = {
+      running: 'dev-mock',
+      installed: 'dev-mock',
+      restart: 'pending',
+      started_at: new Date().toISOString(),
+      backup: true,
+    };
+    vi.spyOn(api, 'service').mockResolvedValue(waits);
+    renderApp('#settings');
+    const group = await card();
+    expect(
+      await group.findByText(
+        withUam('Restarts when no thread is working or waiting. Waiting for the backup to end. Restart now stops it.'),
+      ),
+    ).toBeTruthy();
+    expect(group.getByRole('button', { name: 'Restart now' })).toBeTruthy();
+    expect(restartWaitCaption(0, true)).toBe('Restart waits for a backup');
+    expect(restartWaitCaption(2, true)).toBe('Restart waits for 2 threads and a backup');
   });
 
   test('sidebar logo menu offers Restart UAM (and warning Restart onto vX when newer), idle restart, busy confirm and waiting state', async () => {
