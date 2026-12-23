@@ -320,7 +320,7 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
   model,
   workdir,
 }) => {
-  const rare = ['uam_add_project', 'uam_create_task', 'uam_publish', 'uam_surface'];
+  const rare = ['uam_add_project', 'uam_chart', 'uam_create_task', 'uam_publish', 'uam_surface'];
   fs.writeFileSync(path.join(workdir, 'page.html'), '<!doctype html><title>Pack page</title><p>Hello</p>');
   const search = (id: string, query: string) => ({ id, name: 'tool_search_tool', arguments: { query } });
   script(
@@ -332,6 +332,7 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
         search('find_thread', 'start a new thread'),
         search('find_publish', 'publish an html page'),
         search('find_card', 'live card surface for the owner'),
+        search('find_chart', 'draw an interactive chart'),
       ],
       [
         { id: 'use_project', name: 'uam_add_project', arguments: { path: workdir } },
@@ -356,7 +357,9 @@ test("UAM's rarely used tools stay out of a request until the agent looks one up
   // The first request only names them; the tools used in most Threads are there.
   expect(offered(0)).toEqual([]);
   for (const name of rare) expect(searchableTools(request(0))).toContain(name);
-  expect(request(0).tools!.map((t) => t.function.name)).toEqual(expect.arrayContaining(['uam', 'uam_chart']));
+  expect(request(0).tools!.map((t) => t.function.name)).toEqual(
+    expect.arrayContaining(['uam', 'uam_request_approval']),
+  );
   expect(offered(1)).toEqual(rare);
   expect(toolResult(model, 'use_project')).toContain(project.id);
   await expect(conversation(page).getByText('Pack page').first()).toBeVisible();
