@@ -1021,6 +1021,9 @@ func (s *Server) handleRawImage(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = img.File.Close() }()
 	h := w.Header()
+	if img.FromProject != "" {
+		h.Set(headerFromProject, img.FromProject)
+	}
 	h.Set(headerContentType, img.MIME)
 	h.Set(headerContentTypeOptions, "nosniff")
 	h.Set(headerCacheControl, "private, no-cache")
@@ -1039,38 +1042,41 @@ func (s *Server) handleRawImage(w http.ResponseWriter, r *http.Request) {
 // varies, and a type the route does not display is a download. Files change,
 // so each load revalidates. The cookie-checked view
 // route redirects to the same path under a file key, which the sandboxed
-// page's own requests then carry. The key is for one root: a file that the
-// Thread's worktree does not have comes from the Project's folder, and only
-// the key of such a file opens that folder.
+// page's own requests then carry. That key opens the Thread's own folder. A
+// file of a Project's folder, which the Thread's worktree does not have or
+// which a reply names by its absolute path, gets a key for itself alone: the
+// page that an agent wrote there reads nothing beside it.
 func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	specs, project := r.URL.Query().Get("specs") == "1", false
-	// other is the Project of a file that a reply names by its absolute path.
-	scope, other := id, r.URL.Query().Get("project")
-	if other != "" {
-		scope = otherFileScope(id, other, r.PathValue("path"))
-	}
+	id, path, asked := r.PathValue("id"), r.PathValue("path"), r.URL.Query()
+	specs := asked.Get("specs") == "1"
+	// other is the Project that has the file, when that is not the Thread's.
+	other := asked.Get("project")
+	alone := other != ""
 	if key := r.PathValue("key"); key != "" {
-		project = other == "" && s.validFileKey(key, r.Host, projectFileScope(id))
-		if !project && !s.validFileKey(key, r.Host, scope) || (s.secureRequest(r) && !s.validFileCookie(r, id)) {
+		alone = alone || !s.validFileKey(key, r.Host, id)
+		if alone && !s.validFileKey(key, r.Host, oneFileScope(id, other, path)) || (s.secureRequest(r) && !s.validFileCookie(r, id)) {
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
 	} else {
+		if roots, err := s.m.fileRoots(id); err == nil && !specs && !alone {
+			alone = roots.viewFromProject(path)
+		}
+		scope := id
+		if alone {
+			scope = oneFileScope(id, other, path)
+		}
 		exp := time.Now().Add(fileKeyTTL).Unix()
 		session := s.requestFileSession(r)
-		if roots, err := s.m.fileRoots(id); err == nil && !specs && other == "" && roots.viewFromProject(r.PathValue("path")) {
-			scope = projectFileScope(id)
-		}
 		key := fileKey(s.keyFor(session), r.Host, session, scope, exp)
 		prefix := "/api/sessions/" + url.PathEscape(id) + "/files/key/"
-		target := prefix + key + "/" + viewPath(r.PathValue("path"))
+		target := prefix + key + "/" + viewPath(path)
 		if s.secureRequest(r) {
 			setFileCookie(w, fileCookie(s.keyFor(session), r.Host, session, id, exp), prefix, int(fileKeyTTL/time.Second))
 		}
 		query := url.Values{}
 		for _, name := range []string{"download", "specs"} {
-			if r.URL.Query().Get(name) == "1" {
+			if asked.Get(name) == "1" {
 				query.Set(name, "1")
 			}
 		}
@@ -1085,27 +1091,24 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 	}
 	var f *ServedFile
 	var err error
-	if other != "" {
-		f, err = s.m.ViewProjectFile(other, r.PathValue("path"))
-	} else if specs && !project {
-		f, err = s.m.ViewSpecsFile(id, r.PathValue("path"))
-	} else {
-		f, err = s.m.ViewFile(id, r.PathValue("path"), project)
-	}
-	if roots, rootErr := s.m.fileRoots(id); project && rootErr == nil {
-		w.Header().Set(headerFromProject, roots.whyProject())
+	switch {
+	case alone:
+		f, err = s.m.ViewProjectFile(id, other, path)
+		if roots, rootErr := s.m.fileRoots(id); other == "" && rootErr == nil {
+			w.Header().Set(headerFromProject, roots.whyProject())
+		}
+	case specs:
+		f, err = s.m.ViewSpecsFile(id, path)
+	default:
+		f, err = s.m.ViewFile(id, path)
 	}
 	s.serveView(w, r, f, err, s.viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
 }
 
-// projectFileScope is what a file key for the Project's folder is made for,
-// in place of the Task id.
-func projectFileScope(id string) string { return "project-files|" + id }
-
-// otherFileScope is what a file key for one file of another Project is made
-// for: a page opened with it can read no other file there.
-func otherFileScope(id, project, path string) string {
-	return "project-file|" + id + "|" + project + "|" + path
+// oneFileScope is what a file key for one file of a Project's folder is made
+// for, in place of the Task id: the Project other, or the Thread's own for "".
+func oneFileScope(id, other, path string) string {
+	return "project-file|" + id + "|" + other + "|" + path
 }
 
 // serveView answers a view or artifact route with f, opened with err, under

@@ -324,9 +324,9 @@ a command: other programs can see it there.
 ### File links
 
 **A link to a file of UAM is a secret.** Over HTTP, each person with the link can
-open it without a sign-in. The link of a Thread covers its files for 12 hours. For a
-file of the Project's folder, it covers the files of that folder. A temporary link covers one file for five minutes. Over HTTPS, the browser also needs
-its sign-in.
+open it without a sign-in. The link of a Thread covers its files for 12 hours. A link
+to a file of a Project's folder covers that one file for 12 hours. A temporary link
+covers one file for five minutes. Over HTTPS, the browser also needs its sign-in.
 
 ## Listen beyond loopback
 

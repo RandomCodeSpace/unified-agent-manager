@@ -114,11 +114,9 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 	roots := m.fileRootsLocked(s)
 	projects := m.projectsLocked()
 	m.mu.Unlock()
-	why := ""
-	if roots.project != "" {
-		why = roots.whyProject()
-	}
-	if why == worktreeRemoved {
+	roots = roots.standing()
+	why := roots.whyProject()
+	if roots.own == "" {
 		in.workdir, in.from = roots.project, why
 	}
 
@@ -131,14 +129,14 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 		// A name with a backslash or line break is never offered as a link.
 		switch {
 		case strings.ContainsAny(path, "\\\r\n"):
-		case readableTaskFile(roots.own, path):
+		case roots.hasOwn(path):
 			file.Exists, file.Kind = true, "file"
-		case taskFolder(roots.own, path):
+		case roots.own != "" && taskFolder(roots.own, path):
 			file.Kind = "directory"
 		default:
 			switch same := roots.inProject(path); {
 			case same == "":
-			case readableTaskFile(roots.project, same):
+			case isProjectFile(roots.project, same):
 				file.Exists, file.Kind, file.FromProject = true, "file", why
 			case taskFolder(roots.project, same):
 				file.Kind, file.FromProject = "directory", why
@@ -163,8 +161,11 @@ func (m *Manager) resolveFiles(ctx context.Context, id string, paths []string, s
 // nameSearch is what a name without its folder is looked up in: the Thread's
 // record, then its folder.
 type nameSearch struct {
+	// workdir is the Thread's folder; its Project's when the worktree is not
+	// there any more, or "" when there is no such folder either.
 	workdir string
-	// from is resolvedFile.FromProject for what is found in workdir.
+	// from is resolvedFile.FromProject for what is found in workdir: set, that
+	// is the Project's folder.
 	from string
 	// roots are the spellings of workdir an absolute record path may use.
 	roots []string
@@ -183,6 +184,15 @@ func (s *webSession) nameSearchLocked() nameSearch {
 	}
 	in.recorded = append(in.recorded, s.nativePaths...)
 	return in
+}
+
+// has reports whether rel is a readable file of workdir, by the rules of the
+// folder that workdir is.
+func (in nameSearch) has(rel string) bool {
+	if in.from != "" {
+		return isProjectFile(in.workdir, rel)
+	}
+	return readableTaskFile(in.workdir, rel)
 }
 
 // maxNameMatches bounds the files offered for a name that means several.
@@ -223,7 +233,7 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 			asked[name] = append(asked[name], i)
 		}
 	}
-	if !search || len(asked) == 0 {
+	if !search || len(asked) == 0 || in.workdir == "" {
 		return nil
 	}
 	since := in.changed
@@ -238,7 +248,7 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 		return nil
 	}
 	for name, found := range list.named(slices.Collect(maps.Keys(asked))) {
-		matches := regularFiles(in.workdir, found, maxNameMatches+1)
+		matches := in.regularFiles(found, maxNameMatches+1)
 		for _, i := range asked[name] {
 			files[i].mean(matches, in.from)
 		}
@@ -248,10 +258,10 @@ func (m *Manager) findTargets(ctx context.Context, in nameSearch, files []resolv
 
 // regularFiles are the first of paths, at most limit, that are readable files
 // of workdir now, a symbolic link to one not among them.
-func regularFiles(workdir string, paths []string, limit int) []string {
+func (in nameSearch) regularFiles(paths []string, limit int) []string {
 	var out []string
 	for _, p := range paths[:min(len(paths), maxNamedChecks)] {
-		if info, err := os.Lstat(filepath.Join(workdir, filepath.FromSlash(p))); err != nil || !info.Mode().IsRegular() || !readableTaskFile(workdir, p) {
+		if info, err := os.Lstat(filepath.Join(in.workdir, filepath.FromSlash(p))); err != nil || !info.Mode().IsRegular() || !in.has(p) {
 			continue
 		}
 		if out = append(out, p); len(out) == limit {
@@ -281,7 +291,7 @@ func (in nameSearch) recordedMatches(name string) []string {
 			}
 		}
 		rel = filepath.ToSlash(filepath.Clean(rel))
-		if (rel == name || strings.HasSuffix(rel, "/"+name)) && !slices.Contains(matches, rel) && readableTaskFile(in.workdir, rel) {
+		if (rel == name || strings.HasSuffix(rel, "/"+name)) && !slices.Contains(matches, rel) && in.has(rel) {
 			matches = append(matches, rel)
 		}
 	}
@@ -293,9 +303,12 @@ func (in nameSearch) recordedMatches(name string) []string {
 // not authorize a later view, which repeats its own checks. No content is read.
 func readableTaskFile(workdir, path string) bool {
 	root, rel, err := resolveTaskFile(workdir, path)
-	if err != nil {
-		return false
-	}
+	return err == nil && readable(root, rel)
+}
+
+// readable reports whether the regular file rel of root, which it closes, can
+// be read.
+func readable(root *os.Root, rel string) bool {
 	defer func() { _ = root.Close() }()
 	file, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {

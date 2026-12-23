@@ -23,6 +23,18 @@ func worktreeTask(t *testing.T, ts *testServer) (id, projectDir, worktree string
 		noErr(t, os.MkdirAll(filepath.Join(worktree, filepath.Dir(name)), 0o755))
 		noErr(t, os.WriteFile(filepath.Join(worktree, name), []byte(text), 0o600))
 	}
+	// What the Project's folder has beside its own files: another Thread's
+	// worktree, git's files, and links into both.
+	for name, text := range map[string]string{worktreesFolder + "/uam-y/other.txt": "other thread", ".git/config": "[core]"} {
+		noErr(t, os.MkdirAll(filepath.Join(realDir, filepath.Dir(name)), 0o755))
+		noErr(t, os.WriteFile(filepath.Join(realDir, name), []byte(text), 0o600))
+	}
+	noErr(t, os.WriteFile(filepath.Join(realDir, worktreesFolder, "uam-y", "shot.png"), pngBytes(t), 0o600))
+	for link, target := range map[string]string{
+		"to-worktree.txt": worktreesFolder + "/uam-y/other.txt", "to-shot.png": worktreesFolder + "/uam-y/shot.png", "to-git.txt": ".git/config",
+	} {
+		noErr(t, os.Symlink(target, filepath.Join(realDir, link)))
+	}
 	setSession(ts.m, sum.ID, func(s *webSession) {
 		s.workdir, s.realWorkdir = worktree, ""
 		s.place = &store.WebPlace{Mode: placeWorktree, Branch: "uam/x", Worktree: worktree}
@@ -55,6 +67,10 @@ func TestTheProjectsFolderAnswersForAWorktree(t *testing.T) {
 		"shots":                                  {Kind: "directory", FromProject: worktreeLacks},
 		"page":                                   {Kind: "directory"},
 		worktreesFolder + "/uam-x/only.txt":      none,
+		"to-worktree.txt":                        none,
+		"to-git.txt":                             none,
+		".git/config":                            none,
+		".git":                                   none,
 		"outside-link.png":                       none,
 		"../../notes.txt":                        none,
 		filepath.Join(worktree, "../../x/a.txt"): none,
@@ -62,7 +78,13 @@ func TestTheProjectsFolderAnswersForAWorktree(t *testing.T) {
 		"a.PNG": none,
 	})
 	noErr(t, os.RemoveAll(worktree))
+	setSession(ts.m, id, func(s *webSession) {
+		s.nativePaths = []string{worktreesFolder + "/uam-y/other.txt", "to-worktree.txt", ".git/config"}
+	})
 	check("a removed worktree", map[string]resolvedFile{
+		"other.txt":                          none,
+		"to-worktree.txt":                    none,
+		"config":                             none,
 		"only.txt":                           none,
 		"notes.txt":                          {Exists: true, Kind: "file", FromProject: worktreeRemoved},
 		filepath.Join(worktree, "notes.txt"): {Exists: true, Kind: "file", FromProject: worktreeRemoved},
@@ -73,15 +95,72 @@ func TestTheProjectsFolderAnswersForAWorktree(t *testing.T) {
 	})
 }
 
-func TestAFileKeyOpensOneRoot(t *testing.T) {
+func TestPrivatePath(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]bool{
+		".git": true, ".git/config": true, ".GIT/config": true, "sub/.git/HEAD": true, ".Worktrees/uam-y/a.txt": true,
+		"a.txt": false, ".gitignore": false, ".github/ci.yml": false, "docs/git/a.md": false, "": false,
+	} {
+		if got := privatePath(path); got != want {
+			t.Errorf("privatePath(%q) = %v", path, got)
+		}
+	}
+}
+
+// TestAWorktreesPlaceTakenByALink: a symbolic link or a file where the
+// worktree was is not the worktree, and the Project's folder answers.
+func TestAWorktreesPlaceTakenByALink(t *testing.T) {
+	t.Parallel()
+	for name, take := range map[string]func(worktree, outside string) error{
+		"the worktree is a link": func(worktree, outside string) error { return os.Symlink(outside, worktree) },
+		"the worktree is a file": func(worktree, _ string) error { return os.WriteFile(worktree, []byte("x"), 0o600) },
+		"its folder is a link": func(worktree, outside string) error {
+			parent := filepath.Dir(worktree)
+			noErr(t, os.RemoveAll(parent))
+			noErr(t, os.MkdirAll(filepath.Join(outside, filepath.Base(worktree)), 0o755))
+			noErr(t, os.WriteFile(filepath.Join(outside, filepath.Base(worktree), "outside.txt"), []byte("not here"), 0o600))
+			return os.Symlink(outside, parent)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestServer(t, ServerConfig{})
+			id, _, worktree := worktreeTask(t, ts)
+			outside := t.TempDir()
+			noErr(t, os.WriteFile(filepath.Join(outside, "outside.txt"), []byte("not here"), 0o600))
+			noErr(t, os.WriteFile(filepath.Join(outside, "outside.png"), pngBytes(t), 0o600))
+			noErr(t, os.RemoveAll(worktree))
+			noErr(t, take(worktree, outside))
+			got, err := ts.m.resolveFiles(t.Context(), id, []string{"outside.txt", "notes.txt"}, true)
+			noErr(t, err)
+			if got[0].Exists || got[0].Kind != "unavailable" || !got[1].Exists || got[1].FromProject != worktreeRemoved {
+				t.Errorf("resolved %+v", got)
+			}
+			view := authenticatedFileView(t, ts)
+			for _, target := range []string{viewURL(id, "outside.txt"), rawURL(id, "outside.png")} {
+				if w := view(http.MethodGet, target); w.Code != http.StatusNotFound {
+					t.Errorf("%s = %d", target, w.Code)
+				}
+			}
+			if list, err := ts.m.Tree(t.Context(), id, ""); err != nil || list.FromProject != worktreeRemoved {
+				t.Errorf("tree = %+v, %v", list, err)
+			}
+		})
+	}
+}
+
+func TestAFileFromTheProjectsFolderOpensAlone(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{})
 	id, projectDir, worktree := worktreeTask(t, ts)
 	noErr(t, os.MkdirAll(filepath.Join(projectDir, "site"), 0o755))
-	noErr(t, os.WriteFile(filepath.Join(projectDir, "site", "index.html"), []byte("<h1>project</h1>"), 0o600))
+	for name, text := range map[string]string{"site/index.html": "<h1>project</h1>", "site/.env": "TOKEN=x"} {
+		noErr(t, os.WriteFile(filepath.Join(projectDir, name), []byte(text), 0o600))
+	}
 	auth, https := withCookie(ts), reqOpt(behindHTTPSProxy)
 	var companion *http.Cookie
-	// open follows the view route and returns the URL of the folder its key opens.
+	withCompanion := func(r *http.Request) { r.AddCookie(companion) }
+	// open follows the view route and returns the URL that its key opens.
 	open := func(path, body, from string) string {
 		t.Helper()
 		w := ts.do(http.MethodGet, viewURL(id, path), "", auth, https)
@@ -91,37 +170,77 @@ func TestAFileKeyOpensOneRoot(t *testing.T) {
 				companion = c
 			}
 		}
-		if w := ts.do(http.MethodGet, loc, "", https, func(r *http.Request) { r.AddCookie(companion) }); w.Code != http.StatusOK || w.Body.String() != body || w.Header().Get(headerFromProject) != from {
+		if w := ts.do(http.MethodGet, loc, "", https, withCompanion); w.Code != http.StatusOK || w.Body.String() != body || w.Header().Get(headerFromProject) != from {
 			t.Fatalf("%s = %d %q from %q", path, w.Code, w.Body, w.Header().Get(headerFromProject))
 		}
-		return strings.TrimSuffix(loc, path)
+		return loc
 	}
-	own := open("only.txt", "worktree", "")
-	project := open("notes.txt", "plain text", worktreeLacks)
-	open("site/", "<h1>project</h1>", worktreeLacks)
+	own := strings.TrimSuffix(open("only.txt", "worktree", ""), "only.txt")
+	page := strings.TrimSuffix(open("site/index.html", "<h1>project</h1>", worktreeLacks), "index.html")
 	for target, want := range map[string]int{
 		own + "page/": http.StatusOK,
 		// A page of the worktree cannot read the Project's folder.
 		own + "notes.txt": http.StatusNotFound,
-		// A page of the Project's folder reads its own files, and no Thread's worktree.
-		project + "shots/x.txt":                       http.StatusOK,
-		project + "site":                              http.StatusFound,
-		project + "only.txt":                          http.StatusNotFound,
-		project + worktreesFolder + "/uam-x/only.txt": http.StatusNotFound,
-		project + "outside-link.png":                  http.StatusNotFound,
+		// A page of the Project's folder reads nothing beside it.
+		page + ".env":            http.StatusUnauthorized,
+		page + "":                http.StatusUnauthorized,
+		page + "../notes.txt":    http.StatusUnauthorized,
+		page + "index.html/":     http.StatusUnauthorized,
+		page + "%2E%2E/only.txt": http.StatusUnauthorized,
 	} {
-		// The browser keeps one companion cookie, whichever root it was set for.
-		if w := ts.do(http.MethodGet, target, "", https, func(r *http.Request) { r.AddCookie(companion) }); w.Code != want {
+		// The browser keeps one companion cookie, whichever key it was set for.
+		if w := ts.do(http.MethodGet, target, "", https, withCompanion); w.Code != want {
 			t.Errorf("%s = %d, want %d", target, w.Code, want)
+		}
+	}
+	view := authenticatedFileView(t, ts)
+	for _, path := range []string{"site", "site/", "to-worktree.txt", "to-git.txt", ".git/config", worktreesFolder + "/uam-y/other.txt", "outside-link.png"} {
+		if w := view(http.MethodGet, viewURL(id, path)); w.Code != http.StatusNotFound {
+			t.Errorf("%s = %d", path, w.Code)
 		}
 	}
 	noErr(t, os.RemoveAll(worktree))
 	open("notes.txt", "plain text", worktreeRemoved)
-	if w := authenticatedFileView(t, ts)(http.MethodGet, viewURL(id, "only.txt")); w.Code != http.StatusNotFound {
+	if w := view(http.MethodGet, viewURL(id, "only.txt")); w.Code != http.StatusNotFound {
 		t.Fatalf("file gone with its worktree = %d", w.Code)
 	}
-	if w := authenticatedFileView(t, ts)(http.MethodGet, viewURL("nope", "notes.txt")); w.Code != http.StatusNotFound {
+	if w := view(http.MethodGet, viewURL("nope", "notes.txt")); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown Thread = %d", w.Code)
+	}
+}
+
+func TestAnImageOfTheProjectsFolderShowsInAReply(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	id, _, worktree := worktreeTask(t, ts)
+	noErr(t, os.WriteFile(filepath.Join(worktree, "bad.png"), []byte("no image"), 0o600))
+	auth := withCookie(ts)
+	check := func(from string) {
+		t.Helper()
+		for _, path := range []string{"sky-dodge.png", filepath.Join(worktree, "sky-dodge.png")} {
+			if w := ts.do(http.MethodGet, rawURL(id, path), "", auth); w.Code != http.StatusOK || w.Header().Get(headerFromProject) != from {
+				t.Errorf("%s = %d from %q", path, w.Code, w.Header().Get(headerFromProject))
+			}
+		}
+		for _, path := range []string{"to-shot.png", worktreesFolder + "/uam-y/shot.png", "outside-link.png", "none.png"} {
+			if w := ts.do(http.MethodGet, rawURL(id, path), "", auth); w.Code != http.StatusNotFound {
+				t.Errorf("%s = %d", path, w.Code)
+			}
+		}
+		// The rules of an image hold there too.
+		if w := ts.do(http.MethodGet, rawURL(id, "fake.png"), "", auth); w.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("fake.png = %d", w.Code)
+		}
+	}
+	check(worktreeLacks)
+	// The worktree's own file answers for its name, also when it is no image.
+	if w := ts.do(http.MethodGet, rawURL(id, "bad.png"), "", auth); w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("bad.png = %d", w.Code)
+	}
+	noErr(t, os.RemoveAll(worktree))
+	check(worktreeRemoved)
+	if w := ts.do(http.MethodGet, rawURL("nope", "sky-dodge.png"), "", auth); w.Code != http.StatusNotFound {
+		t.Errorf("unknown Thread = %d", w.Code)
 	}
 }
 
@@ -143,6 +262,9 @@ func TestAFolderOfARemovedWorktreeListsFromTheProject(t *testing.T) {
 	noErr(t, os.RemoveAll(worktree))
 	tree("shots", "shots/a.PNG", worktreeRemoved)
 	tree("", "shots", worktreeRemoved)
+	if _, err := ts.m.Tree(t.Context(), id, "none"); err == nil {
+		t.Fatal("a folder of neither root listed")
+	}
 	if _, err := ts.m.Tree(t.Context(), "nope", ""); err == nil {
 		t.Fatal("unknown Thread listed")
 	}
@@ -211,9 +333,21 @@ func TestAFileOfAnotherProjectOpensAlone(t *testing.T) {
 			t.Errorf("%s = %d", name, w.Code)
 		}
 	}
-	for _, target := range []string{"c.txt?project=none", "notes.txt?project=nope", worktreesFolder + "/uam-y/a.txt?project=" + other} {
+	noErr(t, os.MkdirAll(filepath.Join(otherDir, ".git"), 0o755))
+	noErr(t, os.WriteFile(filepath.Join(otherDir, ".git", "config"), []byte("[core]"), 0o600))
+	noErr(t, os.WriteFile(filepath.Join(otherDir, "docs", "index.html"), []byte("index"), 0o600))
+	noErr(t, os.Symlink("../"+worktreesFolder+"/uam-y/a.txt", filepath.Join(otherDir, "docs", "link.txt")))
+	for _, target := range []string{
+		"c.txt?project=none", "notes.txt?project=nope", worktreesFolder + "/uam-y/a.txt?project=" + other, ".git/config?project=" + other,
+		// One regular file, never a folder's page, and never by a link into a worktree.
+		"docs?project=" + other, "docs/?project=" + other, "docs/link.txt?project=" + other,
+	} {
 		if w := authenticatedFileView(t, ts)(http.MethodGet, viewURL(id, target)); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d", target, w.Code)
 		}
+	}
+	// Only a Thread that is there opens a file of another Project.
+	if w := authenticatedFileView(t, ts)(http.MethodGet, viewURL("nope", "docs/page.html?project="+other)); w.Code != http.StatusNotFound {
+		t.Errorf("unknown Thread = %d", w.Code)
 	}
 }

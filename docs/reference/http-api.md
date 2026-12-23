@@ -54,7 +54,8 @@ If the name means more than one file, `matches` has the first ten.
 
 For a Thread in a worktree, the Project's folder answers for a file that the
 worktree does not have. `from_project`, and `Uam-From-Project` on the file
-itself, then say `removed` or `missing`. A file key opens one of the two folders.
+itself, then say `removed` or `missing`. A file key opens the Thread's own folder,
+or one file of the Project's folder.
 
 For an absolute path into another Project's folder, `project` names the Project
 and `target` the file there. `files/view/{target}?project={id}` opens it with a
