@@ -69,13 +69,20 @@ test('under minimal motion the two marks step at most 8 times a second; full mot
   assert.match(css, /--animate-breathe: breathe 1\.6s ease-in-out infinite;/);
 });
 
-test('a Thread row off the sidebar skips layout at its one height, and a collapsed sidebar stops its rings', () => {
+test('a pane that holds much has an opaque background and nothing in it that comes into view unpainted', () => {
+  // Without a background of its own the browser draws the whole page again for each step of a scroll: 18 pictures a
+  // second in place of 59 on a machine without a graphics card.
+  assert.match(source('components/Sidebar.tsx'), /overflow-y-auto overscroll-contain bg-rail [^"]*">\s*\{body\}/);
+  assert.match(source('components/changes/openFile.tsx'), /data-diff-scroller="" className="[^"]*\bbg-canvas\b/);
+  assert.match(source('components/task/TaskConversation.tsx'), /\bbg-canvas overflow-x-hidden overflow-y-auto\b/);
+  // Such a pane scrolls without the page's thread, which paints a skipped row or slice too late.
+  assert.doesNotMatch(source('components/sidebar/row.tsx'), /content-visibility/);
+  assert.match(source('index.css'), /\.diff \.slice:not\(\.painted\) \{\s*content-visibility: auto;/);
+});
+
+test('a Thread row has one height, and a collapsed sidebar stops its rings', () => {
   const sidebar = source('components/sidebar/row.tsx');
   assert.match(sidebar, /'h-\[31px\] rounded-xs px-2\.5 py-0 [^']*pointer-coarse:h-11'/);
-  assert.match(
-    sidebar,
-    /data-task-row=\{s\.id\}[^<]*compact\s*\? undefined\s*: '[^']*\[contain-intrinsic-size:auto_31px\] \[content-visibility:auto\] pointer-coarse:\[contain-intrinsic-size:auto_44px\]'/,
-  );
   assert.match(sidebar, /<span\s+ref=\{setEl\}\s+data-row-mark=""/);
   // App.tsx marks the collapsed sidebar aria-hidden; the rule pauses the rings under it.
   assert.match(source('App.tsx'), /aria-hidden=\{!sidebarOpen\}/);

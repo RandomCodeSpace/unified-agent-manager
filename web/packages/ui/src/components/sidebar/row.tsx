@@ -424,16 +424,11 @@ export const TaskRow = memo(function TaskRow({
   }
 
   const row = (
-    // A Thread row has one height: rows scrolled out of the sidebar skip layout and paint, and keep it.
     <div
       ref={rowRef}
       data-task-row={s.id}
       data-unread={unread || undefined}
-      className={
-        compact
-          ? undefined
-          : 'group/row relative [contain-intrinsic-size:auto_31px] [content-visibility:auto] pointer-coarse:[contain-intrinsic-size:auto_44px]'
-      }
+      className={compact ? undefined : 'group/row relative'}
     >
       {renaming ? (
         // Not a button while the input is inside: interactive content cannot nest in one.

@@ -254,7 +254,8 @@ export const Sidebar = memo(function Sidebar({
   }
 
   return (
-    <nav aria-label="Threads" className="flex h-full min-h-0 flex-col bg-rail text-body">
+    // Isolated, what stands above the list is drawn on the sidebar's background, with letters as sharp as the list's.
+    <nav aria-label="Threads" className="isolate flex h-full min-h-0 flex-col bg-rail text-body">
       {/* Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up. */}
       <header className={cn(BAR_ROW, '@container max-sm:h-auto max-sm:py-1')}>
         <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 @max-[19rem]:gap-0 @max-[19rem]:px-0 @max-[16rem]:[&_button.size-7]:w-6 max-sm:h-auto max-sm:flex-wrap max-sm:py-1 pointer-coarse:gap-x-3">
@@ -297,7 +298,11 @@ export const Sidebar = memo(function Sidebar({
           if (key) setFocused(key);
         }}
       >
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pt-1 pb-3">{body}</div>
+        {/* The sidebar's own background again: the browser scrolls only an opaque pane without drawing the page anew. All its
+            rows are painted: one skipped while out of view comes in empty where the page's thread is slow (css.test.ts). */}
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-rail px-2 pt-1 pb-3">
+          {body}
+        </div>
         {shelvesBody}
       </div>
 
