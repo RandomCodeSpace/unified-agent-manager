@@ -5,8 +5,12 @@ import { api, type Item, type Receipt, type TurnReceipts } from '../../src/api';
 import { NoRecord, Receipts, useReceipts } from '../../src/components/Receipts';
 
 /** A turn's claims as its details draw them: the contradicted stamps, then the line of claims with no record. */
-function Claims({ reply, version = '' }: Readonly<{ reply?: string; version?: string }>) {
-  const { contradicted, unrecorded } = useReceipts('t', reply, version);
+function Claims({
+  session = 't',
+  reply,
+  version = '',
+}: Readonly<{ session?: string; reply?: string; version?: string }>) {
+  const { contradicted, unrecorded } = useReceipts(session, reply, version);
   return (
     <>
       <Receipts stamps={contradicted} />
@@ -50,6 +54,28 @@ describe('receipts', () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
     expect(read.mock.calls.map(([, replies]) => replies)).toEqual([['r1'], ['r1'], ['r2']]);
     expect(screen.queryByRole('listitem')).toBeNull();
+  });
+
+  test('marks an answer no longer gives are gone: a failed read, one without the reply, another Thread', async () => {
+    const stamped = () => waitFor(() => expect(stampTexts()).toEqual(['make buildexit 2']));
+    const gone = () => waitFor(() => expect(screen.queryByRole('list', { name: 'Receipts' })).toBeNull());
+    const read = answer({ contradicted: [command('make build')] });
+    const { rerender } = render(<Claims reply="r1" />);
+    await stamped();
+    read.mockRejectedValueOnce(new Error('offline'));
+    rerender(<Claims reply="r1" version="2" />);
+    await gone();
+    rerender(<Claims reply="r1" version="3" />);
+    await stamped();
+    read.mockResolvedValueOnce({});
+    rerender(<Claims reply="r1" version="4" />);
+    await gone();
+    rerender(<Claims reply="r1" version="5" />);
+    await stamped();
+    // Item IDs are a Thread's own: another Thread's reply can have the same one.
+    read.mockReturnValueOnce(new Promise(() => {}));
+    rerender(<Claims session="other" reply="r1" version="5" />);
+    expect(screen.queryByRole('list', { name: 'Receipts' })).toBeNull();
   });
 
   test('past the first twelve stamps the rest wait behind Show N more', async () => {
