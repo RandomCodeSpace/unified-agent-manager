@@ -81,6 +81,32 @@ type routineState struct {
 	// was missed while the service was down.
 	started time.Time
 	kick    chan struct{}
+	// unsaved are the routines whose held state a failed write left off the
+	// disk: the next write takes them too (saveRoutinesLocked).
+	unsaved map[string]bool
+}
+
+// keepLocked is called before a change of the held routines that must not
+// stand unsaved; restore puts them back as they were. The caller holds mu
+// over both.
+func (rs *routineState) keepLocked() (restore func()) {
+	list, active := make(map[string]store.WebRoutine, len(rs.list)), maps.Clone(rs.active)
+	for id, r := range rs.list {
+		kept := *r
+		kept.Runs = slices.Clone(r.Runs)
+		if r.Events != nil {
+			events := *r.Events
+			events.Seen = slices.Clone(events.Seen)
+			kept.Events = &events
+		}
+		list[id] = kept
+	}
+	return func() {
+		for id, r := range list {
+			*rs.list[id] = r
+		}
+		rs.active = active
+	}
 }
 
 // activeRun is a routine's running run. taskID is empty while its Task is
@@ -347,19 +373,41 @@ func (m *Manager) loadRoutines(cfg store.Config) {
 			changed = append(changed, id)
 		}
 	}
-	m.saveRoutinesLocked(changed...)
+	_ = m.saveRoutinesLocked(changed...) // the next check tries again
 }
 
-// saveRoutinesLocked writes the routines ids as held, or deletes those no
-// longer held. A failed write is logged; the held state stays in force.
-// The caller holds routines.mu.
-func (m *Manager) saveRoutinesLocked(ids ...string) {
-	if len(ids) == 0 {
-		return
+// saveRoutinesLocked writes the routines ids as held, with those an earlier
+// write left unsaved. A failed write is logged and tried again by the next
+// check, unless the caller puts the routines back (keepLocked). The caller
+// holds routines.mu.
+func (m *Manager) saveRoutinesLocked(ids ...string) error {
+	rs := &m.routines
+	if rs.unsaved == nil {
+		rs.unsaved = map[string]bool{}
 	}
-	if err := m.store.Update(func(cfg *store.Config) error {
-		for _, id := range ids {
-			r := m.routines.list[id]
+	for _, id := range ids {
+		rs.unsaved[id] = true
+	}
+	routines := make(map[string]*store.WebRoutine, len(rs.unsaved))
+	for id := range rs.unsaved {
+		routines[id] = rs.list[id]
+	}
+	err := m.storeRoutines(routines)
+	if err != nil {
+		log.Warn("save routines failed", "error", err)
+		return err
+	}
+	clear(rs.unsaved)
+	return nil
+}
+
+// storeRoutines writes routines by their ID, or deletes those that are nil.
+func (m *Manager) storeRoutines(routines map[string]*store.WebRoutine) error {
+	if len(routines) == 0 {
+		return nil
+	}
+	return m.store.Update(func(cfg *store.Config) error {
+		for id, r := range routines {
 			if r == nil {
 				delete(cfg.WebRoutines, id)
 				continue
@@ -370,9 +418,13 @@ func (m *Manager) saveRoutinesLocked(ids ...string) {
 			cfg.WebRoutines[id] = *r
 		}
 		return nil
-	}); err != nil {
-		log.Warn("save routines failed", "error", err)
-	}
+	})
+}
+
+// errRoutineNotSaved refuses a change of a routine that could not be saved:
+// the routine is as it was.
+func errRoutineNotSaved(err error) error {
+	return newError(http.StatusServiceUnavailable, "the routine is as it was: UAM could not save the change: %s", shortError(err))
 }
 
 func (m *Manager) routineLoop() {
@@ -405,7 +457,8 @@ type routineStart struct {
 // checkRoutines ends the runs whose Task's turn ended, cancels the turns over
 // their time limit, and fires the routines that are due. A due firing moves
 // the routine's next run past now first, so a firing missed while the
-// service was down runs once, not once per missed firing.
+// service was down runs once, not once per missed firing. When that cannot be
+// saved nothing fires, as a restart would fire it again: the next check does.
 func (m *Manager) checkRoutines() {
 	// What is due while a backup or restore runs fires once it is done
 	// (releaseTurnsLocked).
@@ -425,6 +478,7 @@ func (m *Manager) checkRoutines() {
 		return
 	}
 	now := m.now()
+	restore := rs.keepLocked()
 	changed := map[string]bool{}
 	for _, id := range slices.Sorted(maps.Keys(rs.active)) {
 		run, r := rs.active[id], rs.list[id]
@@ -473,7 +527,10 @@ func (m *Manager) checkRoutines() {
 		}
 		changed[id] = true
 	}
-	m.saveRoutinesLocked(slices.Sorted(maps.Keys(changed))...)
+	if m.saveRoutinesLocked(slices.Sorted(maps.Keys(changed))...) != nil {
+		restore()
+		starts, polls = nil, nil
+	}
 	rs.mu.Unlock()
 	for _, id := range slices.Sorted(maps.Keys(cancels)) {
 		if _, err := m.cancelBecause(id, stopTimeLimit, cancels[id]); err != nil {
@@ -762,7 +819,7 @@ func (m *Manager) startRun(start routineStart, done func()) {
 		endRun(held, run.runID, RunFailed, msg, m.now())
 		delete(rs.active, r.ID)
 	}
-	m.saveRoutinesLocked(r.ID)
+	_ = m.saveRoutinesLocked(r.ID) // the next check tries again
 	m.kickRoutines()
 }
 
@@ -1090,8 +1147,11 @@ func (m *Manager) updateRoutine(id string, in RoutineInput, check func(*store.We
 	if err != nil {
 		return Routine{}, err
 	}
+	if err := m.storeRoutines(map[string]*store.WebRoutine{id: &next}); err != nil {
+		return Routine{}, errRoutineNotSaved(err)
+	}
 	*held = next
-	m.saveRoutinesLocked(id)
+	delete(rs.unsaved, id)
 	return routineView(held), nil
 }
 
@@ -1145,9 +1205,12 @@ func (m *Manager) deleteRoutine(id string, check func(*store.WebRoutine) error) 
 			return err
 		}
 	}
+	if err := m.storeRoutines(map[string]*store.WebRoutine{id: nil}); err != nil {
+		return errRoutineNotSaved(err)
+	}
 	delete(rs.list, id)
 	delete(rs.active, id)
-	m.saveRoutinesLocked(id)
+	delete(rs.unsaved, id)
 	log.Info("routine deleted", "routine", id)
 	return nil
 }
@@ -1177,8 +1240,12 @@ func (m *Manager) runRoutine(id string, check func(*store.WebRoutine) error) (Ro
 			return Routine{}, err
 		}
 	}
+	restore := rs.keepLocked()
 	start, ok := m.fireLocked(held, TriggerManual, m.now())
-	m.saveRoutinesLocked(id)
+	if err := m.saveRoutinesLocked(id); err != nil {
+		restore()
+		return Routine{}, newError(http.StatusServiceUnavailable, "the routine did not start: UAM could not save its run: %s", shortError(err))
+	}
 	view := routineView(held)
 	if ok {
 		m.goRun(start)

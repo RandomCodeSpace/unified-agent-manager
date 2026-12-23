@@ -84,7 +84,7 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 		return
 	}
 	var start routineStart
-	fired := false
+	fired, restore := false, rs.keepLocked()
 	if held.Events != nil {
 		held.Events.Seen = append(held.Events.Seen, refused...)
 	}
@@ -103,7 +103,11 @@ func (m *Manager) pollRoutineEvents(r store.WebRoutine) {
 		return
 	}
 	held.Events.Seen = trimSeen(held.Events.Seen, events)
-	m.saveRoutinesLocked(r.ID)
+	if m.saveRoutinesLocked(r.ID) != nil {
+		// A restart would fire it again: the next poll does.
+		restore()
+		fired = false
+	}
 	if fired {
 		m.goRun(start)
 	}

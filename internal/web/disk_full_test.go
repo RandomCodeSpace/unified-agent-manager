@@ -1,11 +1,14 @@
 package web
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -27,6 +30,88 @@ func wantNoSpace(t *testing.T, what string, err error) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), "no space left on device") {
 		t.Fatalf("%s on a full disk = %v; want the reason", what, err)
+	}
+}
+
+// An edit or a delete of a routine that cannot be saved is refused, and the
+// routine stays as it is, here and after a restart.
+func TestARoutineThatCannotBeSavedStaysAsItWas(t *testing.T) {
+	t.Parallel()
+	m, _, st, project := newRoutineManager(t)
+	r := mustRoutine(t, m, project, hourly("Night check"))
+	free := fillDisk(t, st)
+	_, err := m.UpdateRoutine(r.ID, RoutineInput{Name: new("Day check"), Enabled: new(false)})
+	wantNoSpace(t, "an edit", err)
+	wantNoSpace(t, "a delete", m.DeleteRoutine(r.ID))
+	if got := routine(t, m, project, r.ID); !reflect.DeepEqual(got, r) {
+		t.Fatalf("routine = %+v, want %+v", got, r)
+	}
+	free()
+	if got, err := m.UpdateRoutine(r.ID, RoutineInput{Name: new("Day check")}); err != nil || got.Name != "Day check" {
+		t.Fatalf("an edit with space again = %+v, %v", got, err)
+	}
+	noErr(t, m.DeleteRoutine(r.ID))
+	if cfg, err := st.Load(); err != nil || len(cfg.WebRoutines) != 0 {
+		t.Fatalf("saved routines = %+v, %v", cfg.WebRoutines, err)
+	}
+}
+
+// A routine that is due while the disk is full does not start: a run that is
+// not saved would run again after a restart. It starts once there is space.
+func TestARoutineDueOnAFullDiskRunsOnceThereIsSpace(t *testing.T) {
+	t.Parallel()
+	due := time.Date(2026, 12, 24, 2, 0, 0, 0, time.Local)
+	c := newOnceClock(t, due.Add(-time.Hour))
+	m := c.start(t)
+	project := addProject(t, m, t.TempDir())
+	r := mustRoutine(t, m, project, once(due))
+	hour := mustRoutine(t, m, project, hourly("Each hour"))
+	free := fillDisk(t, c.st)
+	c.set(due.Add(time.Second))
+	m.checkRoutines()
+	_, err := m.RunRoutine(hour.ID)
+	wantNoSpace(t, "Run now", err)
+	pause()
+	for _, want := range []Routine{r, hour} {
+		if got := routine(t, m, project, want.ID); !reflect.DeepEqual(got, want) || len(m.List()) != 0 {
+			t.Fatalf("on a full disk: %+v, %d Threads; want %+v", got, len(m.List()), want)
+		}
+	}
+	free()
+	c.set(due.Add(time.Minute))
+	m.checkRoutines()
+	waitUntil(t, "the run's Thread", func() bool {
+		got := routine(t, m, project, r.ID)
+		return got.DoneRun != "" && len(got.Runs) == 1 && got.Runs[0].TaskID != ""
+	})
+}
+
+// What a routine's run came to is saved later when the disk is full as it
+// starts, so a restart does not call it one that never started.
+func TestARunsThreadIsSavedOnceThereIsSpace(t *testing.T) {
+	t.Parallel()
+	m, prov, st, project := newRoutineManager(t)
+	r := mustRoutine(t, m, project, hourly("Night check"))
+	// The Thread's record is saved, and the link to it is not.
+	var free func()
+	prov.SetOpenHook(func(c *agenttest.Conversation) {
+		c.SetSendHook(func(context.Context, string) error { free = fillDisk(t, st); return nil })
+	})
+	_, err := m.RunRoutine(r.ID)
+	noErr(t, err)
+	waitUntil(t, "the run's Thread", func() bool { return routine(t, m, project, r.ID).Runs[0].TaskID != "" })
+	saved := func() string {
+		cfg, err := st.Load()
+		noErr(t, err)
+		return cfg.WebRoutines[r.ID].Runs[0].TaskID
+	}
+	if saved() != "" {
+		t.Fatal("the full disk took the link")
+	}
+	free()
+	m.checkRoutines()
+	if saved() == "" {
+		t.Fatal("the link was not saved once there was space")
 	}
 }
 
