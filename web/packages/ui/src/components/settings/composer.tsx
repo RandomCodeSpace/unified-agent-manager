@@ -231,7 +231,7 @@ export function ComposerPage({
         <SwitchRow
           id="auto-mode-recovery"
           label="Offer Fusion when a model is rate-limited"
-          help="When a model hits its rate limit during a turn, Copilot can finish that request on Fusion. UAM asks you first, every time; usage and cost on Fusion may differ. Uses a Copilot preview feature. Reopen existing conversations to use it."
+          help="Fusion lets Copilot choose the models. When a model hits its rate limit during a turn, Copilot can finish that request on Fusion. UAM asks you first, every time; usage and cost on Fusion may differ. Uses a Copilot preview feature. Reopen existing conversations to use it."
           checked={!!settings.auto_mode_recovery}
           disabled={saving}
           onChange={(auto_mode_recovery) => void save({ auto_mode_recovery })}
@@ -278,7 +278,7 @@ export function ComposerPage({
           id="allow-all-launch"
           label="Start threads without confirmation in Allow all"
           helpVisible
-          help="An agent starts the threads you ask for, and those it finds necessary, without a card, up to five active ones. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined."
+          help="An agent starts the threads you ask for, and those it finds necessary, without asking you first, up to five active ones. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined. On by default."
           checked={!!settings.allow_all_launch}
           disabled={saving}
           onChange={(allow_all_launch) => void save({ allow_all_launch })}

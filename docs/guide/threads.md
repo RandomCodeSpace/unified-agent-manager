@@ -89,8 +89,9 @@ The page can also list the repository's open issues, so that you can
 [[guide/git-and-gitlab#Threads from open issues|start a Thread from each]].
 
 Set the first choices in **Settings → Threads → New threads**. Until you do, a new Thread
-starts on **Fusion**, with the default effort and context size, in **Safe**. If the
-chosen model is not available, look at the model that UAM shows before you send.
+starts on **Fusion**, with which Copilot chooses the models itself. It has the default
+effort and context size, in **Safe**. If the chosen model is not available, look at the
+model that UAM shows before you send.
 
 ## Threads that wait to start
 

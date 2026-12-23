@@ -317,7 +317,7 @@ When UAM gives up, the Thread shows **Error**, you get the notification, and the
 queue stays paused. UAM gives up after the last try, when you are signed out, when
 compacting fails, or when the agent possibly has the retry already.
 
-**Fusion for a rate limit.** With **Settings → Threads → Conversation → Offer
+**Fusion for a rate limit.** With Fusion, Copilot chooses the models itself. With **Settings → Threads → Conversation → Offer
 Fusion when a model is rate-limited**, Copilot asks you if Fusion may finish the
 request. It is off by default. The question is a **Fusion fallback** card. The cost
 on Fusion can be different. This is a preview feature of Copilot. Open Threads get
@@ -388,8 +388,9 @@ first.
 
 ## Export as Markdown
 
-**Export as Markdown** in the Thread's menu saves the messages and the tool
-calls. **Look for passwords and private data in the file before you share it.**
+**Export as Markdown** in the Thread's menu saves the whole conversation, with the
+commands and their output. **Look for passwords and private data in the file before
+you share it.**
 
 ## Receipts
 
