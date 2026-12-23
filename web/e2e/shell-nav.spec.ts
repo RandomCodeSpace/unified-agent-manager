@@ -130,7 +130,7 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
   const context = await browser.newContext({ baseURL: uam.url, viewport: { width: 390, height: 700 }, hasTouch: true });
   try {
     expect((await context.request.post('/api/login', { data: { token: uam.token } })).status()).toBe(204);
-    await startThread(desktop, project, 'long press prompt');
+    const thread = (await startThread(desktop, project, 'long press prompt')).split('#task=')[1];
     await expect(conversation(desktop).getByText('Long press reply.')).toBeVisible();
 
     const page = await context.newPage();
@@ -164,6 +164,8 @@ test('on a phone, lifting the finger that long-pressed a Thread row runs no menu
     await expect(menu).toBeHidden();
     const pinned = drawer.getByRole('list', { name: 'Pinned threads' });
     await expect(pinned.getByRole('button', { name: rowName({ title: 'Long press' }) })).toBeVisible();
+    // The worker's next cases share this service and its Pinned section.
+    await uam.api('POST', `/api/sessions/${thread}/unpin`, {});
   } finally {
     await context.close();
   }
