@@ -843,6 +843,9 @@ export const Task = memo(
 
 const NO_WAITING: Interaction[] = [];
 
+/** How long a scroll rests before the place is read: reading it for each picture took a fifth of a slow machine's time. */
+const REST_MS = 100;
+
 /**
  * Keeps the reader's place in the conversation when its width changes (the work column or a panel opening or
  * closing): the first item in view stays where it was. A view pinned to the bottom stays there (useTaskHistory).
@@ -853,11 +856,14 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
     if (!el || typeof ResizeObserver === 'undefined') return;
     let anchor: { node: Element; offset: number } | null = null;
     let width = el.clientWidth;
-    let frame = 0;
+    /** Where the view was when the place was read. */
+    let at = 0;
+    let rest = 0;
     const pinned = () => el.scrollHeight - el.scrollTop - el.clientHeight < 4;
     const pick = () => {
-      frame = 0;
+      window.clearTimeout(rest);
       anchor = null;
+      at = el.scrollTop;
       // At the bottom nothing is measured: the view stays there, and a streaming reply scrolls it on every line.
       if (pinned()) return;
       const view = el.getBoundingClientRect();
@@ -869,7 +875,11 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
       }
     };
     const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(pick);
+      // The view's own move after a new width comes as a scroll too: the place just read stays, for the next width of a drag.
+      if (el.scrollTop === at) return;
+      anchor = null;
+      window.clearTimeout(rest);
+      rest = window.setTimeout(pick, REST_MS);
     };
     pick();
     el.addEventListener('scroll', onScroll, { passive: true });
@@ -882,7 +892,7 @@ function useKeepPlace(scrollerRef: { current: HTMLElement | null }) {
     });
     observer.observe(el);
     return () => {
-      cancelAnimationFrame(frame);
+      window.clearTimeout(rest);
       el.removeEventListener('scroll', onScroll);
       observer.disconnect();
     };

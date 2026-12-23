@@ -99,6 +99,20 @@ test('a long diff draws the rows near the view, and holds the rest as text', () 
   expect((last as HTMLElement).style.minHeight).toBe('');
 });
 
+test('the slices ahead of the rows are painted before they come into view, and the far ones not', () => {
+  const view = watchedView();
+  render(<FileView path="f.txt" file={long} error={null} />);
+  const painted = () =>
+    view
+      .slices()
+      .map((s, i) => (s.classList.contains('painted') ? i : -1))
+      .filter((i) => i >= 0);
+  expect(painted()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  view.move(true, 12);
+  view.move(false, 0);
+  expect(painted()).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+});
+
 test('where nothing watches the scroll, a long diff draws every row', () => {
   vi.stubGlobal('IntersectionObserver', undefined);
   render(<FileView path="f.txt" file={long} error={null} />);

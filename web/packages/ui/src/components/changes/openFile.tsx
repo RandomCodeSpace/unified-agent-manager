@@ -198,7 +198,8 @@ export function OpenFile({
           </div>
         </div>
       </div>
-      <div data-diff-scroller="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3">
+      {/* The panel's own background again: the browser scrolls only an opaque pane without drawing the page anew (css.test.ts). */}
+      <div data-diff-scroller="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-canvas px-3 pb-3">
         <div className="overflow-hidden rounded-md bg-raised shadow-raised">
           <FileView
             path={f.path}
