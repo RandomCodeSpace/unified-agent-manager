@@ -36,7 +36,7 @@ import { Home } from './components/Home';
 import { NewTaskPalette } from './components/ProjectPicker';
 const AddProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.AddProjectDialog })));
 const EditProjectDialog = lazy(() => import('./components/Projects').then((m) => ({ default: m.EditProjectDialog })));
-import { CONNECTION_TEXT, Sidebar, SidebarRail, SidebarToggle, type WorkspaceActions } from './components/Sidebar';
+import { ConnectionWords, Sidebar, SidebarRail, SidebarToggle, type WorkspaceActions } from './components/Sidebar';
 import { cn } from './lib/cn';
 import { newTaskKey, parseDraft, serializeDraft } from './lib/drafts';
 import {
@@ -1210,7 +1210,7 @@ export default function App() {
                           )}
                         >
                           <Dot tone={connection === 'offline' ? 'error' : 'warning'} />
-                          {CONNECTION_TEXT[connection]}
+                          <ConnectionWords connection={connection} />
                         </output>
                       )}
                       {signedOut.map((p) => (

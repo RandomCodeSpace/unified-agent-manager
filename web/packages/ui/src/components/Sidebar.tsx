@@ -1052,12 +1052,30 @@ export function SidebarRail({
   );
 }
 
-export const CONNECTION_TEXT: Record<Connection, string> = {
+const CONNECTION_TEXT: Record<Connection, string> = {
   connecting: 'Connecting…',
   connected: 'Connected',
   reconnecting: 'Connection lost, reconnecting. Work continues on the server.',
   offline: 'Offline, retrying. Work continues on the server.',
 };
+
+/** What the banner says on a phone, where the whole sentence takes two lines and an open sheet covers the second. */
+const CONNECTION_SHORT: Partial<Record<Connection, string>> = {
+  reconnecting: 'Reconnecting. Work continues.',
+  offline: 'Offline, retrying. Work continues.',
+};
+
+/** The connection's sentence in a banner, short on a phone. */
+export function ConnectionWords({ connection }: Readonly<{ connection: Connection }>) {
+  const short = CONNECTION_SHORT[connection];
+  if (!short) return CONNECTION_TEXT[connection];
+  return (
+    <>
+      <span className="sm:hidden">{short}</span>
+      <span className="max-sm:hidden">{CONNECTION_TEXT[connection]}</span>
+    </>
+  );
+}
 
 const CONNECTION_TONE = {
   connecting: 'warning',
@@ -2350,7 +2368,7 @@ export const Sidebar = memo(function Sidebar({
           )}
         >
           <Dot tone={conn} className="mt-1.5" />
-          {CONNECTION_TEXT[connection]}
+          <ConnectionWords connection={connection} />
         </output>
       )}
       {/* Connection problems appear above. The footer keeps Settings, activity and the installed version. */}
