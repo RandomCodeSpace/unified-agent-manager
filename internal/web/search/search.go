@@ -1,4 +1,5 @@
-package web
+// Package search finds words in the conversations of uam's Threads.
+package search
 
 import (
 	"context"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 
 	_ "modernc.org/sqlite" // The "sqlite" driver, pure Go.
 )
@@ -24,128 +26,139 @@ import (
 // Search across the Threads' conversations reads the Copilot CLI's own
 // full-text index (session-store.db, an FTS5 table it keeps up to date),
 // read-only: uam builds and keeps no index, and nothing runs between
-// searches. One search runs at a time, within searchTimeout.
+// searches. One search runs at a time, within timeout.
 const (
-	searchTimeout     = 2 * time.Second
-	maxSearchQuery    = 200
-	maxSearchTerms    = 8
-	maxSearchRows     = 200
-	maxSearchHits     = 30
-	maxSnippetRunes   = 300
-	sessionStoreFile  = "session-store.db"
-	searchUnavailable = "Search in conversations is unavailable: "
+	timeout         = 2 * time.Second
+	maxQuery        = 200
+	maxTerms        = 8
+	maxRows         = 200
+	maxHits         = 30
+	maxSnippetRunes = 300
+	storeFile       = "session-store.db"
+	unavailable     = "Search in conversations is unavailable: "
 )
 
-// SearchResults are the Threads whose conversation matches a query, best
+// Core is what search needs of the service.
+type Core interface {
+	// CopilotHome is the Copilot CLI's home, which holds its session store.
+	CopilotHome() (string, error)
+	Threads() []feature.Thread
+}
+
+// Feature searches the conversations of core's Threads.
+type Feature struct {
+	core Core
+	// slot lets one search run at a time.
+	slot chan struct{}
+}
+
+// New builds the search over core.
+func New(core Core) *Feature { return &Feature{core: core, slot: make(chan struct{}, 1)} }
+
+// Routes registers the search's HTTP routes.
+func (f *Feature) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/search", f.handleSearch)
+}
+
+// Results are the Threads whose conversation matches a query, best
 // first, one hit each. Available is false, with Reason, when the Copilot
 // session store cannot be searched.
-type SearchResults struct {
-	Available bool        `json:"available"`
-	Reason    string      `json:"reason,omitempty"`
-	Hits      []SearchHit `json:"hits"`
+type Results struct {
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+	Hits      []Hit  `json:"hits"`
 }
 
-// SearchHit is a Thread and the matching passage of its conversation.
+// Hit is a Thread and the matching passage of its conversation.
 // Source, in a search of one Thread, says where the passage is: "turn 12",
 // or a part of a compaction checkpoint such as "checkpoint overview".
-type SearchHit struct {
-	ThreadID string        `json:"thread_id"`
-	Snippet  []SnippetPart `json:"snippet"`
-	Source   string        `json:"source,omitempty"`
+type Hit struct {
+	ThreadID string `json:"thread_id"`
+	Snippet  []Part `json:"snippet"`
+	Source   string `json:"source,omitempty"`
 }
 
-// SnippetPart is a run of a passage; Match marks the query's words.
-type SnippetPart struct {
+// Part is a run of a passage; Match marks the query's words.
+type Part struct {
 	Text  string `json:"text"`
 	Match bool   `json:"match,omitempty"`
 }
 
-// SearchThreads finds q in the conversations of uam's Threads.
-func (m *Manager) SearchThreads(ctx context.Context, q string) (SearchResults, error) {
-	return m.searchStore(ctx, q, "")
-}
-
-// searchStore finds q in the conversations of uam's Threads, one hit each;
-// with conv, the passages of that conversation alone, longer, best first.
-func (m *Manager) searchStore(ctx context.Context, q, conv string) (SearchResults, error) {
-	out := SearchResults{Hits: []SearchHit{}}
+// Find finds q in the conversations of uam's Threads, one hit each; with
+// conv, the passages of that conversation alone, longer, best first.
+func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
+	out := Results{Hits: []Hit{}}
 	match := ftsQuery(q)
 	if match == "" {
 		out.Available = true
 		return out, nil
 	}
-	scope, err := m.configurationScope("")
+	home, err := f.core.CopilotHome()
 	if err != nil {
 		return out, err
 	}
-	path := filepath.Join(scope.base, sessionStoreFile)
+	path := filepath.Join(home, storeFile)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		out.Reason = searchUnavailable + "Copilot has not indexed any conversation on this server yet."
+		out.Reason = unavailable + "Copilot has not indexed any conversation on this server yet."
 		return out, nil
 	}
 	threads := map[string]string{}
-	m.mu.Lock()
-	if m.searchSlot == nil {
-		m.searchSlot = make(chan struct{}, 1)
-	}
-	slot := m.searchSlot
-	for _, s := range m.sessions {
-		if !s.removed && s.convID != "" {
-			threads[s.convID] = s.id
+	for _, t := range f.core.Threads() {
+		if t.ConversationID != "" {
+			threads[t.ConversationID] = t.ID
 		}
 	}
-	m.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	select {
-	case slot <- struct{}{}:
-		defer func() { <-slot }()
+	case f.slot <- struct{}{}:
+		defer func() { <-f.slot }()
 	case <-ctx.Done():
-		return out, newError(http.StatusServiceUnavailable, "another search is still running; try again")
+		return out, feature.Errorf(http.StatusServiceUnavailable, "another search is still running; try again")
 	}
 	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?mode=ro&_pragma=busy_timeout(1000)")
 	if err != nil {
-		return out, newError(http.StatusBadGateway, "could not open Copilot's session store: %s", shortError(err))
+		return out, feature.Errorf(http.StatusBadGateway, "could not open Copilot's session store: %s", feature.ShortError(err))
 	}
 	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	query, args := `SELECT session_id, source_type, source_id, snippet(search_index, 0, char(2), char(3), '…', 24)
-		FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?`, []any{match, maxSearchRows}
+		FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?`, []any{match, maxRows}
 	if conv != "" {
 		// 64 tokens is FTS5's longest snippet.
 		query, args = `SELECT session_id, source_type, source_id, snippet(search_index, 0, char(2), char(3), '…', 64)
-		FROM search_index WHERE search_index MATCH ? AND session_id = ? ORDER BY rank LIMIT ?`, []any{match, conv, maxSearchHits}
+		FROM search_index WHERE search_index MATCH ? AND session_id = ? ORDER BY rank LIMIT ?`, []any{match, conv, maxHits}
 	}
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		if ctx.Err() != nil {
-			return out, newError(http.StatusGatewayTimeout, "the search took too long; try more specific words")
+			return out, feature.Errorf(http.StatusGatewayTimeout, "the search took too long; try more specific words")
 		}
 		// The store is Copilot's own: a layout it changed reads as unavailable, not as a failure.
 		log.Warn("search in Copilot's session store failed", "err", err)
-		out.Reason = searchUnavailable + "Copilot's session store could not be read."
+		out.Reason = unavailable + "Copilot's session store could not be read."
 		return out, nil
 	}
 	defer func() { _ = rows.Close() }()
 	seen := map[string]bool{}
-	for rows.Next() && len(out.Hits) < maxSearchHits {
+	for rows.Next() && len(out.Hits) < maxHits {
 		var session, sourceType, sourceID, snippet sql.NullString
 		if err := rows.Scan(&session, &sourceType, &sourceID, &snippet); err != nil {
-			return out, newError(http.StatusBadGateway, "could not read a search result: %s", shortError(err))
+			return out, feature.Errorf(http.StatusBadGateway, "could not read a search result: %s", feature.ShortError(err))
 		}
 		id, ok := threads[session.String]
 		if !ok || conv == "" && seen[id] {
 			continue
 		}
 		seen[id] = true
-		hit := SearchHit{ThreadID: id, Snippet: snippetParts(snippet.String)}
+		hit := Hit{ThreadID: id, Snippet: snippetParts(snippet.String)}
 		if conv != "" {
-			hit.Source = searchSource(sourceType.String, sourceID.String)
+			hit.Source = passageSource(sourceType.String, sourceID.String)
 		}
 		out.Hits = append(out.Hits, hit)
 	}
 	if err := rows.Err(); err != nil && ctx.Err() != nil {
-		return out, newError(http.StatusGatewayTimeout, "the search took too long; try more specific words")
+		return out, feature.Errorf(http.StatusGatewayTimeout, "the search took too long; try more specific words")
 	}
 	out.Available = true
 	return out, nil
@@ -155,12 +168,12 @@ func (m *Manager) searchStore(ctx context.Context, q, conv string) (SearchResult
 // the last one also a prefix, so typing never makes a syntax error. Words
 // without a letter or digit are dropped; "" means nothing to search.
 func ftsQuery(q string) string {
-	if len(q) > maxSearchQuery {
-		q = q[:maxSearchQuery]
+	if len(q) > maxQuery {
+		q = q[:maxQuery]
 	}
 	var terms []string
 	for _, w := range strings.Fields(q) {
-		if len(terms) == maxSearchTerms {
+		if len(terms) == maxTerms {
 			break
 		}
 		if strings.IndexFunc(w, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) < 0 {
@@ -213,18 +226,18 @@ func plainSnippet(snippet string) string {
 
 // snippetParts splits a snippet marked with \x02…\x03 into its runs, made
 // plain and safe to show, on one line and at most maxSnippetRunes long.
-func snippetParts(snippet string) []SnippetPart {
+func snippetParts(snippet string) []Part {
 	snippet = strings.Join(strings.Fields(plainSnippet(snippet)), " ")
-	var parts []SnippetPart
+	var parts []Part
 	left := maxSnippetRunes
 	add := func(text string, match bool) {
 		text = displaytext.SanitizeText(text)
 		if text == "" || left <= 0 {
 			return
 		}
-		text = clipRunes(text, left)
+		text = displaytext.Clip(text, left)
 		left -= utf8.RuneCountInString(text)
-		parts = append(parts, SnippetPart{Text: text, Match: match})
+		parts = append(parts, Part{Text: text, Match: match})
 	}
 	for i, run := range strings.Split(snippet, "\x02") {
 		matched, rest, ok := strings.Cut(run, "\x03")
@@ -238,13 +251,13 @@ func snippetParts(snippet string) []SnippetPart {
 	return parts
 }
 
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	respond(w, http.StatusOK)(s.m.SearchThreads(r.Context(), r.URL.Query().Get("q")))
+func (f *Feature) handleSearch(w http.ResponseWriter, r *http.Request) {
+	feature.Respond(w, http.StatusOK)(f.Find(r.Context(), r.URL.Query().Get("q"), ""))
 }
 
-// searchSource names where a passage is: "turn 12" for a turn (its
+// passageSource names where a passage is: "turn 12" for a turn (its
 // source_id ends ":turn:<index>"), else its source type in words.
-func searchSource(sourceType, sourceID string) string {
+func passageSource(sourceType, sourceID string) string {
 	if sourceType == "turn" {
 		if i := strings.LastIndex(sourceID, ":turn:"); i >= 0 {
 			return "turn " + sourceID[i+len(":turn:"):]

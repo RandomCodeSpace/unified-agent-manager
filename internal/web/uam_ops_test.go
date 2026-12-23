@@ -390,7 +390,7 @@ func TestUAMReadLongInvalidArgumentsStayBounded(t *testing.T) {
 	}
 }
 
-// searchStore sets a timeout after the initial scope check and outside the manager lock.
+// The search sets a timeout after the initial scope check and outside the manager lock.
 type searchDeadlineContext struct {
 	context.Context
 	onDeadline func()
@@ -452,12 +452,10 @@ func TestUAMReadSearch(t *testing.T) {
 	if len(page.Rows) != 1 || page.Rows[0]["id"] != other.ID {
 		t.Fatalf("Yolo search: %+v", page)
 	}
-	m.mu.Lock()
-	m.searchSlot = make(chan struct{}, 1)
-	m.searchSlot <- struct{}{}
-	m.mu.Unlock()
-	if res := uamReadCall(t, conv, `{"op":"search","args":{"query":"redraw"}}`); !res.Failed || !strings.Contains(res.Text, "another search") {
-		t.Fatalf("busy search: %+v", res)
+	// A search that fails is a failed call with its reason.
+	t.Setenv("COPILOT_HOME", "relative")
+	if res := uamReadCall(t, conv, `{"op":"search","args":{"query":"redraw"}}`); !res.Failed || !strings.Contains(res.Text, "COPILOT_HOME must be an absolute directory") {
+		t.Fatalf("failed search: %+v", res)
 	}
 }
 

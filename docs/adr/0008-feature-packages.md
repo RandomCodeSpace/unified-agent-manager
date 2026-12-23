@@ -1,0 +1,250 @@
+---
+id: adr/0008-feature-packages
+kind: adr
+summary: Decision to move features of the web service into packages below internal/web, and to declare each setting once.
+status: current
+topics: [adr, architecture, web, features, settings]
+covers:
+  - internal/web/features.go
+  - internal/web/feature/
+  - internal/web/search/
+---
+
+# ADR 0008: Feature packages and one declaration per setting
+
+- Status: Accepted
+- Date: 2026-12-23
+
+Line numbers are those of commit `0995296b`. Counts come from the type-checked source.
+
+## Context
+
+`internal/web` is one package of 76,000 lines and 87,000 lines of tests. `Manager`
+(`internal/web/manager.go:85`) has 114 fields and 1,088 methods. Each file can use each field and take each
+lock. In 13 days, 128 commits changed the package: `types.go` in 49 of them, `server.go` in 47, `manager.go`
+in 39 and `settings.go` in 35. Builders that work at the same time meet there.
+
+## Decision
+
+A feature that has its own state leaves `internal/web` and becomes a package below it. The core keeps Threads,
+turns, the queue and the lock. A setting has one declaration. A new feature starts in its own package.
+
+### The boundary
+
+```go
+package feature // internal/web/feature: copies, failures, HTTP replies
+
+type Thread struct{ ID, ConversationID string } // a copy: values only
+type Error struct{ Status int; Message, Code string /* ... */ }
+
+package search // internal/web/search
+
+type Core interface { // what this feature needs, and no more
+	CopilotHome() (string, error)
+	Threads() []feature.Thread
+}
+func New(core Core) *Feature
+func (f *Feature) Routes(mux *http.ServeMux)
+
+package web // internal/web/features.go
+type features struct{ search *search.Feature }
+type core struct{ m *Manager } // implements the Core of each feature
+```
+
+`internal/web` imports the feature. Thus the compiler refuses the opposite import (tried: "import cycle not
+allowed"), and a feature cannot name `Manager`, `m.mu` or `webSession`. Feature packages stay below
+`internal/web`, because `scripts/ci-changes:65` runs the browser tests for that folder.
+
+There is no `Feature` interface, no registry and no optional method. `features.go` calls each feature by name.
+`internal/agentapi` shows the cost of the other way: 49 interfaces and 68 type assertions for one provider.
+
+The first feature needs only `Routes`. Each other part arrives with the first feature that needs it:
+
+| Part | Go type | First user |
+|---|---|---|
+| Stop | `Stop(ctx context.Context)`, called in `shutdown` before the providers stop (`manager.go:712`) | Terminal |
+| Settings | `SettingsChanged(on bool)`, called after the save, without `m.mu` | Terminal |
+| Folder claim | `Core.HoldFolder(dir string) (release func(), err error)` | Terminal |
+| Browser event | `Core.Broadcast(name string, frame feature.Frame)`; the core sets the number | Backups |
+| Saved state | `Core.ChangePins(project string, change func(*[]store.WebChart) error) error`: one part of the file, never the file; `change` runs without `m.mu` | Charts |
+
+### The lock
+
+1. The core holds `m.mu`. Each method of `core` takes it, copies and releases it.
+2. A feature has its own lock for its own state. It can hold that lock while it calls the core.
+3. The core never calls a feature while it holds `m.mu`. The lock order is always feature, then core.
+   `routineState` already has this rule (`routines.go:70`).
+4. A feature tells the core what the core must know. The core does not ask. Today worktree removal reads the
+   Terminal's runs under `m.mu` (`worktree_cleanup.go:373`). `HoldFolder` replaces that read.
+
+**Read a Thread:** a feature calls `Threads` and gets copies. `feature.Thread` gets a field when a feature
+reads it. **Change a Thread:** a feature asks for a whole action, such as create, send or cancel. The core
+does the check and the change under one lock. It never runs feature code under `m.mu`: that code could call
+the core again and stop the service.
+
+State that must be saved together with the queue stays in the core. Example: `queueCIRound` (`ci_loop.go:109`)
+adds a prompt and its "sent" mark in one save. Without this, a restart sends the prompt two times.
+
+## Which features leave
+
+"In" is the number of objects of the feature that other files use, handlers included. "Session" is the number
+of `webSession` fields that it uses.
+
+| Feature | Lines | Methods | Session | In | Decision |
+|---|---|---|---|---|---|
+| Search | 254 | 2 | 3 | 9 | Leaves first. Smallest, one route, one agent tool |
+| Terminal | 496 | 6 | 2 | 9 | Leaves. Smallest one with a stop and a setting |
+| Backups | 1,944 | 40 | 1 | 14 | Leaves. Best gain: it takes `m.mu` mostly for its own state |
+| GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Leaves as a library. It has no Thread state |
+| Charts | 1,240 | 15 | 2 | 16 | Leaves. No test uses its internals |
+| Spec set-up, extensions, issue | 2,092 | 21 | 8 | 13 | Leaves. 8 of the 13 are HTTP handlers |
+| Agent cards | 1,568 | 7 | 2 | 16 | Leaves. `fork.go` reads its file, so that needs one method |
+| Routines | 1,478 | 32 | 15 | 21 | Stays. It already has its own lock, so a move gives little |
+| Spec steps and auto-run | 2,051 | 37 | 43 | 49 | Stays. It is part of the turn: 20 files call it |
+| Specs repo | 936 | 18 | 6 | 24 | Stays. It decides which folders a Thread can use |
+| CI and review loops | 1,084 | 20 | 14 | 6 | Stays. See below |
+| GitLab monitor | 1,211 | 21 | 9 | 33 | Stays until the loops are stable |
+| Published pages | 1,319 | 8 | 5 | 18 | Stays. It uses 7 private parts of `Server`: file keys, cookies, page policy |
+| Hand-off | 636 | 5 | 13 | 3 | Stays. It is the end of a child Thread, not GitHub |
+| Notifications | 621 | 11 | 7 | 14 | Stays. It runs in `changedLocked` (`persist.go:18`) |
+| CLI update | 506 | 16 | 6 | 13 | Stays. It closes conversations and holds `s.op` |
+
+The two loops share one operation: "send a uam turn when the Thread is idle" (`ci_loop.go:130`,
+`review_loop.go:216`). After the Ship work is merged, make that operation one method of the core. Then look at
+this decision again.
+
+## Settings
+
+Today `repo_tool` is in 12 files. Five of them only copy it: `types.go`, the PATCH body (`server.go:749`), the
+change and the comparison (`settings.go:207`, `:628`), the load (`manager.go:523`) and the mock.
+
+27 of the 36 boolean settings have the same name, type and JSON tag in `store.WebSettings` and in
+`web.Settings`. They move to one struct, and both types embed it:
+
+```go
+// WebSwitches are the settings that are off until the owner turns them on.
+type WebSwitches struct {
+	// RepoTool gives Threads the read-only uam_repo tool.
+	RepoTool bool `json:"repo_tool,omitempty"`
+}
+func (w *WebSwitches) Set(key string, on bool) bool // for PATCH
+```
+
+The field is the name, the default, the stored form and the description. Load and save are one assignment
+each, and `==` compares. Code still reads `m.settings.RepoTool`. One boolean then needs four files and its
+test: `store.go`, the Go file that uses it, `types-platform.ts` and `Settings.tsx`.
+
+Nine booleans stay as they are: they are on by default, or are stored inverted, or are always in the answer. A
+setting with a value gets one line in a table:
+
+```go
+type rule[V any] struct {
+	key    string
+	view   func(*Settings) *V
+	stored func(*store.WebSettings) *V
+	clean  func(V) (V, error)           // limits; the default becomes the zero value
+	apply  func(m *Manager, old, new V) // nil when nothing runs
+}
+```
+
+Custom models, GitLab hosts and the models per provider keep their own functions, because they merge with the
+saved values and hold keys.
+
+**Saved files.** Keys and forms do not change, so an old file loads and an older uam reads a new file. An
+unknown key goes to `unknown` and is written again (`store.go:242`). Rule: never change the type of a key; add
+a new key.
+
+**One trap.** `knownKeys` (`store.go:171`) reads only the top fields of a struct. With an embedded struct, the
+27 keys also go to `unknown`, and the old value returns: a switch that is turned off comes back on. Step 2
+must change `knownKeys` to `reflect.VisibleFields`.
+
+## agentapi
+
+Only `DecisionRunner` and `ChoicesRunner` have a second production type (`custom_decision.go:18`). `Provider`,
+`Conversation` and `EventSink` are the contract itself. Another interface stays only if a test needs a
+provider without it.
+
+| Now | Then |
+|---|---|
+| `CustomModelUser`, `GitHubMCPUser`, `ToolsOnDemandUser`, `ToolProgramsUser`, `AutoModeRecoveryUser`, `GitRulesUser` | `Provider.Configure(ProviderSettings)` |
+| `ContextReader`, `ContextHeaviestReader`, `ContextPrefixReader` | `ContextReader` |
+| `MCPController`, `MCPStatusReader`, `MCPCallbackController` | `MCPController` |
+| `AccountManager`, `AccountChecker` | `AccountManager` |
+| `BackgroundTaskController`, `BackgroundOutputReader` | `BackgroundTasks` |
+| `HistoryPager`, `SubagentPager` | `HistoryPager` |
+| `ItemDiffReader`, `FusionReader`, `PlanHistoryReader` | `RecordReader` |
+| `Titler`, `UtilityRunner` | `UtilityRunner` |
+
+`SkillGlobalSetter` goes: no code asks for it. This gives 32 interfaces instead of 49. The default fake
+answers `ErrUnsupported` for each merged method. `Capabilities` stays: 25 of its values are always true in the
+adapter (`internal/adapter/copilot/web.go:180`), but the browser reads them and the fakes turn them off. Add
+no new value that is always true.
+
+## Go and TypeScript types
+
+Keep the TypeScript types by hand, and check them. Of 201 interfaces, 138 have a Go struct with the same name,
+and 112 of these have the same fields. 77 properties are unions of texts, which Go does not know. 756 of 3,232
+lines are comments for the browser developer. No tool in the module graph writes TypeScript, and a generator
+of our own costs more than it gives. A Go test compares the field names of both sides. A known difference is
+in a list with its reason. `git_rules_test.go:115` already reads a TypeScript file in this way. All comments
+stay where they are.
+
+## Tests
+
+A moved feature has two kinds of tests. Its own package tests it with a fake `Core` of a few lines, without a
+Manager. `internal/web` keeps one test for each route with the real core.
+
+Tests in `internal/web` use `m.mu.Lock`, `s.op.Lock` or `m.sessions` 960 times. Only about 30 of these uses
+are in tests of features that leave. The others test turns, the queue and spec steps, which stay. Do not start
+a separate job for them. New tests use a method of the Manager.
+
+Tests that read the source must include the feature packages. Before this change, `registeredRoutes`
+(`uam_ops_routes_test.go:148`) read one folder. A moved write route would leave the check for agent tools
+without a failure.
+
+## Steps
+
+Each step is one pull request that moves code and does not change behaviour. After each one, `main` can be
+released. "Lines" is code plus tests.
+
+| # | Step | Main files | Lines | Proof | After |
+|---|---|---|---|---|---|
+| 1 | Boundary and search | `features.go`, `feature/`, `search/` | +487 -270 | `TestSearchRoute`, `TestUAMSearch*`, `TestUAMReadSearch`, the route check | - |
+| 2 | 27 switches in one struct | `store.go`, `settings.go`, `types.go`, `server.go`, mock | -340, 60 test lines | all store tests, exact JSON in `TestGitHubMCPSetting` and `TestAutopilotSetting` | fixed defaults |
+| 3 | Rules for value settings | `settings.go`, `server.go` | 600 | settings, SDD, custom model and GitLab host tests | 2 |
+| 4 | Terminal | `terminal/`, `worktree_cleanup.go` | 496 + 517 | command runner and worktree clean-up tests | 1, 2, saved-data work |
+| 5 | Backups | `backups/`, `restart.go`, `daemon.go` | 1,944 + 1,484 | all backup and restart tests | 4 |
+| 6 | GitLab and `gh` clients | `gitlab/` | 1,694 + 1,496 | GitLab client, auth, failure and backoff tests | 1, Ship |
+| 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
+| 8 | Other interface merges | `agentapi`, adapter, 12 callers | 400 | context, MCP, account and history tests | 7 |
+| 9 | Check of TypeScript fields | one Go test | 150 | the test | - |
+| 10 | Charts | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
+| 11 | Spec set-up | `specsetup/` | 2,092 + 1,603 | spec set-up, extension, issue and suggestion tests | 1 |
+| 12 | Agent cards | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
+
+**In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
+(4, 5, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
+lines of `features.go`, the `Manager` struct and the route list. Steps 2 and 7 both change `settings.go`: do 2
+first. Do not start 2, 4, 6 or 10 before the open work on the same files is merged.
+
+**Where work can stop with a gain.** After 1: a new feature can start in its own package. After 2: one boolean
+needs four files. After 5: the largest separate state is out of `m.mu`. After 8: 32 interfaces.
+
+## What the proof showed
+
+Step 1 is on this branch. Search works in its package, and its tests run without a Manager. The first design
+changed in two places. `Error` moved to `feature`, because a feature must answer with the same JSON as the
+core; `internal/web` keeps the name as an alias, so its tests did not change. The route check had to read the
+feature packages too. A test that filled `m.searchSlot` is now a test of the search package.
+
+Step 2 was tried on a copy that is not on this branch. The store tests and about 800 tests of `internal/web`
+that use settings passed, with 342 fewer lines. That copy also showed the trap in `knownKeys`. Steps 3 to 12
+are not tried.
+
+## Consequences
+
+- The steps move about 9,300 of 76,000 lines and 103 of 1,088 methods. The Manager stays large, but new
+  features do not make it larger.
+- The compiler does not check rule 3 of the lock. A call to a feature under `m.mu` can stop the service. No
+  function with a name that ends in `Locked` may use `m.features`; step 4 adds a test for this.
+- `core` can become a second Manager. A method stays in it only while a feature's `Core` names it.

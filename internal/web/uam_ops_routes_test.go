@@ -142,14 +142,32 @@ var uamRouteExclusions = map[string]string{
 	"POST /api/sessions/{id}/gitlab/investigate":                "starts a Utility model run the owner pays for",
 }
 
-// registeredRoutes reads every route pattern the package's non-test files
-// register with a ServeMux's Handle or HandleFunc: string literals, string
-// constants, and concatenations of the two.
+// registeredRoutes reads every route pattern that the non-test files of this
+// package and of the feature packages below it register with a ServeMux's
+// Handle or HandleFunc: string literals, string constants, and
+// concatenations of the two.
 func registeredRoutes(t *testing.T) []string {
+	t.Helper()
+	below, err := filepath.Glob("*/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := map[string]bool{".": true}
+	for _, path := range below {
+		dirs[filepath.Dir(path)] = true
+	}
+	var routes []string
+	for dir := range dirs {
+		routes = append(routes, packageRoutes(t, dir)...)
+	}
+	return routes
+}
+
+func packageRoutes(t *testing.T, dir string) []string {
 	t.Helper()
 	fset := token.NewFileSet()
 	var files []*ast.File
-	paths, err := filepath.Glob("*.go")
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +251,8 @@ func registeredRoutes(t *testing.T) []string {
 func TestEveryOwnerWriteRouteHasAnAgentOpOrAReason(t *testing.T) {
 	t.Parallel()
 	routes := registeredRoutes(t)
-	if !slices.Contains(routes, "PATCH /api/sessions/{id}") || !slices.Contains(routes, "POST /api/sessions/{id}/chart/pin") {
+	// One of this package, one built elsewhere in it, one of a feature package.
+	if !slices.Contains(routes, "PATCH /api/sessions/{id}") || !slices.Contains(routes, "POST /api/sessions/{id}/chart/pin") || !slices.Contains(routes, "GET /api/search") {
 		t.Fatalf("route scan missed known routes: %q", routes)
 	}
 	tools := map[string]bool{}

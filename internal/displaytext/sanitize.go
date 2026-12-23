@@ -146,3 +146,11 @@ func TrimBlock(s string) string {
 		s = rest
 	}
 }
+
+// Clip is s cut to at most n runes, with an ellipsis when some were cut.
+func Clip(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n]) + "…"
+}

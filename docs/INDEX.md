@@ -44,6 +44,7 @@ Run `./scripts/docs help` for search and editing commands.
 |---|---|---|---|---|
 | [[adr/0004-web-interface]] | [docs/adr/0004-web-interface.md](adr/0004-web-interface.md) | current | Architectural decision to build uam web as a thin browser SPA backed by a persistent Go service over the Copilot SDK. | adr, web, architecture, copilot-sdk |
 | [[adr/0007-remove-the-planner]] | [docs/adr/0007-remove-the-planner.md](adr/0007-remove-the-planner.md) | current | Architectural decision to remove the separate UAM planner subsystem. | adr, planner, architecture |
+| [[adr/0008-feature-packages]] | [docs/adr/0008-feature-packages.md](adr/0008-feature-packages.md) | current | Decision to move features of the web service into packages below internal/web, and to declare each setting once. | adr, architecture, web, features, settings |
 
 ## Testing (`docs/testing/`, `web/e2e/COVERAGE.md`)
 

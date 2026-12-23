@@ -30,6 +30,8 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+
+	_ "modernc.org/sqlite" // The "sqlite" driver, pure Go.
 )
 
 // Backups (Settings → Backups, behind the backups switch) export UAM's data

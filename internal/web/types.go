@@ -7,13 +7,11 @@
 package web
 
 import (
-	"errors"
-	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Session states reported to browsers.
@@ -1081,28 +1079,10 @@ type Changes struct {
 }
 
 // Error is a failure with the HTTP status the server reports for it.
-type Error struct {
-	Status  int
-	Message string
-	// ProjectID names the existing Project when adding a directory that
-	// already has one.
-	ProjectID string
-	// Code classifies a refusal, such as utility_paused. Refs lists what it
-	// refused over, such as the Projects that share a name.
-	Code string
-	Refs []string
-	// Pending is the unsaved git work a settle or archive was refused over.
-	Pending *GitPending
-	// Cause is the error behind the failure, for errors.Is; nil when none.
-	Cause error
-}
-
-func (e *Error) Error() string { return e.Message }
-
-func (e *Error) Unwrap() error { return e.Cause }
+type Error = feature.Error
 
 func newError(status int, format string, args ...any) *Error {
-	return &Error{Status: status, Message: fmt.Sprintf(format, args...)}
+	return feature.Errorf(status, format, args...)
 }
 
 // Failure messages several operations report.
@@ -1119,10 +1099,4 @@ const (
 )
 
 // errorStatus maps err to an HTTP status and message.
-func errorStatus(err error) (int, string) {
-	var webErr *Error
-	if errors.As(err, &webErr) {
-		return webErr.Status, webErr.Message
-	}
-	return http.StatusInternalServerError, "internal error"
-}
+func errorStatus(err error) (int, string) { return feature.ErrorStatus(err) }

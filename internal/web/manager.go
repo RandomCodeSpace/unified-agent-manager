@@ -86,6 +86,9 @@ type Manager struct {
 	store     *store.Store
 	providers map[string]agentapi.Provider
 	order     []string
+	// features are the parts in packages of their own (features.go); set by
+	// NewManager and never changed.
+	features features
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -224,8 +227,6 @@ type Manager struct {
 	// repository, closed when it ends (git_actions.go). A turn starting there
 	// waits for it.
 	gitWrites map[string]chan struct{}
-	// searchSlot lets one search run at a time (search.go).
-	searchSlot chan struct{}
 	// pendingTop is the real path of the repository holding each Task
 	// directory read, "" outside one; gitPending is each repository's
 	// unsaved work as last read (git_pending.go).
@@ -383,6 +384,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		m.order = append(m.order, p.Name())
 	}
 	m.hostTools = m.taskToolsLocked
+	m.features = newFeatures(core{m})
 	if st != nil {
 		m.push.path = filepath.Join(filepath.Dir(st.Path()), pushFileName)
 	}
