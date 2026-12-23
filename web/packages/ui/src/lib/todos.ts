@@ -3,6 +3,7 @@
 // and picks the one the work is at; this only words them.
 
 import type { Todo, TodoCounts, TodoHistory, TodoStatus, TodoView, TurnTiming, TurnTodos } from '../api';
+import { followUp } from './transcript/activity.ts';
 
 /** The meter draws one segment per row, up to this many rows; past them the words say it alone. */
 export const METER_ROWS = 12;
@@ -263,6 +264,57 @@ export const turnTally = (s: Pick<TurnSection, 'done' | 'open' | 'blocked'>) =>
 
 /** The timings of the turns that changed the todo list, in order: the count the strip and both readers show. */
 export const changedTurns = (timings?: readonly TurnTiming[]) => (timings ?? []).filter((t) => t.todo?.total);
+
+/** A turn of the conversation that changed the todo list: its prompt's timing, and `kept`, the timing uam kept its list with. */
+export interface TodoTurn {
+  timing: TurnTiming;
+  kept: TurnTiming;
+}
+
+/**
+ * The turns that changed the todo list, in order, as the conversation shows them: a turn the provider began on its own
+ * after a prompt (a background subagent's result) is the prompt's, and the list it kept is the whole turn's.
+ */
+export function todoTurns(timings: readonly TurnTiming[] = []): TodoTurn[] {
+  const turns: TodoTurn[] = [];
+  let timing: TurnTiming | undefined;
+  for (const kept of timings) {
+    if (!timing || !followUp(kept)) timing = kept;
+    if (!kept.todo?.total) continue;
+    if (turns.at(-1)?.timing === timing) turns.pop();
+    turns.push({ timing, kept });
+  }
+  return turns;
+}
+
+/** What uam kept of the list a turn left: its rows, open work first, and how many more there were. */
+export interface TurnList {
+  todos: TurnTodos['todos'];
+  omitted: number;
+  /** The rows are those the turn added or changed, and the list may have held others. */
+  partial: boolean;
+}
+
+/**
+ * The list `turn` left, from the kept records; undefined without its record. uam keeps only the rows a turn added or
+ * changed, so one that was there before the turn (an earlier record holds it, or it says when it came) and is not among
+ * them was left as it was. It may also have been removed by then, which no record says: the list then counts as partial.
+ */
+export function turnList({ timing, kept }: TodoTurn, history: TodoHistory): TurnList | undefined {
+  const record = history.turns.find((r) => r.timing_id === kept.id);
+  if (!record) return undefined;
+  const start = Date.parse(timing.started_at);
+  const own = new Set(record.todos.map((t) => t.id));
+  const left = (t: Todo, earlier = false) =>
+    !own.has(t.id) && (earlier || Date.parse(t.created_at ?? t.changed_at ?? '') < start);
+  return {
+    todos: record.todos,
+    omitted: record.counts.omitted ?? 0,
+    partial:
+      history.turns.some((r) => r.todos.some((t) => left(t, Date.parse(r.ended_at) <= start))) ||
+      !!history.live?.todos.some((t) => left(t)),
+  };
+}
 
 /** The first line of a prompt, or undefined for none. */
 export const firstLine = (text?: string) => text?.trim().split('\n', 1)[0].trim() || undefined;

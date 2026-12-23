@@ -80,7 +80,7 @@ export function timingForTurn(timings: TurnTiming[], userItemId: string | undefi
 }
 
 /** A wake, pipeline delivery or peer starts its own turn, even before its prompt arrives. */
-const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
+export const followUp = (t: TurnTiming) => !t.user_item_id && !t.woke && !t.ci && !t.peer && !t.uam_prompt;
 
 const folded = new WeakMap<TurnTiming, { tail: TurnTiming[]; out: TurnTiming }>();
 const sum = (

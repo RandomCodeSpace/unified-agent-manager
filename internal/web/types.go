@@ -831,9 +831,9 @@ type TodoView struct {
 type TodoCounts = store.TodoCounts
 
 // TurnTodos is the todo list as a turn that changed it left it, kept when
-// the turn ended (turn_todos.go): the rows it changed and the rows still
-// open, blocked, in progress and pending first, then done rows, newest
-// first, at most maxSnapshotTodos.
+// the turn ended (turn_todos.go): the rows it added or changed, blocked, in
+// progress and pending first, then done rows, newest first, at most
+// maxSnapshotTodos.
 type TurnTodos struct {
 	TimingID string    `json:"timing_id"`
 	EndedAt  time.Time `json:"ended_at"`

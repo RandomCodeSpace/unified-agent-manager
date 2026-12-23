@@ -3,7 +3,7 @@
 // something; and each section rendering on its own.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import * as mockData from '../../src/mock/data';
 import {
@@ -29,9 +29,12 @@ const timing = {
   state: 'working',
   started_at: new Date(start).toISOString(),
 } as TurnTiming;
+// The page keeps what is unfolded for each Thread: every test has its own.
+let thread = 0;
+beforeEach(() => void thread++);
 const task = (extra: Partial<SessionDetail> = {}) =>
   ({
-    id: 't',
+    id: `t-${thread}`,
     state: 'working',
     items: [],
     interactions: [],
@@ -164,7 +167,7 @@ test('a phone gets the reader as a sheet, modal, with a close button and no key 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
-test('a closed Thread shows the last list uam kept; the earlier turns fold opens the ledger: every row with its stamp, the removed ones marked', async () => {
+test('a closed Thread shows the last list uam kept; History, among the earlier turns, opens the ledger: every row with its stamp, the removed ones marked', async () => {
   const user = userEvent.setup();
   const t1 = {
     id: 'turn-1',
@@ -253,9 +256,11 @@ test('a closed Thread shows the last list uam kept; the earlier turns fold opens
   const earlier = screen.getByRole('button', { name: /^Earlier turns/ });
   expect(earlier.textContent).toBe('Earlier turns1 list');
   await user.click(earlier);
-  const turn = screen.getByRole('button', { name: /^Turn at .*Show the todo history$/ });
-  expect(turn.textContent).toBe(`${clock(at(60))}1 of 2`);
-  await user.click(turn);
+  expect(screen.getByRole('button', { name: /^Turn at / }).textContent).toBe(`${clock(at(60))} 1 of 2`);
+  const ledger = screen.getByRole('button', {
+    name: 'Todo history: 2 turns changed the list. Show the history',
+  });
+  await user.click(ledger);
   const reader = await screen.findByRole('dialog', { name: 'Todo history' });
   expect(todoHistory).toHaveBeenCalledTimes(2);
   expect(await within(reader).findByText('4 rows · 2 turns')).toBeTruthy();
@@ -272,7 +277,7 @@ test('a closed Thread shows the last list uam kept; the earlier turns fold opens
   expect(within(reader).getByText(withUam('Kept by uam when each turn ended'))).toBeTruthy();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(document.activeElement).toBe(turn);
+  expect(document.activeElement).toBe(ledger);
 });
 
 test('while a turn runs, Earlier turns lists every finished turn that changed the list, the last one too', async () => {
@@ -290,10 +295,138 @@ test('while a turn runs, Earlier turns lists every finished turn that changed th
   const fold = screen.getByRole('button', { name: /^Earlier turns/ });
   expect(fold.textContent).toBe('Earlier turns2 lists');
   await user.click(fold);
+  // Without its prompt a turn is known by its time.
   expect(screen.getAllByRole('button', { name: /^Turn at / }).map((b) => b.textContent)).toEqual([
-    `${clock(at(30))}1 of 1`,
-    `${clock(at(40))}1 of 1`,
+    `${clock(at(30))} 1 of 1`,
+    `${clock(at(40))} 1 of 1`,
   ]);
+});
+
+/** The rows of the earlier turn unfolded in the column. */
+const keptRows = () =>
+  within(screen.getByRole('list', { name: 'Todos as this turn left them' }))
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+
+describe('an earlier turn', () => {
+  const finished = (id: string, m: number, extra: Partial<TurnTiming>) =>
+    ({
+      id,
+      user_item_id: `u-${id}`,
+      state: 'completed',
+      started_at: at(m),
+      ended_at: at(m - 5),
+      ...extra,
+    }) as TurnTiming;
+  const plan = finished('turn-1', 40, { todo: { done: 1, total: 4, blocked: 1, in_progress: 1, pending: 1, open: 2 } });
+  const fix = finished('turn-2', 30, { todo: { done: 1, total: 1 } });
+  const history: TodoHistory = {
+    live: null,
+    turns: [
+      {
+        timing_id: 'turn-1',
+        ended_at: at(35),
+        prompt: 'Make the site\nwith two pages',
+        counts: plan.todo!,
+        todos: [
+          { id: 'd', title: 'Sign in to the registry', status: 'blocked', note: 'No token here.\nAsk for one.' },
+          { id: 'b', title: 'Build the index page', status: 'in_progress' },
+          { id: 'c', title: 'Build the about page', status: 'pending' },
+          { id: 'a', title: 'Plan the pages', status: 'done' },
+        ],
+      },
+      {
+        timing_id: 'turn-2',
+        ended_at: at(25),
+        prompt: 'Finish the index',
+        counts: { ...fix.todo, omitted: 2 },
+        todos: [{ id: 'b', title: 'Build the index page', status: 'done' }],
+      },
+    ],
+  };
+  const idle = (extra: Partial<SessionDetail> = {}) =>
+    withTodos(listOf(rows()), { state: 'completed', turn_timings: [plan, fix], ...extra });
+  const row = (prompt: string) =>
+    screen.getByRole('button', { name: new RegExp(`^(Turn at .*, “${prompt}”|“${prompt}”, turn at .*): `) });
+
+  test('unfolds its list under its row, with the reason of a blocked row, one turn at a time', async () => {
+    const user = userEvent.setup();
+    const read = vi.fn(async () => history);
+    render(draw(idle(), read));
+    expect(read).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /^Earlier turns/ }));
+    // The last turn changed one row of the four: its list is not the current one, so it is listed too. Newest first.
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: /^Turn at / }).map((b) => b.textContent)).toEqual([
+        '“Finish the index” 1 of 1',
+        '“Make the site” 1 of 4',
+      ]),
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(row('Make the site').getAttribute('aria-expanded')).toBe('false');
+    await user.click(row('Make the site'));
+    expect(row('Make the site').getAttribute('aria-expanded')).toBe('true');
+    // The prompt is the title under it now; the name keeps the words on screen together.
+    expect(row('Make the site').textContent).toBe(`${clock(at(40))} 1 of 4`);
+    expect(row('Make the site').getAttribute('aria-label')).toContain(`${clock(at(40))}: 1 of 4`);
+    expect(keptRows()).toEqual([
+      'Sign in to the registry, blockedNo token here.\nAsk for one.',
+      'Build the index page, in progress',
+      'Build the about page, to do',
+      'Plan the pages, done',
+    ]);
+    // It wrote the list: nothing says that there was more.
+    expect(screen.queryByText('Changed in this turn')).toBeNull();
+    await user.click(row('Finish the index'));
+    expect(row('Make the site').getAttribute('aria-expanded')).toBe('false');
+    expect(keptRows()).toEqual(['Build the index page, done']);
+    expect(screen.getByText('Changed in this turn')).toBeTruthy();
+    expect(screen.getByText('2 more not kept')).toBeTruthy();
+    await user.click(row('Finish the index'));
+    expect(screen.queryByRole('list', { name: 'Todos as this turn left them' })).toBeNull();
+  });
+
+  test('stays unfolded for its Thread while the page lives', async () => {
+    const user = userEvent.setup();
+    const session = idle();
+    const first = render(draw(session, async () => history));
+    await user.click(screen.getByRole('button', { name: /^Earlier turns/ }));
+    await waitFor(() => row('Make the site'));
+    await user.click(row('Make the site'));
+    first.unmount();
+    const other = render(draw({ ...session, id: `${session.id}-other` }, async () => history));
+    expect(screen.queryByRole('button', { name: /^Turn at / })).toBeNull();
+    other.unmount();
+    render(draw(session, async () => history));
+    await waitFor(() => expect(keptRows()).toHaveLength(4));
+  });
+
+  test("is the current list's own when it changed every row, and a turn the provider began on its own is its prompt's", async () => {
+    const user = userEvent.setup();
+    const whole = { done: 1, total: 4, blocked: 1, in_progress: 2, open: 2 };
+    // A background subagent's result: no prompt, and the list of the whole turn.
+    const woken = { ...finished('turn-2b', 20, { todo: whole }), user_item_id: undefined };
+    render(draw(idle({ turn_timings: [plan, fix, woken] }), async () => history));
+    const fold = screen.getByRole('button', { name: /^Earlier turns/ });
+    expect(fold.textContent).toBe('Earlier turns1 list');
+    await user.click(fold);
+    expect(screen.getByRole('button', { name: /^Turn at / }).textContent).toMatch(/1 of 4$/);
+  });
+
+  test('says when its list could not be read, and when it is no longer kept', async () => {
+    const user = userEvent.setup();
+    let answer: () => Promise<TodoHistory> = unread;
+    render(draw(idle(), () => answer()));
+    const fold = screen.getByRole('button', { name: /^Earlier turns/ });
+    await user.click(fold);
+    await user.click(screen.getAllByRole('button', { name: /^Turn at / })[0]);
+    expect((await screen.findByText('offline')).getAttribute('role')).toBe('status');
+    // The fold opened again reads again.
+    answer = async () => ({ live: null, turns: [] });
+    await user.click(fold);
+    await user.click(fold);
+    expect(await screen.findByText('The list of this turn is no longer kept.')).toBeTruthy();
+  });
 });
 
 test('with the kept records a row opens the reader grouped by the turn that added each, its own turn unfolded', async () => {
@@ -358,9 +491,21 @@ test('each section renders on its own: a frame that changes nothing it shows ren
       })),
     }) as Changes;
   const open = () => {};
+  const folded = { open: false };
   const frame = (view: TodoView, files: Changes) => (
     <ApiContext.Provider value={{ ...api, todoHistory: unread }}>
-      <TodosSection sessionId="t" view={view} plan={false} working records={null} readRecords={open} names={names} />
+      <TodosSection
+        sessionId="t"
+        view={view}
+        plan={false}
+        working
+        records={null}
+        readRecords={open}
+        reading={false}
+        names={names}
+        earlierOpen={folded}
+        onEarlierOpen={open}
+      />
       <ChangesSection changes={files} onOpen={open} />
     </ApiContext.Provider>
   );
@@ -553,7 +698,7 @@ describe('a folder without git', () => {
   );
 });
 
-test('one turn that kept a list and no current list leaves the History row, which opens the ledger', async () => {
+test('without a current list the last turn that kept one is an earlier turn too', async () => {
   const user = userEvent.setup();
   const kept = {
     id: 'turn-1',
@@ -577,11 +722,12 @@ test('one turn that kept a list and no current list leaves the History row, whic
       todoHistory,
     ),
   );
-  const history = await screen.findByRole('button', {
-    name: 'Todo history: 1 turn changed the list. Show the history',
-  });
-  await user.click(history);
-  expect(await screen.findByRole('dialog', { name: 'Todo history' })).toBeTruthy();
+  // Until uam has said that it holds no current list, only the history is offered.
+  expect(screen.getByRole('button', { name: 'Todo history: 1 turn changed the list. Show the history' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Earlier turns/ })).toBeNull();
+  await user.click(await screen.findByRole('button', { name: /^Earlier turns/ }));
+  await user.click(screen.getByRole('button', { name: /^Turn at / }));
+  expect(keptRows()).toEqual(['Plan the pages, done']);
 });
 
 describe('a failed subagent in the live region', () => {

@@ -110,7 +110,8 @@ linked threads. A section shows only when it has something. Without any
 of them, the conversation takes the full width.
 
 - Select a todo to read it in the list with its detail. Done items and
-  the lists of earlier turns are folded.
+  the lists of earlier turns are folded. See
+  [[#Each turn's todo list]].
 - Select an agent to open it, or a background command to see its
   output. The square on a running command stops it, after a question.
   Select **Agents** to see every agent and command. Stop a subagent from
@@ -153,10 +154,22 @@ live line to see individual steps.
 
 Find the current list in the **Todos** section of the work column. The
 item the work is at comes first, then the open and blocked items. A
-blocked item says why. Open **N done** for the finished items and
-**Earlier turns** for the lists earlier turns kept. Select an item to see
-what it waits on, its history and the agent that wrote it. Use the
-history to trace changes and removed items.
+blocked item says why. Open **N done** for the finished items. Select an
+item to see what it waits on, its history and the agent that wrote it.
+
+Open **Earlier turns** to see what each turn had on its list. A row has
+the first words of the turn's prompt, or its time, and a count such as
+**2 of 6**. Select a row to unfold the todos as that turn left them. One
+turn is open at a time, and it stays open until you reload the page.
+Select the turn's title to go to the turn in the conversation.
+
+UAM keeps the todos that a turn added or changed. When the list held
+others too, or when UAM cannot tell because they were removed, the turn
+says **Changed in this turn**. The last turn is among the earlier turns
+when it changed only a part of the current list.
+
+Open **History** at the end of **Earlier turns** to trace changes and
+removed items.
 
 ## Diagrams and code
 

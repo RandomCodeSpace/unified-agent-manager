@@ -9,6 +9,7 @@
 
 import {
   AppWindow,
+  ArrowUpRight,
   Ban,
   ChartLine,
   Check,
@@ -24,7 +25,17 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { memo, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useApi } from '../ApiContext';
 import {
   describeError,
@@ -48,6 +59,7 @@ import { formatMs, uamCallText } from '../lib/transcript';
 import { readJSON, writeJSON } from '../lib/storage';
 import { backgroundCommands, commandRunning, subagentName, type BackgroundCommand } from '../lib/subagents';
 import {
+  changedTurns,
   firstLine,
   ledgerSections,
   ledgerStamp,
@@ -55,7 +67,11 @@ import {
   todoLedger,
   todoSections,
   todoTally,
+  todoTurns,
+  todoWord,
   tallyWords,
+  turnList,
+  type TodoTurn,
 } from '../lib/todos';
 import { clockTime, useApp, useOffScreen } from './common';
 import {
@@ -102,29 +118,52 @@ export function useWorkColumnOpen(): [boolean, (open: boolean) => void] {
   return [open, set];
 }
 
-/** The todo lists uam kept for a Thread (`todoHistory`): read when `want` changes to a non-empty key, and on `read()`. */
+/** The todo lists uam kept for a Thread (`todoHistory`): read when `want` changes to a non-empty key, and on `read()`; `reading` until those of `want` are here. */
 export function useTodoRecords(sessionId: string, want: string) {
   const api = useApi();
-  const [history, setHistory] = useState<{ id: string; data?: TodoHistory; error?: string } | null>(null);
+  const [history, setHistory] = useState<{ id: string; want: string; data?: TodoHistory; error?: string } | null>(null);
   const reading = useRef<AbortController | null>(null);
   const read = useCallback(() => {
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
     api.todoHistory(sessionId, controller.signal).then(
-      (data) => setHistory({ id: sessionId, data }),
+      (data) => setHistory({ id: sessionId, want, data }),
       (err: unknown) => {
-        if (!controller.signal.aborted) setHistory({ id: sessionId, error: describeError(err) });
+        if (!controller.signal.aborted) setHistory({ id: sessionId, want, error: describeError(err) });
       },
     );
-  }, [api, sessionId]);
+  }, [api, sessionId, want]);
   useEffect(() => () => reading.current?.abort(), []);
   useEffect(() => {
     if (want) read();
   }, [want, read]);
-  return { kept: history?.id === sessionId ? history : null, read };
+  const kept = history?.id === sessionId ? history : null;
+  return { kept, read, reading: !!want && kept?.want !== want };
 }
 export type TodoRecords = ReturnType<typeof useTodoRecords>['kept'];
+
+/** What is unfolded under Earlier turns: the fold itself and in it one turn, by its prompt's timing. `asked`: the turn a link opens, until it is in view. */
+export interface EarlierOpen {
+  open: boolean;
+  turn?: string;
+  asked?: string;
+}
+
+/** Each Thread's, for the life of the page. */
+const earlierKept = new Map<string, EarlierOpen>();
+
+function useEarlierOpen(sessionId: string): [EarlierOpen, (next: EarlierOpen) => void] {
+  const [open, setOpen] = useState(() => earlierKept.get(sessionId) ?? { open: false });
+  const set = useCallback(
+    (next: EarlierOpen) => {
+      earlierKept.set(sessionId, { ...next, asked: undefined });
+      setOpen(next);
+    },
+    [sessionId],
+  );
+  return [open, set];
+}
 
 /**
  * The Thread's current todo list for the column (the live one, else, a closed Thread's, the last one uam kept), with
@@ -140,7 +179,11 @@ export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activi
       .join('\n'),
   );
   const turns = (timings ?? []).filter((t) => t.todo?.total).length;
-  const records = useTodoRecords(session.id, !known && turns ? String(turns) : '');
+  const [earlierOpen, onEarlierOpen] = useEarlierOpen(session.id);
+  const records = useTodoRecords(
+    session.id,
+    (!known || earlierOpen.open || earlierOpen.asked) && turns ? String(turns) : '',
+  );
   const kept = records.kept?.data?.live;
   const names = useSame(
     new Map(session.subagents.map((a) => [a.id, subagentName(a)])),
@@ -151,7 +194,10 @@ export function useCurrentTodos(session: Pick<SessionDetail, 'id' | 'turn_activi
     timings,
     records: records.kept,
     readRecords: records.read,
+    reading: records.reading,
     names,
+    earlierOpen,
+    onEarlierOpen,
   };
 }
 
@@ -224,15 +270,25 @@ function Head({
   );
 }
 
-/** A closed fold: its chevron, its words, and what it holds under it once opened. */
+/** A fold: its chevron, its words, and what it holds under it while `open`. */
 function Fold({
   label,
   right,
   children,
-  storageKey,
-}: Readonly<{ label: string; right?: ReactNode; children: ReactNode; storageKey: string }>) {
-  // Kept for the page while the column closes and opens again.
-  const [open, setOpen] = useDisclosure(`work:${storageKey}`);
+  name,
+  open,
+  onOpen,
+  className,
+}: Readonly<{
+  label: string;
+  right?: ReactNode;
+  children: ReactNode;
+  /** The button's name, when its words alone do not say what it unfolds. */
+  name?: string;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  className?: string;
+}>) {
   const id = useId();
   return (
     <>
@@ -240,8 +296,9 @@ function Fold({
         type="button"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        className={cn(ROW, 'items-center text-muted')}
-        onClick={() => setOpen(!open)}
+        aria-label={name}
+        className={cn(ROW, 'items-center text-muted', className)}
+        onClick={() => onOpen(!open)}
       >
         <ChevronRight
           aria-hidden="true"
@@ -257,6 +314,12 @@ function Fold({
       )}
     </>
   );
+}
+
+/** A fold closed at first, kept for the page while the column closes and opens again. */
+function KeptFold({ storageKey, ...fold }: Readonly<{ label: string; children: ReactNode; storageKey: string }>) {
+  const [open, setOpen] = useDisclosure(`work:${storageKey}`);
+  return <Fold {...fold} open={open} onOpen={setOpen} />;
 }
 
 /* ---------- Todos ---------- */
@@ -276,12 +339,77 @@ export function openTodos(view: Pick<TodoView, 'todos' | 'now'>): Todo[] {
   return now ? [now, ...open.filter((t) => t !== now)] : open;
 }
 
+/**
+ * An earlier turn's list, unfolded in the column: the turn's title, which goes to the turn in the conversation, then the
+ * rows as it left them, a blocked one with its reason. uam keeps only the rows a turn changed: when the list held others
+ * too, it says so.
+ */
+function TurnTodos({
+  turn,
+  prompt,
+  history,
+  reading,
+  error = 'The list of this turn is no longer kept.',
+}: Readonly<{
+  turn: TodoTurn;
+  prompt?: string;
+  history: TodoHistory | null;
+  reading: boolean;
+  error?: string;
+}>) {
+  const actions = useActions();
+  const list = history && turnList(turn, history);
+  const user = turn.timing.user_item_id;
+  return (
+    <div className="flex min-w-0 flex-col pb-1.5 pl-5.5">
+      {user && actions && (
+        <Button
+          variant="link"
+          aria-label={prompt && `Go to the turn “${prompt}”`}
+          className="flex h-auto min-h-6 max-w-full justify-start self-start text-left whitespace-normal pointer-coarse:min-h-11"
+          onClick={() => actions.jumpToReply(user)}
+        >
+          <span className="line-clamp-2 min-w-0 break-words">{prompt ?? 'Go to the turn'}</span>
+          <ArrowUpRight aria-hidden="true" />
+        </Button>
+      )}
+      {list ? (
+        <>
+          {list.partial && <p className="py-0.5 text-meta text-muted">Changed in this turn</p>}
+          <ul aria-label="Todos as this turn left them" className="flex flex-col">
+            {list.todos.map((t) => (
+              <li key={t.id} className="flex min-w-0 items-start gap-2 py-1 text-ui">
+                {TODO_GLYPH[t.status]}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cn('break-words', t.status === 'done' ? 'text-muted' : 'text-body')}>
+                    {t.title}
+                    <span className="sr-only">{`, ${todoWord(t.status).toLowerCase()}`}</span>
+                  </span>
+                  {t.status === 'blocked' && t.note && (
+                    <span className="text-meta break-words text-muted">{t.note}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {list.omitted > 0 && <p className="py-0.5 text-meta text-muted">{`${list.omitted} more not kept`}</p>}
+        </>
+      ) : (
+        <p role="status" className="py-1 text-meta text-muted">
+          {reading ? '…' : error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 type TodoReaderState = { kind: 'list' | 'history'; anchor: HTMLElement; open: boolean; phone: boolean; row?: string };
 
 /**
  * Todos: "3 of 6" at the right of the head, the row the work is at first (in ink, its mark blue), then the open and
  * blocked rows (a blocked one says why under it), then the done rows and the earlier turns' lists, each folded. A row
- * opens the list's reader with its detail open; an earlier turn opens the history of every row the turns kept.
+ * opens the list's reader with its detail open; an earlier turn unfolds its list under its row, one turn at a time;
+ * History opens every row the turns kept.
  */
 export const TodosSection = memo(
   function TodosSection({
@@ -292,7 +420,10 @@ export const TodosSection = memo(
     timings,
     records,
     readRecords,
+    reading,
     names,
+    earlierOpen,
+    onEarlierOpen,
   }: Readonly<{
     sessionId: string;
     /** The current list: the live one, else the last one uam kept. */
@@ -303,15 +434,42 @@ export const TodosSection = memo(
     timings?: readonly TurnTiming[];
     records: TodoRecords;
     readRecords: () => void;
+    /** The kept records of the turns there are now are on their way. */
+    reading: boolean;
     /** The subagents' names, by id, for the rows they wrote. */
     names: ReadonlyMap<string, string>;
+    /** What is unfolded under Earlier turns. */
+    earlierOpen: EarlierOpen;
+    onEarlierOpen: (next: EarlierOpen) => void;
   }>) {
-    const turns = (timings ?? []).filter((t) => t.todo?.total);
-    // Between turns the current list is the last turn's; while a turn runs, every turn that ended is an earlier one.
-    const earlier = working ? turns : turns.slice(0, -1);
+    const turns = changedTurns(timings);
+    // While a turn runs, every turn that ended is an earlier one. Between turns the current list is as the last one left
+    // it: that turn is listed only when it changed a part of the list, or when there is no current list.
+    const ended = todoTurns(timings);
+    const current = ended.at(-1);
+    const repeated = !working && (view ? view.counts.total === current?.kept.todo?.total : !records?.data);
+    const earlier = repeated ? ended.slice(0, -1) : ended;
     const [reader, setReader] = useState<TodoReaderState | null>(null);
     const messages = useScope((d) => d.messages);
     const readerId = useId();
+    const section = useRef<HTMLElement>(null);
+    // A turn a link asks for unfolds, and comes into view with the focus once its list is here. One that is not listed is
+    // the current list: that comes into view.
+    const { asked } = earlierOpen;
+    const askedTurn = earlier.find((t) => t.timing.id === asked);
+    const unfolded: EarlierOpen = askedTurn ? { open: true, turn: asked } : { ...earlierOpen, asked: undefined };
+    const waiting = !!askedTurn && reading && !(records?.data && turnList(askedTurn, records.data));
+    const show = useEffectEvent(() => {
+      const row = askedTurn && `[data-todo-turn="${CSS.escape(askedTurn.timing.id)}"]`;
+      showRow(row ? section.current?.querySelector<HTMLElement>(row) : section.current);
+      onEarlierOpen(unfolded);
+    });
+    useEffect(() => {
+      if (!asked || waiting) return;
+      // In the next frame: a sheet that opens with the link has taken the focus by then.
+      const frame = requestAnimationFrame(() => show());
+      return () => cancelAnimationFrame(frame);
+    }, [asked, waiting]);
     if (!view && !turns.length) return null;
     // One count, the current list's: without a list held, the one the last turn that changed it left.
     const counts = view?.counts ?? turns.at(-1)?.todo ?? {};
@@ -384,6 +542,19 @@ export const TodosSection = memo(
       },
     };
     const title = plan ? 'Plan' : 'Todos';
+    // Every row the turns kept, with when it changed: among the earlier turns, or in their place when there are none.
+    const historyRow = turns.length > 0 && (
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`Todo history: ${plural(turns.length, 'turn')} changed the list. Show the history`}
+        className={cn(ROW, 'items-center text-muted')}
+        onClick={(e) => openReader('history', e.currentTarget)}
+      >
+        <History aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+        <span className="min-w-0 truncate">History</span>
+      </button>
+    );
     const row = (t: Todo) => {
       const current = t.id === now;
       const who = t.agent_id ? names.get(t.agent_id) : undefined;
@@ -420,53 +591,57 @@ export const TodosSection = memo(
       );
     };
     return (
-      <section data-work-section="todos" aria-label={title} className={SECTION}>
+      <section ref={section} data-work-section="todos" aria-label={title} className={SECTION}>
         <Head label={title} right={counts.total ? `${counts.done ?? 0} of ${counts.total}` : undefined} />
         {open.length > 0 && <ul className="flex flex-col">{open.map(row)}</ul>}
         {done.length > 0 && (
-          <Fold label={`${done.length} done`} storageKey={`${sessionId}:done`}>
+          <KeptFold label={`${done.length} done`} storageKey={`${sessionId}:done`}>
             <ul className="flex flex-col">{done.map(row)}</ul>
-          </Fold>
+          </KeptFold>
         )}
-        {/* With no earlier list, the one turn that kept a list still has its ledger: every row, with when it changed. */}
-        {!earlier.length && turns.length > 0 && (
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-label={`Todo history: ${plural(turns.length, 'turn')} changed the list. Show the history`}
-            className={cn(ROW, 'items-center text-muted')}
-            onClick={(e) => openReader('history', e.currentTarget)}
+        {earlier.length > 0 ? (
+          <Fold
+            label="Earlier turns"
+            right={plural(earlier.length, 'list')}
+            open={unfolded.open}
+            onOpen={(open) => onEarlierOpen({ ...unfolded, open })}
           >
-            <History aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-            <span className="min-w-0 truncate">History</span>
-          </button>
-        )}
-        {earlier.length > 0 && (
-          <Fold label="Earlier turns" right={plural(earlier.length, 'list')} storageKey={`${sessionId}:earlier`}>
             <ul className="flex flex-col">
               {[...earlier].reverse().map((t) => {
-                const prompt = firstLine(messages?.find((m) => m.id === t.user_item_id)?.text);
-                const tally = `${t.todo?.done ?? 0} of ${t.todo?.total ?? 0}`;
+                const { id, user_item_id, started_at } = t.timing;
+                const prompt =
+                  firstLine(messages?.find((m) => m.id === user_item_id)?.text) ??
+                  firstLine(records?.data?.turns.find((r) => r.timing_id === t.kept.id)?.prompt);
+                const { todo = {} } = t.kept;
+                const shown = unfolded.turn === id;
+                const at = clockTime(started_at);
+                const tally = tallyWords(todoTally(todo));
                 return (
-                  <li key={t.id}>
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      className={cn(ROW, 'text-body')}
-                      aria-label={`Turn at ${clockTime(t.started_at)}${prompt ? `, “${prompt}”` : ''}: ${tallyWords(todoTally(t.todo ?? {}))}. Show the todo history`}
-                      onClick={(e) => openReader('history', e.currentTarget)}
+                  <li key={id} data-todo-turn={id}>
+                    <Fold
+                      // Unfolded, the prompt is the title under it. The name has the words on screen as they stand, so a
+                      // space parts the count from them.
+                      label={prompt && !shown ? `“${prompt}”` : at}
+                      right={` ${todo.done ?? 0} of ${todo.total}`}
+                      name={
+                        prompt && shown
+                          ? `“${prompt}”, turn at ${at}: ${tally}`
+                          : `Turn at ${at}${prompt ? `, “${prompt}”` : ''}: ${tally}`
+                      }
+                      open={shown}
+                      onOpen={(open) => onEarlierOpen({ open: true, turn: open ? id : undefined })}
+                      className="text-body"
                     >
-                      <History aria-hidden="true" className={cn(GLYPH, 'text-faint')} />
-                      <span className="min-w-0 flex-1 truncate">
-                        {prompt ? `“${prompt}”` : clockTime(t.started_at)}
-                      </span>
-                      <span className={RIGHT}>{tally}</span>
-                    </button>
+                      <TurnTodos turn={t} prompt={prompt} history={records_} reading={reading} error={records?.error} />
+                    </Fold>
                   </li>
                 );
               })}
             </ul>
+            {historyRow}
           </Fold>
+        ) : (
+          historyRow
         )}
         {reader && (reader.kind === 'history' || parts) && (
           <Reader
@@ -777,9 +952,9 @@ export const AgentsSection = memo(function AgentsSection({
         <ul className="flex flex-col">{[...running, ...failed].map(row)}</ul>
       )}
       {finished.length > 0 && (
-        <Fold label={`${finished.length} finished`} storageKey={`${sessionId}:agents`}>
+        <KeptFold label={`${finished.length} finished`} storageKey={`${sessionId}:agents`}>
           <ul className="flex flex-col">{finished.map(row)}</ul>
-        </Fold>
+        </KeptFold>
       )}
     </section>
   );
@@ -1151,8 +1326,10 @@ export function WorkColumn({
 
 /** Brings a section of the column into view and moves the focus to its head (or its first row). */
 export function showSection(root: ParentNode | null, section: WorkSection) {
-  const el = root?.querySelector<HTMLElement>(`[data-work-section="${section}"]`);
-  if (!el) return;
-  el.scrollIntoView?.({ block: 'nearest' });
-  el.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true });
+  showRow(root?.querySelector<HTMLElement>(`[data-work-section="${section}"]`));
+}
+
+function showRow(el?: HTMLElement | null) {
+  el?.scrollIntoView?.({ block: 'nearest' });
+  el?.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true });
 }
