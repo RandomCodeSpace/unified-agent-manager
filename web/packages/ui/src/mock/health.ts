@@ -23,7 +23,7 @@ export function mockHealth(): Health {
         name: 'Proxy and certificates',
         state: 'look',
         text: 'Set: HTTPS_PROXY, NODE_EXTRA_CA_CERTS. A start at boot does not get: NODE_EXTRA_CA_CERTS.',
-        fix: 'On the server, put them as NAME=value lines in ~/.config/environment.d/uam.conf. They apply after the server restarts.',
+        fix: 'Run uam web stop, then uam web in a shell that has them set.',
       },
       { name: 'Boot service', state: 'ok', text: 'UAM starts at boot.' },
       {

@@ -2921,9 +2921,11 @@ export function SettingsView({
         )}
         {loaded && (
           <>
-            <Section id="access" title="Access">
-              {onLogout && <AccessSettings onLogout={onLogout} />}
-            </Section>
+            {onLogout && (
+              <Section id="access" title="Access">
+                <AccessSettings onLogout={onLogout} />
+              </Section>
+            )}
             <Section
               id="trusted-domains"
               title="Trusted domains"

@@ -332,6 +332,12 @@ func TestHealthCountsTheDailyCopyAsABackup(t *testing.T) {
 	old, day := now.Add(-oldBackup-time.Hour), now.Add(-20*time.Hour)
 	backupCheck(now, old, day, "backups").is(t, "fresh daily copy", healthOK, "Last backup: "+old.Format(healthTime), "Last daily copy: "+day.Format(healthTime))
 	backupCheck(now, time.Time{}, old, "backups").is(t, "old daily copy", healthLook, "Last daily copy: ", "backups")
+	ts, _ := newHealthServer(t)
+	dir := filepath.Join(ts.m.configDir(), backup.DirName, backup.DailyDirName)
+	noErr(t, os.RemoveAll(dir))
+	ts.m.checkBackups().is(t, "no copy", healthLook, "There is no backup.")
+	ts.m.copyStateDaily()
+	ts.m.checkBackups().is(t, "copied today", healthOK, "Last daily copy: "+time.Now().Format("2006-01-02"))
 }
 
 // A size that stopped early or could not read all says so.

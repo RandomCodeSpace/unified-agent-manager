@@ -46,7 +46,7 @@ says so.
 - **Boot service**: whether UAM starts at boot.
 - **Disk**: the free space for the settings and the worktrees, and whether UAM
   can write there.
-- The newest **Backup** (a look after 30 days without one), the
+- The newest **Backup** or daily copy (a look after 30 days without either), the
   size of the data and the log, and the **Last error** in the log.
 
 The Settings icon has a red mark while UAM knows, without a check, that

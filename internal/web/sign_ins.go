@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -137,7 +138,7 @@ func writeKeptSignIns(path string, entries ...keptSignIn) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, keptSignInFileName+".tmp.*", data)
+	return atomicfile.Write(path, keptSignInFileName+".tmp.*", data)
 }
 
 func randomToken() (string, error) {

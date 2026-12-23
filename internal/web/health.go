@@ -588,13 +588,12 @@ func (m *Manager) checkBackups() HealthCheck {
 			made = later(made, item.MadeAt)
 		}
 	}
-	return backupCheck(m.now(), made, lastDailyCopy(m.configDir()), page)
+	daily, err := backup.LastDaily(filepath.Join(m.configDir(), backup.DirName, backup.DailyDirName))
+	if err != nil {
+		return HealthCheck{State: healthLook, Text: "The folder of the daily copies cannot be read.", Detail: shortError(err)}
+	}
+	return backupCheck(m.now(), made, daily, page)
 }
-
-// lastDailyCopy is when the newest daily copy of the data in config was
-// made, zero without one. The call to backup.LastDaily belongs here, and
-// nothing else changes with it.
-func lastDailyCopy(_ string) time.Time { return time.Time{} }
 
 func backupCheck(now, made, daily time.Time, page string) HealthCheck {
 	var text []string
