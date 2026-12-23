@@ -177,6 +177,8 @@ func (c *conversation) finishTurnLocked(aborted *bool, at time.Time) {
 		turn.State, turn.Error, turn.Failure = agentapi.TurnFailed, c.turnErr, &failure
 	}
 	c.turnErr, c.turnModel = "", ""
+	c.callsEndedLocked("")
+	clear(c.tr.live) // drafts Copilot Fusion never recorded
 	c.act = activity{}
 	c.endBackgroundCompactionLocked()
 	turn.StallGaveUp, turn.Stalled = c.stall.retries > 1, c.stall.retries > 0

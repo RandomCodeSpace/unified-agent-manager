@@ -52,6 +52,7 @@ func (c *conversation) observeFusionLocked(ev copilot.SessionEvent) bool {
 		}
 	case *rpc.SessionFusionCompletedData, *rpc.SessionFusionRouteFailedData:
 		c.fusion = nil
+		clear(c.tr.live) // what a discarded draft left
 	case *rpc.AssistantFusionPhaseActivityData:
 		return true
 	default:
