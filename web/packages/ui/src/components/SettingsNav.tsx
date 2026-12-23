@@ -29,7 +29,8 @@ export const SETTINGS_GROUPS = [
       {
         id: 'new-tasks',
         label: 'New threads',
-        keywords: 'model effort reasoning context size long mode safe compact compaction threshold default start',
+        keywords:
+          'model effort reasoning context size long mode safe compact compaction threshold default start open issue issues github gitlab gh glab',
       },
       {
         id: 'composer',

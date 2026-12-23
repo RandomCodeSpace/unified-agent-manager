@@ -551,6 +551,8 @@ type webSession struct {
 
 	// rerunOf is the Task whose last message this one ran again (assist.go).
 	rerunOf string
+	// issue is the open issue the owner started this Task from (open_issues.go).
+	issue store.WebSpecIssue
 	// outcome is the last completed turn's outcome line.
 	outcome string
 	// outcomeVerb is the phrase outcome starts with, nil unless this run

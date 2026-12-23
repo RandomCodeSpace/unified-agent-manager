@@ -1042,6 +1042,7 @@ export default function App() {
         project={newTaskProject}
         defaults={newTask.defaults}
         onSend={createTask}
+        onNotice={setNotice}
         onLeave={goHome}
         leading={leading}
       />

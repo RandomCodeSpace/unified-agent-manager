@@ -120,6 +120,8 @@ export const queuedLabel = (q: QueuedPrompt): string =>
 
 export const MAX_FILE_REFS = 20;
 export const LIST_ID = 'composer-picker';
+/** The composer's form: Try again on the new thread page sends it. */
+export const COMPOSER_FORM = 'composer-form';
 export const LIMITS_TEXT = 'Images up to 3 MiB, any other file up to 10 MiB · 5 per message';
 /** Typing pauses this long before the draft is written. */
 export const DRAFT_DELAY = 250;
@@ -191,7 +193,10 @@ export interface NewTask {
   projectId: string;
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
-  send: (first: FirstMessage) => Promise<void>;
+  /** False when nothing more is to be said here: the page names what did not start, and the draft stays. */
+  send: (first: FirstMessage) => Promise<boolean>;
+  /** How many open issues are ticked: Send starts a Thread from each, with the text as its instruction. */
+  issues?: number;
   /** Leaves the draft for Home: Esc in an empty composer with no files. */
   onLeave?: () => void;
 }

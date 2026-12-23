@@ -590,13 +590,13 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// The settle suggestion in each summary follows the switch: Threads whose
-	// suggestion it shows or hides are published again.
-	var beforeSettle map[*webSession]SessionSummary
-	if next.suggestSettle() != m.settings.suggestSettle() {
-		beforeSettle = make(map[*webSession]SessionSummary, len(m.sessions))
+	// The settle suggestion and the spec step's issue in each summary follow
+	// their switches: Threads that show or hide one are published again.
+	var before map[*webSession]SessionSummary
+	if old := m.settings; next.suggestSettle() != old.suggestSettle() || next.SpecTools != old.SpecTools || next.SpecKitEnabled != old.SpecKitEnabled || next.OpenSpecEnabled != old.OpenSpecEnabled {
+		before = make(map[*webSession]SessionSummary, len(m.sessions))
 		for _, s := range m.sessions {
-			beforeSettle[s] = m.summaryLocked(s)
+			before[s] = m.summaryLocked(s)
 		}
 	}
 	// A CLI lookup may have landed since current was read (lookSettingsSDD).
@@ -606,8 +606,8 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		m.cancelCommandRunsLocked(errTerminalOff)
 	}
 	m.broadcastLocked("settings", "", func(seq uint64) any { return settingsEvent{Seq: seq, Settings: next} })
-	for s, before := range beforeSettle {
-		m.changedLocked(s, before)
+	for s, sum := range before {
+		m.changedLocked(s, sum)
 	}
 	// Spec auto-run turned on: the steps due go (spec_auto.go).
 	m.specEvaluateAllLocked()

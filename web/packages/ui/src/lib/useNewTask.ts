@@ -133,12 +133,18 @@ export function useNewTask({
    * attachments to it, send the message, then open it. A failed create throws, so the draft
    * keeps the text and says why; once the Task exists it opens whatever happens next, and a
    * message that was not accepted waits in its composer with the reason on the notice line.
+   *
+   * With `issue`, the service names the Task and writes its first message from that open issue, with
+   * the text as the instruction. `stay` leaves the page as it is, as others start with it: why its
+   * message was not sent is then the answer, not a notice.
    */
   const createTask = useCallback(
-    async (projectId: string, first: FirstMessage) => {
-      const entry = creating.current.get(projectId) ?? { id: newRequestId(), busy: false };
+    async (projectId: string, first: FirstMessage, issue?: { number: number; stay: boolean }): Promise<string> => {
+      const key = issue ? `${projectId}#${issue.number}` : projectId;
+      const entry = creating.current.get(key) ?? { id: newRequestId(), busy: false };
       if (entry.busy) throw new Error('This thread is already being created.');
-      creating.current.set(projectId, { ...entry, busy: true });
+      creating.current.set(key, { ...entry, busy: true });
+      let { text, command } = first;
       let s: SessionSummary;
       try {
         const info = provider(meta, first.settings.provider);
@@ -146,8 +152,14 @@ export function useNewTask({
         // Signed out, the service decides: a custom model runs without the sign-in.
         if (info && !info.available && !info.signed_out)
           throw new Error(`${info.display_name} is unavailable: ${info.reason || 'not installed'}`);
+        const from = issue && (await api.readIssue(projectId, issue.number, command?.args ?? text));
+        if (from) {
+          text = command ? `/${command.name} ${from.text}` : from.text;
+          command = command && { ...command, args: from.text };
+        }
         s = await api.createSession({
           ...createRequest(projectId, first.settings, entry.id),
+          ...(from && { name: from.name, issue: from.issue }),
           // A place that makes a branch is made before the message is sent: the message goes along, to name the branch.
           ...(first.place && {
             place: {
@@ -160,11 +172,11 @@ export function useNewTask({
           }),
         });
       } catch (e) {
-        creating.current.set(projectId, { ...entry, busy: false });
+        creating.current.set(key, { ...entry, busy: false });
         if (errorCode(e) === SIGNED_OUT || errorCode(e) === ACCOUNT_NOT_LINKED) refreshMeta();
-        throw new Error(`Could not start the thread: ${describeError(e)}`, { cause: e });
+        throw new Error(issue ? describeError(e) : `Could not start the thread: ${describeError(e)}`, { cause: e });
       }
-      creating.current.delete(projectId);
+      creating.current.delete(key);
       // The service starts an Assisted Thread in Safe when the CLI refuses Assisted at the open.
       const fellBack = first.settings.mode === 'assisted' && s.mode === 'safe';
       if (fellBack) refreshMeta();
@@ -201,9 +213,9 @@ export function useNewTask({
             ...(sent.length ? { attachments: sent.map((a) => a.id) } : {}),
           };
           const stepExtras = first.spec_step ? { ...extras, spec_step: true } : extras;
-          const sub = first.command
-            ? await api.command(s.id, first.command.name, first.command.args, newRequestId(), extras)
-            : await api.prompt(s.id, first.text, newRequestId(), 'send', stepExtras);
+          const sub = command
+            ? await api.command(s.id, command.name, command.args, newRequestId(), extras)
+            : await api.prompt(s.id, text, newRequestId(), 'send', stepExtras);
           if (sub.status !== 'accepted' && sub.status !== 'queued')
             failed = sub.error || `the message was ${sub.status}`;
         } catch (e) {
@@ -212,14 +224,18 @@ export function useNewTask({
       }
       if (failed) {
         try {
-          const raw = serializeDraft({ text: first.text, files: first.files, attachments: sent });
+          const raw = serializeDraft({ text, files: first.files, attachments: sent });
           if (raw) localStorage.setItem(draftKey(s.id), raw);
         } catch {
           // Storage unavailable: the notice still says what happened.
         }
       }
-      select(s.id);
       const fallback = fellBack ? 'Assisted is unavailable, so this thread starts in Safe.' : null;
+      if (issue?.stay) {
+        if (fallback) setNotice(fallback);
+        return failed;
+      }
+      select(s.id);
       const notices = fallback ? [fallback] : [];
       // A browser file cannot be kept past this page, so the notice names each one to attach again.
       if (failed)
@@ -228,9 +244,10 @@ export function useNewTask({
             lost.length ? `; attach ${lost.join(', ')} again` : ''
           }.`,
         );
-      const text = notices.join(' ');
-      if (text) setNotice(text);
-      if (failed) setFirstSendNotice({ task: s.id, text, rest: fallback });
+      const notice = notices.join(' ');
+      if (notice) setNotice(notice);
+      if (failed) setFirstSendNotice({ task: s.id, text: notice, rest: fallback });
+      return '';
     },
     [select, meta, api, refreshMeta, dispatch, setNotice, setFirstSendNotice],
   );

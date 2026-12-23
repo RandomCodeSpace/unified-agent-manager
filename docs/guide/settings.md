@@ -53,7 +53,9 @@ Search for the feature in **Find a setting** to turn it back on.
 - **New threads** sets the starting model, effort, context size and permissions
   across Projects. If Assisted is unavailable, the Thread starts in Safe.
   The [[guide/usage-and-budgets#Compacting|compaction threshold]] also
-  applies to existing Threads when reopened.
+  applies to existing Threads when reopened. **Open issues on the new thread
+  page**, off by default, lets you start
+  [[guide/git-and-gitlab#Threads from open issues|Threads from issues]].
 - **Conversation** controls whether Enter adds to a running turn (**Send now**)
   or queues the message (**After this turn**). Look here for suggestions
   and child Thread reports. **Show provider icons

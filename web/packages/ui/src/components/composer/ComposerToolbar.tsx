@@ -261,6 +261,8 @@ function ComposerToolbarView({
 
   /** A command waits for a password or a token (`ComposerSecret`). */
   const secret = answering?.kind === 'question' ? answering.interaction.secret : undefined;
+  /** The ticked open issues, which Send starts a Thread from each. */
+  const issues = newTask?.issues;
   /** The send button's name: what Enter does now. */
   function describeSend(): string {
     if (answering) {
@@ -272,6 +274,7 @@ function ComposerToolbarView({
     }
     if (editing) return busy === 'send' ? 'Submitting…' : 'Rewind and send';
     if (busy === enter) return 'Submitting…';
+    if (issues) return issues === 1 ? 'Start thread' : `Start ${issues} threads`;
     if (cmdName === ASIDE_COMMAND) return cmdArgs ? 'Ask aside' : 'Show asides';
     if (cmdName) return `Run /${cmdName}`;
     if (compactOffered) return 'Compact and send';
@@ -415,7 +418,9 @@ function ComposerToolbarView({
               ? `Run /${cmdName} (Enter)`
               : compactOffered
                 ? 'Compact the conversation, then send (Enter)'
-                : 'Send (Enter)'}
+                : issues
+                  ? `${sendLabel} (Enter)`
+                  : 'Send (Enter)'}
         <span className="block text-on-primary/70">Shift+Enter adds a line</span>
       </>
     );
@@ -970,7 +975,7 @@ function ComposerToolbarView({
               <Tip label={describeSendTip()}>
                 <Button
                   type="submit"
-                  size="icon-md"
+                  size={issues ? 'md' : 'icon-md'}
                   variant="primary"
                   aria-label={blocked ? `${sendLabel}. ${blocked}` : sendLabel}
                   aria-keyshortcuts="Enter"
@@ -982,7 +987,7 @@ function ComposerToolbarView({
                     if (sendOff) e.preventDefault();
                   }}
                 >
-                  <SendIcon aria-hidden="true" strokeWidth={2.25} />
+                  {issues ? sendLabel : <SendIcon aria-hidden="true" strokeWidth={2.25} />}
                 </Button>
               </Tip>
               {sendItems && (

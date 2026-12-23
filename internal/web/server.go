@@ -373,6 +373,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /api/projects/{id}/spec/suggestions", s.handleSpecSuggestionAction)
 	mux.HandleFunc("GET /api/projects/{id}/spec/issue", s.handleSpecIssueStatus)
 	mux.HandleFunc("POST /api/projects/{id}/spec/issue", s.handleSpecIssueRead)
+	mux.HandleFunc("GET /api/projects/{id}/issues", s.handleOpenIssues)
+	mux.HandleFunc("POST /api/projects/{id}/issues/{number}", s.handleReadIssue)
 	mux.HandleFunc("GET /api/sessions/{id}/evidence", s.handleTurnEvidence)
 	mux.HandleFunc("GET /api/sessions/{id}/references", s.handleReferences)
 	mux.HandleFunc("GET /api/sessions/{id}/usage-metrics", s.handleTaskUsageMetrics)

@@ -33,6 +33,7 @@ import {
 } from '../api';
 import { itemCursor } from '../lib/historyWindow';
 import { gitMock } from './git';
+import { issuesMock } from './issues';
 import { worktreesMock } from './worktrees';
 import {
   MOCK_PROJECT_STEP_AGENTS,
@@ -420,6 +421,14 @@ export function install(): {
   // `?mock&issues=1` starts with Start specs from GitLab issues on, glab signed in.
   if (new URLSearchParams(window.location.search).get('issues') === '1')
     st.settings = { ...st.settings, sdd_gitlab_issues: true };
+  // `?mock&openissues=1` starts with Open issues on the new thread page on (mock/issues.ts).
+  if (new URLSearchParams(window.location.search).has('openissues'))
+    st.settings = { ...st.settings, open_issues: true };
+  const issues = issuesMock({
+    projects: () => st.projects,
+    settings: () => st.settings,
+    sessions: () => st.tasks,
+  });
   const received: Received[] = [];
   // Each Task's kept asides, oldest first; a new one is kept and sent as the service does.
   const asides = seedAsides();
@@ -1434,6 +1443,8 @@ export function install(): {
     if (extended) return extended;
     const specsRepoed = specsRepo.route(method, url, body);
     if (specsRepoed) return specsRepoed;
+    const listed = issues.route(method, path, body);
+    if (listed) return listed;
     const specced = spec.route(method, path, body);
     if (specced) return specced;
     const worktreed = worktrees.route(method, path, body);
@@ -2060,6 +2071,8 @@ export function install(): {
       if (again) return json(201, summary(again));
       const p = st.projects.find((x) => x.id === body.project_id);
       if (!p) return fail(400, 'unknown project_id');
+      const refused = issues.refusal(p.id, body.issue);
+      if (refused) return refused;
       // Assisted needs the provider: checked here, not by checkSelection.
       const assisted = body.mode === 'assisted';
       if (assisted && !st.meta.providers.find((x) => x.name === body.provider)?.capabilities.assisted_permissions)
@@ -2128,6 +2141,7 @@ export function install(): {
         provider,
         name: String(body.name ?? '').trim(),
         title: '',
+        ...(body.issue ? { issue: body.issue as MockTask['issue'] } : {}),
         workdir: p.dir,
         conversation_id: nextId('conv'),
         model,

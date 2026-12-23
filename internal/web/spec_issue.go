@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -210,7 +211,7 @@ func specIssueIID(gate glabGate, ref string) (int64, error) {
 
 // specIssueURL is issue iid's web address in gate's project.
 func specIssueURL(gate glabGate, iid int64) string {
-	return (&url.URL{Scheme: "https", Host: gate.Host, Path: "/" + gate.Path + "/-/issues/" + strconv.FormatInt(iid, 10)}).String()
+	return gate.address("/" + gate.Path + "/-/issues/" + strconv.FormatInt(iid, 10))
 }
 
 // ReadSpecIssue reads one issue of Project id's GitLab project with one
@@ -228,10 +229,15 @@ func (m *Manager) ReadSpecIssue(ctx context.Context, id, ref string) (SpecIssue,
 		return SpecIssue{}, err
 	}
 	n := strconv.FormatInt(iid, 10)
-	out, err := runSpecGlab(ctx, bin, gate, "issue", "view", n, "--output", "json", "--repo", "https://"+gate.Host+"/"+gate.Path)
+	out, err := runSpecGlab(ctx, bin, gate, "issue", "view", n, "--output", "json", "--repo", gate.address("/"+gate.Path))
 	if err != nil {
 		return SpecIssue{}, specIssueError(gate, iid, err)
 	}
+	return gitLabIssue(gate, iid, out)
+}
+
+// gitLabIssue is issue iid of gate's project from `glab issue view`'s JSON.
+func gitLabIssue(gate glabGate, iid int64, out string) (SpecIssue, error) {
 	var raw struct {
 		IID         int64    `json:"iid"`
 		Title       string   `json:"title"`
@@ -242,18 +248,27 @@ func (m *Manager) ReadSpecIssue(ctx context.Context, id, ref string) (SpecIssue,
 	if err := json.Unmarshal([]byte(out), &raw); err != nil || raw.IID != iid {
 		return SpecIssue{}, newError(http.StatusBadGateway, "glab gave an answer UAM cannot read for issue #%d.", iid)
 	}
-	issue := SpecIssue{IID: iid, Title: specIssueText(raw.Title, specIssueTitleLimit, false), State: "opened", URL: specIssueURL(gate, iid), Project: gate.Path, Labels: []string{}}
+	issue := SpecIssue{IID: iid, State: "opened", URL: specIssueURL(gate, iid), Project: gate.Path, Labels: []string{}}
 	if raw.State == "closed" {
 		issue.State = "closed"
 	}
-	issue.Description = specIssueText(raw.Description, specIssueBodyLimit, true)
-	issue.Truncated = utf8.RuneCountInString(strings.TrimSpace(raw.Description)) > specIssueBodyLimit
+	issue.setText(raw.Title, raw.Description)
 	for _, l := range raw.Labels {
 		if l = specIssueText(l, specIssueLabelLimit, false); l != "" && len(issue.Labels) < specIssueLabels {
 			issue.Labels = append(issue.Labels, l)
 		}
 	}
 	return issue, nil
+}
+
+// setText sets i's title and description, capped. Terminal and direction
+// sequences go whole, before specIssueText drops what is left of them
+// character by character.
+func (i *SpecIssue) setText(title, description string) {
+	title, description = displaytext.SanitizeText(title), displaytext.SanitizeText(description)
+	i.Title = specIssueText(title, specIssueTitleLimit, false)
+	i.Description = specIssueText(description, specIssueBodyLimit, true)
+	i.Truncated = utf8.RuneCountInString(strings.TrimSpace(description)) > specIssueBodyLimit
 }
 
 // specIssueError words a failed `glab issue view`: GitLab's 404 is no such

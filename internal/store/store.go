@@ -653,6 +653,9 @@ type WebState struct {
 	// RerunOf is the ID of the Task whose last message this one runs again
 	// (Run again, Try with another model); empty otherwise.
 	RerunOf string `json:"rerun_of,omitempty"`
+	// Issue is the open issue the owner started this Task from
+	// (open_issues.go); zero otherwise.
+	Issue WebSpecIssue `json:"issue,omitzero"`
 	// Fork records a native prefix branch separately from a last-message rerun.
 	Fork *ForkLineage `json:"fork,omitempty"`
 	// Rewind is the latest native history rewind receipt.
@@ -818,8 +821,8 @@ type WebSpecAgent struct {
 	None bool   `json:"none,omitempty"`
 }
 
-// WebSpecIssue is a GitLab issue of the Thread's Project: its number in the
-// project and its web address.
+// WebSpecIssue is an issue of the Thread's Project on GitHub or GitLab: its
+// number in the project and its web address.
 type WebSpecIssue struct {
 	IID int64  `json:"iid"`
 	URL string `json:"url"`

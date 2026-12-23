@@ -96,6 +96,9 @@ message.
 If the Thread opens but sending fails, correct the reported problem and
 resend the message from the composer.
 
+The page can also list the repository's open issues, so that you can
+[[guide/git-and-gitlab#Threads from open issues|start a Thread from each]].
+
 Set defaults in **Settings → Threads → New threads**. The initial choices
 are automatic model selection, default effort and context, and Safe mode.
 If the saved model is unavailable, check the replacement model and its

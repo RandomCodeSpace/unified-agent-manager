@@ -79,6 +79,7 @@ import {
   AFTER_SETUP,
   ANSWER_FIRST,
   CARD_FIRST,
+  COMPOSER_FORM,
   BUDGET_REACHED,
   COARSE,
   LIMITS_TEXT,
@@ -544,8 +545,10 @@ function ComposerView({
     session.interactions.some((i) => awaitsUser(i) && i.kind === 'question' && !!i.options?.length);
   // The spec tool's row on top (Spec Kit, OpenSpec): not for a subagent's view, a past prompt's edit or a read-only Thread.
   const spec = useContext(SpecContext);
+  // Not while issues are ticked either: each Thread starts from its issue, not from a step.
+  const issues = newTask?.issues ?? 0;
   const shownSpec =
-    spec && !subagent && !modes.editing && !locked
+    spec && !subagent && !modes.editing && !locked && !issues
       ? specRow(spec.state, { draft: !!newTask, choice: spec.choice, setup: spec.setup })
       : null;
   // From issue: the first step's issue, which its Run (or Send) sends with the typed text as the owner's notes.
@@ -584,7 +587,7 @@ function ComposerView({
       : secret
         ? !secretValue
         : !formAnswers(answering.questions, modes.formPicks) && !(answerImages && attachments.attachmentIds.length)
-    : !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
+    : !issues && !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
   const cannotSubmit =
     !!busy ||
     locked ||
@@ -628,7 +631,8 @@ function ComposerView({
    */
   async function sendFirst(typed: string, step = false) {
     if (!newTask) return false;
-    const choice = step ? 'accept' : spec?.choice;
+    // With issues ticked the spec row waits, and so do the draft's answer to it and its issue.
+    const choice = issues ? undefined : step ? 'accept' : spec?.choice;
     const startsStep = !step && choice === 'accept' && shownSpec?.kind === 'start' && !leadsWithSpecCommand(typed);
     const t = startsStep
       ? firstIssue
@@ -636,7 +640,7 @@ function ComposerView({
         : stepTurn(shownSpec.command, typed)
       : typed;
     // The issue goes with the step it starts, or waits on the new Thread for Specify (Propose) after a setup's first step.
-    const issue = turnIssue(t) ?? (choice === 'accept' ? (spec?.issue ?? null) : null);
+    const issue = issues ? null : (turnIssue(t) ?? (choice === 'accept' ? (spec?.issue ?? null) : null));
     const heldUploads = attachments.uploads.flatMap((u) => {
       const file = attachments.held.current.get(u.key);
       return u.status === 'done' && file ? [{ file, kind: u.kind }] : [];
@@ -646,7 +650,7 @@ function ComposerView({
     setError(null);
     const ended = draftSent(storageKey, modes.draftNow);
     try {
-      await newTask.send({
+      const sent = await newTask.send({
         settings: {
           provider: session.provider,
           model: session.model,
@@ -671,8 +675,14 @@ function ComposerView({
         files,
         uploads: heldUploads,
       });
+      if (!sent) {
+        // The page names the issues that did not start; the instruction is a draft again for them.
+        ended(gone.current, { why: 'some issues did not start' });
+        return false;
+      }
       // The Task exists and holds the message now (or its composer does); this draft is done.
       ended(gone.current, { left: NO_DRAFT });
+      if (issues) clearBuffer();
       if (!gone.current) modes.clearLatestDraft();
       if (issue) spec?.dropIssue();
       return true;
@@ -1016,8 +1026,8 @@ function ComposerView({
       modes.editing.onDone();
       return;
     }
-    // Esc in an empty new-Thread draft goes back Home; typed text or a held file keeps it open.
-    if (e.key === 'Escape' && newTask?.onLeave && !text.trim() && !attachments.uploads.length) {
+    // Esc in an empty new-Thread draft goes back Home; typed text, a held file or a ticked issue keeps it open.
+    if (e.key === 'Escape' && newTask?.onLeave && !issues && !text.trim() && !attachments.uploads.length) {
       e.preventDefault();
       newTask.onLeave();
       return;
@@ -1038,6 +1048,7 @@ function ComposerView({
       return asked!.custom && asked!.choices?.length ? 'Or type your own answer…' : answerPlaceholder(asked!, false);
     if (modes.editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
+    if (issues) return `Instruction for ${issues === 1 ? 'the' : 'each'} issue (optional)`;
     if (firstStep && !live && spec?.issues) {
       const thing = firstStep.tool === 'speckit' ? 'feature' : 'change';
       return firstIssue
@@ -1086,9 +1097,11 @@ function ComposerView({
   return (
     <form
       ref={setFormEl}
-      // `data-draft` marks unsent work (text, picked files, uploads, a parked draft); an update waits while it is set.
+      id={COMPOSER_FORM}
+      // `data-draft` marks unsent work (text, picked files, uploads, a parked draft, ticked issues); an update waits while it is set.
       data-draft={
         text.trim() ||
+        issues ||
         files.length ||
         attachments.uploads.length ||
         modes.parked?.text.trim() ||

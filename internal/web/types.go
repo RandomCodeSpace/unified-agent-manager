@@ -570,6 +570,9 @@ type SessionSummary struct {
 	// RerunOf is the ID of the Task whose last message this one runs again
 	// (Run again, Try with another model); omitted otherwise.
 	RerunOf string `json:"rerun_of,omitempty"`
+	// Issue is the issue the Task started from, on GitHub or GitLab: the
+	// owner's choice on the new thread page, or its first spec step's.
+	Issue store.WebSpecIssue `json:"issue,omitzero"`
 	// ForkOf is the source Task whose selected recorded prefix this Task copied.
 	ForkOf         string `json:"fork_of,omitempty"`
 	ForkUserItemID string `json:"fork_user_item_id,omitempty"`

@@ -170,6 +170,8 @@ type Manager struct {
 	review reviewState
 	// specIssues caches glab's sign-in per host for From issue (spec_issue.go).
 	specIssues specIssueProbes
+	// openIssues keeps the lists the new thread page shows (open_issues.go).
+	openIssues openIssuesCache
 
 	mu       sync.Mutex
 	infos    map[string]ProviderInfo

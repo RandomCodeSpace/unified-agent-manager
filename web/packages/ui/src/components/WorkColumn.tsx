@@ -54,6 +54,7 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
+import { issueHost } from '../lib/issues';
 import { SPEC_TOOL_LABEL, headerWords } from '../lib/spec';
 import { formatMs, uamCallText } from '../lib/transcript';
 import { readJSON, writeJSON } from '../lib/storage';
@@ -1065,7 +1066,7 @@ export function hasLinks(links: WorkLinks, gitlab: boolean, linked: boolean) {
 
 /**
  * The checks and links, without a head: the finished turn's checks with their time (they open Changes, where the
- * evidence is), the branch's merge requests and pipeline, the issue the spec step started from, published pages, pinned charts, the spec feature, and the linked threads. Rows only for what exists.
+ * evidence is), the branch's merge requests and pipeline, the issue the Thread started from, published pages, pinned charts, the spec feature, and the linked threads. Rows only for what exists.
  */
 export const LinksSection = memo(function LinksSection({
   session,
@@ -1209,7 +1210,7 @@ export const LinksSection = memo(function LinksSection({
             <CircleDot aria-hidden="true" />,
             `Issue #${issue.iid}`,
             undefined,
-            `From GitLab issue #${issue.iid}, opens on GitLab`,
+            `From ${issueHost(issue.url)} issue #${issue.iid}, opens on ${issueHost(issue.url)}`,
           )}
         {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
         {charts > 0 && buttonRow('charts', <ChartLine />, 'Pinned charts', actions.toggleCharts, charts)}

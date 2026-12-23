@@ -46,6 +46,9 @@ type WebSwitches struct {
 	// RoutineEvents lets routines fire on repository events
 	// (routine_events.go).
 	RoutineEvents bool `json:"routine_events,omitempty"`
+	// OpenIssues lists the open issues of the Project's repository on the new
+	// thread page (open_issues.go).
+	OpenIssues bool `json:"open_issues,omitempty"`
 	// Backups turns on Settings → Backups and its routes: making and
 	// restoring backups of UAM's data (backups.go).
 	Backups bool `json:"backups,omitempty"`

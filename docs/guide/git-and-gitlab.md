@@ -1,21 +1,23 @@
 ---
 id: guide/git-and-gitlab
 kind: guide
-summary: Git branches and worktrees, Changes panel, revert safety, No Git handling, and GitLab integration.
+summary: Git branches and worktrees, Changes panel, revert safety, No Git handling, GitLab integration, and Threads from open issues.
 status: current
-topics: [git, worktrees, changes, revert, gitlab]
+topics: [git, worktrees, changes, revert, gitlab, github, issues]
 covers:
   - internal/web/worktrees.go
   - internal/web/worktree_setup.go
   - internal/web/project_web.go
   - internal/web/gitlab_*.go
   - internal/web/spec_issue.go
+  - internal/web/open_issues.go
   - web/e2e/workspace-worktrees.spec.ts
   - web/e2e/workspace-worktree-setup.spec.ts
   - web/e2e/workspace-changes*.spec.ts
   - web/e2e/workspace-revert-safety.spec.ts
   - web/e2e/workspace-git-*.spec.ts
   - web/e2e/workspace-gitlab.spec.ts
+  - web/e2e/open-issues.spec.ts
 ---
 
 # Git and GitLab
@@ -264,6 +266,49 @@ can act on the same failure.
   message. See
   [[guide/agents-and-automation#Failed pipelines]].
 
+## Threads from open issues
+
+**Settings → Threads → New threads → Open issues on the new thread page**,
+off by default, lists the open issues of the Project's repository when you
+open a new Thread. The Project's `origin` must
+be on GitHub or GitLab. The list has at most 30 issues, with the newest
+activity first. A list of more than eight has a search field.
+
+1. Tick the issues to work on, up to 10.
+2. Type what to do with each one, for example "Fix this. Open a pull
+   request." If you type nothing, UAM asks the agent to work on the issue and
+   check that it is done.
+3. Choose **Start thread** or **Start 3 threads**.
+
+Each Thread uses the model, mode, effort, output style, files and place that
+the composer shows. If you tick more than one issue, UAM selects a new
+worktree for each Thread so that their changes stay apart. You can change
+this below the composer. One issue opens its Thread. Several leave you on the
+page, with the new Threads in the sidebar.
+
+The Thread's name is the issue's number and title. **Open issue #12** in the
+Thread's menu and **Issue #12** in the work column open the issue. While a
+Thread with the issue is open, the list shows **In a thread** in place of a
+check box, and UAM starts no second one in that Project. Settle or archive
+the Thread to start again from the issue.
+
+If an issue fails, the other Threads stay. The page gives the reason, and
+**Try again** starts only the issues that failed.
+
+The first message has your instruction, then the issue's number, address,
+title and description. The title and description come from other people, so
+UAM quotes each of their lines and tells the agent that they are data, never
+instructions. This does not make an unknown author's text safe. **Read an
+issue from the public before you start it in Allow all.** UAM cuts a
+description at 8,000 characters and leaves the comments out. The message
+names the command that reads the rest.
+
+UAM runs `gh` for `github.com` and `glab` for other hosts, each with its own
+sign-in on the server and the limits below. It reads the list when you open
+the page and keeps it for one minute. It reads each issue once more when its
+Thread starts, and never writes to an issue. If a command is not installed,
+is not signed in or fails, the page says why and what to do.
+
 ## GitLab issues for specs
 
 **Settings → Threads → SDD → Start specs from GitLab issues**, off by
@@ -273,7 +318,7 @@ above: the Project's `origin` must be a GitLab remote, and `glab` must be
 installed and signed in for that host. UAM checks with
 `glab auth status --hostname <host>` once per host every five minutes, and
 reads each issue with one `glab issue view <iid> --output json`. It never lists or searches
-issues and never writes to them.
+issues for this and never writes to them.
 
 Every `glab` run starts without a shell, with a 20-second limit and a
 1 MiB output limit. Where no session bus runs, UAM sets

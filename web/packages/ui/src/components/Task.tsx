@@ -45,13 +45,14 @@ import { extensionStepsOn } from '../lib/spec';
 import { awaitsUser, interruptedCall } from '../lib/transcript';
 import { isRealUserTurn, turnBusy } from '../lib/turnState';
 import { type AgentTranscript, type HistoryRequest } from '../state';
-import { Composer, type Answering, type FirstMessage } from './Composer';
+import { Composer, type Answering, type FirstMessage, type NewTask } from './Composer';
 import { CUT } from './Details';
 import type { Editing } from './EditResend';
 import { FileReferencesProvider } from './FileReferences';
 import { FinishEvidence, SinceYouLeft, away, checksResult, evidenceResult, useTurnEvidence } from './Finish';
 import { GitLabItemsContext, hasGitLab, useGitLabOrigin, type GitLabItems } from './GitLabStrip';
 import { useLinks } from './Messages';
+import { OpenIssuesList, OpenIssuesNotes, useOpenIssues, type StartIssue } from './OpenIssues';
 import { DraftPlaceFoot, PlaceFoot } from './PlacePicker';
 import { Schedules } from './Schedules';
 import { CountLine, statusLine, type WorkCounts, type WorkSection } from './StatusLine';
@@ -435,12 +436,14 @@ export const Task = memo(
     const totals = noGit ? null : changeTotals(panels.changes);
     // Without git no Changes section leads to the evidence: its row stands for claims, files and a failed read too.
     const checks = checksResult(turnEvidence.evidence) ?? (noGit ? evidenceResult(turnEvidence) : null);
+    // The issue the Thread started from: its spec step's, or the one ticked on the new thread page.
+    const issue = panels.spec?.state?.thread?.issue ?? session.issue;
     const nextLinks: WorkLinks = {
       checks: checks ? { ...checks, at: session.turn_timings?.at(-1)?.ended_at } : undefined,
       pages: session.artifacts ?? 0,
       charts: project?.charts ?? 0,
       spec: panels.specHeader,
-      issue: panels.spec?.state?.thread?.issue,
+      issue,
     };
     const workLinks = useSame(nextLinks, JSON.stringify(nextLinks));
     const linkSession = useSame(session, `${session.id} ${session.state} ${JSON.stringify(session.queue ?? [])}`);
@@ -614,7 +617,7 @@ export const Task = memo(
                                   artifactsOpen={panels.artifactsOpen}
                                   onToggleArtifacts={panels.toggleArtifacts}
                                   spec={panels.specHeader}
-                                  specIssue={panels.spec?.state?.thread?.issue}
+                                  issue={issue}
                                   specOpen={panels.specOpen}
                                   onToggleSpec={panels.toggleSpec}
                                   terminal={settings.terminal}
@@ -905,12 +908,15 @@ export function NewTaskPane({
   project,
   defaults,
   onSend,
+  onNotice,
   onLeave,
   leading,
 }: Readonly<{
   project: Project;
   defaults: TaskDefaults;
-  onSend: (projectId: string, first: FirstMessage) => Promise<void>;
+  /** Creates the Thread and sends its first message, or starts it from an open issue (`StartIssue`). */
+  onSend: (projectId: string, first: FirstMessage, issue?: Parameters<StartIssue>[1]) => Promise<string>;
+  onNotice: (text: string) => void;
   /** Leaves the empty draft for Home (Esc in its composer). */
   onLeave?: () => void;
   leading?: ReactNode;
@@ -982,14 +988,33 @@ export function NewTaskPane({
       : place.mode === 'switch'
         ? place.branch
         : undefined;
+  const placeIn = (first: FirstMessage) => (placed ? { ...first, place } : first);
+  const issues = useOpenIssues({
+    project,
+    place,
+    setPlace,
+    onStart: (first, issue) => onSend(project.id, placeIn(first), issue),
+    onNotice,
+  });
+  const ticked = issues.chosen.length;
+  // Read at the send, so a render of the list leaves the composer's props as they are.
+  const send = useRef<NewTask['send']>(async () => false);
+  useLayoutEffect(() => {
+    send.current = async (first) => {
+      if (ticked) return issues.start(first);
+      await onSend(project.id, placeIn(first));
+      return true;
+    };
+  });
   const newTask = useMemo(
     () => ({
       projectId: project.id,
       ...(filesBase ? { filesBase } : {}),
-      send: (first: FirstMessage) => onSend(project.id, placed ? { ...first, place } : first),
+      send: (first: FirstMessage) => send.current(first),
+      issues: ticked,
       onLeave,
     }),
-    [project.id, onSend, onLeave, placed, place, filesBase],
+    [project.id, onLeave, filesBase, ticked],
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-rise">
@@ -997,21 +1022,29 @@ export function NewTaskPane({
         <div className={BAR_BOX}>
           {leading}
           <ProjectBadge badge={project.badge} />
-          <h1 className="min-w-0 truncate text-title text-ink">New thread</h1>
+          <h1 className="min-w-0 truncate text-title text-ink">New thread{issues.shown && ` in ${project.name}`}</h1>
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <div className="flex w-full flex-col gap-6 px-3 pt-6 pb-16 sm:px-4 md:px-6">
-          <NewTaskIntro project={project} />
+          {issues.shown ? <OpenIssuesList control={issues} /> : <NewTaskIntro project={project} />}
         </div>
       </div>
       <div className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-4 sm:px-4 md:px-6">
+        <OpenIssuesNotes control={issues} />
         <SpecContext.Provider value={spec}>
           <Composer session={session} onRename={noRename} onSessionUpdate={onSettings} newTask={newTask} />
         </SpecContext.Provider>
         <ComposerFoot>
           {placeable ? (
-            <DraftPlaceFoot project={project} place={place} onPlace={setPlace} />
+            <DraftPlaceFoot
+              project={project}
+              place={place}
+              onPlace={(next) => {
+                issues.keepPlace();
+                setPlace(next);
+              }}
+            />
           ) : (
             <PlaceFoot session={session} project={project} />
           )}

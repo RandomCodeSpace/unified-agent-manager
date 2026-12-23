@@ -1060,6 +1060,7 @@ export const SUMMARY_KEYS = Object.keys({
   no_settle_suggestion: 1,
   diff: 1,
   rerun_of: 1,
+  issue: 1,
   fork_of: 1,
   fork_user_item_id: 1,
   not_started: 1,

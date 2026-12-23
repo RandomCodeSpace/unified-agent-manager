@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"os/exec"
 	"slices"
 	"strings"
@@ -711,10 +710,8 @@ func loadSpec(s *store.WebSpec) *store.WebSpec {
 	}
 	c := cloneSpec(s)
 	c.Ran, c.Skipped, c.Hooks = c.Ran[:min(len(c.Ran), maxSpecSteps)], c.Skipped[:min(len(c.Skipped), maxSpecSteps)], c.Hooks[:min(len(c.Hooks), maxSpecSteps)]
-	if i := c.Issue; i != nil {
-		if u, err := url.Parse(i.URL); i.IID <= 0 || err != nil || u.Scheme != "https" || u.Host == "" {
-			c.Issue = nil
-		}
+	if c.Issue != nil && loadIssue(*c.Issue) != *c.Issue {
+		c.Issue = nil
 	}
 	c.Commands = c.Commands[:min(len(c.Commands), maxSpecSteps)]
 	c.AutoSent, c.Critical = c.AutoSent[:min(len(c.AutoSent), maxSpecSteps)], max(c.Critical, criticalUnclear)

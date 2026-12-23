@@ -639,10 +639,33 @@ export interface SpecThread {
   pending?: SpecPending;
 }
 
-/** A GitLab issue of the Project's own GitLab project: its number there and its web address. */
+/** An issue of the Project's own repository on GitHub or GitLab: its number there and its web address. */
 export interface SpecIssueRef {
   iid: number;
   url: string;
+}
+
+/** GET /api/projects/{id}/issues, newest activity first. No `host` while the switch is off or the Project has neither remote. */
+export interface OpenIssues {
+  host?: 'github' | 'gitlab';
+  issues: OpenIssue[];
+}
+
+/** One open issue of the Project's repository. Its words come from the host. */
+export interface OpenIssue {
+  number: number;
+  title: string;
+  url: string;
+  labels?: string[];
+  updated_at?: string;
+}
+
+/** What a Thread that works on an issue starts with, as the service wrote it from the issue and the owner's instruction. */
+export interface IssueStart {
+  name: string;
+  issue: SpecIssueRef;
+  /** The first message: the instruction, then the issue quoted as data. */
+  text: string;
 }
 
 /** Whether the Project offers From issue: the SDD switch is on, its origin is GitLab, and glab is signed in for it. */
