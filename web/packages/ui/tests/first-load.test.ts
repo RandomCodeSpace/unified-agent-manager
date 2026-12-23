@@ -20,7 +20,7 @@ async function firstLoad() {
         enforce: 'pre',
         resolveDynamicImport: (id) => ({ id: String(id), external: true }),
         // Styles are one file of their own.
-        resolveId: (id) => (/fontsource|\.css$/.test(id) ? '\0styles' : null),
+        resolveId: (id) => (id.includes('fontsource') || id.endsWith('.css') ? '\0styles' : null),
         load: (id) => (id === '\0styles' ? '' : null),
       },
     ],
