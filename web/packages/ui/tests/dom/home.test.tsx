@@ -167,16 +167,20 @@ describe('Home', () => {
     );
     const create = vi.spyOn(api, 'createSession');
     const { user } = renderApp();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Needs you' })).toBeTruthy();
+    // Nothing can need you before the first Thread: the page says what to do instead.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Start your first thread' })).toBeTruthy();
     const main = within(screen.getByRole('main'));
-    expect(main.getByText('Start your first thread in this project.')).toBeTruthy();
+    expect(main.getByText('An agent works in notes-site.')).toBeTruthy();
     expect(main.queryByRole('region', { name: 'Needs you' })).toBeNull();
     expect(main.getByRole('button', { name: 'New thread' }).hasAttribute('disabled')).toBe(true);
     await act(async () => loadMeta(state.meta));
     await waitFor(() => expect(main.getByRole('button', { name: 'New thread' }).hasAttribute('disabled')).toBe(false));
     await user.click(main.getByRole('button', { name: 'New thread' }));
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
-    expect(screen.getByText('New thread in notes-site')).toBeTruthy();
+    // The bar names the place once; the page asks for the next step.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('New thread in notes-site');
+    expect(screen.getAllByText(/New thread in/)).toHaveLength(1);
+    expect(screen.getByText('What should the agent do?')).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
   });
 

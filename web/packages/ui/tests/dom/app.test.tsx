@@ -489,7 +489,7 @@ describe('collapsed sidebar rail', () => {
     await user.click(nav.getByRole('button', { name: 'New thread' }));
     const palette = await screen.findByRole('dialog');
     await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread'));
+    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
     expect(screen.getByText('New thread in notes-site')).toBeTruthy();
   });
 

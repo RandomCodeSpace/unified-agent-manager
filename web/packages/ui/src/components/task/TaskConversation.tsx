@@ -97,17 +97,17 @@ function editBlocked(
   return '';
 }
 
-export function NewTaskIntro({ project }: Readonly<{ project: Project | undefined }>) {
+/** An empty Thread's next step: the bar above names the Thread and its Project already. */
+export function NewTaskIntro() {
   return (
     <div className="flex flex-col items-center gap-1 py-10 text-center animate-rise">
-      <p className="text-title text-ink">New thread in {project?.name ?? 'this project'}</p>
+      <p className="text-title text-ink">What should the agent do?</p>
     </div>
   );
 }
 
 export function TaskConversation({
   session,
-  project,
   viewed,
   scrollerRef,
   logRef,
@@ -160,7 +160,6 @@ export function TaskConversation({
   onExplain,
 }: Readonly<{
   session: SessionDetail;
-  project: Project | undefined;
   viewed: boolean;
   scrollerRef: RefObject<HTMLElement | null>;
   logRef: RefObject<HTMLDivElement | null>;
@@ -364,7 +363,7 @@ export function TaskConversation({
           </output>
         )}
         {session.items.length === 0 && session.state === 'idle' && !readOnly(session) && !historyLoading && (
-          <NewTaskIntro project={project} />
+          <NewTaskIntro />
         )}
         <HistoryAnchor
           scroller={scrollerRef}
