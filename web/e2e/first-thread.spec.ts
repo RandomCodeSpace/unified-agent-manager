@@ -15,6 +15,26 @@ import {
 const projectLogo =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>';
 
+test('a Project picked before the provider list has loaded opens its draft once it has', async ({ page, project }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/meta', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openHome(page);
+  const palette = await openNewThread(page);
+  await palette.getByRole('option', { name: new RegExp(`^${project.name} `) }).click();
+  await expect(palette).toBeHidden();
+  const draft = page.getByText(`New thread in ${project.name}`, { exact: true });
+  await expect(draft).toHaveCount(0);
+  answer();
+  await expect(draft).toBeVisible();
+  await expect(page.getByText(/^Could not start a thread/)).toHaveCount(0);
+});
+
 test('a Project added with the folder picker gets its first Thread on the first Send', async ({
   page,
   workdir,

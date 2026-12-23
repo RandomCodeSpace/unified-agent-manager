@@ -38,6 +38,8 @@ export interface NewTaskDraft {
 export function useNewTask({
   api,
   meta,
+  metaError,
+  away,
   projects,
   settings,
   select,
@@ -50,6 +52,9 @@ export function useNewTask({
 }: {
   api: ApiClient;
   meta: Meta | null;
+  metaError: string | null;
+  /** Another view than Home is on screen. */
+  away: boolean;
   projects: Project[];
   settings: Settings;
   select: (id: string | null) => void;
@@ -62,11 +67,18 @@ export function useNewTask({
   dispatch: Dispatch<Action>;
 }) {
   const newTaskTick = useRef(0);
+  // A Project picked before the provider list has loaded: its draft opens once it has, unless another view was opened meanwhile.
+  const early = useRef<string | null>(null);
   // One create per project at a time; the request ID survives a failure so a retry is idempotent.
   const creating = useRef(new Map<string, { id: string; busy: boolean }>());
   /** New task: a draft for the Project on the Task defaults of Settings, with its composer focused; no request until its first Send. */
   const startTask = useCallback(
     (projectId: string) => {
+      if (!meta && !metaError) {
+        select(null);
+        early.current = projectId;
+        return;
+      }
       const project = projects.find((p) => p.id === projectId);
       const defaults = project && resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
       if (!defaults) {
@@ -81,8 +93,14 @@ export function useNewTask({
       setNewTask({ projectId, defaults: why ? { ...defaults, mode: 'safe' } : defaults, tick: ++newTaskTick.current });
       if (why) setNotice(`Assisted is unavailable (${why}), so this thread starts in Safe.`);
     },
-    [projects, settings.task_defaults, settings.hidden_models, meta, select, setNotice, setNewTask],
+    [projects, settings.task_defaults, settings.hidden_models, meta, metaError, select, setNotice, setNewTask],
   );
+  useEffect(() => {
+    const projectId = early.current;
+    if (!projectId || (!meta && !metaError)) return;
+    early.current = null;
+    if (!away) startTask(projectId);
+  }, [meta, metaError, away, startTask]);
   // Read at a press, so the Thread actions keep their identity (and the rows their renders) as Projects or Settings change.
   const latestStartTask = useRef(startTask);
   useLayoutEffect(() => {
