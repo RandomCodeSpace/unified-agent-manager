@@ -52,7 +52,7 @@ func runGH(ctx context.Context, dir string, args ...string) (string, error) {
 	out := &tailBuffer{limit: glabOutputLimit}
 	var stderr glabOutput
 	cmd.Stdout, cmd.Stderr = out, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := ended(cmd.Run()); err != nil {
 		return "", fmt.Errorf("gh %s: %w: %s", args[0], err, strings.TrimSpace(clampText(stderr.buf.String(), 200)))
 	}
 	return out.String(), nil

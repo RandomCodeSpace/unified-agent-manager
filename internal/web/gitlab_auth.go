@@ -316,7 +316,7 @@ func runGitLabHelper(ctx context.Context, dir, stdin string, env []string, name 
 	cmd.Stdin = strings.NewReader(stdin)
 	var out glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
+	err := ended(cmd.Run())
 	if out.exceeded {
 		err = errors.New("credential helper output limit exceeded")
 	}

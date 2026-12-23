@@ -518,7 +518,7 @@ func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ..
 	cmd.WaitDelay = time.Second
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := ended(cmd.Run()); err != nil {
 		return "", fmt.Errorf("glab %s: %w: %s", args[0], err, strings.TrimSpace(clampText(stderr.buf.String(), 200)))
 	}
 	return out.buf.String(), nil
