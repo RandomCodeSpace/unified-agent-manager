@@ -150,6 +150,8 @@ func TestAJobAndWorkThatChangesDataExcludeEachOther(t *testing.T) {
 			noJobStarts(t, m)
 			close(release)
 			noErr(t, <-done)
+			// A rewind records that it is done after its answer.
+			waitUntil(t, "the work to be recorded", func() bool { return !strings.Contains(savedState(t, m), `"state": "applied"`) })
 			for kind := range jobSays {
 				startJob(t, m, kind)
 				before := savedState(t, m)
