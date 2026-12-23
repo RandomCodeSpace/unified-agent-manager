@@ -1,6 +1,6 @@
 // Where a Thread runs, under the composer (footer A, blocks). Mock p1: t1 works in its folder, t3 is finished there, t15 runs in
 // its own worktree; the folder is on feat/web-project-defaults-and-sidebar-revamp.
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type BranchList, type SessionSummary, type Unavailable } from '../../src/api';
 import * as data from '../../src/mock/data';
@@ -107,6 +107,19 @@ describe('a draft Thread', () => {
       await waitFor(() => expect(menu()).toBeNull());
       await waitFor(() => expect(document.activeElement).toBe(branch));
     }
+  });
+
+  test('Esc closes the Branch menu also while the focus is still on the Branch button, just after it opened', async () => {
+    guard({});
+    const { user } = await draft(/unified-agent-manager/);
+    const branch = screen.getByRole('button', { name: /^Branch / });
+    await openBranches(user);
+    fireEvent.keyDown(branch, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Switch the branch' })).toBeNull());
+    // A press on the button still opens it once and closes it once.
+    await openBranches(user);
+    await user.click(branch);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Switch the branch' })).toBeNull());
   });
 
   test('uncommitted files leave only New branch, which is sent with the first message', async () => {

@@ -173,8 +173,10 @@ function BranchMenu({
     <BasePopover.Root
       open={open}
       onOpenChange={(o, d) => {
-        // A press on the button toggles it itself.
-        if (!o && !(d.event?.target instanceof Node && anchor?.contains(d.event.target))) onClose();
+        // A press on the button toggles it itself. Esc closes it also from there: just after it opened, the focus is still
+        // on the button.
+        const onButton = d.event?.target instanceof Node && anchor?.contains(d.event.target);
+        if (!o && (d.reason === 'escape-key' || !onButton)) onClose();
       }}
       onOpenChangeComplete={(o) => {
         if (!o) setQuery('');
