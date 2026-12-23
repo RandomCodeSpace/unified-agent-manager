@@ -322,7 +322,13 @@ export function SettingsView({
     pipelines: <PipelinesPage saving={saving} save={save} />,
     models: <ModelsPage saving={saving} save={save} onScreen={visible.has('models')} />,
     'background-ai': (
-      <BackgroundAIPage saving={saving} save={save} onPaused={setUtilityPaused} onPausedPurposes={onPausedPurposes} />
+      <BackgroundAIPage
+        onScreen={visible.has('background-ai')}
+        saving={saving}
+        save={save}
+        onPaused={setUtilityPaused}
+        onPausedPurposes={onPausedPurposes}
+      />
     ),
     providers: <ProvidersPage saving={saving} saveList={saveList} />,
     copilot: <CopilotPage />,
