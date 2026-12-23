@@ -10,6 +10,7 @@ import {
   endedUnread,
   filteredProject,
   isWorkingThread,
+  needKind,
   needsYouNow,
   outcomeFailures,
   reportedAbove,
@@ -26,7 +27,7 @@ import {
   TaskTitle,
   TONE_TEXT,
   dateTime,
-  timeAgo,
+  relTime,
   useMedia,
   useMinuteTick,
   type Tone,
@@ -331,7 +332,7 @@ function NeedsYou({
   return (
     <section aria-label="Needs you">
       {GROUPS.map(({ kind, label, note }) => {
-        const owed = rows.filter(({ session }) => (taskNeed(session)?.kind ?? 'other') === kind);
+        const owed = rows.filter(({ session }) => needKind(session) === kind);
         if (!owed.length) return null;
         // A glyph every row shares says nothing the heading does not: those rows lead with their Project, as Budgets.
         const mixed = kind === 'other' && new Set(owed.map(({ session }) => shownState(session) === 'failed')).size > 1;
@@ -500,7 +501,7 @@ function Rows({
             project={project}
             line={line(row)}
             time={session.updated_at}
-            when={timeAgo(session.updated_at)}
+            when={relTime(session.updated_at)}
             onClick={() => onOpen(session.id)}
           />
         );

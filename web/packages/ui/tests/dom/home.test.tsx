@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, type SessionSummary } from '../../src/api';
+import { relTime } from '../../src/components/common';
 import { Home } from '../../src/components/Home';
 import * as data from '../../src/mock/data';
 import { renderApp, seedUnread, sidebar } from './render';
@@ -374,6 +375,8 @@ describe('Ready for you', () => {
     expect(texts[2]).toContain('Finished');
     expect(texts[3]).toContain('Stopped');
     expect(rows()[0].querySelector('time')?.dateTime).toBe(at(5));
+    // The same words for the moment as the thread's row in the sidebar.
+    expect(rows()[0].querySelector('time')?.textContent).toBe(`, ${relTime(at(5))}`);
     // The failed one needs the owner: it is above, once.
     expect(within(screen.getByRole('region', { name: 'Needs you' })).getByText('Failed')).toBeTruthy();
     await user.click(rows()[0]);

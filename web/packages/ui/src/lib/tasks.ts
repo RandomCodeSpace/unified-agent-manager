@@ -94,6 +94,25 @@ export function needsYouNow(s: SessionSummary): boolean {
   );
 }
 
+/** What a Thread that needs you owes, in the order Home groups them. */
+const NEED_KINDS = ['answer', 'permission', 'other'] as const;
+export const needKind = (s: SessionSummary): (typeof NEED_KINDS)[number] => taskNeed(s)?.kind ?? 'other';
+
+/** The Threads that need the user in the order of Home's Needs you: the chosen Project's first, each group in the list's order. */
+export function needsYouOrder(
+  projects: Project[],
+  sessions: readonly SessionSummary[],
+  filter: string | null,
+): SessionSummary[] {
+  const known = new Set(projects.map((p) => p.id));
+  const chosen = filteredProject(projects, filter)?.id;
+  const rank = (s: SessionSummary) =>
+    NEED_KINDS.indexOf(needKind(s)) + (chosen && s.project_id !== chosen ? NEED_KINDS.length : 0);
+  return sessions
+    .filter((s) => known.has(s.project_id) && needsYouNow(s))
+    .sort((a, b) => rank(a) - rank(b) || byActivity(a, b));
+}
+
 /** How many Tasks need the user: the count the tab title, the app badge and the drawer button carry. */
 export function needsYouCount(sessions: readonly SessionSummary[]): number {
   return sessions.filter(needsYouNow).length;
