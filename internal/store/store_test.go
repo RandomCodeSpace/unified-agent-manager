@@ -249,3 +249,16 @@ func TestNormalizeBackfillsStatusForExistingSessions(t *testing.T) {
 		t.Fatalf("status = %q, want %q", got, StatusActive)
 	}
 }
+
+// A limit of working Threads outside its bounds is none.
+func TestLoadClearsAnInvalidThreadLimit(t *testing.T) {
+	for stored, want := range map[int]int{0: 0, 1: 1, MaxThreadLimit: MaxThreadLimit, MaxThreadLimit + 1: 0, -1: 0} {
+		s := openTestStore(t)
+		ok(t, os.WriteFile(s.Path(), fmt.Appendf(nil, `{"schema_version":%d,"web_settings":{"thread_limit":%d}}`, CurrentSchemaVersion, stored), 0600))
+		cfg, err := s.Load()
+		ok(t, err)
+		if cfg.WebSettings.ThreadLimit != want {
+			t.Errorf("stored %d loads as %d, want %d", stored, cfg.WebSettings.ThreadLimit, want)
+		}
+	}
+}
