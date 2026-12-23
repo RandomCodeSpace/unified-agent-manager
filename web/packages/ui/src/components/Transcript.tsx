@@ -502,6 +502,7 @@ const RESTART_NOTES: [RegExp, NonNullable<TurnTiming['uam_prompt']>][] = [
   [/^UAM restarted while you were waiting for my answer\./, 'resume_answer'],
   [/^UAM restarted while you were waiting for permission\./, 'resume_permission'],
   [/^UAM restarted during your last turn\./, 'resume'],
+  [/^UAM restarted while your background work was running\./, 'resume'],
 ];
 /**
  * A restart note stored before its turn was marked as UAM's (`uam_prompt`): the same caption as a marked one, never the

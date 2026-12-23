@@ -264,3 +264,24 @@ test('retryText counts seconds under a minute, whole minutes above, and "now" on
   expect(retryText(retry, at - 61_000)).toBe('Retrying in 2m (2 of 3)');
   expect(retryText(retry, at + 1)).toBe('Retrying now (2 of 3)');
 });
+
+test.each([
+  ['the turn alone', 'the uam web service stopped while this turn was running', /it was not resumed or resent\.$/],
+  [
+    'background work',
+    'UAM stopped while 2 subagents were running: writer, tester. They were not started again.',
+    /^UAM stopped while 2 subagents were running: writer, tester\. They were not started again\.$/,
+  ],
+])('an interrupted Thread says what the restart stopped: %s', async (_, detail, sentence) => {
+  const state = data.seed();
+  const t = state.tasks.find((x) => x.id === 't4')!;
+  Object.assign(t, { state: 'interrupted', state_detail: detail, failure_kind: undefined });
+  t.items = t.items.filter((i) => i.kind !== 'notice');
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+  const { user } = await openTask('t4');
+  // Once, on the last turn's end line, and whole in that turn's details.
+  const line = await log().findByRole('button', { name: /^Interrupted: UAM stopped .*Show this turn's details$/ });
+  await user.click(line);
+  expect(log().getAllByText(sentence).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/the uam web service stopped/)).toBeNull();
+});

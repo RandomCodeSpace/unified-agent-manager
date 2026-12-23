@@ -564,9 +564,21 @@ func (m *Manager) Start(ctx context.Context) error {
 			}
 			m.dirty[s.id] = struct{}{}
 		}
-		if busy(s.base) {
-			interrupted = append(interrupted, s)
-			s.setBase(StateInterrupted, interruptedDetail)
+		var work *store.WebWork
+		if rec.Web != nil && rec.Web.RunningWork != nil {
+			work = rec.Web.RunningWork
+			m.dirty[s.id] = struct{}{}
+		}
+		if cut := busy(s.base); cut || work != nil && !work.Stopped {
+			if cut || len(work.Agents) != 0 {
+				// Subagents still running had not ended the turn for the
+				// creator (childEndLocked).
+				interrupted = append(interrupted, s)
+			}
+			if !cut {
+				prior = resumeBackground
+			}
+			s.setBase(StateInterrupted, s.interruptedWhy(cut, work))
 			s.updatedAt, s.unseenEnd = m.now(), true
 			m.dirty[s.id] = struct{}{}
 		}
@@ -574,8 +586,8 @@ func (m *Manager) Start(ctx context.Context) error {
 		// it waiting for the owner.
 		// A Thread whose spec step UAM may have sent as it stopped is never
 		// continued by itself: it shows that hold (loadSpec).
-		if m.settings.ResumeInterrupted && turnRunning(prior) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
-			resume = append(resume, interruptedTurn{s, prior, s.turnSeq})
+		if m.settings.ResumeInterrupted && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
+			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work})
 			s.resuming = true
 		}
 		s.persisted = s.key()
@@ -689,9 +701,9 @@ const (
 	shutdownForceRestart
 )
 
-// Shutdown ends every conversation this service drives: running turns are
-// recorded as interrupted, conversations are closed, and every provider is
-// asked to stop the runtimes it started.
+// Shutdown ends every conversation this service drives: running turns and
+// background work are recorded as interrupted, conversations are closed, and
+// every provider is asked to stop the runtimes it started.
 func (m *Manager) Shutdown(ctx context.Context) error {
 	_, err := m.shutdown(ctx, shutdownNormal)
 	return err
@@ -741,12 +753,22 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	var convs []agentapi.Conversation
 	for _, s := range m.sessions {
 		before := m.summaryLocked(s)
-		if st := s.state(); busy(st) && st != StateStarting {
-			s.setBase(StateInterrupted, interruptedDetail)
+		st, work := s.state(), s.runningWork()
+		if cut := busy(st) && st != StateStarting; cut || work != nil {
+			s.setBase(StateInterrupted, s.interruptedWhy(cut, work))
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
+			s.unseenEnd = !m.watchedLocked(s.id)
+			if !cut {
+				st = resumeBackground
+			}
 			if m.settings.ResumeInterrupted && mode != shutdownForceRestart {
 				s.resumeTurn = st
+			}
+			if work != nil {
+				stopped := *work
+				stopped.Stopped = true
+				s.stoppedWork = &stopped
 			}
 		}
 		if s.conv != nil {

@@ -1494,7 +1494,7 @@ func TestSpecAutoRunResumedTurnOrigin(t *testing.T) {
 			m.settings.ResumeInterrupted = true
 			s.turnTimings = append(s.turnTimings, TurnTiming{ID: "t0", State: StateInterrupted, Origin: origin})
 			s.setBase(StateInterrupted, interruptedDetail)
-			r := interruptedTurn{s, StateInterrupted, s.turnSeq}
+			r := interruptedTurn{s: s, state: StateInterrupted, seq: s.turnSeq}
 			m.mu.Unlock()
 			m.resumeTurn(r)
 			waitLongSends(t, conv, 1)

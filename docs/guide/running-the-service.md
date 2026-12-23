@@ -11,6 +11,7 @@ covers:
   - internal/web/health.go
   - internal/web/health_report.go
   - internal/web/sign_ins.go
+  - internal/web/resume.go
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
   - web/packages/ui/src/components/HealthSettings.tsx
@@ -140,6 +141,10 @@ started. After `uam web` starts again, your queued messages return
 paused. Review, remove or resume them. Messages from another Thread
 are interrupted and do not return to the queue.
 
+A Thread is also **Interrupted** when its turn had ended but its
+subagents or background commands still ran. The last turn's line names
+them. A crash or a reboot has the same result as a stop.
+
 Your next prompt reopens the saved Copilot conversation. If UAM cannot
 restore the recorded model, effort and context size, it reports the
 problem and withholds the prompt. Check [[guide/limitations]] before
@@ -156,8 +161,10 @@ shell while the service is running does nothing to your turns.
 After a stop or crash, UAM sends one new continuation to each eligible
 active Thread in its saved conversation. It asks the agent to check
 what finished and to ask unanswered questions or request permission
-again. The agent uses the Thread's existing permissions and can spend
-tokens or repeat side effects. Review any uncertain results.
+again. It names the subagents and background commands that ran, also when
+the turn itself had ended, so that the agent can start them again. The
+agent uses the Thread's existing permissions and can spend tokens or
+repeat side effects. Review any uncertain results.
 
 A question is asked again once. If UAM restarts again before you answer
 it, the Thread stays interrupted and asks nothing. Type your answer in the
@@ -182,8 +189,9 @@ the file at that path; UAM checks again automatically.
 When no Thread is busy, the restart starts at once. When Threads are working
 or waiting, UAM lists them and asks how to proceed:
 
-- **Restart now** stops the busy Threads and restarts at once. They return as
-  **Interrupted** after the restart and are not automatically resumed; send
+- **Restart now** stops the busy Threads, with their subagents and background
+  commands, and restarts at once. They return as **Interrupted** after the
+  restart and are not automatically resumed; send
   their message again afterwards. A Copilot CLI update in progress still holds
   the restart back until it finishes.
 - **Restart when idle** waits until no Thread has an active turn, pending

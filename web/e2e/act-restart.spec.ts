@@ -1,8 +1,9 @@
 // What a uam restart leaves of a turn it cut: the Interrupted card of a call that had started, and of one that waited on permission.
+// And of the subagents that outlived their turn: which stopped, and the agent told so that it can start them again.
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, lastUserText, newThread, openHome, send, test, threadState } from './harness';
-import { pickMode } from './activity-helpers';
+import { agentRow, pickMode, script, subagentAsked } from './activity-helpers';
 import { ownService } from './shell-helpers';
 
 test('a restart mid-turn: a started call offers Run again, which sends and shows as the card run again; a call waiting on permission reads Not run and Ask again asks once; cards survive', async ({
@@ -130,6 +131,98 @@ test('a restart mid-turn: a started call offers Run again, which sends and shows
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(fs.readFileSync(path.join(workdir, 'asked.txt'), 'utf8')).toBe('asked');
     expect(model.served().filter((s) => s.fixture === 'asks again')).toHaveLength(1);
+  } finally {
+    await own.stop();
+  }
+});
+
+test('subagents still running after their turn: a restart names them and marks the Thread Interrupted; after a crash, with Resume interrupted turns on, the agent is told which stopped', async ({
+  browser,
+  uam,
+  workdir,
+  model,
+}) => {
+  const task = (id: string, name: string) => ({
+    id,
+    name: 'task',
+    arguments: { name, description: `Run ${name}`, prompt: `Work long as ${name}`, agent_type: 'general-purpose' },
+  });
+  for (const name of ['writer', 'tester', 'second']) {
+    const wait = { command: 'sleep 90', description: 'Work' };
+    script(
+      model,
+      subagentAsked(`Work long as ${name}`),
+      [[{ id: `call_${name}_sleep`, name: 'bash', arguments: wait }], 'Never said.'],
+      {},
+      name,
+    );
+  }
+  const told = 'UAM restarted while your background work was running.';
+  model.on({ userMessage: told }, { content: 'Started what is still needed.' }, {}, 'told');
+  script(
+    model,
+    { userMessage: 'delegate one more' },
+    [[task('call_second', 'second')], 'Second is at work.'],
+    {},
+    'main2',
+  );
+  script(
+    model,
+    { userMessage: 'delegate two jobs' },
+    [[task('call_writer', 'writer'), task('call_tester', 'tester')], 'Both are at work.'],
+    {},
+    'main',
+  );
+  const own = await ownService(browser, uam.mock.url, workdir);
+  try {
+    const { page } = own;
+    const get = async (route: string) => (await own.context.request.get(own.url + route)).json();
+    const state = async () => {
+      const [thread] = (await get('/api/sessions')) as { state: string; subagents_running: number }[];
+      return [thread.state, thread.subagents_running];
+    };
+    const row = page
+      .getByRole('list', { name: 'Unsettled threads' })
+      .getByRole('button', { name: new RegExp(`^${own.project.name} Interrupted `) });
+    await openHome(page);
+    await newThread(page, own.project);
+    await pickMode(page, 'Allow all');
+    await send(page, 'delegate two jobs');
+    const conv = conversation(page);
+    await expect(conv.getByText('Both are at work.')).toBeVisible();
+    await expect(agentRow(page, 'writer', 'running')).toBeVisible();
+    await expect(agentRow(page, 'tester', 'running')).toBeVisible();
+    // The turn has ended; the subagents keep the Thread working.
+    await expect.poll(() => state()).toEqual(['completed', 2]);
+    // A deploy that waits for idle sees the work.
+    expect((await get('/api/service')).busy_total).toBe(1);
+
+    await own.restart();
+    await expect(threadState(page, 'Interrupted')).toBeVisible({ timeout: 30_000 });
+    // Named in the order they started, which the CLI chooses for calls of one step.
+    await expect(
+      conv.getByRole('button', {
+        name: /^Interrupted: UAM stopped while 2 subagents were running: (writer, tester|tester, writer)\. They were not started again\./,
+      }),
+    ).toBeVisible();
+    await expect(row).toBeVisible();
+    expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(0);
+
+    const on = await own.context.request.patch(`${own.url}/api/settings`, { data: { resume_interrupted: true } });
+    expect(on.ok()).toBe(true);
+    await send(page, 'delegate one more');
+    await expect(conv.getByText('Second is at work.')).toBeVisible();
+    await expect.poll(() => state()).toEqual(['completed', 1]);
+    // The running work is on disk before the crash.
+    const saved = () => fs.readFileSync(path.join(own.root, 'config', 'sessions.json'), 'utf8');
+    await expect.poll(saved).toMatch(/"running_work":\s*\{\s*"agents":\s*\[\s*\{\s*"name":\s*"second"/);
+    await own.crash();
+    await expect(conv.getByText('Started what is still needed.')).toBeVisible({ timeout: 30_000 });
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    // It is uam's own prompt: a caption that opens to what the agent was told, once.
+    await conv.getByRole('button', { name: /restarted.*asked the agent to continue the unfinished work/ }).click();
+    await expect(conv.getByText(`${told} The restart stopped your subagent "second".`)).toBeVisible();
+    expect(model.served().filter((s) => s.fixture === 'told')).toHaveLength(1);
   } finally {
     await own.stop();
   }

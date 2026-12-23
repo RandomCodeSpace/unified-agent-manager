@@ -22,6 +22,8 @@ export type OwnService = {
   project: Project;
   /** `stopped` runs while the service is down, on the state it left. */
   restart: (stopped?: () => void) => Promise<void>;
+  /** Kills the service and its CLIs at once, as a crash or a power cut does, and starts it again. */
+  crash: () => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -72,7 +74,13 @@ export async function ownService(
       stopped?.();
       proc = (await startService(bin, root, new URL(url).host, env)).proc;
     };
-    return { url, root, context, page, project, restart, stop };
+    const crash = async () => {
+      const gone = new Promise((resolve) => proc!.once('exit', resolve));
+      process.kill(-proc!.pid!, 'SIGKILL');
+      await gone;
+      proc = (await startService(bin, root, new URL(url).host, env)).proc;
+    };
+    return { url, root, context, page, project, restart, crash, stop };
   } catch (err) {
     await stop();
     throw err;

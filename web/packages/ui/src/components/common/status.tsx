@@ -77,7 +77,10 @@ export const BAR_BOX = 'flex h-9 min-w-0 flex-1 items-center gap-1.5 pr-1 pl-1.5
 /** The same bar as the header of a view that scrolls beneath it (Settings, Routines, a loading pane): `.pane-header` adds the canvas and the scroll fade. */
 export const VIEW_BAR = `pane-header ${BAR_ROW}`;
 
-export const INTERRUPTED_TEXT = 'UAM stopped while this turn was running; it was not resumed or resent.';
+const INTERRUPTED_TEXT = 'UAM stopped while this turn was running; it was not resumed or resent.';
+/** Why a Thread is interrupted: the service's own sentence when it has one (it names the subagents and commands that stopped), else that its turn was cut. */
+export const interruptedText = (s: Pick<SessionSummary, 'state_detail'>) =>
+  s.state_detail?.startsWith('UAM stopped ') ? s.state_detail : INTERRUPTED_TEXT;
 
 /**
  * A native disclosure's summary with the app's chevron: the browser's own marker is hidden everywhere (index.css).
