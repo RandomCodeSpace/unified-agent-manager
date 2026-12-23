@@ -940,7 +940,7 @@ func (m *Manager) shipFollow(ctx context.Context, id string, ship *store.WebShip
 		return "", false, err
 	}
 	if theirs > 0 {
-		m.shipNeedsYou(id, ship, fmt.Sprintf("%d new %s not from this Thread", theirs, plural(theirs, "commit on the request is", "commits on the request are")))
+		m.shipNeedsYou(id, ship, fmt.Sprintf("%d new %s not from this thread", theirs, plural(theirs, "commit on the request is", "commits on the request are")))
 		m.updateShip(id, ship, func(w *store.WebShip) { w.TheirHead, w.Theirs = w.Head, theirs })
 		return "", false, nil
 	}

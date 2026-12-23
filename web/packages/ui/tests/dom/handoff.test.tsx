@@ -105,7 +105,7 @@ test('a Thread at its budget shows no estimate, disables Send with the reason be
 
 test('a Thread wrapping up at its budget says so and refuses sends', async () => {
   const { user } = await openBudgetTask('t-wrap');
-  await screen.findByText(/^Budget reached: the Thread is wrapping up and writing its handoff\. Your draft is kept/);
+  await screen.findByText(/^Budget reached: the thread is wrapping up and writing its handoff\. Your draft is kept/);
   expect(screen.queryByText(/often uses about/)).toBeNull();
   await user.type(composer(), 'Keep going');
   expect(screen.getAllByRole('button', { name: /The budget is reached/ }).length).toBeGreaterThan(0);

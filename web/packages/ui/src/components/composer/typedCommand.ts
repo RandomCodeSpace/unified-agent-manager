@@ -23,7 +23,7 @@ export function typedCommand(
         ? `/${descriptor.name} needs ${descriptor.input_hint || 'an argument'}.`
         : '') ||
       (draftCmd && draftCmd.name !== 'plan'
-        ? `/${draftCmd.name} runs once the Thread has started. Send a message first.`
+        ? `/${draftCmd.name} runs once the thread has started. Send a message first.`
         : '') ||
       (draftCmd && !draftCmd.args ? '/plan needs a task as the first message.' : ''),
   };

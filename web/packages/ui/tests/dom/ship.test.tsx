@@ -75,7 +75,7 @@ test('a new click on a stuck Ship accepts the commits of others it names; it can
     ship_base: 'main',
     ship: {
       state: 'needs_you',
-      reason: '2 new commits on the request are not from this Thread',
+      reason: '2 new commits on the request are not from this thread',
       theirs: 2,
       base: 'main',
     },
