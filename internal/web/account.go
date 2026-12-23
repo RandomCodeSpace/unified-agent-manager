@@ -49,15 +49,6 @@ func unavailableReason(p agentapi.Provider, err error) (string, bool) {
 	return shortError(err), false
 }
 
-// checkAccount reads am's sign-in, also asking its host whether it accepts
-// it when am is an agentapi.AccountChecker.
-func checkAccount(ctx context.Context, am agentapi.AccountManager) (agentapi.Account, error) {
-	if c, ok := am.(agentapi.AccountChecker); ok {
-		return c.CheckAccount(ctx)
-	}
-	return am.Account(ctx)
-}
-
 func (m *Manager) accountManager(name string) (agentapi.Provider, agentapi.AccountManager, error) {
 	m.mu.Lock()
 	p := m.providers[name]
@@ -73,14 +64,13 @@ func (m *Manager) accountManager(name string) (agentapi.Provider, agentapi.Accou
 }
 
 // Account reads a provider's sign-in, checks with its host that a signed-in
-// account still works where the provider can (checkAccount), and brings its
-// availability in line with it.
+// account still works, and brings its availability in line with it.
 func (m *Manager) Account(ctx context.Context, name string) (agentapi.Account, error) {
 	p, am, err := m.accountManager(name)
 	if err != nil {
 		return agentapi.Account{}, err
 	}
-	acct, err := checkAccount(ctx, am)
+	acct, err := am.CheckAccount(ctx)
 	if err != nil {
 		return agentapi.Account{}, accountError(err)
 	}
@@ -307,7 +297,7 @@ func (m *Manager) kickSignedOutLocked(s *webSession, detail string) {
 		defer m.wg.Done()
 		ctx, cancel := context.WithTimeout(m.ctx, checkTimeout)
 		defer cancel()
-		acct, err := checkAccount(ctx, am)
+		acct, err := am.CheckAccount(ctx)
 		if err != nil || acct.SignedIn && acct.Rejected == "" {
 			return
 		}

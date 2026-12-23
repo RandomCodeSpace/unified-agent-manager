@@ -27,7 +27,7 @@ func TestMCPNativeStatusSupportIsKnownBeforeFirstEvent(t *testing.T) {
 	if !initial.Supported || initial.Ready || len(initial.Servers) != 0 {
 		t.Fatalf("initial support=%+v", initial)
 	}
-	read, err := conv.(agentapi.MCPStatusReader).MCPStatusSnapshot(context.Background())
+	read, err := conv.(agentapi.MCPController).MCPStatusSnapshot(context.Background())
 	if err != nil || !read.Supported || !read.Ready || len(read.Servers) != 0 {
 		t.Fatalf("quiet supported read=%+v error=%v", read, err)
 	}

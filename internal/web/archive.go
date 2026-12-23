@@ -537,21 +537,11 @@ func (m *Manager) refreshBodyLocked(s *webSession, it agentapi.Item) {
 	}()
 }
 
-// subagentPagerLocked returns s's provider when it can page s's recorded
-// subagents.
-func (m *Manager) subagentPagerLocked(s *webSession) agentapi.SubagentPager {
-	pager, _ := m.providers[s.provider].(agentapi.SubagentPager)
-	if s.convID == "" || s.archiveGone {
-		return nil
-	}
-	return pager
-}
-
 // subagentsBeforeLocked is the cursor of the subagents recorded before the
 // list head that are not held, "" when there are none or they cannot be
 // read.
 func (m *Manager) subagentsBeforeLocked(s *webSession) string {
-	if !s.subagentsOlder || s.subagentHead >= len(s.subagents) || m.subagentPagerLocked(s) == nil {
+	if !s.subagentsOlder || s.subagentHead >= len(s.subagents) || m.pagerLocked(s) == nil {
 		return ""
 	}
 	return archiveCursor(s.subagents[s.subagentHead].ID)
@@ -560,7 +550,7 @@ func (m *Manager) subagentsBeforeLocked(s *webSession) string {
 // subagentRead is a read of recorded subagents a request needs first.
 type subagentRead struct {
 	s     *webSession
-	pager agentapi.SubagentPager
+	pager agentapi.HistoryPager
 	req   agentapi.SubagentRequest
 }
 
@@ -571,7 +561,7 @@ func (r *subagentRead) key() string { return subagentsKey(r.s.id, r.req.Conversa
 func subagentsKey(id, convID string) string { return id + "\x00" + convID + "\x01" }
 
 func (m *Manager) subagentReadLocked(s *webSession, agent string, before int) *subagentRead {
-	return &subagentRead{s, m.subagentPagerLocked(s), agentapi.SubagentRequest{ReadRequest: agentapi.ReadRequest{ConversationID: s.convID, Workdir: s.workdir},
+	return &subagentRead{s, m.pagerLocked(s), agentapi.SubagentRequest{ReadRequest: agentapi.ReadRequest{ConversationID: s.convID, Workdir: s.workdir},
 		AgentID: agent, Before: before}}
 }
 
@@ -620,7 +610,7 @@ func (m *Manager) subagentLocked(s *webSession, agent string, fresh *archiveWind
 	if held := s.subIdx[agent]; held != nil {
 		return *held, nil, true
 	}
-	if agent == "" || m.subagentPagerLocked(s) == nil {
+	if agent == "" || m.pagerLocked(s) == nil {
 		return agentapi.Subagent{}, nil, false
 	}
 	read = m.subagentReadLocked(s, agent, 0)

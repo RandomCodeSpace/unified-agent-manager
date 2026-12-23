@@ -61,22 +61,18 @@ type Account struct {
 	Stored *bool `json:"stored,omitempty"`
 	// Rejected is the host's sanitized reason for refusing the sign-in the
 	// runtime still reports (revoked or expired), found by
-	// AccountChecker.CheckAccount; empty while none was refused.
+	// AccountManager.CheckAccount; empty while none was refused.
 	Rejected string `json:"rejected,omitempty"`
-}
-
-// AccountChecker is implemented by an AccountManager whose runtime reports
-// a saved sign-in without asking its host whether it still works.
-// CheckAccount reads the sign-in as Account does and also makes one call the
-// host must accept; a refusal comes back in Account.Rejected.
-type AccountChecker interface {
-	CheckAccount(ctx context.Context) (Account, error)
 }
 
 // AccountManager is implemented by a provider whose Capabilities.Account is
 // true. A change applies to every conversation of the runtime.
 type AccountManager interface {
 	Account(ctx context.Context) (Account, error)
+	// CheckAccount reads the sign-in as Account does and also makes one call
+	// the host must accept: a runtime can report a saved sign-in that no
+	// longer works. A refusal comes back in Account.Rejected.
+	CheckAccount(ctx context.Context) (Account, error)
 	// SignIn validates and stores token as the runtime's sign-in. The token
 	// goes to the runtime only; it is never logged or kept.
 	SignIn(ctx context.Context, token string) (Account, error)

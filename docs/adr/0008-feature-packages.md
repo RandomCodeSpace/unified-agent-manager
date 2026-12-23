@@ -180,13 +180,11 @@ provider without it.
 | `ContextReader`, `ContextHeaviestReader`, `ContextPrefixReader` | `ContextReader` |
 | `MCPController`, `MCPStatusReader`, `MCPCallbackController` | `MCPController` |
 | `AccountManager`, `AccountChecker` | `AccountManager` |
-| `BackgroundTaskController`, `BackgroundOutputReader` | `BackgroundTasks` |
 | `HistoryPager`, `SubagentPager` | `HistoryPager` |
-| `ItemDiffReader`, `FusionReader`, `PlanHistoryReader` | `RecordReader` |
-| `Titler`, `UtilityRunner` | `UtilityRunner` |
 
-`SkillGlobalSetter` goes: no code asks for it. This gives 32 interfaces instead of 49. The default fake
-answers `ErrUnsupported` for each merged method. `Capabilities` stays: 25 of its values are always true in the
+`SkillGlobalSetter` goes: no code asks for it. A merge must make a helper, a branch or a check of a caller
+disappear. So the background shell pair, the three record readers and `Titler` with `UtilityRunner` stay
+apart: there a merge only moves a method name. `Capabilities` stays: 25 of its values are always true in the
 adapter (`internal/adapter/copilot/web.go:180`), but the browser reads them and the fakes turn them off. Add
 no new value that is always true.
 

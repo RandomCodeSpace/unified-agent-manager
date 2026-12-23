@@ -517,14 +517,16 @@ type ReadRequest struct {
 	Workdir        string
 }
 
-// HistoryPager is implemented by a HistoryReader that can read one agent's
-// recorded transcript a window at a time, so items too many or too long to
-// keep in memory stay reachable. Like ReadHistory it sends nothing and
-// changes nothing, and it also reads the record of an open conversation.
-// ErrConversationNotFound means the record is gone; ErrItemNotFound that it
-// has no item req.ItemID of req.AgentID.
+// HistoryPager is implemented by a HistoryReader that can read a recorded
+// conversation a window at a time, so what is too much to keep in memory stays
+// reachable. Like ReadHistory it sends nothing and changes nothing, and it
+// also reads the record of an open conversation. ErrConversationNotFound means
+// the record is gone; ErrItemNotFound that it has no such item or subagent.
 type HistoryPager interface {
+	// ReadHistoryWindow reads one agent's items around req.ItemID.
 	ReadHistoryWindow(ctx context.Context, req WindowRequest) (HistoryWindow, error)
+	// ReadSubagents reads the subagents recorded up to req.AgentID.
+	ReadSubagents(ctx context.Context, req SubagentRequest) (SubagentWindow, error)
 }
 
 // WindowRequest names one recorded item and how many of its agent's items
@@ -551,15 +553,6 @@ type HistoryWindow struct {
 	// Next is the ID of the item recorded right after Items, or "" when
 	// Items ends with the newest one.
 	Next string
-}
-
-// SubagentPager is implemented by a HistoryReader that can read a
-// conversation's recorded subagents a window at a time, so every one stays
-// listable when only the newest are kept in memory. Like ReadHistory it
-// sends nothing and changes nothing. ErrConversationNotFound means the
-// record is gone; ErrItemNotFound that it records no subagent req.AgentID.
-type SubagentPager interface {
-	ReadSubagents(ctx context.Context, req SubagentRequest) (SubagentWindow, error)
 }
 
 // SubagentRequest names one recorded subagent and how many of those

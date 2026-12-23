@@ -41,14 +41,6 @@ type ConfigurationDiscoverer interface {
 	DiscoverInstructions(ctx context.Context, projectPaths []string) (ConfigurationCatalog, error)
 }
 
-// SkillGlobalSetter optionally adds a name to, or removes it from, the
-// provider's global disabled-skills list. The change applies to every skill
-// with that name in every project and leaves other names untouched.
-// ErrUnsupported means the runtime has no such setting.
-type SkillGlobalSetter interface {
-	SetSkillGloballyDisabled(ctx context.Context, name string, disabled bool) error
-}
-
 // AgentSelector is implemented by a conversation of a provider whose
 // Capabilities.CustomAgents is true.
 type AgentSelector interface {

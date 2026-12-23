@@ -8,6 +8,12 @@ import "context"
 type ContextReader interface {
 	ContextInfo(context.Context) (*ContextInfo, error)
 	ContextAttribution(context.Context) (*ContextAttribution, error)
+	// ContextHeaviestMessages lists the largest messages, most expensive
+	// first.
+	ContextHeaviestMessages(context.Context) (*ContextHeaviest, error)
+	// ContextPrefix reads what fills the prompt prefix: MCP tool definitions
+	// and loaded instruction files.
+	ContextPrefix(context.Context) (*ContextPrefix, error)
 }
 
 // ContextInfo separates occupied tokens from the advertised prompt allowance
@@ -61,13 +67,6 @@ type ContextSource struct {
 	Tokens   int64  `json:"tokens"`
 }
 
-// ContextHeaviestReader reads the largest messages in the current window of
-// an already-open conversation, most expensive first. Nil means the runtime
-// has not initialized that snapshot.
-type ContextHeaviestReader interface {
-	ContextHeaviestMessages(context.Context) (*ContextHeaviest, error)
-}
-
 // ContextHeaviest is bounded display metadata: each label is the runtime's
 // short, truncated preview of its message.
 type ContextHeaviest struct {
@@ -81,12 +80,6 @@ type ContextMessage struct {
 	Role   string `json:"role"`
 	Label  string `json:"label"`
 	Tokens int64  `json:"tokens"`
-}
-
-// ContextPrefixReader reads what fills the prompt prefix of an already-open
-// conversation: MCP tool definitions and loaded instruction files.
-type ContextPrefixReader interface {
-	ContextPrefix(context.Context) (*ContextPrefix, error)
 }
 
 // ContextPrefix is bounded display metadata, never instruction content. A nil

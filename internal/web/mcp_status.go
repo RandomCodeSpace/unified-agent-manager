@@ -61,17 +61,7 @@ func (m *Manager) TaskMCPStatus(id string) (agentapi.MCPStatusSnapshot, error) {
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, mcpTimeout)
 	defer cancel()
-	var snapshot agentapi.MCPStatusSnapshot
-	if reader, ok := c.(agentapi.MCPStatusReader); ok {
-		snapshot, err = reader.MCPStatusSnapshot(ctx)
-	} else {
-		var servers []agentapi.MCPStatus
-		servers, err = c.MCPStatus(ctx)
-		snapshot = agentapi.MCPStatusSnapshot{Ready: true, Servers: []agentapi.MCPServerStatus{}}
-		for _, row := range servers {
-			snapshot.Servers = append(snapshot.Servers, agentapi.MCPServerStatus{Name: row.Name, Status: row.Status, Error: row.Error, Source: row.Source, Remote: row.Remote, SignIn: row.SignIn})
-		}
-	}
+	snapshot, err := c.MCPStatusSnapshot(ctx)
 	if err != nil {
 		return agentapi.MCPStatusSnapshot{}, mcpFailure(err)
 	}
@@ -107,21 +97,7 @@ func (m *Manager) TaskMCPTools(id, name string) ([]agentapi.MCPTool, error) {
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(m.ctx, mcpTimeout)
 	defer cancel()
-	var tools []agentapi.MCPTool
-	if reader, ok := c.(agentapi.MCPStatusReader); ok {
-		tools, err = reader.MCPTools(ctx, name)
-	} else {
-		var servers []agentapi.MCPStatus
-		servers, err = c.MCPStatus(ctx)
-		if err == nil {
-			i := slices.IndexFunc(servers, func(row agentapi.MCPStatus) bool { return row.Name == name })
-			if i < 0 {
-				err = newError(http.StatusNotFound, "MCP server not found")
-			} else {
-				tools = servers[i].Tools
-			}
-		}
-	}
+	tools, err := c.MCPTools(ctx, name)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s.gen != gen {

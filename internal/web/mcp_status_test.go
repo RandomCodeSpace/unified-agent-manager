@@ -18,14 +18,10 @@ type statusConversation struct {
 	toolResult []agentapi.MCPTool
 	richCalls  int
 	toolsRead  func() []agentapi.MCPTool
-	richRead   func() []agentapi.MCPStatus
 }
 
 func (c *statusConversation) MCPStatus(context.Context) ([]agentapi.MCPStatus, error) {
 	c.richCalls++
-	if c.richRead != nil {
-		return c.richRead(), nil
-	}
 	return []agentapi.MCPStatus{{Name: "notes", Status: agentapi.MCPConnected, Tools: []agentapi.MCPTool{{Name: "search", Description: "private tool description"}}}}, nil
 }
 func (c *statusConversation) MCPStatusSnapshot(context.Context) (agentapi.MCPStatusSnapshot, error) {
@@ -41,6 +37,12 @@ func (c *statusConversation) MCPTools(_ context.Context, name string) ([]agentap
 func (*statusConversation) SetMCPServerEnabled(context.Context, string, bool) error { return nil }
 func (*statusConversation) RestartMCPServer(context.Context, string) error          { return nil }
 func (*statusConversation) MCPSignIn(context.Context, string, bool) (string, error) { return "", nil }
+func (*statusConversation) MCPSignInCallback(context.Context, string, bool, string) (agentapi.MCPCallbackSignIn, error) {
+	return agentapi.MCPCallbackSignIn{}, agentapi.ErrUnsupported
+}
+func (*statusConversation) CompleteMCPSignIn(context.Context, string, string) error {
+	return agentapi.ErrUnsupported
+}
 
 func TestMCPStatusSummaryPreservesFullGETAndReadsOnlySelectedTools(t *testing.T) {
 	t.Parallel()
@@ -69,23 +71,6 @@ func TestMCPStatusSummaryPreservesFullGETAndReadsOnlySelectedTools(t *testing.T)
 	w = ts.do(http.MethodGet, base+"/servers/notes/tools", "", auth)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"tools":[]`) {
 		t.Fatalf("empty tools=%d %s", w.Code, w.Body.String())
-	}
-	// An older provider still offers explicit status and selected-server tools
-	// through its original rich list, without claiming native event support.
-	legacy := &struct {
-		agentapi.Conversation
-		agentapi.MCPController
-	}{Conversation: conv, MCPController: c}
-	ts.m.mu.Lock()
-	ts.m.sessions[sum.ID].conv = legacy
-	ts.m.mu.Unlock()
-	w = ts.do(http.MethodGet, base+"?summary=1", "", auth)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"supported":false`) || !strings.Contains(w.Body.String(), `"ready":true`) || strings.Contains(w.Body.String(), "private tool description") || c.richCalls != 2 {
-		t.Fatalf("legacy summary=%d %s rich=%d", w.Code, w.Body.String(), c.richCalls)
-	}
-	w = ts.do(http.MethodGet, base+"/servers/notes/tools", "", auth)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "private tool description") || c.richCalls != 3 {
-		t.Fatalf("legacy tools=%d %s rich=%d", w.Code, w.Body.String(), c.richCalls)
 	}
 }
 
@@ -155,43 +140,31 @@ func TestMCPStatusSnapshotBoundsProviderMetadata(t *testing.T) {
 
 func TestMCPStatusToolsRejectOldGeneration(t *testing.T) {
 	t.Parallel()
-	for _, native := range []bool{true, false} {
-		t.Run(map[bool]string{true: "native", false: "fallback"}[native], func(t *testing.T) {
-			ts, _ := newMCPServer(t)
-			sum, conv := createSession(t, ts.m, ts.prov)
-			started, finish := make(chan struct{}), make(chan struct{})
-			tools := []agentapi.MCPTool{{Name: "old-generation", Description: "must not escape"}}
-			c := &statusConversation{Conversation: conv, toolsRead: func() []agentapi.MCPTool { close(started); <-finish; return tools }, richRead: func() []agentapi.MCPStatus {
-				close(started)
-				<-finish
-				return []agentapi.MCPStatus{{Name: "notes", Tools: tools}}
-			}}
-			var wrapped agentapi.Conversation = c
-			if !native {
-				wrapped = &struct {
-					agentapi.Conversation
-					agentapi.MCPController
-				}{Conversation: conv, MCPController: c}
-			}
-			ts.m.mu.Lock()
-			ts.m.sessions[sum.ID].conv = wrapped
-			ts.m.mu.Unlock()
-			result := make(chan error, 1)
-			go func() {
-				out, err := ts.m.TaskMCPTools(sum.ID, "notes")
-				if len(out) != 0 {
-					result <- errors.New("old-generation tools returned")
-					return
-				}
-				result <- err
-			}()
-			<-started
-			conv.Emit(agentapi.Event{Kind: agentapi.EventExit})
-			close(finish)
-			if err := <-result; statusOf(err) != http.StatusConflict {
-				t.Fatalf("late tools result=%v", err)
-			}
-		})
+	ts, _ := newMCPServer(t)
+	sum, conv := createSession(t, ts.m, ts.prov)
+	started, finish := make(chan struct{}), make(chan struct{})
+	c := &statusConversation{Conversation: conv, toolsRead: func() []agentapi.MCPTool {
+		close(started)
+		<-finish
+		return []agentapi.MCPTool{{Name: "old-generation", Description: "must not escape"}}
+	}}
+	ts.m.mu.Lock()
+	ts.m.sessions[sum.ID].conv = c
+	ts.m.mu.Unlock()
+	result := make(chan error, 1)
+	go func() {
+		out, err := ts.m.TaskMCPTools(sum.ID, "notes")
+		if len(out) != 0 {
+			result <- errors.New("old-generation tools returned")
+			return
+		}
+		result <- err
+	}()
+	<-started
+	conv.Emit(agentapi.Event{Kind: agentapi.EventExit})
+	close(finish)
+	if err := <-result; statusOf(err) != http.StatusConflict {
+		t.Fatalf("late tools result=%v", err)
 	}
 }
 
