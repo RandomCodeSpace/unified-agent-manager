@@ -58,41 +58,34 @@ Ask the main agent to add a Project by its folder. In Safe and Assisted, UAM ask
 you first, and the folder must be under the home folder. In Allow all, the main
 agent of a Thread you started can add any folder without a question.
 
-Subagents have read-only access through the UAM tool. A Thread's main
-agent can rename its own Thread, add or tighten its budget, pin or
-unpin its own charts and end a message link. Only you can raise or remove
-the budget. In Allow all, the main agent of a Thread you started can request a specific increase before it reaches the
-limit. You decide on the card.
+The main agent can also change these things in UAM. Subagents can only read.
 
-Ask the main agent of a Thread you started to create, change, pause, start
-or delete a [[#Routines|routine]] of its Project. In Allow all it does so
-without a card, unless the Thread has a budget: routine runs spend outside
-it. In Safe and Assisted, one card shows the schedule, mode, model and first
-message. A routine it creates or changes never gets a higher mode than the
-Thread.
-
-An agent can settle or archive Threads it started. If unsaved Git work
-blocks that action, inspect the changes yourself before deciding what to
-keep. See [[guide/threads#Settle, archive, and delete]].
+- **Its own Thread:** the name, the pins of its charts and a message link. It can add a
+  budget or make it smaller. Only you can raise or remove one. In an Allow all Thread
+  that you started, it can ask you for more before the limit. You decide on the card.
+- **The [[#Routines|routines]] of its Project**, in a Thread that you started: create,
+  change, pause, start and delete them. In Allow all this needs no card, unless the
+  Thread has a budget, because the runs spend outside it. In Safe and Assisted, one
+  card shows the time, the mode, the model and the message. A routine never gets a
+  higher mode than the Thread that writes it.
+- **The Threads that it started:** settle and archive them. If unsaved Git work blocks
+  this, look at the changes yourself. See
+  [[guide/threads#Settle, archive, and delete]].
 
 ## Threads started by an agent
 
-Name the Project, the task and, if it matters, the branch to start from. For
-example: "Start a new Thread in the docs Project to check links on the release
-branch. Report back here when it finishes."
+Ask for a Thread when you want separate work with its own conversation. Name the
+Project, the task and, if it matters, the branch to start from. For example: "Start a
+new Thread in the docs Project to check links on the release branch. Report back here
+when it finishes."
 
-Ask for a Thread when you want a separate conversation. Delegating,
-working in parallel and changing another Project do not imply a new Thread.
-Subagents work inside the current Thread and count against its budget.
-They report missing resources to the main agent. A child Thread can ask
-its parent for help, but it cannot start a Thread or delegate further.
+If you say "delegate" or "in parallel", or if the work is in another Project, the agent
+does not start a Thread for this reason. It uses [[#Subagents]] or works there itself.
 
-In **Allow all**, the main agent in a Thread you started can make changes
-across Projects directly. It also starts Threads without a launch card:
-"Make a Thread for each of these four" starts all four, and the agent can
-start one itself when work needs its own conversation. A budget always
-requires your approval to start a Thread outside it. See
-[[guide/approvals-and-safety#Launch confirmations]].
+In **Allow all**, the main agent of a Thread that you started starts Threads without a
+card. "Make a Thread for each of these four" starts all four. The agent can also start
+one by itself when work needs its own conversation.
+[[guide/approvals-and-safety#Launch confirmations]] tells when a card still shows.
 
 In **Safe** and **Assisted**, you review every requested launch. On **Start a new
 thread**, check the Project, the folder, the model, the mode and the first
@@ -233,17 +226,18 @@ A routine starts a Thread with the same message at set times.
 **All routines** in the same menu lists them. The menu of a routine has **Pause**,
 **Edit**, **History** and **Delete**.
 
-A good first routine looks for flaky tests every weekday and reports new
-failures. Daily, weekday and
-weekly schedules use the **server's local time**. Hourly intervals range
-from 1 to 24 hours. On a day when the clock skips the time, the run starts
-at the change; when the time comes twice, it starts at the first one.
+A good first routine looks for flaky tests every weekday and reports new failures. You
+can also ask the agent of a Thread to [[#Acting through UAM|make a routine]].
 
-Choose **Once, on a date** for work that starts one time, such as tonight
-at 02:00, or on Monday morning when the quota is new. The time must be in
-the future. After it the routine stays in the list as done, for example
-"Ran 24 Dec, 02:00" with the result, and doesn't run again. **Edit** it with
-a new date or time to set it again.
+**When** has these times. They use the **local time of the server**.
+
+- **Every day**, **Every weekday**, **Every few hours** (1 to 24) or **Once a week**.
+  When the clock changes and skips the time, the run starts at the change. When the time
+  comes two times, the run starts at the first one.
+- **Once, on a date** is for work that starts one time, such as tonight at 02:00, or
+  Monday morning when the quota is new. The time must be in the future. After the run,
+  the routine stays in the list with its result, for example "Ran 24 Dec, 02:00". It
+  does not run again until you **Edit** it and give a new time.
 
 **New routines default to Allow all.** UAM approves eligible requests
 without you. Choose **Safe** if you want to review them. Waiting for your
@@ -271,11 +265,11 @@ Thread counts for the daily limit, also **Run now** and a try that fails. Skippe
 do not count. **History** shows the last 100 runs with their Threads. To stop a run,
 stop its Thread. **Pause** only stops new runs.
 
-After downtime UAM catches up once for missed scheduled runs. A one-time
-routine still runs up to 12 hours after its time. Later it shows as
-**Missed**, and you can use **Run now**. An interrupted
-run is marked failed and isn't replayed. Deleting a routine removes its
-history but leaves its Threads. Removing a Project removes its routines.
+If UAM was off at the time of a run, it does the run once at the next start. For
+**Once, on a date**, it does this up to 12 hours late. Later than that, the routine
+shows **Missed**: use **Run now**. A run that a stop of UAM interrupts counts as failed
+and does not start again. If you delete a routine, its Threads stay, but its history
+goes. If you remove a Project, its routines go too.
 
 ### Event routines
 

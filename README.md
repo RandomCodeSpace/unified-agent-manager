@@ -99,8 +99,8 @@ own branch or git worktree. See
   [Alerts](docs/guide/running-the-service.md#alerts-to-a-web-address) reach a
   web address, such as a team chat.
 - **[Routines](docs/guide/agents-and-automation.md#routines)** run a prompt on a
-  schedule. **[Scripts](docs/guide/scripts.md)** start Threads from a shell,
-  cron or CI.
+  schedule, or once at a set time. **[Scripts](docs/guide/scripts.md)** start
+  Threads from a shell, cron or CI.
 - **[Issues](docs/guide/git-and-gitlab.md#threads-from-open-issues)** of the
   repository can each start a Thread.
 - **[Charts](docs/guide/agents-and-automation.md#charts) and diagrams** are drawn

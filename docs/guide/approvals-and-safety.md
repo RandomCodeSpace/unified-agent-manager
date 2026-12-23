@@ -114,18 +114,21 @@ outside the Project and open web pages without asking.
 
 ### Launch confirmations
 
-**Skip confirmation for direct Thread requests in Allow all** is on by
-default under **Settings → Threads → Conversation → High risk**. Turn it
-off to review every launch. A standalone command such as "Start thread"
-can authorize one launch in that turn. If you name a Project, UAM checks
-its name, ID or folder against the destination. Longer instructions and
-requests relayed by agents keep the launch card. A steer, Stop or leaving
-Allow all clears the shortcut. Asking to delegate never authorizes a
-Thread.
+In Allow all, the main agent of a Thread that you started starts new Threads without a
+card: those that you ask for, and those that it finds necessary. It can have
+[[guide/agents-and-automation#Threads started by an agent|five active children]].
+**Stop** ends this at once, and so does another mode.
 
-A Thread with a budget always asks before spending outside it. When such
-a launch in Allow all also registers a Project, one card covers both
-actions. Declining leaves the folder and Project list unchanged.
+UAM still shows you a card in these cases:
+
+- The Thread has a budget. The new Thread spends outside it.
+- Another Thread started or joined the turn, with a message or with its result. This
+  stays so until your next message starts a turn.
+- You turned off **Settings → Threads → Conversation → High risk → Start Threads
+  without confirmation in Allow all**. It is on by default.
+
+When a card also adds a Project, it covers both. If you decline, the folder and the list
+of Projects do not change.
 
 ## Assisted
 
