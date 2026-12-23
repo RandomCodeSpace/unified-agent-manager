@@ -58,7 +58,7 @@ const modules = {
   '../lib/spec': specLib,
   '../lib/specHooks': specHooksLib,
   './spec/useSpec': { SpecContext: React.createContext(null), SpecHookCommandsContext: React.createContext(null) },
-  './spec/SpecRow': { SpecMessageBadge: () => null },
+  './spec/SpecMessages': { SpecMessageBadge: () => null },
   './Chart': { ChartCard: () => null },
   './SurfaceActionChip': { SurfaceActionChip: () => null },
   '../lib/clipboard': { useCopied: () => [false, () => {}] },

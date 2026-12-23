@@ -633,7 +633,7 @@ const LOOKS = [
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
   ],
   [
-    'components/spec/SpecRow.tsx',
+    'components/spec/StepRow.tsx',
     /<span className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 pointer-coarse:gap-y-4">/,
     "a narrow phone wraps the spec row's buttons, a finger's height apart, and cuts none of them at the edge",
   ],

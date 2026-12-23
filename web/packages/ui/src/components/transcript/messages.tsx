@@ -10,7 +10,7 @@ import { Markdown, PlainText, Summary, clockTime } from '../common';
 import { BodyNotice, HELD_PREVIEW, useItemBody, useWholeText, type WholeText } from '../Details';
 import { PlanNotice } from '../Plan';
 import { ReferenceProse } from '../ReferenceCite';
-import { IssueStartMessage, SpecAgentLines, SpecMessageBadge } from '../spec/SpecRow';
+import { IssueStartMessage, SpecAgentLines, SpecMessageBadge } from '../spec/SpecMessages';
 import { SurfaceActionChip } from '../SurfaceActionChip';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';

@@ -22,7 +22,7 @@ import { PanelHeader, PanelWidthButton, SidePanel } from '../ui/side-panel';
 import { ChangeDialog, type Change } from './ExtensionChange';
 import { IssueLink } from './FromIssue';
 import { MoreSteps } from './MoreSteps';
-import { ToolBadge } from './SpecRow';
+import { ToolBadge } from './SpecParts';
 import { shownRows, SuggestionRow, UndoLine, useSuggestions } from './Suggestions';
 import type { SpecControl } from './useSpec';
 
