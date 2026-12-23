@@ -156,13 +156,15 @@ export function SearchButton({
   rail = false,
 }: Readonly<{ actions: WorkspaceActions; project?: Project | null; rail?: boolean }>) {
   const label = project ? `Search in ${project.name}` : 'Search projects, threads, conversations and settings';
+  // Beside the icon stands the project's name, which the button's name then holds.
+  const named = rail ? undefined : project?.name;
   return (
     <Tip label={label} side={rail ? 'right' : undefined}>
       <Button
         size={rail ? 'icon' : 'sm'}
         variant={rail ? 'ghost' : 'secondary'}
-        aria-label="Search threads"
-        aria-description={label}
+        aria-label={named ? `Search threads in ${named}` : 'Search threads'}
+        aria-description={named ? undefined : label}
         aria-haspopup="dialog"
         className={cn(
           'text-muted',
@@ -172,7 +174,7 @@ export function SearchButton({
         onClick={() => actions.onSearchChange(true)}
       >
         <Search />
-        {!rail && <span className="truncate">{project?.name ?? 'Search'}</span>}
+        {!rail && <span className="truncate">{named ?? 'Search'}</span>}
       </Button>
     </Tip>
   );

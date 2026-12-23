@@ -78,7 +78,7 @@ describe('Show provider icons on threads', () => {
     // Three brands: +1.
     expect(marks('t2')).toEqual(['claude', 'openai']);
     expect(pill('t2')?.textContent).toBe('+1');
-    expect(pill('t2')?.getAttribute('aria-label')).toBe('Also used: Gemini');
+    expect(pill('t2')?.getAttribute('aria-label')).toBe('+1, also used: Gemini');
     // Four brands: +2, in the row's own pill too.
     expect(marks('t8')).toEqual(['openai', 'claude']);
     expect(pill('t8')?.textContent).toBe('+2');
@@ -156,7 +156,7 @@ describe('Show provider icons on threads', () => {
     await waitFor(() => expect(marks('t1')).toEqual(['gemini', 'claude']));
 
     await sendT1(mock, [{ model: 'ollama/local-coder', requests: 4 }]);
-    await waitFor(() => expect(pill('t1')?.getAttribute('aria-label')).toBe('Models used: ollama/local-coder'));
+    await waitFor(() => expect(pill('t1')?.getAttribute('aria-label')).toBe('+1, models used: ollama/local-coder'));
     expect(marks('t1')).toEqual([]);
     await user.hover(pill('t1')!);
     expect((await screen.findByRole('tooltip')).textContent).toBe('Models usedollama/local-coder4 requests');

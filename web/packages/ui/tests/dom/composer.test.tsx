@@ -509,7 +509,7 @@ describe('pickers', () => {
     await user.type(composer(), '/');
     const list = within(await screen.findByRole('listbox', { name: 'Commands' }));
     expect(await list.findByRole('option', { name: /^\/review/ })).toBeTruthy();
-    expect(list.getByRole('option', { name: /^\/autopilot, aliases \/goal/ })).toBeTruthy();
+    expect(list.getByRole('option', { name: /^\/autopilot, \/goal\. / })).toBeTruthy();
     await user.type(composer(), 'rev');
     await waitFor(() => expect(list.getAllByRole('option')).toHaveLength(1));
     await user.keyboard('{Enter}');

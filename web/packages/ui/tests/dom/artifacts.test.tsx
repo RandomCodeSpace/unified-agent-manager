@@ -366,7 +366,7 @@ test('the published pages panel lists versions newest first, opens one and delet
       .getAllByRole('listitem')
       .map((li) => li.textContent?.slice(0, 9)),
   ).toEqual(['Version 2', 'Version 1']);
-  fireEvent.click(screen.getByRole('button', { name: 'Open version 1 of Demo site' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Version 1 .*\. Open Demo site$/ }));
   expect(opened[0].url).toBe('/api/sessions/task/artifacts/0123456789abcdef/v/1/');
   expect(screen.getByRole('link', { name: 'Open version 2 of Demo site in a new tab' }).getAttribute('href')).toBe(
     '/api/sessions/task/artifacts/0123456789abcdef/v/2/',
@@ -446,11 +446,11 @@ test('the work column names the newest five pages with their versions, and a pre
       />
     </PreviewContext.Provider>,
   );
-  const row = await screen.findByRole('button', { name: 'Open Demo site, version 2' });
-  expect(row.textContent).toBe('Demo sitev2');
-  expect(screen.getAllByRole('button', { name: /^Open / })).toHaveLength(5);
+  const row = await screen.findByRole('button', { name: /^Demo site v2 ?\. Open the page$/ });
+  expect(row.textContent).toBe('Demo site v2. Open the page');
+  expect(screen.getAllByRole('button', { name: /\. Open the page$/ })).toHaveLength(5);
   fireEvent.click(row);
   expect(opened.map((t) => t.published)).toEqual([{ artifact: '0123456789abcdef', version: 2 }]);
-  fireEvent.click(screen.getByRole('button', { name: 'Published pages, 7' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Published pages 7' }));
   expect(list).toHaveBeenCalledOnce();
 });

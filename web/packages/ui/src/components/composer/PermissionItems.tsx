@@ -137,22 +137,16 @@ function SessionGrantItems({
         </Menu.Item>
       </div>
       {grants.map((g) => (
-        <Menu.Item
-          key={g.id}
-          closeOnClick={false}
-          disabled={busy}
-          aria-label={`Revoke ${g.what}. Copilot clears every session grant at once.`}
-          className="items-start"
-          onClick={() => void clear()}
-        >
+        <Menu.Item key={g.id} closeOnClick={false} disabled={busy} className="items-start" onClick={() => void clear()}>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span>{g.what}</span>
+            <span>{g.what}</span>{' '}
             <span className="truncate text-caption text-muted">
               Since {g.first ? `${request(g.first)}, ` : ''}
               {clockTime(g.time)}
             </span>
-          </span>
+          </span>{' '}
           <span className="shrink-0 rounded-sm bg-fill px-1.5 text-caption text-body">Revoke</span>
+          <span className="sr-only">. Copilot clears every session grant at once.</span>
         </Menu.Item>
       ))}
       <p className="max-w-72 px-2 pb-1 text-caption text-muted">

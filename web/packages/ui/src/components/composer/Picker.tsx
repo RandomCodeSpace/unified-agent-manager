@@ -83,7 +83,7 @@ export function Picker({
         <span className="flex h-lh min-w-0 flex-wrap overflow-hidden">
           <span aria-hidden="true" className="h-lh w-0" />
           <span className="max-w-[min(max-content,9rem)] min-w-0 grow basis-8 truncate">{display}</span>
-        </span>
+        </span>{' '}
         {detail && <span className="shrink-0 text-muted">{detail}</span>}
       </span>
       {lock ? (
@@ -320,24 +320,24 @@ export function Picker({
 
 /** The row's accessible name: the command, its aliases, and why it cannot run or what it does. */
 export function commandLabel(c: Command, live: boolean): string {
-  const aliases = c.aliases?.length ? `, aliases ${c.aliases.map((name) => '/' + name).join(', ')}` : '';
-  return `/${c.name}${aliases}. ${commandReason(c, live) || c.description}`;
+  const names = [c.name, ...(c.aliases ?? [])].map((name) => `/${name}`).join(', ');
+  return [names, c.input_hint, c.description, commandReason(c, live)].filter(Boolean).join('. ');
 }
 
 export function CommandRow({ c }: Readonly<{ c: Command }>) {
   return (
     <>
-      <span className="shrink-0 text-caption font-medium text-ink">/{c.name}</span>
+      <span className="shrink-0 text-caption font-medium text-ink">/{c.name}</span>{' '}
       {c.aliases?.length ? (
         <span className="truncate text-caption text-muted" title={c.aliases.map((name) => `/${name}`).join(', ')}>
           {c.aliases.map((name) => `/${name}`).join(', ')}
         </span>
-      ) : null}
+      ) : null}{' '}
       {c.input_hint && (
         <span className="min-w-0 truncate text-caption text-muted" title={c.input_hint}>
           {c.input_hint}
         </span>
-      )}
+      )}{' '}
       {c.description && (
         <span className="min-w-0 flex-1 truncate text-caption text-muted" title={c.description}>
           {c.description}

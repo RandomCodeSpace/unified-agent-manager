@@ -529,7 +529,7 @@ export const TaskRow = memo(function TaskRow({
               type="button"
               tabIndex={-1}
               data-more=""
-              aria-label={`${providers.shown.length ? 'Also used' : 'Models used'}: ${providers.more.map(brandName).join(', ')}`}
+              aria-label={`+${providers.more.length}, ${providers.shown.length ? 'also used' : 'models used'}: ${providers.more.map(brandName).join(', ')}`}
               className={cn(
                 MORE_PILL,
                 'pointer-events-auto relative text-transparent pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-3',

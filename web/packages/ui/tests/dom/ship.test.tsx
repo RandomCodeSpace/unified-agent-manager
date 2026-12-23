@@ -197,9 +197,9 @@ test('a pull request, and one not open yet, get a row of their own', () => {
 test('the row says that a second model reviews, and that the agent checks what it found', () => {
   const row = { ref: 'merge request !5', url, reason: 'review' };
   links({ ...row, state: 'checks' });
-  expect(screen.getByRole('link', { name: 'Merge request !5: reviewing' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Merge request !5 Reviewing' })).toBeTruthy();
   const box = links({ ...row, state: 'fixing', round: 1, of: 2 });
-  expect(within(box).getByRole('link', { name: 'Merge request !5: checking findings (round 1 of 2)' })).toBeTruthy();
+  expect(within(box).getByRole('link', { name: 'Merge request !5 Checking findings (round 1 of 2)' })).toBeTruthy();
 });
 
 test("a Ship's round says what keeps the request from merging", () => {

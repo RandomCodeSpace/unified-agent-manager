@@ -88,7 +88,9 @@ describe('add project', () => {
     expect(dialog.getByRole('textbox', { name: 'Folder path' })).toHaveProperty('value', '/home/user/dotfiles');
     await user.click(dialog.getByRole('button', { name: 'Continue' }));
     await user.click(dialog.getByRole('button', { name: 'Add project' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Search threads' }).textContent).toBe('dotfiles'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Search threads in dotfiles' }).textContent).toBe('dotfiles'),
+    );
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p2"');
   });
 
@@ -453,7 +455,9 @@ describe('project filter', () => {
     expect(document.activeElement).toBe(search);
     expect(search).toHaveProperty('value', '');
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(side.getByRole('button', { name: 'Search threads' }).textContent).toBe('notes-site'));
+    await waitFor(() =>
+      expect(side.getByRole('button', { name: 'Search threads in notes-site' }).textContent).toBe('notes-site'),
+    );
     expect(side.queryByRole('button', { name: /Fix re-attach redraw regression/ })).toBeNull();
     expect(side.getByRole('button', { name: /Accessibility pass on the post template/ })).toBeTruthy();
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');

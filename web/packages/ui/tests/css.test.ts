@@ -577,7 +577,7 @@ const LOOKS = [
   ],
   [
     'components/sidebar/toggle.tsx',
-    /data-badge="working"\s+className=\{cn\(\s*iconBadgeClass,\s*'border border-activity bg-rail text-activity'/,
+    /data-badge="working"\s+data-count=\{working\}\s+className=\{cn\(\s*iconBadgeClass,\s*'border border-activity bg-rail text-activity'/,
     'the rail counts differ in shape: Working is a ring',
   ],
   [

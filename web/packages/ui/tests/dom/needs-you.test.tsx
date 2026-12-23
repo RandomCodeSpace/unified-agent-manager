@@ -371,7 +371,7 @@ describe('the Task list', () => {
     await user.click(logo);
     const rail = within(await screen.findByRole('navigation', { name: 'Sidebar' }));
     const show = await rail.findByRole('button', { name: 'Show sidebar' });
-    expect(show.querySelector('[data-badge="working"]')!.textContent).toBe('4');
+    expect(show.querySelector('[data-badge="working"]')!.getAttribute('data-count')).toBe('4');
   });
 
   test('only the open thread has the selected background', async () => {

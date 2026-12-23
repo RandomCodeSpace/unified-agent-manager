@@ -118,7 +118,7 @@ export function ChangesSheet({
         {onExpand && (
           <Button
             size={expanded ? 'md' : 'icon-md'}
-            aria-label={expanded ? 'Show beside the thread' : 'Expand changes'}
+            aria-label={expanded ? 'Show beside the thread, Esc' : 'Expand changes'}
             title={expanded ? 'Show beside the thread (Esc)' : 'Expand changes'}
             className="text-muted"
             onClick={() => onExpand(!expanded)}

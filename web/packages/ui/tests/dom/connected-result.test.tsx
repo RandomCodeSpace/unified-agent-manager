@@ -99,10 +99,10 @@ describe('connected result in a uam_surface card', () => {
         .map((r) => r.textContent),
     ).toEqual([
       'NameDuration bar0 s64 sDurationShare',
-      'Install8 s7.1%',
-      'Build29 s25.7%',
-      'Test64 s56.6%',
-      'Publish12 s10.6%',
+      'Install 8 s7.1%',
+      'Build 29 s25.7%',
+      'Test 64 s56.6%',
+      'Publish 12 s10.6%',
     ]);
     expect(document.querySelector('[data-connected-total]')!.textContent).toBe('Total 113 s');
     expect(document.querySelector('[data-connected-total]')!.getAttribute('data-value')).toBe('113');

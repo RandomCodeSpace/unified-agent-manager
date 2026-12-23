@@ -457,7 +457,7 @@ const sidebar = (page: Page) =>
   page.getByRole('navigation', { name: 'Threads' }).or(page.getByRole('navigation', { name: 'Sidebar' }));
 
 /** The expanded sidebar and the collapsed rail offer the same actions. */
-const sidebarButton = (page: Page, name: string) => sidebar(page).getByRole('button', { name, exact: true });
+const sidebarButton = (page: Page, name: string | RegExp) => sidebar(page).getByRole('button', { name, exact: true });
 
 /**
  * Makes the open page a phone's. Its styles follow the window at once, but the sidebar leaves its column, and a press
@@ -481,7 +481,7 @@ export async function openRoutines(page: Page) {
 }
 
 export async function openSearch(page: Page) {
-  await sidebarButton(page, 'Search threads').click();
+  await sidebarButton(page, /^Search threads( in .+)?$/).click();
   const dialog = page.getByRole('dialog', { name: 'Search threads' });
   return { dialog, search: dialog.getByRole('searchbox', { name: 'Search threads' }) };
 }

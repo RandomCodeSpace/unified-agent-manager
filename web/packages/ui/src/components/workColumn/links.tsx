@@ -51,12 +51,12 @@ function PageRows({ sessionId }: Readonly<{ sessionId: string }>) {
       <li key={page.id}>
         <button
           type="button"
-          aria-label={`Open ${page.title}, version ${newest.version}`}
           className={cn(ROW, 'items-center pl-5.5')}
           onClick={(e) => preview?.(versionTarget(api, sessionId, page, newest), e.currentTarget)}
         >
-          <span className="min-w-0 flex-1 truncate text-body">{page.title}</span>
+          <span className="min-w-0 flex-1 truncate text-body">{page.title}</span>{' '}
           <span className={RIGHT}>v{newest.version}</span>
+          <span className="sr-only">. Open the page</span>
         </button>
       </li>
     );

@@ -463,7 +463,7 @@ describe('collapsed sidebar rail', () => {
   test('the logo lists only working threads and opens a selection without expanding the sidebar', async () => {
     const { user, nav } = await rail();
     const logo = nav.getByRole('button', { name: 'Show sidebar' });
-    expect(logo.textContent).toBe('4');
+    expect(logo.querySelector('[data-badge="working"]')?.getAttribute('data-count')).toBe('4');
     await user.hover(logo);
     const list = within(await screen.findByRole('dialog', { name: '4 working' }));
     expect(list.getByText('21 open')).toBeTruthy();
@@ -507,7 +507,9 @@ describe('collapsed sidebar rail', () => {
     await waitFor(() => expect(button.getAttribute('aria-description')).toBe('Search in notes-site'));
     expect(localStorage.getItem('uam.projectFilter')).toBe('"p3"');
     await user.click(nav.getByRole('button', { name: /^Show sidebar/ }));
-    expect((await screen.findByRole('button', { name: 'Search threads' })).textContent).toBe('notes-site');
+    expect((await screen.findByRole('button', { name: 'Search threads in notes-site' })).textContent).toBe(
+      'notes-site',
+    );
   });
 
   test('the seven rail controls include Search, which opens a thread without expanding', async () => {
