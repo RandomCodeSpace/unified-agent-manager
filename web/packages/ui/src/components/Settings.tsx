@@ -404,7 +404,9 @@ export function SettingsView({
                 'flex w-full min-w-0 flex-col py-4',
                 wide ? 'px-4 md:pr-6 md:pl-2' : 'px-4 md:px-6',
                 searching ? 'gap-6' : 'gap-4',
-                !wide && !searching && '[&_[data-page-title]]:hidden',
+                !wide &&
+                  !searching &&
+                  '[&_[data-page-head]:has(>:last-child:empty)]:hidden [&_[data-page-help]]:block [&_[data-page-title]]:hidden',
               )}
             >
               {searching && visible.size === 0 && <Note role="status">No setting matches “{query.trim()}”.</Note>}
