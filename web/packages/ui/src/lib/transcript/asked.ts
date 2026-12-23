@@ -1,5 +1,6 @@
 // What a question asked and what it got. Apart from the other rules of a turn's rows, since the app's state reads it too.
 import type { Interaction, ToolCall } from '../../api';
+import { keptMap } from '../kept.ts';
 
 export function parseObject(input: string | undefined): Record<string, unknown> | null {
   if (!input?.startsWith('{')) return null;
@@ -275,8 +276,8 @@ export function questionOf(
   return q;
 }
 
-/** MCP form answers sent from this page, by interaction ID. The service keeps only "answered" for them, so they last until a reload. */
-const sentForms = new Map<string, string[][]>();
+/** MCP form answers sent from this page, by interaction ID. The service keeps only "answered" for them, so they last until a reload (the last ones sent). */
+const sentForms = keptMap<string[][]>(200);
 
 /** Keeps the answers this page sent to an MCP form, so its settled card reads them. */
 export function rememberFormAnswers(ix: Interaction, answers: string[][] | undefined) {

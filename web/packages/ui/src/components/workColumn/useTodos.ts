@@ -3,6 +3,7 @@ import { useApi } from '../../ApiContext';
 import { describeError, type SessionDetail, type TodoHistory, type TurnTiming } from '../../api';
 import { subagentName } from '../../lib/subagents';
 import { sameData } from '../../lib/sameProps';
+import { keptMap } from '../../lib/kept';
 
 /** `next`, or the value kept from before while it says the `same`: what is built on every frame stays one reference. */
 export function useSame<T>(next: T, same: (a: T, b: T) => boolean = sameData): T {
@@ -62,8 +63,8 @@ export interface EarlierOpen {
   asked?: string;
 }
 
-/** Each Thread's, for the life of the page. */
-const earlierKept = new Map<string, EarlierOpen>();
+/** Each Thread's. */
+const earlierKept = keptMap<EarlierOpen>(100);
 
 function useEarlierOpen(sessionId: string): [EarlierOpen, (next: EarlierOpen) => void] {
   const [open, setOpen] = useState(() => earlierKept.get(sessionId) ?? { open: false });

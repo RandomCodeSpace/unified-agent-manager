@@ -9,11 +9,12 @@ import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { Select } from './ui/select';
 import { Tip } from './ui/tooltip';
+import { keptMap } from '../lib/kept';
 
 /* ---------- Suggested replies ---------- */
 
 /** The replies fetched for each Task, by the item its transcript ended with, so a remount never asks again. */
-const suggested = new Map<string, { key: string; replies: string[] }>();
+const suggested = keptMap<{ key: string; replies: string[] }>(100);
 
 /**
  * The reply the owner would likely send next, once a turn has completed with an answer: the first of the

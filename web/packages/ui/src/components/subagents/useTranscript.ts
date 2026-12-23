@@ -11,13 +11,14 @@ import type { AgentTranscript } from '../../state';
 import { useFileHintItems } from '../FileReferences';
 import { useApp } from '../common';
 import { sameText, type Seek } from '../Subagents';
+import { keptMap } from '../../lib/kept';
 
 /** Distance from the bottom, in px, under which the view counts as "at the bottom". */
 const BOTTOM_SLACK = 32;
 const NO_ITEMS: Item[] = [];
 
-/** The place each subagent's transcript was left at, by Thread and subagent, for the life of the page. One left where it opens has none. */
-const places = new Map<string, Place>();
+/** The place each subagent's transcript was left at, by Thread and subagent. One left where it opens has none. */
+const places = keptMap<Place>(100);
 
 /** Whether the view is within reach (two screens, 200px to 1000px) of the window's `direction` edge. */
 function nearEdge(el: HTMLElement, direction: 'older' | 'newer'): boolean {

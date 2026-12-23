@@ -20,6 +20,7 @@ import { readJSON } from './storage';
 import { keepAside, rereadAsides } from './asides';
 import { backupEventsFor } from './backupEvents';
 import { reviewKey, staleReviewKeys } from './reviewKeys';
+import { forgetThread } from './kept';
 
 /** An event stream with no snapshot after this long never answered (a proxy holding it, a stalled connection): it is reopened. */
 const STREAM_STALL_MS = 20_000;
@@ -309,6 +310,7 @@ export function useEventStream({
         if (data.name === 'session_removed' || data.name === 'project_removed') sweptMembership.current = null;
         if (data.name === 'session_removed') {
           forgetArchive(data.session_id);
+          forgetThread(data.session_id);
           // Its draft and review marks go with it, not at the next snapshot's sweep.
           forgetDraft(data.session_id);
           try {
