@@ -14,6 +14,7 @@ import type {
   ProviderAccount,
   ProviderCLI,
   ServiceStatus,
+  Health,
   SessionStats,
   Settings,
   SettingsPatch,
@@ -48,7 +49,7 @@ import type {
   SpecsRepoFolder,
 } from './types-workspace.ts';
 
-export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Transport) {
+export function workspaceEndpoints({ call, download, slow, runCommand, uploadBackup }: Transport) {
   return {
     directoryAccess: (scope: 'projects' | 'sessions', id: string, signal?: AbortSignal) =>
       call<{ directories: string[] | null; project_id?: string; project_directories?: string[] }>(
@@ -169,6 +170,9 @@ export function workspaceEndpoints({ call, slow, runCommand, uploadBackup }: Tra
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
     /** Settings → Session stats: scans every Copilot session journal on the server and rewrites its key=value file. */
+    health: () => call<Health>('GET', '/api/health'),
+    /** The report's file, with the checks as `health` answered them last. */
+    healthReport: () => download('/api/health/report'),
     sessionStats: (scan = false) =>
       call<SessionStats>('GET', scan ? '/api/session-stats?scan=1' : '/api/session-stats'),
     /** Settings → Backups: the list, the run in progress and the size estimate. */

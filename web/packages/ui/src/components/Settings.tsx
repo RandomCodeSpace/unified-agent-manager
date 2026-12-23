@@ -46,6 +46,7 @@ import { CopilotAccount } from './CopilotAccount';
 import { CopilotCli } from './CopilotCli';
 import { GitLabSettings } from './GitLabSettings';
 import { GitSettings } from './GitSettings';
+import { HealthSettings } from './HealthSettings';
 import { OutputStyleSettings } from './OutputStyles';
 import { restartOffered, UamService } from './UamService';
 import { SddSettings } from './SddSettings';
@@ -72,6 +73,7 @@ import {
   type SettingsScope,
 } from './SettingsNav';
 import { cn } from '../lib/cn';
+import { accountProblem, cliProblem } from '../lib/health';
 import { specToolAvailable } from '../lib/spec';
 import { byCodeUnit } from '../lib/order';
 
@@ -1139,12 +1141,8 @@ function pageAttention({
   if (repliesPaused) attention.composer = { tone: 'warning', text: 'Suggested replies are paused for today' };
   if (missingKeys.length)
     attention.providers = { tone: 'error', text: `API key missing: ${missingKeys.map((p) => p.name).join(', ')}` };
-  if (accounts.some((p) => p.sign_in_rejected))
-    attention.copilot = { tone: 'error', text: 'GitHub rejects the sign-in' };
-  else if (accounts.some((p) => p.signed_out)) attention.copilot = { tone: 'error', text: 'Signed out' };
-  // A newer CLI is only offered on the page; the mark asks for an update once the installed CLI is too old to start.
-  else if (meta?.providers.some((p) => p.cli_too_old))
-    attention.copilot = { tone: 'error', text: 'Copilot CLI update required' };
+  const broken = accountProblem(accounts) || cliProblem(meta?.providers);
+  if (broken) attention.copilot = { tone: 'error', text: broken };
   if (restart) attention.uam = { tone: 'warning', text: 'Restart available' };
   if (meta?.disk?.low) attention.worktrees = { tone: 'warning', text: diskLowText(meta.disk) };
   if (motionNotice) attention.browser = { tone: 'warning', text: MOTION_NOTICE };
@@ -1357,7 +1355,14 @@ function FeatureRow({
 const FIRST_STEP_WORDS = 'setup prompt text constitution explore';
 
 /** The pages mounted only while on screen. */
-const ON_SCREEN_ONLY: readonly SettingsPage[] = ['archived', 'gitlab', 'worktrees', 'session-stats', 'backups'];
+const ON_SCREEN_ONLY: readonly SettingsPage[] = [
+  'archived',
+  'gitlab',
+  'worktrees',
+  'session-stats',
+  'backups',
+  'health',
+];
 
 /**
  * Whether a page's cards are in the tree: on screen, or shown once before and kept (hidden) with its forms and lists;
@@ -2933,6 +2938,12 @@ export function SettingsView({
           </>
         )}
       </>
+    ),
+    health: (
+      <Section id="health" title="Health">
+        {/* Finding a setting mounts every page that matches, at each key: that must not run the checks. */}
+        {searching ? <Note>Open Health to run the checks.</Note> : <HealthSettings onOpenPage={(id) => open(id)} />}
+      </Section>
     ),
     backups: loaded ? (
       <BackupsSettings

@@ -1,22 +1,63 @@
 ---
 id: guide/running-the-service
 kind: guide
-summary: Browser notifications, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
+summary: Checking the service's health, browser notifications, reconnecting, stopping/restarting uam web, network settings, the access token, listening beyond loopback, and reverse proxy setup.
 status: current
-topics: [service, notifications, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
+topics: [service, health, report, notifications, reconnect, access-token, file-links, reverse-proxy, loopback, daemon]
 covers:
   - internal/daemonruntime/
   - internal/cli/web.go
   - internal/web/restart.go
+  - internal/web/health.go
+  - internal/web/health_report.go
+  - internal/web/sign_ins.go
   - web/packages/ui/src/components/NotifyOffer.tsx
   - web/packages/ui/src/components/UamService.tsx
+  - web/packages/ui/src/components/HealthSettings.tsx
   - web/e2e/act-restart.spec.ts
+  - web/e2e/settings-health.spec.ts
   - web/e2e/shell-restart.spec.ts
 ---
 
 # Running the service
 
 Part of [[guide/index]].
+
+## Health
+
+Open **Settings → Server → Health** when something does not work. Each line
+is one check: **OK**, look at this, or **broken**, with what UAM found. A
+line that is not OK names the next step, or has a button for the Settings
+page that takes it. The checks run when the page opens and when you choose
+**Check again**, never by themselves. A check that has not answered after
+10 seconds says so.
+
+- **UAM**, its version and whether an installed one waits for a restart.
+- **GitHub Copilot**: the CLI against the oldest release UAM accepts, the
+  sign-in, the runtime, and Node.js when the CLI needs it.
+- **Git**, **GitHub CLI** and **GitLab**, one line for each GitLab host your
+  Projects use. A missing GitHub CLI needs a look only while a feature that
+  uses it is on.
+- **Proxy and certificates**: which of the known variables are set, by name
+  only, and which of them a start at boot does not get. The boot service
+  does not take them from your shell. Put them as `NAME=value` lines in
+  `~/.config/environment.d/uam.conf`.
+- **Boot service**: whether UAM starts at boot.
+- **Disk**, the newest **Backup** (a look after 30 days without one), the
+  size of the data and the log, and the **Last error** in the log.
+
+The Settings icon has a red mark while UAM knows, without a check, that
+Copilot is signed out or its CLI is too old. With a custom model, Threads run
+without the sign-in and the mark stays away.
+
+### Send a report
+
+**Download a report** shows a text file and then saves exactly that text.
+It holds the versions, the system and its kernel, the checks, the settings
+that are switches or numbers, how many Projects and Threads there are, and
+the last 200 lines of the log. A log line has its time, level, message and
+the fields known to be safe. The report leaves out everything else: names,
+paths, hosts, accounts, prompts, addresses, keys and values of variables.
 
 ## Notifications
 
@@ -212,20 +253,31 @@ sign-in, with all copies of its cookie and its file views. Other browsers
 stay signed in. The log-out survives restarts unless UAM cannot save
 `web-signed-out.json`. If the log reports that failure, fix the storage
 problem. Then [[#Replace the access token|replace the token]] to sign out
-every browser.
+all other browsers.
+
+### Sign out all other browsers
+
+**If you lose a device, sign it out at once.** On the same page, choose
+**Sign out all other browsers**. It ends every other sign-in, with its open
+pages, file links and notifications. This browser stays signed in, also on
+the file links it opened. Threads keep running and UAM does not restart. The
+other browsers can sign in again with the access token.
 
 ### Replace the access token
 
-**If the token leaks, replace it at once.** This signs out every browser and
-interrupts active turns.
+**If the token leaks, replace it at once.** On the same page, choose **Make a
+new access token**. It signs out all other browsers and makes the old token
+useless. The page shows the new token once, with a copy button. `uam web` on
+the server prints it again.
+
+To choose the token yourself, or when you cannot sign in, use the server.
+This signs out every browser and interrupts active turns.
 
 1. Run `uam web stop`.
-2. Remove the token file `~/.config/uam/web-token` (or
-   `$UAM_CONFIG_DIR/web-token`).
-3. Run `uam web`. It prints a new token.
-
-To choose the token yourself, run `uam web token set` in place of step 2 and
-type it at the hidden prompt. The command also reads a private file.
+2. Run `uam web token set` and type the token at the hidden prompt. The
+   command also reads a private file. For a random token, remove
+   `~/.config/uam/web-token` (or `$UAM_CONFIG_DIR/web-token`) instead.
+3. Run `uam web`. It prints the token.
 
 ```sh
 uam web token set < my-token-file

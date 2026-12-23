@@ -228,5 +228,6 @@ func reportLogLine(raw string) string {
 // the checks of the last run.
 func (s *Server) handleHealthReport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(headerContentType, "text/plain; charset=utf-8")
+	w.Header().Set(headerContentDisposition, fmt.Sprintf("attachment; filename=%q", "uam-report-"+s.m.now().Format("2006-01-02")+".txt"))
 	_, _ = io.WriteString(w, s.Report(r.Context()))
 }

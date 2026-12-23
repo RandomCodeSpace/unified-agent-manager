@@ -382,6 +382,9 @@ func TestHealthRoutes(t *testing.T) {
 		if kind := w.Header().Get("Content-Type"); kind != "text/plain; charset=utf-8" {
 			t.Fatalf("report type = %q", kind)
 		}
+		if name := w.Header().Get("Content-Disposition"); !strings.HasPrefix(name, `attachment; filename="uam-report-2`) {
+			t.Fatalf("report file = %q", name)
+		}
 		return w.Body.String()
 	}
 	if text := report(); !strings.Contains(text, "[OK] Fake fake sign-in: Signed in.") {

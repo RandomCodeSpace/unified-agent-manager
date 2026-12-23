@@ -548,7 +548,7 @@ func (m *Manager) checkSizes(ctx context.Context) HealthCheck {
 	for _, file := range log.Files() {
 		logs += fileSize(file)
 	}
-	return HealthCheck{State: healthOK, Text: fmt.Sprintf("Data: %s. Log: %s.", sizeText(data), sizeText(logs)), Detail: m.configDir()}
+	return HealthCheck{State: healthOK, Text: fmt.Sprintf("Data: %s. Log: %s.", sizeText(data), sizeText(logs))}
 }
 
 // logRecord is what uam reads back of a line of its log.

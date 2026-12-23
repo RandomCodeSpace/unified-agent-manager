@@ -179,13 +179,18 @@ chosen style. Choose **Copilot** to use the provider's own style.
 ## Server
 
 Use **UAM and access** to restart UAM with the current version or an installed update,
-revoke this browser's session with **Log out** or manage **Trusted domains**.
+revoke this browser's session with **Log out**, sign out all other browsers,
+[[guide/running-the-service#Replace the access token|make a new access token]] or manage **Trusted domains**.
 Adding a host name, wildcard subdomain (`*.example.com`) or IPv4 address (with
 an optional port) lets published pages, opened HTML files and Mermaid diagrams
 load resources from and send data to that domain; a page already open uses a
 change after you reopen it. A wildcard over a public suffix, such as `*.com` or
 `*.github.io`, is refused because it would trust every site registered under
 it. See [[guide/usage-and-budgets#Session stats]] for activity across sessions.
+
+Use **Health** to see what works on the server, what to do about what does
+not, and to download a report for someone who helps. See
+[[guide/running-the-service#Health]].
 
 Use **Backups** to make, download and restore backups of UAM's data; see
 [[guide/backups]].

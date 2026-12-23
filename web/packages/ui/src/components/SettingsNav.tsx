@@ -140,9 +140,16 @@ export const SETTINGS_GROUPS = [
       {
         id: 'uam',
         label: 'UAM and access',
-        blurb: 'The version, restarting UAM, trusted domains, and signing out.',
+        blurb: 'The version, restarting UAM, signing out browsers, the access token and trusted domains.',
         keywords:
           'version restart update binary access log out logout sign out session browsers lost device token domain domains trusted allow list csp intranet',
+      },
+      {
+        id: 'health',
+        label: 'Health',
+        blurb: 'What works on this server, what needs a look, and a report for someone who helps.',
+        keywords:
+          'doctor diagnose diagnostic diagnosis problem trouble broken status check version node git gh glab proxy certificate boot systemd disk log error report support',
       },
       {
         id: 'backups',
