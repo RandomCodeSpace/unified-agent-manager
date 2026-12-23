@@ -184,10 +184,11 @@ export function Field({
   hintId?: string;
   children: ReactNode;
 }>) {
-  const compactHelp = useContext(FieldHelpContext) && !hintVisible;
+  const compactHelp = useContext(FieldHelpContext) && !hintVisible && !!hint;
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      {hint && compactHelp ? (
+    // On a coarse pointer the help button's 44px stay clear of the field under it.
+    <div className={cn('flex min-w-0 flex-col gap-1', compactHelp && 'pointer-coarse:gap-2.5')}>
+      {compactHelp ? (
         <div className="flex min-w-0 items-center gap-1">
           <label htmlFor={id} className="text-caption text-muted">
             {label}

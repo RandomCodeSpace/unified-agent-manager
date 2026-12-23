@@ -15,7 +15,7 @@ const ROWS = 3;
 const firstLine = (text?: string) => text?.trim().split('\n')[0] ?? '';
 
 /** What a request asks, in a few words: the command or path of a permission, a question's own words. */
-function asked(i: Interaction): string {
+export function asked(i: Interaction): string {
   if (i.kind === 'plan_review') return 'Plan ready';
   if (i.kind === 'question') return stripInlineMarkdown(firstLine(i.questions?.[0]?.text)) || i.title;
   return firstLine(i.detail) || i.title;

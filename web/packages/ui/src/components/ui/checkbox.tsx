@@ -16,6 +16,7 @@ const box = cn(
   'not-data-disabled:hover:bg-fill-strong not-data-disabled:active:scale-[0.92]',
   'data-checked:bg-accent-fill data-checked:shadow-highlight not-data-disabled:data-checked:hover:bg-accent-fill-hover not-data-disabled:data-checked:active:bg-accent-fill-press',
   'data-disabled:cursor-not-allowed data-disabled:opacity-45',
+  'forced-edge forced-colors:data-checked:bg-[Highlight] forced-colors:data-checked:text-[HighlightText] forced-colors:data-checked:data-disabled:bg-[GrayText]',
   "after:absolute after:-inset-1 after:content-[''] pointer-coarse:after:-inset-3.5",
 );
 
@@ -39,7 +40,7 @@ export function Radio({
 }: Omit<ComponentProps<typeof BaseRadio.Root>, 'className'> & { className?: string }) {
   return (
     <BaseRadio.Root className={cn(box, 'rounded-full', className)} {...props}>
-      <BaseRadio.Indicator className="size-1.5 animate-pop-in rounded-full bg-current" />
+      <BaseRadio.Indicator className="size-1.5 animate-pop-in rounded-full bg-current forced-colors:bg-[HighlightText]" />
     </BaseRadio.Root>
   );
 }

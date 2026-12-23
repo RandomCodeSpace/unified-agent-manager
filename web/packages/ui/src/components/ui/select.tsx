@@ -61,7 +61,7 @@ export function Select({
         aria-label={ariaLabel}
         aria-describedby={describedBy}
         className={cn(
-          'flex h-9 w-full min-w-0 items-center justify-between gap-2 bg-fill px-2.5 text-ui text-ink shadow-well select-none hover:not-data-disabled:bg-fill-strong data-popup-open:bg-fill-strong focus-visible:bg-raised focus-visible:shadow-[inset_0_0_0_1px_var(--color-hairline)] focus-visible:outline-offset-0 data-disabled:opacity-45 data-disabled:cursor-not-allowed pointer-coarse:min-h-11',
+          'flex h-9 w-full min-w-0 items-center justify-between gap-2 bg-fill px-2.5 text-ui text-ink shadow-well select-none hover:not-data-disabled:bg-fill-strong data-popup-open:bg-fill-strong focus-visible:bg-raised focus-visible:shadow-[inset_0_0_0_1px_var(--color-hairline)] focus-visible:outline-offset-0 data-disabled:opacity-45 data-disabled:cursor-not-allowed forced-edge pointer-coarse:min-h-11',
           corner.sm,
           className,
         )}

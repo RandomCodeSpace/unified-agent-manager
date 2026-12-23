@@ -21,7 +21,7 @@ test('the work column comes with the first change; its header button closes it f
     'Wrote both notes.',
   );
   const column = page.getByRole('complementary', { name: 'Work' });
-  const count = page.getByRole('button', { name: 'Changes, 2 files, 3 added, 0 removed. Show them' });
+  const count = page.getByRole('button', { name: 'Changes, +3, 2 files. Show them' });
   const toggle = page.getByRole('button', { name: 'Work column' });
   const conv = conversation(page);
   const widthOf = async () => Math.round((await conv.boundingBox())!.width);

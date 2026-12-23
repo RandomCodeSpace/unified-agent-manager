@@ -351,7 +351,7 @@ export function SidebarToggle({
           {count > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums pointer-coarse:top-0.5 pointer-coarse:right-0.5"
+              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5"
             >
               {count}
             </span>
@@ -1052,12 +1052,30 @@ export function SidebarRail({
   );
 }
 
-export const CONNECTION_TEXT: Record<Connection, string> = {
+const CONNECTION_TEXT: Record<Connection, string> = {
   connecting: 'Connecting…',
   connected: 'Connected',
   reconnecting: 'Connection lost, reconnecting. Work continues on the server.',
   offline: 'Offline, retrying. Work continues on the server.',
 };
+
+/** What the banner says on a phone, where the whole sentence takes two lines and an open sheet covers the second. */
+const CONNECTION_SHORT: Partial<Record<Connection, string>> = {
+  reconnecting: 'Reconnecting. Work continues.',
+  offline: 'Offline, retrying. Work continues.',
+};
+
+/** The connection's sentence in a banner, short on a phone. */
+export function ConnectionWords({ connection }: Readonly<{ connection: Connection }>) {
+  const short = CONNECTION_SHORT[connection];
+  if (!short) return CONNECTION_TEXT[connection];
+  return (
+    <>
+      <span className="sm:hidden">{short}</span>
+      <span className="max-sm:hidden">{CONNECTION_TEXT[connection]}</span>
+    </>
+  );
+}
 
 const CONNECTION_TONE = {
   connecting: 'warning',
@@ -2248,7 +2266,7 @@ export const Sidebar = memo(function Sidebar({
     <nav aria-label="Threads" className="flex h-full min-h-0 flex-col bg-rail text-body">
       {/* Flat on the rail, in the same 44px row and 36px box as the Thread header's bar (common BAR_ROW), so the two top rows line up. */}
       <header className={cn(BAR_ROW, '@container max-sm:h-auto max-sm:py-1')}>
-        <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 @max-[19rem]:gap-0 @max-[19rem]:px-0 @max-[16rem]:[&_button.size-7]:w-6 max-sm:h-auto max-sm:flex-wrap max-sm:py-1">
+        <div className="flex h-9 min-w-0 flex-1 items-center gap-0.5 pr-1 pl-1.5 @max-[19rem]:gap-0 @max-[19rem]:px-0 @max-[16rem]:[&_button.size-7]:w-6 max-sm:h-auto max-sm:flex-wrap max-sm:py-1 pointer-coarse:gap-x-3">
           <SidebarToggle
             id="sidebar-hide"
             activity={activity}
@@ -2303,7 +2321,7 @@ export const Sidebar = memo(function Sidebar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={searchKeys}
-            className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted"
+            className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge"
           />
         </div>
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this relays arrow keys and closes the search once one opens its Thread. */}
@@ -2355,13 +2373,13 @@ export const Sidebar = memo(function Sidebar({
           )}
         >
           <Dot tone={conn} className="mt-1.5" />
-          {CONNECTION_TEXT[connection]}
+          <ConnectionWords connection={connection} />
         </output>
       )}
       {/* Connection problems appear above. The footer keeps Settings, activity and the installed version. */}
       <footer className="flex shrink-0 flex-col gap-1 px-2 pb-2">
         <div className="fade-rule mx-1 mb-1" aria-hidden="true" />
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1 pointer-coarse:gap-2">
           <SettingsButton actions={actions} />
           <UsageButton side="top" onAddPrices={() => actions.onSettings('token-prices')} />
           <span className="flex-1" />

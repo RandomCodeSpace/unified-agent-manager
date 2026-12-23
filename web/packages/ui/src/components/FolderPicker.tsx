@@ -476,7 +476,7 @@ export function FolderPicker({
                 disabled={variant === 'project' && loading}
                 className={cn(
                   rowClass,
-                  'h-8 cursor-default py-0 pr-0 pl-2 outline-hidden pointer-coarse:h-11',
+                  'h-8 cursor-default py-0 pr-0 pl-2 outline-none pointer-coarse:h-11',
                   e.hidden && !sel && 'text-muted',
                   loading && 'opacity-60',
                 )}

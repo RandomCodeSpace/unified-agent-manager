@@ -13,7 +13,8 @@ import { itemClass, labelClass } from './ui/menu';
 import { Popover } from './ui/popover';
 import { Tip } from './ui/tooltip';
 
-const inputClass = 'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-muted';
+const inputClass =
+  'h-8 min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge pointer-coarse:h-11';
 
 /**
  * A Project as Search and New thread list it, in one 44px row: badge, name, and its folder on a muted second line.
@@ -397,7 +398,7 @@ function PaletteBody({
       inputValue={query}
       onInputValueChange={(v, d) => d.reason !== 'item-press' && setQuery(v)}
     >
-      <div className="flex items-center gap-1 px-2 py-1.5">
+      <div className="flex items-center gap-1 px-2 py-1.5 pointer-coarse:gap-2 pointer-coarse:py-0">
         <Button size="icon" aria-label="Close" className="text-muted" onClick={onClose}>
           <X />
         </Button>

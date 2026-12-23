@@ -59,7 +59,7 @@ export function Segmented({
       aria-invalid={invalid || undefined}
       style={vars}
       className={cn(
-        'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well pointer-coarse:h-11',
+        'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well forced-edge pointer-coarse:h-11',
         corner.sm,
         className,
       )}
@@ -68,7 +68,7 @@ export function Segmented({
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-4px)/var(--seg-n))] translate-x-[calc(100%*var(--seg-i))] bg-raised shadow-thumb transition-[translate,scale] duration-(--spring-base) ease-spring group-[:active:not([data-disabled])]/seg:scale-95 in-data-[theme=dark]:bg-fill-press',
+          'pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-4px)/var(--seg-n))] translate-x-[calc(100%*var(--seg-i))] bg-raised shadow-thumb transition-[translate,scale] duration-(--spring-base) ease-spring group-[:active:not([data-disabled])]/seg:scale-95 in-data-[theme=dark]:bg-fill-press forced-chosen',
           corner.xs,
         )}
       />
@@ -78,7 +78,8 @@ export function Segmented({
           value={it.value}
           disabled={it.disabled}
           className={cn(
-            'flex h-full cursor-pointer items-center justify-center px-2.5 text-center text-caption font-medium whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-checked:text-ink data-disabled:cursor-not-allowed data-disabled:opacity-45',
+            // 40px inside the track's padding: the hit area takes the track's whole 44px.
+            "relative flex h-full after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] cursor-pointer items-center justify-center px-2.5 text-center text-caption font-medium whitespace-nowrap text-muted hover:text-ink focus-visible:-outline-offset-2 data-checked:text-ink data-disabled:cursor-not-allowed data-disabled:opacity-45",
             corner.xs,
           )}
         >

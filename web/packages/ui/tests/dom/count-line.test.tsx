@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CountLine, statusLine, type WorkCounts } from '../../src/components/StatusLine';
 import { ApiContext } from '../../src/ApiContext';
-import { api, type SessionDetail, type Todo, type TodoView, type TurnTiming } from '../../src/api';
+import { api, type Interaction, type SessionDetail, type Todo, type TodoView, type TurnTiming } from '../../src/api';
 import { shownState } from '../../src/lib/tasks';
 
 afterEach(() => vi.useRealTimers());
@@ -81,7 +81,7 @@ test('the counts are plain text buttons, each only for what the column holds, an
   expect(names()).toEqual([
     'Todos, 3 of 6 done. Show them',
     'Agents, 3 running. Show them',
-    'Changes, 4 files, 96 added, 12 removed. Show them',
+    'Changes, +96 −12, 4 files. Show them',
     'Linked threads, 2, 1 waiting. Show them',
   ]);
   expect(screen.getByRole('button', { name: /^Todos/ }).textContent).toBe('Todos 3 of 6');
@@ -214,6 +214,127 @@ test('the live region speaks a turn start, a retry and a stop, at most one every
   view.rerender(draw(task({ state: 'cancelled', stop_reason: 'remote' })));
   act(() => vi.advanceTimersByTime(0));
   expect(region()).toBe('Stopped: remote command');
+});
+
+const ask = (extra: Partial<Interaction>): Interaction => ({
+  id: 'q1',
+  kind: 'question',
+  title: 'Question',
+  state: 'pending',
+  time: new Date(start).toISOString(),
+  questions: [
+    { id: 'answer', text: 'Which **format** should payouts use?\nThe folder is empty.', multiple: false, custom: true },
+  ],
+  ...extra,
+});
+const ended = { ...timing, state: 'completed', ended_at: new Date(start + 9000).toISOString() } as TurnTiming;
+
+test('the live region says once that the turn finished, also when a message was edited after it', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start);
+  const region = () => screen.getByRole('status').textContent;
+  const done = task({ state: 'completed', turn_timings: [ended] });
+  const view = render(draw(task()));
+  view.rerender(draw(done));
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Finished');
+  // Editing a message hides the line; closing the editor is not news.
+  view.rerender(draw(done, { hidden: true }));
+  view.rerender(draw(task({ state: 'idle', turn_timings: [ended] })));
+  expect(region()).toBe('');
+  view.rerender(draw(done));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
+  view.unmount();
+
+  // Finished when it mounts: nothing to announce. A turn that failed is announced by the transcript, and one your Deny ended did not finish.
+  const mounted = render(draw(done));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
+  const turn_timings = [{ ...ended, id: 'next' }];
+  for (const other of [{ state: 'failed' as const }, { state: 'completed' as const, denied: 'Write file' }]) {
+    mounted.rerender(draw(task({ ...other, turn_timings })));
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(region()).toBe('');
+  }
+});
+
+test('work that starts after the end is said at once, and again the next time', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start);
+  const region = () => screen.getByRole('status').textContent;
+  const done = task({ state: 'completed', turn_timings: [ended] });
+  const compacting = task({ turn_timings: [ended], compacting: true });
+  const view = render(draw(task()));
+  view.rerender(draw(done));
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Finished');
+  for (let run = 0; run < 2; run++) {
+    // A second after the turn's end, well inside the 5s: a short compaction would be over before the slot is free.
+    act(() => vi.advanceTimersByTime(1000));
+    view.rerender(draw(compacting));
+    act(() => vi.advanceTimersByTime(0));
+    expect(region()).toBe('Compacting the conversation');
+    view.rerender(draw(done));
+    act(() => vi.advanceTimersByTime(5000));
+    expect(region()).toBe('');
+  }
+});
+
+test('the live region says each request that waits on you once, at most one every 5s, and none that was there at load', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(start);
+  const region = () => screen.getByRole('status').textContent;
+  const waiting = (interactions: Interaction[], state: SessionDetail['state'] = 'awaiting_answer') =>
+    draw(
+      task({
+        state,
+        interactions,
+        turn_activity: {
+          phase: { kind: 'waiting', by: 'question', since: ended.started_at },
+        } as SessionDetail['turn_activity'],
+      }),
+      { working: false },
+    );
+  const write = ask({ id: 'p1', kind: 'permission', title: 'Write file', questions: undefined });
+  const view = render(draw(task()));
+  view.rerender(waiting([ask({})]));
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Needs answer: Which format should payouts use?');
+  // A permission ranks first, and waits for the slot.
+  view.rerender(waiting([ask({}), write], 'awaiting_permission'));
+  act(() => vi.advanceTimersByTime(4000));
+  expect(region()).toBe('');
+  act(() => vi.advanceTimersByTime(1000));
+  expect(region()).toBe('Needs permission: Write file');
+  // Back to the question, then to work: both were said, or never news.
+  view.rerender(waiting([ask({})]));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
+  view.rerender(draw(task()));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
+  // One that uam answers itself does not wait on you; a plan hides the line, and is said all the same.
+  view.rerender(waiting([ask({ id: 'p2', kind: 'permission', title: 'Fetch URL', auto: true })]));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
+  view.rerender(
+    draw(task({ interactions: [ask({ id: 'plan', kind: 'plan_review', title: 'Plan', questions: undefined })] }), {
+      hidden: true,
+    }),
+  );
+  act(() => vi.advanceTimersByTime(0));
+  expect(region()).toBe('Needs answer: Plan ready');
+  view.unmount();
+
+  // Two requests and a running turn were there at load: answering them in turn says none of it.
+  const loaded = render(waiting([ask({}), write], 'awaiting_permission'));
+  loaded.rerender(waiting([ask({})]));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
+  loaded.rerender(draw(task()));
+  act(() => vi.advanceTimersByTime(10_000));
+  expect(region()).toBe('');
 });
 
 const rows = (extra: Partial<Todo>[] = []): Todo[] =>

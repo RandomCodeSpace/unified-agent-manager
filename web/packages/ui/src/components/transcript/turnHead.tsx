@@ -66,10 +66,15 @@ export function TurnShell({
 }
 
 /** The end line's row (DESIGN.md turn end): one caption row, never wrapped; what does not fit is cut, never moved. */
-const END = 'flex h-6 min-w-0 max-w-full items-center gap-2 text-caption tabular-nums text-muted whitespace-nowrap';
+const END =
+  'flex h-6 min-w-0 max-w-full items-center gap-2 pointer-coarse:gap-3.5 text-caption tabular-nums text-muted whitespace-nowrap';
 /** A ghost `xs` Button inside the end line, kept to the caption line's 20px; its hit area reaches past the line. */
 const LINE_BUTTON =
   '-mx-1 h-5 min-w-0 gap-1 px-1 font-normal text-muted hover:text-ink aria-expanded:text-ink pointer-coarse:after:-inset-y-3 [&_svg]:size-3';
+
+/** The button over the end line's words; on a coarse pointer 44px high, and out to the pane's edge, so a line of only "<1s" is wide enough. */
+const LINE_HIT =
+  'absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:inset-y-[calc(50%-22px)] pointer-coarse:-left-3';
 
 /** A turn's length for its end line: "12s", "4m 10s", then whole minutes from ten minutes on ("28m"). */
 export function lineDuration(timing: TurnTiming | undefined): string | null {
@@ -308,7 +313,7 @@ export const TurnHead = memo(
                 aria-label={`${said.join(', ')}${said.length ? '. ' : ''}Show this turn's details`}
                 // It lies over the line, so the line's tips are its own.
                 title={[early?.sentence, at && `Ended ${dateTime(at)}`].filter(Boolean).join('\n') || undefined}
-                className="absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:-inset-y-2.5"
+                className={LINE_HIT}
                 onClick={toggle}
               />
             )}
@@ -597,7 +602,7 @@ export function TurnStatus({
               aria-expanded={open}
               aria-controls={open ? id : undefined}
               aria-label={`${said}. Show this turn's details`}
-              className="absolute -inset-x-1 inset-y-0 rounded-sm pointer-coarse:-inset-y-2.5"
+              className={LINE_HIT}
               onClick={() => setOpen((o) => !o)}
             />
           )}

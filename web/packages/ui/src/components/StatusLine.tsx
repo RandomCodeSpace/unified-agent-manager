@@ -21,8 +21,9 @@ import {
   type RefObject,
 } from 'react';
 import { sameOutsideTranscript } from '../state';
-import { ATTENTION, LIVE, readOnly, type Retry, type SessionDetail } from '../api';
+import { ATTENTION, LIVE, readOnly, type Interaction, type Retry, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
+import { lineCountsText } from '../lib/cost';
 import { retryWords, stopWords } from '../lib/stop';
 import { backgroundCommands, commandRunning, subagentName } from '../lib/subagents';
 import { fusionStep, reviews } from '../lib/fusion';
@@ -30,6 +31,7 @@ import { todoCue, type TodoCue } from '../lib/todos';
 import { READ_TOOLS, awaitsUser, doing, duration, isSubagentCall, uamToolWord } from '../lib/transcript';
 import { isRealUserTurn, openCall, turnState } from '../lib/turnState';
 import { STATE_LABELS } from './common';
+import { asked } from './WaitingLine';
 import { Diff } from './WorkColumn';
 import { useSheetRequest, useStopConfirming, useSubagentIndex, type SheetTo } from './Subagents';
 const SubagentSheetBody = lazy(() => import('./SubagentSheet').then((m) => ({ default: m.SubagentSheetBody })));
@@ -285,9 +287,8 @@ export const CountLine = memo(
     const plain = given?.kind === 'working' && !given.retry && !given.background;
     const line = (plain && ended) || (given ?? ended);
     const timing = session.turn_timings?.at(-1);
-    // The live region still says a turn started; the line itself draws only what is exceptional.
-    const spoken = hidden ? null : line;
-    const cue = useCue(spoken, timing?.id ?? '');
+    // The live region says a turn started, asked or finished; the line itself draws only what is exceptional.
+    const cue = useCue(hidden ? null : line, session, timing?.id ?? '');
     const shown = hidden ? null : exceptional(line);
     const row = useRef<HTMLDivElement>(null);
     const { todos, agents, changes, links } = showCounts && !hidden ? counts : NO_COUNTS;
@@ -311,7 +312,7 @@ export const CountLine = memo(
     return (
       <>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          {spoken ? cue : ''}
+          {cue}
         </div>
         {/* Over the transcript's foot: only what it draws takes a press. */}
         <div
@@ -366,7 +367,7 @@ export const CountLine = memo(
                       id="changes-link"
                       type="button"
                       className={COUNT}
-                      aria-label={`Changes, ${plural(changes.files, 'file')}${changes.known ? `, ${changes.additions} added, ${changes.deletions} removed` : ''}. Show them`}
+                      aria-label={`Changes, ${changes.known ? `${lineCountsText(changes.additions, changes.deletions)}, ` : ''}${plural(changes.files, 'file')}. Show them`}
                       onClick={(e) => onOpen('changes', e.currentTarget)}
                     >
                       Changes{' '}
@@ -770,7 +771,9 @@ export function SubagentRetry({
 /** At most one announcement this often; the latest waits for the slot. */
 const CUE_MS = 5000;
 
-function cueOf(line: Line | null, turnId: string): [key: string, words: string] {
+type Cue = [key: string, words: string];
+
+function lineCue(line: Line | null, session: SessionDetail, turnId: string): Cue {
   if (line?.kind === 'working') {
     if (line.compacting) return [`compacting ${turnId}`, 'Compacting the conversation'];
     if (line.retry) return [`retry ${line.retry.count} ${line.retry.at}`, retryWords(line.retry).cue];
@@ -779,37 +782,56 @@ function cueOf(line: Line | null, turnId: string): [key: string, words: string] 
   }
   if (line?.kind === 'stopped') return [`stop ${turnId}`, line.short];
   if (line?.kind === 'ended') return [`ended ${line.id}`, `${line.name} ${line.how}`];
+  // The transcript announces a turn that failed; one your Deny ended did not finish.
+  if (!line && session.state === 'completed' && !session.denied) return [`finished ${turnId}`, STATE_LABELS.completed];
   return ['', ''];
+}
+
+/** All the region could say of what is on screen, what it says now first: a request that waits on you (a permission before a question), else the line. */
+function cuesOf(line: Line | null, session: SessionDetail, turnId: string): Cue[] {
+  const permission = (i: Interaction) => i.kind === 'permission';
+  const asks = session.interactions
+    .filter(awaitsUser)
+    .sort((a, b) => Number(permission(b)) - Number(permission(a)))
+    .map((i): Cue => {
+      const words = permission(i)
+        ? `${STATE_LABELS.awaiting_permission}: ${i.title}`
+        : `${STATE_LABELS.awaiting_answer}: ${asked(i)}`;
+      return [`asks ${i.id}`, words];
+    });
+  return [...asks, lineCue(line, session, turnId)];
 }
 
 /**
  * What the live region says: a turn starting, compaction, a retry of the main agent's call, a todo
- * row done ("3 of 7 done") or blocked ("Blocked: …"), and a stop, each once, at most one every 5s.
+ * row done ("3 of 7 done") or blocked ("Blocked: …"), a request that waits on you, a stop and a turn
+ * that finished, each once, at most one every 5s (work that starts after the end does not wait).
  * Never the clock or the intent, and nothing for what was already on screen when the line mounted.
  */
-function useCue(line: Line | null, turnId: string): string {
-  const [key, words] = cueOf(line, turnId);
+function useCue(line: Line | null, session: SessionDetail, turnId: string): string {
+  const cues = cuesOf(line, session, turnId);
+  const [key, words] = cues[0];
+  const over = key === `finished ${turnId}`;
   const spoken = useRef<Set<string> | null>(null);
-  if (spoken.current === null) spoken.current = new Set([key]);
+  if (spoken.current === null) spoken.current = new Set(cues.map(([k]) => k));
   const last = useRef(0);
   const [said, setSaid] = useState({ key, text: '' });
+  // Once the line moved on the region empties, unspoken, so the next words are a change.
+  if (said.key !== key) setSaid({ key, text: '' });
   useEffect(() => {
     const seen = spoken.current!;
-    if (!key) {
-      seen.clear();
-      return;
-    }
-    if (seen.has(key)) return;
+    // The work is over: what starts next is news, though the same words were said before, and it does not wait.
+    if (over) for (const old of seen) if (old !== key) seen.delete(old);
+    if (!key || seen.has(key)) return;
     const timer = window.setTimeout(
       () => {
         seen.add(key);
-        last.current = Date.now();
+        last.current = over ? 0 : Date.now();
         setSaid({ key, text: words });
       },
       Math.max(0, last.current + CUE_MS - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [key, words]);
-  // Once the line moved on the region empties, unspoken, so the next words are a change.
-  return said.key === key ? said.text : '';
+  }, [key, words, over]);
+  return said.text;
 }

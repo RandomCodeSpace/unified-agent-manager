@@ -764,16 +764,16 @@ const STATUS_TONE: Record<string, string> = {
 function StatusLetter({ status }: Readonly<{ status: string }>) {
   const letter = statusLetter(status);
   return (
+    // A sign, not a word of the row: drawn by the style, so the row's text is its name's.
     <span
       aria-hidden="true"
       title={status}
+      data-letter={letter}
       className={cn(
-        'w-3 shrink-0 text-center font-mono text-code-sm font-semibold',
+        'w-3 shrink-0 text-center font-mono text-code-sm font-semibold before:content-[attr(data-letter)]',
         STATUS_TONE[letter] ?? 'text-muted',
       )}
-    >
-      {letter}
-    </span>
+    />
   );
 }
 
@@ -1021,7 +1021,7 @@ function OpenFile({
             </Tip>
           )}
           {/* Viewed, Open and the menu wrap as one group, so "⋯" never lands on a line alone. */}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2 pointer-coarse:gap-5">
             <div className="flex shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1 hover:bg-fill-hover pointer-coarse:min-h-11">
               <Checkbox
                 id={viewedId}
@@ -1514,7 +1514,7 @@ function renderHunk(
       <tr key={`h${hi}`} className="hunk">
         <td colSpan={3}>
           {notes?.revert || notes?.open ? (
-            <span className="sticky left-3 flex items-center gap-2 pr-3 font-sans">
+            <span className="sticky left-3 z-[1] flex items-center gap-2 pr-3 font-sans pointer-coarse:py-2">
               <span className="w-0 min-w-0 flex-1 truncate">
                 {skipped > 0
                   ? `${skipped} unchanged ${skipped === 1 ? 'line' : 'lines'}`
@@ -1579,6 +1579,8 @@ function renderHunk(
           ? { side: 'old', line: left, code: text }
           : null;
     const open = anchor && notes?.open;
+    // A phone has room for one number column: the new number, and on a removed line its old one.
+    const number = right === '' && left !== '' ? <span className="sm:hidden">{left}</span> : right;
     const label = anchor && `Comment on ${anchor.side === 'old' ? 'removed line' : 'line'} ${anchor.line}`;
     rows.push(
       <tr
@@ -1586,7 +1588,7 @@ function renderHunk(
         className={cn(cls, open && 'group/row cursor-pointer')}
         onClick={open ? () => open(anchor) : undefined}
       >
-        <td className="num">{left}</td>
+        <td className="num max-sm:hidden">{left}</td>
         <td className="num">
           {open ? (
             <button
@@ -1601,14 +1603,14 @@ function renderHunk(
               <svg
                 aria-hidden="true"
                 viewBox="0 0 24 24"
-                className="size-3 text-file-link opacity-0 group-hover/row:opacity-100 group-focus-visible/line:opacity-100"
+                className="size-3 text-file-link opacity-0 max-sm:hidden group-hover/row:opacity-100 group-focus-visible/line:opacity-100"
               >
                 <use href={`#${notes.glyph}`} />
               </svg>
-              {right}
+              {number}
             </button>
           ) : (
-            right
+            number
           )}
         </td>
         <td className="code-cell">

@@ -10,7 +10,7 @@ import { corner } from './button';
  * (in-place rename), md 32, lg 36 (forms, the DESIGN.md default); md and lg reach 44px on a coarse pointer.
  */
 export const inputVariants = cva(
-  `w-full min-w-0 ${corner.sm} bg-fill text-ink shadow-well placeholder:text-muted enabled:hover:bg-fill-strong focus-visible:shadow-[inset_0_0_0_1px_var(--color-hairline)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus enabled:focus-visible:bg-raised aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-error)] disabled:cursor-not-allowed disabled:opacity-45`,
+  `w-full min-w-0 ${corner.sm} bg-fill text-ink shadow-well placeholder:text-muted enabled:hover:bg-fill-strong focus-visible:shadow-[inset_0_0_0_1px_var(--color-hairline)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus enabled:focus-visible:bg-raised aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-error)] disabled:cursor-not-allowed disabled:opacity-45 forced-edge`,
   {
     variants: {
       size: {

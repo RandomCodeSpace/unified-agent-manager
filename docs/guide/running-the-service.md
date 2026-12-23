@@ -51,7 +51,9 @@ disconnect.
 Reopen the [[guide/getting-started#Connect from Windows|SSH tunnel]]
 if needed and return to the same URL. Opening the UAM address without a
 Thread in it, as the installed app does, returns to the view this browser
-showed last. The page catches up without sending a prompt. It retries stalled connections automatically. If
+showed last. The page catches up without sending a prompt. It retries stalled connections automatically.
+While the connection is down, a line at the top says so. On a phone it
+reads **Reconnecting. Work continues.** If
 updates keep stalling, check for proxy buffering. HTTPS uses event
 streams. Plain HTTP tries WebSockets first and falls back to event
 streams, which can exhaust the browser's connection limit across tabs.

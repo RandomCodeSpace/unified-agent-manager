@@ -526,7 +526,7 @@ function CustomModels({
             </Button>
           </div>
           {p.models.map((m) => (
-            <div key={m.model_id} className="flex min-h-8 items-center gap-2 pl-3">
+            <div key={m.model_id} className="flex min-h-8 items-center gap-2 pl-3 pointer-coarse:min-h-11">
               <span className="min-w-0 flex-1 truncate text-ui text-ink" title={`${p.name}/${m.model_id}`}>
                 {m.display_name || m.model_id}
                 {m.display_name && m.display_name !== m.model_id && (
