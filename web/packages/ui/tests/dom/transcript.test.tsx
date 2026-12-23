@@ -2643,10 +2643,10 @@ describe('turn card', () => {
     fireEvent.click(view.getByRole('button', { name: /Show the steps so far$/ }));
     const details = () => view.container.querySelector('[data-turn-details]') as HTMLElement;
     const parts = () => [...details().querySelectorAll('p:first-child > span')].map((p) => p.textContent);
-    expect(parts()).toEqual(['1 thought', '·1 command']);
+    expect(parts()).toEqual(['1 thought·', '1 command']);
     // Each item the stream brings shows in the same render: the count grows, the running call is a step.
     view.rerender(draw([thought, ran, failed, running]));
-    expect(parts()).toEqual(['1 thought', '·1 command', '·1 failed: --- FAIL: TestRedraw (0.01s)']);
+    expect(parts()).toEqual(['1 thought·', '1 command·', '1 failed: --- FAIL: TestRedraw (0.01s)']);
     expect(details().querySelector('p:first-child > span:last-child')!.className).toContain('text-error');
     expect(view.getByText('go vet ./...', { exact: false })).toBeTruthy();
   });

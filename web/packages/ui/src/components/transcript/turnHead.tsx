@@ -497,12 +497,13 @@ function TurnFacts({
             const reason = p.tone === 'error' ? ownerReason(p.reason) : undefined;
             return (
               <span key={k} className={cn(p.tone === 'error' && 'text-error')}>
-                {k > 0 && (
-                  <span aria-hidden="true" className="mr-1.5 text-faint">
+                {reason ? `${p.text}: ${reason}` : p.text}
+                {/* After a part, not before the next: a wrapped line starts with its words. */}
+                {k < summary.parts.length - 1 && (
+                  <span aria-hidden="true" className="ml-1.5 text-faint">
                     ·
                   </span>
                 )}
-                {reason ? `${p.text}: ${reason}` : p.text}
               </span>
             );
           })}

@@ -144,7 +144,7 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   const why = failed ? firstErrorLine(t?.output) : '';
   if (why) result.push({ text: why, tone: 'error' });
   const asked = n === ASK_TOOL ? questionOf(t, undefined, live)?.outcome : undefined;
-  if (asked && asked !== 'pending') result.push({ text: asked === 'none' ? 'not answered' : asked, tone: 'attention' });
+  if (asked && asked !== 'pending') result.push({ text: asked === 'none' ? 'not answered' : asked, tone: 'muted' });
   else if (t?.status === 'stopped') result.push({ text: 'stopped', tone: 'muted' });
   else if (!live && openCall(t?.status)) result.push({ text: 'no result', tone: 'muted' });
   const mark = decided && approvalMark(decided);
@@ -152,11 +152,12 @@ export function callWords(item: Item, live: boolean, approvals?: Interaction[], 
   if (mark)
     result.push({
       text: machine ? `${mark.word === 'auto' ? 'auto' : 'review'}-approved` : mark.word,
-      tone: machine ? 'muted' : 'attention',
+      // Decided, so it asks nothing any more: `attention` is for what waits on you.
+      tone: 'muted',
     });
   // A call a person decided on, one that failed or one that returned images stands alone: its words are its own.
   const fold = w.fold && t?.status === 'completed' && !failed && !mark && !item.images?.length ? w.fold : undefined;
-  return { ...w, fold, result, tone: failed ? 'error' : (mark && !machine) || asked ? 'attention' : 'muted' };
+  return { ...w, fold, result, tone: failed ? 'error' : 'muted' };
 }
 
 /** A step of the timeline (its `end` not finite when unrecorded): one entry, a folded run of same-kind calls, the time between two steps, or the cap's "N earlier steps". */

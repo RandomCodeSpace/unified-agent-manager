@@ -521,7 +521,7 @@ function StepThought({ item, streaming, edge }: Readonly<{ item: Item; streaming
   );
 }
 
-/** A decided request or settled question as a step: its title, its first line and the outcome word in `attention`, the full resolution in its tooltip. */
+/** A decided request or settled question as a step: its title, its first line and the outcome word, muted as nothing waits, the full resolution in its tooltip. */
 function StepDecided({
   interaction,
   at = interaction.time,
@@ -536,7 +536,7 @@ function StepDecided({
     .map((l) => l.trim())
     .find(Boolean);
   return (
-    <StepFrame at={at} icon={<Icon aria-hidden="true" />} iconClass="text-attention" edge={edge} dur={dur} title={full}>
+    <StepFrame at={at} icon={<Icon aria-hidden="true" />} iconClass="text-muted" edge={edge} dur={dur} title={full}>
       <div className="flex min-h-6 min-w-0 items-center text-caption max-sm:flex-col max-sm:items-start pointer-coarse:min-h-11">
         <span className="min-w-0 truncate text-body">{interaction.title}</span>
         <span className="min-w-0 truncate pl-[0.3em] max-sm:pl-0">
@@ -546,7 +546,7 @@ function StepDecided({
               {detail}{' '}
             </span>
           )}
-          <span className="text-attention">
+          <span className="text-muted">
             <span className="text-faint">· </span>
             {word}
           </span>
@@ -606,7 +606,7 @@ export function Timeline({
       case 'gap':
         return (
           <StepGap key={row.key} you={row.you}>
-            · {formatMs(row.ms)} {row.you ? 'waiting on you' : 'model'}
+            {formatMs(row.ms)} {row.you ? 'waiting on you' : 'model'}
           </StepGap>
         );
       case 'more':
