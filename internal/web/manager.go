@@ -19,6 +19,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
 // Provider call bounds. Each derives from the service context, never from an
@@ -118,10 +119,6 @@ type Manager struct {
 	// referenceScans bounds concurrent reference scans (references.go).
 	referenceScans chan struct{}
 
-	// surfaceMu serializes uam_surface calls' changes to the Threads'
-	// surfaces files (surface.go).
-	surfaceMu sync.Mutex
-
 	// timeSplits caches each journal's model/local time split.
 	timeSplits timeSplitCache
 	// projectMu serializes Project changes, Task creation's final write and
@@ -147,7 +144,7 @@ type Manager struct {
 	// settings match. It is never taken while holding mu.
 	settingsMu sync.Mutex
 	// recent shares RecentWorkdirs' store reads between concurrent callers;
-	// pins the shown pinned charts of every Project, for storedPins.
+	// pins the pinned charts of every Project, for the charts package.
 	recent sharedReads[[]string]
 	pins   sharedReads[map[string][]store.WebChart]
 
@@ -321,8 +318,6 @@ type Manager struct {
 	usageHome          string            // set by RunDaemon before Start; empty disables local discovery
 	ownPort            string            // guarded by mu; this service's port and public hosts (never_auto.go)
 	ownHosts           []string
-	// chartRuns bounds pinned chart refreshes (chart_pins.go).
-	chartRuns chartRuns
 	// routines is the routine scheduler (routines.go).
 	routines routineState
 	// backups is the backup or restore under way and the passphrase tries
@@ -521,7 +516,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.askAgainLocked(name)
 	}
 	for id, p := range cfg.WebProjects {
-		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: shownPins(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
+		m.projects[id] = &Project{ID: p.ID, Name: loadedName(p.Name, p.Dir), Dir: p.Dir, CreatedAt: p.CreatedAt, Badge: Badge(p.Badge), Charts: charts.Shown(p.Charts), BranchLink: loadedBranchLink(p.BranchLink), OutputStyle: p.OutputStyle, Skills: p.Skills, directories: p.Directories, BranchPrefix: loadedBranchPrefix(p.BranchPrefix, ""), CheckCommand: loadedCommand(p.CheckCommand), SetupCommand: loadedCommand(p.SetupCommand), Scratch: p.Scratch, specSetupDismissed: p.SpecSetupDismissed, specSuggest: p.SpecSuggest, StepAgents: loadedStepAgents(p.StepAgents), SpecsRepo: clonedSpecsRepo(p.SpecsRepo), SpecsRepoNote: p.SpecsRepoNote}
 		m.projects[id].image = images[id]
 		if p.Scratch {
 			m.projects[id].Unavailable = scratchUnavailable

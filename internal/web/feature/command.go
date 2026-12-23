@@ -1,0 +1,63 @@
+package feature
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
+)
+
+// Shell is the shell that runs the owner's commands: $SHELL when it is an
+// absolute path to an executable, else FallbackShell.
+func Shell() (string, error) {
+	if shell := os.Getenv("SHELL"); execpath.ValidateAbsoluteExecutable(shell) == nil {
+		return shell, nil
+	}
+	return FallbackShell()
+}
+
+// FallbackShell is bash, else sh, from fixed system directories.
+func FallbackShell() (string, error) {
+	if bash, err := execpath.Resolve("bash"); err == nil {
+		return bash, nil
+	}
+	return execpath.Resolve("sh")
+}
+
+// Environ is the service's environment less uam's own variables, some of
+// which are keys, for the commands uam runs.
+func Environ() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "UAM_") })
+}
+
+// CommandEnv is Environ for the commands uam runs without a terminal, with
+// git and pagers kept from prompting.
+func CommandEnv() []string {
+	return append(Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "NO_COLOR=1", "TERM=dumb", "GH_PROMPT_DISABLED=1")
+}
+
+// ExitCode is a command's exit status, or 128 plus the signal that ended it,
+// as shells report it.
+func ExitCode(state *os.ProcessState) int {
+	if state == nil {
+		return -1
+	}
+	if status, ok := state.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal())
+	}
+	return state.ExitCode()
+}
+
+// KeepTail is buf with p added at its end, cut to the last limit bytes. It
+// reuses buf's memory.
+func KeepTail(buf, p []byte, limit int) []byte {
+	if len(p) >= limit {
+		return append(buf[:0], p[len(p)-limit:]...)
+	}
+	if over := len(buf) + len(p) - limit; over > 0 {
+		buf = buf[:copy(buf, buf[over:])]
+	}
+	return append(buf, p...)
+}

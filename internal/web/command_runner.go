@@ -18,8 +18,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // The web terminal (docs/reference/web-design-notes.md, "Web terminal (opt-in)"): while Settings →
@@ -456,21 +456,15 @@ func fullRunes(b []byte) int {
 	return len(b)
 }
 
-// terminalShell is $SHELL when it is an absolute path to an executable, else
-// bash, else sh, from fixed system directories.
-func terminalShell() (string, error) {
-	if shell := os.Getenv("SHELL"); execpath.ValidateAbsoluteExecutable(shell) == nil {
-		return shell, nil
-	}
-	return fallbackShell()
-}
+func terminalShell() (string, error) { return feature.Shell() }
 
-func fallbackShell() (string, error) {
-	if bash, err := execpath.Resolve("bash"); err == nil {
-		return bash, nil
-	}
-	return execpath.Resolve("sh")
-}
+func fallbackShell() (string, error) { return feature.FallbackShell() }
+
+// commandEnv is the environment of the Terminal's commands.
+func commandEnv() []string { return feature.Environ() }
+
+// chartEnv is the environment of the check, secret and chart commands.
+func chartEnv() []string { return feature.CommandEnv() }
 
 // endGroup sends SIGTERM to the shell's process group, and SIGKILL when the
 // shell has not exited within commandKillWait, then waits until the shell is
@@ -493,14 +487,4 @@ func endGroup(pid int, exited <-chan struct{}) {
 	<-exited
 }
 
-// exitCode is the shell's exit status, or 128 plus the signal that ended
-// it, as shells report it.
-func exitCode(state *os.ProcessState) int {
-	if state == nil {
-		return -1
-	}
-	if status, ok := state.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		return 128 + int(status.Signal())
-	}
-	return state.ExitCode()
-}
+func exitCode(state *os.ProcessState) int { return feature.ExitCode(state) }

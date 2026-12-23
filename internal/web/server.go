@@ -397,9 +397,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}/diff", s.handleItemDiff)
 	mux.HandleFunc("GET /api/sessions/{id}/subagents/{agent_id}/history", s.handleHistoryPage)
 	s.m.features.routes(mux)
-	s.chartRoutes(mux)
 	s.artifactRoutes(mux)
-	s.surfaceRoutes(mux)
 	s.messageRoutes(mux)
 	s.routineRoutes(mux)
 	s.assistRoutes(mux)
@@ -589,20 +587,7 @@ func writeFailure(w http.ResponseWriter, err error) { feature.WriteFailure(w, er
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(r.Body)
-	if err := dec.Decode(v); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
-			return false
-		}
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
-		return false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
-		return false
-	}
-	return true
+	return feature.Decode(w, dec, v)
 }
 
 // decodeOptionalBody is decodeBody for a body that may be empty, which

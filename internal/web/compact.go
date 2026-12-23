@@ -14,6 +14,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/toolargs"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 const compactRepresentation = "compact-v1"
@@ -186,7 +187,7 @@ func projectItem(it agentapi.Item) compactItem {
 				paths = []string{tool.Declaration.Path}
 			}
 		}
-		projected := compactTool{ToolCall: tool, HasInput: tool.Input != "", HasOutput: tool.Output != "", DisplayArg: arg, Path: path, FilePaths: paths, ShellID: shellID(&tool), BudgetStopped: budgetStopped(&tool), SurfaceID: createdSurface(&tool)}
+		projected := compactTool{ToolCall: tool, HasInput: tool.Input != "", HasOutput: tool.Output != "", DisplayArg: arg, Path: path, FilePaths: paths, ShellID: shellID(&tool), BudgetStopped: budgetStopped(&tool), SurfaceID: cards.CreatedBy(&tool)}
 		if commandTools[strings.ToLower(tool.Name)] && (tool.Status == agentapi.ToolCompleted || tool.Status == agentapi.ToolFailed) && !it.Clipped && !strings.Contains(tool.Output, truncatedMarker) && len(commandChecks(toolCommand(&tool))) > 0 {
 			if counts := countsOf(tool.Output); counts != nil {
 				projected.Tests = &compactTestCounts{Passed: counts.passed, Failed: counts.failed}

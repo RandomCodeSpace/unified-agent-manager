@@ -1,4 +1,4 @@
-// uam's own tool the agent calls: uam_surface (internal/web/surface.go).
+// uam's own tool the agent calls: uam_surface (internal/web/cards).
 import { conversation, expect, lastUserText, send, startThread, test, threadState } from './harness';
 import passed from '../packages/ui/tests/dom/fixtures/connected/pipeline-passed.json' with { type: 'json' };
 import failed from '../packages/ui/tests/dom/fixtures/connected/pipeline-failed.json' with { type: 'json' };

@@ -1,13 +1,11 @@
 package web
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +19,9 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // uam_create_task starts a Task in a Project or the Project of a folder.
@@ -132,8 +133,8 @@ type createTaskArgs struct {
 // taskToolsLocked is the Manager's hostTools: owner approvals, launch, add project and, while
 // the owner's setting is on, uam_run_with_secret (secret_run.go) unless
 // spawned (that tool or a routine's run created the Task), uam_chart
-// (charts.go), uam_publish (artifacts.go), uam_surface (surface.go) and the
-// uam read tool.
+// (charts), uam_publish (artifacts.go), uam_surface (cards) and the uam
+// read tool.
 // CallTool dispatches by tool name. The caller holds mu.
 func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostTool, func(context.Context, agentapi.HostToolCall) agentapi.HostToolResult) {
 	var tools []agentapi.HostTool
@@ -146,16 +147,16 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 	if m.settings.ThreadMessages {
 		tools = append(tools, sendTool)
 	}
-	tools = append(tools, chartTool, publishTool, surfaceTool, uamTool)
+	tools = append(tools, charts.Tool, publishTool, cards.Tool, uamTool)
 	return tools, func(ctx context.Context, call agentapi.HostToolCall) agentapi.HostToolResult {
 		switch {
 		case call.Name == uamToolName:
 			return m.uamCall(ctx, taskID, call)
-		case call.Name == chartToolName:
+		case call.Name == charts.ToolName:
 			return m.chartCall(ctx, taskID, call)
 		case call.Name == publishToolName:
 			return m.publishCall(ctx, taskID, call)
-		case call.Name == surfaceToolName:
+		case call.Name == cards.ToolName:
 			return m.surfaceCall(ctx, taskID, call)
 		case call.Name == approvalTool.Name && !spawned:
 			return m.approvalCall(ctx, taskID, call)
@@ -176,41 +177,16 @@ func (m *Manager) taskToolsLocked(taskID string, spawned bool) ([]agentapi.HostT
 // while it ran.
 var errTaskEnded = errors.New("the thread was settled or archived, so this call was discarded")
 
-// decodeToolArgs decodes a call's JSON object into v, refusing unknown
-// arguments as the schemas do.
-func decodeToolArgs(raw json.RawMessage, v any) error {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		raw = json.RawMessage("{}")
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return newError(http.StatusBadRequest, "invalid arguments: %s", strings.TrimPrefix(err.Error(), "json: "))
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return newError(http.StatusBadRequest, "invalid arguments: one JSON object is expected")
-	}
-	return nil
-}
+func decodeToolArgs(raw json.RawMessage, v any) error { return feature.DecodeToolArgs(raw, v) }
 
-// toolSchema is a strict JSON Schema object of the given properties.
 func toolSchema(required []string, props map[string]any) map[string]any {
-	if required == nil {
-		required = []string{}
-	}
-	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+	return feature.ToolSchema(required, props)
 }
 
-func stringProp(desc string) map[string]any {
-	return map[string]any{"type": "string", "description": desc}
-}
+func stringProp(desc string) map[string]any { return feature.StringProp(desc) }
 
 func enumProp(desc string, values ...string) map[string]any {
-	return map[string]any{"type": "string", "enum": values, "description": desc}
-}
-
-func listProp(desc string, items map[string]any) map[string]any {
-	return map[string]any{"type": "array", "items": items, "description": desc}
+	return feature.EnumProp(desc, values...)
 }
 
 // taskCall is one host tool call of a Task in progress: cancel ends it, and

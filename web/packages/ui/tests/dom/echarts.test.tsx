@@ -449,7 +449,7 @@ const examples: Record<string, EChartsOption> = {
 // Each drawing loads only the chart types it uses (EChart.tsx), so every type the service accepts
 // must draw here: the examples are exactly chartOptionSeries.
 test('the examples cover every series type the service accepts', () => {
-  const source = readFileSync(join(import.meta.dirname, '../../../../../internal/web/chart_options.go'), 'utf8');
+  const source = readFileSync(join(import.meta.dirname, '../../../../../internal/web/charts/options.go'), 'utf8');
   const accepted = /var chartOptionSeries = \[\]string\{([^}]*)\}/.exec(source)?.[1] ?? '';
   expect(Object.keys(examples).sort()).toEqual([...accepted.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort());
 });

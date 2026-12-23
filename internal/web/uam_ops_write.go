@@ -92,7 +92,7 @@ func (m *Manager) uamWrite(ctx context.Context, id string, in uamRequest) (strin
 			return m.uamUnpin(id, caller.project, args.CallID)
 		}
 		// An agent's pin is a snapshot: a command it kept would run later on the owner's Refresh, outside every guard.
-		pin, err := m.PinChart(id, args.CallID, false)
+		pin, err := m.features.charts.Pin(id, args.CallID, false)
 		if err != nil {
 			return "", err
 		}
@@ -132,19 +132,11 @@ func budgetTightens(b store.Budget, spent, credits, quotaPercent float64) error 
 
 // uamUnpin unpins a chart the caller pinned from its own Thread.
 func (m *Manager) uamUnpin(id, project, callID string) (string, error) {
-	pins, err := m.storedPins(project)
+	pin, err := m.features.charts.UnpinCall(project, id, callID)
 	if err != nil {
 		return "", err
 	}
-	for _, p := range pins {
-		if p.TaskID == id && p.CallID == callID {
-			if err := m.UnpinChart(project, p.ID); err != nil {
-				return "", err
-			}
-			return uamJSON(map[string]any{"unpinned_id": p.ID})
-		}
-	}
-	return "", errors.New("no chart of this thread with that call_id is pinned")
+	return uamJSON(map[string]any{"unpinned_id": pin})
 }
 
 // uamPutAway settles or archives a Thread the caller started, refused with

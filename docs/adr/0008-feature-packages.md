@@ -6,8 +6,10 @@ status: current
 topics: [adr, architecture, web, features, settings]
 covers:
   - internal/web/features.go
+  - internal/web/charts/
   - internal/web/feature/
   - internal/web/search/
+  - internal/web/cards/
 ---
 
 # ADR 0008: Feature packages and one declaration per setting
@@ -65,7 +67,7 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 | Stop | `Stop(ctx context.Context)`, called in `shutdown` before the providers stop (`manager.go:712`) | Terminal |
 | Settings | `SettingsChanged(on bool)`, called after the save, without `m.mu` | Terminal |
 | Folder claim | `Core.HoldFolder(dir string) (release func(), err error)` | Terminal |
-| Browser event | `Core.Broadcast(name string, frame feature.Frame)`; the core sets the number | Backups |
+| Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages, `Core.Broadcast(frame feature.Frame)` for all; the core sets the number | Cards, Backups |
 | Saved state | `Core.ChangePins(project string, change func(*[]store.WebChart) error) error`: one part of the file, never the file; `change` runs without `m.mu` | Charts |
 
 ### The lock
@@ -218,9 +220,9 @@ released. "Lines" is code plus tests.
 | 7 | `Provider.Configure` | `agentapi`, `provider_settings.go`, adapter | 250 | provider settings tests, adapter tests | 2 |
 | 8 | Other interface merges | `agentapi`, adapter, 12 callers | 400 | context, MCP, account and history tests | 7 |
 | 9 | Check of TypeScript fields | one Go test | 150 | the test | - |
-| 10 | Charts | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
-| 11 | Spec set-up | `specsetup/` | 2,092 + 1,603 | spec set-up, extension, issue and suggestion tests | 1 |
-| 12 | Agent cards | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
+| 10 | Charts (done) | `charts/` | 1,240 + 619 | chart and agent tool tests | 1, saved-data work |
+| 11 | Spec set-up (stopped, see "Step 11") | `specsetup/` | 1,380 + 1,603 | spec set-up, extension, issue and suggestion tests | 6, a Utility call |
+| 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 5, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
@@ -229,6 +231,26 @@ first. Do not start 2, 4, 6 or 10 before the open work on the same files is merg
 
 **Where work can stop with a gain.** After 1: a new feature can start in its own package. After 2: one boolean
 needs four files. After 5: the largest separate state is out of `m.mu`. After 8: 32 interfaces.
+
+## Step 11
+
+Step 11 was started and stopped before code moved: it needs more of the core than this document says. Spec
+set-up uses 106 objects of `internal/web`. Agent cards use 39 and charts use 45. The 2,092 lines in the first
+table include `specs_shell.go` (712 lines). That file reads shell commands for the git guard, and only the
+guards use it, so it stays.
+
+| Part | What it needs of the core | Proposal |
+|---|---|---|
+| Check of a Thread | The conversation, its operation lock and its generation; it can close the conversation | Stays: it changes a Thread, not a Project |
+| Start from an issue | Private parts of the GitLab client: origin, program, token, limits | Leaves after step 6, as a user of that library |
+| Suggestions | One Utility call: daily limit, log, job slot, and the count that a stop waits for | Leaves when the core has one method for such a call |
+| Extensions | The specs repo, and the record of the suggestions | Leaves together with the suggestions |
+| Set-up | The specs repo, and the answer of `ProjectSpec` | Leaves together with the extensions: they share one lock |
+
+The last three parts are about 970 lines. They need a `Core` of about 12 methods: `Context`, `Now`,
+`Settings`, `Project`, `Projects`, `Threads`, `SpecsRepo`, `State`, `OfferSetup`, `ChangeSuggest`,
+`RemoteHost` and `AskUtility`. Eleven of them copy a value or do one whole action. `AskUtility` is a new part of
+the boundary, and other users of the Utility model can use it too. Decide on it first.
 
 ## What the proof showed
 

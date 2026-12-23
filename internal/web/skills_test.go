@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 func TestBuiltinSkillsHaveFrontmatter(t *testing.T) {
@@ -154,29 +156,12 @@ func TestInstalledSurfaceCatalog(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(dir, "uam", "references", "surfaces.md"))
 	noErr(t, err)
 	catalog := string(data)
-	for source, text := range map[string]string{"tool description": surfaceTool.Description, "installed reference": catalog} {
+	for source, text := range map[string]string{"tool description": cards.Tool.Description, "installed reference": catalog} {
 		if !strings.Contains(text, "Do not track your own work in a card") || !strings.Contains(text, "`todos`") {
 			t.Errorf("%s must leave the agent's progress to the native todo list", source)
 		}
 	}
-	for name, spec := range surfaceCatalog {
-		_, line, found := strings.Cut(catalog, "\n- "+name+" ")
-		if !found {
-			t.Errorf("missing component %s", name)
-			continue
-		}
-		line, _, _ = strings.Cut(line, "\n")
-		for i, prop := range spec.props {
-			key := prop
-			if i >= spec.req {
-				key += "?"
-			}
-			if values := surfaceEnums[name+"."+prop]; len(values) > 0 {
-				key += "=" + strings.Join(values, "|")
-			}
-			if !slices.Contains(strings.Fields(line), key) {
-				t.Errorf("missing %s.%s in installed reference", name, key)
-			}
-		}
+	if !strings.Contains(catalog, cards.ComponentHelp()) {
+		t.Error("the installed reference does not list the components")
 	}
 }

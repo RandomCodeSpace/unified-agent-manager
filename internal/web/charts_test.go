@@ -1,12 +1,15 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/charts"
 )
 
 // chartTask creates a Task in mode in a new Project and returns it, its
@@ -28,25 +32,21 @@ func chartTask(t *testing.T, m *Manager, prov *agenttest.Provider, mode string) 
 
 func chartCall(t *testing.T, conv *agenttest.Conversation, callID, args string) agentapi.HostToolResult {
 	t.Helper()
-	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: chartToolName, CallID: callID, Arguments: json.RawMessage(args)})
+	res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: charts.ToolName, CallID: callID, Arguments: json.RawMessage(args)})
 	noErr(t, err)
 	return res
 }
 
 // storeChart stores c as the chart the Task taskID drew with the call
 // callID, as an earlier uam_chart did for a command chart.
-func storeChart(t *testing.T, m *Manager, taskID, callID string, c Chart) {
+func storeChart(t *testing.T, m *Manager, taskID, callID string, c charts.Chart) {
 	t.Helper()
-	noErr(t, writePrivateJSON(m.uploadRoot(), m.chartFile(taskID, callID), c))
+	sum := sha256.Sum256([]byte(callID))
+	noErr(t, writePrivateJSON(m.uploadRoot(), filepath.Join(m.taskUploadDir(taskID), charts.Dir, hex.EncodeToString(sum[:16])+".json"), c))
 }
 
-// commandChart is a chart an earlier uam drew from spec's command, run in dir.
-func commandChart(t *testing.T, spec ChartSpec, dir string) Chart {
-	t.Helper()
-	data, err := readChart(context.Background(), spec, dir, chartInput{})
-	noErr(t, err)
-	return Chart{ChartSpec: spec, ChartData: data}
-}
+// pinCap is how many charts a Project keeps.
+const pinCap = 12
 
 func pinCount(m *Manager, projectID string) int {
 	for _, p := range m.Projects() {
@@ -86,10 +86,10 @@ func TestPinnedChartsConcurrentCallsShareReads(t *testing.T) {
 	}()
 	<-held
 	const callers = 10
-	results := make(chan []PinnedChart, callers)
+	results := make(chan []charts.PinnedChart, callers)
 	for range callers {
 		go func() {
-			list, err := m.PinnedCharts(project)
+			list, err := m.features.charts.Pinned(project)
 			if err != nil {
 				t.Error(err)
 			}
@@ -120,10 +120,10 @@ func TestPinnedChartsConcurrentCallsShareReads(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := m.PinnedCharts(project); err != nil || len(got) != 2 || got[1].Title != "Second" {
+	if got, err := m.features.charts.Pinned(project); err != nil || len(got) != 2 || got[1].Title != "Second" {
 		t.Fatalf("pinned after a write = %+v, %v", got, err)
 	}
-	if _, err := m.PinnedCharts(mustUUID(t)); err != errProjectNotFound {
+	if _, err := m.features.charts.Pinned(mustUUID(t)); err != errProjectNotFound {
 		t.Fatalf("unknown project = %v", err)
 	}
 }
@@ -139,7 +139,7 @@ func TestUnshownPinsNeitherCountNorFill(t *testing.T) {
 	}
 	if err := st.Update(func(cfg *store.Config) error {
 		p := cfg.WebProjects[task.ProjectID]
-		for range maxPinnedCharts {
+		for range pinCap {
 			p.Charts = append(p.Charts, store.WebChart{ID: mustUUID(t), Title: "From a newer uam", Kind: "radar", X: "a", Y: []string{"b"}, Command: "true", Format: "csv"})
 		}
 		cfg.WebProjects[task.ProjectID] = p
@@ -147,7 +147,7 @@ func TestUnshownPinsNeitherCountNorFill(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.PinChart(task.ID, "call-1", true); err != nil {
+	if _, err := m.features.charts.Pin(task.ID, "call-1", true); err != nil {
 		t.Fatalf("pin = %v", err)
 	}
 	if n := pinCount(m, task.ProjectID); n != 1 {
@@ -155,11 +155,11 @@ func TestUnshownPinsNeitherCountNorFill(t *testing.T) {
 	}
 	// Reading leaves what is stored as it was, the unshown pins included.
 	for range 2 {
-		if list, err := m.PinnedCharts(task.ProjectID); err != nil || len(list) != 1 {
+		if list, err := m.features.charts.Pinned(task.ProjectID); err != nil || len(list) != 1 {
 			t.Fatalf("pinned = %+v, %v", list, err)
 		}
 	}
-	if cfg, err := st.Load(); err != nil || len(cfg.WebProjects[task.ProjectID].Charts) != maxPinnedCharts+1 || cfg.WebProjects[task.ProjectID].Charts[0].Kind != "radar" {
+	if cfg, err := st.Load(); err != nil || len(cfg.WebProjects[task.ProjectID].Charts) != pinCap+1 || cfg.WebProjects[task.ProjectID].Charts[0].Kind != "radar" {
 		t.Fatalf("stored pins = %+v, %v", cfg.WebProjects[task.ProjectID].Charts, err)
 	}
 	noErr(t, m.Shutdown(context.Background()))
@@ -168,207 +168,111 @@ func TestUnshownPinsNeitherCountNorFill(t *testing.T) {
 	}
 }
 
-// A chart an earlier uam drew from a command keeps it only on the owner's
-// pin. The owner's Refresh runs it again in the Project folder without the
-// model, at most once a minute; opening the Project's charts runs nothing.
-func TestOwnerPinOfACommandChartRunsOnlyOnRefresh(t *testing.T) {
+func TestEChartsSafeModeInlineAndRoutes(t *testing.T) {
 	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	task, conv, dir := chartTask(t, m, prov, "yolo")
-	writeFile(t, filepath.Join(dir, "rows.csv"), "day,commits,files\n09-01,3,1\n09-02,5,4\n09-03,0,0\n")
-	storeChart(t, m, task.ID, "call-1", commandChart(t, ChartSpec{Title: "Commits per day", Kind: "line", X: "day", Y: []string{"commits", "files"}, Command: "cat rows.csv", Format: "csv"}, dir))
-	sends := len(conv.Sends())
-	chart, err := m.TaskChart(task.ID, "call-1")
-	if err != nil || chart.Command != "cat rows.csv" || !slices.Equal(chart.Labels, []string{"09-01", "09-02", "09-03"}) ||
-		len(chart.Series) != 2 || !slices.Equal(chart.Series[1].Values, []float64{1, 4, 0}) || chart.PinnedID != "" {
-		t.Fatalf("chart = %+v, %v", chart, err)
-	}
-
-	pin, err := m.PinChart(task.ID, "call-1", true)
-	if err != nil || pin.Command != "cat rows.csv" || !pin.ByOwner || pin.ProjectID != task.ProjectID || !slices.Equal(pin.Labels, chart.Labels) {
-		t.Fatalf("pin = %+v, %v", pin, err)
-	}
-	if again, err := m.PinChart(task.ID, "call-1", true); err != nil || again.ID != pin.ID {
-		t.Fatalf("pinning again = %+v, %v", again, err)
-	}
-	if chart, _ := m.TaskChart(task.ID, "call-1"); chart.PinnedID != pin.ID {
-		t.Fatalf("pinned id = %q", chart.PinnedID)
-	}
-	if n := pinCount(m, task.ProjectID); n != 1 {
-		t.Fatalf("project charts = %d", n)
-	}
-
-	writeFile(t, filepath.Join(dir, "rows.csv"), "day,commits,files\n09-01,3,1\n09-02,5,4\n09-03,2,2\n09-04,7,3\n")
-	if _, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false); statusOf(err) != 429 || !strings.Contains(err.Error(), "less than a minute") {
-		t.Fatalf("refresh within a minute = %v", err)
-	}
-	m.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
-	got, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false)
-	if err != nil || len(got.Labels) != 4 || got.Series[0].Values[3] != 7 || got.Error != "" {
-		t.Fatalf("refresh = %+v, %v", got, err)
-	}
-	writeFile(t, filepath.Join(dir, "rows.csv"), "day,commits,files\n09-01,1,1\n")
-	m.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
-	if got, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, true); err != nil || len(got.Labels) != 4 {
-		t.Fatalf("opening the charts after an hour = %+v, %v; want the rows as they were", got, err)
-	}
-	if len(conv.Sends()) != sends {
-		t.Fatalf("a refresh reached the model: %q", conv.Sends())
-	}
-
-	// A failing refresh keeps the last good rows and says why.
-	writeFile(t, filepath.Join(dir, "rows.csv"), "day,commits,files\n09-01,x,1\n")
-	m.now = func() time.Time { return time.Now().Add(3 * time.Hour) }
-	if got, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false); err != nil || len(got.Labels) != 4 || !strings.Contains(got.Error, `commits is "x", not a number`) {
-		t.Fatalf("a failed refresh = %+v, %v", got, err)
-	}
-	if list, err := m.PinnedCharts(task.ProjectID); err != nil || len(list) != 1 || list[0].Error == "" {
-		t.Fatalf("pinned = %+v, %v", list, err)
-	}
-
-	noErr(t, m.UnpinChart(task.ProjectID, pin.ID))
-	if list, err := m.PinnedCharts(task.ProjectID); err != nil || len(list) != 0 || pinCount(m, task.ProjectID) != 0 {
-		t.Fatalf("after unpin = %+v, %v", list, err)
-	}
-	if _, err := os.Stat(m.pinFile(pin.ID)); !os.IsNotExist(err) {
-		t.Fatalf("the rows outlived the pin: %v", err)
-	}
-}
-
-// A pin stored with a command but not by the owner's Pin (an agent's pin
-// from before, which recorded no maker) shows its last rows as a snapshot:
-// neither Refresh nor opening the charts runs it.
-func TestStoredPinNotByTheOwnerNeverRuns(t *testing.T) {
-	t.Parallel()
-	m, _, st := newTestManager(t)
-	dir := t.TempDir()
-	project := addProject(t, m, dir)
-	marker := filepath.Join(dir, "ran")
-	id := mustUUID(t)
-	if err := st.Update(func(cfg *store.Config) error {
-		p := cfg.WebProjects[project]
-		p.Charts = append(p.Charts, store.WebChart{ID: id, Title: "Agent pin", Kind: "bar", X: "k", Y: []string{"v"},
-			Command: "touch " + marker + "; printf 'k,v\\na,1\\n'", Format: "csv", PinnedAt: time.Now()})
-		cfg.WebProjects[project] = p
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	noErr(t, writePrivateJSON(filepath.Dir(m.pinRoot()), m.pinFile(id), pinData{ChartData: ChartData{Labels: []string{"old"}, Series: []ChartSeries{{Name: "v", Values: []float64{2}}}}}))
-	list, err := m.PinnedCharts(project)
-	if err != nil || len(list) != 1 || list[0].Command != "" || list[0].Format != "" || list[0].ByOwner || !slices.Equal(list[0].Labels, []string{"old"}) {
-		t.Fatalf("pinned = %+v, %v", list, err)
-	}
-	if _, err := m.RefreshChart(context.Background(), project, id, false); statusOf(err) != 409 {
-		t.Fatalf("refresh = %v, want the snapshot refusal", err)
-	}
-	if got, err := m.RefreshChart(context.Background(), project, id, true); err != nil || !slices.Equal(got.Labels, []string{"old"}) {
-		t.Fatalf("opening = %+v, %v", got, err)
+	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	task, conv, dir := chartTask(t, ts.m, ts.prov, "safe")
+	marker := filepath.Join(dir, "command-ran")
+	res := chartCall(t, conv, "refused", fmt.Sprintf(`{"title":"Pie","kind":"echarts","command":"touch %s","format":"json"}`, marker))
+	if !res.Failed || !strings.Contains(res.Text, "runs no commands") {
+		t.Fatalf("safe command = %+v", res)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("the stored pin's command ran")
+		t.Fatal("command ran in Safe mode")
+	}
+	res = chartCall(t, conv, "invalid-zoom", `{"title":"Pie","kind":"echarts","options":{"series":[{"type":"pie","data":[1]}],"dataZoom":[null]}}`)
+	if !res.Failed || !strings.Contains(res.Text, "dataZoom") {
+		t.Fatalf("malformed zoom accepted: %+v", res)
+	}
+	res = chartCall(t, conv, "inline", `{"title":"Pie","kind":"echarts","options":{"series":[{"type":"pie","data":[{"name":"private chart data","value":17}]}]}}`)
+	if res.Failed || strings.Contains(res.Text, "private chart data") {
+		t.Fatalf("inline options = %+v", res)
+	}
+	path := "/api/sessions/" + task.ID + "/chart?call=inline"
+	if w := ts.do(http.MethodGet, path, ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated chart = %d", w.Code)
+	}
+	w := ts.do(http.MethodGet, path, "", withCookie(ts))
+	var got charts.Chart
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || got.Kind != "echarts" || len(got.Options) == 0 || got.Labels == nil || got.Series == nil {
+		t.Fatalf("chart route = %d %s, %v", w.Code, w.Body, err)
+	}
+	w = ts.do(http.MethodPost, "/api/sessions/"+task.ID+"/chart/pin", `{"call_id":"inline"}`, withCookie(ts))
+	var pin charts.PinnedChart
+	if err := json.Unmarshal(w.Body.Bytes(), &pin); err != nil || w.Code != http.StatusOK || !bytes.Equal(pin.Options, got.Options) {
+		t.Fatalf("pin route = %d %s, %v", w.Code, w.Body, err)
+	}
+	if _, err := ts.m.features.charts.Refresh(context.Background(), task.ProjectID, pin.ID, false); statusOf(err) != http.StatusConflict {
+		t.Fatalf("snapshot refresh = %v", err)
+	}
+	// The Pin route is the owner's: it keeps the command of a chart an earlier uam drew from one.
+	storeChart(t, ts.m, task.ID, "earlier", charts.Chart{ChartSpec: charts.ChartSpec{Title: "Pie", Kind: "echarts", Command: "cat options.json", Format: "json"}, ChartData: got.ChartData})
+	w = ts.do(http.MethodPost, "/api/sessions/"+task.ID+"/chart/pin", `{"call_id":"earlier"}`, withCookie(ts))
+	if err := json.Unmarshal(w.Body.Bytes(), &pin); err != nil || w.Code != http.StatusOK || pin.Command != "cat options.json" {
+		t.Fatalf("owner pin of a command chart = %d %s, %v", w.Code, w.Body, err)
 	}
 }
 
-// uam_chart runs no command in any mode: the agent runs it with its shell
-// tool, where the owner's rules apply, and passes the rows. Inline rows
-// make a chart that pins as a snapshot that never re-runs.
-func TestChartRefusesACommandAndTakesRows(t *testing.T) {
+// The routes of the pinned charts, with the real service: the Project's count
+// follows a pin and an unpin, and a refresh runs in the Project's folder.
+func TestPinnedChartRoutes(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{Assets: frameAssets()})
+	task, _, dir := chartTask(t, ts.m, ts.prov, "safe")
+	writeFile(t, filepath.Join(dir, "rows.csv"), "k,v\na,1\nb,2\n")
+	storeChart(t, ts.m, task.ID, "c1", charts.Chart{ChartSpec: charts.ChartSpec{Title: "Rows", Kind: "bar", X: "k", Y: []string{"v"}, Command: "cat rows.csv", Format: "csv"},
+		ChartData: charts.ChartData{Labels: []string{"a"}, Series: []charts.ChartSeries{{Name: "v", Values: []float64{1}}}}})
+	pin, err := ts.m.features.charts.Pin(task.ID, "c1", true)
+	noErr(t, err)
+	if n := pinCount(ts.m, task.ProjectID); n != 1 {
+		t.Fatalf("project charts = %d, want 1", n)
+	}
+	list := "/api/projects/" + task.ProjectID + "/charts"
+	auth := withCookie(ts)
+	if body := ts.want(t, http.StatusOK, http.MethodGet, list, "", auth).Body.String(); !strings.Contains(body, `{"charts":[{"id":"`+pin.ID+`"`) || !strings.Contains(body, `"labels":["a"]`) {
+		t.Fatalf("charts = %s", body)
+	}
+	ts.want(t, http.StatusNotFound, http.MethodGet, "/api/projects/"+mustUUID(t)+"/charts", "", auth)
+	if body := ts.want(t, http.StatusOK, http.MethodPost, list+"/"+pin.ID+"/refresh", `{"auto":true}`, auth).Body.String(); !strings.Contains(body, `"labels":["a"]`) {
+		t.Fatalf("opening the charts = %s, want the rows as they were", body)
+	}
+	if body := ts.want(t, http.StatusOK, http.MethodPost, list+"/"+pin.ID+"/refresh", `{}`, auth).Body.String(); !strings.Contains(body, `"labels":["a","b"]`) {
+		t.Fatalf("refresh = %s", body)
+	}
+	ts.want(t, http.StatusTooManyRequests, http.MethodPost, list+"/"+pin.ID+"/refresh", `{}`, auth)
+	ts.want(t, http.StatusNoContent, http.MethodDelete, list+"/"+pin.ID, "", auth)
+	ts.want(t, http.StatusNotFound, http.MethodDelete, list+"/"+pin.ID, "", auth)
+	if n := pinCount(ts.m, task.ProjectID); n != 0 {
+		t.Fatalf("project charts after an unpin = %d, want 0", n)
+	}
+	if _, err := (core{ts.m}).ProjectDir(mustUUID(t)); err != errProjectNotFound {
+		t.Fatalf("the folder of an unknown Project = %v", err)
+	}
+}
+
+// A chart whose Thread was deleted while it was drawn leaves no folder.
+func TestChartOfADeletedThread(t *testing.T) {
 	t.Parallel()
 	m, prov, _ := newTestManager(t)
-	for _, mode := range []string{"yolo", "safe"} {
-		task, conv, workdir := chartTask(t, m, prov, mode)
-		marker := filepath.Join(workdir, "ran")
-		for i, args := range []string{
-			fmt.Sprintf(`{"title":"t","kind":"bar","x":"k","y":"v","command":"touch %s; echo k,v","format":"csv"}`, marker),
-			fmt.Sprintf(`{"title":"t","kind":"bar","x":"k","y":"v","command":"touch %s; echo k,v"}`, marker),
-			fmt.Sprintf(`{"title":"t","kind":"echarts","command":"touch %s","format":"json"}`, marker),
-		} {
-			id := fmt.Sprint("c", i)
-			if res := chartCall(t, conv, id, args); !res.Failed || !strings.Contains(res.Text, "runs no commands") || !strings.Contains(res.Text, "shell tool") {
-				t.Fatalf("%s: a command = %+v", mode, res)
-			}
-			if _, err := m.TaskChart(task.ID, id); statusOf(err) != 404 {
-				t.Fatalf("%s: a refused call left a chart: %v", mode, err)
-			}
-		}
-		if _, err := os.Stat(marker); !os.IsNotExist(err) {
-			t.Fatalf("%s: the command ran", mode)
-		}
+	task, _, _ := chartTask(t, m, prov, "safe")
+	c := core{m}
+	noErr(t, c.ThreadWritten(task.ID))
+	if _, err := m.Archive(task.ID); err != nil {
+		t.Fatal(err)
 	}
-	task, conv, _ := chartTask(t, m, prov, "safe")
-	res := chartCall(t, conv, "c2", `{"title":"Lines per file type","kind":"bar","x":"ext","y":"lines","data":[{"ext":"go","lines":1200},{"ext":"ts","lines":"800"}]}`)
-	if res.Failed || !strings.Contains(res.Text, "from 2 rows") {
-		t.Fatalf("inline rows = %+v", res)
+	noErr(t, m.Delete(task.ID))
+	dir := c.ThreadDir(task.ID)
+	noErr(t, os.MkdirAll(filepath.Join(dir, charts.Dir), 0o700))
+	if err := c.ThreadWritten(task.ID); statusOf(err) != http.StatusNotFound {
+		t.Fatalf("a deleted Thread's write = %v", err)
 	}
-	pin, err := m.PinChart(task.ID, "c2", true)
-	if err != nil || pin.Command != "" || !slices.Equal(pin.Series[0].Values, []float64{1200, 800}) {
-		t.Fatalf("pin = %+v, %v", pin, err)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the deleted Thread's folder: %v", err)
 	}
-	if _, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, false); statusOf(err) != 409 {
-		t.Fatalf("refreshing a snapshot = %v", err)
+	if _, err := m.features.charts.Chart(task.ID, "c1"); statusOf(err) != http.StatusNotFound {
+		t.Fatalf("a deleted Thread's chart = %v", err)
 	}
-	if got, err := m.RefreshChart(context.Background(), task.ProjectID, pin.ID, true); err != nil || got.ID != pin.ID {
-		t.Fatalf("opening a snapshot = %+v, %v", got, err)
-	}
-}
-
-// A pinned chart's command that fails, prints too much or prints no usable
-// rows gives the reason, which a refresh keeps beside the last rows.
-func TestChartCommandOutputRefusals(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	for _, tc := range []struct{ y, command, format, want string }{
-		{"n", `printf 'k,v\na,1\n'`, "csv", `no field "n"; their fields are: k, v`},
-		{"v", "echo oops >&2; exit 3", "csv", "exit status 3: oops"},
-		{"v", "head -c 1100000 /dev/zero", "csv", "more than 1024 KiB"},
-		{"v", "echo '[1,'", "json", "not a JSON array of objects"},
-		{"v", "true", "json", "no rows"},
-	} {
-		spec := ChartSpec{Title: "t", Kind: "bar", X: "k", Y: []string{tc.y}, Command: tc.command, Format: tc.format}
-		if _, err := readChart(context.Background(), spec, dir, chartInput{}); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("command %q: %v; want %q", tc.command, err, tc.want)
-		}
-	}
-}
-
-// Bad input is refused with a message the model can act on.
-func TestChartRefusals(t *testing.T) {
-	t.Parallel()
-	m, prov, _ := newTestManager(t)
-	_, conv, _ := chartTask(t, m, prov, "yolo")
-	many := make([]string, maxChartRows+1)
-	for i := range many {
-		many[i] = fmt.Sprintf(`{"k":"%d","v":1}`, i)
-	}
-	for _, tc := range []struct{ args, want string }{
-		{`{"title":"t","kind":"pie","x":"k","y":["v"],"data":[{"k":"a","v":1}]}`, "kind must be line or bar"},
-		{`{"title":"","kind":"bar","x":"k","y":["v"],"data":[{"k":"a","v":1}]}`, "title is required"},
-		{`{"title":"t","kind":"bar","x":"k","y":["v"]}`, "pass the rows as data"},
-		{`{"title":"t","kind":"bar","x":"k","y":["v"],"command":"echo","format":"csv","data":[]}`, "runs no commands"},
-		{`{"title":"t","kind":"bar","x":"k","y":["a","b","c","d","e"],"data":[{"k":"a"}]}`, "at most 4 series"},
-		{`{"title":"t","kind":"bar","x":"k","y":["v"],"data":[{"k":"a","v":1},{"k":"a","v":2}]}`, "same x value \"a\""},
-		{`{"title":"t","kind":"bar","x":"k","y":["v"],"data":[{"k":"a","v":"many"}]}`, `row 1: v is "many", not a number`},
-		{`{"title":"t","kind":"bar","x":"k","y":["v"],"data":[` + strings.Join(many, ",") + `]}`, "501 rows; a chart takes at most 500"},
-		{`{"title":"t\u0007","kind":"bar","x":"k","y":["v"],"data":[{"k":"a","v":1}]}`, "control character"},
-	} {
-		if res := chartCall(t, conv, "bad", tc.args); !res.Failed || !strings.Contains(res.Text, tc.want) {
-			t.Errorf("uam_chart %.80s = %+v; want %q", tc.args, res, tc.want)
-		}
-	}
-}
-
-// JSON output is an array of objects or one object per line; numbers may
-// be strings, and x values may be numbers.
-func TestChartReadsJSONOutput(t *testing.T) {
-	t.Parallel()
-	spec := ChartSpec{Title: "t", Kind: "line", X: "n", Y: []string{"v"}, Command: "x", Format: "json"}
-	for _, out := range []string{`[{"n":1,"v":2.5},{"n":2,"v":"3"}]`, "{\"n\":1,\"v\":2.5}\n{\"n\":2,\"v\":\"3\"}\n"} {
-		rows, fields, err := parseChartOutput("json", []byte(out))
-		noErr(t, err)
-		labels, series, err := chartRows(spec, rows, fields)
-		if err != nil || !slices.Equal(labels, []string{"1", "2"}) || !slices.Equal(series[0].Values, []float64{2.5, 3}) {
-			t.Fatalf("%q: %q %+v %v", out, labels, series, err)
-		}
+	if err := c.ChangePins(mustUUID(t), nil); err != errProjectNotFound {
+		t.Fatalf("pinning to an unknown Project = %v", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Per-session memory bounds. Provider output is untrusted and unbounded; the
@@ -27,7 +28,7 @@ const (
 	maxAnswerBytes      = 64 << 10
 	maxSubagents        = 200
 	maxItemAttachments  = 50
-	maxToolCallID       = 256
+	maxToolCallID       = feature.MaxCallID
 	maxDeclarationCards = 128
 )
 

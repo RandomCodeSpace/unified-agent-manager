@@ -13,6 +13,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/spectools"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/cards"
 )
 
 // View opens a session's conversation lazily for a viewer and waits a bounded
@@ -107,7 +108,7 @@ func (m *Manager) finishOpeningLocked(s *webSession) {
 // provider's tool search (HostTool.OnDemand) instead of adding their
 // definitions to every request.
 // See docs/guide/copilot.md "MCP servers".
-var onDemandTools = map[string]bool{createTaskToolName: true, addProjectToolName: true, publishToolName: true, surfaceToolName: true, secretTool.Name: true}
+var onDemandTools = map[string]bool{createTaskToolName: true, addProjectToolName: true, publishToolName: true, cards.ToolName: true, secretTool.Name: true}
 
 // withHostToolsLocked adds the host tools of s, req's Task, when there are
 // any, the built-in skills and the compaction threshold to req. The caller

@@ -1,4 +1,6 @@
-package web
+// Package charts keeps the charts that agents draw with uam_chart, and those
+// pinned to a Project.
+package charts
 
 import (
 	"bytes"
@@ -25,8 +27,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/atomicfile"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // uam_chart is the host tool through which a Task shows the owner a line or
@@ -35,10 +39,11 @@ import (
 // guard applies. The model gets a short summary. The chart, rows included,
 // is kept with the Task and the browser draws it. A chart a Task drew before
 // may hold a command; only the owner's Pin keeps it for Refresh
-// (chart_pins.go).
+// (pins.go).
 
 const (
-	chartToolName  = "uam_chart"
+	// ToolName is the tool that draws a chart.
+	ToolName       = "uam_chart"
 	maxChartRows   = 500
 	maxChartSeries = 4
 	// Text limits, in runes; maxChartCommand is in bytes.
@@ -52,15 +57,16 @@ const (
 	chartTimeout   = 30 * time.Second
 	maxChartOutput = 1 << 20
 	chartErrTail   = 1 << 10
-	// chartsDir holds a Task's charts in its upload directory, and the
+	// Dir holds a Task's charts in its upload directory, and the
 	// pinned charts' rows beside sessions.json.
-	chartsDir = "charts"
+	Dir = "charts"
 )
 
 const chartReply = "The chart and its rows appear inline. Skip captions, repeated values and duplicate tables. Add text only for requested analysis, a separate copy the owner asked for, or an important caveat."
 
-var chartTool = agentapi.HostTool{
-	Name: chartToolName,
+// Tool is uam_chart as a Thread's conversation registers it.
+var Tool = agentapi.HostTool{
+	Name: ToolName,
 	Description: "Show the owner a chart in this conversation; their browser draws it. " +
 		chartReply + " " +
 		"uam runs no command for a chart: compute the rows with your shell tool, aggregated to what the chart shows, and pass them as `data`; you get back a short summary (row count, ranges). " +
@@ -69,19 +75,54 @@ var chartTool = agentapi.HostTool{
 		"For tabular ECharts data, prefer one dataset.source with named dimensions and an explicit sourceHeader so the same data can be inspected as a sortable, filterable table. " +
 		"Do not pass x, y or data with echarts. Options are bounded JSON only: no JavaScript, external images, maps, custom series, toolbox or force layouts. " +
 		"Use Mermaid for graphs and trees. Animations are disabled. The owner can pin the chart to the project as a snapshot of its rows.",
-	Parameters: toolSchema([]string{"title", "kind"}, map[string]any{
-		"title":   stringProp(fmt.Sprintf("What the chart shows, up to %d characters, e.g. \"Commits per day, September\".", maxChartTitle)),
-		"kind":    enumProp("line for a trend, bar to compare categories, echarts for other standard 2D chart families.", "line", "bar", "echarts"),
-		"x_label": stringProp(fmt.Sprintf("The x axis title, up to %d characters.", maxChartLabel)),
-		"y_label": stringProp(fmt.Sprintf("The y axis title, up to %d characters.", maxChartLabel)),
-		"x":       stringProp("Required for line/bar: the field holding each row's x value, a CSV column or JSON object key. Rows keep their order."),
-		"y": listProp(fmt.Sprintf("Required for line/bar: the fields holding the numbers, one series each, 1 to %d.", maxChartSeries),
+	Parameters: feature.ToolSchema([]string{"title", "kind"}, map[string]any{
+		"title":   feature.StringProp(fmt.Sprintf("What the chart shows, up to %d characters, e.g. \"Commits per day, September\".", maxChartTitle)),
+		"kind":    feature.EnumProp("line for a trend, bar to compare categories, echarts for other standard 2D chart families.", "line", "bar", "echarts"),
+		"x_label": feature.StringProp(fmt.Sprintf("The x axis title, up to %d characters.", maxChartLabel)),
+		"y_label": feature.StringProp(fmt.Sprintf("The y axis title, up to %d characters.", maxChartLabel)),
+		"x":       feature.StringProp("Required for line/bar: the field holding each row's x value, a CSV column or JSON object key. Rows keep their order."),
+		"y": feature.ListProp(fmt.Sprintf("Required for line/bar: the fields holding the numbers, one series each, 1 to %d.", maxChartSeries),
 			map[string]any{"type": "string"}),
-		"data": listProp("Required for line/bar: the rows, objects holding the x and y fields.", map[string]any{"type": "object"}),
+		"data": feature.ListProp("Required for line/bar: the rows, objects holding the x and y fields.", map[string]any{"type": "object"}),
 		"options": map[string]any{"type": "object", "description": "For kind echarts only: an Apache ECharts option object with 1 to 32 series. Use line, bar, scatter, heatmap, pie (including donut), boxplot, treemap or sankey. Use Mermaid for graphs and trees. " +
 			fmt.Sprintf("The whole call, options included, is at most %d KiB of JSON; at most 32 levels and 20000 JSON values. ", agentapi.MaxHostToolArguments>>10) + "Use explicit axes/coordinates. No maps, custom series, external assets or JavaScript."},
 	}),
 }
+
+// Core is what charts need of the service.
+type Core interface {
+	Now() time.Time
+	// DataDir is the folder that holds the service's saved files.
+	DataDir() string
+	// ThreadDir is the folder that holds what uam keeps for a Thread.
+	ThreadDir(id string) string
+	// Thread is a Thread uam has; any other is not found.
+	Thread(id string) (feature.Thread, error)
+	// StartCall ties a tool call to its Thread, which must be active: the
+	// context ends when the Thread is settled or archived. end must run when
+	// the call returns.
+	StartCall(ctx context.Context, id string) (call context.Context, end func(), err error)
+	// ThreadWritten ends a write to ThreadDir: it sends frames to the
+	// Thread's pages. If the Thread was deleted meanwhile, it removes the
+	// folder again and answers not found.
+	ThreadWritten(id string, frames ...feature.Frame) error
+	// ProjectDir is the folder of a Project; any other is not found.
+	ProjectDir(id string) (string, error)
+	// Pins are the charts saved with a Project, oldest first.
+	Pins(projectID string) ([]store.WebChart, error)
+	// ChangePins changes the charts saved with a Project and tells the pages
+	// how many of them Shown counts. An error of change saves nothing.
+	ChangePins(projectID string, change func(*[]store.WebChart) error) error
+}
+
+// Feature draws the Threads' charts and keeps the pinned ones.
+type Feature struct {
+	core Core
+	runs chartRuns
+}
+
+// New builds the charts over core.
+func New(core Core) *Feature { return &Feature{core: core} }
 
 // ChartSpec is what a chart shows and where its rows come from: Command,
 // when set (a chart drawn before uam_chart dropped it, or a pin of one),
@@ -214,7 +255,7 @@ func (c ChartSpec) check() error {
 // and inline data.
 func chartFromArgs(raw json.RawMessage) (ChartSpec, chartInput, error) {
 	var in chartArgs
-	if err := decodeToolArgs(raw, &in); err != nil {
+	if err := feature.DecodeToolArgs(raw, &in); err != nil {
 		return ChartSpec{}, chartInput{}, err
 	}
 	if in.Command != "" || in.Format != "" {
@@ -377,7 +418,7 @@ func chartValue(v any) (float64, error) {
 	case string:
 		var err error
 		if f, err = strconv.ParseFloat(strings.TrimSpace(v), 64); err != nil {
-			return 0, fmt.Errorf("is %q, not a number", clipRunes(v, 20))
+			return 0, fmt.Errorf("is %q, not a number", displaytext.Clip(v, 20))
 		}
 	case nil:
 		return 0, errors.New("is missing")
@@ -388,18 +429,6 @@ func chartValue(v any) (float64, error) {
 		return 0, errors.New("must be a finite number")
 	}
 	return f, nil
-}
-
-// commandEnv is the service's environment less uam's own variables, some of
-// which are keys, for the commands UAM runs.
-func commandEnv() []string {
-	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "UAM_") })
-}
-
-// chartEnv is the environment chart commands run with: commandEnv, with git
-// and pagers kept from prompting.
-func chartEnv() []string {
-	return append(commandEnv(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "PAGER=cat", "NO_COLOR=1", "TERM=dumb", "GH_PROMPT_DISABLED=1")
 }
 
 // capWriter keeps up to limit bytes and cancels the run past them.
@@ -419,11 +448,22 @@ func (w *capWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
+// tailWriter keeps the last limit bytes written to it.
+type tailWriter struct {
+	buf   []byte
+	limit int
+}
+
+func (w *tailWriter) Write(p []byte) (int, error) {
+	w.buf = feature.KeepTail(w.buf, p, w.limit)
+	return len(p), nil
+}
+
 // runChartCommand runs command in a shell in dir, in its own process group
 // with no input, and returns what it printed. A non-zero exit, the time
 // limit and too much output are errors that say how to fix them.
 func runChartCommand(ctx context.Context, dir, command string) ([]byte, error) {
-	shell, err := terminalShell()
+	shell, err := feature.Shell()
 	if err != nil {
 		return nil, fmt.Errorf("no shell found: %w", err)
 	}
@@ -431,12 +471,12 @@ func runChartCommand(ctx context.Context, dir, command string) ([]byte, error) {
 	defer cancel()
 	c := exec.CommandContext(runCtx, shell, "-c", command) // #nosec G204 G702 -- an agent's command in yolo mode, or one the owner approved by pinning it, in the service user's shell.
 	c.Dir = dir
-	c.Env = chartEnv()
+	c.Env = feature.CommandEnv()
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second
 	stdout := &capWriter{limit: maxChartOutput, cancel: cancel}
-	stderr := &tailBuffer{limit: chartErrTail}
+	stderr := &tailWriter{limit: chartErrTail}
 	c.Stdout, c.Stderr = stdout, stderr
 	if err := c.Start(); err != nil {
 		return nil, fmt.Errorf("the shell did not start: %w", err)
@@ -451,8 +491,8 @@ func runChartCommand(ctx context.Context, dir, command string) ([]byte, error) {
 	case runCtx.Err() != nil:
 		return nil, fmt.Errorf("the command did not finish within %s", chartTimeout)
 	case waitErr != nil:
-		msg := fmt.Sprintf("the command failed with exit status %d", exitCode(c.ProcessState))
-		if tail := strings.TrimSpace(stderr.String()); tail != "" {
+		msg := fmt.Sprintf("the command failed with exit status %d", feature.ExitCode(c.ProcessState))
+		if tail := strings.TrimSpace(strings.ToValidUTF8(string(stderr.buf), "")); tail != "" {
 			msg += ": " + tail
 		}
 		return nil, errors.New(msg)
@@ -522,103 +562,66 @@ func chartNumber(v float64) string { return strconv.FormatFloat(v, 'g', 6, 64) }
 
 // chartFile is where a Task keeps the chart of one uam_chart call: in its
 // upload directory, so it goes with the Task, named by the call ID's digest.
-func (m *Manager) chartFile(taskID, callID string) string {
+func (f *Feature) chartFile(threadID, callID string) string {
 	sum := sha256.Sum256([]byte(callID))
-	return filepath.Join(m.taskUploadDir(taskID), chartsDir, hex.EncodeToString(sum[:16])+".json")
+	return filepath.Join(f.core.ThreadDir(threadID), Dir, hex.EncodeToString(sum[:16])+".json")
 }
 
-// writePrivateJSON replaces path with v's JSON, owner-only, creating its
-// directories under root.
-func writePrivateJSON(root, path string, v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	rel, err := filepath.Rel(root, filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	dir := root
-	for _, part := range append([]string{"."}, strings.Split(rel, string(filepath.Separator))...) {
-		dir = filepath.Join(dir, part)
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return err
-		}
-		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-			return fmt.Errorf("%s is not a directory", dir)
-		}
-	}
-	return atomicfile.Write(path, ".chart-*", data)
-}
-
-// chartCall runs a uam_chart call of the Task taskID.
-func (m *Manager) chartCall(ctx context.Context, taskID string, call agentapi.HostToolCall) agentapi.HostToolResult {
-	text, err := m.drawChart(ctx, taskID, call)
+// Call runs a uam_chart call of the Thread threadID.
+func (f *Feature) Call(ctx context.Context, threadID string, call agentapi.HostToolCall) agentapi.HostToolResult {
+	text, err := f.draw(ctx, threadID, call)
 	if err != nil {
 		return agentapi.HostToolResult{Text: err.Error(), Failed: true}
 	}
 	return agentapi.HostToolResult{Text: text}
 }
 
-func (m *Manager) drawChart(ctx context.Context, taskID string, call agentapi.HostToolCall) (string, error) {
-	if call.TaskID != taskID {
+func (f *Feature) draw(ctx context.Context, threadID string, call agentapi.HostToolCall) (string, error) {
+	if call.TaskID != threadID {
 		return "", errors.New("the call does not belong to this thread")
 	}
-	if call.CallID == "" || len(call.CallID) > maxToolCallID {
+	if call.CallID == "" || len(call.CallID) > feature.MaxCallID {
 		return "", errors.New("the call has no usable ID")
 	}
 	spec, inline, err := chartFromArgs(call.Arguments)
 	if err != nil {
 		return "", err
 	}
-	ctx, end, err := m.startCall(ctx, taskID)
+	ctx, end, err := f.core.StartCall(ctx, threadID)
 	if err != nil {
 		return "", err
 	}
 	defer end()
-	m.mu.Lock()
-	s := m.sessions[taskID]
-	m.mu.Unlock()
-	if s == nil {
-		return "", newError(http.StatusNotFound, msgSessionNotFound)
-	}
 	data, err := readChart(ctx, spec, "", inline)
 	if err != nil {
 		return "", err
 	}
-	if err := writePrivateJSON(m.uploadRoot(), m.chartFile(taskID, call.CallID), Chart{ChartSpec: spec, ChartData: data}); err != nil {
-		log.Warn("store a chart failed", "session", taskID, "error", err)
+	if err := feature.WritePrivateJSON(filepath.Dir(f.core.ThreadDir(threadID)), f.chartFile(threadID, call.CallID), Chart{ChartSpec: spec, ChartData: data}); err != nil {
+		log.Warn("store a chart failed", "session", threadID, "error", err)
 		return "", errors.New("uam could not store the chart; try again")
 	}
-	m.mu.Lock()
-	removed := s.removed
-	m.mu.Unlock()
-	if removed {
-		removeUploads(m.taskUploadDir(taskID))
-		return "", newError(http.StatusNotFound, msgSessionNotFound)
+	if err := f.core.ThreadWritten(threadID); err != nil {
+		return "", err
 	}
 	return chartSummary(spec, data) + fmt.Sprintf(" Its call_id for uam op pin_chart is %q.", call.CallID), nil
 }
 
-// TaskChart returns the chart the Task id drew with the call callID, with
-// the Project's pin of it, if any.
-func (m *Manager) TaskChart(id, callID string) (Chart, error) {
-	s, err := m.lookup(id)
+// Chart returns the chart the Thread id drew with the call callID, with the
+// Project's pin of it, if any.
+func (f *Feature) Chart(id, callID string) (Chart, error) {
+	thread, err := f.core.Thread(id)
 	if err != nil {
 		return Chart{}, err
 	}
-	if callID == "" || len(callID) > maxToolCallID {
-		return Chart{}, newError(http.StatusNotFound, "chart not found")
+	if callID == "" || len(callID) > feature.MaxCallID {
+		return Chart{}, feature.Errorf(http.StatusNotFound, "chart not found")
 	}
-	data, err := os.ReadFile(m.chartFile(id, callID))
+	data, err := os.ReadFile(f.chartFile(id, callID))
 	var c Chart
 	if err != nil || json.Unmarshal(data, &c) != nil {
-		return Chart{}, newError(http.StatusNotFound, "chart not found")
+		return Chart{}, feature.Errorf(http.StatusNotFound, "chart not found")
 	}
-	m.mu.Lock()
-	project := s.projectID
-	m.mu.Unlock()
-	if pins, err := m.storedPins(project); err == nil {
+	if pins, err := f.pins(thread.ProjectID); err == nil {
 		for _, p := range pins {
 			if p.TaskID == id && p.CallID == callID {
 				c.PinnedID = p.ID

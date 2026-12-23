@@ -31,10 +31,10 @@ const (
 // Submission outcomes. A queued prompt is "queued" until it is sent, then
 // takes the send's outcome; one removed from the queue unsent is "cancelled".
 const (
-	SubmissionAccepted  = "accepted"
+	SubmissionAccepted  = feature.SubmissionAccepted
 	SubmissionRejected  = "rejected"
 	SubmissionUncertain = "uncertain"
-	SubmissionQueued    = "queued"
+	SubmissionQueued    = feature.SubmissionQueued
 	SubmissionCancelled = "cancelled"
 )
 
@@ -146,7 +146,7 @@ type Project struct {
 	// (projectUnavailable), so the browser leaves them out. Read with Branch
 	// and never stored.
 	Unavailable []string `json:"unavailable,omitempty"`
-	// Charts counts the charts pinned to the Project (chart_pins.go).
+	// Charts counts the charts pinned to the Project (charts).
 	Charts int `json:"charts,omitempty"`
 	// BranchLink is an https address with {branch} where a branch name goes
 	// (branch_link.go). Nil until detected from origin or set; empty once
@@ -1000,13 +1000,7 @@ type SubagentDetail struct {
 }
 
 // Submission is the recorded outcome of one prompt request.
-type Submission struct {
-	RequestID     string                  `json:"request_id"`
-	Status        string                  `json:"status"`
-	Error         string                  `json:"error"`
-	Time          time.Time               `json:"time"`
-	CommandResult *agentapi.CommandResult `json:"command_result,omitempty"`
-}
+type Submission = feature.Submission
 
 // ChangedFile is one entry of a Changes listing.
 type ChangedFile struct {

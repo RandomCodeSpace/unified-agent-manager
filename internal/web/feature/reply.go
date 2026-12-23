@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
@@ -70,6 +71,30 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		log.Debug("write web response failed", "error", err)
 	}
+}
+
+// DecodeBody decodes r's body, one JSON value, into v. A body it cannot take
+// is answered as a failure and gives false.
+func DecodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return Decode(w, json.NewDecoder(r.Body), v)
+}
+
+// Decode is DecodeBody for a decoder of the request's body.
+func Decode(w http.ResponseWriter, dec *json.Decoder, v any) bool {
+	if err := dec.Decode(v); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "request body is too large")
+			return false
+		}
+		WriteError(w, http.StatusBadRequest, "invalid JSON body")
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		WriteError(w, http.StatusBadRequest, "invalid JSON body")
+		return false
+	}
+	return true
 }
 
 // Respond answers v with status, or err as a failure:
