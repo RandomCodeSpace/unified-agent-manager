@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../../src/ApiContext';
 import type { ApiClient, HistoryPage, Item, SessionDetail, Subagent } from '../../src/api';
 import { DetailsProvider } from '../../src/components/Details';
-import { AgentTranscriptView } from '../../src/components/SubagentSheet';
+import { AgentTranscriptView } from '../../src/components/subagents/transcript';
 import { itemCursor } from '../../src/lib/historyWindow';
 
 const VIEW = 500,
