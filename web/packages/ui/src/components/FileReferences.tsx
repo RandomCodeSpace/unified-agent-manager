@@ -41,7 +41,8 @@ export function FileReferencesProvider({
       new FileReferences(
         workdir,
         // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by session/workdir/generation/active; api is stable.
-        (paths, signal) => api.resolveFiles(sessionId, paths, signal),
+        (paths, signal, search) =>
+          search ? api.searchFiles(sessionId, paths, signal) : api.resolveFiles(sessionId, paths, signal),
         taskFileCache(api, sessionId, workdir),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally recreated when generation or active flips.
@@ -78,42 +79,54 @@ export function useFileHintItems(source: string, items: readonly Item[], open: b
   useLayoutEffect(() => () => owner?.removeItems(source), [owner, source]);
 }
 
-/** Not a candidate, and a candidate not known to be a file: never a path, as paths hold no NUL. */
-const INELIGIBLE = '\0';
-const UNKNOWN = '\0?';
+/** Not a candidate, a candidate that waits for its answer, and one that is no file. */
+const INELIGIBLE = 'ineligible';
+const WAITING = 'waiting';
+const MISSING = 'missing';
 
-/** Whether `path` may name a file, whether it is known to, the file it names (itself, or the one file a bare name means), and whether that is a folder. */
-export function useFileReference(path: string | undefined, inlineText?: string) {
+/**
+ * Whether `path` is to be looked up, whether its answer is still to come, and what it is when it names a file or folder.
+ * With `asked` false it only says whether an answer is to come, for a mention that is still arriving. With `exact` only
+ * the file at `path` itself answers.
+ */
+export function useFileReference(path: string | undefined, inlineText?: string, asked = true, exact = false) {
   const owner = useContext(Files);
   const lookup = path ? owner : null;
   const snapshot = useCallback(() => {
     if (!lookup || !path || (inlineText !== undefined && !lookup.eligible(inlineText, path))) return INELIGIBLE;
-    return lookup.cache.get(path) === true ? (lookup.cache.target(path) ?? path) : UNKNOWN;
-  }, [lookup, path, inlineText]);
-  // Unknown and unavailable render alike; unrelated resolver answers need no render. Every render reads the store
+    if (!asked) return WAITING;
+    if (exact) {
+      const answer = lookup.cache.exact(path);
+      return answer === undefined ? WAITING : (answer ?? MISSING);
+    }
+    const exists = lookup.cache.get(path);
+    if (exists === undefined) return WAITING;
+    return lookup.cache.answer(path) ?? MISSING;
+  }, [lookup, path, inlineText, asked, exact]);
+  // A mention that was answered as no file stays code while it shows, whatever a later answer says.
+  const [missing, setMissing] = useState<string>();
+  // Unrelated resolver answers need no render. Every render reads the store
   // (answers expire); an answer renders as a transition, since a store React must render at once
   // (useSyncExternalStore) restarts a history page's render under way.
-  const state = snapshot();
+  const state = asked && path && missing === path ? MISSING : snapshot();
   const rendered = useRef(state);
   const [, render] = useState(0);
   useEffect(() => {
     rendered.current = state;
   });
   useEffect(() => {
-    if (!lookup) return;
+    if (!lookup || !asked || missing === path) return;
     const update = () => {
-      if (snapshot() !== rendered.current) startTransition(() => render((n) => n + 1));
+      const next = snapshot();
+      if (next === MISSING) startTransition(() => setMissing(path));
+      else if (next !== rendered.current) startTransition(() => render((n) => n + 1));
     };
     update();
     return lookup.subscribe(update);
-  }, [lookup, snapshot]);
-  const exists = state !== INELIGIBLE && state !== UNKNOWN;
-  return {
-    eligible: state !== INELIGIBLE,
-    exists,
-    file: exists ? state : undefined,
-    folder: exists && !!lookup?.cache.folder(path!),
-  };
+  }, [lookup, snapshot, asked, missing, path]);
+  const waiting = state === WAITING;
+  const answer = typeof state === 'string' ? undefined : state;
+  return { eligible: asked && (waiting || !!answer), waiting, answer };
 }
 
 /**

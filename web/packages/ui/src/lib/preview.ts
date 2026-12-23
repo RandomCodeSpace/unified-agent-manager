@@ -1,4 +1,5 @@
-import { localPath, taskFile } from './filePaths.ts';
+import type { FromProject } from '../api';
+import { localPath, splitLine, taskFile } from './filePaths.ts';
 
 /** Both the response prefix and its decoded UTF-8 text stay within this budget. */
 export const PREVIEW_BYTES = 64 * 1024;
@@ -8,6 +9,8 @@ export interface PreviewMetadata {
   mime: string;
   size?: number;
   kind: PreviewKind;
+  /** The file came from the Project's folder. */
+  fromProject?: FromProject;
 }
 export interface TextPreview {
   text: string;
@@ -76,6 +79,16 @@ export function fileLabel(path: string): { path: string; name: string; format: F
   return { path, name, format };
 }
 
+/**
+ * Whether `text`, which names the file at `path`, is certain enough to stand as its link while the answer is to come: it
+ * ends in an extension known here, or as a folder does. `console.log` and `process.env` are what code says, and few
+ * paths outside the Thread's folder are a file of another Project.
+ */
+export function certainFile(text: string, path: string): boolean {
+  if (path.startsWith('/')) return false;
+  return text.endsWith('/') || (fileLabel(path).format !== 'file' && !/^(console\.log|process\.env)$/.test(text));
+}
+
 /** Eligibility only. The explicit click still asks the server to authorize this exact file. */
 export function tempFile(
   href: string | undefined,
@@ -83,7 +96,8 @@ export function tempFile(
   meta: { temp_root?: string; temp_root_aliases?: readonly string[] } | null,
 ): { path: string; hash: string } | null {
   if (!href || !meta?.temp_root || taskFile(href, workdir)) return null;
-  const path = localPath(href.replace(/[?#].*/s, ''));
+  const line = splitLine(href);
+  const path = localPath(line.ref.replace(/[?#].*/s, ''));
   if (!path?.startsWith('/') || /\p{Cc}/u.test(path) || new TextEncoder().encode(path).length > 4096) return null;
   if (
     path
@@ -106,7 +120,15 @@ export function tempFile(
     if (!relativeProject || relativePath === relativeProject || relativePath.startsWith(`${relativeProject}/`))
       return null;
   }
-  return { path, hash: /#.*/s.exec(href)?.[0] ?? '' };
+  return { path, hash: /#.*/s.exec(href)?.[0] ?? line.hash };
+}
+
+/** The temporary file that a path in code or plain text names, as `tempFile` has it for a link: a `%` or `#` there is part of the name. */
+export function tempCode(text: string, ...of: [workdir: string | undefined, meta: Parameters<typeof tempFile>[2]]) {
+  if (!text.startsWith('/')) return null;
+  const { ref, hash } = splitLine(text);
+  const file = tempFile(ref.split('/').map(encodeURIComponent).join('/'), ...of);
+  return file && { ...file, hash };
 }
 
 /** One active preview request and any exact-file grant acquired by that request. */
@@ -162,7 +184,18 @@ export function previewMetadata(headers: Headers): PreviewMetadata {
   const length = headers.get('Content-Length');
   const size =
     length !== null && /^\d+$/.test(length) && Number.isSafeInteger(Number(length)) ? Number(length) : undefined;
-  return { mime, size, kind: previewKind(mime) };
+  const from = headers.get('Uam-From-Project');
+  return {
+    mime,
+    size,
+    kind: previewKind(mime),
+    ...(from === 'removed' || from === 'missing' ? { fromProject: from } : {}),
+  };
+}
+
+/** Names the place of a file or folder that the Thread's worktree does not have. */
+export function projectPlace(why: FromProject, what: 'file' | 'folder' = 'file'): string {
+  return `From the project's folder. The thread's worktree ${why === 'removed' ? 'was removed' : `does not have this ${what}`}.`;
 }
 
 /** Keep the fragment last and preserve existing query parameters and literal escaping. */

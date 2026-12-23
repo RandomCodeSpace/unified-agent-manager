@@ -9,11 +9,15 @@ import {
   codeFile,
   localPath,
   looksLikePath,
+  outsideFile,
   registerRealWorkdir,
   sameNameTails,
+  sameTails,
   tailOf,
   taskFile,
+  withoutFences,
 } from '../src/lib/filePaths.ts';
+import { plainPaths, replyTails } from '../src/lib/plainPaths.ts';
 
 const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
 
@@ -188,6 +192,46 @@ test('inline code looks like a path when it has a slash or a file extension, and
   }
 });
 
+test('only a path with a folder and a known extension, standing alone, is certain in plain text', () => {
+  const names = (text) => plainPaths(text).map((path) => path.text);
+  assert.deepEqual(
+    names(
+      'Changed src/app.go, ./web/a.test.ts:12 and (docs/größe/x.md). See /srv/shop/b.py:3-7; then src/c.go, .github/ci.yml.',
+    ),
+    ['src/app.go', './web/a.test.ts:12', 'docs/größe/x.md', '/srv/shop/b.py:3-7', 'src/c.go', '.github/ci.yml'],
+  );
+  for (const none of [
+    'app.go and origin/main or and/or',
+    'https://example.org/a/b.js and example.org/a/b.js and github.com/a/b.go',
+    '~/notes/a.md, $HOME/bin/x.sh, src/**/*.ts, src/*.ts',
+    'the ratio 3/4.5 and v1/2.3',
+    'pkg/file.go/inner, a/b.go:x, me@host/a.txt',
+    'src/{a,b}/x.ts',
+    '@scope/pkg/index.js',
+  ])
+    assert.deepEqual(names(none), [], none);
+});
+
+test('an absolute path outside the Task folder names a file only as itself', () => {
+  const dir = '/home/dev/proj';
+  assert.deepEqual(outsideFile('/srv/shop/a%20b.go:12', dir), { path: '/srv/shop/a b.go', hash: '#L12' });
+  assert.deepEqual(outsideFile('file:///srv/shop/a.md#top', dir), { path: '/srv/shop/a.md', hash: '#top' });
+  assert.deepEqual(codeFile('/srv/shop/a.go:3', dir, true), { path: '/srv/shop/a.go', hash: '#L3' });
+  assert.deepEqual(codeFile('src/a.go', dir, true), { path: 'src/a.go', hash: '' });
+  for (const other of [
+    'src/a.go',
+    '/home/dev/proj/a.go',
+    '/srv/shop/',
+    '/srv/../a.go',
+    '/srv/./a.go',
+    '//host/a.go',
+    '/',
+    'https://a.b/c.go',
+  ])
+    assert.equal(outsideFile(other, dir), null, other);
+  assert.equal(outsideFile('/srv/a.go', undefined), null);
+});
+
 test('inline code names a file of the Task folder only when it is inside it', () => {
   const dir = '/home/dev/proj';
   assert.deepEqual(codeFile('ai-news.html', dir), { path: 'ai-news.html', hash: '' });
@@ -319,7 +363,7 @@ test('files a reply names under one base name get the shortest tail that tells t
   const tails = sameNameTails(
     '- `review-1201/README.md` the fixture guide\n- `README.md` the root guide\n- [notes](./docs/a/x.md:4) and `src/b/x.md`, `x.md#top`\n- `inventory.py` once, `inventory.py:25` again',
   );
-  assert.deepEqual(Object.fromEntries(tails), {
+  assert.deepEqual(Object.fromEntries([...tails.values()].flatMap((paths) => [...paths])), {
     'review-1201/README.md': 'review-1201/README.md',
     'README.md': 'README.md',
     'docs/a/x.md': 'a/x.md',
@@ -332,6 +376,30 @@ test('files a reply names under one base name get the shortest tail that tells t
   assert.equal(tailOf(tails, 'docs/a/x.md'), 'a/x.md');
   assert.equal(tailOf(tails, 'inventory.py'), undefined);
   assert.equal(tailOf(null, 'README.md'), undefined);
+});
+
+test('a code block gives no tails, plain text does, and a reply that grows keeps equal tails', () => {
+  const block = '```sh\ncat old/a.go\n```\n\n> ~~~\n> `old/b.go`\n> ~~~\n';
+  assert.equal(withoutFences(`${block}\n\`\`\`inline\`\`\` a\n\n\`\`\`\nopen/a.go`).trim(), '```inline``` a');
+  assert.equal(replyTails(`${block}\n\`new/a.go\` and new/b.go`).size, 0);
+  const tails = replyTails('`one/a.go` and two/a.go, not `cat three/a.go` or [four/a.go](https://a.example)');
+  assert.deepEqual(
+    [...(tails.get('a.go') ?? [])],
+    [
+      ['one/a.go', 'one/a.go'],
+      ['two/a.go', 'two/a.go'],
+    ],
+  );
+  assert.equal(sameTails(tails, replyTails('`one/a.go` and two/a.go, and more words')), true);
+  assert.equal(sameTails(tails, tails), true);
+  for (const other of [
+    '`one/a.go`',
+    '`one/a.go` and x/two/a.go',
+    '`one/a.go` and two/a.go and `b/c.go` `d/c.go`',
+    '`a/c.go` `b/c.go`',
+  ])
+    assert.equal(sameTails(tails, replyTails(other)), false, other);
+  assert.equal(sameTails(replyTails('`a/x.go` `b/x.go`'), replyTails('`a/x.go` `b/x.go` `c/x.go`')), false);
 });
 
 test('draft marks have the original spelling and UTF-16 offsets, including after Markdown syntax', () => {

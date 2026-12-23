@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import type { HTMLAttributes, ReactNode, Ref } from 'react';
+import type { HTMLAttributes, MouseEvent, ReactNode, Ref } from 'react';
 import { cn } from '../../lib/cn';
 import type { StepWords, WordTone } from '../../lib/transcript';
 import { clockTime, dateTime } from '../common';
@@ -103,6 +103,7 @@ export function StepFrame({
 /** A step's words as its button: the step, then its result words (`muted`, failures `error`, a person's decision `attention`); a phone puts the result under the step. */
 export function StepButton({
   label,
+  file,
   result,
   open,
   onClick,
@@ -115,9 +116,11 @@ export function StepButton({
   className,
 }: Readonly<{
   label: ReactNode;
+  /** The file the step names, after its label. */
+  file?: ReactNode;
   result: StepWords['result'];
   open: boolean;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLElement>) => void;
   fold?: boolean;
   intent?: boolean;
   ink?: boolean;
@@ -141,7 +144,10 @@ export function StepButton({
     >
       <span className="flex max-w-full min-w-0 shrink-0 items-center gap-1.5">
         {lead}
-        <span className={cn('min-w-0 truncate', intent && 'text-muted italic', ink && 'text-ink')}>{label}</span>
+        <span className={cn(file ? 'shrink-0' : 'min-w-0 truncate', intent && 'text-muted italic', ink && 'text-ink')}>
+          {label}
+        </span>
+        {file}
         {fold && (
           <ChevronRight
             aria-hidden="true"

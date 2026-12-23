@@ -193,14 +193,14 @@ test("a folder reference lists the folder in the preview; a file in it opens, ig
   const list = preview.getByRole('list', { name: 'Files in src' });
   await expect(list.getByRole('button')).toHaveText([/^lib\//, /^app\.go/]);
   await expect(list).not.toContainText('debug.log');
-  await list.getByRole('button', { name: /^lib\// }).click();
+  await list.getByRole('button', { name: /^src\/lib\// }).click();
   await expect(
     page.getByRole('complementary', { name: 'Preview lib' }).getByRole('list', { name: 'Files in src/lib' }),
   ).toContainText('util.go');
   await page.getByRole('button', { name: 'Up to src' }).click();
   await preview
     .getByRole('list', { name: 'Files in src' })
-    .getByRole('button', { name: /^app\.go/ })
+    .getByRole('button', { name: /^src\/app\.go/ })
     .click();
   await expect(page.getByRole('complementary', { name: 'Preview app.go' })).toContainText('package app');
   fs.rmSync(outside, { recursive: true, force: true });

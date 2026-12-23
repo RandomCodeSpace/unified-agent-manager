@@ -1,12 +1,11 @@
 import { Check, ChevronRight, CircleDashed, Copy, Ellipsis, FileText, Minus, X } from 'lucide-react';
-import { Suspense, lazy, memo, useContext, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useContext, useRef, useState, type MouseEvent } from 'react';
 import type { Interaction, Item, NativeFileEdit, ToolStatus } from '../../api';
-import { useApi } from '../../ApiContext';
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { lineCountsText } from '../../lib/cost';
+import { hintPath, nameTails, tailOf } from '../../lib/filePaths';
 import { localHints } from '../../lib/fileReferences';
-import { usePreview } from '../../lib/previewContext';
 import { isSurfaceCall } from '../../lib/surface';
 import {
   BUDGET_STOPPED,
@@ -22,7 +21,18 @@ import {
 } from '../../lib/transcript';
 import { openCall } from '../../lib/turnState';
 import { ImageThumbs } from '../Attachments';
-import { CodeBlock, Highlighted, LineCounts, Markdown, Skeleton, StepDots, WorkdirContext } from '../common';
+import {
+  CodeBlock,
+  FileLink,
+  Highlighted,
+  LineCounts,
+  Markdown,
+  Skeleton,
+  StepDots,
+  WorkdirContext,
+  onRowFile,
+  useOpenFile,
+} from '../common';
 import { BodyNotice, useBodyCopy, useDisclosure, useEditDiff, useItemBody } from '../Details';
 import { APPROVAL_ICONS } from '../interactions/parts';
 import { LiveOutput } from '../LiveOutput';
@@ -45,8 +55,7 @@ const InlinePatch = lazy(() => import('../changes/fileView').then((m) => ({ defa
 /** A call's row menu (right-click): expand, open its files in the preview, copy its command or input and its output. */
 export function useToolActions(item: Item, open: boolean, toggle: () => void, sessionId?: string) {
   const [, copy] = useCopied();
-  const api = useApi();
-  const preview = usePreview();
+  const { open: openFile } = useOpenFile();
   const workdir = useContext(WorkdirContext);
   const anchor = useRef<HTMLButtonElement>(null);
   const t = item.tool;
@@ -54,23 +63,20 @@ export function useToolActions(item: Item, open: boolean, toggle: () => void, se
   const inputCopy = useBodyCopy(item, (input) => copy(readableInput(t?.name ?? '', input).text));
   const outputCopy = useBodyCopy(item, copy);
   const { name, arg } = toolLabel(t);
-  // The files a local file tool read or wrote open in the preview, as their links in a reply do.
-  const files = sessionId && preview ? localHints(item, workdir ?? '').slice(0, 5) : [];
+  // The files a local file tool read or wrote open in the preview, as their links in a reply do, and so does each one
+  // with a recorded edit, whose row has no key of its own for it.
+  const named = localHints(item, workdir ?? '').slice(0, 5);
+  const edited = (t?.file_edits ?? []).flatMap((edit) => hintPath(edit.path, workdir ?? '') ?? []);
+  const files = sessionId && openFile ? [...new Set([...named, ...edited])] : [];
+  const tails = nameTails(files);
   const items: ActionItem[] = [
     { key: 'toggle', label: open ? 'Collapse' : 'Expand', icon: <ChevronRight />, onSelect: toggle },
     ...files.map((path, i): ActionItem => ({
       key: `file:${path}`,
-      label: `Open ${path.split('/').pop() || path}`,
+      label: `Open ${tailOf(tails, path) ?? (path.split('/').pop() || path)}`,
       icon: <FileText />,
       separator: i === 0,
-      onSelect: () => {
-        const url = api.viewFileUrl(sessionId!, path);
-        if (anchor.current)
-          preview!(
-            { url, name: path.split('/').pop() || path, description: path, path, frameable: true },
-            anchor.current,
-          );
-      },
+      onSelect: () => anchor.current && openFile!(path, anchor.current),
     })),
     {
       key: 'cmd',
@@ -89,9 +95,15 @@ export function useToolActions(item: Item, open: boolean, toggle: () => void, se
     },
   ];
   const copyRaw = () => (t?.output || t?.has_output ? outputCopy.copyBody('output') : inputCopy.copyBody('input'));
+  // The one file that a finished file tool names stands as its link in the row: a click on it opens the file, not the
+  // row. A command's row says the command, whatever it changed.
+  const file = t?.status === 'completed' && named.length && files.length === 1 ? files[0] : undefined;
   return {
     items,
     anchor,
+    file,
+    onRowClick: (event: MouseEvent<HTMLElement>) =>
+      file && onRowFile(event) ? openFile!(file, event.currentTarget) : toggle(),
     label: arg ? `${name} ${arg}` : name,
     copyError: inputCopy.copyError || outputCopy.copyError,
     copyRaw,
@@ -311,7 +323,14 @@ export const ToolRow = memo(function ToolRow({
   };
   const { item: fullItem, body, attach, retry } = useItemBody(item, open);
   const t = item.tool;
-  const { items, anchor: toggleButton, label, copyError } = useToolActions(item, open, toggle, sessionId);
+  const {
+    items,
+    anchor: toggleButton,
+    file,
+    onRowClick,
+    label,
+    copyError,
+  } = useToolActions(item, open, toggle, sessionId);
   const status = t?.status ?? 'pending';
   // Display only: a tool still pending/running after the turn ended never reported a result.
   const ended = !live && openCall(status);
@@ -339,7 +358,7 @@ export const ToolRow = memo(function ToolRow({
               tone === 'failed' && 'text-error',
             )}
             title={ended ? 'The turn ended before this tool reported a result' : undefined}
-            onClick={toggle}
+            onClick={onRowClick}
           >
             <span className="flex size-4 shrink-0 items-center justify-center">
               <ToolMark tone={tone} />
@@ -349,10 +368,14 @@ export const ToolRow = memo(function ToolRow({
             ) : (
               <span className={cn('shrink-0 font-medium', tone !== 'failed' && 'text-body')}>{name}</span>
             )}
-            {arg && (
-              <span className="min-w-0 truncate" title={arg}>
-                {arg}
-              </span>
+            {file ? (
+              <FileLink row path={file} className="text-[1em]" />
+            ) : (
+              arg && (
+                <span className="min-w-0 truncate" title={arg}>
+                  {arg}
+                </span>
+              )
             )}
             <span className="sr-only">, {word}</span>
             <span className="min-w-2 flex-1" />
@@ -426,18 +449,28 @@ function NativeEdit({ item, edit }: Readonly<{ item: Item; edit: NativeFileEdit 
   const [open, setOpen] = useDisclosure(JSON.stringify(['edit', item.agent_id ?? '', item.id, event, edit.path]));
   const known = edit.diff_status === 'available';
   const { state, visible, retry } = useEditDiff(item, event, edit.path, open && known);
+  const { open: openFile } = useOpenFile();
+  const file = hintPath(edit.path, useContext(WorkdirContext) ?? '');
   const label = `${edit.path} ${known ? lineCountsText(edit.additions ?? 0, edit.deletions ?? 0) : 'counts unavailable'}`;
   return (
     <div className="mb-1">
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={(event) =>
+          file && openFile && onRowFile(event) ? openFile(file, event.currentTarget) : setOpen((value) => !value)
+        }
         className={cn(rowClass, 'min-h-6 px-1 py-0 font-mono text-code-sm text-muted pointer-coarse:min-h-11')}
         title={edit.path}
       >
         <ChevronRight className={cn('size-3 shrink-0', open && 'rotate-90')} />
-        <span className="min-w-0 flex-1 truncate">{edit.path}</span>
+        {file && openFile ? (
+          <span className="flex min-w-0 flex-1">
+            <FileLink row path={file} className="text-[1em]" />
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{edit.path}</span>
+        )}
         {known ? (
           <span className="shrink-0">
             <LineCounts additions={edit.additions ?? 0} deletions={edit.deletions ?? 0} />

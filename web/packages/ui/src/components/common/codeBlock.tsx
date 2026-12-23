@@ -5,6 +5,7 @@ import { cn } from '../../lib/cn';
 import { drawnHeight } from '../../lib/diagramHeights';
 import { fenceTable } from '../../lib/fence-table';
 import type { HighlightTree } from '../../lib/highlight';
+import type { FileTails } from '../../lib/filePaths';
 import { fenceClosed } from '../../lib/markdown';
 import { type Command } from '../../lib/richMarkdown';
 import { magnitude } from '../../lib/table-visual';
@@ -194,7 +195,7 @@ export interface MdSource {
 export const MdContext = createContext<MdSource>({ text: '', streaming: false });
 
 /** The tails that tell apart the files a reply names under one base name (`sameNameTails`); null when none share one. */
-export const FileTailsContext = createContext<ReadonlyMap<string, string> | null>(null);
+export const FileTailsContext = createContext<FileTails | null>(null);
 
 /** In a reply, the subagent its turn spawned that a whole bold (`code` false) or inline code span names, drawn as a link to it; null when it names none. */
 export const SubagentLinkContext = createContext<((text: string, code: boolean) => ReactNode) | null>(null);

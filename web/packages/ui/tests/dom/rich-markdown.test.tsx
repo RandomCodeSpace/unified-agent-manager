@@ -458,6 +458,21 @@ test('a # title with three or more ## sections gets a section index; a click bri
     expect(scrolled.at(-1)).toBe('Verification');
     unmount();
   }
+  // A heading is found by its number, whatever its words show as: a file's chip has the name alone, and a formula has no
+  // text of its own. What the index does not count is not counted here either.
+  const other =
+    'Dashes\n---\n\n> ## Quoted\n\n## In `src/app.go`\n\nA.\n\n- ## Listed\n\n## Same\n\nB.\n\n## Same\n\nC.';
+  const { container, unmount } = render(<Markdown text={other} />);
+  expect(container.querySelectorAll('h2')).toHaveLength(6);
+  for (const code of container.querySelectorAll('h2 code')) code.textContent = 'app.go';
+  const sections = within(screen.getByRole('list', { name: 'Sections' })).getAllByRole('button');
+  expect(sections.map((b) => b.textContent)).toEqual(['01In src/app.go', '02Same', '03Same']);
+  await userEvent.click(sections[0]);
+  expect(scrolled.at(-1)).toBe('In app.go');
+  const last = [...container.querySelectorAll('h2')].at(-1)!;
+  await userEvent.click(sections[2]);
+  expect(last.classList.contains('animate-flash')).toBe(true);
+  unmount();
   for (const other of [
     '# Title\n\n## One\n\n## Two',
     '## One\n\n## Two',

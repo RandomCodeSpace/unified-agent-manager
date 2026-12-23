@@ -381,7 +381,12 @@ export interface FileList {
   files: FileEntry[];
   /** Why the list is empty or short (not a git tree, too many files); empty otherwise. */
   reason: string;
+  /** The folder is the Project's, not the Thread's. */
+  from_project?: FromProject;
 }
+
+/** Why the Project's folder answers for a Thread in a worktree: the worktree is gone, or does not have the file. */
+export type FromProject = 'removed' | 'missing';
 
 /** One folder in a `GET /api/fs/dirs` listing. `name` is sanitised for display; `path` is exact and is what navigation sends back. */
 export interface DirEntry {
@@ -756,6 +761,25 @@ export interface Worktrees {
   disk?: DiskInfo;
   worktrees: WorktreeEntry[];
   removed: RemovedWorktree[];
+}
+
+/** One path as the resolve route answers it. */
+export interface ResolvedFile {
+  path: string;
+  /** `path` itself is a readable file. */
+  exists: boolean;
+  kind: 'file' | 'directory' | 'unavailable';
+  /** The one file that a name or partial path means, when `path` itself is none. */
+  target?: string;
+  /** The first files that a name can mean when it means several; `more` when there are others. */
+  matches?: string[];
+  more?: boolean;
+  /** The Task's directory was not searched for this name: `searchFiles` does. */
+  search?: boolean;
+  /** The file or folder is in the Project's folder, not in the Thread's. */
+  from_project?: FromProject;
+  /** The absolute path names the file `target` of this Project's folder. */
+  project?: { id: string; name: string };
 }
 
 export interface FileGrant {

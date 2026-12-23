@@ -1,14 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { useRef } from 'react';
+import { useRef, type ComponentProps } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import type { Item } from '../../src/api';
+import type { Changes, Item } from '../../src/api';
 import { FileReferencesProvider } from '../../src/components/FileReferences';
 import { Markdown, PlainText, SessionContext, WorkdirContext } from '../../src/components/common';
 import { FilePreview, useFilePreview } from '../../src/components/FilePreview';
 import { Transcript } from '../../src/components/Transcript';
-import { PreviewContext } from '../../src/lib/previewContext';
+import { ToolRow } from '../../src/components/transcript/tools';
+import { PreviewContext, TempRootContext } from '../../src/lib/previewContext';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
 const items: Item[] = [
@@ -28,7 +27,15 @@ const items: Item[] = [
 const text = '# Code review\n\nThe report contents are available.';
 const openPanel = () => {};
 
-function Conversation({ entries = items, working = false }: { entries?: Item[]; working?: boolean }) {
+function Conversation({
+  entries = items,
+  working = false,
+  changes,
+}: {
+  entries?: Item[];
+  working?: boolean;
+  changes?: Changes;
+}) {
   const fallback = useRef<HTMLDivElement>(null);
   const preview = useFilePreview('task', 'history', true, openPanel, fallback);
   return (
@@ -53,6 +60,7 @@ function Conversation({ entries = items, working = false }: { entries?: Item[]; 
             onClose={preview.close}
             onClosed={() => {}}
             onReload={preview.reload}
+            changes={changes}
           />
         )}
       </PreviewContext.Provider>
@@ -162,21 +170,330 @@ test('a bare name opens the one file the server says it means', async () => {
       return Response.json({
         files: [
           { path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' },
-          { path: 'dup.txt', exists: false, kind: 'unavailable' },
+          { path: 'none.txt', exists: false, kind: 'unavailable' },
         ],
       });
     return new Response(init?.method === 'HEAD' ? null : 'print(1)\n', {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '9' },
     });
   });
-  render(<Conversation entries={[{ ...items[1], text: 'Ran `gen.py:1` and `dup.txt`.' }]} />);
+  render(<Conversation entries={[{ ...items[1], text: 'Ran `gen.py:1` and `none.txt`.' }]} />);
   const link = await screen.findByRole('link', { name: 'Open tools/gen.py at line 1' });
   expect(link.getAttribute('href')).toMatch(/\/files\/view\/tools\/gen\.py#L1$/);
   expect(link.textContent).toBe('gen.py:1');
-  expect(screen.getByText('dup.txt').tagName).toBe('CODE');
+  expect(screen.getByText('none.txt').tagName).toBe('CODE');
 });
 
-test('in a table every path is code with its folder, a link when the file exists, never a chip', async () => {
+test('a name that several files have offers them, and the chosen one opens at the cited line', async () => {
+  const matches = ['a/dup.txt', 'b/dup.txt'];
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/files/resolve'))
+      return Response.json({
+        files: [
+          { path: 'dup.txt', exists: false, kind: 'unavailable', matches },
+          { path: 'many.ts', exists: false, kind: 'unavailable', matches: ['a/many.ts', 'b/many.ts'], more: true },
+        ],
+      });
+    return new Response(init?.method === 'HEAD' ? null : 'one\ntwo\n', {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '8' },
+    });
+  });
+  render(<Conversation entries={[{ ...items[1], text: 'See `dup.txt:2`, [the same](dup.txt) and `many.ts`.' }]} />);
+  const [chip, worded] = await screen.findAllByRole('button', { name: /[Oo]pen dup\.txt, one of 2 files$/ });
+  // The words that show come first in what a screen reader says.
+  expect(worded.getAttribute('aria-label')).toBe('the same, open dup.txt, one of 2 files');
+  expect([chip.textContent, worded.textContent, chip.title]).toEqual([
+    'dup.txt:2',
+    'the same',
+    '2 files have this name',
+  ]);
+  expect(screen.getByRole('button', { name: 'Open many.ts, one of more than 2 files' })).toBeTruthy();
+  fireEvent.click(chip);
+  const menu = await screen.findByRole('menu');
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent),
+  ).toEqual(matches);
+  fireEvent.click(within(menu).getByRole('menuitem', { name: 'b/dup.txt' }));
+  const panel = await screen.findByRole('complementary', { name: 'Preview dup.txt' });
+  expect(within(panel).getByText('b/dup.txt', { exact: false })).toBeTruthy();
+  await waitFor(() => expect(panel.querySelector('li[data-marked]')?.textContent).toBe('2'));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Close preview' })),
+  );
+});
+
+test("a mention has its link's box while its answer is to come; then it is the link, or code that stays code", async () => {
+  let answer = () => {};
+  let files = [
+    { path: 'src/wait.go', exists: true, kind: 'file' },
+    { path: 'docs/late.md', exists: false, kind: 'unavailable' },
+    { path: 'origin/main', exists: false, kind: 'unavailable' },
+  ];
+  const resolves = vi.fn();
+  vi.mocked(fetch).mockImplementation(async () => {
+    resolves();
+    await new Promise<void>((resolve) => (answer = resolve));
+    return Response.json({ files });
+  });
+  const reply = { ...items[1], text: 'See `src/wait.go:3`, `docs/late.md` and `origin/main`.' };
+  const view = render(<Conversation entries={[reply]} />);
+  await waitFor(() => expect(resolves).toHaveBeenCalledTimes(1));
+  const waiting = screen.getByTitle('src/wait.go:3');
+  expect(waiting.tagName).toBe('SPAN');
+  const before = [waiting.textContent, waiting.children.length];
+  expect(before).toEqual(['wait.go:3', 3]);
+  // The place of the icon, without one.
+  expect(waiting.querySelector('svg')).toBeNull();
+  expect(screen.getByTitle('docs/late.md').textContent).toBe('late.md');
+  // What may well be no file reads as the code it is.
+  expect(screen.getByText('origin/main').tagName).toBe('CODE');
+  answer();
+  const link = await screen.findByRole('link', { name: 'Open src/wait.go at line 3' });
+  expect([link.textContent, link.children.length]).toEqual(before);
+  expect(link.querySelector('svg')).toBeTruthy();
+  await waitFor(() => expect(screen.getByText('docs/late.md').tagName).toBe('CODE'));
+
+  // The file comes later: the mention that shows stays code, a new one links.
+  files = [{ path: 'docs/late.md', exists: true, kind: 'file' }];
+  const made: Item = {
+    id: 'made',
+    kind: 'tool',
+    time: '2026-10-05T10:00:02Z',
+    tool: { name: 'create', status: 'completed', file_paths: ['/repo/docs/late.md'] },
+  };
+  view.rerender(<Conversation entries={[reply, made, { ...reply, id: 'next', text: 'Wrote `docs/late.md`.' }]} />);
+  await waitFor(() => expect(resolves).toHaveBeenCalledTimes(2));
+  answer();
+  expect(await screen.findByRole('link', { name: 'Open docs/late.md' })).toBeTruthy();
+  expect(screen.getByText('docs/late.md').tagName).toBe('CODE');
+});
+
+test("a mention that is still arriving has its link's box and is not asked for", async () => {
+  render(
+    <Conversation
+      entries={[{ ...items[1], text: `Written to \`docs/${path}\` and more`, partial: true } as Item]}
+      working
+    />,
+  );
+  expect((await screen.findByTitle(`docs/${path}`)).textContent).toBe(path);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/files/resolve'))).toBe(false);
+});
+
+test("the panel and the tooltip name the place of a file of the project's folder, and why it comes from there", async () => {
+  const why: Record<string, string> = { 'src/old.go': 'removed', 'src/lost.go': 'missing', 'shots/old.png': 'removed' };
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/files/resolve'))
+      return Response.json({
+        files: [
+          ...Object.entries(why).map(([path, from_project]) => ({ path, exists: true, kind: 'file', from_project })),
+          { path: 'legacy', exists: false, kind: 'directory', from_project: 'removed' },
+        ],
+      });
+    if (url.pathname.endsWith('/files/tree'))
+      return Response.json({ files: [{ path: 'legacy/a.go', type: 'file' }], reason: '', from_project: 'removed' });
+    const file = Object.keys(why).find((path) => url.pathname.endsWith(path))!;
+    return new Response(init?.method === 'HEAD' ? null : 'package old\n', {
+      headers: {
+        'Content-Type': file.endsWith('.png') ? 'image/png' : 'text/plain',
+        'Content-Length': '12',
+        'Uam-From-Project': why[file],
+      },
+    });
+  });
+  const text = 'See `src/old.go`, `src/lost.go`, `shots/old.png` and `legacy/`.';
+  render(<Conversation entries={[{ ...items[1], text }]} />);
+  const link = await screen.findByRole('link', { name: "Open src/old.go, from the project's folder" });
+  expect(link.title).toBe("src/old.go\nIn the project's folder");
+  fireEvent.click(link);
+  const removed = "From the project's folder. The thread's worktree was removed.";
+  expect(await screen.findByText(removed)).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: "Open src/lost.go, from the project's folder" }));
+  expect(
+    await screen.findByText("From the project's folder. The thread's worktree does not have this file."),
+  ).toBeTruthy();
+  const folder = screen.getByRole('button', { name: "Open folder legacy, from the project's folder" });
+  expect(folder.title).toBe("legacy\nIn the project's folder");
+  fireEvent.click(folder);
+  expect(await screen.findByText(removed)).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: "Open shots/old.png, from the project's folder" }));
+  expect(within(await screen.findByRole('dialog')).getByText(removed)).toBeTruthy();
+});
+
+test('an absolute path into another project links to that file, named with its project; any other stays code', async () => {
+  const asked: string[] = [];
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/files/resolve')) {
+      const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
+      asked.push(...paths);
+      const project = { id: 'p 2', name: 'Shop' };
+      return Response.json({
+        files: paths.map((path) =>
+          path.startsWith('/shop/')
+            ? { path, exists: false, kind: 'file', target: path.slice('/shop/'.length), project }
+            : { path, exists: false, kind: 'unavailable' },
+        ),
+      });
+    }
+    return new Response(init?.method === 'HEAD' ? null : '<h1>Shop</h1>', {
+      headers: { 'Content-Type': 'text/html', 'Content-Length': '13' },
+    });
+  });
+  const text = 'See `/shop/web/page.html:4`, [the logo](/shop/logo.png), `/etc/hosts.txt` and `/shop/../x.go`.';
+  render(<Conversation entries={[{ ...items[1], text }]} />);
+  const link = await screen.findByRole('link', { name: 'Open web/page.html at line 4 of the project Shop' });
+  expect(link.getAttribute('href')).toBe('/api/sessions/task/files/view/web/page.html?project=p%202#L4');
+  expect(link.title).toBe('web/page.html:4\nIn the project Shop');
+  expect(screen.getByRole('link', { name: 'the logo, open logo.png of the project Shop' }).textContent).toBe(
+    'the logo',
+  );
+  expect(screen.getByText('/etc/hosts.txt').tagName).toBe('CODE');
+  expect(asked).toEqual(['/shop/web/page.html', '/shop/logo.png', '/etc/hosts.txt']);
+  fireEvent.click(link);
+  const panel = await screen.findByRole('complementary', { name: 'Preview page.html' });
+  expect(within(panel).getByRole('heading').textContent).toBe('page.htmlShop');
+  expect(await within(panel).findByText(/^Only this file is open\./)).toBeTruthy();
+});
+
+test("a path in plain text links when that exact file exists, with no search; the owner's own words do not", async () => {
+  const bodies: unknown[] = [];
+  vi.mocked(fetch).mockImplementation(async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { paths: string[] };
+    bodies.push(body);
+    return Response.json({
+      files: body.paths.map((path) =>
+        path === 'src/plain.go'
+          ? { path, exists: true, kind: 'file' }
+          : { path, exists: false, kind: 'unavailable', search: true },
+      ),
+    });
+  });
+  const text =
+    'Changed src/plain.go:7 and lib/part.py, but not **out/none.md**, see [src/plain.go](https://a.example/x).';
+  const own: Item = { id: 'own', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Look at src/plain.go please' };
+  render(<Conversation entries={[own, { ...items[1], text }]} />);
+  const link = await screen.findByRole('link', { name: 'Open src/plain.go at line 7' });
+  expect(link.textContent).toBe('plain.go:7');
+  const line = link.closest('p')!;
+  await waitFor(() =>
+    expect(line.textContent).toBe('Changed plain.go:7 and lib/part.py, but not out/none.md, see src/plain.go.'),
+  );
+  expect(
+    within(line)
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href')),
+  ).toEqual(['/api/sessions/task/files/view/src/plain.go#L7', 'https://a.example/x']);
+  expect(line.querySelector('code')).toBeNull();
+  expect(screen.getByText('Look at src/plain.go please')).toBeTruthy();
+  expect(bodies).toEqual([{ paths: ['src/plain.go', 'lib/part.py', 'out/none.md'] }]);
+});
+
+test("a file from the project's folder shows no change marks and no Revert of the worktree's own file, and a page stands alone", async () => {
+  const why: Record<string, string> = { 'src/marks.go': '', 'src/moved.go': 'removed', 'web/moved.html': 'removed' };
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/files/resolve'))
+      return Response.json({ files: Object.keys(why).map((path) => ({ path, exists: true, kind: 'file' })) });
+    if (url.pathname.includes('/changes')) {
+      const patch = '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n';
+      return Response.json({ path: 'x', patch, binary: false, truncated: false });
+    }
+    const file = Object.keys(why).find((path) => url.pathname.endsWith(path))!;
+    return new Response(init?.method === 'HEAD' ? null : 'new\n', {
+      headers: {
+        'Content-Type': file.endsWith('.html') ? 'text/html' : 'text/plain',
+        'Content-Length': '4',
+        ...(why[file] ? { 'Uam-From-Project': why[file] } : {}),
+      },
+    });
+  });
+  const files = Object.keys(why).map((path) => ({
+    path,
+    status: 'modified',
+    additions: 1,
+    deletions: 1,
+    digest: path,
+  }));
+  const changes = { supported: true, prefix: '', files } as unknown as Changes;
+  const text = Object.keys(why)
+    .map((path) => `\`${path}\``)
+    .join(' and ');
+  render(<Conversation entries={[{ ...items[1], text }]} changes={changes} />);
+  fireEvent.click(await screen.findByRole('link', { name: 'Open src/marks.go' }));
+  expect(await screen.findByRole('button', { name: 'Revert' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: 'Open src/moved.go' }));
+  expect(await screen.findByText(/^From the project's folder\./)).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: 'Open web/moved.html' }));
+  expect(await screen.findByText(/^Only this file is open\./)).toBeTruthy();
+});
+
+test('a long name is cut between its letters, and one from right to left is not cut in two', async () => {
+  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+  const names = [
+    `a-very-long-file-name-${family}.md`,
+    'שם-קובץ-ארוך-מאוד-בעברית-כאן.md',
+    'a-plain-long-component-name.test.tsx',
+  ];
+  vi.mocked(fetch).mockImplementation(async (_input, init) => {
+    const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
+    return Response.json({ files: paths.map((path) => ({ path, exists: true, kind: 'file' })) });
+  });
+  render(<Conversation entries={[{ ...items[1], text: names.map((name) => `\`${name}\``).join(' ') }]} />);
+  const parts = async (name: string) => {
+    const link = await screen.findByRole('link', { name: `Open ${name}` });
+    expect(link.textContent).toBe(name);
+    const box = link.querySelector('bdi')!;
+    return box.children.length ? [...box.children].map((part) => part.textContent) : [box.textContent];
+  };
+  expect(await parts(names[0])).toEqual(['a-very-long-file-name-', `${family}.md`]);
+  expect(await parts(names[1])).toEqual([names[1]]);
+  expect(await parts(names[2])).toEqual([names[2].slice(0, -7), names[2].slice(-7)]);
+});
+
+test('two files of one other project are told apart by its folders, and its name stands before each', async () => {
+  vi.mocked(fetch).mockImplementation(async (_input, init) => {
+    const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
+    const project = { id: 'p2', name: 'Shop' };
+    return Response.json({
+      files: paths.map((path) =>
+        path.startsWith('/shop/')
+          ? { path, exists: false, kind: 'file', target: path.slice('/shop/'.length), project }
+          : { path, exists: true, kind: 'file' },
+      ),
+    });
+  });
+  const text = 'See `/shop/a/twin.md`, `/shop/b/twin.md`, `/shop/GUIDE.md` and `GUIDE.md`.\n\n```\nold/GUIDE.md\n```';
+  render(<Conversation entries={[{ ...items[1], text }]} />);
+  await screen.findByRole('link', { name: 'Open b/twin.md of the project Shop' });
+  await screen.findByRole('link', { name: 'Open GUIDE.md' });
+  const shown = screen.getAllByRole('link').map((link) => link.textContent);
+  expect(shown).toEqual(['Shop a/twin.md', 'Shop b/twin.md', 'Shop GUIDE.md', 'GUIDE.md']);
+});
+
+for (const gone of [path, 'shots/view.png'])
+  test(`the panel says in one sentence that ${gone} is gone, and the link stays`, async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).endsWith('/files/resolve'))
+        return Response.json({ files: [{ path: gone, exists: true, kind: 'file' }] });
+      return Response.json({ error: 'file not found' }, { status: 404 });
+    });
+    render(<Conversation entries={[{ ...items[1], text: `See \`${gone}\`.` }]} />);
+    fireEvent.click(await screen.findByRole('link', { name: `Open ${gone}` }));
+    const panel = await screen.findByRole('complementary', { name: `Preview ${gone.split('/').pop()}` });
+    expect(await within(panel).findByText('This file is no longer available.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Nothing is offered for a file that is not there.
+    expect(within(panel).queryByRole('link')).toBeNull();
+    expect(screen.getByRole('link', { name: `Open ${gone}` })).toBeTruthy();
+  });
+
+test('in a table a file is the same chip, never cut; one that is gone is code with its folder muted', async () => {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);
     if (url.endsWith('/files/resolve'))
@@ -184,7 +501,7 @@ test('in a table every path is code with its folder, a link when the file exists
         files: [
           { path: 'fixtures/README.md', exists: true, kind: 'file' },
           { path: 'README.md', exists: true, kind: 'file' },
-          { path: 'docs/gone.md', exists: false, kind: 'file' },
+          { path: 'docs/gone.md', exists: false, kind: 'unavailable' },
         ],
       });
     throw new Error(`Unexpected request: ${url}`);
@@ -197,22 +514,44 @@ test('in a table every path is code with its folder, a link when the file exists
   const root = cells.getByRole('link', { name: 'Open README.md' });
   expect([nested.textContent, root.textContent]).toEqual(['fixtures/README.md', 'README.md']);
   for (const link of [nested, root]) {
-    expect(link.className).toBe('md-file');
-    expect(link.firstElementChild?.tagName).toBe('CODE');
-    expect(link.querySelector('svg')).toBeNull();
+    expect(link.querySelector('svg')).toBeTruthy();
+    expect(link.className).toContain('min-w-max');
   }
-  expect(within(nested).getByText('fixtures/').className).toContain('text-muted');
-  // A line breaks only after a "/", never inside a name ("review-" / "1201"): each piece is one unbreakable box.
-  expect(nested.querySelector('wbr')).toBeTruthy();
-  expect(within(nested).getByText('README.md').className).toBe('whitespace-nowrap');
-  // A deleted file is drawn as the linked ones are, its folder muted, without the link.
-  const gone = cells.getAllByText((_, el) => el?.tagName === 'CODE' && el.textContent === 'docs/gone.md')[0];
+  await waitFor(() => expect(cells.getByText('docs/').closest('code')?.textContent).toBe('docs/gone.md'));
+  const gone = cells.getByText('docs/').closest('code')!;
   expect(gone.closest('a')).toBeNull();
   expect(within(gone).getByText('docs/').className).toContain('text-muted');
-  // In prose the same file is the short chip with its icon.
+  // A line breaks only after a "/", never inside a name ("review-" / "1201"): each piece is one unbreakable box.
+  expect(gone.querySelector('wbr')).toBeTruthy();
+  expect(within(gone).getByText('gone.md').className).toBe('whitespace-nowrap');
   const prose = screen.getAllByRole('link', { name: 'Open README.md' }).find((link) => !link.closest('table'))!;
   expect(prose.textContent).toBe('README.md');
-  expect(prose.querySelector('svg')).toBeTruthy();
+  expect(prose.className).not.toContain('min-w-max');
+});
+
+test('a path in the plain text of a table that does not link keeps the break points of the other cells', async () => {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/files/resolve'))
+      return Response.json({ files: [{ path: 'gone/docs/report.md', exists: false, kind: 'unavailable' }] });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  render(
+    <Conversation
+      entries={[
+        {
+          ...items[1],
+          text: '| File | Added |\n| --- | --- |\n| gone/docs/report.md | +42 |\n\nSee gone/docs/report.md.',
+        },
+      ]}
+    />,
+  );
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const cell = within(await screen.findByRole('table')).getAllByRole('cell')[0];
+  expect(cell.textContent).toBe('gone/docs/report.md');
+  expect(cell.querySelectorAll('.path-break > wbr')).toHaveLength(2);
+  // In prose the words stay whole text.
+  expect(document.querySelectorAll('.path-break')).toHaveLength(2);
 });
 
 test('two files under one name in a reply show the shortest tail that tells them apart, on a chip whose fill shows', async () => {
@@ -236,11 +575,10 @@ test('two files under one name in a reply show the shortest tail that tells them
   // The folder reads muted beside the name; the root file keeps the bare name.
   expect([nested.textContent, root.textContent]).toEqual(['review-1201/README.md', 'README.md']);
   expect(within(nested).getByText('review-1201/').className).toContain('text-muted');
-  // A file named once keeps its short chip. Its fill is inline code's, so the comma after it reads as set against it.
+  // A file named once keeps its short chip on the quiet fill.
   const single = await screen.findByRole('link', { name: 'Open inventory.py' });
   expect(single.textContent).toBe('inventory.py');
-  expect(single.className.split(' ')).toContain('bg-sunken');
-  expect(single.className).not.toContain('bg-tint-well');
+  expect(single.className.split(' ')).toContain('bg-fill');
 });
 
 test("the owner's own message renders as written: no outline, no formula, no file chip", async () => {
@@ -275,7 +613,7 @@ test('a bare dotfile name in prose is code, not a file chip, until a tool of the
 
 test('a link keeps its own words on the chip', async () => {
   render(<Conversation entries={[items[0], { ...items[1], text: `See [the review](${path}).` }]} />);
-  const link = await screen.findByRole('link', { name: `Open ${path}` });
+  const link = await screen.findByRole('link', { name: `the review, open ${path}` });
   expect(link.textContent).toBe('the review');
 });
 
@@ -287,7 +625,7 @@ test('a link to a file whose name holds a bad percent escape renders as written'
     throw new Error(`Unexpected request: ${String(input)}`);
   });
   render(<Conversation entries={[{ ...items[1], text: `See [Results](${odd}).` }]} />);
-  const link = await screen.findByRole('link', { name: `Open ${odd}` });
+  const link = await screen.findByRole('link', { name: `Results, open ${odd}` });
   expect(link.textContent).toBe('Results');
 });
 
@@ -339,10 +677,224 @@ test('a whole message too large for Markdown still links its files', async () =>
       </SessionContext.Provider>
     </FileReferencesProvider>,
   );
-  await waitFor(() => expect(screen.getAllByRole('link', { name: `Open ${path}` })).toHaveLength(2));
+  expect(await screen.findByRole('link', { name: `Open ${path}` })).toBeTruthy();
+  expect(screen.getByRole('link', { name: `it again, open ${path}` })).toBeTruthy();
   expect(screen.getByText(/Long text naming/)).toBeTruthy();
   // A link's own words stay on it, as in Markdown.
   expect(screen.getByText('it again')).toBeTruthy();
+});
+
+test('a finished step names its file with the same chip: a click on it opens the file, one beside it the details', async () => {
+  const answer = { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': '10' } };
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url.includes('/files/view/')) return new Response(init?.method === 'HEAD' ? null : 'package a\n', answer);
+    return Response.json({ files: [] });
+  });
+  const step = (id: string, name: string, path: string, status = 'completed') =>
+    ({
+      id,
+      kind: 'tool',
+      time: '2026-10-05T10:00:00Z',
+      tool: { name, status, file_paths: [`/repo/${path}`], input: JSON.stringify({ path: `/repo/${path}` }) },
+    }) as Item;
+  const user = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
+  const steps = [step('made', 'create', 'src/step.go'), step('none', 'view', 'src/none.go', 'failed')];
+  render(<Conversation entries={[user, ...steps, { ...items[1], text: 'Done.' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  const row = await screen.findByRole('button', { name: /^Created ?src\/step\.go/ });
+  const chip = row.querySelector<HTMLElement>('[data-row-file]')!;
+  expect([chip.title, within(chip).getByText('step.go').textContent]).toEqual(['src/step.go', 'step.go']);
+  // A call that failed names no file that is known to be there.
+  expect(document.querySelectorAll('[data-row-file]')).toHaveLength(1);
+  fireEvent.click(chip);
+  expect(await screen.findByRole('complementary', { name: 'Preview step.go' })).toBeTruthy();
+  expect(row.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(row);
+  expect(row.getAttribute('aria-expanded')).toBe('true');
+});
+
+test("the row's menu opens each file with a recorded edit, which has no key of its own", async () => {
+  const edits = ['src/one/a.go', 'src/two/a.go', 'src/b.go'].map((path) => ({
+    path: `/repo/${path}`,
+    kind: 'modified',
+    diff_status: 'missing',
+  }));
+  const call = {
+    id: 'shell',
+    kind: 'tool',
+    time: '2026-10-05T10:00:00Z',
+    tool: { name: 'bash', status: 'completed', input: '{"command":"make"}', edit_event_id: 'e1', file_edits: edits },
+  } as unknown as Item;
+  const user = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
+  vi.mocked(fetch).mockImplementation(async (input, init) =>
+    String(input).includes('/files/view/')
+      ? new Response(init?.method === 'HEAD' ? null : 'x\n', {
+          headers: { 'Content-Type': 'text/plain', 'Content-Length': '2' },
+        })
+      : Response.json({ files: [] }),
+  );
+  render(<Conversation entries={[user, call, { ...items[1], text: 'Done.' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Actions for bash/ }));
+  const menu = await screen.findByRole('menu');
+  const opens = within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent)
+    .filter((label) => label?.startsWith('Open '));
+  expect(opens).toEqual(['Open one/a.go', 'Open two/a.go', 'Open b.go']);
+  fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open two/a.go' }));
+  const panel = await screen.findByRole('complementary', { name: 'Preview a.go' });
+  expect(within(panel).getByText('src/two/a.go', { exact: false })).toBeTruthy();
+});
+
+/** A reply of a Thread whose temporary folder is `/tmp`. */
+const Reply = ({ text, opened }: { text: string; opened: PreviewOpener | null }) => (
+  <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={items}>
+    <PreviewContext.Provider value={opened}>
+      <TempRootContext.Provider value={{ temp_root: '/tmp' }}>
+        <SessionContext.Provider value="task">
+          <WorkdirContext.Provider value="/repo">
+            <Markdown text={text} />
+          </WorkdirContext.Provider>
+        </SessionContext.Provider>
+      </TempRootContext.Provider>
+    </PreviewContext.Provider>
+  </FileReferencesProvider>
+);
+type PreviewOpener = NonNullable<ComponentProps<typeof PreviewContext.Provider>['value']>;
+/** The service has each file that it is asked for. */
+const everyFile = () =>
+  vi.mocked(fetch).mockImplementation(async (_, init) => {
+    const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
+    return Response.json({ files: paths.map((p) => ({ path: p, exists: true, kind: 'file' })) });
+  });
+/** Every path the page asked the service for. */
+const asked = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.flatMap(([url, init]) =>
+      String(url).endsWith('/files/resolve') ? (JSON.parse(String(init?.body)) as { paths: string[] }).paths : [],
+    );
+
+test('a temporary file is asked for by a click alone, in plain text and with a line too', async () => {
+  everyFile();
+  const path = 'src/never-named.go';
+  const opened = vi.fn();
+  const text = `Log in /tmp/run.log, \`/tmp/x.log:12\` and [there](/tmp/y.log:3), not \`${path}\`.`;
+  const { rerender } = render(<Reply text={text} opened={opened} />);
+  await waitFor(() => expect(asked()).toEqual([path]));
+  await screen.findByRole('link', { name: `Open ${path}` });
+  const chips = screen.getAllByRole('button', { name: /open temporary file/i });
+  expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+    'Open temporary file /tmp/run.log',
+    'Open temporary file /tmp/x.log',
+    'there, open temporary file /tmp/y.log',
+  ]);
+  for (const chip of chips) fireEvent.click(chip);
+  expect(opened.mock.calls.map(([target]) => [target.tempPath, target.hash])).toEqual([
+    ['/tmp/run.log', ''],
+    ['/tmp/x.log', '#L12'],
+    ['/tmp/y.log', '#L3'],
+  ]);
+  // Where nothing opens one, its path is what it is.
+  rerender(<Reply text={text} opened={null} />);
+  expect(screen.queryAllByRole('button')).toEqual([]);
+  expect(document.querySelector('.md')?.textContent).toBe(
+    `Log in /tmp/run.log, /tmp/x.log:12 and there, not ${path.split('/').pop()}.`,
+  );
+  expect(asked()).toEqual([path]);
+});
+
+test('a file named in the words of a web link stays a word of that link', async () => {
+  render(<Reply text={`[\`${path}\` on the web](https://a.example/) and \`${path}\``} opened={vi.fn()} />);
+  await screen.findByRole('link', { name: `Open ${path}` });
+  const web = document.querySelector('a[href="https://a.example/"]')!;
+  expect(web.querySelector('a, button')).toBeNull();
+  expect(web.querySelector('code')?.textContent).toBe(path);
+  expect(document.querySelectorAll('a')).toHaveLength(2);
+});
+
+test('the row of a command says the command, whatever it changed, and that of Show file names the file once', () => {
+  const row = (tool: object) => {
+    const item = {
+      id: 'call',
+      kind: 'tool',
+      time: '2026-10-05T10:00:00Z',
+      tool: { status: 'completed', ...tool },
+    } as Item;
+    const { container, unmount } = render(
+      <PreviewContext.Provider value={vi.fn()}>
+        <SessionContext.Provider value="task">
+          <WorkdirContext.Provider value="/repo">
+            <ToolRow item={item} live={false} sessionId="task" />
+          </WorkdirContext.Provider>
+        </SessionContext.Provider>
+      </PreviewContext.Provider>,
+    );
+    const button = container.querySelector<HTMLElement>('button[aria-expanded]')!;
+    const said = [button.textContent, button.querySelector('[data-row-file]')?.getAttribute('title')];
+    unmount();
+    return said;
+  };
+  const file_edits = [{ path: '/repo/dist/app.js', kind: 'modified', diff_status: 'missing' }];
+  expect(row({ name: 'bash', input: '{"command":"npm run build"}', file_edits })).toEqual([
+    expect.stringContaining('npm run build'),
+    undefined,
+  ]);
+  const made = { input: '{"path":"/repo/dist/app.js"}', file_paths: ['/repo/dist/app.js'] };
+  expect(row({ name: 'create', ...made, file_edits })[1]).toBe('dist/app.js');
+
+  const show = {
+    id: 'show',
+    kind: 'tool',
+    time: '2026-10-05T10:00:00Z',
+    tool: {
+      name: 'uam_show_file',
+      status: 'completed',
+      input: '{"path":"report.md"}',
+      file_paths: ['/repo/report.md'],
+      declaration: { artifact_id: 'r', path: '/repo/report.md', title: 'Report' },
+    },
+  } as Item;
+  const ask = { id: 'ask', kind: 'user', time: '2026-10-05T09:59:00Z', text: 'Go' } as Item;
+  render(<Conversation entries={[ask, show, { ...items[1], text: 'Done.' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: /Show this turn's details$/ }));
+  const seen = screen.getByRole('button', { name: /Show file/ }).cloneNode(true) as HTMLElement;
+  for (const hidden of seen.querySelectorAll('.sr-only')) hidden.remove();
+  expect(seen.textContent?.match(/report\.md/g)).toHaveLength(1);
+});
+
+test('a name keeps its place in a narrow line: what stands before it is cut first', async () => {
+  const [one, two] = ['folder/of/one/kind/run.go', 'folder/of/two/kind/run.go'];
+  everyFile();
+  render(<Reply text={`\`${one}\` and \`${two}\``} opened={vi.fn()} />);
+  const link = await screen.findByRole('link', { name: `Open ${one}` });
+  const [folder, name, ...rest] = link.querySelector('bdi')!.children;
+  expect([folder.textContent, name.textContent, rest.length]).toEqual(['one/kind/', 'run.go', 0]);
+  expect(folder.className).toContain('shrink-[1000]');
+  expect(folder.className).toContain('truncate');
+});
+
+test('an image that links to a file stands beside its link, and a web link holds no button', async () => {
+  const opened = vi.fn();
+  const text = `[![shot](/tmp/owned.png)](${path}) and \`/tmp/run.log\` and [![web](/tmp/web.png)![local](shots/a.png)](https://a.example/)`;
+  render(<Reply text={text} opened={opened} />);
+  await waitFor(() => expect(document.querySelector(`a[href$="${path}"]`)).toBeTruthy());
+  const image = screen.getByRole('button', { name: 'shot, open temporary file /tmp/owned.png' });
+  expect(image.textContent).toBe('shottemporary');
+  expect(image.closest('a')).toBeNull();
+  fireEvent.click(image);
+  const temp = (tempPath: string) => ({ tempPath, hash: '', name: tempPath.split('/').pop(), description: tempPath });
+  expect(opened.mock.calls).toEqual([[temp('/tmp/owned.png'), image]]);
+  const log = screen.getByRole('button', { name: 'Open temporary file /tmp/run.log' });
+  expect(log.textContent).toBe('run.logtemporary');
+  fireEvent.click(log);
+  expect(opened).toHaveBeenLastCalledWith(temp('/tmp/run.log'), log);
+  const web = document.querySelector('a[href="https://a.example/"]')!;
+  expect(web.querySelector('button')).toBeNull();
+  expect(web.querySelector('img')?.getAttribute('src')).toContain('shots%2Fa.png');
+  expect(web.textContent).toContain('web');
 });
 
 test('a reply that stops streaming with its text unchanged still asks for its references', async () => {
@@ -363,7 +915,7 @@ test('a reply that stops streaming with its text unchanged still asks for its re
     </FileReferencesProvider>
   );
   const view = render(reply(true));
-  expect(screen.getByText(code).tagName).toBe('CODE');
+  expect(screen.getByTitle(code).tagName).toBe('SPAN');
   // The lookup's first scan, while streaming, finds nothing to ask.
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   view.rerender(reply(false));
@@ -404,7 +956,7 @@ test('a cited line range links the file and marks its first line', async () => {
     });
   });
   render(<Conversation entries={[{ ...items[1], text: `See \`${code}:2-3\` and [the range](${code}#L2-L3).` }]} />);
-  const links = await screen.findAllByRole('link', { name: `Open ${code} at line 2` });
+  const links = await screen.findAllByRole('link', { name: /open src\/a\.go at line 2$/i });
   expect(links).toHaveLength(2);
   // The chip shows the whole range it cites.
   expect(links.map((link) => link.textContent)).toEqual(['a.go:2-3', 'the range']);
@@ -414,23 +966,15 @@ test('a cited line range links the file and marks its first line', async () => {
   await waitFor(() => expect(document.querySelector('li[data-marked]')?.textContent).toBe('2'));
 });
 
-test('a file row draws one file icon: the chip inside it, wrapped for its reference, hides its own', async () => {
-  const css = readFileSync(join(import.meta.dirname, '../../src/index.css'), 'utf8');
-  const rule = /\/\* A resolved file\/folder link chip renders its own icon[^*]*\*\/\s*([^{]+)\{\s*display: none;/.exec(
-    css,
-  );
-  expect(rule).toBeTruthy();
-  const hidden = rule![1].trim();
+test("a file row draws one file icon, its chip's, with the note and side padding as set against it", async () => {
   render(<Conversation entries={[{ ...items[1], text: `- \`${path}\` — 12 lines\n- \`src/other.go\`` }]} />);
   const link = await screen.findByRole('link', { name: `Open ${path}` });
   const row = link.closest('li')!;
-  expect(row.querySelector('.md-file-icon')).toBeTruthy();
   expect(link.parentElement?.dataset.fileReference).toBe(path);
-  expect(link.querySelector('svg')!.matches(hidden)).toBe(true);
+  expect(row.querySelectorAll('svg')).toHaveLength(1);
   expect(row.querySelector('.md-file-note')?.textContent).toBe('12 lines');
-  // The chip's side padding is 4px, so punctuation after it does not float away.
+  // The chip's side padding is inline code's 4px, so punctuation after it does not float away.
   expect(link.className.split(' ')).toContain('px-1');
-  expect(link.className.split(' ')).not.toContain('px-1.5');
 });
 
 test('a message the owner wrote shows as typed: no rich blocks, no reordering', () => {
@@ -521,13 +1065,13 @@ test('a folder reference opens its listing in the preview: files open, folders l
     throw new Error(`Unexpected request: ${url}`);
   });
   render(<Conversation entries={[{ ...items[1], text: 'See `src/` and [the sources](src/).' }]} />);
-  const chips = await screen.findAllByRole('button', { name: 'Open folder src' });
+  const chips = await screen.findAllByRole('button', { name: /open folder src$/i });
   expect(chips.map((chip) => chip.textContent)).toEqual(['src/', 'the sources']);
   fireEvent.click(chips[0]);
   const listing = await screen.findByRole('list', { name: 'Files in src' });
   expect(screen.getByRole('complementary', { name: 'Preview src' })).toBeTruthy();
-  expect(listing.textContent).toContain('app.gomodified');
-  fireEvent.click(screen.getByRole('button', { name: 'lib/' }));
+  expect(within(listing).getByRole('button', { name: 'src/app.go modified' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'src/lib/' }));
   expect(await screen.findByRole('list', { name: 'Files in src/lib' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Up to src' }));
   await screen.findByRole('list', { name: 'Files in src' });

@@ -16,12 +16,12 @@ import { describeError, type Changes, type FileList } from '../api';
 import { popupOpen, threadCovered } from '../App';
 import { formatSize } from '../lib/attachments';
 import { cn } from '../lib/cn';
-import { downloadUrl } from '../lib/preview';
+import { downloadUrl, projectPlace } from '../lib/preview';
 import { usePreview, type PreviewTarget } from '../lib/previewContext';
 import { useFilePreview, type PreviewSelection as Selection } from '../lib/useFilePreview';
 export { useFilePreview };
 import { Lightbox } from './Attachments';
-import { FileMedia, IMAGE_FILE, Note, Spinner } from './common';
+import { FileLink, FileMedia, IMAGE_FILE, Note, Spinner } from './common';
 import { CodeView } from './CodeView';
 import { FileIcon } from './FileIcon';
 import { lensChanges, runText, type Hunk, type LensChange } from '../lib/lens';
@@ -110,9 +110,10 @@ function FolderList({
       </output>
     );
   if (list.error || !list.files) return <Note tone="error">{list.error}</Note>;
-  const { files, reason } = list.files;
+  const { files, reason, from_project: from } = list.files;
   return (
     <>
+      {from && <Note>{projectPlace(from, 'folder')}</Note>}
       {reason && <Note>{reason.charAt(0).toUpperCase() + reason.slice(1)}.</Note>}
       {files.length > 0 && (
         <ul aria-label={`Files in ${dir || 'this folder'}`} className="flex flex-col">
@@ -143,10 +144,8 @@ function FolderList({
                       );
                   }}
                 >
-                  <FileIcon path={f.path} folder={folder} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {name}
-                    {folder && '/'}
+                  <span className="-my-0.5 flex min-w-0 flex-1">
+                    <FileLink row path={f.path} kind={folder ? 'folder' : 'file'} />
                   </span>
                   {f.status && <span className="shrink-0 text-caption text-muted">{f.status}</span>}
                 </button>
@@ -166,7 +165,8 @@ function FolderList({
           src={image.url}
           alt={image.name}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {from && <p className="mr-auto text-caption text-muted">{projectPlace(from)}</p>}
               <a
                 href={image.url}
                 target="_blank"
@@ -228,7 +228,9 @@ export function FilePreview({
   const api = useApi();
   const closeButton = useRef<HTMLButtonElement>(null);
   const { target, file, error } = selection;
-  const lens = useLens(sessionId, workdir, target.path, changes, file?.kind === 'text' ? file.text : undefined);
+  // The marks and Revert are those of the Thread's own file, not of the Project's under the same path.
+  const own = file?.fromProject ? undefined : target.path;
+  const lens = useLens(sessionId, workdir, own, changes, file?.kind === 'text' ? file.text : undefined);
   const [focus, setFocus] = useState(0);
   const at = lens?.changes.length ? Math.min(focus, lens.changes.length - 1) : -1;
   const [reverting, setReverting] = useState(false);
@@ -309,12 +311,12 @@ export function FilePreview({
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
   }, [inline, open, target.image, file?.kind, onClose]);
-  const image = target.image || file?.kind === 'image';
+  const image = !error && (target.image || file?.kind === 'image');
   const temporary = target.temporary || target.tempPath !== undefined;
   const limitation =
     "This file's contents can change. Temporary-file access expires after five minutes or when this preview closes, including in a new tab. Sibling assets are unavailable.";
   const reloadable = onReload && !temporary && !image && file;
-  const actions = target.url && target.original !== false && (
+  const actions = target.url && target.original !== false && !selection.gone && (
     <>
       {reloadable && (
         <Button size="sm" variant="secondary" disabled={selection.reloading} onClick={onReload}>
@@ -355,6 +357,7 @@ export function FilePreview({
         footer={
           <div className="flex max-w-prose flex-col gap-2">
             {temporary && <p className="text-caption text-muted">{limitation}</p>}
+            {file?.fromProject && <p className="text-caption text-muted">{projectPlace(file.fromProject)}</p>}
             {actions && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
           </div>
         }
@@ -547,6 +550,10 @@ export function FilePreview({
           {file?.size !== undefined ? ` · ${formatSize(file.size)}` : ''}
         </p>
         {temporary && <Note>{limitation}</Note>}
+        {file?.fromProject && <Note>{projectPlace(file.fromProject)}</Note>}
+        {(target.alone || file?.fromProject) && framed && (
+          <Note>Only this file is open. The page does not have the files beside it.</Note>
+        )}
         {body}
       </div>
       {lens && lens.changes.length > 0 && (

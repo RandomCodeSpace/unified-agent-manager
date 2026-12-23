@@ -1,14 +1,17 @@
-import type { Item } from '../api';
+import type { Item, ResolvedFile } from '../api';
 import { looksLikePath, hintPath } from './filePaths.ts';
 import { isFileDeclaration } from './transcript.ts';
 
-export const FILE_CACHE_ENTRIES = 256;
-export const FILE_CACHE_BYTES = 256 * 1024;
+/** Room for each file a long conversation names, as an answer that is dropped would turn its link back into code. */
+export const FILE_CACHE_ENTRIES = 4096;
+export const FILE_CACHE_BYTES = 1024 * 1024;
 export const FILE_BATCH_PATHS = 64;
 export const FILE_BODY_BYTES = 512 * 1024;
 const encoder = new TextEncoder();
 const localTools = new Set(['view', 'create', 'edit', 'apply_patch', 'uam_show_file']);
 const changingTools = new Set(['create', 'edit', 'apply_patch']);
+const EXISTS_MS = 30_000;
+const MISSING_MS = 5_000;
 const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 const SCROLL_COALESCE_MS = 100;
@@ -26,21 +29,47 @@ export function localHints(item: Item, workdir: string): string[] {
   });
 }
 
+/** What a path that names something is: a file or folder, by its own path or another (`target`), or one of several files. */
+export type FileAnswer = Omit<ResolvedFile, 'path' | 'exists'>;
+const A_FILE: FileAnswer = { kind: 'file' };
+
 /**
- * Only resolver answers enter this cache. Errors remain unknown. An expired "exists" answer
- * stays readable until a fresh answer replaces it, so a link never drops back to plain code
- * while it is rechecked; an expired "missing" answer reads as unknown, which renders the same.
+ * Only resolver answers enter this cache. Errors remain unknown. Once a link, always a link: an "exists" answer
+ * stays readable past its time, until another file answers for the path, and a later "missing" does not replace it;
+ * the click says that the file is gone. An expired "missing" answer reads as unknown.
  * A name that is not itself a file but means exactly one (`gen.py` for `tools/gen.py`)
- * exists with that file as its target; a folder (`src/`) exists as a folder.
+ * exists with that file as its answer's target, and a folder (`src/`) exists as a folder.
  */
 export class FileCache {
   private readonly entries = new Map<
     string,
-    { exists: boolean; until: number; bytes: number; stale?: boolean; target?: string; folder?: boolean }
+    {
+      exists: boolean;
+      until: number;
+      bytes: number;
+      stale?: boolean;
+      answer?: FileAnswer;
+    }
   >();
+  /**
+   * The paths that tools named, by the source of their items (the Thread, a subagent). They stay for the Thread's
+   * lifetime on this page, so a link that relies on one does not go back to code while the page has no items: during a
+   * disconnect, or of a subagent that was closed.
+   */
+  private readonly hints = new Map<string, ReadonlySet<string>>();
+  /** Paths that are no file themselves, for the mentions that no search is made for, until when. */
+  private readonly noExact = new Map<string, number>();
   expired?: (path: string) => void;
   constructor(expired?: (path: string) => void) {
     this.expired = expired;
+  }
+  hinted(path: string): boolean {
+    return [...this.hints.values()].some((paths) => paths.has(path));
+  }
+  setHints(source: string, paths: ReadonlySet<string>) {
+    this.hints.delete(source);
+    this.hints.set(source, paths);
+    while (this.hints.size > MAX_HINT_SOURCES) this.hints.delete(this.hints.keys().next().value!);
   }
   bytes = 0;
   get size() {
@@ -64,40 +93,69 @@ export class FileCache {
     this.entries.set(path, entry);
     return entry.exists;
   }
-  /** The file `path` means when it is not itself one, as last answered. */
-  target(path: string): string | undefined {
-    return this.entries.get(path)?.target;
+  /** What `path` was last answered to be; the same object until it is answered otherwise. */
+  answer(path: string): FileAnswer | undefined {
+    const entry = this.entries.get(path);
+    return entry?.exists ? (entry.answer ?? A_FILE) : undefined;
   }
-  /** Whether `path` was last answered as a folder. */
-  folder(path: string): boolean {
-    return !!this.entries.get(path)?.folder;
+  /** Like `answer`, for a mention that only the exact file at `path` may link: null when there is none. */
+  exact(path: string, now = Date.now()): FileAnswer | null | undefined {
+    if ((this.noExact.get(path) ?? 0) > now) return null;
+    const exists = this.get(path, now);
+    if (exists === undefined) return undefined;
+    const answer = this.answer(path);
+    return answer?.kind === 'file' && (!answer.target || answer.project) ? answer : null;
+  }
+  setNoExact(path: string, now = Date.now()) {
+    if (this.noExact.size >= FILE_CACHE_ENTRIES) this.noExact.clear();
+    this.noExact.set(path, now + MISSING_MS);
   }
   /** Whether the answer for `path` needs no recheck yet. */
   fresh(path: string, now = Date.now()): boolean {
     const entry = this.entries.get(path);
     return !!entry && entry.until > now;
   }
-  set(path: string, exists: boolean, now = Date.now(), target?: string, folder = false) {
+  set(path: string, exists: boolean, now = Date.now(), answer?: FileAnswer) {
+    const known = this.entries.get(path);
+    if (!exists && known?.exists) {
+      known.until = now + EXISTS_MS;
+      known.stale = false;
+      return;
+    }
     this.delete(path);
     // Count UTF-16 retained strings as well as fixed entry data, conservatively.
-    const bytes = (path.length + (target?.length ?? 0)) * 2 + 64;
+    const said = answer && JSON.stringify(answer);
+    const bytes = (path.length + (said?.length ?? 0)) * 2 + 64;
     if (bytes > FILE_CACHE_BYTES) return;
     this.entries.set(path, {
       exists,
-      until: now + (exists ? 30_000 : 5_000),
+      until: now + (exists ? EXISTS_MS : MISSING_MS),
       bytes,
-      ...(target ? { target } : {}),
-      ...(folder ? { folder } : {}),
+      ...(answer ? { answer: said === JSON.stringify(known?.answer) ? known?.answer : answer } : {}),
     });
     this.bytes += bytes;
     while (this.size > FILE_CACHE_ENTRIES || this.bytes > FILE_CACHE_BYTES)
       this.delete(this.entries.keys().next().value!);
+  }
+  /**
+   * A tool changed `path`, so it and the names that end it (`gen.py` for `tools/gen.py`) are to be asked again: a missing
+   * one reads as unknown, and a link stays one.
+   */
+  recheck(path: string) {
+    this.noExact.delete(path);
+    for (const [known, entry] of this.entries) {
+      if (known !== path && !path.endsWith(`/${known}`)) continue;
+      if (entry.exists) entry.until = 0;
+      else this.delete(known);
+    }
   }
   delete(path: string) {
     this.bytes -= this.entries.get(path)?.bytes ?? 0;
     this.entries.delete(path);
   }
   clear() {
+    this.hints.clear();
+    this.noExact.clear();
     this.entries.clear();
     this.bytes = 0;
   }
@@ -113,17 +171,14 @@ export function fitsFileBatch(paths: string[], path: string): boolean {
   );
 }
 
-type Resolve = (
-  paths: string[],
-  signal: AbortSignal,
-) => Promise<{
-  files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[];
-}>;
+/** Asks for the exact paths, or with `search` for the files that names without their folder mean. */
+type Resolve = (paths: string[], signal: AbortSignal, search: boolean) => Promise<{ files: ResolvedFile[] }>;
 interface Root {
   visible: boolean;
 }
 
 const MAX_TASK_CACHES = 32;
+const MAX_HINT_SOURCES = 256;
 const taskCaches = new WeakMap<object, Map<string, FileCache>>();
 
 /**
@@ -155,7 +210,9 @@ export class FileReferences {
   private readonly changeListeners = new Set<() => void>();
   private observer?: IntersectionObserver;
   private controller?: AbortController;
-  private resolving = new Set<string>();
+  /** The names to search the folder for, in a request of its own: exact paths do not wait for it. */
+  private readonly names = new Set<string>();
+  private searching?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
   private demandFrame?: number;
   private retry?: ReturnType<typeof setTimeout>;
@@ -209,11 +266,7 @@ export class FileReferences {
    * name (`.env`, which prose uses for a kind of file) only when a tool named it.
    */
   eligible(text: string, path: string) {
-    return (
-      text.includes('/') ||
-      (looksLikePath(text) && !/^\.[^.]+$/.test(text)) ||
-      [...this.sources.values()].some((source) => source.hints.has(path))
-    );
+    return text.includes('/') || (looksLikePath(text) && !/^\.[^.]+$/.test(text)) || this.cache.hinted(path);
   }
   start() {
     this.active = true;
@@ -241,6 +294,8 @@ export class FileReferences {
     this.active = false;
     this.epoch++;
     this.controller?.abort();
+    this.searching?.abort();
+    this.names.clear();
     clearTimeout(this.timer);
     this.timer = undefined;
     if (this.demandFrame !== undefined) cancelAnimationFrame(this.demandFrame);
@@ -285,7 +340,7 @@ export class FileReferences {
         changingTools.has(item.tool.name) &&
         (before?.tool?.status !== 'completed' || pathsChanged)
       ) {
-        for (const path of paths) this.cache.delete(path);
+        for (const path of paths) this.cache.recheck(path);
         if (paths.length) invalidated = true;
         // A source's first items are its history, not edits made while a view is open.
         if (previous) edited.push(...paths);
@@ -294,6 +349,8 @@ export class FileReferences {
     if (previous && (previous.hints.size !== hints.size || [...previous.hints].some((path) => !hints.has(path))))
       changed = true;
     this.sources.set(source, { items, hints });
+    // A page that waits for its items says nothing of them.
+    if (items.length) this.cache.setHints(source, hints);
     if (invalidated) {
       this.epoch++;
       this.controller?.abort();
@@ -308,7 +365,7 @@ export class FileReferences {
       this.demand();
     }
   }
-  /** A closed source's hints stay for the Task's lifetime, so links that rely on them never drop back to code. */
+  /** A closed source's hints stay (`FileCache`), so links that rely on them never drop back to code. */
   removeItems(source: string) {
     const previous = this.sources.get(source);
     if (previous?.items.length) this.sources.set(source, { items: [], hints: previous.hints });
@@ -379,27 +436,17 @@ export class FileReferences {
         });
       }
     }
-    if (this.controller) {
-      let wanted = false;
-      for (const [element, root] of this.roots) {
-        if (root.visible)
-          this.forCandidates(element, (candidate) => {
-            if (this.resolving.has(candidate.dataset.fileReference ?? '') && this.near(candidate, replyNear))
-              wanted = true;
-          });
-      }
-      if (!wanted) {
-        this.epoch++;
-        this.controller.abort();
-      }
-      return;
-    }
+    // One request for exact paths at a time. It is short, and its answers keep, so scrolling on does not stop it.
+    if (this.controller) return;
     const paths: string[] = [];
     const included = new Set<string>();
+    // Those that a mention other than one in plain text asks for: only for these is the folder searched.
+    const searched = new Set<string>();
     for (const [element, root] of this.roots) {
       if (!root.visible) continue;
       this.forCandidates(element, (candidate) => {
         const path = candidate.dataset.fileReference;
+        if (path && candidate.dataset.exact === undefined) searched.add(path);
         if (!path || this.attempted.has(candidate)) return;
         // Keep marking duplicates after a full batch so a failed answer cannot retry
         // through another spelling of the same visible candidate. No layout reads then.
@@ -410,7 +457,7 @@ export class FileReferences {
         if (!fitsFileBatch(paths, path)) return;
         if (!this.near(candidate, replyNear)) return;
         this.nearby.add(candidate);
-        if (this.cache.fresh(path)) {
+        if (this.cache.fresh(path) || this.names.has(path)) {
           this.attempted.add(candidate);
           return;
         }
@@ -423,43 +470,86 @@ export class FileReferences {
     const epoch = this.epoch;
     const controller = new AbortController();
     this.controller = controller;
-    this.resolving = included;
     // Stop showing expired answers before the request returns.
     this.emit();
     try {
-      const result = await this.resolve(paths, controller.signal);
+      const result = await this.resolve(paths, controller.signal, false);
       if (!this.active || controller.signal.aborted || epoch !== this.epoch) return;
       for (const file of result.files) {
         if (!included.has(file.path)) continue;
-        if (file.exists === true && file.kind === 'file') this.cache.set(file.path, true);
-        else if (file.exists === false && file.kind === 'file' && file.target)
-          this.cache.set(file.path, true, undefined, file.target);
-        else if (file.exists === false && file.kind === 'directory')
-          this.cache.set(file.path, true, undefined, undefined, true);
-        else if (file.exists === false && file.kind === 'unavailable') this.cache.set(file.path, false);
+        if (!file.search) this.keep(file);
+        else {
+          this.cache.setNoExact(file.path);
+          if (searched.has(file.path)) this.names.add(file.path);
+        }
       }
       this.retryDelay = RETRY_MS;
       this.emit();
+      void this.searchNames();
     } catch (error) {
-      // Never cache transport or auth failures. Retry the visible candidates with backoff,
-      // as a slow or briefly unreachable instance must not leave them unlinked for good;
-      // a refusal (an instance without file lookups) waits for new demand instead.
-      const status = (error as { status?: unknown }).status;
-      const transient = typeof status !== 'number' || status === 0 || status === 429 || status >= 500;
-      if (transient && this.active && !controller.signal.aborted && this.retry === undefined) {
-        this.retry = setTimeout(() => {
-          this.retry = undefined;
-          this.attempted = new WeakSet();
-          this.demand();
-        }, this.retryDelay);
-        this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);
-      }
+      this.failed(error, controller.signal, paths);
     } finally {
-      if (this.controller === controller) {
-        this.controller = undefined;
-        this.resolving.clear();
-      }
+      if (this.controller === controller) this.controller = undefined;
       this.demand();
     }
+  }
+  /** Searches the folder for the names that wait, one request at a time, also when their mentions are out of view by now. */
+  private async searchNames() {
+    if (!this.active || this.searching) return;
+    const paths: string[] = [];
+    for (const name of this.names) if (fitsFileBatch(paths, name)) paths.push(name);
+    if (!paths.length) return;
+    const epoch = this.epoch;
+    const controller = new AbortController();
+    this.searching = controller;
+    try {
+      const result = await this.resolve(paths, controller.signal, true);
+      if (!this.active || controller.signal.aborted) return;
+      this.retryDelay = RETRY_MS;
+      // A tool changed a file meanwhile: what this says is from before, so the names are searched for again.
+      if (epoch !== this.epoch) return;
+      for (const path of paths) this.names.delete(path);
+      for (const file of result.files) this.keep(file);
+      this.emit();
+    } catch (error) {
+      for (const path of paths) this.names.delete(path);
+      this.failed(error, controller.signal, paths);
+    } finally {
+      if (this.searching === controller) this.searching = undefined;
+      void this.searchNames();
+    }
+  }
+  private keep(file: ResolvedFile) {
+    const { path, exists, ...answer } = file;
+    const one = exists ? file.kind === 'file' : file.kind === 'directory' || (file.kind === 'file' && file.target);
+    if (one || file.matches?.length) this.cache.set(path, true, undefined, answer);
+    else if (exists === false && file.kind === 'unavailable') this.cache.set(path, false);
+  }
+  /**
+   * Never cache transport or auth failures. Retry the visible candidates with backoff, as a slow or briefly unreachable
+   * instance must not leave them unlinked for good. A refusal (an instance without file lookups) is an answer: they are
+   * code, and a new mention asks again.
+   */
+  private failed(error: unknown, signal: AbortSignal, paths: readonly string[]) {
+    if (!this.active || signal.aborted) return;
+    const status = (error as { status?: unknown }).status;
+    const transient = typeof status !== 'number' || status === 0 || status === 429 || status >= 500;
+    if (!transient) {
+      // A lost sign-in clears the cache by itself.
+      if (status === 401) return;
+      for (const path of paths) {
+        this.cache.set(path, false);
+        this.cache.setNoExact(path);
+      }
+      this.emit();
+      return;
+    }
+    if (this.retry !== undefined) return;
+    this.retry = setTimeout(() => {
+      this.retry = undefined;
+      this.attempted = new WeakSet();
+      this.demand();
+    }, this.retryDelay);
+    this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);
   }
 }

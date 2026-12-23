@@ -9,7 +9,7 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
  * "/" or a `.ext` ending) loses it, so `tel:123` stays an address; a ref with its own `?` or
  * `#` keeps everything.
  */
-function splitLine(ref: string): { ref: string; hash: string } {
+export function splitLine(ref: string): { ref: string; hash: string } {
   const m = /[?#]/.test(ref) ? null : /:(?:(\d+)(?:-(\d+)|:\d+)?:?)?$/.exec(ref);
   const rest = m ? ref.slice(0, m.index) : ref;
   return m && (rest.includes('/') || /\.[A-Za-z0-9]{1,10}$/.test(rest))
@@ -53,6 +53,30 @@ export function registerRealWorkdir(workdir: string, real: string | undefined) {
   if (real && real !== workdir) realWorkdirs.set(workdir.replace(/(?<!\/)\/+$/, ''), real.replace(/(?<!\/)\/+$/, ''));
 }
 
+/** The path a markdown link names, as written, and its `#fragment` or `:line`; null when it is a web address. */
+function refPath(ref: string | undefined): { path: string; hash: string } | null {
+  if (!ref || !localPath(ref)) return null;
+  const line = splitLine(ref);
+  ref = line.ref;
+  // Cut before decoding, so an escaped `%23` stays in the name.
+  const path = /^file:/i.test(ref) ? localPath(ref)! : decodePath(ref.replace(/[?#].*/s, ''));
+  return { path, hash: /#.*/s.exec(ref)?.[0] ?? line.hash };
+}
+
+/**
+ * The absolute path outside the Task's folder `workdir` that a markdown link names, for a file of another Project; null
+ * when `taskFile` has it, or when it is no such path.
+ */
+export function outsideFile(
+  ref: string | undefined,
+  workdir: string | undefined,
+): { path: string; hash: string } | null {
+  const named = refPath(ref);
+  if (!workdir || !named?.path.startsWith('/') || taskFile(ref, workdir)) return null;
+  // A folder, an empty part, "." and ".." name no file by its own path.
+  return /\/(\.{0,2}(\/|$)|$)/.test(named.path) ? null : named;
+}
+
 /**
  * The file a markdown link names, as a "/"-separated path relative to the Task's folder
  * `workdir` with the link's `#fragment` (a `:line` suffix becomes `#L<line>`), or null when it is a web address or lies outside
@@ -65,13 +89,10 @@ export function taskFile(
   workdir: string | undefined,
   base = '',
 ): { path: string; hash: string } | null {
-  if (!ref || !localPath(ref)) return null;
-  const line = splitLine(ref);
-  ref = line.ref;
-  let p = localPath(ref)!;
-  const hash = /#.*/s.exec(ref)?.[0] ?? line.hash;
-  // Cut before decoding, so an escaped `%23` stays in the name.
-  if (!/^file:/i.test(ref)) p = decodePath(ref.replace(/[?#].*/s, ''));
+  const named = refPath(ref);
+  if (!named) return null;
+  let p = named.path;
+  const hash = named.hash;
   if (p.startsWith('/')) {
     const dir = workdir?.replace(/(?<!\/)\/+$/, '');
     const real = dir && realWorkdirs.get(dir);
@@ -110,31 +131,61 @@ export function looksLikePath(text: string): boolean {
 
 /**
  * The file of the Task folder `workdir` an inline code span names, as `taskFile` maps a
- * link, or null when the text does not look like a path. Code is literal: a `%` is part of
+ * link, or with `outside` one outside it (`outsideFile`), or null when the text does not look like a path. Code is literal: a `%` is part of
  * the name, never an escape, and so is a `#` unless what precedes it ends in an extension
  * (`docs/README.md#install`), as in `a#b.txt`.
  */
-export function codeFile(text: string, workdir: string | undefined): { path: string; hash: string } | null {
+export function codeFile(
+  text: string,
+  workdir: string | undefined,
+  outside = false,
+): { path: string; hash: string } | null {
   if (!looksLikePath(text)) return null;
   let ref = text.replaceAll('%', '%25');
   const at = ref.indexOf('#');
   if (at >= 0 && !/\.[A-Za-z0-9]{1,10}$/.test(ref.slice(0, at))) ref = ref.replaceAll('#', '%23');
-  return taskFile(ref, workdir);
+  return taskFile(ref, workdir) ?? (outside ? outsideFile(ref, workdir) : null);
 }
 
 /** Paths in inline code and link targets, as written. */
 const MENTION = /`([^`\n]{1,300})`|\]\(([^)\s]{1,2048})\)/g;
 
+/** `text` without its fenced code blocks, whose paths are no links: an open fence runs to the end. */
+export function withoutFences(text: string): string {
+  const out: string[] = [];
+  let fence = '';
+  for (const line of text.split('\n')) {
+    const mark = /^[\s>]*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!fence) {
+      if (mark && !(mark[1][0] === '`' && mark[2].includes('`'))) fence = mark[1];
+      else out.push(line);
+    } else if (mark?.[1].startsWith(fence) && !mark[2].trim()) fence = '';
+  }
+  return out.join('\n');
+}
+
+/** The tails of the files that share a base name, by that name: each path as written, and its tail. */
+export type FileTails = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
 /**
  * For the files a reply names that share a base name, the shortest tail of each path that tells it apart from the
- * others (`review-1201/README.md` beside `README.md`), by the path as written. Names that appear once are not listed.
+ * others (`review-1201/README.md` beside `README.md`), by the path as written; `plain` are those in its plain text. Names
+ * that appear once are not listed.
  */
-export function sameNameTails(text: string): Map<string, string> {
-  const byName = new Map<string, Set<string>>();
+export function sameNameTails(text: string, plain: readonly string[] = []): FileTails {
+  const written: string[] = [];
   for (const [, code, href] of text.matchAll(MENTION)) {
-    const written = code !== undefined ? (looksLikePath(code) ? code : null) : localPath(href);
-    if (!written) continue;
-    const path = splitLine(written)
+    const path = code !== undefined ? (looksLikePath(code) ? code : null) : localPath(href);
+    if (path) written.push(path);
+  }
+  return nameTails([...written, ...plain]);
+}
+
+/** `sameNameTails` for a list of files. */
+export function nameTails(files: readonly string[]): FileTails {
+  const byName = new Map<string, Set<string>>();
+  for (const file of files) {
+    const path = splitLine(file)
       .ref.replace(/[?#].*/s, '')
       .replace(/^(?:\.\/)+/, '')
       .replace(/\/$/, '');
@@ -142,27 +193,43 @@ export function sameNameTails(text: string): Map<string, string> {
     if (!name) continue;
     byName.set(name, (byName.get(name) ?? new Set()).add(path));
   }
-  const tails = new Map<string, string>();
-  for (const paths of byName.values()) {
+  const tails = new Map<string, Map<string, string>>();
+  for (const [name, paths] of byName) {
     if (paths.size < 2) continue;
     const split = [...paths].map((p) => p.split('/'));
+    const tail = (segs: string[], n: number) => segs.slice(-n).join('/');
+    const found = new Map<string, string>();
     for (const parts of split) {
       let k = 1;
-      const tail = (segs: string[], n: number) => segs.slice(-n).join('/');
       while (k < parts.length && split.some((o) => o !== parts && tail(o, k) === tail(parts, k))) k++;
-      tails.set(parts.join('/'), tail(parts, k));
+      found.set(parts.join('/'), tail(parts, k));
     }
+    tails.set(name, found);
   }
   return tails;
 }
 
-/** The tail `tails` gives the file at `path` (relative to the Task's folder): the longest written path it ends with. */
-export function tailOf(tails: ReadonlyMap<string, string> | null, path: string): string | undefined {
-  let best: string | undefined;
-  for (const written of tails?.keys() ?? []) {
-    if ((path === written || path.endsWith(`/${written}`)) && (!best || written.length > best.length)) best = written;
+/** Whether two sets of tails say the same, so a reply that streams keeps the one its links have. */
+export function sameTails(a: FileTails, b: FileTails): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [name, paths] of a) {
+    const other = b.get(name);
+    if (other?.size !== paths.size) return false;
+    for (const [path, tail] of paths) if (other.get(path) !== tail) return false;
   }
-  return best === undefined ? undefined : tails!.get(best);
+  return true;
+}
+
+/** The tail `tails` gives the file at `path` (relative to the Task's folder): the longest written path it ends with. */
+export function tailOf(tails: FileTails | null, path: string): string | undefined {
+  let best: string | undefined;
+  let found: string | undefined;
+  for (const [written, tail] of tails?.get(path.slice(path.lastIndexOf('/') + 1)) ?? []) {
+    if ((path === written || path.endsWith(`/${written}`)) && (!best || written.length > best.length))
+      [best, found] = [written, tail];
+  }
+  return found;
 }
 
 /** The file of the workdir a literal path names; tool arguments are such paths, unlike Markdown hrefs. */

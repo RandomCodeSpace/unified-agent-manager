@@ -50,6 +50,9 @@ type FileEntry struct {
 type FileList struct {
 	Files  []FileEntry `json:"files"`
 	Reason string      `json:"reason"`
+	// FromProject is set by Tree when the Project's folder answered for the
+	// Thread's worktree: worktreeRemoved or worktreeLacks.
+	FromProject string `json:"from_project,omitempty"`
 }
 
 // Files lists up to limit paths in the Task's directory whose path matches
@@ -285,20 +288,26 @@ const maxTreeEntries = 2000
 // each by path. Git lists them, so .gitignore applies; symbolic links and
 // special files are left out, and a dir that passes through a link is a 404.
 func (m *Manager) Tree(ctx context.Context, id, dir string) (FileList, error) {
-	s, err := m.lookup(id)
+	roots, err := m.fileRoots(id)
 	if err != nil {
 		return FileList{}, err
 	}
-	m.mu.Lock()
-	workdir := s.workdir
-	m.mu.Unlock()
-	return listDir(ctx, workdir, dir)
-}
-
-func listDir(ctx context.Context, workdir, dir string) (FileList, error) {
 	if dir == "." {
 		dir = ""
 	}
+	root, why := roots.folder(dir)
+	if root == "" {
+		return FileList{}, newError(http.StatusNotFound, "folder not found")
+	}
+	list, err := listDir(ctx, root, dir)
+	if list.FromProject = why; why != "" {
+		// What does not open from here is not listed.
+		list.Files = slices.DeleteFunc(list.Files, func(f FileEntry) bool { return privatePath(f.Path) })
+	}
+	return list, err
+}
+
+func listDir(ctx context.Context, workdir, dir string) (FileList, error) {
 	out := FileList{Files: []FileEntry{}}
 	if dir != "" && !validFolderPath(dir) {
 		return out, newError(http.StatusBadRequest, "dir must be a relative folder path")
@@ -555,6 +564,9 @@ type ServedFile struct {
 	File *os.File
 	Info fs.FileInfo
 	MIME string
+	// FromProject is why an image came from the Project's folder:
+	// worktreeRemoved or worktreeLacks.
+	FromProject string
 }
 
 // RawImage opens the image at p, absolute or relative to the Task's
@@ -562,16 +574,25 @@ type ServedFile struct {
 // the real file must lie inside the Task's real directory; anything else,
 // missing files included, is a 404 that says nothing more. Only a regular
 // file whose extension and bytes agree on png, jpeg, gif or webp, at most
-// maxServedImageBytes, is served, or an audio or video file (mediaTypes).
+// maxServedImageBytes, is served, or an audio or video file (mediaTypes). A
+// file that the Thread's worktree does not have comes from the Project's
+// folder (fileRoots).
 func (m *Manager) RawImage(id, p string) (*ServedFile, error) {
-	s, err := m.lookup(id)
+	roots, err := m.fileRoots(id)
 	if err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
-	workdir := s.workdir
-	m.mu.Unlock()
-	return openImage(workdir, p)
+	img, err := openImage(roots.own, p)
+	if same := roots.inProject(p); err != nil && !roots.hasOwn(p) && same != "" {
+		root, name, projectErr := resolveProjectFile(roots.project, same)
+		if projectErr != nil {
+			return nil, err
+		}
+		if img, err = serveImage(root, name); err == nil {
+			img.FromProject = roots.whyProject()
+		}
+	}
+	return img, err
 }
 
 // resolveTaskFile resolves p, absolute or relative to workdir, to a regular
@@ -582,6 +603,9 @@ func resolveTaskFile(workdir, p string) (*os.Root, string, error) {
 	notFound := newError(http.StatusNotFound, msgFileNotFound)
 	if p == "" || len(p) > 4096 || !utf8.ValidString(p) || strings.ContainsRune(p, 0) {
 		return nil, "", newError(http.StatusBadRequest, "path is required")
+	}
+	if workdir == "" { // a worktree that is gone, never this process's folder
+		return nil, "", notFound
 	}
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(workdir, p)
@@ -618,6 +642,11 @@ func openImage(workdir, p string) (*ServedFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	return serveImage(root, rel)
+}
+
+// serveImage opens the image or media file rel of root, which it closes.
+func serveImage(root *os.Root, rel string) (*ServedFile, error) {
 	defer func() { _ = root.Close() }()
 	// Nothing without an image or media name is opened.
 	ext := strings.ToLower(filepath.Ext(rel))
@@ -686,6 +715,8 @@ var viewTypes = map[string]string{
 	".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
 }
 
+var errFileNotFound = newError(http.StatusNotFound, msgFileNotFound)
+
 // errViewFolder answers a folder named without its trailing slash: the view
 // route sends the browser to the slashed path, so the folder's index.html
 // resolves its relative links against the folder itself.
@@ -695,14 +726,11 @@ var errViewFolder = newError(http.StatusNotFound, "open the folder with a traili
 // view route, with the confinement of RawImage. Its type comes from the
 // extension (viewTypes), else text/plain or application/octet-stream.
 func (m *Manager) ViewFile(id, rel string) (*ServedFile, error) {
-	s, err := m.lookup(id)
+	roots, err := m.fileRoots(id)
 	if err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
-	workdir := s.workdir
-	m.mu.Unlock()
-	return openView(workdir, rel)
+	return openView(roots.own, rel)
 }
 
 // ViewSpecsFile is ViewFile for a file of the Thread's Project folder in
@@ -762,6 +790,9 @@ func (m *Manager) ViewSpecsFile(id, rel string) (*ServedFile, error) {
 }
 
 func openView(workdir, rel string) (*ServedFile, error) {
+	if workdir == "" { // a worktree that is gone
+		return nil, errFileNotFound
+	}
 	// Joined, never taken as absolute: the route names a path inside the
 	// directory.
 	p := filepath.Join(workdir, filepath.FromSlash(rel))
@@ -777,7 +808,11 @@ func openView(workdir, rel string) (*ServedFile, error) {
 			return nil, errViewFolder
 		}
 	}
-	rel = name
+	return serveFile(root, name)
+}
+
+// serveFile opens the file rel of root, which it closes, for the view route.
+func serveFile(root *os.Root, rel string) (*ServedFile, error) {
 	defer func() { _ = root.Close() }()
 	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {

@@ -16,6 +16,10 @@ interface PreviewDetails {
   from?: string;
   /** A short tag after the name, such as "specs repo" for a file outside the Thread's folder. */
   badge?: string;
+  /** An image that is a file: it is asked for as well as shown, as only that tells that it is gone or where it is. */
+  file?: boolean;
+  /** Its link opens this one file, so a page has none of the files beside it. */
+  alone?: boolean;
 }
 
 export type PreviewTarget = PreviewDetails &

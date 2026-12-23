@@ -48,10 +48,12 @@ var errScope = newError(http.StatusBadRequest, "scope must be %q, %q, %q or %q",
 // diffDelay batches a burst of edits into one recount of the Task's total.
 var diffDelay = time.Second
 
-// invalidateNativeDiff marks a native read made before now as stale, so it
-// no longer records native paths. Even a failed tool can have committed
+// invalidateNativeDiff marks what was read of the files before now as stale:
+// a native read no longer records native paths, and a list of the folder's
+// files answers no more questions. Even a failed tool can have committed
 // partial edits. The caller holds Manager.mu.
 func (s *webSession) invalidateNativeDiff() {
+	s.filesAt = time.Now()
 	if s.nativeChanges {
 		s.nativeDiffRevision++
 	}

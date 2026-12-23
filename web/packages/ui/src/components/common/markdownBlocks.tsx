@@ -25,7 +25,6 @@ import { type ExtraProps } from 'react-markdown';
 import { FLASH_MS } from '../ui/collapse';
 import { cn } from '../../lib/cn';
 import { SEVERITY_ORDER, STATUS_ORDER, type CalloutKind, type Outline } from '../../lib/richMarkdown';
-import { FileIcon } from '../FileIcon';
 import { Num } from './status';
 
 const CALLOUT: Record<CalloutKind, { title: string; Icon: LucideIcon }> = {
@@ -109,7 +108,7 @@ function ListCounts({ node }: Readonly<{ node?: HastNode }>) {
 }
 
 /**
- * A file row (remarkRich `fileList`): the file's icon, the item as written (its path a file link, its note muted),
+ * A file row (remarkRich `fileList`): the item as written (its path a file link, its note muted),
  * then its line counts without a zero side, with a bar on which each side that changed keeps at least 3px.
  */
 function FileItem({
@@ -117,12 +116,10 @@ function FileItem({
   className,
   children,
 }: Readonly<{ node: HastNode; className?: string; children?: ReactNode }>) {
-  const path = String(node.properties.dataPath);
   const add = node.properties.dataAdd == null ? null : Number(node.properties.dataAdd);
   const del = Number(node.properties.dataDel ?? 0);
   return (
     <li className={className}>
-      <FileIcon path={path} className="md-file-icon" />
       <span className="md-file-body min-w-0 flex-1">{children}</span>
       {add != null && (
         <span className="md-file-counts">
@@ -278,13 +275,10 @@ export const OutlineContext = createContext<Outline | null>(null);
 const hastText = (node: HastNode | HastNode['children'][number]): string =>
   node.type === 'text' ? node.value : 'children' in node ? node.children.map(hastText).join('') : '';
 
-/** An outline's numbered section index; a click brings the section into view and flashes its heading (a repeated name finds its own heading). */
+/** An outline's numbered section index; a click brings the section into view and flashes its heading, found by its number (`data-section`): its words can show in another way, as a file's do. */
 export function OutlineIndex({ sections }: Readonly<{ sections: string[] }>) {
   const show = (target: HTMLElement, i: number) => {
-    const nth = sections.slice(0, i).filter((s) => s === sections[i]).length;
-    const heading = [...(target.closest('.md')?.querySelectorAll('h2') ?? [])].filter(
-      (h) => h.textContent?.trim() === sections[i],
-    )[nth];
+    const heading = target.closest('.md')?.querySelectorAll('[data-section]')[i];
     if (!heading) return;
     heading.scrollIntoView({ block: 'start' });
     heading.classList.add('animate-flash');

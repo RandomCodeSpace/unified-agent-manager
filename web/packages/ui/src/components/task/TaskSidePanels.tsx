@@ -280,7 +280,7 @@ export function useTaskSidePanels({
       preview.open(
         specs
           ? {
-              url: api.viewFileUrl(session.id, path, true),
+              url: api.viewFileUrl(session.id, path, { specs: true }),
               name,
               description: `${specs}/${path}`,
               badge: 'specs repo',

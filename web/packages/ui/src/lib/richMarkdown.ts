@@ -19,6 +19,7 @@ interface MdNode {
   checked?: boolean | null;
   children?: MdNode[];
   data?: { hName?: string; hProperties?: Record<string, unknown> };
+  position?: { start: { column: number; offset?: number } };
 }
 
 export const CALLOUTS = ['note', 'tip', 'important', 'warning', 'caution', 'question', 'blocker'] as const;
@@ -708,6 +709,9 @@ const headingText = (raw: string) =>
     .replace(/[*_`]/g, '')
     .trim();
 
+/** The words of a line that is a section's heading (`## Section`); '' for any other line. */
+const sectionText = (line: string): string => headingText(/^## (.+)$/.exec(line)?.[1] ?? '');
+
 /**
  * A reply with three or more `## Section` headings (outside code fences): its outline, titled when its first
  * heading is a `# Title`. Null with fewer sections, or when a reply without that title has a `#` heading later.
@@ -726,8 +730,18 @@ export function outlineOf(text: string): Outline | null {
     if (h[1] === '#') {
       if (first) title = headingText(h[2]);
       else if (title === null) return null;
-    } else if (h[1] === '##') sections.push(headingText(h[2]));
+    } else if (h[1] === '##') sections.push(sectionText(line));
     first = false;
   }
   return sections.length >= 3 ? { title, sections } : null;
+}
+
+/** Marks the headings that `outlineOf` counts in `source`, so that its index finds each by its number. */
+export function markSections(root: MdNode, source: string) {
+  for (const node of root.children ?? []) {
+    const at = node.position?.start;
+    // Not one of a list or a quote, nor one that a line of dashes makes.
+    if (node.type === 'heading' && at?.column === 1 && sectionText(source.slice(at.offset).split('\n', 1)[0]))
+      markProps(node, { 'data-section': '' });
+  }
 }

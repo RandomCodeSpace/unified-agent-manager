@@ -9,8 +9,8 @@ import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { Lightbox } from '../Attachments';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { buttonVariants } from '../ui/button';
-import { MdBaseContext, MdContext, SessionContext, WorkdirContext } from './codeBlock';
-import { TempFileAction } from './markdownLinks';
+import { MdBaseContext, SessionContext, WorkdirContext } from './codeBlock';
+import { FileLink, InLinkContext } from './fileLink';
 import { keptMap } from '../../lib/kept';
 
 /** Natural sizes of local images that loaded, by URL, so a block parsed again reserves the same box before the bytes arrive. */
@@ -78,8 +78,31 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
   const [failedUrl, setFailed] = useState<string | null>(null);
   const [size, setSize] = useState(() => imageSizes.get(url));
   const [open, setOpen] = useState(false);
+  const inLink = useContext(InLinkContext);
   if (failedUrl === url) return <ImageNote alt={alt} detail={path} />;
   const name = path.split('/').pop() || path;
+  const image = (
+    <img
+      src={url}
+      alt={alt}
+      title={path}
+      width={size?.width}
+      height={size?.height}
+      loading="lazy"
+      decoding="async"
+      className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm bg-sunken object-contain"
+      onError={() => setFailed(url)}
+      onLoad={(e) => {
+        const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
+        if (width && height && !size) {
+          imageSizes.set(url, { width, height });
+          setSize({ width, height });
+        }
+      }}
+    />
+  );
+  // Inside a web link it is that link's picture.
+  if (inLink) return image;
   return (
     <>
       <button
@@ -88,28 +111,11 @@ function LocalImage({ sessionId, path, alt }: Readonly<{ sessionId: string; path
         aria-label={`Open ${alt || name}`}
         onClick={(event) =>
           preview
-            ? preview({ url, name: alt || name, description: path, image: true }, event.currentTarget)
+            ? preview({ url, name: alt || name, description: path, image: true, file: true }, event.currentTarget)
             : setOpen(true)
         }
       >
-        <img
-          src={url}
-          alt={alt}
-          title={path}
-          width={size?.width}
-          height={size?.height}
-          loading="lazy"
-          decoding="async"
-          className="block h-auto max-h-[480px] w-auto max-w-full rounded-sm bg-sunken object-contain"
-          onError={() => setFailed(url)}
-          onLoad={(e) => {
-            const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-            if (width && height && !size) {
-              imageSizes.set(url, { width, height });
-              setSize({ width, height });
-            }
-          }}
-        />
+        {image}
       </button>
       {!preview && (
         <Lightbox
@@ -214,12 +220,15 @@ export function MdImage({ src, alt }: Readonly<{ src?: string; alt?: string }>) 
   const sessionId = useContext(SessionContext);
   const workdir = useContext(WorkdirContext);
   const base = useContext(MdBaseContext);
-  const { streaming } = useContext(MdContext);
+  const inLink = useContext(InLinkContext);
   const text = alt ?? '';
   const path = localPath(src);
   const file = taskFile(src, workdir, base);
-  const temporary = !streaming && sessionId && preview ? tempFile(src, workdir, tempRoots) : null;
-  if (temporary) return <TempFileAction file={temporary}>{text && <span>{text}</span>}</TempFileAction>;
+  const temporary = sessionId && preview ? tempFile(src, workdir, tempRoots) : null;
+  // A temporary path is an explicit owner choice, never an image or discovery request.
+  // A web link holds no button of its own.
+  if (temporary && inLink) return <ImageNote alt={text} detail={temporary.path} />;
+  if (temporary) return <FileLink kind="temp" path={temporary.path} hash={temporary.hash} label={text || undefined} />;
   if (path)
     return sessionId && file ? (
       <LocalImage sessionId={sessionId} path={file.path} alt={text} />

@@ -12,12 +12,13 @@ import { unified } from 'unified';
 import { cn } from '../../lib/cn';
 import { TABLE_FENCES } from '../../lib/fence-table';
 import { remarkGitLabRefs, type GitLabOrigin } from '../../lib/gitlabRefs';
-import { sameNameTails } from '../../lib/filePaths';
+import { sameTails, type FileTails } from '../../lib/filePaths';
 import { UAM_NAME } from '../../lib/words';
 import { parseSimpleParagraph, plainParser, splitBlocks } from '../../lib/markdown';
 import { displayMath, MATH_OPTIONS, texDelimiters } from '../../lib/math';
+import { plainPaths, remarkPlainPaths, replyTails } from '../../lib/plainPaths';
 import { remarkReferences } from '../../lib/references';
-import { commandsOf, outlineOf, remarkRich } from '../../lib/richMarkdown';
+import { commandsOf, markSections, outlineOf, remarkRich } from '../../lib/richMarkdown';
 import { useFileDemand } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { MdCite, useCites } from '../ReferenceCite';
@@ -33,6 +34,7 @@ import {
   MdTable,
   MermaidBlock,
   SHELL,
+  SessionContext,
   languageOf,
   textOf,
 } from './codeBlock';
@@ -49,7 +51,7 @@ import {
   echoOver,
 } from './markdownBlocks';
 import { MdImage } from './markdownImages';
-import { InlineCode, MdLink } from './markdownLinks';
+import { InlineCode, MdLink, PathText } from './markdownLinks';
 import { MdMath } from './markdownMath';
 
 interface MdNode {
@@ -165,8 +167,9 @@ function sanitizeHast(node: HastLike) {
 
 const TALLY_WORD = /\b(?:passed|failed|skipped|errors?)\b/i;
 
-const mdComponents: Components & { 'uam-name': typeof Uam } = {
+const mdComponents: Components & { 'uam-name': typeof Uam; 'file-path': typeof PathText } = {
   'uam-name': Uam,
+  'file-path': PathText,
   a: MdLink,
   img: MdImage,
   // GitLab HTML may carry `<picture><source srcset>`: drop the sources so every image goes through MdImage.
@@ -246,13 +249,18 @@ function renderUnifiedMarkdown(
     tally: boolean;
     rich: boolean;
     uam: boolean;
+    paths: boolean;
     origin?: GitLabOrigin;
     cited?: ReadonlyMap<string, number>;
     rehypePlugins?: Options['rehypePlugins'];
   },
 ): ReactNode {
-  const mdast = (opts.rich ? mdParser.parse(texDelimiters(text)) : plainParser.parse(text)) as unknown as MdNode;
-  if (opts.rich) displayMath(mdast);
+  const source = opts.rich ? texDelimiters(text) : text;
+  const mdast = (opts.rich ? mdParser : plainParser).parse(source) as unknown as MdNode;
+  if (opts.rich) {
+    markSections(mdast, source);
+    displayMath(mdast);
+  }
   if (opts.breaks) (breaksTransform as (tree: MdNode) => void)(mdast);
   dropCommentsTransform(mdast);
   if (!opts.streaming && opts.rich) {
@@ -260,6 +268,7 @@ function renderUnifiedMarkdown(
     richTransforms[key](mdast);
   }
   if (opts.origin) gitlabTransformOf(opts.origin)(mdast);
+  if (opts.paths) remarkPlainPaths(mdast);
   if (opts.uam) remarkUam(mdast);
   if (opts.cited && !opts.streaming) referenceTransformOf(opts.cited)(mdast);
   const proc = rehypeFor(opts.rehypePlugins);
@@ -310,8 +319,11 @@ const MarkdownBlock = memo(function MarkdownBlock({
   const origin = useContext(GitLabItemsContext)?.origin;
   // A reply that ends its turn with its references in: each number it cites opens them.
   const cited = useCites()?.cited;
+  // A Thread's reply, whose paths can be files of its folder. While it arrives they are its words.
+  const paths = !!useContext(SessionContext) && rich && !streaming && plainPaths(text).length > 0;
   const canFast =
     !cited &&
+    !paths &&
     !text.includes('$$') &&
     !rehypePlugins &&
     !origin &&
@@ -337,7 +349,18 @@ const MarkdownBlock = memo(function MarkdownBlock({
         </p>
       );
   } else {
-    content = renderUnifiedMarkdown(text, { breaks, streaming, first, tally, rich, uam, origin, cited, rehypePlugins });
+    content = renderUnifiedMarkdown(text, {
+      breaks,
+      streaming,
+      first,
+      tally,
+      rich,
+      uam,
+      paths,
+      origin,
+      cited,
+      rehypePlugins,
+    });
   }
   return <MdContext.Provider value={source}>{content}</MdContext.Provider>;
 });
@@ -383,9 +406,13 @@ export function Markdown({
   const outline = useMemo(() => (streaming || !rich ? null : outlineOf(text)), [text, streaming, rich]);
   // Files named under one base name show the shortest tail that tells them apart.
   const tails = useMemo(() => {
-    const found = rich ? sameNameTails(text) : null;
+    const found = rich ? replyTails(text) : null;
     return found?.size ? found : null;
   }, [text, rich]);
+  // Every link above takes them: while the reply grows they are the same object until a tail is another.
+  const [kept, setKept] = useState<FileTails | null>(tails);
+  const same = kept === tails || (!!kept && !!tails && sameTails(kept, tails));
+  if (!same) setKept(tails);
   const root = useRef<HTMLDivElement | null>(null);
   const attach = useCallback(
     (element: HTMLDivElement | null) => {
@@ -415,7 +442,7 @@ export function Markdown({
   const shown = tall ? outline : null;
   return (
     <OutlineContext.Provider value={shown}>
-      <FileTailsContext.Provider value={tails}>
+      <FileTailsContext.Provider value={same ? kept : tails}>
         <div ref={attach} className={cn('md', className)} onPointerOver={echoOver} onPointerLeave={echoLeave}>
           {shown && shown.title === null && (
             <div className="md-outline">

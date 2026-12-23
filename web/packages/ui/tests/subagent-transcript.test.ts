@@ -13,6 +13,7 @@ import * as specLib from '../src/lib/spec.ts';
 import * as specHooksLib from '../src/lib/specHooks.ts';
 import * as history from '../src/lib/historyState.ts';
 import * as subagentsLib from '../src/lib/subagents.ts';
+import * as filePathsLib from '../src/lib/filePaths.ts';
 import * as receiptsLib from '../src/lib/receipts.ts';
 import * as samePropsLib from '../src/lib/sameProps.ts';
 import * as gitlabRefsLib from '../src/lib/gitlabRefs.ts';
@@ -71,6 +72,7 @@ const modules = {
   '../lib/tasks': tasksLib,
   '../lib/plural': pluralLib,
   '../lib/subagents': subagentsLib,
+  '../lib/filePaths': filePathsLib,
   '../lib/receipts': receiptsLib,
   '../lib/sameProps': samePropsLib,
   '../lib/gitlabRefs': gitlabRefsLib,
@@ -103,6 +105,7 @@ const modules = {
     useSecond: () => Date.now(),
     CodeBlock: element('pre'),
     Markdown: ({ text }) => React.createElement('p', null, text),
+    useOpenFile: () => ({}),
     PlainText: ({ text }) => React.createElement('p', null, text),
     SessionContext: React.createContext(''),
     SubagentLinkContext: React.createContext(null),

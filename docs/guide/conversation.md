@@ -141,9 +141,21 @@ GitLab host. **Load image** contacts another host. HTTP images stay links.
 
 ## File previews
 
-Select a file in a reply to open it. For the file of a tool, open the row's
-**…** menu and choose **Open** with the file name. `src/app.go:42` opens at
-that line. A folder opens as a list.
+A file has its icon and its name. Point at it to see its path. Select a file in a
+reply or in a step to open it. The step's **…** menu has **Open** too.
+`src/app.go:42` opens at that line. A folder opens as a list. If more than one file
+has the name, UAM offers them.
+
+In plain text, a path with a folder and a known file extension is a link if that file
+is there.
+
+When a Thread's worktree is gone, or does not have the file, UAM takes the same file
+of the Project's folder, also for an image in a reply. The preview then says so. The
+absolute path of a file in another Project opens that file.
+
+From these two folders UAM opens only the one file. A page then does not have its
+style sheets, scripts and images. UAM does not open files of `.git`, files with
+credentials such as `.env`, or files of the worktrees of other Threads.
 
 A preview shows the file as it is now, also from an old reply. It has the first
 64 KiB. **Open in new tab** and **Download** give the whole file. Markdown and

@@ -23,6 +23,7 @@ import type {
   ContextBreakdown,
   ContextHeaviest,
   FileGrant,
+  ResolvedFile,
   FileList,
   PermissionMode,
   Suggestions,
@@ -276,21 +277,39 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
       call<FileGrant>('POST', `/api/sessions/${enc(id)}/file-grants`, { path }, false, signal),
     revokeFileGrant: (id: string, grantId: string) =>
       call<void>('DELETE', `/api/sessions/${enc(id)}/file-grants/${enc(grantId)}`),
+    /** Which of `paths` are files or folders of the Task's directory; a name marked `search` needs `searchFiles`. */
     resolveFiles: (id: string, paths: string[], signal?: AbortSignal) =>
       foregroundRead(
         () =>
-          call<{
-            files: { path: string; exists: boolean; kind: 'file' | 'directory' | 'unavailable'; target?: string }[];
-          }>('POST', `/api/sessions/${enc(id)}/files/resolve`, { paths }, false, signal, true),
+          call<{ files: ResolvedFile[] }>(
+            'POST',
+            `/api/sessions/${enc(id)}/files/resolve`,
+            { paths },
+            false,
+            signal,
+            true,
+          ),
         signal,
         'low',
+      ),
+    /** `resolveFiles` with a search of the directory. It can take long, so it takes no place from the other reads. */
+    searchFiles: (id: string, paths: string[], signal?: AbortSignal) =>
+      call<{ files: ResolvedFile[] }>(
+        'POST',
+        `/api/sessions/${enc(id)}/files/resolve`,
+        { paths, search: true },
+        false,
+        signal,
+        true,
       ),
     attachmentUrl: (id: string, attachmentId: string) => `/api/sessions/${enc(id)}/attachments/${enc(attachmentId)}`,
     /** An image file of the Task's directory, by absolute path or one relative to it. */
     rawFileUrl: (id: string, path: string) => `/api/sessions/${enc(id)}/files/raw?path=${enc(path)}`,
-    /** Any file of the Task's directory by its "/"-separated path relative to it, as a path so a page's relative links resolve to its siblings; with `specs`, of its Project's specs repo folder. */
-    viewFileUrl: (id: string, path: string, specs = false) =>
-      `/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}${specs ? '?specs=1' : ''}`,
+    /** Any file of the Task's directory by its "/"-separated path relative to it, as a path so a page's relative links resolve to its siblings; with `specs`, of its Project's specs repo folder; with `project`, that one file of another Project's folder. */
+    viewFileUrl: (id: string, path: string, from: { specs?: boolean; project?: string } = {}) =>
+      `/api/sessions/${enc(id)}/files/view/${path.split('/').map(enc).join('/')}${
+        from.project ? `?project=${enc(from.project)}` : from.specs ? '?specs=1' : ''
+      }`,
     /** A published artifact's page: that version's, or without one the latest's (the stable link). */
     artifactUrl: (id: string, artifactId: string, version?: number) =>
       `/api/sessions/${enc(id)}/artifacts/${enc(artifactId)}/${version ? `v/${version}/` : ''}`,

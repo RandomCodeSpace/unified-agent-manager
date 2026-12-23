@@ -545,7 +545,8 @@ test('Changes shows at most eight files, then how many more; the head opens Chan
   expect(section.getByRole('button', { name: 'Open changes, 12 files' }).textContent).toBe('Changes+66 −6');
   expect(section.getAllByRole('button', { name: /^src\// })).toHaveLength(8);
   // A side with no lines is left out.
-  expect(section.getByRole('button', { name: /^src\/f0\.ts/ }).textContent).toBe('src/f0.ts');
+  const chip = section.getByRole('button', { name: /^src\/f0\.ts/ }).querySelector('[data-row-file]')!;
+  expect([chip.firstElementChild?.textContent, chip.getAttribute('title')]).toEqual(['f0.ts', 'src/f0.ts']);
   await user.click(section.getByRole('button', { name: /^src\/f3\.ts/ }));
   await user.click(section.getByRole('button', { name: '4 more files' }));
   await user.click(section.getByRole('button', { name: 'Open changes, 12 files' }));
