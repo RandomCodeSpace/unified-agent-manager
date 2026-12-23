@@ -179,7 +179,8 @@ test('one click ships a Thread: the agent pushes and opens the request, its row 
     gitlab.merge();
     await refresh();
     await expect.poll(() => worktrees(workdir)).toEqual([]);
-    expect(git(workdir, 'branch', '--list', tree.branch)).toBe('');
+    // The branch goes after its worktree.
+    await expect.poll(() => git(workdir, 'branch', '--list', tree.branch)).toBe('');
     expect(git(workdir, 'show', 'origin/main:greeting.txt')).toBe('hello');
     await page.goto(thread);
     await expect(row('merged')).toBeVisible();
