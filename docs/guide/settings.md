@@ -45,7 +45,7 @@ Search for the feature in **Find a setting** to turn it back on.
   lets repository events start routines. Turning this off pauses those routines.
 - [[guide/approvals-and-safety#Terminal|Terminal]] gives everyone signed
   in a shell as the service user.
-- [[guide/backups|Backups]] makes **Server → Backups** available.
+- [[guide/backups|Backups]] makes **Settings → Server → Backups** available.
 
 ## Threads
 

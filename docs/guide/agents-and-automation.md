@@ -162,11 +162,11 @@ completion can start a new turn behind your queued prompts. Questions
 alone and work you stopped don't trigger that wake-up. Pending notes
 survive a restart.
 
-For integration, enable **Settings → Conversation → Report child Threads'
-checks and merge conflicts**. The report can flag failed or unverified
-checks, conflicting files and a suggested merge order. The preview leaves
-the branches untouched. An unavailable check tells you nothing about
-whether the branches will merge cleanly.
+For integration, enable **Settings → Threads → Conversation → Report child
+Threads' checks and merge conflicts**. The report can flag failed or
+unverified checks, conflicting files and a suggested merge order. The
+preview leaves the branches untouched. An unavailable check tells you
+nothing about whether the branches will merge cleanly.
 
 One creator can have five active children, including launches in progress.
 A finished child still occupies a slot until settled, archived or deleted.
@@ -365,8 +365,8 @@ Choose where each run works under **Runs in**.
 - **New worktree** gives each run a separate branch. If creation fails,
   the run fails without switching to the shared folder. At ten previous
   worktrees still on disk, further worktree runs are skipped. Review and
-  settle old Threads or check **Settings → Projects & worktrees** for
-  leftovers.
+  settle old Threads or check **Settings → Threads → Projects &
+  worktrees** for leftovers.
 - In **No Project**, each run gets a fresh folder.
 
 Set **Daily run limit** (default 24) and **Stop a run after** (default
@@ -408,11 +408,12 @@ repositories** where anyone can supply an issue title.
 
 ## Failed pipelines
 
-**Settings → GitHub Copilot → Pipelines and reviews** has separate switches
-for failures, reviews and merges. All start off. Enabling **Send failed
-pipelines back to the Thread** can start a paid turn that edits files,
-commits and pushes a fix. The agent is asked to stop if the branch didn't
-cause the failure. **Show log** reveals the excerpts sent to it.
+**Settings → Accounts → GitHub Copilot → Pipelines and reviews** has
+separate switches for failures, reviews and merges. All start off.
+Enabling **Send failed pipelines back to the Thread** can start a paid
+turn that edits files, commits and pushes a fix. The agent is asked to
+stop if the branch didn't cause the failure. **Show log** reveals the
+excerpts sent to it.
 
 For GitHub Actions, UAM checks up to 20 runs for the pushed commit on
 a non-default branch with that commit checked out. It waits for the runs

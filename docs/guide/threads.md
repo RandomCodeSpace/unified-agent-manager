@@ -171,14 +171,14 @@ open one with Enter.
   or archiving clears the pin. Reopening leaves it unpinned.
 - Open **Settled** for the ten most recently settled Threads, then
   **Show all** for the rest. See [[#Archived]] for archived work.
-- With **Settings → Conversation → Show provider icons on Threads** on,
-  a row ends its title with the marks of the 2 model providers whose
-  models used the most AI units. All Claude models share one Claude mark.
-  Requests order providers with equal or no AI units. **+N** counts the rest,
-  including models UAM cannot match to a provider. Hover or tap **+N**,
-  or move to it with Right from the row, to list them with their AI
-  units. A Thread with no usage yet shows no marks. The switch is off by
-  default.
+- With **Settings → Threads → Conversation → Show provider icons on
+  Threads** on, a row ends its title with the marks of the 2 model
+  providers whose models used the most AI units. All Claude models share
+  one Claude mark. Requests order providers with equal or no AI units.
+  **+N** counts the rest, including models UAM cannot match to a provider.
+  Hover or tap **+N**, or move to it with Right from the row, to list them
+  with their AI units. A Thread with no usage yet shows no marks. The
+  switch is off by default.
 
 The file count belongs to this Thread. Check
 [[guide/git-and-gitlab#Changes]] for other edits in the same folder.
@@ -266,8 +266,8 @@ menu.
 - **Archive** puts away an active or settled Thread. **Unarchive**
   restores it as Finished. Neither restoring action starts a turn.
   Send a message to continue the same conversation. A reopened or
-  unarchived Thread continues in Interactive, even if it was in
-  Autopilot. Choose Autopilot again to turn it back on.
+  unarchived Thread continues without Autopilot, even if it was on.
+  Choose Autopilot again to turn it back on.
 - **Delete** permanently removes an archived Thread from UAM, including
   its stored attachments and tool images. Copilot keeps its own record.
   Check the [[#Projects|scratch folder warning]] first.
@@ -310,11 +310,11 @@ Threads and settle them individually. UAM asks a model to assess the
 last completed exchange, outstanding work and todo counts. Unsaved work
 can hide a suggestion. A new turn or rewind clears it.
 
-Under **Settings → Conversation → Suggest settling**, change the interval
-(default 15 minutes) or disable suggestions. This leaves automatic
-settlement in effect. Right-click or long-press the UAM logo and choose
-**Suggest auto settle** to check outstanding turns now. **Check if it
-can settle** on a Thread requests a fresh assessment even for a checked
+Under **Settings → Threads → Conversation → Suggest settling**, change the
+interval (default 15 minutes) or disable suggestions. This leaves
+automatic settlement in effect. Right-click or long-press the UAM logo and
+choose **Suggest auto settle** to check outstanding turns now. **Check if
+it can settle** on a Thread requests a fresh assessment even for a checked
 turn. Calls count toward [[guide/usage-and-budgets#Background AI]] limits.
 
 Choose **Never suggest settling** in a Thread's menu to keep it out of the

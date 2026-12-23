@@ -46,9 +46,9 @@ details. Restate critical constraints, file names or decisions after
 compaction if the summary missed them.
 
 Copilot can also compact automatically while work continues. **Settings →
-New threads** lets you override Copilot's default threshold. Reopen an existing
-Thread to pick up a change. Check the conversation for completion or a
-failure reason before relying on the extra space.
+Threads → New threads** lets you override Copilot's default threshold.
+Reopen an existing Thread to pick up a change. Check the conversation for
+completion or a failure reason before relying on the extra space.
 
 ## Compact first
 
@@ -140,10 +140,11 @@ Copilot sessions may lack model timing.
 
 ## Session stats
 
-**Settings → Session stats** aggregates local Copilot session journals and
-UAM activity. Use **Scan again** to refresh counts of prompts, tool failures,
-permission decisions and more. The saved statistics omit conversation text,
-commands and paths. Model IDs and tool names can appear.
+**Settings → Server → Session stats** aggregates local Copilot session
+journals and UAM activity. Use **Scan again** to refresh counts of
+prompts, tool failures, permission decisions and more. The saved
+statistics omit conversation text, commands and paths. Model IDs and tool
+names can appear.
 
 ## Background AI
 
@@ -171,10 +172,10 @@ or incomplete coverage before interpreting a low total. Existing telemetry
 settings still apply, including any content capture you configured.
 Remote-only exports supply no local history.
 
-Under **Settings → Models → Token costs**, enter USD per million tokens.
-A blank cache rate uses the input rate. Enter zero for free cache reads or
-writes. Removing an override restores the bundled price where available.
-Today's rates apply even to older periods. Without a rate, UAM uses a
-reported cost if available. Unpriced usage can leave totals partial.
-Estimates exclude non-token fees and special pricing. Use your provider's
-billing records for actual charges.
+Under **Settings → Models & AI → Models → Token costs**, enter USD per
+million tokens. A blank cache rate uses the input rate. Enter zero for
+free cache reads or writes. Removing an override restores the bundled
+price where available. Today's rates apply even to older periods. Without
+a rate, UAM uses a reported cost if available. Unpriced usage can leave
+totals partial. Estimates exclude non-token fees and special pricing. Use
+your provider's billing records for actual charges.

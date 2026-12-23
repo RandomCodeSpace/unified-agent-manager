@@ -324,12 +324,13 @@ after its current assignment.
   your own waiting prompt and choose **Save** to keep its place, or
   cancel it before dispatch.
 
-In **Settings → Conversation**, choose **Send now** (default) or **After
-this turn** for Enter. Ctrl+Enter (Cmd+Enter on Mac) takes the other
-action. Send does what Enter does. When you have typed a message, the
-arrow beside Send opens a menu with both actions and their keys. Steering requires support from the provider and the running
-turn's model settings. If the first attempt fails, check the draft and
-choose **After this turn** to queue it.
+In **Settings → Threads → Conversation**, choose **Send now** (default) or
+**After this turn** for Enter. Ctrl+Enter (Cmd+Enter on Mac) takes the
+other action. Send does what Enter does. When you have typed a message,
+the arrow beside Send opens a menu with both actions and their keys.
+Steering requires support from the provider and the running turn's model
+settings. If the first attempt fails, check the draft and choose **After
+this turn** to queue it.
 
 ## Paused queue
 
@@ -365,24 +366,24 @@ or settling the Thread cancels a running check.
 Read the failure and inspect partial work first. **Resend last prompt**
 puts the prompt and available attachments back in the composer for review.
 
-**Settings → Conversation → Retry failed turns** is off by default. When
-enabled, UAM asks the agent to continue before queued follow-ups.
-If the queue is full when the retry is due, UAM skips the retry and
-leaves those messages paused. For temporary rate limits UAM waits
-30 seconds, then two minutes, then five
-minutes. Weekly limits are excluded. For a full context it compacts and
-continues once.
+**Settings → Threads → Conversation → Retry failed turns** is off by
+default. When enabled, UAM asks the agent to continue before queued
+follow-ups. If the queue is full when the retry is due, UAM skips the
+retry and leaves those messages paused. For temporary rate limits UAM
+waits 30 seconds, then two minutes, then five minutes. Weekly limits are
+excluded. For a full context it compacts and continues once.
 
 Stop, a new message, settlement, archiving, reaching the budget or a
 service restart cancels a pending retry. Once retries run out, the queue
 stays paused.
 
-**Settings → Conversation → Offer Fusion when a model is rate-limited**
-is off by default. When it is on and a model hits its rate limit during
-a turn, Copilot offers to finish that request on Fusion. UAM shows the
-offer as a **Fusion fallback** question and waits for your answer. Usage
-and cost on Fusion may differ. The switch uses a Copilot preview feature
-and applies to conversations opened or reopened after the change.
+**Settings → Threads → Conversation → Offer Fusion when a model is
+rate-limited** is off by default. When it is on and a model hits its rate
+limit during a turn, Copilot offers to finish that request on Fusion. UAM
+shows the offer as a **Fusion fallback** question and waits for your
+answer. Usage and cost on Fusion may differ. The switch uses a Copilot
+preview feature and applies to conversations opened or reopened after the
+change.
 
 Separately, after three minutes of model silence with no tool running or
 request waiting on you, UAM retries the main agent's request once within
@@ -396,7 +397,7 @@ composer. Press Right Arrow or End, or tap the suggestion's arrow, to
 insert it. Review it before sending. Typing starts your own response.
 
 Suggestions use the Utility model and your Background AI allowance.
-Disable **Suggest replies** under **Settings → Conversation**.
+Disable **Suggest replies** under **Settings → Threads → Conversation**.
 
 ## Outcome line
 
