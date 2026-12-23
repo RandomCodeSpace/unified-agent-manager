@@ -513,3 +513,7 @@ interactive preview open, use **Close preview**. The Thread menu also
 opens Changes, the branch, the merge request, pinned charts, published
 pages and the spec, so they stay one click away with the column closed.
 On a phone, the menu also holds Terminal.
+
+On a phone or a touch screen, Back (the browser's button or the edge
+swipe) closes the top sheet or the sidebar first. The next Back leaves
+the Thread.

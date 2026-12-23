@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../../lib/cn';
+import { useBackCloses } from '../../lib/sheetHistory';
 import { Button } from './button';
 import { backdropClass, readerPopupClass } from './dialog';
 import { floatClass } from './menu';
@@ -130,6 +131,7 @@ export function BottomSheet({
     children: ReactNode;
   } & Pick<ComponentProps<typeof BaseDialog.Popup>, 'initialFocus' | 'finalFocus' | 'id'>
 >) {
+  useBackCloses(open, onClose);
   const popup = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; dy: number } | null>(null);
   const follow = (dy: number) => {

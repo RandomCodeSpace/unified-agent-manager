@@ -961,6 +961,7 @@ export default function App() {
       <CommandDialog
         open
         centered
+        routed
         label="Settings"
         onOpenChange={(open) => !open && closeView()}
         finalFocus={false}

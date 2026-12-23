@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { decodePath } from './markdown';
+import { onSheetsPopstate, settleSheets, writeView } from './sheetHistory';
 import { readJSON, writeJSON } from './storage';
 
 export const HASH_PREFIX = '#task=';
@@ -102,8 +103,10 @@ export function useHashRoute({
     writeJSON(LAST_VIEW_KEY, viewHash);
     if (window.location.hash === viewHash) return;
     const url = `${window.location.pathname}${window.location.search}${viewHash}`;
-    if (push) history.pushState(null, '', url);
-    else history.replaceState(null, '', url);
+    writeView(() => {
+      if (push) history.pushState(null, '', url);
+      else history.replaceState(null, '', url);
+    });
   });
   // Every tab writes the same last view: a tab that takes focus makes its view the last one again.
   const rememberView = useEffectEvent(() => writeJSON(LAST_VIEW_KEY, viewHash));
@@ -133,11 +136,16 @@ export function useHashRoute({
   });
   useEffect(() => {
     const onHash = () => followHash(window.location.hash);
+    const onPop = () => {
+      onSheetsPopstate();
+      onHash();
+    };
+    settleSheets();
     window.addEventListener('hashchange', onHash);
-    window.addEventListener('popstate', onHash);
+    window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('hashchange', onHash);
-      window.removeEventListener('popstate', onHash);
+      window.removeEventListener('popstate', onPop);
     };
   }, []);
 }
