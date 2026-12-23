@@ -3,14 +3,15 @@ import { useApi } from '../ApiContext';
 import { describeError, type SessionSummary, type TimeSplit } from '../api';
 import { cn } from '../lib/cn';
 import { formatMs } from '../lib/transcript';
-import { formatCount } from '../lib/cost';
+import { plural } from '../lib/plural';
 import { Summary } from './common';
 
 /** Tool rows shown before the rest fold. */
 const TOP_TOOLS = 5;
 
 export const time = (ms: number) => (ms <= 0 ? '0s' : (formatMs(ms) ?? '0s'));
-export const plural = (n: number, one: string, many = `${one}s`) => `${formatCount(n)} ${n === 1 ? one : many}`;
+// Home and the work column read it from here.
+export { plural } from '../lib/plural';
 
 /**
  * The Thread's split, read from its journal on mount and again when its state, usage or context report changes (as

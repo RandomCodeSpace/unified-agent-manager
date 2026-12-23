@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
 import { useApi } from '../../ApiContext';
 import { describeError, type SpecExtension, type SpecExtensionProject, type SpecState } from '../../api';
+import { plural } from '../../lib/plural';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { OrgChip } from './OrgFiles';
 
 const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm break-all">{s}</code>;
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** read-write in amber, read-only in green, as the catalogs name an extension's effect. */
 export function EffectChip({ effect }: Readonly<{ effect: string }>) {

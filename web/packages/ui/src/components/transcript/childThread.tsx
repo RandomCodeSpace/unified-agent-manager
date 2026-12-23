@@ -35,6 +35,7 @@ import {
 } from 'react';
 import type { ChildEvent, ChildThread, HandoffReport, SessionSummary, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
+import { plural } from '../../lib/plural';
 import { shownState, taskNeed, WAITING } from '../../lib/tasks';
 import { FileRef, Markdown, Summary, clockTime, dateTime } from '../common';
 import { TaskList, useTaskActions } from '../taskActions';
@@ -262,7 +263,7 @@ const childEnd = (code = '') =>
   };
 /** A stage change is not a turn's end. */
 const turnEnd = (e: ChildEvent) => e.kind === 'end' && e.end !== 'settled' && e.end !== 'archived';
-const filesChanged = (n: number) => `${n} ${n === 1 ? 'file' : 'files'} changed`;
+const filesChanged = (n: number) => `${plural(n, 'file')} changed`;
 /** The time between two events, to the minute. */
 const idleText = (ms: number) => {
   const m = Math.round(ms / 60000);
@@ -390,7 +391,6 @@ function ChildEventRow({
   }
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const Ref = ({ name }: Readonly<{ name: string }>) => <code className="font-mono text-code-sm text-body">{name}</code>;
 
 /** A hand-off report's rows under its event: the checks it lists (failed and unverified only), the commits ahead, the merge check. */
@@ -408,7 +408,7 @@ function ReportRows({ report: r }: Readonly<{ report: HandoffReport }>) {
             {c.detail && c.detail !== 'failed' && `, ${c.detail}`}
           </span>
         ))}
-        {more > 0 && <span className="block">{plural(more, 'more check', 'more checks')}</span>}
+        {more > 0 && <span className="block">{plural(more, 'more check')}</span>}
       </>,
     ]);
   if (r.ahead !== undefined)
@@ -470,15 +470,15 @@ function reportFacts(r: HandoffReport): ReactNode[] {
     facts.push(
       <span className="inline-flex items-center gap-1 font-medium text-error">
         <X aria-hidden="true" className="size-3" />
-        {plural(r.failed, 'check', 'checks')} failed
+        {plural(r.failed, 'check')} failed
       </span>,
     );
-  if (r.unverified) facts.push(<>{plural(r.unverified, 'check', 'checks')} unverified</>);
+  if (r.unverified) facts.push(<>{plural(r.unverified, 'check')} unverified</>);
   if (r.ahead !== undefined)
     facts.push(
       <span className="inline-flex items-center gap-1">
         <ArrowUp aria-hidden="true" className="size-3 text-faint" />
-        {r.ahead ? plural(r.ahead, 'commit', 'commits') : 'no commits'} ahead
+        {r.ahead ? plural(r.ahead, 'commit') : 'no commits'} ahead
         {r.base && (
           <>
             {' '}

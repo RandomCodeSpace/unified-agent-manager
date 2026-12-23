@@ -41,7 +41,7 @@ import {
 import { clockTime } from './common';
 import { Key } from './InlinePicker';
 import { SubagentTag, useActions, useScope } from './Subagents';
-import { plural } from './TimeSplit';
+import { plural } from '../lib/plural';
 import { Button, rowClass } from './ui/button';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { AnchoredReader } from './ui/reader';

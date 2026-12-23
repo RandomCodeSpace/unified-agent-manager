@@ -354,8 +354,6 @@ export function askFields(tool: ToolCall | undefined): AskField[] {
     });
 }
 
-export const noun = (n: number, word: string, plural = `${word}s`) => `${n} ${n === 1 ? word : plural}`;
-
 /** The tools that write to the tree, by the names providers report; the Changes count follows their completions. */
 export const CHANGE_TOOLS: readonly string[] = ['edit', 'write', 'create', 'apply_patch'];
 

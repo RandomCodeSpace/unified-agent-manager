@@ -3,7 +3,7 @@ import { modelDisplayName, type Meta, type TurnTiming } from '../api';
 import { formatCount, formatCredits } from '../lib/cost';
 import { formatMs } from '../lib/transcript';
 import { useApp } from './common';
-import { plural } from './TimeSplit';
+import { plural } from '../lib/plural';
 
 /** One line per section from the timing alone; a section without a figure is left out. `nano_aiu` is in billionths of an AI credit. */
 function lines(timing: TurnTiming, meta: Meta | null): { label: string; value: ReactNode }[] {

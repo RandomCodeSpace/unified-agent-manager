@@ -20,7 +20,7 @@ import { Button, rowClass } from './ui/button';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
 import { HelpTip, Tip } from './ui/tooltip';
 import { callsInFlight, ModelCallsContext, modelCallDetails } from './ModelPhase';
-import { plural } from './TimeSplit';
+import { plural } from '../lib/plural';
 import { TaskList } from './taskActions';
 import { allowanceName, daysText, QUOTA_FILLS, QUOTA_TONES } from './UsageButton';
 

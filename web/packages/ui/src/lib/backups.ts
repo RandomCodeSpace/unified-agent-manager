@@ -1,4 +1,5 @@
 import type { ApiClient, BackupProject, BackupRun, Backups, BackupsEvent } from '../api';
+import { plural } from './plural.ts';
 
 const targets = new WeakMap<ApiClient, EventTarget>();
 
@@ -62,8 +63,6 @@ export function backupWhen(iso: string, now = new Date(), locale?: string): stri
   const date = at.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
   return `${date}, ${time}`;
 }
-
-const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /** "14 projects, 398 threads and 6 routines"; `last` joins the last two. */
 export function countsText(c: { projects: number; threads: number; routines: number }, last = ' and '): string {
