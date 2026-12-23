@@ -4,7 +4,7 @@ import { MessageCircleQuestion, ShieldQuestion, TriangleAlert } from 'lucide-rea
 import { lazy, Suspense, useId, useRef, useState } from 'react';
 import { describeError, isStatus, type Answer, type Interaction, type SessionDetail } from '../api';
 import { cn } from '../lib/cn';
-import { hintPath } from '../lib/fileReferences';
+import { hintPath } from '../lib/filePaths';
 import { useArrivalGuard } from '../lib/arrivalGuard';
 import { shellRisk } from '../lib/shellRisk';
 import { rememberFormAnswers } from '../lib/transcript';

@@ -1,7 +1,5 @@
 import type { Item } from '../api';
 import { looksLikePath, hintPath } from './filePaths.ts';
-
-export { hintPath } from './filePaths.ts';
 import { isFileDeclaration } from './transcript.ts';
 
 export const FILE_CACHE_ENTRIES = 256;
