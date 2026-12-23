@@ -250,34 +250,19 @@ func (c *conversation) Close(ctx context.Context) error {
 		c.mu.Unlock()
 		return nil
 	}
-	c.releaseTurnLocked()
-	c.expirePlansLocked()
-	c.plans = planVersions{}
-	perms := c.expireLocked()
-	c.endIdleLocked()
-	c.stopSchedulesLocked()
 	// The detach is due before anything can reopen the conversation.
 	detached := c.p.detachStarted(c.id)
-	c.releaseIdleWaitersLocked()
-	c.closed = true
-	clear(c.pending)
-	if c.aside != nil {
-		c.aside()
-	}
+	perms := c.endLocked(nil)
 	c.mu.Unlock()
 	return c.release(ctx, perms, detached)
 }
 
-// release lets go of a conversation that has ended locally: it is no
-// longer tracked, its tools stop, the permission requests perms are
-// answered as unavailable, and its SDK session detaches, all within
-// webStopTimeout. detached, from detachStarted before the conversation
+// release lets go of a conversation that has ended locally (endLocked): it is
+// no longer tracked, the permission requests perms are answered as
+// unavailable, and its SDK session detaches, all within webStopTimeout. detached, from detachStarted before the conversation
 // ended, is called once the detach returns.
 func (c *conversation) release(ctx context.Context, perms []string, detached func()) error {
 	c.p.forget(c)
-	if c.tools != nil {
-		c.tools.stop()
-	}
 	ctx, cancel := context.WithTimeout(ctx, webStopTimeout)
 	defer cancel()
 	answerNobody(ctx, c.sess, perms)
@@ -314,22 +299,46 @@ func (c *conversation) exit(reason string) {
 }
 
 func (c *conversation) exitLocked(reason string) {
-	c.endLocked(agentapi.Event{Kind: agentapi.EventExit, Error: reason})
+	c.endLocked(&agentapi.Event{Kind: agentapi.EventExit, Error: reason})
 }
 
-// endLocked ends the conversation here and reports exit, an EventExit.
-func (c *conversation) endLocked(exit agentapi.Event) {
+// endLocked closes the conversation here, whatever ends it, and reports exit,
+// an EventExit, unless it is nil. Nothing it started runs on: its timers, its
+// tools' calls, its reads and an aside question stop, and what waits for the
+// owner is withdrawn. It returns the permission request ids the CLI may still
+// be waiting on.
+func (c *conversation) endLocked(exit *agentapi.Event) []string {
 	if c.closed {
-		return
+		return nil
 	}
 	c.releaseTurnLocked()
-	c.expireLocked()
-	clear(c.pending)
+	perms := c.expireLocked()
+	c.plans = planVersions{}
 	c.endIdleLocked()
-	c.emitLocked(exit)
+	if exit != nil {
+		c.emitLocked(*exit)
+	}
 	c.stopSchedulesLocked()
 	c.releaseIdleWaitersLocked()
+	c.stopWakeLocked()
+	for _, timer := range []*time.Timer{c.stall.timer, c.retryTasks, c.todos.timer} {
+		if timer != nil {
+			timer.Stop()
+		}
+	}
+	c.stall.timer, c.retryTasks, c.todos.timer = nil, nil, nil
+	if c.stopping != nil {
+		c.stopping.timer.Stop()
+	}
+	if c.tools != nil {
+		c.tools.stop()
+	}
+	if c.aside != nil {
+		c.aside()
+	}
+	c.p.journals.closed(c.id)
 	c.closed = true
+	return perms
 }
 
 // endIdleLocked reports idle subagents as completed when the conversation

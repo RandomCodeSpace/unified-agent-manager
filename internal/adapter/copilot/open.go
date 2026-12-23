@@ -191,12 +191,8 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	}
 	if err != nil {
 		c.mu.Lock()
-		c.expirePlansLocked()
-		c.closed = true
+		c.endLocked(nil)
 		c.mu.Unlock()
-		if c.tools != nil {
-			c.tools.stop()
-		}
 		if req.ConversationID != "" && strings.Contains(err.Error(), "Session not found") {
 			return nil, fmt.Errorf("%w: %s", agentapi.ErrConversationNotFound, req.ConversationID)
 		}
@@ -205,12 +201,8 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	}
 	if err := p.recordUsageSession(client, sess.ID(), true); err != nil {
 		c.mu.Lock()
-		c.expirePlansLocked()
-		c.closed = true
+		c.endLocked(nil)
 		c.mu.Unlock()
-		if c.tools != nil {
-			c.tools.stop()
-		}
 		p.disconnectBounded(ctx, sess)
 		return nil, fmt.Errorf("record copilot usage ownership: %w", err)
 	}

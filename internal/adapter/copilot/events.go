@@ -437,9 +437,6 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 			detached := c.p.detachStarted(c.id)
 			c.exitLocked(reason)
 			c.p.forget(c)
-			if c.aside != nil {
-				c.aside()
-			}
 			go func() {
 				defer log.Recover("copilot shut down session release", &c.mu, &c.p.mu)
 				if err := c.release(context.Background(), nil, detached); err != nil {
