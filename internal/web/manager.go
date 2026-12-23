@@ -812,7 +812,8 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	// recorded as usual. Utility jobs delete their throwaway conversations
 	// before the providers stop.
 	m.cancel()
-	m.features.terminal.Stop(ctx)
+	m.features.terminal.Stop()
+	m.features.terminal.Wait(ctx)
 	wait(ctx, &m.secretRuns)
 	wait(ctx, &m.titles)
 	// The conversations close together, within the shutdown's time: one

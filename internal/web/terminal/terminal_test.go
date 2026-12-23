@@ -383,7 +383,7 @@ func TestCommandDoesNotStartAfterTheEnd(t *testing.T) {
 		want *feature.Error
 	}{
 		"off":     {func(f *Feature, c *fakeCore) { c.set(f, false) }, errTerminalOff},
-		"stopped": {func(f *Feature, _ *fakeCore) { f.Stop(context.Background()) }, feature.ErrShuttingDown},
+		"stopped": {func(f *Feature, _ *fakeCore) { f.Stop() }, feature.ErrShuttingDown},
 	} {
 		f, c, dir := newTerminal(t)
 		c.hold = func() { tc.end(f, c) }
@@ -572,7 +572,7 @@ func TestCommandCancelKillsTheProcessGroup(t *testing.T) {
 }
 
 // Turning the setting off and stopping the service end running commands,
-// each saying why; Stop returns only once they have ended, or with its
+// each saying why; Wait returns only once they have ended, or with its
 // context.
 func TestCommandsEndWhenTurnedOffOrStopped(t *testing.T) {
 	t.Parallel()
@@ -595,13 +595,14 @@ func TestCommandsEndWhenTurnedOffOrStopped(t *testing.T) {
 	shell, job = live.pids(t)
 	expired, cancel := context.WithCancel(context.Background())
 	cancel()
-	f.Stop(expired)
+	f.Stop()
+	f.Wait(expired)
 	if !daemonruntime.ProcAlive(shell) {
-		t.Fatal("Stop waited longer than its context")
+		t.Fatal("Stop or Wait waited longer than the context")
 	}
-	f.Stop(context.Background())
+	f.Wait(context.Background())
 	if daemonruntime.ProcAlive(shell) {
-		t.Fatal("the shell outlived Stop")
+		t.Fatal("the shell outlived Wait")
 	}
 	if done := live.done(t); !done.Canceled || done.Error != "the uam web service is shutting down" {
 		t.Fatalf("done at the stop = %+v", done)

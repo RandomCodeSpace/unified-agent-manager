@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 )
 
@@ -342,5 +344,61 @@ func TestCommandsEndWhenTurnedOffOrShutDown(t *testing.T) {
 	waitGone(t, job)
 	if w := ts.do(http.MethodPost, "/api/projects/"+project+"/terminal/run", `{"command":"true"}`, withCookie(ts)); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("run after shutdown = %d %s", w.Code, w.Body)
+	}
+}
+
+// A stop of the service ends a running command first, with all of its process
+// group: its stream ends with the reason, and the stop does not wait for the
+// request.
+func TestServiceStopEndsARunningCommand(t *testing.T) {
+	for name, command := range map[string]string{"ends": jobCommand, "ignores SIGTERM": "trap '' TERM; " + jobCommand} {
+		t.Run(name, func(t *testing.T) { stopWithCommand(t, command) })
+	}
+}
+
+func stopWithCommand(t *testing.T, command string) {
+	t.Helper()
+	dir, done, _ := serveDaemon(t, DaemonConfig{Listen: "127.0.0.1:0", Providers: []agentapi.Provider{agenttest.NewProvider("fake", allCaps)}, Version: "test"})
+	st, _ := ReadRunning(dir)
+	token, err := LoadOrCreateToken(TokenPath())
+	noErr(t, err)
+	var cookies []*http.Cookie
+	send := func(method, path, body string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(method, st.URL()+path, strings.NewReader(body))
+		noErr(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		noErr(t, err)
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		if resp.StatusCode >= 300 {
+			t.Fatalf("%s %s = %s", method, path, resp.Status)
+		}
+		return resp
+	}
+	cookies = send(http.MethodPost, "api/login", `{"token":"`+token+`"}`).Cookies()
+	send(http.MethodPatch, "api/settings", `{"terminal":true}`)
+	var project Project
+	noErr(t, json.NewDecoder(send(http.MethodPost, "api/projects", `{"dir":"`+t.TempDir()+`"}`).Body).Decode(&project))
+	live := &liveCommand{Reader: bufio.NewReader(send(http.MethodPost, "api/projects/"+project.ID+"/terminal/run", commandBody(t, map[string]string{"command": command})).Body)}
+	live.start = readCommandEvent(t, live.Reader)
+	shell, job := live.pids(t)
+
+	at := time.Now()
+	noErr(t, stopDaemon(t, dir, done))
+	took := time.Since(at)
+	t.Logf("the stop took %v", took.Round(10*time.Millisecond))
+	if took > shutdownTimeout/3 {
+		t.Errorf("the stop took %v", took)
+	}
+	if daemonruntime.ProcAlive(shell) {
+		t.Error("the shell outlived the service")
+	}
+	waitGone(t, job)
+	if ev := live.done(t); !ev.Canceled || ev.Error != errShuttingDown.Message {
+		t.Errorf("done = %+v", ev)
 	}
 }

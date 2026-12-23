@@ -76,7 +76,7 @@ type Feature struct {
 	// stopped is set once the service stops: no command starts any more.
 	stopped bool
 	// runs are the running commands by run ID; running counts them until
-	// they end, and Stop waits for it.
+	// they end, for Wait.
 	runs    map[string]*commandRun
 	running sync.WaitGroup
 	// cwds are directories outside a Project that an earlier command ended in.
@@ -104,13 +104,17 @@ func (f *Feature) SettingsChanged(on bool) {
 	}
 }
 
-// Stop ends the running commands for the stop of the service, and waits for
-// them until ctx ends.
-func (f *Feature) Stop(ctx context.Context) {
+// Stop ends the running commands for the stop of the service, and starts none
+// any more. It does not wait for their end (Wait).
+func (f *Feature) Stop() {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.stopped = true
 	f.cancelLocked(feature.ErrShuttingDown)
-	f.mu.Unlock()
+}
+
+// Wait waits, after Stop, until the commands have ended or ctx does.
+func (f *Feature) Wait(ctx context.Context) {
 	ended := make(chan struct{})
 	go func() { f.running.Wait(); close(ended) }()
 	select {

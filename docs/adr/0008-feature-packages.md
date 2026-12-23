@@ -66,12 +66,13 @@ The first feature needs only `Routes`. Each other part arrives with the first fe
 
 | Part | Go type | First user |
 |---|---|---|
-| Stop | `Stop(ctx context.Context)`, called in `shutdown` before the providers stop (`manager.go:712`) | Terminal |
+| Stop | `Stop()`, called before the HTTP server waits for its requests: it ends what they wait for and starts nothing new | Alerts, Terminal |
+| Wait | `Wait(ctx context.Context)`, called in `shutdown` before the providers stop | Terminal |
 | Settings | `SettingsChanged(on bool)`, called after each save, in the order of the saves, without `m.mu` | Terminal |
 | Folder claim | `Core.HoldFolder(claim func() (dir string, err error)) (release func(), err error)`: `claim` checks the folder while no worktree is being removed; it runs without `m.mu` | Terminal |
 | Browser event | `Core.ThreadWritten(id string, frames ...feature.Frame)` for a Thread's pages, `Core.Broadcast(frame feature.Frame)` for all; the core sets the number | Cards, Backups |
 | Notice | `Notify(n feature.Notice)`, called for each notice of a Thread, under `m.mu` (rule 3) | Alerts |
-| Loop and stop | `Run()` in the Manager's loops; `Stop()`, called before the HTTP server waits for its requests | Alerts |
+| Loop | `Run()` in the Manager's loops | Alerts |
 | Saved state | `Core.ChangeAlerts(change func(*store.WebAlerts) error) error`: one part of the file | Alerts |
 | Saved state | `Core.ChangePins(project string, change func(*[]store.WebChart) error) error`: one part of the file, never the file; `change` runs without `m.mu` | Charts |
 

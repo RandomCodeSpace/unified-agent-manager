@@ -586,7 +586,8 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		ErrorLog:          stdlog.New(httpErrors{}, "", 0),
 	}
 	// Event streams never go idle on their own; end them so Shutdown can
-	// finish. Browsers reconnect to the next service.
+	// finish. Browsers reconnect to the next service. A Terminal command lives
+	// as long as its request, and a test of the alerts waits for its address.
 	httpSrv.RegisterOnShutdown(mgr.DropSubscribers)
 	httpSrv.RegisterOnShutdown(mgr.features.stop)
 	// Notify (not Ignore) keeps default dispositions for anything this

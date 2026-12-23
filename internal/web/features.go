@@ -40,7 +40,10 @@ func (f features) start() error { return f.alerts.Start() }
 
 // stop ends what requests to the features wait for, so the HTTP server can
 // stop.
-func (f features) stop() { f.alerts.Stop() }
+func (f features) stop() {
+	f.alerts.Stop()
+	f.terminal.Stop()
+}
 
 func (f features) routes(mux *http.ServeMux) {
 	f.search.Routes(mux)
