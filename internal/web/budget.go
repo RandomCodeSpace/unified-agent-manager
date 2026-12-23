@@ -176,6 +176,7 @@ func (m *Manager) checkBudgetLocked(s *webSession) {
 	if s.budget.Reached {
 		s.withdrawApprovalLocked()
 		m.cancelRetryLocked(s, false)
+		m.dropWakeLocked(s)
 	}
 	if m.closed || !s.budget.Reached || s.budgetStopping || s.wrap != nil || s.budget.WrapUp || s.conv == nil {
 		return
@@ -369,6 +370,7 @@ func (m *Manager) setBudget(id string, credits, quotaPercent float64, allow func
 	}
 	m.changedLocked(s, before)
 	if !s.budget.Reached {
+		m.wakeCreatorLocked(s) // with the notes that waited at the old limit
 		m.kickDrainLocked(s)
 	}
 	return m.summaryLocked(s), nil

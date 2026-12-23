@@ -1326,6 +1326,57 @@ func TestStartupWakesCreatorForInterruptedChild(t *testing.T) {
 	}
 }
 
+// A creator at its budget is not woken: no turn could start, and the message
+// would keep it from being settled. Its note waits, and wakes it once the owner
+// raises the budget. One that reaches its budget with the wake in its queue
+// loses the wake the same way.
+func TestChildWakesNoCreatorAtItsBudget(t *testing.T) {
+	t.Parallel()
+	for name, queued := range map[string]bool{"reached": false, "reached while the wake waits": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m, prov, _ := newTestManager(t)
+			caller, conv := createSession(t, m, prov)
+			_, child := spawnOK(t, m, prov, conv, "call-1", fmt.Sprintf(`{"project":%q,"prompt":"go","wake":true}`, namedProject(t, m, "Target")))
+			reach := func() {
+				setSession(m, caller.ID, func(s *webSession) {
+					before := m.summaryLocked(s)
+					s.budget = store.Budget{Credits: 1, Reached: true}
+					m.checkBudgetLocked(s)
+					m.changedLocked(s, before)
+				})
+			}
+			if queued {
+				setSession(m, caller.ID, func(s *webSession) { s.queuePaused = true })
+			} else {
+				reach()
+			}
+			child.EmitTurn(agentapi.TurnCompleted, "")
+			waitUntil(t, "the end note", func() (noted bool) {
+				setSession(m, caller.ID, func(s *webSession) { noted = hasWakeNote(s) })
+				return noted
+			})
+			if queued {
+				if got := queueTexts(detail(t, m, caller.ID)); got != wakePrompt {
+					t.Fatalf("queue = %q", got)
+				}
+				reach()
+				setSession(m, caller.ID, func(s *webSession) { s.queuePaused = false })
+			}
+			if d := detail(t, m, caller.ID); len(d.Queue) != 0 || len(conv.Sends()) != 0 {
+				t.Fatalf("queue %q, sends %q", queueTexts(d), conv.Sends())
+			}
+			_, err := m.Settle(caller.ID)
+			noErr(t, err)
+			_, err = m.Reopen(caller.ID)
+			noErr(t, err)
+			_, err = m.SetBudget(caller.ID, 10, 0)
+			noErr(t, err)
+			waitUntil(t, "the wake", func() bool { c := prov.Last(); return c != nil && slices.Contains(c.Sends(), wakePrompt) })
+		})
+	}
+}
+
 func TestRemovingWakeKeepsNotesWithoutRestartingTheCreator(t *testing.T) {
 	t.Parallel()
 	m, prov, st := newTestManager(t)
