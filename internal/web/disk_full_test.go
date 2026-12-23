@@ -150,6 +150,52 @@ func TestAQueueRemovalThatCannotBeSavedIsUndone(t *testing.T) {
 	waitUntil(t, "the other message", func() bool { return strings.Join(conv.Sends(), ",") == "first,B" })
 }
 
+// A turn that ends while a removal is being saved sends nothing until that is
+// decided: a message that comes back goes before the one behind it.
+func TestTheQueueWaitsForARemovalToBeSaved(t *testing.T) {
+	t.Parallel()
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
+			t.Parallel()
+			m, prov, st := newTestManager(t)
+			sum, conv := busySession(t, m, prov)
+			a := mustUUID(t)
+			mustSubmit(t, m, sum.ID, "A", a, ModeQueue, SubmissionQueued)
+			mustSubmit(t, m, sum.ID, "B", mustUUID(t), ModeQueue, SubmissionQueued)
+			free := func() {}
+			if full {
+				free = fillDisk(t, st)
+			}
+			// The save waits here, with the removal made.
+			m.persistMu.Lock()
+			removed := make(chan error, 1)
+			go func() { removed <- m.CancelQueued(sum.ID, a) }()
+			waitUntil(t, "the removal", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
+			conv.EmitTurn(agentapi.TurnCompleted, "")
+			pause()
+			d := detail(t, m, sum.ID)
+			m.persistMu.Unlock()
+			if queueTexts(d) != "B" || d.State != StateCompleted {
+				t.Fatalf("while the removal is saved: queue %q, state %s", queueTexts(d), d.State)
+			}
+			err := <-removed
+			if !full {
+				noErr(t, err)
+				waitUntil(t, "the message behind it", func() bool { return strings.Join(conv.Sends(), ",") == "first,B" })
+				return
+			}
+			wantNoSpace(t, "Remove", err)
+			waitUntil(t, "both in the queue", func() bool {
+				d := detail(t, m, sum.ID)
+				return queueTexts(d) == "A,B" && d.QueuePaused
+			})
+			free()
+			noErr(t, m.ResumeQueue(sum.ID))
+			waitUntil(t, "the first message", func() bool { return strings.Join(conv.Sends(), ",") == "first,A" })
+		})
+	}
+}
+
 // What a removal of a waiting message ends goes on too when it cannot be
 // saved: the Thread it starts after, and what it paused.
 func TestAnUndoneQueueRemovalKeepsWhatTheMessageWaitsFor(t *testing.T) {

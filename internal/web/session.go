@@ -316,6 +316,9 @@ type webSession struct {
 	// owner's prompts are saved with the Task (savedQueue) and come back
 	// paused after a restart; another Thread's message is not.
 	queue []QueuedPrompt
+	// queueSaves counts the removals from the queue that are being saved: until
+	// they are, each can still put its prompt back, so nothing leaves the queue.
+	queueSaves int
 	// queueSending is the head removed for a send whose outcome is pending.
 	queueSending *QueuedPrompt
 	// queuePaused keeps the queue from draining after a turn that did not

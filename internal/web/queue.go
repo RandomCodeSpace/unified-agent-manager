@@ -194,6 +194,10 @@ func (m *Manager) drain(s *webSession) {
 	defer s.op.Unlock()
 	m.awaitConfirmed(s) // that message may come back before the head
 	m.mu.Lock()
+	if s.queueSaves > 0 {
+		m.mu.Unlock() // removeQueued kicks it again
+		return
+	}
 	if reqID := m.steerablePeerLocked(s); reqID != "" {
 		m.mu.Unlock()
 		if err := m.steerQueued(s, reqID, true); err != nil {
@@ -587,18 +591,28 @@ func (m *Manager) CancelQueued(id, reqID string) error {
 
 // removeQueued runs remove, which takes prompts out of the Task's queue under
 // mu, and saves the queue before it is reported. When the save fails they are
-// back in it: a restart would bring them back too.
+// back in it: a restart would bring them back too. The drain takes nothing from
+// the queue meanwhile (queueSaves), so they are back before what was behind
+// them. No lock is held for the save: not mu, and not s.op, which a start of
+// the agent can hold for long.
 func (m *Manager) removeQueued(id string, remove func() error) error {
 	m.mu.Lock()
-	restore, err := m.takeQueuedLocked(m.sessions[id], remove)
-	m.mu.Unlock()
+	s := m.sessions[id]
+	restore, err := m.takeQueuedLocked(s, remove)
 	if err != nil {
+		m.mu.Unlock()
 		return err
 	}
-	if err := m.saveState(); err != nil {
-		m.mu.Lock()
+	s.queueSaves++
+	m.mu.Unlock()
+	err = m.saveState()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.queueSaves--; err != nil {
 		restore()
-		m.mu.Unlock()
+	}
+	m.kickDrainLocked(s)
+	if err != nil {
 		return newError(http.StatusServiceUnavailable, "the queue is as it was: uam could not save the change: %s", shortError(err))
 	}
 	return nil
