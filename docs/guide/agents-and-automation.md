@@ -163,7 +163,7 @@ What to know:
 - **A message gives no authority.** The agent reads that it comes from another agent and
   not from you.
 - **Limits.** Only main agents send. A Thread that you stopped, or that is at its budget,
-  cannot send. An agent can have three messages without an answer in one other Thread.
+  cannot send.
 - **Each Thread pays for its own work.**
 - **Pairs that you declined** in an earlier version stay refused. This ends when you
   settle, archive or delete one of the two Threads.

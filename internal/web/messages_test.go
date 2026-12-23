@@ -1003,24 +1003,17 @@ func TestNoMessageJoinsAShipsTurn(t *testing.T) {
 	waitSends(t, cb, 1)
 }
 
-// At most three messages of one Thread wait or run in another, and a Thread
-// that was stopped or is at its budget sends none.
+// A message is refused when the receiver's queue is full or its budget is
+// reached, and when the sender was stopped.
 func TestMessageLimits(t *testing.T) {
 	t.Parallel()
 	m, _, _, a, ca, b, _ := twoThreads(t)
-	setSession(m, b.ID, func(s *webSession) { s.queuePaused = true })
-	for i := range maxPeerOneWay {
-		if res := sendTo(t, ca, fmt.Sprint("c", i), b.ID, "one"); res.Failed {
-			t.Fatalf("message %d = %+v", i, res)
-		}
-	}
 	refused := func(want string) {
 		t.Helper()
 		if res := sendTo(t, ca, "more", b.ID, "one"); !res.Failed || !strings.Contains(res.Text, want) {
 			t.Fatalf("send = %+v, want %q", res, want)
 		}
 	}
-	refused("3 of your messages to thread")
 	setSession(m, b.ID, func(s *webSession) { s.queue = make([]QueuedPrompt, maxQueue) })
 	refused("queue is full")
 	setSession(m, b.ID, func(s *webSession) { s.budget.Reached = true })

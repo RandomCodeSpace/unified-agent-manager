@@ -30,9 +30,6 @@ const (
 	// maxPeerMessage bounds a message, in bytes; maxPeerReply a reply.
 	maxPeerMessage = 16 << 10
 	maxPeerReply   = 32 << 10
-	// maxPeerOneWay bounds the messages one Thread has waiting or running
-	// in another.
-	maxPeerOneWay = 3
 	// maxSentKept bounds the ended messages a Thread keeps.
 	maxSentKept = 20
 	maxPeerName = 120
@@ -160,7 +157,7 @@ func (m *Manager) sendMessage(taskID string, call agentapi.HostToolCall) (string
 	if why := m.messageRefusalLocked(caller, target); why != "" {
 		return "", errors.New(why)
 	}
-	if err := peerRoom(caller, target); err != nil {
+	if err := peerRoom(target); err != nil {
 		return "", err
 	}
 	msgID, err := newUUID()
@@ -292,20 +289,12 @@ func unattended(s *webSession) bool {
 
 // peerRoom refuses a message the Thread to cannot take now. The caller holds
 // mu.
-func peerRoom(from, to *webSession) error {
-	ongoing := 0
-	for _, x := range from.outbox {
-		if x.To == to.id && (x.Status == peerQueued || x.Status == peerWorking) {
-			ongoing++
-		}
-	}
+func peerRoom(to *webSession) error {
 	switch {
 	case to.budget.Reached:
 		return fmt.Errorf("thread %s reached its spending limit", to.id)
 	case len(to.queue) >= maxQueue:
 		return fmt.Errorf("thread %s's queue is full (%d prompts)", to.id, maxQueue)
-	case ongoing >= maxPeerOneWay:
-		return fmt.Errorf("%d of your messages to thread %s are still waiting or running; wait for their replies", ongoing, to.id)
 	}
 	return nil
 }
