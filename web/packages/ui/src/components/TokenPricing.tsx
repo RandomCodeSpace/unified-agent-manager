@@ -207,7 +207,7 @@ export function TokenPricing() {
         <p className="text-meta text-muted">
           Prices from LiteLLM (
           <a
-            className="underline underline-offset-2"
+            className="relative underline underline-offset-2 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] pointer-coarse:after:-inset-y-4"
             href={`https://github.com/BerriAI/litellm/blob/${catalog.commit}/model_prices_and_context_window.json`}
             target="_blank"
             rel="noreferrer"
