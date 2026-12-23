@@ -137,7 +137,7 @@ type Server struct {
 	signOutMu sync.Mutex
 	// saveKey is SetToken; tests replace it.
 	saveKey func(path, token string) error
-	// open are the API requests being answered, for signOutOthers to end.
+	// open are the API requests being answered, by sign-in.
 	open      openRequests
 	headerLog bool
 	csrf      *http.CrossOriginProtection
@@ -149,8 +149,6 @@ type Server struct {
 	grants    *tempGrants
 	// revoked is the set of session cookies Log out ended before their expiry.
 	revoked *revokedSessions
-	// requests are the open streams and terminal commands, by sign-in.
-	requests sessionRequests
 	// signIns limits access-token checks by sign-in.
 	signIns *signInLimiter
 	// terminalOrigins are the public origins as WebSocket origin patterns.
@@ -303,7 +301,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/session-stats", s.handleSessionStats)
 	mux.HandleFunc("POST /api/worktrees/remove", s.handleRemoveWorktree)
 	mux.HandleFunc("GET /api/projects/{id}/previous", s.handlePrevious)
-	mux.HandleFunc("POST /api/projects/{id}/terminal/run", s.forSession(false, s.handleRunCommand))
+	mux.HandleFunc("POST /api/projects/{id}/terminal/run", s.handleRunCommand)
 	mux.HandleFunc("POST /api/projects/{id}/terminal/cancel", s.handleCancelCommand)
 	mux.HandleFunc("GET /api/projects/{id}/agents", s.handleTaskAgents)
 	mux.HandleFunc("GET /api/projects/{id}/step-agents", s.handleStepAgents)
@@ -391,8 +389,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/git", s.handleGitState)
 	mux.HandleFunc("POST /api/sessions/{id}/git/init", s.handleGitInit)
 	mux.HandleFunc("POST /api/sessions/{id}/git/branch", s.handleSwitchBranch)
-	mux.HandleFunc("GET /api/events", s.forSession(true, s.handleEvents))
-	mux.HandleFunc("GET /api/events/detail", s.forSession(true, s.handleDetailEvents))
+	mux.HandleFunc("GET /api/events", s.handleEvents)
+	mux.HandleFunc("GET /api/events/detail", s.handleDetailEvents)
 	mux.HandleFunc("POST /api/events/watch", s.handleWatch)
 	mux.HandleFunc("GET "+eventSocketPath, s.handleEventSocket)
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}", s.handleItemBody)
@@ -494,6 +492,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// request; it carries a refusal as the stream's status, as EventSource
 	// sees it.
 	if api && r.URL.Path != "/api/auth" && r.URL.Path != "/api/login" && r.URL.Path != eventSocketPath && !s.authenticated(r) && !s.fileKeyRequest(r) {
+		letRefusalOut(w, r)
 		s.refuse(w, r, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -668,7 +667,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	// session on the server too, or a copy of it would work until it expires.
 	// Other browsers' cookies have their own MAC and stay signed in. The file
 	// views opened under the session end with it; they can outlive its cookie
-	// by up to fileKeyTTL. Its open streams and terminal commands end now.
+	// by up to fileKeyTTL. Its open requests end now, but for this one.
 	if mac, exp, ok := s.sessionMAC(r); ok {
 		now := time.Now().Unix()
 		// Both are recorded even when a save fails: the set still holds in
@@ -680,7 +679,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Warn("web logout: the signed-out session may come back after a restart", "err", err)
 		}
-		s.requests.end(mac, errSignedOut)
+		session, asking := fileSession(mac), openRequestOf(r)
+		s.open.end(errSignedOut, func(r *openRequest) bool { return r.session == session && r != asking })
 	}
 	s.setCookie(w, r, cookieName, "/", "", -1)
 	w.WriteHeader(http.StatusNoContent)
@@ -1567,7 +1567,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, "attachments can be at most 10 MiB")
 			return
 		}
-		if errors.Is(err, errUploadStopped) {
+		if errors.Is(err, errUploadStopped) || errors.Is(err, errUploadSignIn) {
 			writeFailure(w, err)
 			return
 		}

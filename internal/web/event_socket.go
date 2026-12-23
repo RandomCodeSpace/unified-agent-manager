@@ -79,12 +79,10 @@ func eventSocketTarget(raw string) (*url.URL, bool) {
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Fragment != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/") || path.Clean(u.Path) != u.Path {
 		return nil, false
 	}
-	switch u.Path {
-	case "/api/events", "/api/events/detail":
-		return u, true
-	}
-	return nil, false
+	return u, eventStreamPath(u.Path)
 }
+
+func eventStreamPath(path string) bool { return path == "/api/events" || path == "/api/events/detail" }
 
 // socketStream is the ResponseWriter of a stream carried by an event socket.
 type socketStream struct {
