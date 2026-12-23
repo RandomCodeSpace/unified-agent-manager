@@ -198,6 +198,7 @@ func turnsOf(ctx context.Context, db *sql.DB, hits []Hit, sources []string) {
 	if len(values) == 0 {
 		return
 	}
+	// #nosec G202 -- what is joined are placeholders only
 	rows, err := db.QueryContext(ctx, `SELECT h.column1, substr(t.user_message, 1, ?), t.timestamp
 		FROM (VALUES `+strings.Join(values, ", ")+`) AS h CROSS JOIN turns AS t ON t.session_id = h.column2 AND t.turn_index = h.column3`, args...)
 	if err != nil {
