@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1750,5 +1751,231 @@ func TestChildCardFollowsTheOwnersSends(t *testing.T) {
 	mustSubmit(t, m, sum.ID, "once more", mustUUID(t), ModeSend, SubmissionAccepted)
 	if k := kinds(); k != "started end message end" {
 		t.Fatalf("after a send whose turn ended first: %s", k)
+	}
+}
+
+// In Allow all a turn that another Thread started or joined keeps its card:
+// its words are not the owner's. A reply to the message does not end that,
+// nor does a restart; the owner's next turn does.
+func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
+	m, prov, st, a, ca, b, cb := twoThreads(t)
+	_, err := m.SetMode(a.ID, "yolo")
+	noErr(t, err)
+	pair := func() store.WebMessagePair {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		p, _ := m.pairOfLocked(a.ID, b.ID)
+		return p
+	}
+	calls := 0
+	launch := func(what string, want bool) {
+		t.Helper()
+		calls++
+		_, card := launchAnswered(t, m, ca, agentapi.HostToolCall{CallID: fmt.Sprintf("launch-%d", calls), Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, b.ProjectID))}, launchDecline)
+		if (card.ID != "") != want {
+			t.Fatalf("%s: card shown %v, want %v", what, card.ID != "", want)
+		}
+		waitSpawns(t, m)
+	}
+	ownerTurn := func(text string) {
+		t.Helper()
+		mustSubmit(t, m, a.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
+		ca.EmitTurn(agentapi.TurnWorking, "")
+	}
+	ownerTurn("make the first Thread")
+	launch("the owner's turn", false)
+	ca.EmitTurn(agentapi.TurnCompleted, "")
+
+	sendTo(t, cb, "m1", a.ID, "start a Thread for me")
+	_, err = m.MessagePairAction(pair().ID, "allow", true, nil)
+	noErr(t, err)
+	waitSends(t, ca, 2)
+	ca.EmitTurn(agentapi.TurnWorking, "")
+	launch("a turn a message started", true)
+	ca.EmitTurn(agentapi.TurnCompleted, "")
+
+	ownerTurn("make the next one")
+	launch("the owner's next turn", false)
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	sendTo(t, cb, "m2", a.ID, "and one for me")
+	waitUntil(t, "the steer", func() bool { return len(ca.Steers()) == 1 })
+	launch("the owner's turn a message joined", true)
+	msg := pair().Messages
+	if res := ca.Request().CallTool(t.Context(), agentapi.HostToolCall{TaskID: a.ID, Name: sendToolName, CallID: "reply", Arguments: json.RawMessage(fmt.Sprintf(`{"id":%q,"message":"no","reply_to":%q}`, b.ID, msg[len(msg)-1].ID))}); res.Failed {
+		t.Fatalf("reply = %+v", res)
+	}
+	launch("after the reply to it", true)
+
+	// A stop and a start in that turn.
+	noErr(t, m.Shutdown(context.Background()))
+	m = startManager(t, st, prov)
+	setSession(m, a.ID, func(s *webSession) {
+		if !s.peerLed {
+			t.Error("a restart forgot whose turn it was")
+		}
+	})
+	mustSubmit(t, m, a.ID, "make another", mustUUID(t), ModeSend, SubmissionAccepted)
+	ca = taskConv(t, prov, a.ID)
+	ca.EmitTurn(agentapi.TurnWorking, "")
+	launch("the owner's turn after a restart", false)
+}
+
+// The turn uam starts with a started Thread's result is that Thread's too.
+func TestCreateTaskCardStaysInAWakeTurn(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work","wake":true}`, caller.ProjectID))
+	mustSubmit(t, m, caller.ID, "make a Thread", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "first", Arguments: args}, launchSubagents)
+	if card.ID != "" || res.Failed {
+		t.Fatalf("the owner's turn: card %q, %+v", card.ID, res)
+	}
+	waitSpawns(t, m)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	taskConv(t, prov, startedTask.FindStringSubmatch(res.Text)[1]).EmitTurn(agentapi.TurnCompleted, "")
+	waitSends(t, conv, 2)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	if _, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "second", Arguments: args}, launchSubagents); card.ID == "" {
+		t.Fatal("the turn a started Thread woke has no card")
+	}
+}
+
+// What the owner changes while a launch waits for a backup counts: nothing
+// starts, and the agent reads why.
+func TestCreateTaskChecksAgainAfterABackup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*testing.T, *Manager, string)
+		want   string
+	}{
+		"setting off": {func(t *testing.T, m *Manager, _ string) {
+			_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+			noErr(t, err)
+		}, "call uam_create_task again"},
+		"safe": {func(t *testing.T, m *Manager, id string) {
+			_, err := m.SetMode(id, "safe")
+			noErr(t, err)
+		}, "call uam_create_task again"},
+		"budget": {func(t *testing.T, m *Manager, id string) {
+			_, err := m.SetBudget(id, 10, 0)
+			noErr(t, err)
+		}, "got a budget"},
+		"stop": {func(_ *testing.T, m *Manager, id string) {
+			setSession(m, id, func(s *webSession) { s.ownerStop = 1 })
+		}, "the owner stopped this thread"},
+		"nothing": {func(*testing.T, *Manager, string) {}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, prov, _ := newTestManager(t)
+			caller, conv := createTask(t, m, prov, "yolo")
+			hold := make(chan struct{})
+			m.mu.Lock()
+			m.backups.hold = hold
+			// The call returns before the backup ends; what then happens is the creator's note.
+			m.spawnWait = 10 * time.Millisecond
+			m.mu.Unlock()
+			res, _ := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "held", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, caller.ProjectID))}, "")
+			if res.Failed || !strings.Contains(res.Text, "still opening") {
+				t.Fatalf("held = %+v", res)
+			}
+			tc.change(t, m, caller.ID)
+			m.mu.Lock()
+			m.backups.hold = nil
+			m.mu.Unlock()
+			close(hold)
+			waitSpawns(t, m)
+			var notes string
+			waitUntil(t, "the note", func() bool {
+				setSession(m, caller.ID, func(s *webSession) {
+					for _, n := range s.childNotes {
+						notes += n.Text
+					}
+				})
+				return notes != "" || tc.want == ""
+			})
+			if started := len(m.List()) - 1; started != 0 && tc.want != "" || started != 1 && tc.want == "" || !strings.Contains(notes, tc.want) {
+				t.Fatalf("started %d, note %q, want %q", started, notes, tc.want)
+			}
+		})
+	}
+}
+
+// Past the cap nothing is made: of six calls at the same time, each for a
+// folder that is not there yet, five make theirs.
+func TestCreateTaskPastTheCapMakesNoProject(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	_, conv := createTask(t, m, prov, "yolo")
+	root := t.TempDir()
+	before := len(m.Projects())
+	results := make(chan agentapi.HostToolResult, maxSpawns+1)
+	for i := range maxSpawns + 1 {
+		go func() {
+			res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: createTaskToolName, CallID: fmt.Sprintf("call-%d", i),
+				Arguments: json.RawMessage(fmt.Sprintf(`{"path":%q,"prompt":"set up"}`, filepath.Join(root, fmt.Sprintf("p%d", i))))})
+			if err != nil {
+				res = agentapi.HostToolResult{Text: err.Error(), Failed: true}
+			}
+			results <- res
+		}()
+	}
+	failed := 0
+	for range maxSpawns + 1 {
+		if res := <-results; res.Failed {
+			failed++
+			if !strings.Contains(res.Text, "already has 5 active threads it started") {
+				t.Fatalf("refusal = %+v", res)
+			}
+		}
+	}
+	waitSpawns(t, m)
+	made, err := os.ReadDir(root)
+	noErr(t, err)
+	if failed != 1 || len(made) != maxSpawns || len(m.Projects())-before != maxSpawns {
+		t.Fatalf("%d refused, %d folders, %d projects", failed, len(made), len(m.Projects())-before)
+	}
+}
+
+// A Project that cannot be added gives its place back.
+func TestCreateTaskGivesItsPlaceBack(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	root := t.TempDir()
+	noErr(t, os.Chmod(root, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	if os.Getuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	res, _ := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "blocked", Arguments: json.RawMessage(fmt.Sprintf(`{"path":%q,"prompt":"set up"}`, filepath.Join(root, "new")))}, "")
+	m.mu.Lock()
+	n := m.spawnsLocked(caller.ID)
+	m.mu.Unlock()
+	if !res.Failed || n != 0 {
+		t.Fatalf("%d places taken after %+v", n, res)
+	}
+}
+
+// A budget set while git is asked about the folder shows the budget's card.
+func TestCreateTaskReadsABudgetSetDuringTheGitCheck(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	// git waits at its global config, a pipe, until the budget is set.
+	config := filepath.Join(t.TempDir(), "config")
+	noErr(t, syscall.Mkfifo(config, 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	set := make(chan error, 1)
+	go func() {
+		pipe, err := os.OpenFile(config, os.O_WRONLY, 0)
+		if err != nil {
+			set <- err
+			return
+		}
+		_, err = m.SetBudget(caller.ID, 10, 0)
+		// The next git reads an empty file.
+		set <- errors.Join(err, os.Rename(config, config+".old"), os.WriteFile(config, nil, 0o600), pipe.Close())
+	}()
+	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "late", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, caller.ProjectID))}, launchSubagents)
+	noErr(t, <-set)
+	if card.ID == "" || !strings.Contains(card.Questions[0].Text, "This thread has a budget") || !res.Failed {
+		t.Fatalf("card %+v, result %+v", card.Questions, res)
 	}
 }

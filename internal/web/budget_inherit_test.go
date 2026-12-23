@@ -82,7 +82,7 @@ func TestCreateTaskFromABudgetedThreadIsTheOwnersException(t *testing.T) {
 		name, choice, want string
 		before, meanwhile  store.Budget
 	}{
-		{"set", launchStart, "this thread got a budget while the owner was asked", store.Budget{}, store.Budget{Credits: 20}},
+		{"set", launchStart, "this thread got a budget meanwhile", store.Budget{}, store.Budget{Credits: 20}},
 		{"reached", launchOutside, "this thread reached its budget", store.Budget{Credits: 20}, store.Budget{Credits: 20, Reached: true}},
 	} {
 		setSession(m, caller.ID, func(s *webSession) { s.budget = tc.before })

@@ -686,6 +686,9 @@ type WebState struct {
 	// Reasked marks a Thread a startup already asked to ask its unanswered
 	// question again, until another prompt or the owner's answer.
 	Reasked bool `json:"reasked,omitempty"`
+	// PeerLed marks a Thread whose last turn another Thread started or
+	// joined, until the owner's next one.
+	PeerLed bool `json:"peer_led,omitempty"`
 	// StopReason says why the last turn was cancelled (owner, time_limit,
 	// credit_limit, budget, remote or mcp); empty otherwise.
 	StopReason string `json:"stop_reason,omitempty"`

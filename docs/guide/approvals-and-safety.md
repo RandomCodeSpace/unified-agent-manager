@@ -153,6 +153,8 @@ infer the scope of your consent from a shell command.
 under **Settings → Threads → Conversation → High risk**. The main agent of
 a Thread you started then starts each Thread you ask for, and one it finds
 necessary itself, without a card. Turn it off to review every launch.
+A turn that another Thread started or joined, with a message or with its
+result, keeps the card until your next message starts a turn.
 Stop and leaving Allow all end this at once. A creator can still have only
 [[guide/agents-and-automation#Threads started by an agent|five active children]].
 

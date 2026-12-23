@@ -25,7 +25,8 @@ import (
 
 // uam_create_task starts a Task in a Project or the Project of a folder.
 // Only the main agent of an owner-started Task can call it. In Allow all,
-// without a budget, no call shows a card (AllowAllLaunch).
+// without a budget, no call shows a card (AllowAllLaunch), but in a turn that
+// another Thread started or joined (peerLed).
 // A Task at its budget cannot start one, and one with a budget that has
 // room starts one only when the owner chooses launchOutside on that card:
 // the new Task spends outside the budget (spawnBudget). The new Task starts
@@ -273,7 +274,7 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		}
 	}
 	m.mu.Lock()
-	caller, budgeted, err := m.projectToolCallerLocked(ctx, call, true)
+	caller, _, err := m.projectToolCallerLocked(ctx, call, true)
 	if err != nil {
 		m.mu.Unlock()
 		return "", err
@@ -391,8 +392,14 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	m.mu.Lock()
 	linkCreator := m.settings.ThreadMessages
+	// The budget may have been set, or reached, while git was asked.
+	budgeted, err := spawnBudget(caller)
+	if err != nil {
+		m.mu.Unlock()
+		return "", err
+	}
 	// An Add project confirmation promises a separate launch decision.
-	skipCard := m.settings.AllowAllLaunch && !dest.asked && !budgeted && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
+	skipCard := m.settings.AllowAllLaunch && !dest.asked && !budgeted && !caller.peerLed && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
 	modeText := "Safe mode"
@@ -434,42 +441,50 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if req.id, err = newUUID(); err != nil {
 		return "", fmt.Errorf("generate task id: %w", err)
 	}
-	m.mu.Lock()
-	// The budget may have been set, or reached, while the card waited: the
-	// owner's Start thread was for a thread with no budget to spend outside.
-	checkLaunch := func() error {
-		current, late, err := m.projectToolCallerLocked(ctx, call, true)
+	// checkLaunch looks again at what the owner may have changed since. The
+	// budget may have been set, or reached, while the card waited: the owner's
+	// Start thread was for a thread with no budget to spend outside.
+	checkLaunch := func(ctx context.Context) error {
+		current, late, err := m.launchCallerLocked(ctx, call)
 		switch {
 		case err != nil:
 			return err
-		case skipCard && !m.settings.AllowAllLaunch,
-			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.leftYolo != req.creatorLeftYolo):
-			return errors.New("launch permissions changed before the thread started")
 		case late && !budgeted:
-			return errors.New("this thread got a budget while the owner was asked, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
+			return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
+		case skipCard && (!m.settings.AllowAllLaunch || current.peerLed),
+			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.leftYolo != req.creatorLeftYolo):
+			return errors.New("what this thread may start changed meanwhile. If the thread is still needed, call uam_create_task again: the owner is asked then")
 		}
 		return nil
 	}
-	if err := checkLaunch(); err != nil {
+	m.mu.Lock()
+	n, wait := m.spawnsLocked(taskID), m.spawnWait
+	if err = checkLaunch(ctx); err == nil && n >= maxSpawns {
+		err = spawnCapError(n)
+	}
+	if err != nil {
 		m.mu.Unlock()
 		return "", err
 	}
-	if dest.pending != nil {
-		m.mu.Unlock()
-		if req.ProjectID, err = m.registerAgentProject(projectDir, projectName); err != nil {
-			return "", err
-		}
-		m.mu.Lock()
-		if err := checkLaunch(); err != nil {
-			m.mu.Unlock()
-			return "", err
-		}
-	}
-	n, wait := m.spawnsLocked(taskID), m.spawnWait
+	// The place is taken before anything is made, so a call past the cap
+	// makes nothing.
 	if m.spawns == nil {
 		m.spawns = map[string]*pendingSpawn{}
 	}
 	m.spawns[req.id] = &pendingSpawn{creator: taskID, linkCreator: linkCreator}
+	if dest.pending != nil {
+		m.mu.Unlock()
+		req.ProjectID, err = m.registerAgentProject(projectDir, projectName)
+		m.mu.Lock()
+		if err == nil {
+			err = checkLaunch(ctx)
+		}
+		if err != nil {
+			delete(m.spawns, req.id)
+			m.mu.Unlock()
+			return "", err
+		}
+	}
 	if worktree {
 		call.ReportProgress("Creating the worktree and starting the thread")
 	} else {
@@ -486,6 +501,12 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		change, err := m.awaitChange()
 		if err == nil {
 			defer change()
+			// A backup can have held it for long, and the call has then returned.
+			m.mu.Lock()
+			err = checkLaunch(m.ctx)
+			m.mu.Unlock()
+		}
+		if err == nil {
 			_, err = m.createChecked(req, prov, workdir, mode)
 		}
 		m.mu.Lock()
@@ -566,12 +587,22 @@ func (m *Manager) projectToolCallerLocked(ctx context.Context, call agentapi.Hos
 		}
 		return caller, false, nil
 	}
-	budgeted, err := spawnBudget(caller)
+	if n := m.spawnsLocked(call.TaskID); n >= maxSpawns {
+		return nil, false, spawnCapError(n)
+	}
+	return m.launchCallerLocked(ctx, call)
+}
+
+// launchCallerLocked is projectToolCallerLocked for a launch that has its
+// place under the cap. The caller holds mu.
+func (m *Manager) launchCallerLocked(ctx context.Context, call agentapi.HostToolCall) (*webSession, bool, error) {
+	caller, err := m.ownerCallerLocked(ctx, call)
 	if err != nil {
 		return nil, false, err
 	}
-	if n := m.spawnsLocked(call.TaskID); n >= maxSpawns {
-		return nil, false, spawnCapError(n)
+	budgeted, err := spawnBudget(caller)
+	if err != nil {
+		return nil, false, err
 	}
 	return caller, budgeted, nil
 }
