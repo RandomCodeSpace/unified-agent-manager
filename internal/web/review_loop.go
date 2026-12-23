@@ -707,7 +707,7 @@ func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ..
 	ctx, cancel := context.WithTimeout(ctx, glabTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- resolved glab, fixed subcommands, no shell.
-	cmd.Dir, cmd.Env = dir, append(append(append(os.Environ(), "NO_COLOR=1", "GLAB_CHECK_UPDATE=false"), keyringEnv()...), env...)
+	cmd.Dir, cmd.Env = dir, append(append(os.Environ(), glabEnv()...), env...)
 	cmd.WaitDelay = time.Second
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr

@@ -244,11 +244,35 @@ func (c *gitLabClient) glabTokenEnv(host string) []string {
 	if c.envHost(host) {
 		return nil
 	}
+	return noGitLabTokens()
+}
+
+func noGitLabTokens() []string {
 	env := make([]string, 0, len(gitLabTokenVars))
 	for _, name := range gitLabTokenVars {
 		env = append(env, name+"=")
 	}
 	return env
+}
+
+// glabEnv keeps a run of glab to what it is asked: glab otherwise also reports
+// the run and looks for a newer version of itself, at every start.
+func glabEnv() []string {
+	return append([]string{"NO_COLOR=1", "GLAB_SEND_TELEMETRY=false", "GLAB_CHECK_UPDATE=false"}, keyringEnv()...)
+}
+
+// glabSetting is key of the settings glab, at bin, has for host, or for all
+// hosts when it is "". Reading them takes no token, so glab gets none.
+func (c *gitLabClient) glabSetting(ctx context.Context, bin, dir, key, host string) string {
+	args := []string{"config", "get", key}
+	if host != "" {
+		args = append(args, "--host", host)
+	}
+	out, err := c.run(ctx, dir, "", append(glabEnv(), noGitLabTokens()...), bin, args...)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
 
 // gitCredentialEnv never lets a credential helper prompt: no terminal, no
@@ -304,7 +328,7 @@ func (c *gitLabClient) glabToken(ctx context.Context, host, dir string) string {
 	if err != nil {
 		return ""
 	}
-	env := append([]string{"NO_COLOR=1"}, c.glabTokenEnv(host)...)
+	env := append(glabEnv(), c.glabTokenEnv(host)...)
 	if out, err := c.run(ctx, dir, "", env, bin, "config", "get", "token", "--host", host); err == nil && strings.TrimSpace(out) != "" {
 		return strings.TrimSpace(out)
 	}

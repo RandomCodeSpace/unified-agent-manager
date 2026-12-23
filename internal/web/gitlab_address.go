@@ -158,8 +158,7 @@ func (c *gitLabClient) knownHosts(ctx context.Context, dir string) []string {
 	}
 	hosts = append(hosts, c.getenv("GITLAB_HOST"))
 	if bin, err := c.lookPath("glab"); err == nil {
-		out, _ := c.run(ctx, dir, "", []string{"NO_COLOR=1"}, bin, "config", "get", "host")
-		hosts = append(hosts, out)
+		hosts = append(hosts, c.glabSetting(ctx, bin, dir, "host", ""))
 	}
 	for i, host := range hosts {
 		hosts[i] = cleanGitLabHost(host)
@@ -174,14 +173,8 @@ func (c *gitLabClient) glabAddress(ctx context.Context, host, dir string) (api, 
 	if err != nil {
 		return "", ""
 	}
-	get := func(key string) string {
-		out, err := c.run(ctx, dir, "", []string{"NO_COLOR=1"}, bin, "config", "get", key, "--host", host)
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(out)
-	}
-	api, folder = strings.ToLower(get("api_host")), strings.Trim(get("subfolder"), "/")
+	api = strings.ToLower(c.glabSetting(ctx, bin, dir, "api_host", host))
+	folder = strings.Trim(c.glabSetting(ctx, bin, dir, "subfolder", host), "/")
 	if u, err := url.Parse("https://" + api); err != nil || u.Host != api || u.User != nil || api == host {
 		api = ""
 	}
