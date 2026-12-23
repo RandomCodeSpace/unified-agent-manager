@@ -268,16 +268,21 @@ is not above the price of the Thread's model. If you have only one model, that o
 
 - **It reports only real faults**: a wrong result, lost data, a security hole or something
   that no longer works. The agent gets them as one of its two rounds and checks each one.
-- UAM continues when the agent solved them or says why they are no faults. It needs you
-  when a real one stays or no round is left. The findings stay in the Thread.
+- UAM continues when the agent solved them or says why they are no faults. It **needs you**
+  when a real one stays, when the turn failed or was stopped, when the agent gave no reply
+  and when no round is left. The findings stay in the Thread.
+- **To accept what is unsolved, choose Ship again: UAM then merges it.** The question says
+  so. This works only after the Ship told you about it. After **Stop shipping**, the next
+  Ship tells you again. When no round was left, the agent gets the findings instead.
 - Each Ship has one review. Later commits do not get one, and a new click does not review
   the same commit again.
 - The model gets only the text of the changes, at most 100 kB. UAM leaves out files that
   are not text or have the name of a credential file, and removes the keys and passwords
   that it knows. Do not rely on that for secrets in your code.
 - A review counts in the daily limit of [[guide/usage-and-budgets#Background AI|Background
-  AI]]. If it fails, takes too long or is over the limit, UAM continues without it. The
-  notice after the merge tells you, and names the files that the review did not see.
+  AI]]. If it fails, takes too long, is over the limit or gets no file, UAM continues
+  without it. The notice after the merge tells you why, and names the files that the review
+  did not see. If you turn the setting off, UAM stops a review that runs and continues.
 
 ### Stop a Ship
 
