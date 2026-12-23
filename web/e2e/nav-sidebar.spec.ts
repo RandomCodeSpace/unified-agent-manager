@@ -453,6 +453,36 @@ test("changing a Thread's mode, effort or model leaves its time and its place in
   await expect(rows.first().locator('time')).not.toHaveAttribute('datetime', before!);
 });
 
+test('search names a Thread once, and its passages read as text without Markdown marks', async ({
+  page,
+  uam,
+  project,
+  model,
+}) => {
+  const start = async (prompt: string, reply: string, name: string) => {
+    model.reply(prompt, reply);
+    const url = await startThread(page, project, prompt);
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await uam.api('PATCH', `/api/sessions/${url.split('#task=')[1]}`, { name });
+  };
+  await start('name the pie', 'It is a plumquat pie.', 'Plumquat pie');
+  await start('list the jams', '## Jams\n\n- **Plumquat** jam with `sugar`\n- Rose jam', 'Jam list');
+  await openHome(page);
+  const { dialog, search } = await openSearch(page);
+  await search.fill('plumquat');
+  const found = dialog.getByRole('region', { name: 'In conversations' });
+  const hit = found.getByRole('button', { name: /^Jam list/ });
+  await expect(hit).toContainText('Jams Plumquat jam with sugar Rose jam');
+  await expect(hit.locator('mark')).toHaveText('Plumquat');
+  // Its name is in the list above already.
+  await expect(dialog.getByRole('button', { name: / Plumquat pie / })).toBeVisible();
+  await expect(found.getByRole('button')).toHaveCount(1);
+  // When every hit is above, there is no second list.
+  await search.fill('plumquat pie');
+  await expect(dialog.getByRole('button', { name: / Plumquat pie / })).toBeVisible();
+  await expect(found).toHaveCount(0);
+});
+
 test("the draft picks where the Thread runs; a row's tip names the worktree's branch for a Thread in its own worktree and the folder's for one in the folder", async ({
   page,
   uam,

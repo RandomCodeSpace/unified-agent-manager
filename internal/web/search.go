@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -174,10 +175,46 @@ func ftsQuery(q string) string {
 	return strings.Join(terms, " ")
 }
 
+var (
+	// A line that only draws: a code fence, a rule or a table's second row.
+	markdownRule = regexp.MustCompile(`^\s*(?:(?:` + "```" + `|~~~)[\w+.-]*|[\s|:*_=-]{3,})\s*$`)
+	// A line's heading, quote, bullet and task marks, also where a snippet starts in it.
+	markdownLead = regexp.MustCompile(`^(\s*…?)\s*(?:(?:#{1,6}|>|[-*+](?:\s+\[[ xX]\])?)\s+)+`)
+	// A link or image, also one the snippet cuts in its address.
+	markdownLink = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*(?:\)|$)`)
+	markdownBold = regexp.MustCompile(`(?:\*\*|~~)(\S(?:.*?\S)?)(?:\*\*|~~)`)
+	markdownItal = regexp.MustCompile(`(^|[\s(\x02])[*_](\S(?:[^*_]*\S)?)[*_]($|[\s).,:;!?\x03])`)
+)
+
+// plainSnippet is a passage of Markdown as text: its marks dropped, what
+// stands in code ticks left as written.
+func plainSnippet(snippet string) string {
+	var out []string
+	for line := range strings.Lines(snippet) {
+		line = strings.TrimRight(line, "\r\n")
+		if markdownRule.MatchString(line) {
+			continue
+		}
+		line = strings.Trim(strings.TrimSpace(markdownLead.ReplaceAllString(line, "$1")), "|")
+		runs := strings.Split(line, "`")
+		for i := range runs {
+			// An odd run is code, unless the snippet cuts its other tick off.
+			if i%2 == 1 && len(runs)%2 == 1 {
+				continue
+			}
+			runs[i] = markdownLink.ReplaceAllString(runs[i], "$1")
+			runs[i] = markdownBold.ReplaceAllString(runs[i], "$1")
+			runs[i] = markdownItal.ReplaceAllString(runs[i], "$1$2$3")
+		}
+		out = append(out, strings.Join(runs, ""))
+	}
+	return strings.Join(out, " ")
+}
+
 // snippetParts splits a snippet marked with \x02…\x03 into its runs, made
-// safe to show, on one line and at most maxSnippetRunes long.
+// plain and safe to show, on one line and at most maxSnippetRunes long.
 func snippetParts(snippet string) []SnippetPart {
-	snippet = strings.Join(strings.Fields(snippet), " ")
+	snippet = strings.Join(strings.Fields(plainSnippet(snippet)), " ")
 	var parts []SnippetPart
 	left := maxSnippetRunes
 	add := func(text string, match bool) {

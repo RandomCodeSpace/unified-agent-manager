@@ -163,7 +163,7 @@ open one with Enter.
   archived Threads. From three characters, **In conversations** also
   searches Copilot's index. Use a short query of up to eight words.
   All words must match, and the last can be a prefix. Results are
-  limited to 30 Threads.
+  limited to 30 Threads and leave out those already found by name.
 - Right-click or long-press a Thread for actions. **Pin** moves the group
   to **Pinned** and prevents automatic settlement of the pinned Thread. Settling
   or archiving clears the pin. Reopening leaves it unpinned.

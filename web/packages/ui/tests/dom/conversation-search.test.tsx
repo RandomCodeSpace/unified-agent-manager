@@ -20,6 +20,23 @@ test('a word only a conversation holds lists its Thread under In conversations, 
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search threads' })).toBeNull());
 });
 
+test('a Thread the names above already list is not listed again; when all are, there is no second list', async () => {
+  const { user } = renderApp();
+  const { box, dialog } = await openSearch(user);
+  await user.type(box, 'template');
+  // Its name matches, and its conversation holds the word too.
+  const above = within(await dialog.findByRole('list', { name: 'Matching threads' }));
+  expect(await above.findByRole('button', { name: /Accessibility pass on the post template/ })).toBeTruthy();
+  const hits = () => dialog.queryByRole('region', { name: 'In conversations' });
+  await waitFor(() => expect(hits()?.textContent ?? '').not.toContain('Searching'));
+  expect(
+    hits() && within(hits()!).queryByRole('button', { name: /^Accessibility pass on the post template/ }),
+  ).toBeNull();
+  await user.clear(box);
+  await user.type(box, 'post template');
+  await waitFor(() => expect(hits()).toBeNull());
+});
+
 test('short words search names only', async () => {
   const { user } = renderApp();
   const { box, dialog } = await openSearch(user);
