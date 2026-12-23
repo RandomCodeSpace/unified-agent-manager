@@ -138,7 +138,7 @@ export function CopilotCli({ provider, checks = 0 }: Readonly<{ provider: Provid
     setDone(null);
     try {
       const live = (await api.sessions()).filter((s) => s.provider === name && LIVE.includes(s.state));
-      restart.ask(live.map((s) => s.name || s.title || 'Untitled thread'));
+      restart.ask(live.map((s) => s.name || s.title || 'New thread'));
     } catch (e) {
       setFormError(`Could not read the threads: ${describeError(e)}`);
     }
