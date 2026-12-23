@@ -6,6 +6,8 @@ import { inUse, selectAgain, selectionEnds, selectionTop, type SelectionEnd } fr
 
 /** Lines per slice: few enough that a slow machine draws one within a frame. */
 const SLICE = 50;
+/** The slices on each side of the rows that are painted before they come into view: the pane scrolls without this thread, and shows a slice that is not painted yet as an empty area. */
+const AHEAD = 6;
 /** A row's height, so the scrollbar is about right before a slice is laid out. */
 const LINE_PX = 21.25;
 
@@ -14,7 +16,7 @@ const BY_HAND_MS = 1000;
 const ACTS = ['wheel', 'pointerdown', 'touchstart'] as const;
 
 /**
- * The rows of a diff in slices, each a box the browser skips while off screen. Only the slices near the view hold
+ * The rows of a diff in slices, each a box the browser skips while far from the view. Only the slices near it hold
  * rows; the others hold the same lines as one text, so the whole diff stays there for find in page, a selection, a
  * copy and a screen reader, without the dozen elements that a row takes.
  */
@@ -132,6 +134,7 @@ export function DiffRows({ hunks, notes }: Readonly<{ hunks: StructuredPatch['hu
           posted={posted}
           // A comment being written keeps its box, and so its slice's rows, wherever the diff is scrolled to.
           drawn={near.has(i) || Math.floor(written / SLICE) === i}
+          painted={[...near].some((n) => Math.abs(n - i) <= AHEAD)}
         />
       ))}
     </div>
@@ -146,6 +149,7 @@ const DiffSlice = memo(function DiffSlice({
   notes,
   posted,
   drawn,
+  painted,
 }: Readonly<{
   hunks: StructuredPatch['hunks'];
   from: number;
@@ -154,10 +158,14 @@ const DiffSlice = memo(function DiffSlice({
   /** The text of the comments on each line, by its place in the diff. */
   posted: ReadonlyMap<number, string[]>;
   drawn: boolean;
+  painted: boolean;
 }>) {
   const parts = partsOf(hunks, from, to);
   return (
-    <div className="slice" style={{ containIntrinsicSize: `auto ${(to - from) * LINE_PX}px` }}>
+    <div
+      className={painted ? 'slice painted' : 'slice'}
+      style={{ containIntrinsicSize: `auto ${(to - from) * LINE_PX}px` }}
+    >
       {drawn ? (
         <table>
           <tbody>{parts.flatMap((p) => renderHunk(p.h, p.hi, notes, p.from, p.to, false, hunks[p.hi - 1]))}</tbody>

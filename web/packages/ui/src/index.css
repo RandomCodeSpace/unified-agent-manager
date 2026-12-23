@@ -1564,7 +1564,7 @@
   }
 
   /* Unified diff (Changes sheet): one table, or a head over a stack of slices, each a table in a box the
-     browser skips while it is off screen and whose rows are drawn near the view (components/changes/rows.tsx). */
+     browser skips while it is far from the view and whose rows are drawn near it (components/changes/rows.tsx). */
   .diff {
     width: 100%;
     background: var(--color-code-bg);
@@ -1578,7 +1578,7 @@
     width: 100%;
     border-collapse: collapse;
   }
-  .diff .slice {
+  .diff .slice:not(.painted) {
     content-visibility: auto;
   }
   /* A slice's lines before its rows are drawn (DiffRows): as high as rows, with the code about where its column puts it. */
