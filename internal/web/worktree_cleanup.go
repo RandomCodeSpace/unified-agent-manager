@@ -642,6 +642,10 @@ var regenerable = map[string]bool{
 	"coverage": true, "test-results": true, "playwright-report": true, ".DS_Store": true,
 }
 
+// specKitPointer is the ignored file with the feature a checkout is at. Spec
+// Kit writes it again with each feature, and no commit can have it.
+const specKitPointer = "/.specify/feature.json"
+
 // ignoredToKeep counts the ignored paths in the worktree at dir that are
 // outside regenerable folders and hold more than prepared files, as the
 // preparation of the worktree left them (preparedSet): git removes a worktree
@@ -676,7 +680,7 @@ func ignoredToKeep(ctx context.Context, git, dir string, prepared map[store.WebP
 }
 
 // ignoredPaths lists the ignored paths in the worktree at dir outside
-// regenerable folders, a folder ending with a slash; cut is set when the list
+// regenerable folders and specKitPointer, a folder ending with a slash; cut is set when the list
 // was too long to read.
 func ignoredPaths(ctx context.Context, git, dir string) (paths []string, cut bool, err error) {
 	out, code, stderr, err := runGit(ctx, git, dir, maxStatusBytes+1, "status", "--porcelain=v1", "-z", "--ignored=matching")
@@ -687,7 +691,7 @@ func ignoredPaths(ctx context.Context, git, dir string) (paths []string, cut boo
 		return nil, false, newError(http.StatusBadGateway, "git status failed: %s", gitMessage(stderr))
 	}
 	for field := range strings.SplitSeq(string(out), "\x00") {
-		if path, ok := strings.CutPrefix(field, "!! "); ok && !slices.ContainsFunc(strings.Split(strings.TrimSuffix(path, "/"), "/"), func(part string) bool { return regenerable[part] }) {
+		if path, ok := strings.CutPrefix(field, "!! "); ok && !strings.HasSuffix("/"+path, specKitPointer) && !slices.ContainsFunc(strings.Split(strings.TrimSuffix(path, "/"), "/"), func(part string) bool { return regenerable[part] }) {
 			paths = append(paths, path)
 		}
 	}

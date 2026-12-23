@@ -39,6 +39,7 @@ for skill in specify plan tasks implement; do
 done
 echo '[PRINCIPLE_1_NAME]' > .specify/memory/constitution.md
 echo '# Tasks' > .specify/templates/tasks-template.md
+echo feature.json > .specify/.gitignore
 `)
 	noErr(t, os.Chmod(filepath.Join(home, ".local/bin/specify"), 0o700)) // #nosec G302 -- a test program.
 }
@@ -285,6 +286,7 @@ func TestSpecKitInAWorktreeFromTheRemote(t *testing.T) {
 	finishTurn(conv, speckit.Constitution, "Five principles.")
 	waitSent(t, ts.prov, sum, 2)
 	writeRepoFile(t, wt, "specs/001-a/tasks.md", "- [ ] T001 a\n")
+	writeRepoFile(t, wt, ".specify/feature.json", `{"feature_directory":"specs/001-a"}`) // ignored, and no work
 	setSession(ts.m, sum.ID, func(s *webSession) {
 		s.nativePaths, s.nativePathsAt = []string{"specs/001-a/tasks.md"}, ts.m.now()
 	})

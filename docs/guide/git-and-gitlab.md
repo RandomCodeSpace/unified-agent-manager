@@ -100,7 +100,7 @@ worktree goes away.
 `node_modules`, `dist`, `build`, `bin`, `target`, `.venv`, `venv`,
 `__pycache__`, `.cache`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
 `.tox`, `.gradle`, `.next`, `.turbo`, `coverage`, `test-results`,
-`playwright-report`, `.DS_Store`.
+`playwright-report`, `.DS_Store`, and the file `.specify/feature.json` of Spec Kit.
 
 You can also choose **Remove** in Settings. If the worktree has changes, UAM
 asks first. **Your confirmation deletes them.** When **Remove** is not
