@@ -1051,15 +1051,16 @@ func commitsSince(ctx context.Context, dir, start, branch string) string {
 // could not be brought back.
 var errNoWorktree = errors.New("could not restore this thread's worktree")
 
-// restoreWorktree recreates the worktree of an active Thread from its
+// restoreWorktree recreates the worktree of a Thread that goes on from its
 // branch when it was removed, before its conversation opens there, or says
-// why it could not (errNoWorktree). The caller holds s.op.
+// why it could not (errNoWorktree). The caller holds s.op, and keeps the
+// worktree of a Thread that is not active yet (holdWorktreeLocked).
 func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	m.mu.Lock()
 	var path, branch, dir string
 	existing := false
 	place, project, workdir := s.clonedPlace(), s.projectID, s.workdir
-	if place != nil && place.Worktree != "" && s.stage == StageActive {
+	if place != nil && place.Worktree != "" {
 		path, branch, existing = place.Worktree, place.Branch, place.Existing
 		if p := m.projects[project]; p != nil {
 			dir = p.Dir
@@ -1114,12 +1115,31 @@ func (m *Manager) uamRemovedBranch(path, branch string) bool {
 	return false
 }
 
+// worktreeBase is the ref the removed worktree at path is made again from:
+// its branch. A branch uam removed once its work was merged (uamRemovedBranch)
+// is made again from origin's default branch, which holds that work. One gone
+// any other way is not, nor an existing branch the owner chose: a new branch
+// would stand in for work that may not be merged.
+func (m *Manager) worktreeBase(ctx context.Context, repo *gitRepo, path, branch string, existing, removed bool) (string, error) {
+	base := "refs/heads/" + branch
+	switch {
+	case refExists(ctx, repo, base):
+		return base, nil
+	case existing:
+		return "", newError(http.StatusConflict, "the branch %s is gone, so its worktree cannot be recreated", clipRunes(displaytext.Sanitize(branch), maxDetailRunes))
+	case !removed && !m.uamRemovedBranch(path, branch):
+		return "", newError(http.StatusConflict, "branch %s is gone, and uam has no record of removing it. Create it again (git branch %s <commit>) to use this thread.", branch, branch)
+	}
+	if def := readDefaultBranch(ctx, repo.top); def != "" {
+		return "refs/remotes/origin/" + def, nil
+	}
+	return base, nil // git says what is missing
+}
+
 // recreateWorktree adds the worktree at path back on branch, in the
 // repository holding dir, when it was removed, and says whether it did. A
-// branch uam removed once its work was merged (uamRemovedBranch) is made
-// again from origin's default branch, which holds that work. One gone any other way is not, nor an
-// existing branch the owner chose: a new branch would stand in for work that
-// may not be merged. The caller holds worktrees.ops.
+// branch that is gone is made again when worktreeBase has what it held. The
+// caller holds worktrees.ops.
 func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string, existing, removed bool) (made bool, err error) {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -1133,19 +1153,14 @@ func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string
 	}
 	// A folder deleted by hand is still registered until pruned.
 	_, _ = runGitWrite(ctx, repo.top, nil, "worktree", "prune")
+	base, err := m.worktreeBase(ctx, repo, path, branch, existing, removed)
+	if err != nil {
+		return false, err
+	}
 	args := []string{"worktree", "add", path, branch}
-	branched := false
-	if !refExists(ctx, repo, "refs/heads/"+branch) {
-		if existing {
-			return false, newError(http.StatusConflict, "the branch %s is gone, so its worktree cannot be recreated", clipRunes(displaytext.Sanitize(branch), maxDetailRunes))
-		}
-		if !removed && !m.uamRemovedBranch(path, branch) {
-			return false, newError(http.StatusConflict, "branch %s is gone, and uam has no record of removing it. Create it again (git branch %s <commit>) to use this thread.", branch, branch)
-		}
-		if def := readDefaultBranch(ctx, repo.top); def != "" {
-			args = []string{"worktree", "add", "--no-track", "-b", branch, path, "refs/remotes/origin/" + def}
-			branched = true
-		}
+	branched := base != "refs/heads/"+branch
+	if branched {
+		args = []string{"worktree", "add", "--no-track", "-b", branch, path, base}
 	}
 	if _, err := runGitWrite(ctx, repo.top, nil, args...); err != nil {
 		return false, gitFailed("Could not recreate the worktree", err)
@@ -1155,6 +1170,22 @@ func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string
 	}
 	log.Info("web thread worktree recreated", "path", path, "branch", branch)
 	return true, nil
+}
+
+// holdWorktreeLocked keeps the worktree at path from removal until release
+// runs, without mu. The caller holds mu.
+func (m *Manager) holdWorktreeLocked(path string) (release func()) {
+	if m.worktrees.keep == nil {
+		m.worktrees.keep = map[string]int{}
+	}
+	m.worktrees.keep[path]++
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.worktrees.keep[path]--; m.worktrees.keep[path] <= 0 {
+			delete(m.worktrees.keep, path)
+		}
+	}
 }
 
 // keepWorktree recreates the worktree of place, in the repository of project,
@@ -1168,18 +1199,8 @@ func (m *Manager) keepWorktree(ctx context.Context, project Project, workdir str
 		m.mu.Unlock()
 		return nil, errSettingUp
 	}
-	if m.worktrees.keep == nil {
-		m.worktrees.keep = map[string]int{}
-	}
-	m.worktrees.keep[path]++
+	release = m.holdWorktreeLocked(path)
 	m.mu.Unlock()
-	release = func() {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if m.worktrees.keep[path]--; m.worktrees.keep[path] <= 0 {
-			delete(m.worktrees.keep, path)
-		}
-	}
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
 	made, err := m.recreateWorktree(ctx, project.Dir, path, place.Branch, place.Existing, place.BranchRemoved)

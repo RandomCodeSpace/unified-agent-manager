@@ -72,9 +72,9 @@ At the right are the branch, **Stop** while a turn runs, and Send.
   **Allow all** is a sign with two arrows. While a turn runs and you type on a very
   small phone, the ring comes back after you send.
 - **To continue a settled Thread, write to it.** Send opens it again with your message. If
-  UAM cannot do that, it stays settled and your text stays in the box. Reading it or typing a
-  draft does not open it. **Reopen** opens it without a message, for a command or to change
-  the model.
+  UAM cannot give the message to the agent, the Thread stays settled. Your text stays in the
+  box with the reason, and Send tries again. Reading the Thread or typing a draft does not
+  open it. **Reopen** opens it without a message, for a command or to change the model.
 - An archived Thread is read-only until you **Unarchive** it. In a narrow row, one button
   shows its model, permission and branch, as in a settled one.
 

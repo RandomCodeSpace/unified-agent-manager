@@ -963,7 +963,9 @@ type PromptRequest struct {
 	// command, and the step's agent lines are added (SpecStepTurn).
 	SpecStep bool `json:"spec_step,omitempty"`
 	// Reopen makes a settled Thread active again with this prompt, in one
-	// step: a prompt that is refused leaves the Thread settled.
+	// step. A prompt that fails before the agent has it, or the queue has it
+	// saved, leaves the Thread settled as it was and records no outcome: the
+	// same request can be sent again.
 	Reopen bool `json:"reopen,omitempty"`
 }
 

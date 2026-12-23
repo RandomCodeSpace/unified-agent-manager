@@ -38,7 +38,7 @@ export function useComposerPickers({
   const [executionOpen, setExecutionOpen] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const [commandVersion, setCommandVersion] = useState(0);
-  const commandKey = `${session.id}:${session.open}:${live}:${session.mode}:${session.execution?.mode}:${commandVersion}`;
+  const commandKey = `${session.id}:${session.stage}:${session.open}:${live}:${session.mode}:${session.execution?.mode}:${commandVersion}`;
   const [commandList, setCommandList] = useState<{
     key: string;
     commands: Command[] | null;

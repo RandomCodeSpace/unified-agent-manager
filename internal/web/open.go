@@ -236,7 +236,9 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		if s.convID == "" {
 			detail = "this session has no provider conversation id; uam will not create a replacement"
 		}
-		s.setBase(StateFailed, detail)
+		if s.reopening == nil {
+			s.setBase(StateFailed, detail)
+		}
 		m.finishOpeningLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -379,6 +381,10 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 			m.rereadRewindLocked(s)
 		}
 		m.autoAllowPendingLocked(s, false)
+	case err != nil && s.reopening != nil:
+		// Nothing is open, and the prompt stays with the owner (submit).
+		m.settleAgainLocked(s)
+		before = m.summaryLocked(s)
 	case stopped:
 		// The Stop said what the Thread is now.
 	case err != nil && s.gen == gen:

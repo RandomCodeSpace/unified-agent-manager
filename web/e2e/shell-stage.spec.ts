@@ -11,6 +11,7 @@ import {
   type Project,
   rowName,
 } from './harness';
+import { git, startWorktreeThread, worktrees } from './workspace-helpers';
 import type { Page } from '@playwright/test';
 
 const unsettled = (page: Page) => page.getByRole('list', { name: 'Unsettled threads' });
@@ -165,6 +166,46 @@ test('a clean Thread settles without asking, and a message reopens it in the sam
   expect(
     second.messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes('remember the word kumquat')),
   ).toBe(true);
+});
+
+test('a message with a file to a settled Thread without its worktree and branch is refused; once the branch is back, Send goes', async ({
+  page,
+  uam,
+  project,
+  model,
+  workdir,
+}) => {
+  model.reply('branch the notes', 'On a branch.').reply('read the notes', 'I read them.');
+  const tree = await startWorktreeThread(page, project, 'branch the notes');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  fs.writeFileSync(path.join(tree.path, 'notes.md'), 'only on the branch\n');
+  git(tree.path, 'add', '.');
+  git(tree.path, 'commit', '-q', '-m', 'notes');
+  const id = page.url().split('#task=')[1];
+  await uam.api('POST', `/api/sessions/${id}/settle`, { force: true });
+  const reopen = page.getByRole('button', { name: 'Reopen', exact: true });
+  await expect(reopen).toBeVisible();
+  await expect.poll(() => worktrees(workdir).length).toBe(0);
+
+  // The list reads the branch: the folder is gone, and the Project has no such file.
+  const box = page.getByRole('textbox', { name: 'Message' });
+  await box.fill('read the notes ');
+  await box.pressSequentially('@notes');
+  await page.getByRole('option', { name: /notes\.md$/ }).click();
+  const tip = git(workdir, 'rev-parse', tree.branch);
+  git(workdir, 'branch', '-D', tree.branch);
+  await box.press('Enter');
+  await expect(page.getByText(/could not restore this thread's worktree: branch .* is gone/i)).toBeVisible();
+  await expect(reopen).toBeVisible();
+  await expect(box).toHaveValue(/read the notes/);
+  expect(worktrees(workdir)).toEqual([]);
+
+  git(workdir, 'branch', tree.branch, tip);
+  await box.press('Enter');
+  await expect(conversation(page).getByText('I read them.')).toBeVisible();
+  await expect(reopen).toHaveCount(0);
+  await expect(box).toHaveValue('');
+  expect(fs.readFileSync(path.join(tree.path, 'notes.md'), 'utf8')).toBe('only on the branch\n');
 });
 
 test('an archived Thread is found in Settings, unarchives as Finished without a turn, and Delete removes it', async ({

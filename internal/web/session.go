@@ -130,6 +130,9 @@ type webSession struct {
 	// the former done check's sweep did, "" when the owner did or it is not
 	// settled.
 	settledBy string
+	// reopening is set while a prompt that makes a settled Thread active again
+	// may still fail (settleAgainLocked). Under mu.
+	reopening *settledAs
 	// turnSeq increments whenever base changes, so a failed Send only
 	// restores the previous state when nothing else changed it meanwhile.
 	turnSeq           uint64

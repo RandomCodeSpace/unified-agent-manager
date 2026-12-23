@@ -852,6 +852,10 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 	}
 	var convs []agentapi.Conversation
 	for _, s := range m.sessions {
+		// A prompt that reopened it and has not reached the agent never will.
+		if conv := m.settleAgainLocked(s); conv != nil {
+			convs = append(convs, conv)
+		}
 		before := m.summaryLocked(s)
 		st, work := s.state(), s.runningWork()
 		if cut := busy(st) && st != StateStarting; cut || work != nil {

@@ -108,10 +108,10 @@ the feature branch itself.** UAM can also clean up branches after their
 work lands on the default branch, including after manual settlement.
 It recognizes recorded branches and the legacy `uam/` namespace.
 
-To continue a Thread whose worktree is gone, reopen it and send a message. UAM
-makes the worktree again from the branch. If UAM removed the merged branch, it
-starts from origin's default branch. If the branch is gone for another reason,
-restore it yourself first.
+To continue a Thread whose worktree is gone, send a message. UAM makes the
+worktree again from the branch. Until then, the `@` list shows the files of the
+branch. If UAM removed the merged branch, it starts from origin's default
+branch. If the branch is gone for another reason, restore it yourself first.
 
 ## Worktree setup
 

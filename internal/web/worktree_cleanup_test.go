@@ -20,8 +20,6 @@ func worktreeGone(path string) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// Settling removes a clean worktree, keeps its branch, and logs the
-// removal; using the Thread again recreates it from the branch.
 // A prompt that reopens a settled Thread is one step with it: what is refused
 // leaves the Thread settled, and what is taken brings its worktree back.
 func TestPromptReopensASettledThread(t *testing.T) {
@@ -86,6 +84,8 @@ func TestPromptReopensASettledThread(t *testing.T) {
 	}
 }
 
+// Settling removes a clean worktree, keeps its branch, and logs the
+// removal; using the Thread again recreates it from the branch.
 func TestSettleRemovesTheWorktreeAndReopenRecreatesIt(t *testing.T) {
 	t.Parallel()
 	repo := worktreeRepo(t)
