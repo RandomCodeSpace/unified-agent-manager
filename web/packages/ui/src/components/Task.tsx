@@ -58,16 +58,8 @@ import { Schedules } from './Schedules';
 import { CountLine, statusLine, type WorkCounts, type WorkSection } from './StatusLine';
 import { SubagentScope } from './Subagents';
 import { WaitingLine } from './WaitingLine';
-import {
-  AgentsSection,
-  TodosSection,
-  WorkColumn,
-  hasAgents,
-  showSection,
-  useCurrentTodos,
-  useSame,
-  useWorkColumnOpen,
-} from './WorkColumn';
+import { AgentsSection, hasAgents } from './workColumn/agents';
+import { TodosSection, WorkColumn, showSection, useCurrentTodos, useSame, useWorkColumnOpen } from './WorkColumn';
 import { ChangesSection, changeTotals } from './workColumn/changes';
 import { LinksSection, hasLinks, type WorkActions, type WorkLinks } from './workColumn/links';
 import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp } from './common';
