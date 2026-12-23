@@ -44,8 +44,9 @@ readable only by your user.**
 | GitHub CLI | Use `gh` on the machine. |
 
 UAM remembers the first account. If another account signs in, UAM can block the
-work. To change the account on purpose, choose **Unlink** first. If a variable or
-`gh` still has the old account, it links again at once.
+work. To change the account on purpose, choose **Change account**. **Sign out** keeps UAM
+on the old account. If a variable or `gh` still has the old account, UAM uses it again
+at once.
 
 **GitHub rejects the sign-in** means that you or GitHub ended it. Choose **Sign in
 again**. UAM tests this when you open the page, when you choose **Check again**

@@ -138,7 +138,7 @@ a name you typed. While
 [[guide/usage-and-budgets#Background AI|Background AI]] is off or paused, UAM
 refuses and tells why.
 
-**Settings → Models & AI → Background AI → Retitle Threads as they change**
+**Settings → Models & AI → Background AI → Retitle threads as they change**
 does this check after every third reply. It is off by default. It does not
 touch Threads that you renamed, pinned or settled.
 
@@ -177,7 +177,7 @@ to see the full title, the Project, the branch and the changed files.
 - **Keyboard.** The arrow keys move in the list and Enter opens a Thread.
   Ctrl+B (Cmd+B on a Mac) hides or shows the sidebar.
 - **Provider marks.** With **Settings → Threads → Conversation → Show provider
-  icons on Threads** on, a line ends with the marks of the 2 model providers
+  icons on threads** on, a line ends with the marks of the 2 model providers
   that used the most AI units. **+N** lists the others. This is off by default.
 
 **Search** finds Threads by name, title, Project or branch, also archived ones.
@@ -203,6 +203,13 @@ row to read the Thread. **Mark all as read** clears the list.
 Not listed are turns that you stopped or ended with **Deny**, and child
 Threads whose parent still works or reported after them. A turn that a time or
 credit limit stopped is listed.
+
+When nothing needs you, Home also shows what goes on, each part only when it has
+something:
+
+- **In progress:** the Threads that work, wait to start or try again.
+- **Next routines:** the next three runs. Open a row to see the routine.
+- **Last finished:** the last three Threads that you have seen.
 
 **Budgets** lists the active Threads that have a
 [[guide/usage-and-budgets#Budget|budget]], with what they spent.

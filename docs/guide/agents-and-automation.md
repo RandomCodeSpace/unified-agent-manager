@@ -115,7 +115,7 @@ default, the note waits for the creator's next step. If the agent asked for it,
 the result starts a new turn. Open the child's entry in the conversation to
 follow it or to answer it.
 
-**Settings → Threads → Conversation → Report child Threads' checks and merge
+**Settings → Threads → Conversation → Report child threads' checks and merge
 conflicts** adds failed checks, conflicting files and a merge order to that note.
 It changes no branch. It is off by default.
 
@@ -295,7 +295,7 @@ repositories.** Anybody can write the title of an issue.
 UAM can give a failed pipeline back to the Thread that pushed the branch.
 
 Turn on **Settings → Threads → Pipelines & reviews → Send failed pipelines back to the
-Thread**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
+thread**. It is off by default. UAM then sends the failed jobs to the Thread. This starts
 a turn that costs credits, and the agent can edit files, commit and push. It stops if its
 branch did not cause the failure. **Show log** shows what UAM sent.
 
@@ -313,7 +313,7 @@ reached its budget. **Stop** ends a round and holds the next ones until you writ
 
 ## Review comments and merging
 
-**Send review comments back to the Thread** asks the agent to address new
+**Send review comments back to the thread** asks the agent to address new
 unresolved feedback, push justified changes and explain disagreements.
 Use **Show comments** to check what it received. It considers reviewers
 with write access, including requests for changes, and skips the signed-in

@@ -171,6 +171,7 @@ space again. [[#Health]] looks at the percentage only, so it can warn you earlie
 ## When Threads cannot be saved
 
 **Threads could not be saved** shows the reason, for example a full disk. Correct it.
+UAM tries again after 30 seconds, and starts no turn that it cannot save.
 **Until the warning goes away, a restart can lose the last changes.**
 
 **A broken file.** If UAM cannot read `sessions.json`, it renames it to
@@ -238,6 +239,8 @@ What happens to a Thread that continues:
   an action two times, and it spends credits.** Look at the result.
 - If your last message did not arrive before the stop, UAM sends this message in place
   of its own.
+- UAM continues one Thread after the other. If it stops before it reached all, the
+  next start continues the rest.
 - The queued messages go after the turn, in their order. If the queue was paused before
   the stop, it stays paused.
 - The agent asks for an open permission again. It also asks an open question again, but
@@ -264,7 +267,7 @@ new version.
    - **Restart now** stops them. They are **Interrupted** and
      [[#Resume interrupted turns|continue by themselves]], or wait for your message.
    - **Restart when idle** waits until no Thread works, waits for you or has a
-     message in the queue. A Thread that only
+     message in the queue, and until no backup runs. A Thread that only
      [[guide/threads#Threads that wait to start|waits to start]] does not hold it back.
      UAM lists the others. **Cancel restart** ends the wait.
 

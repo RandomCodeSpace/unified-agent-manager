@@ -78,13 +78,13 @@ hides its controls and keeps your choices.
 | **Suggest replies** | On | [[guide/conversation#Suggested reply|Suggests your next message]]. |
 | **Suggest settling** | On | [[guide/threads#Settle suggestion|Marks Threads that you can settle]]. |
 | **Threads that work at the same time** | Off | Lets further Threads [[guide/threads#Threads that wait to start|wait to start]]. |
-| **Show provider icons on Threads** | Off | Shows the [[guide/threads#Sidebar|model providers]] in the sidebar. |
+| **Show provider icons on threads** | Off | Shows the [[guide/threads#Sidebar|model providers]] in the sidebar. |
 | **Retry failed turns** | On | [[guide/conversation#Failure recovery|Continues]] after a rate limit or a full context. |
 | **Offer Fusion when a model is rate-limited** | Off | Asks you if Fusion may [[guide/conversation#Failure recovery|finish the request]]. |
 | **Resume interrupted turns** | In Allow all | [[guide/running-the-service#Resume interrupted turns|Continues work]] that a stop of UAM cut. |
-| **Report child Threads' checks and merge conflicts** | Off | Adds them to the [[guide/agents-and-automation#Threads started by an agent|note for the creator]]. |
+| **Report child threads' checks and merge conflicts** | Off | Adds them to the [[guide/agents-and-automation#Threads started by an agent|note for the creator]]. |
 | **Type secrets for agents' commands** | Off | Lets you give a [[guide/approvals-and-safety#Passwords and tokens|password or token]] to one command. |
-| **Start Threads without confirmation in Allow all** | On | Lets an agent start Threads [[guide/approvals-and-safety#Launch confirmations|without a card]]. **High risk.** |
+| **Start threads without confirmation in Allow all** | On | Lets an agent start Threads [[guide/approvals-and-safety#Launch confirmations|without a card]]. **High risk.** |
 
 ## SDD
 

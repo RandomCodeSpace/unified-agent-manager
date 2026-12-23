@@ -109,7 +109,7 @@ model, and `/btw`. **Change budget** raises or removes the limit. In an Allow al
 Thread that you started, the agent can ask you for more before that. The card shows the
 amount and the reason. An agent cannot raise or remove a limit itself.
 
-**Continue in a new Thread** puts the handoff into a new draft. Read it before you
+**Continue in a new thread** puts the handoff into a new draft. Read it before you
 send. In a shared folder, it can list commits of others.
 
 ## Time split

@@ -127,7 +127,7 @@ UAM still shows you a card in these cases:
 - The Thread has a budget. The new Thread spends outside it.
 - Another Thread started or joined the turn, with a message or with its result. This
   stays so until your next message starts a turn.
-- You turned off **Settings → Threads → Conversation → High risk → Start Threads
+- You turned off **Settings → Threads → Conversation → High risk → Start threads
   without confirmation in Allow all**. It is on by default.
 
 When a card also adds a Project, it covers both. If you decline, the folder and the list
@@ -240,7 +240,7 @@ covers one request. To give access for longer:
 
 1. Open **Tools → Folders**, or **Manage folder access** on the request.
 2. Enter or select the folder.
-3. Choose **Allow for this Thread** or **Allow for this Project**. The second
+3. Choose **Allow for this thread** or **Allow for this Project**. The second
    covers all its Threads and routines.
 
 **Only grant access to folders you trust.** Copilot can change files there and

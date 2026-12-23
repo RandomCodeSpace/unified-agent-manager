@@ -317,7 +317,7 @@ by themselves. Both are off by default and cost credits.
 
 - **Investigate failed GitLab pipelines** starts a Thread that investigates. It
   does not start one when only the runner failed.
-- **Send failed pipelines back to the Thread** sends the failed jobs to the
+- **Send failed pipelines back to the thread** sends the failed jobs to the
   Thread that pushed. See [[guide/agents-and-automation#Failed pipelines]].
 
 ## Threads from open issues
