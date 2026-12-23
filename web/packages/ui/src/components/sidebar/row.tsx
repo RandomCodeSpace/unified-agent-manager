@@ -304,8 +304,8 @@ export function TaskRowContent({
         </span>
       )}
       {providers && <ProviderStack use={providers} selected={selected} />}
-      {/* Beside the state, never in its place; the open Thread shows its box. */}
-      {!selected && <DraftMark id={session.id} />}
+      {/* Beside the state, never in its place; the open Thread shows its box, and an archived one has none. */}
+      {!selected && session.stage !== 'archived' && <DraftMark id={session.id} />}
       <span
         data-slot=""
         className={cn(

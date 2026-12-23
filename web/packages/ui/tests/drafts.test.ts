@@ -185,6 +185,36 @@ test('the sidebar hears when a Thread starts or stops holding a draft, not of ea
   assert.equal(calls, 6);
 });
 
+test('what another tab wrote counts also when nothing watched, and when it cleared the whole storage', (t) => {
+  const held = storage(t);
+  const listeners = new Set<(e: { key: string | null }) => void>();
+  // Node has neither: a page hears of another tab's writes on its window.
+  const page = globalThis as unknown as Record<string, unknown>;
+  page.addEventListener = (_: string, f: never) => listeners.add(f);
+  page.removeEventListener = (_: string, f: never) => listeners.delete(f);
+  t.after(() => {
+    delete page.addEventListener;
+    delete page.removeEventListener;
+  });
+  const tell = (key: string | null) => {
+    for (const f of listeners) f({ key });
+  };
+  const key = draftKey('c');
+  // Nothing watches yet, and no event tells of the other tab.
+  writeDraft(key, full);
+  assert.equal(hasDraft('c'), true);
+  held.delete(key);
+  assert.equal(hasDraft('c'), false, 'sent by another tab');
+  let calls = 0;
+  const stop = watchDrafts(() => calls++);
+  t.after(stop);
+  for (const id of ['c', 'd']) writeDraft(draftKey(id), full);
+  assert.deepEqual([hasDraft('c'), hasDraft('d'), calls], [true, true, 2]);
+  held.clear();
+  tell(null);
+  assert.deepEqual([hasDraft('c'), hasDraft('d'), calls], [false, false, 4]);
+});
+
 test('a message that went leaves what was typed since; its own composer says what is left', (t) => {
   storage(t);
   writeDraft('k', full);

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { DRAFT_DELAY } from '../../src/components/composer/shared';
 import { draftKey } from '../../src/lib/drafts';
-import { composer, openTask, sidebar } from './render';
+import { composer, openSearch, openTask, sidebar } from './render';
 
 // Which rows were drawn: each builds its menu items once per render.
 const drawn = vi.hoisted(() => [] as string[]);
@@ -58,4 +58,18 @@ test('the mark stands beside a state that waits for the owner, also from another
   localStorage.removeItem(draftKey(waiting));
   window.dispatchEvent(new StorageEvent('storage', { key: draftKey(waiting) }));
   await waitFor(() => expect(document.querySelector('[data-draft-mark]')).toBeNull());
+});
+
+test('an archived thread that Search finds has no mark: it has no box for the draft', async () => {
+  // Node 24 upgrade, archived; Bump dependencies, active.
+  for (const id of ['t12', 't10']) localStorage.setItem(draftKey(id), JSON.stringify({ text: 'later' }));
+  const { user } = await openTask('t8');
+  const { box, dialog } = await openSearch(user);
+  await user.type(box, 'node 24');
+  const [found] = await dialog.findAllByRole('button', { name: /Node 24/ });
+  expect(found.querySelector('[data-draft-mark]')).toBeNull();
+  await user.clear(box);
+  await user.type(box, 'bump dep');
+  const [active] = await dialog.findAllByRole('button', { name: /Bump dependencies/ });
+  expect(active.querySelector('[data-draft-mark]')).not.toBeNull();
 });

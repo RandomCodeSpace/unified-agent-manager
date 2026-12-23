@@ -98,13 +98,14 @@ function stored(key: string, sent?: string): Draft | null {
 
 export const readDraft = (key: string): Draft | null => stored(key, sending.get(key)?.text);
 
-/** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept while watched. */
+/** Whether each key holds unsent text or files, for the sidebar's marks: read from the storage once, then kept, only while watched. */
 const unsent = new Map<string, boolean>();
 const watchers = new Set<() => void>();
 const holds = (d: Draft | null) => !!d && (!!d.text.trim() || d.files.length > 0 || d.attachments.length > 0);
 /** Tells the watchers when `key` starts or stops holding something, not on each write. */
 function note(key: string, has = holds(readDraft(key))) {
-  if (unsent.get(key) === has) return;
+  // Without a watcher nobody hears of another tab's writes either.
+  if (!watchers.size || unsent.get(key) === has) return;
   unsent.set(key, has);
   for (const changed of watchers) changed();
 }
@@ -112,8 +113,10 @@ function note(key: string, has = holds(readDraft(key))) {
 /** Whether the Thread has something typed that was not sent; a message on its way is no draft. */
 export function hasDraft(taskId: string): boolean {
   const key = draftKey(taskId);
-  let has = unsent.get(key);
-  if (has === undefined) unsent.set(key, (has = holds(readDraft(key))));
+  const kept = unsent.get(key);
+  if (kept !== undefined) return kept;
+  const has = holds(readDraft(key));
+  if (watchers.size) unsent.set(key, has);
   return has;
 }
 
@@ -130,7 +133,9 @@ export function watchDrafts(changed: () => void): () => void {
 }
 
 function otherTab({ key }: StorageEvent) {
-  if (key?.startsWith(DRAFT_PREFIX)) note(key);
+  // No key: the other tab cleared the whole storage.
+  if (key === null) for (const one of unsent.keys()) note(one);
+  else if (key.startsWith(DRAFT_PREFIX)) note(key);
 }
 
 export function writeDraft(key: string, draft: Draft): void {
