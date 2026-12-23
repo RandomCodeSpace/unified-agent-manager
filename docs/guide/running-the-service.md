@@ -142,6 +142,14 @@ the restarted version and any Threads stopped by **Restart now**. If the
 installed binary fails to start, check the log, fix the installation and run
 `uam web` again.
 
+## One service per settings folder
+
+One UAM service at a time can use a settings folder. A second one, for
+example from a shell with another temp folder, does not start and changes
+nothing. The error names the process that uses the folder. Stop that
+process, or set `UAM_CONFIG_DIR` to another folder for the second service.
+A crash or a power loss does not block the next start.
+
 ## Listen beyond loopback
 
 Prefer the default loopback listener with SSH forwarding or HTTPS.

@@ -116,7 +116,7 @@ func TestAcceptanceDaemonStartupFailureLeavesNoRunningState(t *testing.T) {
 				want = "not a regular file"
 				noErr(t, os.Mkdir(filepath.Join(configDir, tokenFileName), 0o700))
 			case "token creation":
-				want = "create token directory"
+				want = "create the settings folder"
 				blocked := filepath.Join(configDir, "not-a-directory")
 				noErr(t, os.WriteFile(blocked, []byte("x"), 0o600))
 				t.Setenv("UAM_CONFIG_DIR", blocked)
@@ -142,7 +142,10 @@ func TestAcceptanceDaemonStartupFailureLeavesNoRunningState(t *testing.T) {
 			if !lockFree(runtimeDir) {
 				t.Fatal("failed startup retained the daemon lock")
 			}
-			if (failure == "occupied port" || failure == "state publication") && prov.ShutdownCalls() != 1 {
+			if failure == "occupied port" && prov.ShutdownCalls() != 0 {
+				t.Fatal("a start on a taken port used the providers")
+			}
+			if failure == "state publication" && prov.ShutdownCalls() != 1 {
 				t.Fatalf("provider cleanup calls = %d", prov.ShutdownCalls())
 			}
 		})

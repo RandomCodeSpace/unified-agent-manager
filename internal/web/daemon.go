@@ -32,7 +32,10 @@ const (
 
 	stateFileName = "web.json"
 	lockFileName  = "web.lock"
-	readyEnv      = "UAM_WEB_READY_FD"
+	// folderLockName is in the settings folder. It is not lockFileName: one
+	// folder may be both the runtime and the settings folder.
+	folderLockName = "service.lock"
+	readyEnv       = "UAM_WEB_READY_FD"
 
 	readyTimeout    = 45 * time.Second
 	shutdownTimeout = 15 * time.Second
@@ -168,20 +171,85 @@ func writeStateFile(dir string, st DaemonState) error {
 	return writeFileAtomic(statePath(dir), stateFileName+".tmp.*", data)
 }
 
-// lockDaemon takes the single-instance lock for the service's lifetime.
-func lockDaemon(dir string) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(dir, lockFileName), os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- fixed file name inside the verified runtime dir.
+// folderLockWait is how long a start waits for a service that is ending to
+// let go of the settings folder; a var for tests.
+var folderLockWait = 5 * time.Second
+
+var errLockHeld = errors.New("locked by another process")
+
+// lockFile creates path if it must and locks it, or returns errLockHeld. The
+// lock belongs to the open file, so it ends with the process however that
+// ends; a file left behind holds nobody back.
+func lockFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- fixed file names in uam's own runtime and settings folders.
 	if err != nil {
-		return nil, fmt.Errorf("open web lock: %w", err)
+		return nil, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errors.New("uam web is already running")
+			return nil, errLockHeld
 		}
-		return nil, fmt.Errorf("lock web service: %w", err)
+		return nil, err
 	}
 	return f, nil
+}
+
+// lockDaemon takes the runtime folder's single-instance lock for the
+// service's lifetime.
+func lockDaemon(dir string) (*os.File, error) {
+	f, err := lockFile(filepath.Join(dir, lockFileName))
+	if errors.Is(err, errLockHeld) {
+		return nil, errors.New("uam web is already running")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open web lock: %w", err)
+	}
+	return f, nil
+}
+
+// lockFolder takes the settings folder's lock for the service's lifetime, so
+// no two services write the same data. The runtime folder's lock does not
+// ensure that: it is in the temp folder, which can differ between shells and
+// be cleaned. A held lock is waited for up to folderLockWait.
+func lockFolder(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create the settings folder: %w", err)
+	}
+	path := filepath.Join(dir, folderLockName)
+	for deadline := time.Now().Add(folderLockWait); ; time.Sleep(50 * time.Millisecond) {
+		f, err := lockFile(path)
+		if err == nil {
+			// Only names this service in the refusal of the next one.
+			err := f.Truncate(0)
+			if err == nil {
+				_, err = f.WriteString(strconv.Itoa(os.Getpid()) + "\n")
+			}
+			if err != nil {
+				log.Warn("name this service in the settings folder's lock", "error", err)
+			}
+			return f, nil
+		}
+		if !errors.Is(err, errLockHeld) {
+			return nil, fmt.Errorf("lock the settings folder: %w", err)
+		}
+		if !time.Now().Before(deadline) {
+			return nil, folderInUse(dir)
+		}
+	}
+}
+
+// folderInUse says that another service holds dir and what to do. uam web
+// stop cannot end one whose runtime folder is another, so it names the
+// process.
+func folderInUse(dir string) error {
+	data, _ := os.ReadFile(filepath.Join(dir, folderLockName)) // #nosec G304 -- uam's own lock file.
+	name, stop := "another UAM service", "Stop it"
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 {
+		name += fmt.Sprintf(" (process %d)", pid)
+		stop += fmt.Sprintf(" with kill %d", pid)
+	}
+	return fmt.Errorf("%s uses the settings folder %s. %s and start UAM again, or set UAM_CONFIG_DIR to another folder for this service", name, dir, stop)
 }
 
 // lockFree reports whether no service holds the lock (it is released when
@@ -407,6 +475,18 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		return err
 	}
 	defer func() { _ = lock.Close() }()
+	// Both before anything reads or writes the saved data: a start that
+	// cannot serve leaves it, and a restore waiting for a start, as it is.
+	folderLock, err := lockFolder(filepath.Dir(store.DefaultPath()))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = folderLock.Close() }()
+	ln, err := net.Listen(listenNetwork(listen), listen)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", listen, err)
+	}
+	defer func() { _ = ln.Close() }()
 	token, err := LoadOrCreateToken(TokenPath())
 	if err != nil {
 		return err
@@ -440,18 +520,12 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 		return err
 	}
 	defer srv.Close()
-	ln, err := net.Listen(listenNetwork(listen), listen)
-	if err != nil {
-		_ = mgr.Shutdown(context.Background())
-		return fmt.Errorf("listen on %s: %w", listen, err)
-	}
 	mgr.setOwnAPI(ln.Addr().String(), origins)
 	state := DaemonState{
 		PID: os.Getpid(), StartTime: daemonruntime.ProcStartTime(os.Getpid()), Listen: ln.Addr().String(),
 		PublicOrigins: origins, LogHeaders: cfg.LogHeaders, Version: cfg.Version, StartedAt: time.Now().UTC(),
 	}
 	if err := writeStateFile(dir, state); err != nil {
-		_ = ln.Close()
 		_ = mgr.Shutdown(context.Background())
 		return fmt.Errorf("write %s: %w", stateFileName, err)
 	}
