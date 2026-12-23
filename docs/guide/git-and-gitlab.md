@@ -206,7 +206,7 @@ Ship. If the host does not answer, UAM starts nothing and tells why.
 | State | What happens |
 |---|---|
 | **Opening** | The agent commits, pushes and opens the request. UAM skips this if the request is open and complete. |
-| **Checks running** | UAM waits. If the base branch is newer, the host updates yours: GitLab with a rebase, GitHub with a merge. |
+| **Checks running** | UAM waits. If the base branch is newer, the host updates yours: GitLab with a rebase, GitHub with a merge. After 20 updates UAM stops and needs you: choose **Ship** again to continue. |
 | **Fixing checks**, **Answering review**, **Conflict** | The agent works on failed checks, new comments or a conflict with the base branch. |
 | **Pushing commits**, **Checking changed files** | The request misses a commit or a changed file. The agent adds it or tells why not. |
 | **Waiting** | A person must act on the host: an approval, a draft, an open discussion or a rule. |

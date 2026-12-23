@@ -78,6 +78,9 @@ const (
 	// long the host may take over one it accepted.
 	shipMergeTries = 2
 	shipMergeWait  = 30 * time.Minute
+	// maxShipUpdates bounds how often one click has the host bring the branch up
+	// to date with its base: each update runs every check again.
+	maxShipUpdates = 20
 	// shipOpenWait is how long after its turn the host may take to list the
 	// request the agent opened, and how long a busy GitLab may take to start a
 	// pipeline for a new head. To be told too early costs the owner more than
@@ -577,10 +580,11 @@ type shipState struct {
 	// hold is what else keeps it from merging: conflict, behind, checking,
 	// or a reason a waiting Ship shows; "" for nothing.
 	hold string
-	// pipeline is the head's own GitLab pipeline; late is set while the newest
-	// one is an older commit's, so that the head has none yet.
-	pipeline gitLabPipelineResponse
-	late     bool
+	// pipeline is the GitLab pipeline checks speaks of: the head's own, or
+	// with merged one of the head merged with the base. late is set while the
+	// newest one is an older commit's, so that the head has none yet.
+	pipeline     gitLabPipelineResponse
+	merged, late bool
 }
 
 const (
@@ -701,9 +705,7 @@ func readGitLabShip(ctx context.Context, gate glabGate, number string) (shipStat
 	result := p != nil && strings.HasSuffix(p.Ref, "/merge")
 	v.late = p != nil && !own && !result
 	if own || result && p.Status != "success" {
-		if own {
-			v.pipeline = *p
-		}
+		v.pipeline, v.merged = *p, !own
 		switch p.Status {
 		case "success":
 			v.checks = checksPassed
@@ -1085,7 +1087,8 @@ func shipOverwrites(git *shipGit, top, from, to string) bool {
 // shipBringUpToDate has the host bring the request's branch up to date with
 // its base: a rebase on GitLab; on GitHub a merge of the base, because a
 // rebase there drops the commits' signatures and GitHub signs its merge. A
-// host that did not do it leaves it to the agent.
+// host that did not do it leaves it to the agent, and a base that moves on
+// again and again (maxShipUpdates) to the owner.
 func (m *Manager) shipBringUpToDate(ctx context.Context, id string, ship *store.WebShip, at shipPlace, req *reviewRequest, stale string) {
 	if ship.UpdateOf == ship.Head {
 		if m.now().Sub(ship.UpdatedAt) >= shipGrace {
@@ -1096,8 +1099,13 @@ func (m *Manager) shipBringUpToDate(ctx context.Context, id string, ship *store.
 		}
 		return
 	}
+	if ship.Updates >= maxShipUpdates {
+		m.shipNeedsYou(id, ship, fmt.Sprintf("%s moved on %d times before %s could merge; ship again to go on", ship.Base, ship.Updates, ship.Ref))
+		return
+	}
 	if !m.updateShip(id, ship, func(w *store.WebShip) {
 		w.State, w.Reason, w.UpdateOf, w.UpdatedAt = shipChecks, "", w.Head, m.now()
+		w.Updates++
 	}) {
 		return
 	}
@@ -1240,7 +1248,7 @@ func (m *Manager) shipFix(ctx context.Context, id string, ship *store.WebShip, a
 
 // sendGitLabShipFailure sends the request's own failed pipeline back, which
 // may be a merge request pipeline the monitor does not follow, and names its
-// failed jobs in v.
+// failed jobs in v. It reports whether nothing more is to be done now.
 func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *store.WebShip, at shipPlace, v *shipState) (bool, error) {
 	gate, err := m.gitLabGate(ctx, at.dir)
 	if err != nil {
@@ -1252,6 +1260,12 @@ func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *st
 		return false, err
 	}
 	p := v.pipeline
+	if v.merged && m.now().Sub(ship.HeadAt) < shipOpenWait && m.ciSent(id, ciPipelineKey(gate, p.ID)) {
+		// GitLab names the pipeline of the head before until it starts one for
+		// this head: a commit of the merged result does not tell which it is.
+		m.shipTo(id, ship, shipChecks, "")
+		return true, nil
+	}
 	snapshot, err := readGitLabPipelineAt(ctx, gate, p.SHA, p.Ref, p.ProjectID, p.ID)
 	m.gitLabRememberBackoff(gate.Host, err)
 	if err != nil {
@@ -1266,9 +1280,13 @@ func (m *Manager) sendGitLabShipFailure(ctx context.Context, id string, ship *st
 	if len(failed) > 0 {
 		v.failed = failed
 	}
-	return m.sendGitLabFailure(ctx, id, gate, GitLabPipelineState{
+	state := GitLabPipelineState{
 		Commit: &GitLabCommit{SHA: v.head, Branch: ship.Branch}, Pipeline: snapshot.Pipeline, Jobs: snapshot.Jobs, projectID: snapshot.ProjectID,
-	}), nil
+	}
+	if v.merged {
+		state.into = ship.Base
+	}
+	return m.sendGitLabFailure(ctx, id, gate, state), nil
 }
 
 // shipMerge squash-merges the request, pinned to the head read, at most

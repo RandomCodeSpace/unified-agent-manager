@@ -460,10 +460,11 @@ type WebShip struct {
 	MergeAt    time.Time `json:"merge_at,omitzero"`
 	// UpdateOf is the head uam last asked the host to bring up to date with
 	// Base, at UpdatedAt; Updated are the ones it did (the newest
-	// MaxShipUpdated).
+	// MaxShipUpdated), and Updates how often uam asked since the owner's click.
 	UpdateOf  string    `json:"update_of,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
 	Updated   []string  `json:"updated,omitempty"`
+	Updates   int       `json:"updates,omitempty"`
 	// TheirHead is the request's head while it has Theirs commits that are not
 	// the Thread's, which the owner was told; Accepted is the one a new click
 	// took.
