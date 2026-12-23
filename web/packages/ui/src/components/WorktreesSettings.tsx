@@ -46,8 +46,8 @@ function worktreeSizeText(bytes: number): string {
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
  * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
  * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branchPrefix` is
- * the branch prefix field (BranchPrefixField), shown in Branches; `checkGate` says the Check gate is on in Features,
- * which shows each Project's check command (CheckGateCard).
+ * the branch prefix field (BranchPrefixField), shown in Branches; each Project's setup command follows (SetupCard), and
+ * `checkGate` says the Check gate is on in Features, which shows each Project's check command (CheckGateCard).
  */
 export function WorktreesSettings({
   projectFolder,
@@ -123,6 +123,7 @@ export function WorktreesSettings({
           {branchPrefix}
         </section>
       )}
+      <SetupCard />
       {checkGate && <CheckGateCard />}
       {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
       <WorktreeList list={list} total={total} measuring={measuring} onChanged={load} />
@@ -133,6 +134,41 @@ export function WorktreesSettings({
         </Note>
       )}
     </>
+  );
+}
+
+/**
+ * Each Project's setup command, run once in each new worktree before its first message. Nothing is found or suggested
+ * for it: only what the owner types here runs. A Project that can have no worktree is left out.
+ */
+export function SetupCard() {
+  const { projects } = useContext(TaskList);
+  const rows = projects.filter((p) => !p.scratch && (p.setup_command || offers(p, 'worktree')));
+  if (!rows.length) return null;
+  return (
+    <section aria-labelledby="setup-commands" className={card}>
+      <h2 id="setup-commands" tabIndex={-1} className="text-title text-ink outline-hidden">
+        Worktree setup
+      </h2>
+      <p className="text-caption text-muted">
+        A Project&apos;s command runs once in each new worktree, before the first message goes to the agent. The files
+        that <code className="font-mono text-code-sm">.worktreeinclude</code> names are copied first.{' '}
+        <code className="font-mono text-code-sm">$UAM_PORT_BASE</code> is the first of ten ports the worktree has to
+        itself.
+      </p>
+      <ul aria-label="Worktree setup">
+        {rows.map((p) => (
+          <CommandRow
+            key={p.id}
+            project={p}
+            kind="setup"
+            own={p.setup_command}
+            where={p.setup_command ? 'Runs in each new worktree' : 'Off'}
+            placeholder="e.g. npm ci"
+          />
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -182,32 +218,60 @@ export function CheckGateCard() {
   );
 }
 
-/** One Project's check command: the one set here, else the one found and where, with Change or Set opening its field. */
+/** One Project's check command: the one set here, else the one found and where. */
 function CheckCommandRow({
   project,
   found,
   looking,
 }: Readonly<{ project: Project; found?: CheckCommandFound; looking: boolean }>) {
-  const api = useApi();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const own = project.check_command;
-  const command = own ?? found?.command;
   let where = 'No check command found; the gate skips this Project.';
   if (own) where = 'Set here';
   else if (found) where = `Found in ${found.found_in}`;
   else if (looking) where = 'Looking for a check command…';
+  return (
+    <CommandRow
+      project={project}
+      kind="check"
+      own={own}
+      found={found?.command}
+      where={where}
+      placeholder={found?.command ?? 'e.g. go test ./...'}
+    />
+  );
+}
+
+/** A Project's check or setup command (`own`, else the one `found`) and `where` it comes from, with Change or Set opening its field; saved empty, it is taken away. */
+function CommandRow({
+  project,
+  kind,
+  own,
+  found,
+  where,
+  placeholder,
+}: Readonly<{
+  project: Project;
+  kind: 'check' | 'setup';
+  own?: string;
+  found?: string;
+  where: string;
+  placeholder: string;
+}>) {
+  const api = useApi();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const command = own ?? found;
   const save = (value: string) => {
     // The found command typed back is no override: it keeps following the Project's files.
-    const next = !own && value === found?.command ? '' : value;
+    const next = !own && value === found ? '' : value;
     if (next === (own ?? '')) {
       setDraft(null);
       return;
     }
     setSaving(true);
     api
-      .updateProject(project.id, { check_command: next })
+      .updateProject(project.id, kind === 'check' ? { check_command: next } : { setup_command: next })
       .then(
         () => {
           setDraft(null);
@@ -217,7 +281,7 @@ function CheckCommandRow({
       )
       .finally(() => setSaving(false));
   };
-  const fieldId = `check-command-${project.id}`;
+  const fieldId = `${kind}-command-${project.id}`;
   const input = useRef<HTMLInputElement>(null);
   const editing = draft !== null;
   // Change or Set opened the field to type in.
@@ -235,7 +299,7 @@ function CheckCommandRow({
           {command && <code className="truncate font-mono text-code-sm text-ink">{command}</code>}
           <Button
             variant="link"
-            aria-label={`${command ? 'Change' : 'Set'} the check command of ${project.name}`}
+            aria-label={`${command ? 'Change' : 'Set'} the ${kind} command of ${project.name}`}
             onClick={() => setDraft(command ?? '')}
           >
             {command ? 'Change' : 'Set'}
@@ -251,12 +315,12 @@ function CheckCommandRow({
         >
           <Input
             id={fieldId}
-            aria-label={`Check command of ${project.name}`}
+            aria-label={`${kind === 'check' ? 'Check' : 'Setup'} command of ${project.name}`}
             className="w-64 min-w-0 font-mono text-code-sm"
             spellCheck={false}
             autoComplete="off"
             ref={input}
-            placeholder={found?.command ?? 'e.g. go test ./...'}
+            placeholder={placeholder}
             value={draft}
             readOnly={saving}
             onChange={(e) => setDraft(e.target.value)}

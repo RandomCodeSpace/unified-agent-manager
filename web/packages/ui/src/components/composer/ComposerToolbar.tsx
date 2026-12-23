@@ -58,6 +58,7 @@ import {
   RISKS,
   SPAWNED,
   UNKNOWN_RISK,
+  AFTER_SETUP,
   WAIT_START,
   contextReason,
   effortReason,
@@ -380,11 +381,12 @@ function ComposerToolbarView({
   /** The send button's tip: why it is blocked, or what Enter and Ctrl+Enter do. */
   function describeSendTip(): ReactNode {
     if (blocked) return blocked;
-    if (session.state === 'starting') return WAIT_START;
+    if (session.state === 'starting' && !session.setup_started_at) return WAIT_START;
     if (empty && secret) return 'Enter the value first.';
     if (empty)
       return answering ? 'Choose an option or type an answer first.' : 'Type a message or attach a file first.';
     if (sendOff && settingsSteerReason) return settingsSteerReason;
+    if (session.setup_started_at) return AFTER_SETUP;
     if (secret) return secret.input === 'confirm' ? secretAction(secret) : `${secretAction(secret)} (Enter)`;
     if (twoChoices) {
       if (primary === 'steer' && steerBlocked) return steerBlocked;

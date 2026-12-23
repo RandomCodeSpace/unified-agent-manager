@@ -82,9 +82,15 @@ export function ComposerQueue({
             editing={!!queueEdit}
             controls={
               <>
-                {/* After this turn goes without saying; a pause or a compaction first does not. */}
-                {(session.queue_paused || shownQueue[0]?.compact_first) && (
-                  <span className="shrink-0">{session.queue_paused ? 'Paused' : 'Sent after compacting'}</span>
+                {/* After this turn goes without saying; a pause, a worktree's setup or a compaction first does not. */}
+                {(session.queue_paused || session.setup_started_at || shownQueue[0]?.compact_first) && (
+                  <span className="shrink-0">
+                    {session.queue_paused
+                      ? 'Paused'
+                      : session.setup_started_at
+                        ? 'Sent after the setup'
+                        : 'Sent after compacting'}
+                  </span>
                 )}
                 {session.queue_paused && (
                   <Button

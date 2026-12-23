@@ -231,7 +231,11 @@ export function taskStatus(
   const state = shownState(s);
   switch (state) {
     case 'starting':
-      return { label: 'Starting', text: 'Starting', tone: 'accent' };
+      return {
+        label: 'Starting',
+        text: s.setup_started_at ? 'Starting · setting up the worktree' : 'Starting',
+        tone: 'accent',
+      };
     case 'working': {
       // Phases of the work are Working, named in the detail.
       if (s.compacting) return { label: 'Working', text: 'Working · compacting', tone: 'accent' };

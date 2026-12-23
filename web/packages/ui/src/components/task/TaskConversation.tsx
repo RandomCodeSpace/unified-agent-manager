@@ -234,8 +234,10 @@ export function TaskConversation({
     (!working ||
       (!!last?.ended_at &&
         !liveItems.some((item) => isRealUserTurn(item) && !(Date.parse(item.time) < Date.parse(last.ended_at!)))));
-  const running = working && !turnOver && !session.history_after;
-  const step = useLiveStep(running || compactingAlone ? liveNow(session, compacting) : null);
+  // A new worktree's setup runs before its first turn: its live line stands alone too, over the message that waits.
+  const settingUp = !!session.setup_started_at && !session.history_after;
+  const running = working && !turnOver && !settingUp && !session.history_after;
+  const step = useLiveStep(running || compactingAlone || settingUp ? liveNow(session, compacting) : null);
   // A failure or a restart is said once: on the last turn's end line, with its cause and what to do, the provider's
   // own words in that turn's details. A cut call keeps its card, which says it and offers to run it again.
   const failed = session.state === 'failed';
@@ -435,7 +437,7 @@ export function TaskConversation({
             </SurfaceScope>
           </Contained>
         </HistoryAnchor>
-        {compactingAlone && (
+        {(compactingAlone || settingUp) && (
           <LiveNowContext value={step}>
             <LiveLine open={false} />
           </LiveNowContext>

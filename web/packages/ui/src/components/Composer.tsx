@@ -76,6 +76,7 @@ import { ComposerQueue } from './composer/ComposerQueue';
 import { ComposerToolbar } from './composer/ComposerToolbar';
 import { UamMentions } from './composer/UamMentions';
 import {
+  AFTER_SETUP,
   ANSWER_FIRST,
   CARD_FIRST,
   BUDGET_REACHED,
@@ -564,7 +565,9 @@ function ComposerView({
     live && selectionChanged
       ? 'Model, effort and context changes apply to the next turn; Send now keeps the current turn’s settings.'
       : '';
-  const steerBlocked = steerUnavailable || settingsSteerReason;
+  // A new worktree's setup runs: there is no turn to join, and what is sent waits behind the first message.
+  const settingUp = !!session.setup_started_at;
+  const steerBlocked = steerUnavailable || settingsSteerReason || (settingUp ? AFTER_SETUP : '');
   // A message needs text, a file reference or a finished upload; blank text alongside them goes as none.
   const empty = answering
     ? answering.kind === 'plan'
@@ -576,7 +579,7 @@ function ComposerView({
   const cannotSubmit =
     !!busy ||
     locked ||
-    session.state === 'starting' ||
+    (session.state === 'starting' && !settingUp) ||
     empty ||
     !!blocked ||
     (!!modes.editing && !modes.shownPreview.preview);
@@ -602,7 +605,7 @@ function ComposerView({
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
-  const twoChoices = live && !cmd && !answering && !locked && !newTask && !cardWaits;
+  const twoChoices = live && !settingUp && !cmd && !answering && !locked && !newTask && !cardWaits;
   const primary = enter === 'steer' ? 'steer' : 'queue';
   const other = primary === 'steer' ? 'queue' : 'steer';
   // Send looks disabled but stays hoverable and focusable (`aria-disabled`), so its tooltip can say why.
@@ -1027,7 +1030,7 @@ function ComposerView({
     }
     const step = specPlaceholder(shownSpec, !!newTask);
     if (step && !live) return step;
-    return live ? 'Guide this turn…' : 'Message…';
+    return live && !settingUp ? 'Guide this turn…' : 'Message…';
   }
 
   // In the answer row the text's line sits level with Decline and Answer.

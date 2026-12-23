@@ -62,6 +62,8 @@ export interface Project {
   branch_prefix?: string;
   /** The check gate's command the owner set (`check-gate-v1`); absent uses the one found in the Thread's folder (`CheckCommandFound`). */
   check_command?: string;
+  /** The command the owner set to run once in each new worktree before its first message (`worktree-setup-v1`); absent runs none. */
+  setup_command?: string;
   /** No Project: each Thread runs in a new folder of its own under `dir` and is deleted with it. It cannot be renamed or removed; absent elsewhere. */
   scratch?: boolean;
   /** The step agents this Project sets apart from `Settings.sdd_step_agent_map`, by step key; '' is Copilot decides. A step not listed follows Settings. */
