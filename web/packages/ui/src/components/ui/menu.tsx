@@ -15,6 +15,7 @@ import {
 import { cn } from '../../lib/cn';
 import { offerContextMenu } from './contextMenu';
 import { dangerItemClass, itemClass, labelClass, menuClass, separatorClass, warningItemClass } from './floating';
+import { usePopupRoot } from './popupRoot';
 import { SwitchFace } from './switchFace';
 
 /** One action row shared by dropdown, context and header menus. */
@@ -212,11 +213,12 @@ export function Submenu({
 /* ---------- Dropdown menu ---------- */
 
 export const Menu = {
-  Root({ onOpenChangeComplete, ...props }: ComponentProps<typeof BaseMenu.Root>) {
+  Root({ onOpenChange, onOpenChangeComplete, ...props }: ComponentProps<typeof BaseMenu.Root>) {
+    const root = usePopupRoot(props, onOpenChange);
     const { ctx, onComplete } = useDeferredActions(onOpenChangeComplete);
     return (
       <DeferContext value={ctx}>
-        <BaseMenu.Root onOpenChangeComplete={onComplete} {...props} />
+        <BaseMenu.Root onOpenChangeComplete={onComplete} {...root} {...props} />
       </DeferContext>
     );
   },
@@ -335,11 +337,12 @@ export const Menu = {
 /* ---------- Context menu ---------- */
 
 export const ContextMenu = {
-  Root({ onOpenChangeComplete, ...props }: ComponentProps<typeof BaseContextMenu.Root>) {
+  Root({ onOpenChange, onOpenChangeComplete, ...props }: ComponentProps<typeof BaseContextMenu.Root>) {
+    const root = usePopupRoot(props, onOpenChange);
     const { ctx, onComplete } = useDeferredActions(onOpenChangeComplete);
     return (
       <DeferContext value={ctx}>
-        <BaseContextMenu.Root onOpenChangeComplete={onComplete} {...props} />
+        <BaseContextMenu.Root onOpenChangeComplete={onComplete} {...root} {...props} />
       </DeferContext>
     );
   },

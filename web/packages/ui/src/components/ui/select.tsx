@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { corner } from './button';
 import { itemClass, popupClass } from './floating';
+import { usePopupRoot } from './popupRoot';
 
 export interface SelectOption {
   value: string;
@@ -46,6 +47,7 @@ export function Select({
   /** Draws the trigger's value; omit for the picked item's text. */
   renderValue?: (value: string) => ReactNode;
 }>) {
+  const root = usePopupRoot({ open }, onOpenChange);
   const plain = items.map(({ value: v, label }) => ({ value: v, label: typeof label === 'string' ? label : v }));
   return (
     <BaseSelect.Root
@@ -54,7 +56,7 @@ export function Select({
       items={plain}
       disabled={disabled}
       open={open}
-      onOpenChange={onOpenChange}
+      {...root}
     >
       <BaseSelect.Trigger
         id={id}

@@ -2,6 +2,7 @@ import { Popover as BasePopover } from '@base-ui/react/popover';
 import type { ComponentProps } from 'react';
 import { cn } from '../../lib/cn';
 import { popupClass } from './floating';
+import { usePopupRoot } from './popupRoot';
 
 /**
  * A small non-modal popover on Base UI for a value a chip cannot carry in full (the context
@@ -11,7 +12,10 @@ import { popupClass } from './floating';
  * wider than the viewport less 8px each side; the caller gives its width (else it fits its content).
  */
 export const Popover = {
-  Root: BasePopover.Root,
+  Root({ onOpenChange, ...props }: ComponentProps<typeof BasePopover.Root>) {
+    const root = usePopupRoot(props, onOpenChange);
+    return <BasePopover.Root {...root} {...props} />;
+  },
   Trigger: BasePopover.Trigger,
   Content({
     className,

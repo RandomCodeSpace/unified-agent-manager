@@ -460,3 +460,5 @@ right. Close the panel to see the work column again. Drag the line beside it to
 change its width. A double click resets it.
 
 On a phone, Back closes the panel first. The next Back leaves the Thread.
+Back also closes an open menu, and it goes from a file that you opened in
+Changes, or from a page of Settings, to the list.

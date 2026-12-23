@@ -26,6 +26,7 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { localWorktree, newWorktree, remoteWorktree } from '../lib/places';
+import { useBackCloses } from '../lib/sheetHistory';
 import { timeAgo } from './common';
 import { Button, coarseHit } from './ui/button';
 import { Segmented } from './ui/segmented';
@@ -176,6 +177,7 @@ function BranchMenu({
   const local = shown.filter((b) => !b.remote);
   const remote = shown.filter((b) => b.remote);
   const label = switching ? 'Switch the branch' : 'Worktree branch';
+  useBackCloses(open, onClose);
   return (
     <BasePopover.Root
       open={open}

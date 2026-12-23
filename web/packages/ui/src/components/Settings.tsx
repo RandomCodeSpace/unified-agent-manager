@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { loadMotion, markMotionNoticed, motionNoticeDue } from '../lib/motion';
+import { useBackCloses } from '../lib/sheetHistory';
 import { loadTheme } from '../lib/theme';
 import { BAR_BOX, Note, Spinner, VIEW_BAR, useApp, useMedia, useScrolled, ScrollSentinel } from './common';
 import { SettingsRail, pageMatches, pagePath, type SETTINGS_PAGES, type SettingsPage } from './SettingsNav';
@@ -216,6 +217,11 @@ export function SettingsView({
       document.querySelector<HTMLElement>(`[data-settings-page="${returnTo.current}"]`)?.focus();
     returnTo.current = null;
   }, [page, wide]);
+  const toList = () => {
+    returnTo.current = page;
+    setPage(null);
+  };
+  useBackCloses(!wide && !!page, toList);
   const [jump, setJump] = useState(focusSetting);
   useEffect(() => {
     const area = scrollArea.current;
@@ -324,10 +330,7 @@ export function SettingsView({
                       size="icon-md"
                       aria-label="All settings"
                       className="-ml-1 text-muted"
-                      onClick={() => {
-                        returnTo.current = current.id;
-                        setPage(null);
-                      }}
+                      onClick={toList}
                     >
                       <ChevronLeft />
                     </Button>

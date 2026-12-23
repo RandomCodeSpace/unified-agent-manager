@@ -81,6 +81,8 @@ async function components(api, environment = {}) {
     },
   };
   const client = api;
+  // What Back does on a phone, by the last render; null when it leaves the sheet.
+  let back = null;
   const inPlace = new Set(['HeadCounts', 'FileSteps', 'FilesPane', 'RevertDialog']);
   const names = [
     'ChevronDown',
@@ -144,6 +146,7 @@ async function components(api, environment = {}) {
       newRequestId: () => 'request',
       cn: (...c) => c.filter(Boolean).join(' '),
       rowClass: '',
+      useBackCloses: (open, close) => (back = open ? close : null),
       ...environment,
       ...Object.fromEntries(names.map((name) => [name, name])),
       Fragment: 'fragment',
@@ -185,7 +188,7 @@ async function components(api, environment = {}) {
       },
     };
   }
-  return { ...exports, mount };
+  return { ...exports, mount, back: () => back };
 }
 function find(node, predicate) {
   if (!node || typeof node !== 'object') return null;
@@ -437,6 +440,45 @@ test('the list stays on top with one change open under it, the first file until 
   tree = await sheet.flush();
   assert.equal(all(tree, OpenFile)[0].props.file.path, 'README.md');
   assert.equal(all(tree, FileRow).length, 3);
+  sheet.close();
+});
+
+test('on a phone Back goes from a file the reader chose to the list alone, and from there or an untouched list it leaves', async () => {
+  const listing = {
+    supported: true,
+    files: ['a.go', 'b.go'].map((path) => ({ path, status: 'modified', additions: 1, deletions: 0, digest: path })),
+  };
+  const { ChangesSheet, FileRow, OpenFile, mount, back } = await components(
+    { changes: async () => listing },
+    environment(),
+  );
+  const props = {
+    session,
+    changes: listing,
+    changesError: null,
+    isDefaultPending: () => false,
+    active: true,
+    open: true,
+    onChanges() {},
+  };
+  const sheet = mount(ChangesSheet, props);
+  let tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile).length, 1);
+  assert.equal(back(), null, 'the first file is open, but nobody chose it');
+  all(tree, FileRow)[1].props.onOpen();
+  await sheet.flush();
+  back()();
+  tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile).length, 0, 'the list alone');
+  assert.equal(all(tree, FileRow).length, 2);
+  assert.equal(back(), null);
+  all(tree, FileRow)[0].props.onOpen();
+  tree = await sheet.flush();
+  assert.equal(all(tree, OpenFile)[0].props.file.path, 'a.go');
+  // Beside the conversation it is no sheet: Back is the view's.
+  sheet.update({ ...props, inline: true });
+  await sheet.flush();
+  assert.equal(back(), null);
   sheet.close();
 });
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { FileDiff, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import { LIVE, readOnly, type Changes as ChangesData, type SessionSummary } from '../api';
 import { cn } from '../lib/cn';
+import { useBackCloses } from '../lib/sheetHistory';
 import { readJSON, writeJSON } from '../lib/storage';
 import { CommentBatch } from './changes/comments';
 import { FilesPane } from './changes/filesPane';
@@ -77,7 +78,8 @@ export function ChangesSheet({
   const review = useReview(session);
   const { viewed, comments } = review;
   const shown = useShownFile({ session, loaded: !!data, files, turn, memory });
-  const { listed, at, openFile } = shown;
+  const { listed, at, openFile, toList } = shown;
+  useBackCloses(open && !inline && !!toList, () => toList?.());
   const { revertible, revert, revertError, confirm, reverting, revertFile } = useRevert(session, reread);
   const editable = !readOnly(session);
   const [hideWhitespace, setHideWhitespace] = useState(() => readJSON<boolean>(WHITESPACE_KEY, false) === true);
