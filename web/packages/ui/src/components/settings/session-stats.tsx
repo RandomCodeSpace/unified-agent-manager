@@ -204,7 +204,7 @@ function TurnTime({ c }: Readonly<{ c: Counts }>) {
           <div
             key={r.label}
             className="contents"
-            title={`${r.label}: median ${fmt(r.p50, 1)} s, p90 ${fmt(r.p90, 1)} s`}
+            title={`${r.label}: median ${fmt(r.p50, 1)} s, 9 of 10 within ${fmt(r.p90, 1)} s`}
           >
             <span className="text-caption text-body">{r.label}</span>
             <span className="relative h-3.5">
@@ -231,7 +231,7 @@ function TurnTime({ c }: Readonly<{ c: Counts }>) {
           </>
         ) : null}
         Median {num(c, 'turns.per_prompt_median')} turns per prompt, {num(c, 'turns.tool_calls_median')} tool call per
-        turn.
+        turn. p90: 9 of 10 were faster.
       </p>
     </Card>
   );
@@ -284,9 +284,9 @@ function Permissions({ c, all }: Readonly<{ c: Counts; all: Counts }>) {
         </>
       )}
       <p className="text-caption text-muted">
-        Waits: median {c.get('approvals.wait_median_s') ?? '–'} s, p90 {c.get('approvals.wait_p90_s') ?? '–'} s, total{' '}
-        {fmt(num(c, 'approvals.wait_total_s') / 3600, 1)} h.
-        {threads > 0 && num(all, 'config.threads_yolo') === threads && ` All ${fmt(threads)} Threads are YOLO.`}
+        Waits: median {c.get('approvals.wait_median_s') ?? '–'} s, 9 of 10 within {c.get('approvals.wait_p90_s') ?? '–'}{' '}
+        s, total {fmt(num(c, 'approvals.wait_total_s') / 3600, 1)} h.
+        {threads > 0 && num(all, 'config.threads_yolo') === threads && ` All ${fmt(threads)} Threads use Allow all.`}
       </p>
     </Card>
   );

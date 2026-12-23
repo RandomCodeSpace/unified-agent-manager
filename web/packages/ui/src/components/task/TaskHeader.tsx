@@ -290,7 +290,7 @@ export const TaskHeader = memo(
       const files = changes?.supported ? changes.files.length : null;
       work.push({
         key: 'changes',
-        label: files === null ? 'Changes' : `Changes, ${files} ${files === 1 ? 'file' : 'files'}`,
+        label: !files ? 'Changes' : `Changes, ${files} ${files === 1 ? 'file' : 'files'}`,
         icon: <FileDiff />,
         takesFocus: true,
         onSelect: onOpenChanges,

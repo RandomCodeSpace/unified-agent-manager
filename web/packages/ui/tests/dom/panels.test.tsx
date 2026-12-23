@@ -527,7 +527,7 @@ describe('changes', () => {
     onTestFinished(() => changes.mockRestore());
     const { user } = await openTask('t20');
     const work = await openWork(user, /^Linked threads, /);
-    await user.click(await work.findByRole('button', { name: /^Checks unclear\. Show the evidence$/ }));
+    await user.click(await work.findByRole('button', { name: /^Checks: result unknown\. Show the evidence$/ }));
     expect(await screen.findByRole('dialog', { name: 'Changes' })).toBeTruthy();
   });
 
@@ -704,13 +704,13 @@ describe('changes', () => {
     const menuItem = async (name: RegExp | string) =>
       user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name }));
     // A lazy panel's first opening lets the outgoing one slide out while it loads: Changes has opened once first.
-    await menuItem(/^Changes, /);
+    await menuItem('Changes');
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
     await waitFor(() => expect(aside('Changes')).toBeNull());
     await menuItem('Pinned charts, 2');
     await waitFor(() => expect(aside('Pinned charts')).toBeTruthy());
-    await menuItem(/^Changes, /);
+    await menuItem('Changes');
     expect(aside('Pinned charts')).toBeNull();
     await waitFor(() => expect(aside('Changes')).toBeTruthy());
     await user.click(screen.getByRole('button', { name: 'Close changes' }));
