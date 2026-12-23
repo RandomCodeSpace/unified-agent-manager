@@ -68,12 +68,16 @@ type shipHost struct {
 	// after skip others that start so.
 	broken string
 	skip   int
-	// tip is the request's head once merged, when its branch may be gone.
+	// tip is the request's head once merged, when its branch may be gone, and
+	// landed the commit that the merge made.
 	tip    string
+	landed string
+	forked bool // origin is a fork on GitHub
 	fork   bool // the request is from a fork
 	onTop  bool // an open request merges into the branch
 	second bool // the branch has another request, still open
 	unread bool // GitLab names no commit for that one yet
+	hidden bool // the list of all requests is too long to have that one
 	// fail is what a command of that name answers with.
 	fail map[string]error
 }
@@ -206,7 +210,7 @@ func (h *shipHost) merge() {
 	}
 	h.tip = h.head()
 	h.onHost(h.base, func(dir string) { squashInto(h.t, dir, "origin/"+h.branch) })
-	h.state = "merged"
+	h.state, h.landed = "merged", h.rev("refs/heads/"+h.base)
 }
 
 // update brings the request's branch up to date with its base: a rebase on
@@ -248,17 +252,19 @@ func (h *shipHost) gh(args []string) (string, error) {
 		if want == "" {
 			want = h.state
 		}
-		if h.state == "" || !strings.Contains(line, "--state "+want+" ") && !strings.Contains(line, "--state all ") {
-			return "[]", nil
+		list := []any{}
+		if h.state != "" && (strings.Contains(line, "--state "+want+" ") || strings.Contains(line, "--state all ")) {
+			list = append(list, map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "state": strings.ToUpper(want), "headRefOid": h.head(), "baseRefName": h.base, "isCrossRepository": h.fork, "mergeCommit": map[string]string{"oid": h.landed}})
 		}
-		list := []any{map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "state": strings.ToUpper(want), "headRefOid": h.head(), "baseRefName": h.base, "isCrossRepository": h.fork}}
-		if h.second {
+		if h.second && (!h.hidden || !strings.Contains(line, "--state all ")) {
 			list = append([]any{map[string]any{"number": 14, "url": "https://github.com/o/r/pull/14", "state": "OPEN", "headRefOid": h.head(), "baseRefName": "main"}}, list...)
 		}
-		if h.newer != "" {
+		if h.newer != "" && len(list) > 0 {
 			list = append([]any{map[string]any{"number": 13, "url": "https://github.com/o/r/pull/13", "headRefOid": h.head(), "baseRefName": h.newer}}, list...)
 		}
 		return js(list)
+	case strings.HasPrefix(line, "repo view o/r --json isFork"):
+		return strconv.FormatBool(h.forked) + "\n", nil
 	case strings.HasPrefix(line, "api graphql"):
 		threads := []any{}
 		if h.open {
@@ -377,7 +383,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests?"):
 		list := []any{}
-		if h.second {
+		if h.second && (!h.hidden || !strings.Contains(endpoint, "state=all&")) {
 			second := map[string]any{"iid": 14, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/14", "state": "opened", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": "main"}
 			if h.unread {
 				second["sha"] = nil
@@ -392,7 +398,7 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 			if h.fork {
 				source = 43
 			}
-			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "state": h.state, "sha": h.head(), "source_project_id": source, "target_project_id": 42, "target_branch": h.base})
+			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "state": h.state, "sha": h.head(), "source_project_id": source, "target_project_id": 42, "target_branch": h.base, "merge_commit_sha": h.landed})
 		}
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests/5/discussions"):

@@ -59,7 +59,7 @@ type CleanResult struct {
 }
 
 // RemoteBranches is what uam did about the copies on origin of the branches it
-// deleted: how many it deleted, and those that origin does not let it delete.
+// deleted: how many it deleted, and those that stay there.
 type RemoteBranches struct {
 	Deleted int             `json:"deleted"`
 	Refused []RefusedBranch `json:"refused,omitempty"`
@@ -67,7 +67,7 @@ type RemoteBranches struct {
 
 type RefusedBranch struct {
 	Branch string `json:"branch"`
-	// Reason is what origin or its host says.
+	// Reason is why it stays: what uam, origin or its host says.
 	Reason string `json:"reason"`
 }
 
@@ -88,14 +88,14 @@ type stay struct{ kept, url string }
 
 // branchStays reads every branch uam made in the Projects' repositories: the
 // ones in a worktree uam lists, by its path, and the others. It reads the refs
-// on disk and what the host last said; nothing is fetched.
-func (m *Manager) branchStays(ctx context.Context) (worktrees map[string]stay, branches []KeptBranch) {
+// on disk and what the host last said; nothing is fetched. folders are the
+// worktrees uam lists (removableFolders).
+func (m *Manager) branchStays(ctx context.Context, folders map[string]string) (worktrees map[string]stay, branches []KeptBranch) {
 	forks, _ := m.forkBranches()
 	worktrees = map[string]stay{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, branchReadsAtOnce)
-	folders := m.removableFolders(ctx)
 	for _, repo := range m.projectRepos(ctx) {
 		found, _, _ := m.uamBranches(ctx, repo.gitRepo)
 		if len(found) == 0 {
@@ -239,7 +239,7 @@ func (m *Manager) RemoveBranch(ctx context.Context, project, branch, tip string)
 	case branches[i].tip != tip:
 		return newError(http.StatusConflict, "%s has changed since you looked at it. Look at it again.", branch)
 	}
-	work := m.mergedWork(ctx, repo, branches[i], readDefaultBranch(ctx, repo.top), m.removableFolders(ctx))
+	work := m.mergedWork(ctx, repo, branches[i], readDefaultBranch(ctx, repo.top), removableFolders(m.allWorktreeDirs(ctx)))
 	switch {
 	case forks[branch]:
 		return newError(http.StatusConflict, "a branch request waits for %s", branch)

@@ -68,6 +68,9 @@ type gitReader func(ctx context.Context, repo *gitRepo, args ...string) ([]byte,
 // reviewRequest is a branch's pull or merge request as one read found it.
 type reviewRequest struct {
 	number, ref, url, head string
+	// landed is the commit that the merge made in base, "" when the host names
+	// none: a fast-forward has only head.
+	landed string
 	// repo is the repository on origin; base the branch the request merges into.
 	repo, base string
 	// state is requestOpen, requestMerged or requestClosed.
@@ -373,9 +376,15 @@ func pickRequest(reqs []*reviewRequest, base string) *reviewRequest {
 
 // requestsOf are the newest pull or merge requests on dir's origin that are in
 // state, or with "all" in any, newest first: those from branch, or with into,
-// those that merge into it. A fork's request can carry the same branch name,
-// and is never one of those from branch.
+// those that merge into it. With "all" only the open ones when there are some:
+// among many, the list of all can leave one out. A fork's request can carry the
+// same branch name, and is never one of those from branch.
 func (m *Manager) requestsOf(ctx context.Context, dir, state, branch string, into bool) ([]*reviewRequest, error) {
+	if state == "all" {
+		if open, err := m.requestsOf(ctx, dir, requestOpen, branch, into); err != nil || len(open) > 0 {
+			return open, err
+		}
+	}
 	remote, err := glabGit(ctx, dir, "remote", "get-url", "origin")
 	host, path, ok := parseRemote(remote)
 	if err != nil || !ok {
@@ -414,7 +423,7 @@ func (m *Manager) gitHubRequests(ctx context.Context, dir, repoPath, state, bran
 		side = "--base"
 	}
 	// --repo everywhere: gh would otherwise pick another remote, such as upstream.
-	out, err := m.runGH(ctx, dir, "pr", "list", "--repo", repoPath, side, branch, "--state", state, "--limit", "20", "--json", "number,url,state,headRefOid,isDraft,isCrossRepository,baseRefName")
+	out, err := m.runGH(ctx, dir, "pr", "list", "--repo", repoPath, side, branch, "--state", state, "--limit", "20", "--json", "number,url,state,headRefOid,isDraft,isCrossRepository,baseRefName,mergeCommit")
 	var prs []struct {
 		Number int    `json:"number"`
 		URL    string `json:"url"`
@@ -423,6 +432,9 @@ func (m *Manager) gitHubRequests(ctx context.Context, dir, repoPath, state, bran
 		Draft  bool   `json:"isDraft"`
 		Fork   bool   `json:"isCrossRepository"`
 		Base   string `json:"baseRefName"`
+		Merge  struct {
+			OID string `json:"oid"`
+		} `json:"mergeCommit"`
 	}
 	if err != nil || json.Unmarshal([]byte(out), &prs) != nil {
 		return nil, fmt.Errorf("pull requests not read: %v", err)
@@ -432,7 +444,7 @@ func (m *Manager) gitHubRequests(ctx context.Context, dir, repoPath, state, bran
 		if pr.Fork && !into {
 			continue
 		}
-		req := &reviewRequest{number: strconv.Itoa(pr.Number), ref: fmt.Sprintf("pull request #%d", pr.Number), head: pr.Head, draft: pr.Draft, repo: repoPath, base: pr.Base, state: strings.ToLower(pr.State)}
+		req := &reviewRequest{number: strconv.Itoa(pr.Number), ref: fmt.Sprintf("pull request #%d", pr.Number), head: pr.Head, landed: pr.Merge.OID, draft: pr.Draft, repo: repoPath, base: pr.Base, state: strings.ToLower(pr.State)}
 		if u, err := url.Parse(pr.URL); err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil {
 			req.url = u.String()
 		}
@@ -569,6 +581,8 @@ func gitLabRequests(ctx context.Context, gate glabGate, state, branch string, in
 		Source       int64  `json:"source_project_id"`
 		Target       int64  `json:"target_project_id"`
 		TargetBranch string `json:"target_branch"`
+		Merge        string `json:"merge_commit_sha"`
+		Squash       string `json:"squash_commit_sha"`
 	}
 	if _, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/merge_requests?state="+state+"&per_page=20&"+side+"="+url.QueryEscape(branch), &mrs); err != nil {
 		return nil, err
@@ -583,7 +597,7 @@ func gitLabRequests(ctx context.Context, gate glabGate, state, branch string, in
 		if is != requestMerged && is != requestClosed {
 			is = requestOpen
 		}
-		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.Host)})
+		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.Host)})
 	}
 	return reqs, nil
 }

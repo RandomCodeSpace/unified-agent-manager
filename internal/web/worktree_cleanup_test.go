@@ -516,19 +516,17 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 			if got := summaryOf(t, ts.m, sum.ID); got.Stage != StageActive {
 				t.Fatalf("settled by the quiet-week sweep: %+v", got)
 			}
-			// Settle anyway: the Thread settles and its worktree stays.
-			if _, err := ts.m.Settle(sum.ID); err != nil {
-				t.Fatal(err)
-			}
-			// What settling runs, called here so the refusal does not depend on timing.
+			// Settled anyway, its worktree stays. What settling runs is called
+			// here, so that nothing of it runs on behind the test.
+			setSession(ts.m, sum.ID, func(s *webSession) { s.stage = StageSettled })
 			refused("removal on settling", removeWorktree(t.Context(), path, branch, false, nil))
+			ts.m.removeThreadWorktree(threadPutAway{place: placeOf(ts.m, sum.ID), dir: repo})
 			if worktreeGone(path) || gitOutput(t, path, "rev-parse", "HEAD") != commit || len(ts.m.removedLog()) != 0 {
 				t.Fatalf("worktree gone %v, removed %+v", worktreeGone(path), ts.m.removedLog())
 			}
-			// Back on its branch, it goes as any clean worktree does. The settle's
-			// own removal may get to it first.
+			// Back on its branch, it goes as any clean worktree does.
 			gitIn(t, path, "switch", "-q", branch)
-			if err := ts.m.RemoveWorktree(t.Context(), path, false); !worktreeGone(path) {
+			if err := ts.m.RemoveWorktree(t.Context(), path, false); err != nil || !worktreeGone(path) {
 				t.Fatalf("remove on its branch = %v", err)
 			}
 		})

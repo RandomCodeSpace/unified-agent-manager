@@ -108,22 +108,22 @@ type remoteRefs struct {
 	at        map[string]string // the commit of def and of each branch asked for that is there
 }
 
+// errNoAnswer marks a remote that could not be asked now.
+var errNoAnswer = errors.New("did not answer")
+
 // readRemoteRefs asks remote for its default branch and for branches, and
-// fetches their commits when one is not here. Its errors are for the agent.
-func readRemoteRefs(ctx context.Context, dir, remote string, branches []string) (*remoteRefs, error) {
-	repo, _, err := openRepo(ctx, dir)
-	if err != nil || repo == nil {
-		return nil, fmt.Errorf("UAM could not read a Git repository in %s", dir)
-	}
+// fetches their commits when one is not here. Its errors are for the agent, and
+// for the owner in Settings.
+func readRemoteRefs(ctx context.Context, repo *gitRepo, remote string, branches []string) (*remoteRefs, error) {
 	r := &remoteRefs{repo: repo, git: gitAnswer(ctx, repo), name: remote, at: map[string]string{}}
 	from, code := r.git("remote", "get-url", "--", remote)
 	if code != 0 || from == "" {
-		return nil, fmt.Errorf("%s has no remote %q. Use a name that git remote shows", repo.top, remote)
+		return nil, fmt.Errorf("%s has no remote %q in the list of git remote", repo.top, remote)
 	}
 	// What is read has to be what the push changes.
 	to, code := r.git("remote", "get-url", "--push", "--all", "--", remote)
 	if code != 0 || !sameRepository(from, to) {
-		return nil, fmt.Errorf("the remote %q reads from one repository and pushes to another. Leave its branches to the owner", remote)
+		return nil, fmt.Errorf("the remote %q reads from one repository and pushes to another, so only the owner deletes its branches", remote)
 	}
 	r.url = from
 	ask := []string{"HEAD"}
@@ -133,14 +133,17 @@ func readRemoteRefs(ctx context.Context, dir, remote string, branches []string) 
 		}
 		ask = append(ask, "refs/heads/"+branch)
 	}
-	silent := fmt.Errorf("the remote %q did not answer, so nothing is proven. Try again later", remote)
-	var tips map[string]string
-	if tips, r.def, err = lsRemote(ctx, repo.top, remote, ask...); err != nil {
-		return nil, silent
+	silent := func(err error) error {
+		return fmt.Errorf("the remote %q %w, so nothing is proven now: %s", remote, errNoAnswer, shortError(err))
 	}
-	if r.def == "" || tips["HEAD"] == "" {
-		return nil, fmt.Errorf("the remote %q does not say which branch is its default. Leave its branches to the owner", remote)
+	tips, def, err := lsRemote(ctx, repo.top, remote, ask...)
+	if err != nil {
+		return nil, silent(err)
 	}
+	if def == "" || tips["HEAD"] == "" {
+		return nil, fmt.Errorf("the remote %q does not say which branch is its default, so only the owner deletes its branches", remote)
+	}
+	r.def = def
 	r.at[r.def] = tips["HEAD"]
 	for _, branch := range branches {
 		if tip := tips["refs/heads/"+branch]; tip != "" {
@@ -153,7 +156,7 @@ func readRemoteRefs(ctx context.Context, dir, remote string, branches []string) 
 			fetch = append(fetch, "refs/heads/"+branch)
 		}
 		if _, err := runGitWrite(ctx, repo.top, nil, fetch...); err != nil {
-			return nil, silent
+			return nil, silent(err)
 		}
 	}
 	return r, nil
@@ -216,52 +219,67 @@ func (m *Manager) staysOnRemote(ctx context.Context, s *webSession, r *remoteRef
 	return ""
 }
 
-// notMerged says why the work on branch does not count as merged on r, "" when
-// it does: its commit is in the default branch, or it is the head of a merged
-// request from it whose work is still there (keptIn). While the host says that
-// a request from it or into it is
-// open, it does not count: GitHub closes such a request when the branch goes.
-// Only the host of origin is asked.
-func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) string {
+// notMerged says why the work on branch does not count as merged on r now, ""
+// when it does: its commit is in the default branch, or it is the head of a
+// merged request from it whose work is still there (keptIn). While a request
+// from it or into it is open it does not count, as GitHub closes such a request
+// when the branch goes; so neither does it while the host cannot say, for a
+// remote that is not origin, and for a fork on GitHub, whose requests are in the
+// other repository. result is what that means for a branch uam wants to delete.
+func (m *Manager) notMerged(ctx context.Context, r *remoteRefs, branch string) (why string, result remoteResult) {
+	dir := r.repo.top
 	_, code := r.git("merge-base", "--is-ancestor", r.at[branch], r.at[r.def])
-	landed, why := code == 0, r.def+" does not have its last commit"
-	if r.name == "origin" {
-		reqs, err := m.requestsOf(ctx, r.repo.top, "all", branch, false)
-		var onTop []*reviewRequest
-		if err == nil {
-			onTop, err = m.requestsOf(ctx, r.repo.top, requestOpen, branch, true)
+	missing := r.def + " does not have its last commit"
+	unknown := missing + ", and "
+	if code == 0 {
+		unknown = r.def + " has its last commit, but "
+	}
+	if origin, code := r.git("remote", "get-url", "origin"); code != 0 || !sameRepository(origin, r.url) {
+		return unknown + "UAM only asks the Git host of origin about requests", remoteRefused
+	}
+	reqs, err := m.requestsOf(ctx, dir, "all", branch, false)
+	var onTop []*reviewRequest
+	if err == nil {
+		onTop, err = m.requestsOf(ctx, dir, requestOpen, branch, true)
+	}
+	if host, path, _ := parseRemote(r.url); err == nil && host == "github.com" {
+		var fork string
+		if fork, err = m.runGH(ctx, dir, "repo", "view", path, "--json", "isFork", "--jq", ".isFork"); err == nil && strings.TrimSpace(fork) != "false" {
+			return unknown + "origin is a fork, and UAM does not see its requests in the other repository", remoteRefused
 		}
+	}
+	switch {
+	case errors.Is(err, errNoAccess), errors.Is(err, errNoHost):
+		return unknown + err.Error(), remoteRefused
+	case err != nil:
+		return unknown + "the Git host did not answer", remoteFails
+	case len(onTop) > 0:
+		return onTop[0].ref + " merges into it", remoteWaits
+	}
+	if i := slices.IndexFunc(reqs, func(req *reviewRequest) bool { return req.state == requestOpen }); i >= 0 {
+		return reqs[i].ref + " is open", remoteWaits
+	}
+	if code == 0 {
+		return "", remoteGone
+	}
+	why = missing
+	for _, req := range reqs {
 		switch {
-		case errors.Is(err, errNoAccess):
-			why += ", and " + err.Error()
-		case err != nil && !errors.Is(err, errNoHost):
-			why += ", and the Git host did not answer"
-		}
-		if len(onTop) > 0 {
-			return onTop[0].ref + " merges into it"
-		}
-		for _, req := range reqs {
+		case req.state != requestMerged:
+		case req.head != r.at[branch]:
+			why = "it moved after " + req.ref + " was merged"
+		default:
+			into, err := keptIn(ctx, r.repo, r.def, req, func(branch string) error { return fetchBranch(ctx, dir, branch) })
 			switch {
-			case req.state != requestMerged && req.state != requestClosed:
-				return req.ref + " is open"
-			case req.state != requestMerged:
-			case req.head == r.at[branch]:
-				into, err := keptIn(ctx, r.repo, r.def, req, func(branch string) error { return fetchBranch(ctx, r.repo.top, branch) })
-				switch {
-				case into != "":
-					landed = true
-				case err == nil:
-					why = "it was merged into " + req.base + ", which is not on the remote, and " + r.def + " does not have the work"
-				}
-			default:
-				why = "it moved after " + req.ref + " was merged"
+			case into != "":
+				return "", remoteGone
+			case err != nil:
+				return unknown + "the remote did not answer", remoteFails
 			}
+			return "it was " + lostIn(req, r.def), remoteWaits
 		}
 	}
-	if landed {
-		return ""
-	}
-	return why
+	return why, remoteWaits
 }
 
 // deleteMergedRemote answers a push that the guard refuses because it deletes
@@ -274,11 +292,15 @@ func (m *Manager) deleteMergedRemote(ctx context.Context, s *webSession, use age
 	m.mu.Unlock()
 	d, ok := readRemoteDelete(use, folder)
 	if !ok {
-		return nil, gitGuardLead + fmt.Sprintf("a merged branch may go, but UAM has to read the whole command. Run git push <remote> --delete <branch> alone in one bash call: up to %d plain names, no other command, option, variable or redirect. For another folder, start with git -C <folder> push.", maxRemoteDeletes)
+		return nil, gitGuardLead + fmt.Sprintf("a merged branch may go, but name each branch: run git push <remote> --delete <branch> alone in one bash call, with up to %d plain names and no other command, option, variable, loop or redirect. For another folder, start with git -C <folder> push.", maxRemoteDeletes)
 	}
 	ctx, cancel := context.WithTimeout(ctx, remoteDeleteTime)
 	defer cancel()
-	refs, err := readRemoteRefs(ctx, d.dir, d.remote, d.branches)
+	repo, _, err := openRepo(ctx, d.dir)
+	if err != nil || repo == nil {
+		return nil, gitGuardLead + "UAM could not read a Git repository in " + d.dir + "."
+	}
+	refs, err := readRemoteRefs(ctx, repo, d.remote, d.branches)
 	if err != nil {
 		return nil, gitGuardLead + err.Error() + "."
 	}
@@ -296,7 +318,7 @@ func (m *Manager) deleteMergedRemote(ctx context.Context, s *webSession, use age
 				stays[i] = "the owner declined to delete it"
 				return
 			}
-			unproven[i] = m.notMerged(ctx, refs, branch)
+			unproven[i], _ = m.notMerged(ctx, refs, branch)
 		})
 	}
 	wg.Wait()
@@ -332,11 +354,15 @@ func (m *Manager) remoteDeleteReason(ctx context.Context, a *ownerApproval) (str
 	remote, branch, _ := strings.Cut(a.Target, "/")
 	ctx, cancel := context.WithTimeout(ctx, remoteDeleteTime)
 	defer cancel()
-	refs, err := readRemoteRefs(ctx, a.dir, remote, []string{branch})
+	repo, _, err := openRepo(ctx, a.dir)
+	if err != nil || repo == nil {
+		return "", errGitPreview
+	}
+	refs, err := readRemoteRefs(ctx, repo, remote, []string{branch})
 	if err != nil {
 		return "", err
 	}
-	why := m.notMerged(ctx, refs, branch)
+	why, _ := m.notMerged(ctx, refs, branch)
 	if why == "" {
 		return "", fmt.Errorf("the branch is merged and needs no approval. Run git push %s --delete %s alone in one bash call", remote, branch)
 	}

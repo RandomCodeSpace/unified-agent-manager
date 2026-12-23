@@ -292,3 +292,28 @@ func TestRemoveOneBranch(t *testing.T) {
 		t.Fatal("the Thread has no worktree")
 	}
 }
+
+// A page that waits for the sizes gets the last list with them, and reads no
+// branch again for it.
+func TestListForTheSizesReadsNothingAgain(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	sized := func() Worktrees {
+		t.Helper()
+		w := h.ts.do(http.MethodGet, "/api/worktrees?sizes=1", "", withCookie(h.ts))
+		var list Worktrees
+		if err := json.Unmarshal(w.Body.Bytes(), &list); w.Code != http.StatusOK || err != nil || len(list.Worktrees) != 1 {
+			t.Fatalf("list = %d %v %s", w.Code, err, w.Body)
+		}
+		return list
+	}
+	before := sized().Worktrees[0] // none was read yet, so this one is
+	writeRepoFile(t, h.wt, "more.txt", "more\n")
+	waitUntil(t, "the size", func() bool { return sized().Worktrees[0].SizeBytes != nil })
+	if got := sized().Worktrees[0]; got.Uncommitted != before.Uncommitted || before.Uncommitted != 1 {
+		t.Fatalf("read again: %+v, before %+v", got, before)
+	}
+	if got := h.list().Worktrees[0]; got.Uncommitted != 2 || got.SizeBytes == nil {
+		t.Fatalf("a full read = %+v", got)
+	}
+}

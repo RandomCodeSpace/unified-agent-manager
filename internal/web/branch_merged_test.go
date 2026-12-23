@@ -3,13 +3,13 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // mergedOnHost is a Thread whose branch is pushed and whose request was
@@ -135,6 +135,16 @@ func TestHostProvesAMerge(t *testing.T) {
 			gitIn(t, h.wt, "switch", "-q", "--detach", "feature")
 			gitIn(t, h.wt, "switch", "-q", h.branch)
 		}},
+		"a submodule on another commit, which status does not show": {setup: func(t *testing.T, h *shipHost) {
+			lib := filepath.Join(h.wt, "lib")
+			gitIn(t, h.repo, "init", "-q", lib)
+			writeGitIdentity(t, lib)
+			commitFile(t, lib, "lib.txt", "one\n")
+			gitIn(t, h.wt, "-c", "advice.addEmbeddedRepo=false", "add", "lib")
+			gitIn(t, h.repo, "config", "diff.ignoreSubmodules", "all")
+			mergedOnHost(t, h)
+			commitFile(t, lib, "lib.txt", "two\n")
+		}, kept: "1 file not committed"},
 		"a file not committed": {setup: func(t *testing.T, h *shipHost) {
 			mergedOnHost(t, h)
 			writeRepoFile(t, h.wt, "draft.txt", "draft\n")
@@ -220,17 +230,15 @@ func TestMergedIntoABranchThatIsGone(t *testing.T) {
 				gitIn(t, h.bare, "branch", "-D", "stack")
 				h.m.fetchMerged(false)
 				proof := h.proofOf()
-				if landed != (proof.tip != "") || proof.into != "" || !landed && !strings.Contains(proof.kept, "merged into stack, which UAM cannot fetch from origin") {
+				if landed != (proof.tip != "") || proof.into != "" || !landed && !strings.Contains(proof.kept, "merged into stack, which does not have the work on the remote now, and main does not have it") {
 					t.Fatalf("proof = %+v", proof)
 				}
 				// The agent's own deletion, and the one of a branch that uam deleted here.
-				if _, deny := h.yolo().delete(t, "git push origin --delete "+h.branch); landed != (deny == "") || !landed && !strings.Contains(deny, "merged into stack, which is not on the remote") {
+				if _, deny := h.yolo().delete(t, "git push origin --delete "+h.branch); landed != (deny == "") || !landed && !strings.Contains(deny, "merged into stack, which does not have the work") {
 					t.Fatalf("refusal = %q", deny)
 				}
-				gitIn(t, h.repo, "worktree", "remove", "--force", h.wt)
-				gitIn(t, h.repo, "branch", "-D", h.branch)
 				want := map[bool]remoteResult{true: remoteGone, false: remoteWaits}[landed]
-				if got, err := h.m.deleteRemoteBranch(t.Context(), store.WebRemoteBranch{Repo: repoOf(t.Context(), h.repo), Branch: h.branch}); got != want || h.onRemote(h.branch) == landed {
+				if got, err := h.m.deleteRemoteBranch(t.Context(), h.goneHere()); got != want || h.onRemote(h.branch) == landed {
 					t.Fatalf("on the host = %s, %v", got, err)
 				}
 			})
@@ -283,6 +291,26 @@ func TestHostIsAskedOnlyWhenTheAnswerCanChange(t *testing.T) {
 	}
 	if a := h.m.hostSaid(common, "b"); a == nil || !a.failed {
 		t.Fatalf("answer = %+v", a)
+	}
+	// A host that does not answer at all is not asked for another repository.
+	for i := range asks {
+		asks[i].repo = fmt.Sprintf("repository %d", i)
+	}
+	asked := h.ran("pr list")
+	h.m.askHosts(t.Context(), asks)
+	if n := h.ran("pr list") - asked; n != len(asks) {
+		t.Fatalf("after quick failures asked %d times of %d", n, len(asks))
+	}
+	var silent atomic.Int32
+	h.m.useGH(func(ctx context.Context, _ string, _ ...string) (string, error) {
+		silent.Add(1)
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	h.m.worktrees.askTime = 200 * time.Millisecond
+	h.m.askHosts(t.Context(), asks)
+	if n := silent.Load(); n < 1 || n > hostAsksAtOnce {
+		t.Fatalf("asked a silent host %d times", n)
 	}
 }
 

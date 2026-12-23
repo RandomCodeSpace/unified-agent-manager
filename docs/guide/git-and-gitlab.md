@@ -40,8 +40,8 @@ and how to connect GitLab.
 A new Thread starts in a **new worktree** from the default branch of origin. You
 can choose another place before you send the first message. The choice is below
 the message box. A Project without Git or without a remote starts in its folder.
-To start each Thread in the Project folder, set **Settings → Threads → New
-threads → New threads start in**.
+To start each Thread in the Project folder, set **Settings → Threads →
+Projects & worktrees → New threads start in**.
 
 | Choice | What happens |
 |---|---|
@@ -115,20 +115,24 @@ hour for the branches that stayed. The work is merged when one of these is true:
 
 - The default branch of origin has all the changes. A squash or a rebase counts.
 - GitHub or GitLab says that the pull or merge request of the branch is merged,
-  with the last commit of the branch. A merge that somebody took back counts too.
-  If the request was merged into a branch that is gone now, the default branch must
-  have the work.
+  with the last commit of the branch, and the branch it was merged into, or the default
+  branch, still has that merge.
+
+When somebody reverts a merge on the default branch, UAM does not keep the branch of
+that merge: make a new one from the request.
 
 UAM keeps a list of the branches that it made. A branch of a colleague stays, also
 when its name starts with `uam/`.
 
-**The branch on origin** goes too, after GitHub or GitLab answers that no open request
-is from it or merges into it. It stays when somebody pushed to it after the merge.
-Before the first one, a line at the top of the page tells you about it, and UAM waits
-at least 10 minutes. To keep all of them, set **Delete merged branches on the remote
-too** to off in **Projects & worktrees**. If the server refuses, for example for a
-protected branch, the page shows its reason. UAM tries again only when you choose
-**Clean up merged**.
+**The branch on origin** goes too. Before that, UAM asks origin and GitHub or GitLab
+again: the same commit must be merged at that moment, and no open request may be from
+the branch or merge into it. In doubt it stays, and **Projects & worktrees** says why,
+for example when somebody pushed to it, when the server does not allow it, or when the
+remote pushes to another address. **Clean up merged** makes UAM try again.
+
+Before the first one, a line at the top of the page tells you about it, and UAM waits at
+least 10 minutes. To keep all of them, set **Delete merged branches on the remote too**
+to off in **Projects & worktrees**.
 
 **Branches that stay.** The list **Worktrees and branches** in **Settings →
 Threads → Projects & worktrees** says for each one why it is still there:
@@ -153,7 +157,7 @@ how many commits you lose. A copy on origin stays.
 When you delete a Thread, its branch also goes when Git itself takes it as merged
 into its upstream or, without one, into the branch of the Project folder. **That
 upstream can be the copy of the branch on origin.** That copy then stays until
-the host says that it is merged.
+it is merged.
 
 To continue a Thread whose worktree is gone, send a message. UAM makes the
 worktree again from the branch. Until then, the `@` list shows the files of the

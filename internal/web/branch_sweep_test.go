@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,10 +76,11 @@ func TestSweepAsksAboutFinishedThreads(t *testing.T) {
 			noErr(t, away(h))
 			h.removals()
 			sweep := func() int {
-				before := h.ran("pr list")
+				list := "pr list --repo o/r --head " + h.branch + " --state all"
+				before := h.ran(list)
 				h.m.settleMerged()
 				h.m.removeLandedBranches()
-				return h.ran("pr list") - before
+				return h.ran(list) - before
 			}
 			h.later(hostAskAgain)
 			if n := sweep(); n != 1 || !branchExists(t, h.repo, h.branch) {
@@ -221,7 +223,18 @@ func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
 			return nil
 		}))
 	}
-	for name, need := range map[string]func(*testing.T, *shipHost){"another Thread chose it": chosen, "a branch request": waits, "nothing": func(*testing.T, *shipHost) {}} {
+	unread := func(t *testing.T, h *shipHost) {
+		path := h.m.store.Path()
+		state, err := os.ReadFile(path)
+		noErr(t, err)
+		noErr(t, os.Remove(path))
+		noErr(t, os.Mkdir(path, 0o700))
+		t.Cleanup(func() { // before the Manager stops and saves
+			noErr(t, os.Remove(path))
+			noErr(t, os.WriteFile(path, state, 0o600))
+		})
+	}
+	for name, need := range map[string]func(*testing.T, *shipHost){"another Thread chose it": chosen, "a branch request": waits, "the requests cannot be read": unread, "nothing": func(*testing.T, *shipHost) {}} {
 		for how, remove := range map[string]func(t *testing.T, h *shipHost){
 			"the Thread is deleted": func(t *testing.T, h *shipHost) {
 				if _, err := h.m.Archive(h.id); err != nil {
@@ -230,7 +243,10 @@ func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
 				h.removals()
 				need(t, h)
 				gitIn(t, h.repo, "merge", "-q", h.branch) // git branch -d takes it
-				noErr(t, h.m.Delete(h.id))
+				// What Delete runs, called here so that it is over when the test looks.
+				put := threadPutAway{place: placeOf(h.m, h.id), dir: h.repo, deleted: true}
+				setSession(h.m, h.id, func(s *webSession) { s.removed = true })
+				h.m.removeThreadWorktree(put)
 			},
 			"a worktree of no Thread is removed": func(t *testing.T, h *shipHost) {
 				gitIn(t, h.repo, "merge", "-q", h.branch)
@@ -252,15 +268,8 @@ func TestRemovalsKeepABranchThatIsNeeded(t *testing.T) {
 				h := newShipHost(t, true)
 				commitFile(t, h.wt, "work.txt", "work\n")
 				remove(t, h)
-				if name == "nothing" {
-					waitUntil(t, "the branch to go", func() bool { return !branchExists(t, h.repo, h.branch) })
-					return
-				}
-				waitUntil(t, "the worktree to go", func() bool { return worktreeGone(h.wt) })
-				for deadline := time.Now().Add(500 * time.Millisecond); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-					if !branchExists(t, h.repo, h.branch) {
-						t.Fatal("the branch went")
-					}
+				if !worktreeGone(h.wt) || branchExists(t, h.repo, h.branch) != (name != "nothing") {
+					t.Fatalf("worktree gone %v, branch %v", worktreeGone(h.wt), branchExists(t, h.repo, h.branch))
 				}
 			})
 		}
@@ -342,4 +351,71 @@ func TestRemovalReadsThePlaceOnce(t *testing.T) {
 		setSession(h.m, h.id, func(s *webSession) { s.place.PortBase++ })
 	}
 	h.removals()
+}
+
+// A Thread that never committed has landed nothing: its branch stays while a
+// copy of it is on origin, also once its worktree is gone.
+func TestAPushedBranchWithoutCommitsStays(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	noErr(t, os.Remove(filepath.Join(h.wt, "work.txt")))
+	gitIn(t, h.wt, "push", "-q", "-u", "origin", h.branch)
+	h.away()
+	h.m.removeLandedBranches()
+	h.m.findRemotes()
+	h.m.deleteRemoteBranches()
+	if !h.onRemote(h.branch) || !branchExists(t, h.repo, h.branch) {
+		t.Fatalf("on origin %v, here %v", h.onRemote(h.branch), branchExists(t, h.repo, h.branch))
+	}
+	gitIn(t, h.repo, "push", "-q", "origin", "--delete", h.branch)
+	gitIn(t, h.repo, "config", "--unset", "branch."+h.branch+".merge")
+	h.m.removeLandedBranches()
+	if branchExists(t, h.repo, h.branch) {
+		t.Fatal("an empty branch that is only here stayed")
+	}
+}
+
+// The hourly clean-up runs beside the loop, one at a time: a host that does not
+// answer keeps the service from nothing else.
+func TestCleanUpRunsBesideTheLoop(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	mergedOnHost(t, h)
+	asked, answer := make(chan struct{}, 10), make(chan struct{})
+	h.m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+		asked <- struct{}{}
+		<-answer
+		return h.gh(args)
+	})
+	h.m.kickFinishedWork()
+	<-asked
+	h.m.kickFinishedWork()
+	h.m.sweepMinute()
+	if len(asked) != 0 {
+		t.Fatal("two clean-ups at a time")
+	}
+	close(answer)
+	waitUntil(t, "the merged work to go", func() bool { return worktreeGone(h.wt) && !branchExists(t, h.repo, h.branch) && !h.onRemote(h.branch) })
+}
+
+// The worktree of a Thread that another Project has its folder in stays when the
+// Thread is put away.
+func TestAWorktreeWithAProjectInItStays(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	mergedOnHost(t, h)
+	p, err := h.m.AddProject(h.wt, "Inside")
+	noErr(t, err)
+	put := threadPutAway{place: placeOf(h.m, h.id), dir: h.repo}
+	setSession(h.m, h.id, func(s *webSession) { s.stage = StageSettled })
+	h.m.askAbout(t.Context(), h.repo, h.branch)
+	h.m.removeThreadWorktree(put)
+	if worktreeGone(h.wt) || !branchExists(t, h.repo, h.branch) {
+		t.Fatal("took the folder of a Project")
+	}
+	noErr(t, h.m.RemoveProject(p.ID))
+	h.m.removeThreadWorktree(put)
+	if !worktreeGone(h.wt) || branchExists(t, h.repo, h.branch) {
+		t.Fatal("the worktree stayed for another reason")
+	}
 }

@@ -151,21 +151,23 @@ func TestAgentKeepsBranchesOnTheRemote(t *testing.T) {
 		"moved after the merge": {setup: func(t *testing.T, h *shipHost) {
 			h.onHost(h.branch, func(dir string) { commitFile(t, dir, "after.txt", "after\n") })
 		}, want: "it moved after ", ask: true},
-		"another request is open":     {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.second = true }) }, want: "14 is open", ask: true},
-		"a request merges into it":    {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.onTop = true }) }, want: "20 merges into it", ask: true},
-		"the host is silent":          {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.fail["pr list"] = errors.New("down") }) }, want: "the Git host did not answer", ask: true},
-		"the default branch":          {command: "git push origin --delete main", want: `"main" stays: it is the default branch`},
-		"no such branch":              {command: "git push origin --delete gone", want: `"gone" stays: there is no such branch`},
-		"a tag":                       {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.bare, "tag", "v1", "main") }, command: "git push origin --delete v1", want: `"v1" stays: there is no such branch`},
-		"one of two":                  {setup: func(t *testing.T, h *shipHost) { h.old("old") }, command: "git push origin --delete old main", want: `nothing was deleted. "main" stays`},
-		"no branch name":              {command: "git push origin --delete 'a*'", want: "is not a branch name"},
-		"no such remote":              {command: "git push elsewhere --delete a", want: "has no remote"},
-		"an address for a remote":     {command: "git push git@github.com:o/r.git --delete a", want: "has no remote"},
-		"not a repository":            {command: "git -C / push origin --delete a", want: "could not read a Git repository"},
-		"beside another command":      {command: "git push origin --delete a && echo done", want: "alone in one bash call"},
-		"the remote does not answer":  {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.repo, "config", "core.sshCommand", "false") }, want: "did not answer"},
-		"the default is not known":    {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.bare, "update-ref", "--no-deref", "HEAD", "main") }, want: "does not say which branch is its default"},
-		"it pushes to somewhere else": {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.repo, "remote", "set-url", "--push", "origin", h.bare) }, want: "pushes to another"},
+		"another request is open, which the list of all leaves out": {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.second, h.hidden = true, true }) }, want: "14 is open", ask: true},
+		"another request is open":                                   {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.second = true }) }, want: "14 is open", ask: true},
+		"a request merges into it":                                  {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.onTop = true }) }, want: "20 merges into it", ask: true},
+		"the host is silent":                                        {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.fail["pr list"] = errors.New("down") }) }, want: "the Git host did not answer", ask: true},
+		"the default branch":                                        {command: "git push origin --delete main", want: `"main" stays: it is the default branch`},
+		"no such branch":                                            {command: "git push origin --delete gone", want: `"gone" stays: there is no such branch`},
+		"a tag":                                                     {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.bare, "tag", "v1", "main") }, command: "git push origin --delete v1", want: `"v1" stays: there is no such branch`},
+		"one of two":                                                {setup: func(t *testing.T, h *shipHost) { h.old("old") }, command: "git push origin --delete old main", want: `nothing was deleted. "main" stays`},
+		"no branch name":                                            {command: "git push origin --delete 'a*'", want: "is not a branch name"},
+		"no such remote":                                            {command: "git push elsewhere --delete a", want: "has no remote"},
+		"an address for a remote":                                   {command: "git push git@github.com:o/r.git --delete a", want: "has no remote"},
+		"not a repository":                                          {command: "git -C / push origin --delete a", want: "could not read a Git repository"},
+		"a name the shell computes":                                 {command: `for b in a b; do git push origin ":$b"; done`, want: "name each branch: run git push <remote> --delete <branch> alone"},
+		"beside another command":                                    {command: "git push origin --delete a && echo done", want: "alone in one bash call"},
+		"the remote does not answer":                                {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.repo, "config", "core.sshCommand", "false") }, want: "did not answer"},
+		"the default is not known":                                  {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.bare, "update-ref", "--no-deref", "HEAD", "main") }, want: "does not say which branch is its default"},
+		"it pushes to somewhere else":                               {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.repo, "remote", "set-url", "--push", "origin", h.bare) }, want: "pushes to another"},
 		"a thread in this repository": {setup: func(t *testing.T, h *shipHost) {
 			other(t, h, h.repo, func(s *webSession) { s.branch = h.branch })
 		}, want: "“Other work” works on it"},
@@ -182,8 +184,12 @@ func TestAgentKeepsBranchesOnTheRemote(t *testing.T) {
 		"in the default branch, and the host is silent": {setup: func(t *testing.T, h *shipHost) {
 			h.old("old")
 			h.set(func(h *shipHost) { h.fail["pr list"] = errors.New("down") })
-		}, command: "git push origin --delete old"},
-		"a remote whose host is not asked": {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.repo, "remote", "add", "copy", h.bare) }, command: "git push copy --delete BRANCH", want: "main does not have its last commit.", ask: true},
+		}, command: "git push origin --delete old", want: "main has its last commit, but the Git host did not answer", ask: true},
+		"in the default branch of a remote whose host is not asked": {setup: func(t *testing.T, h *shipHost) {
+			h.old("old")
+			gitIn(t, h.repo, "remote", "add", "copy", h.bare)
+		}, command: "git push copy --delete old", want: "main has its last commit, but UAM only asks the Git host of origin", ask: true},
+		"a remote whose host is not asked": {setup: func(t *testing.T, h *shipHost) { gitIn(t, h.repo, "remote", "add", "copy", h.bare) }, command: "git push copy --delete BRANCH", want: "main does not have its last commit, and UAM only asks", ask: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

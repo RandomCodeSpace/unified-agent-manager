@@ -118,10 +118,12 @@ type worktreeSize struct {
 }
 
 // worktreeState is the Manager's worktree bookkeeping: ops serialises
-// removing and recreating, settling the merged-work sweeps, and remotes the
-// deletions on origin; the rest is under mu.
+// removing and recreating, sweeping the hourly clean-up (kickFinishedWork),
+// settling its settling, and remotes the deletions on origin; the rest is under
+// mu.
 type worktreeState struct {
 	ops       sync.Mutex
+	sweeping  sync.Mutex
 	settling  sync.Mutex
 	remotes   sync.Mutex
 	sizes     map[string]worktreeSize
@@ -146,6 +148,10 @@ type worktreeState struct {
 	// asked is what the host last said about each branch, by repository and
 	// name (askHosts).
 	asked map[string]hostAnswer
+	// askTime replaces hostAskTime (tests).
+	askTime time.Duration
+	// last is the last list that was read, without its sizes.
+	last *Worktrees
 }
 
 // diskInfo reads the filesystem holding dir, or its nearest existing
@@ -187,6 +193,48 @@ func (m *Manager) Disk() *DiskInfo {
 	return diskInfo(home)
 }
 
+// SizedWorktrees is the last list with the sizes measured since, for a page
+// that only waits for those: it reads no branch again.
+func (m *Manager) SizedWorktrees(ctx context.Context) (Worktrees, error) {
+	m.mu.Lock()
+	last := m.worktrees.last
+	if last == nil {
+		m.mu.Unlock()
+		return m.ListWorktrees(ctx)
+	}
+	defer m.mu.Unlock()
+	return m.withSizesLocked(*last), nil
+}
+
+// withSizesLocked gives list the sizes that are known, biggest first, and has
+// the unknown and the old ones measured.
+func (m *Manager) withSizesLocked(list Worktrees) Worktrees {
+	list.Worktrees = slices.Clone(list.Worktrees)
+	var stale []string
+	for i := range list.Worktrees {
+		e := &list.Worktrees[i]
+		size, ok := m.worktrees.sizes[e.Path]
+		if ok {
+			e.SizeBytes, e.SizePartial = &size.bytes, size.partial
+		}
+		if !ok || time.Since(size.at) > sizeTTL {
+			stale = append(stale, e.Path)
+		}
+	}
+	m.measureLocked(stale)
+	slices.SortStableFunc(list.Worktrees, func(a, b WorktreeEntry) int {
+		var x, y int64
+		if a.SizeBytes != nil {
+			x = *a.SizeBytes
+		}
+		if b.SizeBytes != nil {
+			y = *b.SizeBytes
+		}
+		return cmp.Or(cmp.Compare(y, x), strings.Compare(a.Path, b.Path))
+	})
+	return list
+}
+
 // ListWorktrees lists the worktree folders in every worktrees folder
 // (worktreeRoots) with the Thread each belongs to, what is not saved in it
 // and its size, measuring unknown or old sizes in the background.
@@ -194,7 +242,8 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 	// Root names where new worktrees go: the Copilot CLI's place for them.
 	root, _ := m.copilotWorktreeSettings("")
 	out := Worktrees{Root: cmp.Or(root, "<repository>/.worktrees/<branch>"), Disk: m.Disk(), Worktrees: []WorktreeEntry{}, Remote: m.remoteBranches(), Removed: m.removedLog()}
-	for _, dir := range m.allWorktreeDirs(ctx) {
+	dirs := m.allWorktreeDirs(ctx)
+	for _, dir := range dirs {
 		out.Worktrees = append(out.Worktrees, WorktreeEntry{Path: dir})
 	}
 	// A worktree recreated since it was removed on settling is listed once,
@@ -229,12 +278,11 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 		wg.Go(func() { held[i] = worktreeHeld(ctx, path, branches[i]) })
 	}
 	var stays map[string]stay
-	wg.Go(func() { stays, out.Branches = m.branchStays(ctx) })
+	wg.Go(func() { stays, out.Branches = m.branchStays(ctx, removableFolders(dirs)) })
 	wg.Wait()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	threads = m.worktreeThreadsLocked()
-	var stale []string
 	for i := range out.Worktrees {
 		e := &out.Worktrees[i]
 		users := threads[e.Path]
@@ -247,29 +295,9 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 			e.Unavailable = []string{optionRemove}
 		}
 		e.finishedStay(stays[e.Path])
-		size, ok := m.worktrees.sizes[e.Path]
-		if ok {
-			e.SizeBytes, e.SizePartial = &size.bytes, size.partial
-		}
-		if !ok || time.Since(size.at) > sizeTTL {
-			stale = append(stale, e.Path)
-		}
 	}
-	m.measureLocked(stale)
-	slices.SortStableFunc(out.Worktrees, func(a, b WorktreeEntry) int {
-		var x, y int64
-		if a.SizeBytes != nil {
-			x = *a.SizeBytes
-		}
-		if b.SizeBytes != nil {
-			y = *b.SizeBytes
-		}
-		if x != y {
-			return int(min(max(y-x, -1), 1))
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
-	return out, nil
+	m.worktrees.last = &out
+	return m.withSizesLocked(out), nil
 }
 
 // allWorktreeDirs are the worktrees uam made that are on disk: the
@@ -283,16 +311,11 @@ func (m *Manager) ListWorktrees(ctx context.Context) (Worktrees, error) {
 // path its Thread knows it by: git lists resolved paths, a Thread keeps the
 // one it was made with.
 func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
-	var paths, dirs, kept []string
+	var paths, dirs []string
 	m.mu.Lock()
 	for _, s := range m.sessions {
-		if s.removed {
-			continue
-		}
-		if s.place != nil && s.place.Worktree != "" {
+		if !s.removed && s.place != nil && s.place.Worktree != "" {
 			paths = append(paths, s.place.Worktree)
-		} else {
-			kept = append(kept, s.workdir)
 		}
 	}
 	for _, p := range m.projects {
@@ -301,15 +324,12 @@ func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
 		}
 	}
 	m.mu.Unlock()
-	kept = append(kept, dirs...)
+	kept := m.homeDirs()
 	for _, root := range m.worktreeRoots() {
 		paths = append(paths, worktreeDirs(root)...)
 	}
 	for _, dir := range dirs {
 		paths = append(paths, m.uamWorktrees(ctx, dir)...)
-	}
-	for i, dir := range kept {
-		kept[i] = resolvedPath(dir)
 	}
 	var out []string
 	seen := map[string]bool{}
@@ -324,6 +344,28 @@ func (m *Manager) allWorktreeDirs(ctx context.Context) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// homeDirs are the folders of the Projects and of the Threads that have no
+// worktree of their own, resolved: no worktree that holds one is removed.
+func (m *Manager) homeDirs() []string {
+	var dirs []string
+	m.mu.Lock()
+	for _, s := range m.sessions {
+		if !s.removed && (s.place == nil || s.place.Worktree == "") {
+			dirs = append(dirs, s.workdir)
+		}
+	}
+	for _, p := range m.projects {
+		if !p.Scratch {
+			dirs = append(dirs, p.Dir)
+		}
+	}
+	m.mu.Unlock()
+	for i, dir := range dirs {
+		dirs[i] = resolvedPath(dir)
+	}
+	return dirs
 }
 
 // uamWorktrees are the linked worktrees git lists for the repository
@@ -545,6 +587,25 @@ func (m *Manager) kickWorktreeSizeLocked(s *webSession) {
 	if size, ok := m.worktrees.sizes[s.place.Worktree]; !ok || time.Since(size.at) > sizeTTL {
 		m.measureLocked([]string{s.place.Worktree})
 	}
+}
+
+// measureOnce measures the worktree at path, which may be about to go, when its
+// size is not known: the log of removals says what it freed. It can take a
+// while, so the caller does not hold worktrees.ops.
+func (m *Manager) measureOnce(path string) {
+	m.mu.Lock()
+	_, known := m.worktrees.sizes[path]
+	m.mu.Unlock()
+	if known || !isDir(path) {
+		return
+	}
+	bytes, partial := measureDir(m.ctx, path)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.worktrees.sizes == nil {
+		m.worktrees.sizes = map[string]worktreeSize{}
+	}
+	m.worktrees.sizes[path] = worktreeSize{bytes: bytes, partial: partial, at: time.Now()}
 }
 
 // measureDir adds up the regular files under dir, links not followed, and
@@ -793,6 +854,7 @@ type threadPutAway struct {
 // was there.
 func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	path, branch := put.place.Worktree, put.place.Branch
+	m.measureOnce(path)
 	m.worktrees.ops.Lock()
 	defer m.worktrees.ops.Unlock()
 	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
@@ -851,9 +913,9 @@ func (m *Manager) removeThreadBranch(dir, path, branch string) bool {
 // (branchNeeded) and git itself takes it as fully merged (git branch -d: in its
 // upstream, else in the repository's HEAD), drops its record and says whether
 // it did. git refuses one with commits found nowhere else, and one checked out
-// in a worktree: both stay. A copy on origin goes only once the host says that
-// it is merged (leaveRemote): the upstream that has the commits can be that
-// copy itself. The caller holds worktrees.ops.
+// in a worktree: both stay. A copy on origin goes only once that commit is
+// proven merged there (leaveRemote): the upstream that has it can be that copy
+// itself. The caller holds worktrees.ops.
 func (m *Manager) deleteMergedBranch(ctx context.Context, common, branch string) bool {
 	if !m.madeBranch(common, branch) || m.branchNeeded(branch) {
 		return false
@@ -862,6 +924,9 @@ func (m *Manager) deleteMergedBranch(ctx context.Context, common, branch string)
 	if err != nil {
 		return false
 	}
+	repo := &gitRepo{git: git, top: common, common: common} // the refs need no checkout
+	tip := branchTip(ctx, repo, branch)
+	moves, _ := branchMoves(gitAnswer(ctx, repo), branch)
 	if _, err := runGitWrite(ctx, common, nil, "branch", "-d", branch); err != nil {
 		log.Info("branch kept: git does not take it as merged", "branch", branch)
 		return false
@@ -869,7 +934,9 @@ func (m *Manager) deleteMergedBranch(ctx context.Context, common, branch string)
 	m.forgetBranch(common, branch)
 	m.count("merged_removed")
 	log.Info("merged branch removed", "branch", branch)
-	m.leaveRemote(&gitRepo{git: git, top: common, common: common}, branch, "") // the refs need no checkout
+	if held, _ := reflogCommits(moves, false); movedSince(held, tip) {
+		m.leaveRemote(repo, branch, tip)
+	}
 	return true
 }
 
@@ -1302,7 +1369,11 @@ func (m *Manager) logRemoved(r RemovedWorktree) {
 }
 
 func (s *Server) handleWorktrees(w http.ResponseWriter, r *http.Request) {
-	list, err := s.m.ListWorktrees(r.Context())
+	read := s.m.ListWorktrees
+	if r.URL.Query().Has("sizes") {
+		read = s.m.SizedWorktrees
+	}
+	list, err := read(r.Context())
 	if err != nil {
 		writeFailure(w, err)
 		return

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,9 @@ const (
 	// asked longest ago first; hostAsksAtOnce is how many of them at a time.
 	maxHostAsks    = 20
 	hostAsksAtOnce = 4
+	// hostAskTime bounds what uam asks a host, or fetches from it, for one
+	// branch.
+	hostAskTime = 20 * time.Second
 	// maxLostHeads bounds the commits no branch has any more that nothingLost
 	// looks into; with more the branch is kept.
 	maxLostHeads = 20
@@ -37,8 +41,8 @@ const (
 // says why it stays, in the words the owner reads.
 type mergeProof struct {
 	tip string
-	// head is the commit that was merged: tip, or the one of the host's request
-	// that holds it. The copy of the branch on origin may be at either.
+	// head is the commit that was merged: the one of the host's request that
+	// holds tip, else tip. The copy of the branch on origin goes only at it.
 	head string
 	// into is the branch the host merged it into when the default branch is not
 	// known to have the work: the Thread, used again, starts from there.
@@ -59,9 +63,9 @@ type hostAnswer struct {
 	moved int
 	// open names a request of the branch that is still open, with its address.
 	open, url string
-	// gone is the branch the request was merged into when that is not on origin
-	// and the default branch does not have the work.
-	gone string
+	// lost says so when the request was merged and no branch on origin has its
+	// work now (lostIn).
+	lost string
 	// failed is set when the host, or a fetch the answer needs, did not work,
 	// and mute with it the reason why uam cannot ask this host at all.
 	failed bool
@@ -78,7 +82,8 @@ type hostAnswer struct {
 //     kept elsewhere, or was replaced before the merge (nothingLost). updated
 //     are heads the host itself rebased into the branch for a Ship, so theirs
 //     count as in it. A worktree has to be on branch, and the branch has moved
-//     since it was made: a Thread that never committed has landed nothing.
+//     since it was made: a Thread that never committed has landed nothing. Only
+//     an empty branch with no worktree and no copy on origin may go.
 //  2. The default branch has the work (workIn), or the host says that a
 //     request of this repository, from this branch, was merged with a head
 //     that is the branch's commit or holds it (askHosts). A request of the
@@ -110,15 +115,15 @@ func branchProof(ctx context.Context, dir string, inTree bool, prepared map[stor
 	if def == "" || code != 0 || target == "" {
 		return mergeProof{kept: "the default branch of origin is not known here"}
 	}
-	moves, code := git("reflog", "show", "--format=%H %gs", ref)
+	moves, code := branchMoves(git, branch)
 	if code != 0 {
 		return unread
 	}
 	held, replaced := reflogCommits(moves, false)
+	if !movedSince(held, tip) && (inTree || (host == nil || host.head != tip) && wasPushed(ctx, repo, branch)) {
+		return mergeProof{kept: "it has no commits of its own"}
+	}
 	if inTree {
-		if len(held) == 0 || held[len(held)-1] == tip {
-			return mergeProof{kept: "it has no commits of its own"}
-		}
 		wandered, code := git("reflog", "show", "--format=%H %gs", "HEAD")
 		if code != 0 {
 			return unread
@@ -133,10 +138,12 @@ func branchProof(ctx context.Context, dir string, inTree bool, prepared map[stor
 		return mergeProof{kept: host.open + " is open", unproven: true}
 	}
 	proof := mergeProof{tip: tip, head: tip}
+	if host != nil && host.head != "" {
+		proof.head = host.head
+	}
 	switch {
 	case workIn(git, tip, target):
 	case host != nil && host.head != "":
-		proof.head = host.head
 		if host.into != def {
 			proof.into = host.into
 		}
@@ -151,7 +158,8 @@ func branchProof(ctx context.Context, dir string, inTree bool, prepared map[stor
 		return mergeProof{kept: "it had commits that are on no branch now", unproven: true}
 	}
 	if inTree {
-		entries, truncated, err := repo.status(ctx)
+		// Whatever the repository says to leave out of its own status.
+		entries, truncated, err := repo.statusWith(ctx, "all", "--ignore-submodules=none")
 		if err != nil || truncated {
 			return unread
 		}
@@ -178,6 +186,17 @@ func branchProof(ctx context.Context, dir string, inTree bool, prepared map[stor
 	return proof
 }
 
+// branchMoves is the reflog of branch, as reflogCommits reads it.
+func branchMoves(git func(args ...string) (string, int), branch string) (string, int) {
+	return git("reflog", "show", "--format=%H %gs", "refs/heads/"+branch)
+}
+
+// movedSince reports whether a branch now at tip has moved since it was made,
+// by the commits its reflog holds.
+func movedSince(held []string, tip string) bool {
+	return len(held) > 0 && held[len(held)-1] != tip
+}
+
 // unmerged says why a branch counts as not merged, by what the host said.
 func unmerged(host *hostAnswer) string {
 	switch {
@@ -187,8 +206,8 @@ func unmerged(host *hostAnswer) string {
 		return "not merged as far as UAM can see: " + host.mute
 	case host.failed:
 		return "not merged as far as UAM can see: the Git host did not answer"
-	case host.gone != "":
-		return "merged into " + clipRunes(displaytext.Sanitize(host.gone), maxNameRunes) + ", which UAM cannot fetch from origin, and the default branch does not have the work"
+	case host.lost != "":
+		return host.lost
 	case host.moved > 0:
 		return fmt.Sprintf("moved after the merge: %d new %s", host.moved, plural(host.moved, "commit", "commits"))
 	}
@@ -306,6 +325,43 @@ func changesIn(git func(args ...string) (string, int), tip, target string) bool 
 	return code == 0 && firstLine(out) == trees[2]
 }
 
+// hostRound is one round of questions to the Git hosts. A host that took long to
+// fail in it is silent: no other Project is to wait for it again.
+type hostRound struct {
+	mu     sync.Mutex
+	silent map[string]bool
+}
+
+// ask runs do, which may take limit, unless host is silent; ok is false then.
+func (r *hostRound) ask(ctx context.Context, host string, limit time.Duration, do func(context.Context) error) (ok bool, err error) {
+	r.mu.Lock()
+	silent := r.silent[host]
+	r.mu.Unlock()
+	if silent {
+		return false, errors.New("the Git host did not answer")
+	}
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	if err = do(ctx); err != nil && time.Since(started) >= min(limit/4, 5*time.Second) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.silent == nil {
+			r.silent = map[string]bool{}
+		}
+		r.silent[host] = true
+	}
+	return true, err
+}
+
+// originHost is the host of origin in the repository of dir, "" when its
+// address names none.
+func originHost(ctx context.Context, dir string) string {
+	remote, _ := glabGit(ctx, dir, "remote", "get-url", "origin")
+	host, _, _ := parseRemote(remote)
+	return host
+}
+
 // hostAsk is one branch to ask the host about: branch at tip, in the
 // repository whose common git directory is repo, with a folder of it, dir.
 type hostAsk struct{ repo, dir, branch, tip string }
@@ -316,13 +372,22 @@ type hostAsk struct{ repo, dir, branch, tip string }
 // the branch's commit or has it in its history (somebody pushed one more
 // commit on the host) or holds all its changes (the host rebased it). The
 // branch it was merged into is fetched, so the refs on disk have the work too.
-// The first failure of a repository's host ends the questions to it.
+// The first failure of a repository's host ends the questions to it, and a
+// silent host (hostRound) those of every repository on it.
 func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 	type asked struct {
 		reqs []*reviewRequest
 		err  error
 	}
 	answers := make([]asked, len(asks))
+	var round hostRound
+	limit := cmp.Or(m.worktrees.askTime, hostAskTime)
+	hosts := map[string]string{}
+	for _, a := range asks {
+		if _, ok := hosts[a.repo]; !ok {
+			hosts[a.repo] = originHost(ctx, a.dir)
+		}
+	}
 	var mu sync.Mutex
 	down := map[string]error{}
 	slots := make(chan struct{}, hostAsksAtOnce)
@@ -344,7 +409,11 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			reqs, err := m.requestsOf(ctx, a.dir, "all", a.branch, false)
+			var reqs []*reviewRequest
+			_, err := round.ask(ctx, hosts[a.repo], limit, func(ctx context.Context) (err error) {
+				reqs, err = m.requestsOf(ctx, a.dir, "all", a.branch, false)
+				return err
+			})
 			answers[i] = asked{reqs, err}
 			if err != nil {
 				log.Debug("requests of a branch not read", "branch", a.branch, "error", err)
@@ -356,7 +425,7 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 	}
 	wg.Wait()
 	fetched := map[string]error{}
-	fetch := func(a hostAsk, base string) error {
+	fetch := func(ctx context.Context, a hostAsk, base string) error {
 		key := a.repo + "\n" + base
 		err, done := fetched[key]
 		if !done {
@@ -371,7 +440,13 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 			answer.mute = err.Error()
 		}
 		if !answer.failed {
-			m.readAnswer(ctx, a, answers[i].reqs, fetch, &answer)
+			_, err := round.ask(ctx, hosts[a.repo], limit, func(ctx context.Context) error {
+				return m.readAnswer(ctx, a, answers[i].reqs, fetch, &answer)
+			})
+			if err != nil {
+				log.Info("merged work of a branch not fetched", "branch", a.branch, "error", err)
+				answer.failed = true
+			}
 		}
 		m.mu.Lock()
 		if m.worktrees.asked == nil {
@@ -383,28 +458,26 @@ func (m *Manager) askHosts(ctx context.Context, asks []hostAsk) {
 }
 
 // readAnswer fills answer from reqs, the requests of a's branch, newest first.
-func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*reviewRequest, fetch func(hostAsk, string) error, answer *hostAnswer) {
+// It fails when what the host merged cannot be fetched.
+func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*reviewRequest, fetch func(context.Context, hostAsk, string) error, answer *hostAnswer) error {
 	// Before its commit is looked at: GitLab names none for a request it has
 	// not read yet.
 	if i := slices.IndexFunc(reqs, func(r *reviewRequest) bool { return r.state != requestMerged && r.state != requestClosed }); i >= 0 {
 		answer.open, answer.url = reqs[i].ref, reqs[i].url
-		return
+		return nil
 	}
 	reqs = slices.DeleteFunc(reqs, func(r *reviewRequest) bool { return r.state != requestMerged || !validCommit(r.head) })
 	if len(reqs) == 0 {
-		return
+		return nil
 	}
 	req := reqs[max(0, slices.IndexFunc(reqs, func(r *reviewRequest) bool { return r.head == a.tip }))]
 	repo, _, err := openRepo(ctx, a.dir)
 	if err != nil || repo == nil {
-		answer.failed = true
-		return
+		return cmp.Or(err, errors.New("git could not read the repository"))
 	}
 	git := gitAnswer(ctx, repo)
 	if err := fetchCommit(ctx, repo, req.head); err != nil {
-		log.Info("merged commit not fetched", "branch", a.branch, "error", err)
-		answer.failed = true
-		return
+		return err
 	}
 	if req.head != a.tip && !workIn(git, a.tip, req.head) {
 		if n, code := git("rev-list", "--count", a.tip, "--not", req.head); code == 0 {
@@ -412,19 +485,20 @@ func (m *Manager) readAnswer(ctx context.Context, a hostAsk, reqs []*reviewReque
 				_, _ = fmt.Sscan(n, &answer.moved)
 			}
 		}
-		return
+		return nil
 	}
 	// The Thread, used again, starts from the branch that has its work.
-	into, err := keptIn(ctx, repo, readDefaultBranch(ctx, a.dir), req, func(branch string) error { return fetch(a, branch) })
+	def := readDefaultBranch(ctx, a.dir)
+	into, err := keptIn(ctx, repo, def, req, func(branch string) error { return fetch(ctx, a, branch) })
 	switch {
 	case err != nil:
-		log.Warn("merged branch not fetched", "branch", a.branch, "error", err)
-		answer.failed = true
+		return err
 	case into == "":
-		answer.gone = req.base
+		answer.lost = lostIn(req, def)
 	default:
 		answer.head, answer.into = req.head, into
 	}
+	return nil
 }
 
 // fetchCommit fetches commit from origin when it is not here. It is not a
@@ -437,26 +511,55 @@ func fetchCommit(ctx context.Context, repo *gitRepo, commit string) error {
 	return err
 }
 
-// keptIn is the branch on origin that has the work of the merged request req:
-// the one it was merged into, or when that cannot be fetched the default
-// branch def, if it has the work (workIn). A stack of requests leaves such a
-// branch behind, and so does one that was given up: then the work is nowhere
-// else, and keptIn is "". fetch brings a branch of origin here.
+// keptIn is the branch on origin that has the work of the merged request req
+// now: the one it was merged into, or when that is gone or was pushed back the
+// default branch def. A stack of requests leaves such a branch behind, and so
+// does one that was given up: then the work is nowhere else, and keptIn is "".
+// fetch brings a branch of origin here.
 func keptIn(ctx context.Context, repo *gitRepo, def string, req *reviewRequest, fetch func(branch string) error) (string, error) {
 	err := fetch(req.base)
 	if err == nil {
-		return req.base, nil
+		has, err := hasRequest(ctx, repo, req, req.base)
+		if has {
+			return req.base, nil
+		}
+		if err != nil {
+			return "", err
+		}
 	}
 	if def == "" || def == req.base || fetch(def) != nil {
 		return "", err
 	}
-	if err := fetchCommit(ctx, repo, req.head); err != nil {
+	has, err := hasRequest(ctx, repo, req, def)
+	if !has {
 		return "", err
 	}
-	if !workIn(gitAnswer(ctx, repo), req.head, "refs/remotes/origin/"+def) {
-		return "", nil
-	}
 	return def, nil
+}
+
+// lostIn says of a merged request that keptIn finds no branch with its work.
+func lostIn(req *reviewRequest, def string) string {
+	text := "merged into " + clipRunes(displaytext.Sanitize(req.base), maxNameRunes) + ", which does not have the work on the remote now"
+	if def != req.base {
+		text += ", and " + firstNonEmpty(def, "the default branch") + " does not have it"
+	}
+	return text
+}
+
+// hasRequest reports whether origin's branch, as fetched, has the work of the
+// merged request req: the commit that the merge made, or all that its head has
+// (workIn).
+func hasRequest(ctx context.Context, repo *gitRepo, req *reviewRequest, branch string) (bool, error) {
+	git, ref := gitAnswer(ctx, repo), "refs/remotes/origin/"+branch
+	if validCommit(req.landed) {
+		if _, code := git("merge-base", "--is-ancestor", req.landed, ref); code == 0 {
+			return true, nil
+		}
+	}
+	if err := fetchCommit(ctx, repo, req.head); err != nil {
+		return false, err
+	}
+	return workIn(git, req.head, ref), nil
 }
 
 // askAbout asks the host about branch, which uam made in the repository

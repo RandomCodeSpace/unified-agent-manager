@@ -80,7 +80,7 @@ func (m *Manager) previewGit(ctx context.Context, s *webSession, a *ownerApprova
 		remote, branch, _ := strings.Cut(a.Target, "/")
 		limit, cancel := context.WithTimeout(ctx, remoteDeleteTime)
 		defer cancel()
-		refs, e := readRemoteRefs(limit, repo.top, remote, []string{branch})
+		refs, e := readRemoteRefs(limit, repo, remote, []string{branch})
 		if e != nil {
 			return p, e
 		}

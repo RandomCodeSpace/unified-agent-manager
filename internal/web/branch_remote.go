@@ -31,8 +31,10 @@ const (
 	// how long until a copy that has to stay for now is looked at again.
 	// A copy that nothing merged for remoteKeep is left where it is.
 	remoteTries = 7
-	remoteWait  = 6 * time.Hour
-	remoteKeep  = 90 * 24 * time.Hour
+	// remoteTime bounds the questions about one copy, and its deletion.
+	remoteTime = time.Minute
+	remoteWait = 6 * time.Hour
+	remoteKeep = 90 * 24 * time.Hour
 )
 
 // What deleteRemoteBranch did.
@@ -40,18 +42,17 @@ type remoteResult int
 
 const (
 	remoteGone    remoteResult = iota // it is not on origin any more
-	remoteStays                       // it is not uam's to delete
+	remoteStays                       // it is no branch to delete any more
 	remoteWaits                       // not now: its work is not merged, or a request needs it
 	remoteFails                       // origin or its host did not work
-	remoteRefused                     // origin or its host does not allow it
+	remoteRefused                     // only the owner can change what keeps it
 )
 
 // leaveRemote remembers that the copy on origin of branch, which uam made and
-// deleted in the repository repo, is to go too. Without a remote-tracking ref
-// there is none. head is the commit proven merged, "" when only the host can
-// say.
+// deleted in the repository repo, is to go too, while it is at the commit head.
+// Without a remote-tracking ref there is none.
 func (m *Manager) leaveRemote(repo *gitRepo, branch, head string) {
-	if !m.remoteBranchesGo() || !store.ValidMadeBranch(branch) || !refExists(m.ctx, repo, "refs/remotes/origin/"+branch) {
+	if !m.remoteBranchesGo() || !validCommit(head) || !store.ValidMadeBranch(branch) || !refExists(m.ctx, repo, "refs/remotes/origin/"+branch) {
 		return
 	}
 	m.madeMu.Lock()
@@ -77,7 +78,8 @@ func (m *Manager) remoteBranchesGo() bool {
 
 // findRemotes finds the copies on origin that earlier versions left: a Thread
 // says that uam deleted its branch as merged, and the remote-tracking ref is
-// still there. Each is looked at once in a run of uam.
+// still there: its commit is the one to delete. Each is looked at once in a run
+// of uam.
 func (m *Manager) findRemotes() {
 	if !m.remoteBranchesGo() {
 		return
@@ -105,13 +107,14 @@ func (m *Manager) findRemotes() {
 		seen := m.remotesSeen[repo.common+"\n"+f.branch] || slices.ContainsFunc(m.remotes, func(r store.WebRemoteBranch) bool { return r.Repo == repo.common && r.Branch == f.branch })
 		m.madeMu.Unlock()
 		if !seen {
-			m.leaveRemote(repo, f.branch, "")
+			head, _ := gitAnswer(m.ctx, repo)("rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+f.branch+"^{commit}")
+			m.leaveRemote(repo, f.branch, head)
 		}
 	}
 }
 
 // kickRemoteBranches looks for branches to delete on origin and deletes them,
-// in the background: a remote that does not answer holds nothing else up.
+// in the background, as the owner waits for the rest of a clean-up.
 func (m *Manager) kickRemoteBranches() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -127,7 +130,8 @@ func (m *Manager) kickRemoteBranches() {
 
 // deleteRemoteBranches deletes on origin the branches that uam deleted here
 // and whose turn it is, each when deleteRemoteBranch allows it. One that is
-// refused, or failed too often, waits for the owner (retryRemoteBranches).
+// refused, or failed too often, waits for the owner (retryRemoteBranches). Why
+// one stays is kept for Settings.
 func (m *Manager) deleteRemoteBranches() {
 	m.worktrees.remotes.Lock() // one at a time: a put away Thread and the sweep
 	defer m.worktrees.remotes.Unlock()
@@ -137,12 +141,15 @@ func (m *Manager) deleteRemoteBranches() {
 	now := m.now()
 	m.madeMu.Lock()
 	m.remotes = slices.DeleteFunc(m.remotes, func(r store.WebRemoteBranch) bool { return r.Refused != "" && now.Sub(r.At) > remoteKeep })
-	due := slices.DeleteFunc(slices.Clone(m.remotes), func(r store.WebRemoteBranch) bool { return r.Refused != "" || r.Next.After(now) })
+	due := slices.DeleteFunc(slices.Clone(m.remotes), func(r store.WebRemoteBranch) bool {
+		return r.Refused != "" && r.Next.IsZero() || r.Next.After(now)
+	})
 	m.madeMu.Unlock()
 	if len(due) == 0 || !m.remoteTold() {
 		return
 	}
 	down := map[string]bool{} // the repositories whose origin or host failed now
+	var round hostRound
 	for _, r := range due[:min(len(due), maxRemoteDeletes)] {
 		if m.ctx.Err() != nil || !m.remoteBranchesGo() {
 			break // the owner can turn it off at any moment
@@ -150,19 +157,34 @@ func (m *Manager) deleteRemoteBranches() {
 		if down[r.Repo] {
 			continue // still due in the next round
 		}
-		result, err := m.deleteRemoteBranch(m.ctx, r)
+		var result remoteResult
+		var err error
+		ok, _ := round.ask(m.ctx, originHost(m.ctx, r.Repo), remoteTime, func(ctx context.Context) error {
+			if result, err = m.deleteRemoteBranch(ctx, r); result == remoteFails {
+				return err
+			}
+			return nil
+		})
+		if !ok {
+			continue
+		}
+		if m.ctx.Err() != nil || !m.remoteBranchesGo() {
+			break // it says nothing about this branch
+		}
 		log.Info("merged branch on the remote", "branch", r.Branch, "result", result, "error", err)
 		down[r.Repo] = result == remoteFails || errors.Is(err, errNoAccess)
 		drop := result == remoteGone || result == remoteStays || now.Sub(r.At) > remoteKeep
+		r.Refused, r.Next = "", time.Time{}
 		switch {
 		case drop:
-		case result == remoteWaits:
-			r.Tries, r.Next = 0, now.Add(remoteWait)
-		case result == remoteRefused || r.Tries >= remoteTries:
-			r.Refused = clipRunes(displaytext.Sanitize(err.Error()), maxDetailRunes)
-		default:
+		case result == remoteFails && r.Tries < remoteTries:
 			r.Next = now.Add(time.Hour << r.Tries)
 			r.Tries++
+		default:
+			if result == remoteWaits {
+				r.Tries, r.Next = 0, now.Add(remoteWait)
+			}
+			r.Refused = clipRunes(displaytext.Sanitize(err.Error()), maxDetailRunes)
 		}
 		m.madeMu.Lock()
 		i := slices.IndexFunc(m.remotes, func(o store.WebRemoteBranch) bool { return o.Repo == r.Repo && o.Branch == r.Branch })
@@ -187,15 +209,12 @@ func (m *Manager) deleteRemoteBranches() {
 // holds, and otherwise says what to do with it:
 //
 //   - No local branch has the name again.
-//   - The host answers, and no open request is from the branch or merges into
-//     it: GitHub closes such a request when the branch goes.
-//   - The branch on origin is exactly at the commit proven merged, or at the
-//     head of a merged request from it whose work is still there (keptIn). Git
-//     checks this again as it deletes (--force-with-lease), so a commit pushed
-//     at the last moment stays.
+//   - The branch on origin is exactly at r.Head, and that commit is proven
+//     merged there now (readRemoteRefs, notMerged). Git checks the commit again
+//     as it deletes (--force-with-lease), so one pushed at the last moment
+//     stays.
 //   - A page has said that uam does this (remoteTold), and the owner did not
 //     turn it off meanwhile.
-//   - It is not the default branch, and that is known.
 //
 // A branch the host has deleted already is no failure. After it, the
 // remote-tracking ref of this branch goes, and of no other.
@@ -206,52 +225,29 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 	}
 	repo := &gitRepo{git: git, top: r.Repo, common: r.Repo} // the refs need no checkout
 	answer := gitAnswer(ctx, repo)
-	exists := func(ref string) bool { _, code := answer("rev-parse", "--verify", "--quiet", ref); return code == 0 }
 	ref, tracking := "refs/heads/"+r.Branch, "refs/remotes/origin/"+r.Branch
-	if exists(ref) {
-		return remoteStays, errors.New("the branch was made again")
+	switch _, code := answer("rev-parse", "--verify", "--quiet", ref); {
+	case code < 0:
+		return remoteFails, errors.New("git did not answer")
+	case code != 1:
+		return remoteStays, errors.New("the branch was made again, or the repository is gone")
 	}
-	def := readDefaultBranch(ctx, r.Repo)
-	if def == "" || def == r.Branch {
-		return remoteStays, errors.New("the default branch is not known, or is this one")
-	}
-	reqs, err := m.requestsOf(ctx, r.Repo, "all", r.Branch, false)
-	if errors.Is(err, errNoAccess) {
+	refs, err := readRemoteRefs(ctx, repo, "origin", []string{r.Branch})
+	switch {
+	case errors.Is(err, errNoAnswer):
+		return remoteFails, err
+	case err != nil:
 		return remoteRefused, err
 	}
-	if err != nil {
-		return remoteFails, err
-	}
-	if i := slices.IndexFunc(reqs, func(q *reviewRequest) bool { return q.state == requestOpen }); i >= 0 {
-		return remoteWaits, errors.New(reqs[i].ref + " is open")
-	}
-	at, err := remoteTip(ctx, r.Repo, ref)
-	if err != nil {
-		return remoteFails, err
-	}
-	if at != "" {
-		if at != r.Head {
-			i := slices.IndexFunc(reqs, func(q *reviewRequest) bool { return q.state == requestMerged && q.head == at })
-			switch {
-			case i < 0 && r.Head != "":
-				return remoteStays, errors.New("it moved after the merge")
-			case i < 0:
-				return remoteWaits, errors.New("not merged")
-			}
-			into, err := keptIn(ctx, repo, def, reqs[i], func(branch string) error { return fetchBranch(ctx, r.Repo, branch) })
-			switch {
-			case err != nil:
-				return remoteFails, err
-			case into == "":
-				return remoteWaits, errors.New("merged into " + reqs[i].base + ", which is gone")
-			}
+	if at := refs.at[r.Branch]; at != "" {
+		switch {
+		case refs.def == r.Branch:
+			return remoteStays, errors.New("it is the default branch")
+		case at != r.Head:
+			return remoteRefused, errors.New("its last commit changed after UAM deleted the branch here")
 		}
-		onTop, err := m.requestsOf(ctx, r.Repo, requestOpen, r.Branch, true)
-		if err != nil {
-			return remoteFails, err
-		}
-		if len(onTop) > 0 {
-			return remoteWaits, errors.New(onTop[0].ref + " merges into it")
+		if why, result := m.notMerged(ctx, refs, r.Branch); why != "" {
+			return result, errors.New(why)
 		}
 		if !m.remoteBranchesGo() {
 			return remoteWaits, errors.New("turned off")
@@ -265,7 +261,7 @@ func (m *Manager) deleteRemoteBranch(ctx context.Context, r store.WebRemoteBranc
 			return remoteFails, err
 		}
 	}
-	if exists(tracking) {
+	if _, code := answer("rev-parse", "--verify", "--quiet", tracking); code == 0 {
 		_, _ = runGitWrite(ctx, r.Repo, nil, "update-ref", "-d", tracking)
 	}
 	return remoteGone, nil
@@ -299,9 +295,9 @@ func pushRefused(out string) string {
 	return cmp.Or(why, "the server does not allow it")
 }
 
-// retryRemoteBranches has the copies that stay for a refusal tried once more, as
-// the owner asks for it. It counts the copies whose turn it is now, and those
-// that went since gone was counted.
+// retryRemoteBranches has the copies that stay tried once more, as the owner
+// asks for it. It counts the copies whose turn it is now, without those that
+// waited for a request or a merge, and those that went since gone was counted.
 func (m *Manager) retryRemoteBranches(gone int) int {
 	if !m.remoteBranchesGo() {
 		return 0
@@ -313,17 +309,11 @@ func (m *Manager) retryRemoteBranches(gone int) int {
 		if r.Refused != "" {
 			m.remotes[i].Refused, m.remotes[i].Tries, m.remotes[i].Next = "", 0, time.Time{}
 		}
-		if !m.remotes[i].Next.After(now) {
+		if !r.Next.After(now) {
 			due++
 		}
 	}
 	return due
-}
-
-// remoteTip is the commit of ref on origin now, "" when it is not there.
-func remoteTip(ctx context.Context, dir, ref string) (string, error) {
-	tips, _, err := lsRemote(ctx, dir, "origin", ref)
-	return tips[ref], err
 }
 
 // lsRemote is what remote itself says now: the commit of each of refs that is

@@ -65,8 +65,8 @@ func TestBranchStaysOnOrigin(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		setup func(t *testing.T, h *shipHost)
-		// later is set when uam looks at it again.
-		later bool
+		// says is why it stays, as Settings has it; "" when it is not to go.
+		says string
 		// undo takes away what holds the branch, which then goes: nothing else
 		// held it.
 		undo func(t *testing.T, h *shipHost)
@@ -78,12 +78,12 @@ func TestBranchStaysOnOrigin(t *testing.T) {
 			h.set(func(h *shipHost) {
 				h.onHost(h.branch, func(dir string) { commitFile(t, dir, "after.txt", "after\n") })
 			})
-		}},
-		"an open request merges into it": {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.onTop = true }) }, later: true,
+		}, says: "its last commit changed"},
+		"an open request merges into it": {setup: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.onTop = true }) }, says: "20 merges into it",
 			undo: func(t *testing.T, h *shipHost) { h.set(func(h *shipHost) { h.onTop = false }) }},
 		"origin refuses": {setup: func(t *testing.T, h *shipHost) {
 			gitIn(t, h.bare, "config", "receive.denyDeletes", "true")
-		}, later: true, undo: func(t *testing.T, h *shipHost) { gitIn(t, h.bare, "config", "receive.denyDeletes", "false") }},
+		}, says: "denying ref deletion", undo: func(t *testing.T, h *shipHost) { gitIn(t, h.bare, "config", "receive.denyDeletes", "false") }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -91,15 +91,13 @@ func TestBranchStaysOnOrigin(t *testing.T) {
 				h.freeze(t)
 				mergedOnHost(t, h)
 				tc.setup(t, h)
-				h.m.settleMerged()
-				waitUntil(t, "removal logged", func() bool { return len(h.m.removedLog()) == 1 })
+				h.putAway()
 				h.m.deleteRemoteBranches()
-				waitUntil(t, "the deletion in flight", h.idleRemotes)
 				if branchExists(t, h.repo, h.branch) || !h.onRemote(h.branch) || !h.tracked(h.branch) || countOf(h.m, "remote_removed") != 0 {
 					t.Fatalf("branch here %v, on origin %v, tracked %v", branchExists(t, h.repo, h.branch), h.onRemote(h.branch), h.tracked(h.branch))
 				}
-				if left := h.remotes(); len(left) > 0 != tc.later {
-					t.Fatalf("still to do = %+v", left)
+				if why := h.list().Remote.Refused; len(why) > 0 != (tc.says != "") || tc.says != "" && !strings.Contains(why[0].Reason, tc.says) {
+					t.Fatalf("said in Settings = %+v", why)
 				}
 				if tc.undo != nil {
 					tc.undo(t, h)
@@ -121,13 +119,16 @@ func keepRemote(t *testing.T, h *shipHost, on bool) {
 	}
 }
 
-// idleRemotes reports that no deletion on origin runs.
-func (h *shipHost) idleRemotes() bool {
-	if !h.m.worktrees.remotes.TryLock() {
-		return false
+// putAway settles h's Thread and removes what is merged, with nothing that
+// runs on behind the test.
+func (h *shipHost) putAway() {
+	h.t.Helper()
+	setSession(h.m, h.id, func(s *webSession) { s.stage = StageSettled })
+	h.m.fetchMerged(false)
+	h.m.removeLandedBranches()
+	if !worktreeGone(h.wt) {
+		h.t.Fatal("the worktree of merged work stayed")
 	}
-	h.m.worktrees.remotes.Unlock()
-	return true
 }
 
 // deleteRemoteBranch says for each doubt what to do with the branch.
@@ -147,14 +148,21 @@ func TestDeleteRemoteBranchRules(t *testing.T) {
 			t.Fatalf("%s: a branch went", what)
 		}
 	}
-	mine := store.WebRemoteBranch{Branch: h.branch}
+	mine := store.WebRemoteBranch{Branch: h.branch, Head: tip}
 	check("a branch that is here again", mine, remoteStays)
 	gitIn(t, h.repo, "worktree", "remove", "--force", h.wt)
 	gitIn(t, h.repo, "branch", "-D", h.branch)
 	check("nothing merged it", mine, remoteWaits)
 	h.set(func(h *shipHost) { h.state = "opened" })
-	check("its request is open", store.WebRemoteBranch{Branch: h.branch, Head: tip}, remoteWaits)
-	h.set(func(h *shipHost) { h.state = "merged" })
+	check("its request is open", mine, remoteWaits)
+	h.set(func(h *shipHost) { h.second, h.hidden = true, true })
+	check("another request is open, which the list of all leaves out", mine, remoteWaits)
+	h.set(func(h *shipHost) { h.second, h.hidden, h.state = false, false, "merged" })
+	h.set(func(h *shipHost) { h.merge(); h.forked = true })
+	check("a fork, whose requests are in the other repository", mine, remoteRefused)
+	h.set(func(h *shipHost) { h.forked = false })
+	check("another commit is known", store.WebRemoteBranch{Branch: h.branch, Head: h.rev("main")}, remoteRefused)
+	check("no commit is known", store.WebRemoteBranch{Branch: h.branch}, remoteRefused)
 	h.set(func(h *shipHost) { h.fail["pr list --repo o/r --base"] = errors.New("offline") })
 	check("the host does not say what merges into it", mine, remoteFails)
 	h.set(func(h *shipHost) { h.fail["pr list"] = errors.New("offline") })
@@ -166,13 +174,16 @@ func TestDeleteRemoteBranchRules(t *testing.T) {
 	gitIn(t, h.repo, "config", "core.sshCommand", ssh)
 	gitIn(t, h.repo, "branch", "-m", "main", "trunk") // main is only on origin now
 	check("the default branch", store.WebRemoteBranch{Branch: "main", Head: h.rev("main")}, remoteStays)
-	gitIn(t, h.repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
-	check("the default branch is not known", mine, remoteStays)
-	gitIn(t, h.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	main := h.rev("main")
+	gitIn(t, h.bare, "update-ref", "--no-deref", "HEAD", main)
+	check("the default branch is not known", mine, remoteRefused)
+	gitIn(t, h.bare, "symbolic-ref", "HEAD", "refs/heads/main")
+	if got, err := h.m.deleteRemoteBranch(t.Context(), store.WebRemoteBranch{Repo: t.TempDir(), Branch: h.branch, Head: tip}); got != remoteStays {
+		t.Fatalf("a repository that is gone = %s (%v)", got, err)
+	}
 	// The host deleted it: only the remote-tracking ref is left.
-	h.set(func(h *shipHost) { h.tip = tip })
 	gitIn(t, h.bare, "branch", "-D", h.branch)
-	if got, err := h.m.deleteRemoteBranch(t.Context(), store.WebRemoteBranch{Repo: common, Branch: h.branch}); got != remoteGone || err != nil || h.tracked(h.branch) {
+	if got, err := h.m.deleteRemoteBranch(t.Context(), store.WebRemoteBranch{Repo: common, Branch: h.branch, Head: tip}); got != remoteGone || err != nil || h.tracked(h.branch) {
 		t.Fatalf("a branch the host deleted = %s, %v, tracked %v", got, err, h.tracked(h.branch))
 	}
 }
@@ -184,13 +195,13 @@ func TestRemoteDeletionIsTriedAgain(t *testing.T) {
 	h := newShipHost(t, true)
 	h.freeze(t)
 	mergedOnHost(t, h)
-	h.m.fetchMerged(false)
+	h.putAway()
 	ssh := gitOutput(t, h.repo, "config", "core.sshCommand")
 	gitIn(t, h.repo, "config", "core.sshCommand", "false")
-	h.m.settleLanded()
-	h.m.removeLandedBranches()
 	h.m.deleteRemoteBranches()
-	waitUntil(t, "the first try", func() bool { left := h.remotes(); return len(left) == 1 && left[0].Tries == 1 })
+	if left := h.remotes(); len(left) != 1 || left[0].Tries != 1 || left[0].Refused != "" {
+		t.Fatalf("after the first try = %+v", left)
+	}
 	tries := func() int {
 		t.Helper()
 		h.m.deleteRemoteBranches()
@@ -226,7 +237,7 @@ func TestRemoteDeletionIsTriedAgain(t *testing.T) {
 	gitIn(t, h.repo, "config", "core.sshCommand", ssh)
 	h.later(remoteKeep / 2)
 	h.m.deleteRemoteBranches()
-	if left := h.remotes(); len(left) != 1 || !strings.Contains(left[0].Refused, "git ls-remote failed") || !h.onRemote(h.branch) {
+	if left := h.remotes(); len(left) != 1 || !strings.Contains(left[0].Refused, "did not answer") || !h.onRemote(h.branch) {
 		t.Fatalf("given up = %+v, on origin %v", left, h.onRemote(h.branch))
 	}
 	if got := h.m.CleanMerged(); got.Remote != 1 {
@@ -248,7 +259,11 @@ func TestDeletedThreadsBranchGoesOnOriginOnceMerged(t *testing.T) {
 	}
 	h.removals()
 	noErr(t, h.m.Delete(h.id))
+	tip := h.rev(h.branch)
 	waitUntil(t, "the branch here to go", func() bool { return !branchExists(t, h.repo, h.branch) && len(h.remotes()) == 1 })
+	if left := h.remotes(); left[0].Head != tip {
+		t.Fatalf("still to do = %+v, want commit %s", left, tip)
+	}
 	h.m.deleteRemoteBranches()
 	if !h.onRemote(h.branch) {
 		t.Fatal("deleted the branch of an open request")
@@ -278,8 +293,7 @@ func TestFindsTheBranchesEarlierVersionsLeft(t *testing.T) {
 	h := newShipHost(t, true)
 	mergedOnHost(t, h)
 	keepRemote(t, h, true)
-	h.m.settleMerged()
-	h.m.removeLandedBranches()
+	h.putAway()
 	h.m.findRemotes()
 	if branchExists(t, h.repo, h.branch) || len(h.remotes()) != 0 {
 		t.Fatalf("branch here %v, still to do %+v", branchExists(t, h.repo, h.branch), h.remotes())
@@ -287,7 +301,7 @@ func TestFindsTheBranchesEarlierVersionsLeft(t *testing.T) {
 	keepRemote(t, h, false)
 	h.m.findRemotes()
 	h.m.findRemotes() // once
-	if left := h.remotes(); len(left) != 1 || left[0].Head != "" {
+	if left := h.remotes(); len(left) != 1 || left[0].Head != h.rev(h.branch) {
 		t.Fatalf("still to do = %+v", left)
 	}
 	h.m.deleteRemoteBranches()
@@ -325,7 +339,8 @@ func TestColleaguesBranchStays(t *testing.T) {
 		s.place, s.stage = &store.WebPlace{Mode: placeWorktree, Branch: "uam/plain"}, StageSettled
 	})
 	// One in the same state that uam did make: only that tells them apart.
-	gitIn(t, h.repo, "branch", "uam/own", "origin/uam/own")
+	gitIn(t, h.repo, "branch", "uam/own", "main")
+	gitIn(t, h.repo, "fetch", "-q", "origin", "uam/own:uam/own")
 	h.m.recordBranch(repoOf(t.Context(), h.repo), "uam/own")
 	h.m.removeLandedBranches()
 	h.m.findRemotes()
@@ -401,8 +416,9 @@ func TestRemoteDeletionStopsWhenTurnedOff(t *testing.T) {
 		h.m.remotes = append(h.m.remotes, store.WebRemoteBranch{Repo: repoOf(t.Context(), h.repo), Branch: name, Head: tip, At: h.clock()})
 	}
 	h.m.madeMu.Unlock()
-	asked := 0
+	asked, second := 0, false
 	h.m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+		second = second || slices.Contains(args, "uam/second")
 		if asked++; asked == 1 {
 			if _, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"keep_remote_branches": true}}); err != nil {
 				t.Error(err)
@@ -411,7 +427,100 @@ func TestRemoteDeletionStopsWhenTurnedOff(t *testing.T) {
 		return h.gh(args)
 	})
 	h.m.deleteRemoteBranches()
-	if !h.onRemote(h.branch) || !h.onRemote("uam/second") || asked > 2 {
+	if !h.onRemote(h.branch) || !h.onRemote("uam/second") || asked == 0 || second {
 		t.Fatalf("on origin %v and %v, asked %d times", h.onRemote(h.branch), h.onRemote("uam/second"), asked)
+	}
+}
+
+// goneHere takes the Thread's worktree and branch away here, as a clean-up
+// does, and is what that leaves to delete on origin.
+func (h *shipHost) goneHere() store.WebRemoteBranch {
+	h.t.Helper()
+	tip := gitOutput(h.t, h.repo, "rev-parse", h.branch)
+	gitIn(h.t, h.repo, "worktree", "remove", "--force", h.wt)
+	gitIn(h.t, h.repo, "branch", "-D", h.branch)
+	return store.WebRemoteBranch{Repo: repoOf(h.t.Context(), h.repo), Branch: h.branch, Head: tip}
+}
+
+// A branch that was proven merged when it went here is proven again, on the
+// remote itself, before it goes there.
+func TestRemoteBranchIsProvenAgainAtItsDeletion(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		setup func(t *testing.T, h *shipHost)
+		want  remoteResult
+		says  string
+	}{
+		"merged, and still so": {setup: mergedOnHost, want: remoteGone},
+		"in the default branch, with no request": {setup: func(t *testing.T, h *shipHost) {
+			h.push("work.txt", "work\n")
+			gitIn(t, h.bare, "update-ref", "refs/heads/main", h.branch)
+			h.set(func(h *shipHost) { h.state = "" })
+		}, want: remoteGone},
+		"the branch it was merged into is gone": {setup: func(t *testing.T, h *shipHost) {
+			gitIn(t, h.repo, "push", "-q", "origin", "main:refs/heads/release")
+			h.set(func(h *shipHost) { h.base = "release" })
+			h.push("work.txt", "work\n")
+			h.set(func(h *shipHost) { h.merge() })
+			gitIn(t, h.repo, "fetch", "-q", "origin")
+			gitIn(t, h.bare, "branch", "-D", "release")
+		}, want: remoteWaits, says: "merged into release"},
+		"the default branch was pushed back": {setup: func(t *testing.T, h *shipHost) {
+			before := h.rev("main")
+			h.push("work.txt", "work\n")
+			h.set(func(h *shipHost) { h.merge() })
+			gitIn(t, h.repo, "fetch", "-q", "origin")
+			gitIn(t, h.bare, "update-ref", "refs/heads/main", before)
+		}, want: remoteWaits, says: "merged into main"},
+		"pushed back, with no request": {setup: func(t *testing.T, h *shipHost) {
+			before := h.rev("main")
+			h.push("work.txt", "work\n")
+			gitIn(t, h.bare, "update-ref", "refs/heads/main", h.branch)
+			gitIn(t, h.repo, "fetch", "-q", "origin")
+			gitIn(t, h.bare, "update-ref", "refs/heads/main", before)
+			h.set(func(h *shipHost) { h.state = "" })
+		}, want: remoteWaits, says: "main does not have its last commit"},
+		"another default branch, which does not have it": {setup: func(t *testing.T, h *shipHost) {
+			gitIn(t, h.bare, "branch", "next", "main")
+			h.push("work.txt", "work\n")
+			gitIn(t, h.bare, "update-ref", "refs/heads/main", h.branch)
+			gitIn(t, h.bare, "symbolic-ref", "HEAD", "refs/heads/next")
+			h.set(func(h *shipHost) { h.state = "" })
+		}, want: remoteWaits, says: "next does not have its last commit"},
+		"a commit since then": {setup: func(t *testing.T, h *shipHost) {
+			mergedOnHost(t, h)
+			h.onHost(h.branch, func(dir string) { commitFile(t, dir, "after.txt", "after\n") })
+		}, want: remoteRefused, says: "its last commit changed"},
+		// Somebody else took the name for work of their own, which is merged too.
+		"the name is a colleague's now": {setup: func(t *testing.T, h *shipHost) {
+			h.push("work.txt", "work\n")
+			h.set(func(h *shipHost) {
+				h.onHost(h.branch, func(dir string) {
+					gitIn(t, dir, "reset", "-q", "--hard", "origin/main")
+					commitFile(t, dir, "theirs.txt", "theirs\n")
+				})
+				h.merge()
+			})
+		}, want: remoteRefused, says: "its last commit changed"},
+		"the push goes to another repository": {setup: func(t *testing.T, h *shipHost) {
+			mergedOnHost(t, h)
+			gitIn(t, h.repo, "remote", "set-url", "--push", "origin", "git@github.com:me/copy.git")
+		}, want: remoteRefused, says: "pushes to another"},
+		"the push goes to two repositories": {setup: func(t *testing.T, h *shipHost) {
+			mergedOnHost(t, h)
+			gitIn(t, h.repo, "remote", "set-url", "--push", "origin", gitOutput(t, h.repo, "remote", "get-url", "origin"))
+			gitIn(t, h.repo, "remote", "set-url", "--add", "--push", "origin", "git@github.com:me/copy.git")
+		}, want: remoteRefused, says: "pushes to another"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bothHosts(t, func(t *testing.T, h *shipHost) {
+				tc.setup(t, h)
+				got, err := h.m.deleteRemoteBranch(t.Context(), h.goneHere())
+				if got != tc.want || h.onRemote(h.branch) == (tc.want == remoteGone) || tc.says != "" && (err == nil || !strings.Contains(err.Error(), tc.says)) {
+					t.Fatalf("%s (%v), on the host %v", got, err, h.onRemote(h.branch))
+				}
+			})
+		})
 	}
 }

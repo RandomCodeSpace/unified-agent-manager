@@ -17,15 +17,15 @@ const DefaultBranchPrefix = "uam/"
 type WebRemoteBranch struct {
 	Repo   string `json:"repo"`
 	Branch string `json:"branch"`
-	// Head is the commit proven merged; "" until the host says so.
+	// Head is the commit that was deleted here. The copy goes only at it.
 	Head string `json:"head,omitempty"`
 	// At is when the branch was deleted here, Tries how often a deletion
 	// failed, and Next when it is due again.
 	At    time.Time `json:"at"`
 	Tries int       `json:"tries,omitempty"`
 	Next  time.Time `json:"next,omitzero"`
-	// Refused is why origin or its host does not let uam delete it. It is then
-	// only tried again when the owner asks.
+	// Refused is why it stays. With no Next it is only tried again when the
+	// owner asks.
 	Refused string `json:"refused,omitempty"`
 }
 

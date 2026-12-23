@@ -499,16 +499,36 @@ func (m *Manager) sweepLoop() {
 		case <-t.C:
 			m.copyStateDaily()
 			m.sweepUploads()
-			// Merged work first: its branch goes too, which the quiet-week
-			// settle would keep.
-			m.settleMerged()
-			m.autoSettle()
-			m.removeLandedBranches()
-			m.kickRemoteBranches()
+			m.kickFinishedWork()
 		case <-h.C:
 			m.sweepMinute()
 		}
 	}
+}
+
+// kickFinishedWork settles merged and quiet Threads and removes the branches
+// and worktrees of merged work, here and on origin, beside sweepLoop: a Git host
+// that does not answer holds nothing else up. One at a time.
+func (m *Manager) kickFinishedWork() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	m.wg.Go(func() {
+		defer log.Recover("finished work", &m.mu)
+		if !m.worktrees.sweeping.TryLock() {
+			return
+		}
+		defer m.worktrees.sweeping.Unlock()
+		// Merged work first: its branch goes too, which the quiet-week
+		// settle would keep.
+		m.settleMerged()
+		m.autoSettle()
+		m.removeLandedBranches()
+		m.findRemotes()
+		m.deleteRemoteBranches()
+	})
 }
 
 // sweepMinute is what sweepLoop does every minute.

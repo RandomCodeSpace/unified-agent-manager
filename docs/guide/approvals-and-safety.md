@@ -218,9 +218,10 @@ the main agent can run `git push <remote> --delete <branch>`, for one or more
 branches. UAM deletes them only if all of this is true for each branch:
 
 - The default branch on the remote has its last commit, or your Git host says that
-  a request with exactly that commit was merged. UAM asks the host for `origin` only.
+  a request with exactly that commit was merged.
 - It is not the default branch.
-- No open request is from it or merges into it, as far as the host answers.
+- Your Git host answers that no open request is from it or merges into it. UAM asks
+  the host of `origin` only, so for another remote you decide.
 - No other Thread works on it.
 
 If one branch does not pass, none is deleted, and the refusal gives the reason. If

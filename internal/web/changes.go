@@ -434,9 +434,10 @@ func (r *gitRepo) status(ctx context.Context) ([]statusEntry, bool, error) {
 }
 
 // statusWith is status with git's --untracked-files as given: "no" leaves out
-// the files git does not track.
-func (r *gitRepo) statusWith(ctx context.Context, untracked string) ([]statusEntry, bool, error) {
-	out, code, stderr, err := runGit(ctx, r.git, r.top, maxStatusBytes+1, "status", "--porcelain=v1", "-z", "--untracked-files="+untracked)
+// the files git does not track. more are other options of git status.
+func (r *gitRepo) statusWith(ctx context.Context, untracked string, more ...string) ([]statusEntry, bool, error) {
+	args := append([]string{"status", "--porcelain=v1", "-z", "--untracked-files=" + untracked}, more...)
+	out, code, stderr, err := runGit(ctx, r.git, r.top, maxStatusBytes+1, args...)
 	if err != nil {
 		return nil, false, err
 	}
