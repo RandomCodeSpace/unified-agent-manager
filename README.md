@@ -89,8 +89,8 @@ tool.</sub>
 <img src="docs/assets/screenshots/changes.png" alt="The Changes panel with the files a Thread changed and the changed lines of one of them, beside the conversation" width="100%">
 
 <sub>The Changes panel shows the files and lines that a Thread changed. Comment
-on a line, or revert a change before you ship it. A Thread can also work on its
-own branch or git worktree. See
+on a line, or revert a change before you ship it. A new Thread starts in its own
+git worktree, so Threads do not disturb each other. See
 [Git and GitLab](docs/guide/git-and-gitlab.md).</sub>
 
 ### And more
@@ -109,6 +109,8 @@ own branch or git worktree. See
   Threads from a shell, cron or CI.
 - **[Ship](docs/guide/git-and-gitlab.md#ship)** takes the work of a Thread to a merged
   pull request or merge request with one click.
+- **[Spec Kit](docs/guide/spec-tools.md)** builds a larger feature from one message:
+  the specification, the plan, the tasks and the code.
 - **[Issues](docs/guide/git-and-gitlab.md#threads-from-open-issues)** of the
   repository can each start a Thread.
 - **[Charts](docs/guide/agents-and-automation.md#charts) and diagrams** are drawn
@@ -123,8 +125,8 @@ own branch or git worktree. See
 ## Good to know
 
 - **Permissions are not a sandbox.** A Thread can do what your user account can
-  do, within the permission mode that you choose. Threads in the same folder
-  can edit the same files. Give them their own worktrees to keep them apart.
+  do, within the permission mode that you choose. Threads that you start in the
+  project folder can edit the same files. In worktrees they stay apart.
 - **Copilot only.** UAM uses GitHub Copilot through its SDK. Custom models also
   go through Copilot.
 - **Sign-in is always required.** UAM listens only on its own machine until
