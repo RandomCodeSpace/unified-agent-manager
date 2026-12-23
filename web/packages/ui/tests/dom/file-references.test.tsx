@@ -528,6 +528,31 @@ test('in a table a file is the same chip, never cut; one that is gone is code wi
   expect(prose.className).not.toContain('min-w-max');
 });
 
+test('a path in the plain text of a table that does not link keeps the break points of the other cells', async () => {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/files/resolve'))
+      return Response.json({ files: [{ path: 'gone/docs/report.md', exists: false, kind: 'unavailable' }] });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  render(
+    <Conversation
+      entries={[
+        {
+          ...items[1],
+          text: '| File | Added |\n| --- | --- |\n| gone/docs/report.md | +42 |\n\nSee gone/docs/report.md.',
+        },
+      ]}
+    />,
+  );
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const cell = within(await screen.findByRole('table')).getAllByRole('cell')[0];
+  expect(cell.textContent).toBe('gone/docs/report.md');
+  expect(cell.querySelectorAll('.path-break > wbr')).toHaveLength(2);
+  // In prose the words stay whole text.
+  expect(document.querySelectorAll('.path-break')).toHaveLength(2);
+});
+
 test('two files under one name in a reply show the shortest tail that tells them apart, on a chip whose fill shows', async () => {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);

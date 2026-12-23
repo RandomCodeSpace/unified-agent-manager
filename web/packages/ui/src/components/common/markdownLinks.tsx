@@ -7,7 +7,7 @@ import { certainFile, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { useFileDemand, useFileReference } from '../FileReferences';
 import { GitLabItemsContext } from '../GitLabStrip';
-import { InTableContext } from '../DataTable';
+import { breakPaths, InTableContext } from '../DataTable';
 import { MdBaseContext, MdContext, SessionContext, SubagentLinkContext, WorkdirContext, textOf } from './codeBlock';
 import { FileLink, InLinkContext, TablePath } from './fileLink';
 import { GitLabMark } from './status';
@@ -208,9 +208,11 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
 export function PathText({ children }: Readonly<{ children?: ReactNode }>) {
   const text = textOf(children) ?? '';
   const workdir = useContext(WorkdirContext);
+  // In a table on a phone, a path that does not link wraps as the plain text of the other cells does.
+  const words = useContext(InTableContext) ? breakPaths(text) : text;
   const file = codeFile(text, workdir, true);
   const { eligible, answer } = useFileReference(file?.path, text, true, true);
-  if (!file) return text;
+  if (!file) return words;
   return (
     <span key={file.path} data-file-reference={eligible ? file.path : undefined} data-exact="">
       {answer ? (
@@ -222,7 +224,7 @@ export function PathText({ children }: Readonly<{ children?: ReactNode }>) {
           project={answer.project}
         />
       ) : (
-        text
+        words
       )}
     </span>
   );

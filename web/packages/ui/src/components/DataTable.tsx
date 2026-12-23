@@ -76,7 +76,7 @@ const PATH_VALUE = /^(?=\S*[A-Za-z])\S*[/\\]\S*$/;
  * A path cell's plain text with a break point after each separator. The break point shows on a phone only (index.css
  * `.path-break`), so a desktop table keeps its paths on one line, and a copied path stays the path.
  */
-const breakPaths = (cell: ReactNode): ReactNode =>
+export const breakPaths = (cell: ReactNode): ReactNode =>
   Children.map(cell, (child) =>
     typeof child === 'string'
       ? child.split(/(?<=[/\\])/).flatMap((part, i) =>
