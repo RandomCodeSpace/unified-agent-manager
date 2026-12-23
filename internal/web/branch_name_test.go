@@ -161,7 +161,10 @@ func TestKeyWordsNameRealMessages(t *testing.T) {
 		"Translate the app into German and French. Extract the strings first, then add a language switcher in the header.":                                         "translate-app-german-french",
 		"You are working on the coffee ordering app. Build the menu page with categories, prices and an add to cart button, following the design in docs/menu.md.": "coffee-ordering-app",
 		"Rename the Task type to Thread everywhere, including the database columns, API fields and docs. Provide a migration.":                                     "rename-task-type-thread",
-		"Check that our terraform for the staging cluster matches what is deployed and list the drift.":                                                            "check-terraform-staging-cluster",
+		"Can you please help me? Fix the login redirect bug.":                                                                                                      "fix-login-redirect-bug",
+		"Hi there, how are you today? The export of large orders fails.":                                                                                           "today-export-large-orders",
+		"Can you please help me with this?": "can-you-please-help",
+		"Check that our terraform for the staging cluster matches what is deployed and list the drift.": "check-terraform-staging-cluster",
 	} {
 		if got := m.workName(t.Context(), project, text, false); got != want {
 			t.Errorf("workName(%q) = %q, want %q", text, got, want)

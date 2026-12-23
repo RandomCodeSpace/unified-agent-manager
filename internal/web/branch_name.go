@@ -96,23 +96,31 @@ func fitName(words []string, maxWords, maxBytes int) string {
 	return b.String()
 }
 
+// splitWords are the words of text that are no part of an address: those
+// that are no filler, and all of them.
+func splitWords(text string) (kept, all []string) {
+	all = nameWords(nameURL.ReplaceAllString(text, " "))
+	return slices.DeleteFunc(slices.Clone(all), func(w string) bool { return fillerWords[w] }), all
+}
+
 // workWords are the words of text that are no filler and no part of an
 // address; all its words when every one is filler.
 func workWords(text string) []string {
-	words := nameWords(nameURL.ReplaceAllString(text, " "))
-	if kept := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return fillerWords[w] }); len(kept) > 0 {
-		return kept
+	kept, all := splitWords(text)
+	if len(kept) == 0 {
+		return all
 	}
-	return words
+	return kept
 }
 
 // keyWords names work from a message without a model: the first maxNameWords
 // work words of its first sentence, or of the whole message when that
-// sentence has fewer than three. "" when text has no ASCII letter or digit.
+// sentence has fewer than three that are no filler. "" when text has no ASCII
+// letter or digit.
 func keyWords(text string) string {
 	words := workWords(text)
 	if end := messageSentence.FindStringIndex(text); end != nil {
-		if first := workWords(text[:end[0]]); len(first) > 2 {
+		if first, _ := splitWords(text[:end[0]]); len(first) > 2 {
 			words = first
 		}
 	}
