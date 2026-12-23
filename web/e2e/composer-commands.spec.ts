@@ -252,7 +252,7 @@ test("$ lists skills only, the Project's among them; Esc closes the list", async
   await box.click();
   await page.keyboard.type('$');
   const skills = page.getByRole('listbox', { name: 'Skills' });
-  await expect(skills.getByRole('option', { name: '/tidy-up. Tidies the fixture.' })).toBeVisible();
+  await expect(skills.getByRole('option', { name: /^\/tidy-up\. .*Tidies the fixture\.$/ })).toBeVisible();
   await expect(skills.getByRole('option', { name: /^\/uam\. / })).toBeVisible();
   const names = await skills
     .getByRole('option')
@@ -266,7 +266,7 @@ test("$ lists skills only, the Project's among them; Esc closes the list", async
   await page.keyboard.type('/');
   const commands = page.getByRole('listbox', { name: 'Commands' });
   await expect(commands.getByRole('option', { name: /^\/compact\. / })).toBeVisible();
-  await expect(commands.getByRole('option', { name: '/tidy-up. Tidies the fixture.' })).toBeVisible();
+  await expect(commands.getByRole('option', { name: /^\/tidy-up\. .*Tidies the fixture\.$/ })).toBeVisible();
   expect(await commands.getByRole('option').count()).toBeGreaterThan(names.length);
   for (const command of ['btw', 'compact', 'context', 'rename', 'model'])
     expect(

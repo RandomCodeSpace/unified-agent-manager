@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { decodePath } from './filePaths';
 import { onSheetsPopstate, settleSheets, writeView } from './sheetHistory';
 import { readJSON, writeJSON } from './storage';
@@ -95,8 +95,15 @@ export function useHashRoute({
   // after another render). Checked after every render, so the flag a navigation set is spent on the render that shows it:
   // an earlier render's effect that lands after the click (a blur the press caused) leaves it alone.
   const writtenHash = useRef<string | null>(null);
+  // The fragment the first view was read from. One that came before the listeners below were there is followed, not
+  // written over: a link opened while the page still starts.
+  const [startHash] = useState(() => window.location.hash);
   useEffect(() => {
     if (writtenHash.current === viewHash) return;
+    if (writtenHash.current === null && window.location.hash !== startHash) {
+      writtenHash.current = viewHash;
+      return;
+    }
     const push = pushViewRef.current;
     pushViewRef.current = false;
     writtenHash.current = viewHash;
@@ -142,9 +149,10 @@ export function useHashRoute({
     settleSheets();
     window.addEventListener('hashchange', onHash);
     window.addEventListener('popstate', onPop);
+    if (window.location.hash !== startHash) onHash();
     return () => {
       window.removeEventListener('hashchange', onHash);
       window.removeEventListener('popstate', onPop);
     };
-  }, []);
+  }, [startHash]);
 }

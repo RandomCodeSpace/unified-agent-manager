@@ -1,6 +1,6 @@
 // The history entries of open sheets on a phone (lib/sheetHistory.ts): Back closes the top one, and a closed one leaves none.
 import { act, cleanup, render } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { onSheetsPopstate, settleSheets, useBackCloses, writeView } from '../../src/lib/sheetHistory';
 import { useHashRoute } from '../../src/lib/useHashRoute';
@@ -275,4 +275,35 @@ test('a step back that never lands ends after a while, and what the view wrote m
   expect(stack[at]).toBe('next');
   writeView(() => history.pushState('after', ''));
   expect(stack).toEqual(['next', 'after']);
+});
+
+test('a link opened while the page still starts shows its Thread, and the first view is not written over it', async () => {
+  const none = vi.fn();
+  const select = vi.fn();
+  const pushView = { current: false };
+  function View() {
+    useHashRoute({
+      pushView,
+      selectedId: null,
+      shownAgent: null,
+      settingsOpen: false,
+      routinesFor: null,
+      newTaskFor: null,
+      select,
+      showSettings: none,
+      showRoutines: none,
+      startTask: none,
+      setAgentView: none,
+    });
+    // After the first render has read the address, before the page listens to it.
+    useLayoutEffect(() => {
+      window.location.hash = '#task=late';
+    }, []);
+    return null;
+  }
+  window.location.hash = '';
+  render(<View />);
+  expect(history.replaceState).not.toHaveBeenCalled();
+  expect(select).toHaveBeenCalledWith('late');
+  await settled();
 });
