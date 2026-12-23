@@ -61,7 +61,9 @@ test('the viewer marks and reverts only the file it has open, after asking, and 
   expect(fs.readFileSync(inner, 'utf8')).toBe('inner one\nINNER TWO\n');
   await viewer.getByRole('button', { name: 'Revert', exact: true }).click();
   await ask.getByRole('button', { name: 'Revert change' }).click();
-  await expect.poll(() => fs.readFileSync(inner, 'utf8')).toBe('inner one\ninner two\n');
+  // git removes the file and writes it again; the question stays open until the revert is answered.
+  await expect(ask).toBeHidden();
+  expect(fs.readFileSync(inner, 'utf8')).toBe('inner one\ninner two\n');
   expect(fs.readFileSync(path.join(workdir, 'index.ts'), 'utf8')).toBe('root one\nroot two\n');
 
   // The owner's file is in no commit and the Thread did not create it: Revert file is not offered, says why, and
