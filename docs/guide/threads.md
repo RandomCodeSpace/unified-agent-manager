@@ -140,7 +140,8 @@ messages does not group them. Subagents stay in the conversation.
 Each row shows the Project and one state above the Thread's title. A Thread
 that waits on you shows **Needs answer**, **Needs permission** or **Error**,
 a running one shows **Working**, and any other shows its state mark and the
-time of its last activity. Hover a row for the full title, its branch and
+time of its last activity. Work, messages and a new title are activity;
+a change of mode, effort or model is not. Hover a row for the full title, its branch and
 the files the Thread changed. While the pointer or focus is in the list,
 and for 10 seconds after, the rows keep their order and only their states
 change. **Pinned** stays at the top, even when
@@ -162,7 +163,7 @@ open one with Enter.
   archived Threads. From three characters, **In conversations** also
   searches Copilot's index. Use a short query of up to eight words.
   All words must match, and the last can be a prefix. Results are
-  limited to 30 Threads.
+  limited to 30 Threads and leave out those already found by name.
 - Right-click or long-press a Thread for actions. **Pin** moves the group
   to **Pinned** and prevents automatic settlement of the pinned Thread. Settling
   or archiving clears the pin. Reopening leaves it unpinned.

@@ -808,7 +808,8 @@ test('a subagent row summarises its current step, its error, or the first line o
   };
   assert.equal(subagentSummary(running, undefined, undefined), '');
   assert.equal(subagentSummary(running, [], undefined), '');
-  assert.equal(subagentSummary(running, [shell], undefined), 'Running: bash npx html-validate templates/');
+  assert.equal(subagentSummary(running, [shell], undefined), 'Running npx html-validate templates/');
+  assert.equal(subagentSummary({ ...running, preview: 'Running: view app.go' }, [shell], undefined), 'Reading app.go');
   assert.equal(
     subagentSummary(running, [shell, { id: 's2', kind: 'reasoning', time: 't', text: 'Grep first.' }], undefined),
     'Thinking…',
@@ -1244,12 +1245,16 @@ test('a subagent says what it does in the words of the live line; a UAM tool and
     'Running: view src/app.go': 'Reading src/app.go',
     'Running: edit src/app.go': 'Editing src/app.go',
     'Running: grep focusEvents': 'Searching focusEvents',
-    'Running: bash npm test': 'Running npm test',
+    'Running: bash npm ci': 'Running npm ci',
+    'Running: bash npm test': 'Running tests npm test',
     'Running: sql select 1': 'Running sql select 1',
     'Running: view': 'Reading view',
-    'Running: uam_publish x': 'Running: UAM Publish x',
+    'Running: uam_publish x': 'Running UAM Publish x',
     'Thinking…': 'Thinking…',
     'Needs permission: bash': 'Needs permission: bash',
   };
-  assert.deepEqual(Object.keys(lines).map(doingLine), Object.values(lines));
+  assert.deepEqual(
+    Object.keys(lines).map((line) => uamCallText(doingLine(line))),
+    Object.values(lines),
+  );
 });

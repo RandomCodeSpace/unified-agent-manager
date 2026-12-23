@@ -73,7 +73,7 @@ describe('the live line', () => {
     );
     expect(liveLine(command, false)).toEqual({
       mark: 'ring',
-      phase: 'Running go test ./internal/vterm/...',
+      phase: 'Running tests go test ./internal/vterm/...',
       since: ago(41),
     });
     const reads = task(
@@ -187,7 +187,7 @@ describe('the live line', () => {
     expect(liveLine(session, false)).toEqual({ mark: 'subagents', phase: 'Waiting on 1 subagent' });
     // A running call of the main agent's own is its work.
     expect(liveLine({ ...session, items: [...session.items, tool('m', 'bash')] }, false)?.phase).toBe(
-      'Running go test ./...',
+      'Running tests go test ./...',
     );
   });
 

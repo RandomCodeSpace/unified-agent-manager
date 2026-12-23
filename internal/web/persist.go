@@ -48,16 +48,11 @@ func (m *Manager) changedLocked(s *webSession, before SessionSummary) {
 	if m.binary != nil {
 		m.binary.nudge()
 	}
-	// updated_at is Task activity, which is what the durable part records:
-	// turn state (including waiting for input), detail, name, title, model
-	// and the last submission. Queue changes are activity too. A viewer
-	// opening the conversation (open, starting) and provider capability or
-	// catalog changes are not, nor is the outcome line, which only follows
-	// the turn state.
-	worded := key
-	worded.outcome = s.persisted.outcome
-	worded.place = s.persisted.place // the branch taking the title is not activity either
-	if durable && worded != s.persisted || queue {
+	// updated_at is Task activity: turn state (including waiting for input),
+	// detail, name, title, stage and the last submission. Queue changes are
+	// activity too. A viewer opening the conversation (open, starting) and
+	// provider capability or catalog changes are not.
+	if key.activity() != s.persisted.activity() || queue {
 		s.updatedAt = m.now()
 	}
 	if m.sessions[s.id] != s {

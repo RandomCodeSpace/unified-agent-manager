@@ -108,6 +108,8 @@ type TaskDialog = { kind: 'delete' | 'close'; id: string } | null;
 
 /** Below this the Changes sheet covers the column, and the sidebar starts collapsed to its rail. Phones use a drawer instead of the sidebar (PHONE). */
 const NARROW = '(max-width: 959px)';
+/** A window too low for the changed files above an open change (a 1280x600 laptop screen). */
+const LOW = '(height < 700px)';
 /** Below this an opened sidebar lays over the rail and the content instead of taking a column. */
 const SIDEBAR_OVER = '(max-width: 759px)';
 
@@ -149,6 +151,7 @@ export default function App() {
       auth === 'in' && state.connection === 'connected' ? state.detail && recentProjection(state.detail) : null;
   }, [auth, state.connection, state.detail]);
   const narrow = useMedia(NARROW);
+  const low = useMedia(LOW);
   const phone = useMedia(PHONE);
   const over = useMedia(SIDEBAR_OVER) && !phone;
   const [notice, setNotice] = useState<string | null>(null);
@@ -261,7 +264,7 @@ export default function App() {
 
   useTypeToCompose(auth);
 
-  const { sheetOpen, setSheetOpen, onSheet, expanded, setExpanded } = useChangesSheet(narrow);
+  const { sheetOpen, setSheetOpen, onSheet, expanded, expand } = useChangesSheet(narrow, low);
 
   // Settings or Routines over the selected Task: the owner is not looking at it, as if the page were hidden.
   const viewOpen = settingsOpen || !!routinesFor;
@@ -1056,7 +1059,7 @@ export default function App() {
           }}
           sheetOpen={sheetOpen}
           expanded={expanded}
-          onExpand={narrow ? undefined : setExpanded}
+          onExpand={narrow ? undefined : expand}
           sidePanelInline={sheetInline}
           onSheet={onSheet}
           changesRequest={changesRequest}

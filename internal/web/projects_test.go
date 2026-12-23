@@ -564,6 +564,55 @@ func TestRestartAndViewingKeepUpdatedAt(t *testing.T) {
 	}
 }
 
+// The owner's settings of a Task are no activity: changing them leaves its
+// place and time in the Thread list. Its title and its work move it.
+func TestSettingsKeepUpdatedAt(t *testing.T) {
+	t.Parallel()
+	st := openTestStore(t)
+	id := mustUUID(t)
+	seedWebRecord(t, st, id, "conv_known", StateCompleted)
+	rec, _ := loadRecord(t, st, "fake", id)
+	stored := rec.Web.UpdatedAt
+	prov := agenttest.NewProvider("fake", allCaps)
+	prov.SetModels([]agentapi.Model{{ID: "auto", Name: "Auto"}, {ID: "deep", Name: "Deep", Efforts: []string{"low", "high"}}}, nil)
+	prov.AddConversation("conv_known", nil)
+	m := startManager(t, st, prov)
+	<-m.RefreshModels()
+	noErr(t, m.View(context.Background(), id))
+	later := stored.Add(time.Hour)
+	setNow(m, later)
+	for _, change := range []struct {
+		name string
+		do   func() (SessionSummary, error)
+	}{
+		{"mode", func() (SessionSummary, error) { return m.SetMode(id, "yolo") }},
+		{"model", func() (SessionSummary, error) { return m.SetModel(id, setting("deep"), nil, nil) }},
+		{"effort", func() (SessionSummary, error) { return m.SetModel(id, nil, setting("high"), nil) }},
+		{"budget", func() (SessionSummary, error) { return m.SetBudget(id, 5, 0) }},
+	} {
+		got, err := change.do()
+		noErr(t, err)
+		if !got.UpdatedAt.Equal(stored) {
+			t.Fatalf("updated_at after a change of %s = %s, stored %s", change.name, got.UpdatedAt, stored)
+		}
+	}
+	d := detail(t, m, id)
+	if d.Mode != "yolo" || d.Model != "deep" || d.Effort != "high" || d.Budget == nil {
+		t.Fatalf("settings not applied: %+v", d.SessionSummary)
+	}
+	if err := m.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := loadRecord(t, st, "fake", id); rec.Web.Model != "deep" || !rec.Web.UpdatedAt.Equal(stored) {
+		t.Fatalf("stored model %q updated_at %s, want deep at %s", rec.Web.Model, rec.Web.UpdatedAt, stored)
+	}
+	got, err := m.Rename(id, "A new title")
+	noErr(t, err)
+	if !got.UpdatedAt.Equal(later) {
+		t.Fatalf("updated_at after a rename = %s, want %s", got.UpdatedAt, later)
+	}
+}
+
 func TestModelCatalogValidationAndRefresh(t *testing.T) {
 	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)

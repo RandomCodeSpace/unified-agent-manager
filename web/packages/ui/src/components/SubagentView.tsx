@@ -1,6 +1,7 @@
 import { ArrowLeft, ChevronRight, Ellipsis, Square, Workflow } from 'lucide-react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { taskName, type Badge, type SessionDetail, type Subagent } from '../api';
+import { cn } from '../lib/cn';
 import { awaitsUser } from '../lib/transcript';
 import { subagentName as agentName } from '../lib/subagents';
 import { BAR_ROW, BAR_BOX, ProjectBadge, STATE_LABELS, useMedia } from './common';
@@ -29,8 +30,10 @@ const threadName = (session: SessionDetail) => taskName(session) || 'this thread
 /** One glyph for every subagent level, in the trail's 16px identity box. */
 const AgentGlyph = () => <Workflow aria-hidden="true" className="size-4 shrink-0 text-muted" />;
 const SEP = <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />;
+/** A level above gives way first, down to its glyph: the name of the subagent on screen is the one to read. */
+const YIELD = 'min-w-7 shrink-999';
 /** A crumb: a ghost `sm` Button, kept to its 6px inset and the `ui` regular weight. */
-const CRUMB = 'flex min-w-0 justify-start px-1.5 font-normal pointer-coarse:min-h-11';
+const CRUMB = `flex justify-start overflow-hidden px-1.5 font-normal pointer-coarse:min-h-11 ${YIELD}`;
 
 /** Back to the Thread at the spawn point: the outermost spawner's call is in the Thread's conversation (Task `locate`). */
 function useBack(s: Subagent, onBack: () => void): () => void {
@@ -100,11 +103,11 @@ export function SubagentBar({
               <Tip label={`Back to ${name}, where it was spawned`}>
                 <Button variant="ghost" size="sm" className={CRUMB} onClick={back}>
                   {badge && <ProjectBadge badge={badge} />}
-                  <span className="max-w-64 truncate">{name}</span>
+                  <span className="min-w-0 max-w-64 truncate">{name}</span>
                 </Button>
               </Tip>
               {chain.map((a) => (
-                <span key={a.id} className="flex min-w-0 items-center gap-1">
+                <span key={a.id} className={cn('flex items-center gap-1', YIELD, 'min-w-11')}>
                   {SEP}
                   <Button
                     variant="ghost"
@@ -114,7 +117,7 @@ export function SubagentBar({
                     onClick={() => actions.show(a.id)}
                   >
                     <AgentGlyph />
-                    <span className="max-w-48 truncate">{agentName(a)}</span>
+                    <span className="min-w-0 max-w-48 truncate">{agentName(a)}</span>
                   </Button>
                 </span>
               ))}

@@ -2,6 +2,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as data from '../../src/mock/data';
+import { agentNow } from '../../src/components/transcript/liveLine';
 import { PHONE } from '../../src/components/ui/dialog';
 import { openMenu, openTool, renderApp, sidebar, wide } from './render';
 
@@ -92,6 +93,15 @@ test('a subagent waiting on the owner reads as the Thread does: Needs permission
   window.location.hash = '#task=t8&agent=a2';
   await transcript('Check contrast of the theme tokens');
   expect(within(screen.getByRole('group', { name: 'State: Running' })).getByText('Running')).toBeTruthy();
+});
+
+test("a subagent's live line splits its row's words: the verb, the command or file, a wait on the owner, UAM's own tools whole", () => {
+  expect(agentNow('')).toBeNull();
+  expect(agentNow('Thinking…')).toEqual({ verb: 'Thinking', tone: 'activity' });
+  expect(agentNow('Reading app.go')).toEqual({ verb: 'Reading', detail: 'app.go', mono: true, tone: 'activity' });
+  expect(agentNow('Running tests npm test')).toMatchObject({ verb: 'Running tests', detail: 'npm test' });
+  expect(agentNow('Running uam_publish x')).toEqual({ verb: 'Running UAM Publish x', tone: 'activity' });
+  expect(agentNow('Needs permission: bash')).toEqual({ verb: 'Needs permission: bash', tone: 'attention' });
 });
 
 test('Tools → Agent copies the agent ID', async () => {

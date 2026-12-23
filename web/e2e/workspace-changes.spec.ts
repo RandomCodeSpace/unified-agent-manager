@@ -173,3 +173,58 @@ test('a file the Thread committed stays in Changes, and the filters split commit
   await expect(changeRow(panel, 'c1.txt')).toBeVisible();
   await expect(changeRow(panel, 'c2.txt')).toBeVisible();
 });
+
+test("in a low window Changes opens expanded, and the owner's own choice there wins", async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const text = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join('\n');
+  model.toolRound(
+    'write a long file',
+    [{ id: 'call_long', name: 'create', arguments: { path: path.join(workdir, 'long.txt'), file_text: `${text}\n` } }],
+    'Long file written.',
+  );
+  await startThread(page, project, 'write a long file');
+  await allowEach(page, 1);
+  await expect(conversation(page).getByText('Long file written.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const panel = page.getByRole('complementary', { name: 'Changes' });
+  const openChanges = async () => {
+    await page
+      .getByRole('complementary', { name: 'Work' })
+      .getByRole('button', { name: /^Open changes/ })
+      .click();
+    await expect(panel.getByRole('region', { name: 'long.txt' })).toContainText('line 60');
+  };
+  const diffHeight = () =>
+    panel
+      .getByRole('region', { name: 'long.txt' })
+      .evaluate((el) =>
+        Math.round(Math.min(el.getBoundingClientRect().bottom, innerHeight) - el.getBoundingClientRect().top),
+      );
+
+  await openChanges();
+  await expect(panel.getByRole('button', { name: 'Back to thread' })).toBeVisible();
+  expect(await diffHeight()).toBeGreaterThan(450);
+  await panel.getByRole('button', { name: 'Close changes' }).click();
+  await expect(panel).toHaveCount(0);
+
+  // Closing it is no choice; Back to thread is one, and holds the next time.
+  await openChanges();
+  await panel.getByRole('button', { name: 'Back to thread' }).click();
+  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
+  await expect(conversation(page).getByText('Long file written.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Close changes' }).click();
+  await expect(panel).toHaveCount(0);
+  await openChanges();
+  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close changes' }).click();
+
+  // A window with the height for both opens it beside the conversation, as before.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openChanges();
+  await expect(panel.getByRole('button', { name: 'Expand changes' })).toBeVisible();
+});

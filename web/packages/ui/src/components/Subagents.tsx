@@ -761,7 +761,7 @@ export const SubagentRow = memo(function SubagentRow({
             )}
             title={onOpen ? undefined : text}
           >
-            {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running:')} /> : uamText(text)}
+            {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running ')} /> : uamText(text)}
           </span>
         )}
         {runs && <Blocks items={[{ key: 'runs', tone: 'none', label: runs, title: runs }]} />}

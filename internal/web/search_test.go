@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,34 @@ func TestSearchThreads(t *testing.T) {
 	}
 	if got, _ := m.SearchThreads(t.Context(), `lunch)*`); len(got.Hits) != 1 || got.Hits[0].ThreadID != b.ID {
 		t.Fatalf("lunch = %+v", got)
+	}
+}
+
+// A passage is Markdown; what a search shows of it is plain text, the matched
+// words still marked.
+func TestSnippetDropsMarkdown(t *testing.T) {
+	for in, want := range map[string]string{
+		"## The \x02redraw\x03\n\n- **Fixed** the \x02redraw\x03 test":        "The [redraw] Fixed the [redraw] test",
+		"…## Cause\n> - [x] ran `go test ./...` *twice*":                      "…Cause ran go test ./... twice",
+		"see [the **\x02redraw\x03** notes](docs/redraw.md), ~~old~~":         "see the [redraw] notes, old",
+		"**\x02redraw\x03** and ![shot](a.png \"t\") and [cut](https://exam…": "[redraw] and shot and cut",
+		"```go\nx := a * b * c\n```\nin snake_case_name 2 * 3 * 4":            "x := a * b * c in snake_case_name 2 * 3 * 4",
+		"| Test | Result |\n| --- | :-: |\n| \x02redraw\x03 | ok |":           "Test | Result [redraw] | ok",
+		"glob `internal/**/*.go` and **bold**, a - b":                         "glob internal/**/*.go and bold, a - b",
+		"cut `code **here":           "cut code **here",
+		"1. First\n* * *\n2. Second": "1. First 2. Second",
+	} {
+		var got strings.Builder
+		for _, p := range snippetParts(in) {
+			if p.Match {
+				got.WriteString("[" + p.Text + "]")
+			} else {
+				got.WriteString(p.Text)
+			}
+		}
+		if got.String() != want {
+			t.Errorf("snippet of %q\n got %q\nwant %q", in, got.String(), want)
+		}
 	}
 }
 

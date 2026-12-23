@@ -33,6 +33,7 @@ export {
   READ_TOOLS,
   doing,
   doingLine,
+  stepWords,
   toolKind,
   toolLabel,
   uamCallParts,

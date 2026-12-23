@@ -1427,9 +1427,13 @@ const CONVERSATION_QUERY = 3;
 
 /**
  * The Threads whose conversation holds the search words, under the name matches: the Copilot CLI's own index, read
- * once typing pauses, and the previous read is cancelled.
+ * once typing pauses, and the previous read is cancelled. A Thread `listed` there is not listed again.
  */
-function ConversationHits({ query, sessions }: Readonly<{ query: string; sessions: SessionSummary[] }>) {
+function ConversationHits({
+  query,
+  sessions,
+  listed,
+}: Readonly<{ query: string; sessions: SessionSummary[]; listed: ReadonlySet<string> }>) {
   const api = useApi();
   const a = useTaskActions();
   const q = query.trim();
@@ -1453,7 +1457,9 @@ function ConversationHits({ query, sessions }: Readonly<{ query: string; session
   if (q.length < CONVERSATION_QUERY) return null;
   const shown = result?.q === q ? result : null;
   const byId = new Map(sessions.map((s) => [s.id, s]));
-  const hits = shown?.data?.hits.filter((h) => byId.has(h.thread_id)) ?? [];
+  const found = shown?.data?.hits.filter((h) => byId.has(h.thread_id)) ?? [];
+  const hits = found.filter((h) => !listed.has(h.thread_id));
+  if (found.length > 0 && hits.length === 0) return null;
   let note = '';
   if (!shown) note = 'Searching conversations…';
   else if (shown.error) note = shown.error;
@@ -2188,6 +2194,7 @@ export const Sidebar = memo(function Sidebar({
   }
 
   // The search, spotlight-style: the names that match (cut at SPOTLIGHT_CAP), then the conversations that hold the words.
+  const named = searching ? matches.slice(0, SPOTLIGHT_CAP).map((r) => r.task) : [];
   const spotlightBody = searching && (
     <>
       <h2 className="px-2 py-2 text-caption font-medium text-muted" aria-live="polite">
@@ -2195,10 +2202,7 @@ export const Sidebar = memo(function Sidebar({
       </h2>
       <ThreadLists
         label="Matching threads"
-        sections={threadTree(
-          matches.slice(0, SPOTLIGHT_CAP).map((r) => r.task),
-          context,
-        )}
+        sections={threadTree(named, context)}
         render={renderThread}
         selectedId={selectedId}
         hasNews={hasNews}
@@ -2206,6 +2210,7 @@ export const Sidebar = memo(function Sidebar({
       <ConversationHits
         query={query}
         sessions={chosen ? sessions.filter((s) => s.project_id === chosen.id) : sessions}
+        listed={new Set(named.map((s) => s.id))}
       />
     </>
   );

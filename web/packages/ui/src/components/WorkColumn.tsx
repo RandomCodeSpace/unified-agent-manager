@@ -44,7 +44,7 @@ import {
 import { cn } from '../lib/cn';
 import { fusionStep, phaseCaption, phaseStatus } from '../lib/fusion';
 import { SPEC_TOOL_LABEL, headerWords } from '../lib/spec';
-import { doingLine, formatMs } from '../lib/transcript';
+import { formatMs, uamCallText } from '../lib/transcript';
 import { readJSON, writeJSON } from '../lib/storage';
 import { backgroundCommands, commandRunning, subagentName, type BackgroundCommand } from '../lib/subagents';
 import {
@@ -523,7 +523,7 @@ function SubagentLine({ s, id }: Readonly<{ s: Subagent; id: string }>) {
   const words = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
   return words ? (
     <span id={id} className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
-      {doingLine(words)}
+      {uamCallText(words)}
     </span>
   ) : null;
 }

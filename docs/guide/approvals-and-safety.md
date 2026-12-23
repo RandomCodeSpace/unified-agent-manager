@@ -44,8 +44,9 @@ when offered, or type your own answer. Typing replaces your selection
 and selecting replaces your text. Double-clicking an option confirms it,
 as **Answer** does. **Decline** dismisses the question. Each option is one
 line: its name, then what it does in muted text. A recommended option
-says **Recommended** there. The question takes at most 40% of the
-window (half on a phone); more options scroll inside it. While a question
+says **Recommended** there. The question takes the height it needs, but
+leaves a part of the conversation and the answer row in view; more
+options scroll inside it. While a question
 waits, **Stop** is in the **More actions** menu beside **Decline**.
 Your previous draft returns when the question is settled. When Copilot
 accepts images for the question, you can attach images to your answer or

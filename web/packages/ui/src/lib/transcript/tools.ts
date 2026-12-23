@@ -395,30 +395,40 @@ export function completedChanges(items: readonly Item[]): number {
   return n;
 }
 
-/** What a local tool does now, in the live line's words: "Reading app.go", "Editing …", "Searching …", "Running npm test", else "Running <tool> <argument>". */
-export function doing(name: string, arg = ''): string {
+/** A command that runs tests: its step says "Running tests". */
+const TESTS =
+  /(?:^|[\s/])(?:test|tests|pytest|jest|vitest|mocha|rspec|phpunit|ctest)(?:\s|$)|\b(?:go|cargo|npm|pnpm|yarn|bun|dotnet|mvn|gradle) (?:run )?test\b/i;
+
+/** What a local tool does now and to what, the same wherever a step is named: "Reading" app.go, "Editing", "Searching", "Running" npm ci, "Running tests" npm test, else "Running" <tool> <argument>. */
+export function stepWords(name: string, arg = ''): { verb: string; what: string } {
   const what = arg || name;
-  if (READ_TOOLS.has(name.toLowerCase())) return `Reading ${what}`;
+  if (READ_TOOLS.has(name.toLowerCase())) return { verb: 'Reading', what };
   switch (toolKind(name)) {
     case 'file':
-      return `Editing ${what}`;
+      return { verb: 'Editing', what };
     case 'search':
-      return `Searching ${what}`;
+      return { verb: 'Searching', what };
     case 'command':
-      return `Running ${what}`;
+      return { verb: TESTS.test(arg) ? 'Running tests' : 'Running', what };
   }
-  return `Running ${[name, arg].filter(Boolean).join(' ')}`;
+  return { verb: 'Running', what: [name, arg].filter(Boolean).join(' ') };
 }
 
-/** A subagent's line ("Running: view app.go") in the live line's words ("Reading app.go"); any other line as it is. */
+/** `stepWords` as one line. */
+export function doing(name: string, arg = ''): string {
+  const { verb, what } = stepWords(name, arg);
+  return `${verb} ${what}`;
+}
+
+/** The service's line for a running subagent ("Running: view app.go") in a step's words ("Reading app.go"); any other line as it is. */
 export function doingLine(line: string): string {
   const m = /^Running: (\S+)(?: (.+))?$/s.exec(line);
-  return m && !uamToolWord(m[1], m[2]) ? doing(m[1], m[2]) : uamCallText(line);
+  return m ? doing(m[1], m[2]) : line;
 }
 
 /**
  * The line under a subagent's name in its row. Running: its current step from its own latest
- * item, which the browser holds only once its transcript was opened ("Running: bash npm test",
+ * item, which the browser holds only once its transcript was opened ("Running tests npm test",
  * "Thinking…"), else nothing. Failed or stopped: its error, when it has one. Otherwise the first
  * plain-text line of its own result: the provider report, never a generated summary; with no
  * report, the completion receipt the service previews for it.
@@ -429,13 +439,12 @@ export function subagentSummary(
   parent: ToolCall | undefined,
 ): string {
   if (subagent.status === 'running') {
-    if (subagent.preview) return subagent.preview;
+    if (subagent.preview) return doingLine(subagent.preview);
     const last = items?.at(-1);
     if (last?.kind === 'reasoning') return 'Thinking…';
     if (last?.kind === 'tool') {
       const { name, arg } = toolLabel(last.tool);
-      const call = arg ? `${name} ${arg}` : name;
-      return `Running: ${call}`;
+      return doing(name, arg);
     }
     return '';
   }
