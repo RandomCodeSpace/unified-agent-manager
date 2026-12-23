@@ -261,7 +261,9 @@ export interface TurnChanges {
 export interface TurnWoke {
   thread: string;
   name?: string;
-  end: 'finished' | 'settled' | 'archived' | 'not created';
+  end: 'finished' | 'settled' | 'archived' | 'not created' | 'no answer';
+  /** Why a message to the Thread got no answer. */
+  why?: string;
 }
 /** The failed pipeline a uam turn sent back to its Thread (store.TurnCI): `pipeline` is the host's number ("#4182"); `round` of `of` counts the rounds since the owner's last message. A review round has `ref` (the pull or merge request, "pull request #12") and `comments`, the review comments it sent, instead. A Ship's round has `ref`, the rounds and `why`, what keeps the request from merging ("conflicts with main"). */
 export interface TurnCI {

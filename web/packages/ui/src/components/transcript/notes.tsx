@@ -1,10 +1,12 @@
 // uam's notes to the agent in the conversation: about started Threads, edited files and drawings, a resume, and the check gate.
 import { useContext, useState } from 'react';
 import { cn } from '../../lib/cn';
+import { threadArrival, unquote } from '../../lib/transcript';
 import { FileRef, Markdown, Summary } from '../common';
 import { useTaskActions } from '../taskActions';
 import { Button } from '../ui/button';
 import { Uam } from '../ui/uam';
+import { ThreadLine } from './arrivals';
 import { CardedThreads } from './shared';
 
 /**
@@ -43,8 +45,9 @@ export const noteParts = (text: string) =>
     .split(NOTE_START)
     .map((part) => part.trim())
     .filter(Boolean);
-/** A started Thread's note whose Thread has a card. */
-export const cardedNote = (part: string, carded: ReadonlySet<string>) => carded.has(THREAD_NOTE.exec(part)?.[2] ?? '');
+/** A note of a started Thread's question or answer whose Thread has a card. Its end is news, and has its line beside the card. */
+export const cardedNote = (part: string, carded: ReadonlySet<string>) =>
+  !threadArrival(part) && carded.has(THREAD_NOTE.exec(part)?.[2] ?? '');
 
 /** The Copilot CLI's warning after a resume found tool calls with no result (a `session.warning`, as noticeText words it). */
 export const RESUME_WARNING = /^Warning: (\d+) tool call\(s\) had no recorded result at resume\./;
@@ -126,22 +129,13 @@ export function CheckGateNote({ text, className }: Readonly<{ text: string; clas
   );
 }
 
-/** A Go-quoted name as written, when it is not also a JSON string. */
-function unquote(raw: string): string {
-  try {
-    return JSON.parse(`"${raw}"`) as string;
-  } catch {
-    return raw;
-  }
-}
-
 /**
  * uam's notes to the agent, one line each: Threads this one started and running Threads that
  * edited a file link to the Thread; a drawing the owner edited shows only its file. The agent gets
- * the started Threads' replies and the drawings' change lists; the transcript does not repeat
- * them. A started Thread with a card (ChildCard) has no line here. Other notes show as other notices do.
+ * the drawings' change lists; the transcript does not repeat them. A Thread's end has its line
+ * (ThreadLine); what else a started Thread with a card (ChildCard) says is on the card alone. Other notes show as other notices do.
  */
-export function UamNotes({ text, className }: Readonly<{ text: string; className?: string }>) {
+export function UamNotes({ text, at, className }: Readonly<{ text: string; at: string; className?: string }>) {
   const actions = useTaskActions();
   const carded = useContext(CardedThreads);
   const thread = (name: string, id: string) => (
@@ -158,6 +152,8 @@ export function UamNotes({ text, className }: Readonly<{ text: string; className
       {noteParts(text)
         .filter((part) => !cardedNote(part, carded))
         .map((part, index) => {
+          const arrival = threadArrival(part);
+          if (arrival) return <ThreadLine key={index} arrival={arrival} at={at} />;
           const ended = THREAD_NOTE.exec(part);
           if (ended)
             return (

@@ -61,6 +61,7 @@ import { terminalMock } from './terminal';
 import { assistMock } from './assist';
 import {
   budgetTasks,
+  talkTasks,
   secretTask,
   manyTasks,
   perfTask,
@@ -452,6 +453,9 @@ export function install(): {
   }
   if (new URLSearchParams(window.location.search).has('budget'))
     st.tasks.push(...budgetTasks(st.projects.find((p) => p.id === 'p1')!.dir));
+  // `?mock&talk`: a Thread where news of subagents and other Threads arrives.
+  if (new URLSearchParams(window.location.search).has('talk'))
+    st.tasks.push(...talkTasks(st.projects.find((p) => p.id === 'p1')!.dir));
   // `?mock&secret=token` (or `git`, `host`) adds Thread t-secret, whose command waits for a value from the owner.
   const secret = new URLSearchParams(window.location.search).get('secret');
   if (secret !== null) st.tasks.push(secretTask(st.projects.find((p) => p.id === 'p1')!.dir, secret));

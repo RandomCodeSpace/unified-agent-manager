@@ -11,15 +11,19 @@ import {
   showTurnEnd,
   promptBefore,
   timingForTurn,
+  readBefore,
+  threadArrival,
   turnWithFollowUps,
   type Entry,
+  type ThreadArrival,
 } from '../lib/transcript';
 import { cn } from '../lib/cn';
 import { ACTION_PREFIX } from '../lib/surface';
 import { isRealUserTurn, turnState } from '../lib/turnState';
 import { SessionContext, WorkdirContext } from './common';
 import { useSubagentReplies } from './Subagents';
-import { CICaption, UamPromptCaption, WakeCaption, type UamPromptTurn } from './transcript/captions';
+import { WakeLines } from './transcript/arrivals';
+import { CICaption, UamPromptCaption, type UamPromptTurn } from './transcript/captions';
 import { ChildCard } from './transcript/childThread';
 import { CHECK_GATE_PROMPT, RESUME_WARNING, UAM_NOTES, cardedNote, noteParts } from './transcript/notes';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
@@ -338,8 +342,30 @@ export const Transcript = memo(function Transcript({
     }
     group = [];
   };
-  mergeByTime(items, [...loose, ...questions]).forEach((entry) => {
+  const flow = mergeByTime(items, [...loose, ...questions]);
+  // What is left of a notice whose news stands above its turn (WakeLines), by its item.
+  const lifted = new Map<string, string>();
+  flow.forEach((given, at) => {
+    const left = given.item && lifted.get(given.item.id);
+    if (left === '') return;
+    const entry = left ? { ...given, item: { ...given.item!, text: left } } : given;
     if (!entry.item || !isRealUserTurn(entry.item)) {
+      if (entry.item?.subagent_end) {
+        if (
+          readBefore(
+            entry.item,
+            group.flatMap((e) => e.item ?? []),
+            subagents,
+          )
+        )
+          return;
+        // Ends with nothing between them came together: one line.
+        const last = group.at(-1)?.item;
+        if (last?.subagent_end) {
+          group[group.length - 1] = { item: { ...last, together: [...(last.together ?? [last]), entry.item] } };
+          return;
+        }
+      }
       // A notice of nothing but notes the cards show is no row, under any turn.
       if (
         entry.item?.kind === 'notice' &&
@@ -393,8 +419,26 @@ export const Transcript = memo(function Transcript({
     }
     const woke = wakes.get(entry.item.id);
     if (woke) {
+      const notes: ThreadArrival[] = [];
+      for (const { item } of flow.slice(at + 1)) {
+        if (item && isRealUserTurn(item)) break;
+        if (item?.kind !== 'notice' || !UAM_NOTES.test(item.text ?? '')) continue;
+        const parts = noteParts(item.text ?? '');
+        const kept = parts.filter((part) => {
+          const news = threadArrival(part);
+          const here = !!news && !!woke.woke?.some((w) => w.thread === news.id);
+          if (here) notes.push(news);
+          return !here;
+        });
+        if (kept.length < parts.length) lifted.set(item.id, kept.join('\n'));
+      }
       out.push(
-        <WakeCaption key={`wake-${entry.item.id}`} timing={woke} className={cn(arrival(entry.item.id), TURN_START)} />,
+        <WakeLines
+          key={`wake-${entry.item.id}`}
+          timing={woke}
+          notes={notes}
+          className={cn(arrival(entry.item.id), TURN_START)}
+        />,
       );
       return;
     }

@@ -69,7 +69,7 @@ describe('messages', () => {
   test.each([
     ['as sent', (s: string) => s],
     ['from the journal', (s: string) => s.replaceAll('\n', ' ')],
-  ])('uam notes link the thread and leave replies and drawing changes to the agent (%s)', (_, form) => {
+  ])('uam notes link the thread and leave drawing changes to the agent (%s)', (_, form) => {
     const select = vi.fn();
     const items: Item[] = [
       { id: 'u', kind: 'user', time: '2026-10-09T00:00:00Z', text: 'Split the work' },
@@ -90,9 +90,10 @@ describe('messages', () => {
         />
       </TaskActionsContext.Provider>,
     );
-    expect(view.queryByText(/Raw child reply|second paragraph|Re-read it first|renamed|uam_diagram_read/)).toBeNull();
-    expect(view.getByText('ended its turn: completed. Files changed: 2.', { exact: false })).toBeTruthy();
-    expect(view.getByText('was settled.', { exact: false })).toBeTruthy();
+    expect(view.queryByText(/Re-read it first|renamed|uam_diagram_read/)).toBeNull();
+    const [login, docs] = [...view.container.querySelectorAll('[data-arrival]')];
+    expect(login.textContent).toMatch(/^Fix "login"finished: Raw child reply/);
+    expect(docs.textContent).toMatch(/^Docswas settled/);
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Docs edited a.go 3 min ago and is still running.',
     );
@@ -973,9 +974,14 @@ describe('started threads', () => {
     expect(view.getByRole('button', { name: '4 events' }).getAttribute('aria-expanded')).toBe('false');
   });
 
-  test("a carded thread's notes are no lines; other notes of the notice stay", () => {
+  /** The quiet lines of what arrived: who, what came of it with its first words, when. */
+  const arrived = (view: { container: HTMLElement }) =>
+    [...view.container.querySelectorAll('[data-arrival]')].map((el) => el.textContent);
+
+  test("a carded thread's end has its line; its questions are on the card alone, and other notes of the notice stay", () => {
     const { view } = show();
-    expect(view.queryByText(/got the owner's answer|ended its turn|Raw child reply/)).toBeNull();
+    expect(view.queryByText(/got the owner's answer|ended its turn/)).toBeNull();
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply\d{1,2}:36/)]);
     expect(view.getByText(noteLine(/^uam place: this folder is now on branch main\.$/))).toBeTruthy();
     expect(view.getByText('3 min ago and is still running.', { exact: false }).textContent).toBe(
       'Thread Other edited a.go 3 min ago and is still running.',
@@ -986,7 +992,7 @@ describe('started threads', () => {
     const { view } = show({ childThreads: undefined, turnTimings: timings.map((t) => ({ ...t, woke: undefined })) });
     expect(view.queryByRole('region', { name: /^Started thread / })).toBeNull();
     expect(view.getByText('got the owner\'s answer to "Question 1?": Answer 1.', { exact: false })).toBeTruthy();
-    expect(view.getByText('ended its turn: completed. Files changed: 4.', { exact: false })).toBeTruthy();
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply/)]);
     expect(view.getByText(withUam(/^\[uam\] A thread you started with wake/))).toBeTruthy();
     expect(view.queryByRole('note')).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(2);
@@ -1002,7 +1008,7 @@ describe('started threads', () => {
     });
     expect(view.queryByRole('region', { name: /^Started thread / })).toBeNull();
     expect(view.getByText('got the owner\'s answer to "Question 1?": Answer 1.', { exact: false })).toBeTruthy();
-    expect(view.getByText('ended its turn: completed. Files changed: 4.', { exact: false })).toBeTruthy();
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply/)]);
   });
 
   test("the state is the thread's own when this instance has it: working again after an end, waiting while any question is open", () => {
@@ -1258,7 +1264,7 @@ describe('started threads', () => {
     expect(document.activeElement?.textContent).toContain('Question 1? · you answered Answer 1');
   });
 
-  test('a wake turn a branch inherited is a caption too: the branch has its prompt and no timing of it', () => {
+  test('a wake turn a branch inherited has its line too: the branch has its prompt and no timing of it', () => {
     const { view } = show({
       turnTimings: [],
       childThreads: [],
@@ -1270,16 +1276,16 @@ describe('started threads', () => {
         },
       ],
     });
-    expect(view.getByRole('note').textContent).toMatch(/^UAM woke this thread: Tokens finished · \d{1,2}:36/);
+    expect(arrived(view)).toEqual([expect.stringMatching(/^Tokensfinished: Raw child reply\d{1,2}:36/)]);
     expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
   });
 
   test('a thread that was not created wakes with plain words, no link', () => {
     const { view } = show({ turnTimings: [timings[0], { ...timings[1], woke: [{ thread: '', end: 'not created' }] }] });
-    const caption = view.getByRole('note');
-    expect(caption.textContent).toMatch(/^UAM woke this thread: a thread it started was not created · /);
-    expect(within(caption).queryByRole('button')).toBeNull();
+    const line = view.container.querySelector<HTMLElement>('[data-arrival]')!;
+    expect(line.textContent).toMatch(/^New threadwas not created/);
+    expect(within(line).queryByRole('button')).toBeNull();
   });
 
   test("a failed pipeline uam sent back is a process note, not the owner's message, and Show log reveals what was sent", () => {
@@ -1314,19 +1320,47 @@ describe('started threads', () => {
     expect(note.querySelector('pre')).toBeTruthy();
   });
 
-  test("the wake turn is a uam caption, not the owner's message", () => {
+  test("the wake turn starts with the line of what woke it, not with the owner's message", () => {
     const { view, select } = show();
-    const caption = view.getByRole('note');
-    expect(caption.textContent).toMatch(/^UAM woke this thread: Tokens finished · \d{1,2}:36/);
+    const line = view.container.querySelector<HTMLElement>('[data-arrival]')!;
     expect(view.queryByText(withUam(/^\[uam\] A thread you started/))).toBeNull();
     expect(view.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
     expect(view.getAllByText('You:', { exact: false })).toHaveLength(1);
-    fireEvent.click(within(caption).getByRole('button', { name: 'Tokens' }));
+    fireEvent.click(within(line).getByRole('button', { name: 'Tokens' }));
     expect(select).toHaveBeenCalledWith('child-2');
-    // The reply still belongs to the wake turn.
+    // The rest of the line opens the whole reply in place.
+    const rest = within(line).getByRole('button', { name: /^finished: Raw child reply/ });
+    expect(rest.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(rest);
+    expect(rest.getAttribute('aria-expanded')).toBe('true');
+    expect(within(line).getAllByText('Raw child reply', { exact: false })).toHaveLength(2);
+    // It stands before the turn it started.
     expect(
-      caption.compareDocumentPosition(view.getByText('The token thread finished.')) & Node.DOCUMENT_POSITION_FOLLOWING,
+      line.compareDocumentPosition(view.getByText('The token thread finished.')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  test('a message that got no answer says why, in a wake turn and among other notes', () => {
+    const note = (id: string) =>
+      `uam thread: Thread "Audit" (${id}) did not answer your message m1: the owner stopped it. Go on without the answer, or ask again if you still need it.`;
+    const { view } = show({
+      childThreads: [],
+      items: [
+        items[0],
+        { id: 'n1', kind: 'notice', time: at('16:04:00'), text: note('x1') },
+        items[5],
+        { id: 'n2', kind: 'notice', time: at('16:36:04'), text: 'uam place: this folder is now on branch main.' },
+        items[7],
+      ],
+      turnTimings: [
+        timings[0],
+        { ...timings[1], woke: [{ thread: 'x2', name: 'Audit', end: 'no answer', why: 'its turn failed' }] },
+      ],
+    });
+    expect(arrived(view)).toEqual([
+      expect.stringMatching(/^Auditdid not answer: the owner stopped it/),
+      expect.stringMatching(/^Auditdid not answer: its turn failed/),
+    ]);
   });
 });
 

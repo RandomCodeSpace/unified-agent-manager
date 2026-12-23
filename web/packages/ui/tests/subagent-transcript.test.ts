@@ -154,13 +154,17 @@ const modules = {
   './ui/contextMenu': { ContextActions: () => null, useLazyContextMenu: () => ({ shell: {}, menu: () => null }) },
   './ui/tooltip': { Tip: shell },
   './ui/uam': { Uam: () => 'UAM', UamMark: () => null },
-  './taskActions': { useTaskActions: () => ({ select: () => {} }) },
+  './taskActions': {
+    useTaskActions: () => ({ select: () => {} }),
+    TaskList: React.createContext({ sessions: [] }),
+  },
 };
 const transcriptParts = [
   'shared',
   'stepFrame',
   'question',
   'tools',
+  'arrivals',
   'notes',
   'childEvents',
   'childThread',
