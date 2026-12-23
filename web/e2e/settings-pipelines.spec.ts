@@ -105,6 +105,8 @@ test.describe('on a phone', () => {
   });
 
   test('a page opens at its top after another was read to its end', async ({ page }) => {
+    // Low enough that Features is longer than the window.
+    await page.setViewportSize({ width: 390, height: 480 });
     await page.goto('/#settings');
     const top = (name: string) =>
       page.getByRole('region', { name }).evaluate((el) => el.closest('.overflow-y-auto')!.scrollTop);

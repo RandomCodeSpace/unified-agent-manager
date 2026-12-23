@@ -138,7 +138,8 @@ test.describe('at phone width', () => {
     expect(await gap(page.locator('[data-setting]:visible').first())).toBeLessThanOrEqual(17);
     await page.getByRole('button', { name: 'All settings' }).click();
     await railPage(page, 'Models').click();
-    expect(await gap(page.locator('[data-page-help]:visible'))).toBeLessThanOrEqual(17);
+    // The text is centred on its help tip, 24px high.
+    expect(await gap(page.locator('[data-page-help]:visible'))).toBeLessThanOrEqual(20);
   });
 });
 

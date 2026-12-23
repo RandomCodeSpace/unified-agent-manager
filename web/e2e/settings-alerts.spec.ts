@@ -100,7 +100,10 @@ test.describe('on a phone', () => {
         expect(wide).toBeLessThanOrEqual(view);
         const controls = [
           ...(await alerts(page).getByRole('textbox').all()),
-          ...(await alerts(page).getByRole('button').all()),
+          // A help tip keeps its small box and reacts on 44px around it (control-access.spec.ts measures that).
+          ...(await alerts(page)
+            .getByRole('button', { name: /^(?!About )/ })
+            .all()),
           ...(await alerts(page).getByRole('radiogroup').all()),
           ...(await alerts(page).locator('label:has([role="checkbox"])').all()),
         ];
