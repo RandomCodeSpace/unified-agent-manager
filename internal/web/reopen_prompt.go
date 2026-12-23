@@ -43,7 +43,7 @@ func (m *Manager) reopenWorktree(s *webSession) (release func(), err error) {
 	}
 	// A removal under way ends first; none starts from here on.
 	m.worktrees.ops.Lock()
-	_, err = os.Lstat(path)
+	_, err = os.Lstat(resolvedPath(path))
 	m.worktrees.ops.Unlock()
 	if !errors.Is(err, fs.ErrNotExist) {
 		return release, nil

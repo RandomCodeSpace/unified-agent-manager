@@ -280,7 +280,7 @@ describe('settings in the toolbar', () => {
     expect(screen.queryByText('Loading the model catalog…')).toBeNull();
   });
 
-  test('the row holds Attach, the model, the permission, the branch, Stop and Send, in that order and nothing else', async () => {
+  test('the row holds Attach, the model, the permission, the Tools, the branch, Stop and Send, in that order and nothing else', async () => {
     await openTask('t1');
     const model = await screen.findByRole('button', { name: /^Model: Fusion/ });
     const row = model.closest('form')!.lastElementChild!.querySelector('#composer-model')!.parentElement!;
@@ -289,6 +289,8 @@ describe('settings in the toolbar', () => {
       expect.stringMatching(/^Attach files/),
       expect.stringMatching(/^Model: Fusion/),
       'Permissions: Safe',
+      // The Tools under the name of their one tab: this thread has no figures of its context yet.
+      'Agent',
       expect.stringMatching(/^(?:Branch|.*feat\/)/),
       'Stop turn',
       'Send now',
