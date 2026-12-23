@@ -826,7 +826,7 @@ function StepRow({
           aria-pressed={!!control.panelOpen}
           aria-label={`${label}, ${place}. Show the steps`}
           title="Show the steps"
-          className="-my-1 -ml-1 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1 outline-hidden hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-focus"
+          className="-my-1 -ml-1 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1 hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-focus"
           onClick={control.togglePanel}
         >
           {lead}

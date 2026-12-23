@@ -1219,12 +1219,12 @@ export default function App() {
                         {sidebarOpen && !over && (
                           <div
                             {...sidebarResize.handleProps}
-                            className="group/handle absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize items-center justify-end outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+                            className="group/handle absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize items-center justify-end focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
                             title="Drag to resize sidebar · double-click to reset"
                           >
                             <span
                               aria-hidden="true"
-                              className="h-full w-px flex-none bg-transparent transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-focus-visible/handle:scale-x-200 group-focus-visible/handle:bg-accent group-active/handle:scale-x-200 group-active/handle:bg-accent"
+                              className="h-full w-px flex-none bg-transparent transition-[background-color,scale] duration-100 group-hover/handle:scale-x-200 group-hover/handle:bg-accent group-active/handle:scale-x-200 group-active/handle:bg-accent"
                             />
                           </div>
                         )}

@@ -576,7 +576,7 @@ function PinnedCard({
             aria-expanded={expanded}
             aria-label={expanded ? `Show ${chart.title} small` : `Show ${chart.title} large`}
             className={cn(
-              'group/spark absolute rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-focus',
+              'group/spark absolute rounded-sm focus-visible:outline-2 focus-visible:outline-focus',
               expanded ? 'right-0 bottom-0 grid size-7 place-items-center bg-raised pointer-coarse:size-11' : 'inset-0',
             )}
             onClick={() => setExpanded((e) => !e)}

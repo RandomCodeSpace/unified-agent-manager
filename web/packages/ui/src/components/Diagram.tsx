@@ -179,7 +179,7 @@ export function DiagramCard({
     <button
       ref={drawn}
       type="button"
-      className="block w-full cursor-zoom-in px-3 py-3 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 animate-fade-in"
+      className="block w-full cursor-zoom-in px-3 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 animate-fade-in"
       aria-label="Open diagram"
       onClick={(event) => {
         if (preview) {

@@ -671,6 +671,22 @@ const LOOKS = [
   ],
 ];
 
+test('no control hides its focus ring for good and then asks for it on the keyboard: outline-hidden wins, and the ring never shows', () => {
+  const css = styles.build(['outline-hidden', 'focus-visible:outline-2']);
+  assert.match(css, /\.outline-hidden \{\s*--tw-outline-style: none;/);
+  assert.match(css, /outline-style: var\(--tw-outline-style\);/);
+  const src = new URL('../src/', import.meta.url);
+  const hidden = readdirSync(src, { recursive: true })
+    .map(String)
+    .filter((f) => /\.tsx?$/.test(f))
+    .filter((f) =>
+      [...readFileSync(new URL(f, src), 'utf8').matchAll(/["'`][^"'`\n]*\boutline-hidden\b[^"'`\n]*["'`]/g)].some(
+        ([text]) => /focus-visible\]?:outline-\d/.test(text),
+      ),
+    );
+  assert.deepEqual(hidden, []);
+});
+
 test('a selected row, chip or rail item is the warm tint-selected tone; the cool selection blue is only for selected text', () => {
   const src = new URL('../src/', import.meta.url);
   const users = readdirSync(src, { recursive: true })
