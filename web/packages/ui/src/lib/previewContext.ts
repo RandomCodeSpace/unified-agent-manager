@@ -33,7 +33,8 @@ export type PreviewTarget = PreviewDetails &
     | { folder: string; url?: never; image?: never; tempPath?: never; hash?: never }
   );
 
-export type OpenPreview = (target: PreviewTarget, opener: HTMLElement) => void;
+/** Opens a file. The focus goes back to `opener` when the preview closes; without one it stays what it was. */
+export type OpenPreview = (target: PreviewTarget, opener?: HTMLElement) => void;
 export const PreviewContext = createContext<OpenPreview | null>(null);
 export const usePreview = () => useContext(PreviewContext);
 export const TempRootContext = createContext<{ temp_root?: string; temp_root_aliases?: readonly string[] } | null>(

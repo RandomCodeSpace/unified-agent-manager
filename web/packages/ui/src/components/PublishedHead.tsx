@@ -47,22 +47,26 @@ export function PublishedHead({
   const artifact = list?.find((a) => a.id === published.artifact);
   const versions = [...(artifact?.versions ?? [])].reverse();
   const [failure, setFailure] = useState('');
+  const [deleting, setDeleting] = useState(0);
+  // Deleted elsewhere: the page on the screen is the last of it.
+  const gone = !!list && deleting !== published.version && !versions.some((v) => v.version === published.version);
   // Deleting removes the snapshot for good, so it is confirmed first (DESIGN.md Confirmations).
   const confirm = useConfirm<number>();
   const show = (version?: number) => {
     const next = versions.find((v) => v.version === version);
-    if (artifact && next && preview && closeButton.current)
-      preview(versionTarget(api, sessionId, artifact, next), closeButton.current);
+    if (artifact && next) preview?.(versionTarget(api, sessionId, artifact, next));
   };
   const remove = async () => {
     confirm.close();
     setFailure('');
+    setDeleting(published.version);
     try {
       await api.deleteArtifact(sessionId, published.artifact, published.version);
       const rest = versions.find((v) => v.version !== published.version);
       if (rest) show(rest.version);
       else onClose();
     } catch (error) {
+      setDeleting(0);
       setFailure(`Could not delete: ${describeError(error)}`);
     }
   };
@@ -73,7 +77,7 @@ export function PublishedHead({
         <h2 className="min-w-0 truncate text-title text-ink" title={target.description}>
           {target.name}
         </h2>
-        {versions.length > 1 ? (
+        {versions.some((v) => v.version !== published.version) ? (
           <Menu.Root>
             <Menu.Trigger
               render={
@@ -143,23 +147,32 @@ export function PublishedHead({
                 Wide panel
               </Menu.SwitchItem>
             )}
-            <Menu.Separator />
-            <Menu.Actions
-              items={[
-                {
-                  key: 'delete',
-                  label: 'Delete this version',
-                  icon: <Trash2 />,
-                  onSelect: () => confirm.ask(published.version),
-                },
-              ]}
-            />
+            {!gone && (
+              <>
+                <Menu.Separator />
+                <Menu.Actions
+                  items={[
+                    {
+                      key: 'delete',
+                      label: 'Delete this version',
+                      icon: <Trash2 />,
+                      onSelect: () => confirm.ask(published.version),
+                    },
+                  ]}
+                />
+              </>
+            )}
           </Menu.Content>
         </Menu.Root>
         <Button ref={closeButton} size="icon-md" className="text-muted" aria-label="Close preview" onClick={onClose}>
           <X />
         </Button>
       </PanelHeader>
+      {gone && (
+        <Note tone="warn" role="status" className="px-3 pb-2">
+          This version is no longer kept.
+        </Note>
+      )}
       {failure && (
         <Note tone="error" role="alert" className="px-3 pb-2">
           {failure}

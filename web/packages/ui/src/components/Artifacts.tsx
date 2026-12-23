@@ -57,7 +57,7 @@ function PageStart({
     <div
       ref={observe}
       role="presentation"
-      className="relative h-87.5 cursor-pointer overflow-hidden max-sm:h-70 forced-colors:border-t"
+      className="relative h-87.5 cursor-pointer overflow-hidden bg-canvas max-sm:h-70 forced-colors:border-t"
       style={{ maxHeight: known }}
       onClick={(e) => {
         // A page that did not load has a button here.
@@ -78,7 +78,7 @@ function PageStart({
       {longer && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-raised to-transparent forced-colors:hidden"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-canvas to-transparent forced-colors:hidden"
         />
       )}
     </div>
@@ -111,7 +111,7 @@ export const ArtifactCard = memo(function ArtifactCard({
   const url = api.artifactUrl(sessionId, artifact.id, version.version);
   return (
     <section
-      aria-label={`Published: ${artifact.title}`}
+      aria-label={`Published: ${artifact.title}, version ${version.version}`}
       // In forced colours a ring is not drawn, and the page would cover an outline inside the card.
       className="min-w-0 max-w-full overflow-hidden rounded-md bg-raised ring-1 ring-hairline forced-colors:border"
     >
@@ -126,7 +126,7 @@ export const ArtifactCard = memo(function ArtifactCard({
           size="sm"
           variant="secondary"
           className="ml-auto"
-          aria-label={`Open ${artifact.title}`}
+          aria-label={`Open ${artifact.title}, version ${version.version}`}
           onClick={(e) => preview?.(versionTarget(api, sessionId, artifact, version), e.currentTarget)}
         >
           Open
