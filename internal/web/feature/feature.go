@@ -1,5 +1,5 @@
 // Package feature holds what internal/web and the features in packages below
-// it share: copies of the service's state, failures and HTTP replies
+// it share: copies of the service's state, failures, HTTP replies and helpers
 // (docs/adr/0008-feature-packages.md).
 //
 // A feature imports this package and never internal/web. internal/web imports

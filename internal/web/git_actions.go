@@ -18,6 +18,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Git actions: the owner sets up a repository or reverts a Thread's change
@@ -492,16 +493,8 @@ type tailBuffer struct {
 }
 
 func (t *tailBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	if n >= t.limit {
-		t.buf = append(t.buf[:0], p[n-t.limit:]...)
-		return n, nil
-	}
-	if over := len(t.buf) + n - t.limit; over > 0 {
-		t.buf = t.buf[:copy(t.buf, t.buf[over:])]
-	}
-	t.buf = append(t.buf, p...)
-	return n, nil
+	t.buf = feature.KeepTail(t.buf, p, t.limit)
+	return len(p), nil
 }
 
 // String is the tail as valid UTF-8: a character cut at the front, and any
