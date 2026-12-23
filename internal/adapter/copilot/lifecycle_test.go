@@ -114,3 +114,58 @@ func TestWebAutopilotTurnEndsWithoutAModeRead(t *testing.T) {
 		})
 	}
 }
+
+// startAgent reports a subagent of the main agent, or of parent, as started.
+func startAgent(h webHarness, id, parent string, background bool) {
+	d := &rpc.SubagentStartedData{ToolCallID: "call-" + id, AgentName: "general-purpose"}
+	if background {
+		d.ExecutionMode = option("background")
+	}
+	if parent != "" {
+		d.ParentID = &parent
+	}
+	h.fs.onEvent(agentEv("start-"+id, id, d))
+}
+
+// The abort of the main turn stops the main agent and the subagents it waits
+// for: their requests expire, and the CLI is told that nobody answers. A
+// background subagent goes on, and so does one it waits for: their requests
+// stay the owner's to answer.
+func TestWebAbortKeepsTheRequestsOfBackgroundSubagents(t *testing.T) {
+	t.Parallel()
+	h := openWeb(t)
+	startTurn(t, h)
+	startAgent(h, "waited", "", false)
+	startAgent(h, "background", "", true)
+	startAgent(h, "nested", "background", false)
+	h.fs.onEvent(ev("p-main", shellRequest("main")))
+	for _, id := range []string{"waited", "background", "nested"} {
+		h.fs.onEvent(agentEv("p-"+id, id, shellRequest(id)))
+	}
+	h.fs.onEvent(ev("aborted", &rpc.AssistantIdleData{Aborted: option(true)}))
+	if turn := lastTurn(h.sink); turn.State != agentapi.TurnCancelled {
+		t.Fatalf("turn = %+v", turn)
+	}
+	for _, id := range []string{"main", "waited"} {
+		if ix := h.sink.interaction(id); ix.State != agentapi.InteractionExpired {
+			t.Fatalf("%s after the abort: %+v", id, ix)
+		}
+		waitFor(t, "the answer to "+id, func() bool { return h.fs.answer(id) != nil })
+		if _, ok := h.fs.answer(id).(*rpc.PermissionDecisionUserNotAvailable); !ok {
+			t.Fatalf("%s was answered %T", id, h.fs.answer(id))
+		}
+	}
+	for _, id := range []string{"background", "nested"} {
+		if ix := h.sink.interaction(id); ix.State != agentapi.InteractionPending || h.fs.answer(id) != nil {
+			t.Fatalf("%s after the abort: %+v, answered %v", id, ix, h.fs.answer(id))
+		}
+		mustOK(t, h.conv.Respond(context.Background(), id, agentapi.Answer{Decision: "approve_once"}))
+		if ix := h.sink.interaction(id); ix.State != agentapi.InteractionAnswered {
+			t.Fatalf("%s after the owner's answer: %+v", id, ix)
+		}
+	}
+	// A request the CLI keeps after its subagent stopped is answered too.
+	h.fs.onEvent(agentEv("p-last", "background", shellRequest("last")))
+	h.fs.onEvent(agentEv("stopped", "background", &rpc.SubagentCompletedData{ToolCallID: "call-background", Cancelled: option(true)}))
+	waitFor(t, "the answer after the stop", func() bool { return h.fs.answer("last") != nil })
+}

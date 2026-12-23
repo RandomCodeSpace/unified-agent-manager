@@ -8,7 +8,6 @@ import (
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
-	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -281,9 +280,7 @@ func (c *conversation) release(ctx context.Context, perms []string, detached fun
 	}
 	ctx, cancel := context.WithTimeout(ctx, webStopTimeout)
 	defer cancel()
-	for _, id := range perms {
-		_, _ = c.sess.RespondPermission(ctx, id, &rpc.PermissionDecisionUserNotAvailable{})
-	}
+	answerNobody(ctx, c.sess, perms)
 	done := make(chan error, 1)
 	go func() {
 		defer log.Recover("copilot conversation release", &c.mu, &c.p.mu)
