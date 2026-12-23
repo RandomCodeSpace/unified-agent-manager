@@ -193,6 +193,19 @@ export interface RestartConfirmProps {
   onIdle: () => void;
 }
 
+/** What becomes of one and of several busy Threads after a restart, by the setting for interrupted turns. */
+const AFTER_RESTART = {
+  never: [
+    'It shows Interrupted; send its message again afterwards.',
+    'They show Interrupted; send their message again afterwards.',
+  ],
+  allow_all: [
+    'In Allow all it goes on by itself afterwards; else it shows Interrupted.',
+    'Those in Allow all go on by themselves afterwards; the others show Interrupted.',
+  ],
+  always: ['It goes on by itself afterwards.', 'They go on by themselves afterwards.'],
+};
+
 /**
  * Confirmation shown when restarting while Threads are busy: anchored to the control that asked on desktop
  * (centred dialog on a phone or when the anchor is off screen). "Restart now" is first and takes initial focus.
@@ -211,6 +224,7 @@ export function RestartConfirm({
   onIdle,
 }: Readonly<RestartConfirmProps>) {
   const { projects, sessions } = useContext(TaskList);
+  const { settings } = useApp();
   const forceRef = useRef<HTMLButtonElement>(null);
   const [resolvedAnchor, setResolvedAnchor] = useState<Element | null | undefined>(undefined);
   const [wasOpen, setWasOpen] = useState(false);
@@ -227,10 +241,8 @@ export function RestartConfirm({
 
   const count = busyTotal || busy.length;
   const title = count === 1 ? 'Restart UAM? 1 thread is busy' : `Restart UAM? ${count} threads are busy`;
-  const description =
-    count === 1
-      ? 'Restart now stops it. It shows Interrupted; send its message again afterwards.'
-      : 'Restart now stops them. They show Interrupted; send their message again afterwards.';
+  const [one, many] = AFTER_RESTART[settings.resume_turns ?? 'allow_all'];
+  const description = count === 1 ? `Restart now stops it. ${one}` : `Restart now stops them. ${many}`;
   const more = Math.max(0, count - busy.length);
 
   const list = (

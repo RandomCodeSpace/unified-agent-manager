@@ -67,7 +67,9 @@ describe('UAM version and restart', () => {
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(dialog.getByText(withUam('Restart UAM? 2 threads are busy'))).toBeTruthy();
     expect(
-      dialog.getByText('Restart now stops them. They show Interrupted; send their message again afterwards.'),
+      dialog.getByText(
+        'Restart now stops them. Those in Allow all go on by themselves afterwards; the others show Interrupted.',
+      ),
     ).toBeTruthy();
     expect(dialog.getByText('Fix session timeout')).toBeTruthy();
     expect(dialog.getByText('Working')).toBeTruthy();

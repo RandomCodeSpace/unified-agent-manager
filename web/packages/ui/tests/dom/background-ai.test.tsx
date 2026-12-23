@@ -131,7 +131,7 @@ describe('Background AI', () => {
         .map((id) => document.getElementById(id)!);
     const [uses, help] = described('GitHub Copilot utility model');
     expect(uses.textContent).toBe(
-      'Writes titles, suggested replies, branch names for messages in another alphabet, notes and drafts, and investigates failed GitLab pipelines.',
+      'Writes titles, suggested replies, notes and, for messages in another alphabet, branch names. Also investigates failed GitLab pipelines.',
     );
     expect(uses.classList.contains('sr-only')).toBe(false);
     expect(help.textContent).toBe(
