@@ -44,6 +44,10 @@ You can scroll up while Copilot writes. **Jump to bottom** follows the reply
 again. A very long reply shows only its start until it is complete. **Show full
 message** opens a shortened one.
 
+From eight messages on, a wide window with a mouse shows **your messages** as thin marks at
+the left edge. Point at one to read it, and click to go there. With the keyboard, Tab to
+the marks, use the arrow keys and press Enter.
+
 ## Composer layout
 
 The row under the text has the same buttons in each Thread. Each button has one

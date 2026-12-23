@@ -351,7 +351,7 @@ export function useTaskSidePanels({
       e.button === 0 &&
       e.currentTarget.contains(e.target as Node) &&
       !(e.target as Element).closest('button, a, input, textarea, select, label, [role=button], [aria-expanded]') &&
-      !document.querySelector('[data-popup]:not([data-popup="tooltip"])');
+      !document.querySelector('[data-popup]:not([data-popup="tooltip"]), [data-message-rail][data-pointed]');
   };
   const onConversationClick = (e: MouseEvent) => {
     if (!conversationPress.current || e.detail === 0) return;

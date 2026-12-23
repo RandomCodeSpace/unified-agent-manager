@@ -514,6 +514,15 @@ export function install(): {
       epoch,
       items: t.items.slice(start),
       history_before: start > 0 ? itemCursor(t.items[start].id) : '',
+      outline: t.items
+        .filter((i) => i.kind === 'user' || (i.kind === 'tool' && i.tool?.name === 'task'))
+        .map(({ id, kind, time, text, delivery, tool }) => ({
+          id,
+          kind,
+          time,
+          delivery,
+          ...(kind === 'user' ? { text: text?.trim().split('\n')[0].slice(0, 160) } : { tool: { name: tool!.name } }),
+        })),
     };
   };
   // The service's counts across the Threads and the Threads behind them, from their phases as the service derives

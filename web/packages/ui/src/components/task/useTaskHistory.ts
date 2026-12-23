@@ -596,6 +596,19 @@ export function useTaskHistory({
     land(turn.firstElementChild instanceof HTMLElement ? turn.firstElementChild : turn);
   }
 
+  /** Scroll to the user's message `id`, reading the pages up to it, and flash it; false when it is not there. */
+  async function jumpToMessage(id: string): Promise<boolean> {
+    setLocateError('');
+    const found = await bring(id);
+    if (found === false) setLocateError('That message is not in the retained history.');
+    if (!found) return false;
+    await settle(0);
+    const row = log.current && historyRow(log.current, id);
+    if (!row) return false;
+    land(row);
+    return true;
+  }
+
   /**
    * Goes to the turn a search hit names. While its message is not in the window it reads one page towards it, and the
    * render with that page goes on; so does the one with a newer snapshot, which drops the pages read. A search that read
@@ -779,6 +792,7 @@ export function useTaskHistory({
     jumpToBottom,
     locate,
     jumpToReply,
+    jumpToMessage,
     jumpTo,
     scrollHandlers: {
       onScroll,

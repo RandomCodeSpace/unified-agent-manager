@@ -233,6 +233,53 @@ test('Home reaches the first message in one press, reading every older page', as
   await reader.context().close();
 });
 
+test('the rail beside the conversation goes to a message whose page is not loaded, by pointer and by keyboard', async ({
+  page,
+  project,
+  model,
+  browser,
+  uam,
+}) => {
+  test.setTimeout(120_000);
+  const url = await history(page, project, model);
+  const reader = await freshReader(browser, url, uam.token);
+  await reader.goto(url);
+  const conv = conversation(reader);
+  await expect(conv.getByText(answer(TURNS), { exact: true })).toBeVisible();
+  const rail = reader.getByRole('slider', { name: 'Your messages' });
+  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS} of ${TURNS}: ${ask(TURNS)}`);
+  await expect(conv.getByText(ask(2), { exact: true })).toHaveCount(0);
+
+  // The second of twelve marks: the card says it before anything is loaded.
+  const box = (await rail.boundingBox())!;
+  const second = { x: box.x + 6, y: box.y + (box.height * 1.5) / TURNS };
+  await reader.mouse.move(second.x, second.y);
+  await expect(reader.getByText(new RegExp(`^2 of ${TURNS} · `))).toBeVisible();
+  await expect(conv.getByText(ask(2), { exact: true })).toHaveCount(0);
+  await reader.mouse.click(second.x, second.y);
+  const landed = async (n: number) => {
+    await expect(conv.getByText(ask(n), { exact: true })).toBeInViewport();
+    const [top, at] = await Promise.all([
+      conv.evaluate((el) => el.getBoundingClientRect().top),
+      conv
+        .getByText(ask(n), { exact: true })
+        .evaluate((el) => el.closest('[data-history-anchor]')!.getBoundingClientRect().top),
+    ]);
+    expect(Math.abs(at - top - 16), 'the message stands at the top').toBeLessThanOrEqual(2);
+    await expect(rail).toHaveAttribute('aria-valuetext', `${n} of ${TURNS}: ${ask(n)}`);
+  };
+  await landed(2);
+
+  await rail.focus();
+  await reader.keyboard.press('End');
+  await reader.keyboard.press('ArrowUp');
+  await reader.keyboard.press('ArrowUp');
+  await expect(rail).toHaveAttribute('aria-valuetext', `${TURNS - 2} of ${TURNS}: ${ask(TURNS - 2)}`);
+  await reader.keyboard.press('Enter');
+  await landed(TURNS - 2);
+  await reader.context().close();
+});
+
 test('Home reaches the top of a short Thread in one press, its unseen tall replies included', async ({
   page,
   project,

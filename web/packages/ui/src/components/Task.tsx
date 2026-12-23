@@ -69,6 +69,7 @@ import { ChangesSection, changeTotals } from './workColumn/changes';
 import { LinksSection, hasLinks, type WorkActions, type WorkLinks } from './workColumn/links';
 import { BAR_BOX, BAR_ROW, ProjectBadge, SessionContext, WorkdirContext, useApp } from './common';
 import { NewTaskIntro, TaskConversation } from './task/TaskConversation';
+import { RailSlot } from './task/railSlot';
 import { TaskHeader } from './task/TaskHeader';
 import { SpecContext, SpecProvider, useSpec } from './spec/useSpec';
 import { TaskColumns } from './ui/side-panel';
@@ -662,6 +663,16 @@ export const Task = memo(
                                     <Suspense fallback={null}>
                                       <SubagentView session={session} subagent={viewed} />
                                     </Suspense>
+                                  )}
+                                  {!viewed && !historyLoading && (
+                                    <RailSlot
+                                      session={session}
+                                      items={history.visibleItems}
+                                      view={scroller}
+                                      log={history.log}
+                                      atEnd={!history.jump}
+                                      onGo={history.jumpToMessage}
+                                    />
                                   )}
                                   <TaskConversation
                                     session={session}

@@ -62,6 +62,9 @@ function Reader({
       <button type="button" onClick={() => void history.locate('call')}>
         Locate call
       </button>
+      <button type="button" onClick={() => void history.jumpToMessage('target')}>
+        Go to message
+      </button>
       <div ref={history.log}>
         <button type="button" data-history-items='["call"]' aria-expanded={open} onClick={() => setOpen(!open)}>
           Activity
@@ -107,6 +110,29 @@ test('Locate reopens a previously expanded activity before focusing its row', as
   fireEvent.click(screen.getByText('Locate call'));
   await waitFor(() => expect(document.activeElement).toBe(call));
   expect(call.closest('[inert]')).toBeNull();
+});
+
+test("a jump to a message reads the page that holds it and lands on the message, not on its turn's reply", async () => {
+  const read = vi
+    .spyOn(api, 'history')
+    .mockResolvedValueOnce({ seq: 2, items: [message('target'), message('other')], before: '', after: 'next' })
+    .mockResolvedValue({ seq: 3, items: [], before: '', after: '' });
+  onTestFinished(() => read.mockRestore());
+  render(<Reader />);
+  const view = screen.getByTestId('reader');
+  const scrollTo = vi.fn();
+  view.scrollTo = scrollTo;
+  fireEvent.click(screen.getByText('Go to message'));
+  const row = await screen.findByText('target');
+  await waitFor(() => expect(row.classList.contains('animate-flash')).toBe(true));
+  expect(scrollTo).toHaveBeenCalledOnce();
+  expect(document.activeElement).not.toBe(row);
+});
+
+test('a jump to a message that is gone says so', async () => {
+  render(<Reader before="" />);
+  fireEvent.click(screen.getByText('Go to message'));
+  expect(await screen.findByText('That message is not in the retained history.')).toBeTruthy();
 });
 
 test('Locate waits for the scrolling page to commit, then continues at its next cursor', async () => {

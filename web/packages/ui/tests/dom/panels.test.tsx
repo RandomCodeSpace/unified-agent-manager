@@ -437,6 +437,13 @@ describe('changes', () => {
     const conversation = screen.getByRole('region', { name: 'Conversation' });
     await user.click(conversation.querySelector('button[aria-expanded="false"]')!);
     expect(panel()).not.toBeNull();
+    // A click in the gutter that goes to a message (task/MessageRail.tsx) is for its mark.
+    const rail = document.createElement('div');
+    rail.dataset.messageRail = rail.dataset.pointed = '';
+    document.body.append(rail);
+    await user.click(conversation);
+    expect(panel()).not.toBeNull();
+    rail.remove();
     await user.click(conversation);
     await waitFor(() => expect(panel()).toBeNull());
   });

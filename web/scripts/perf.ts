@@ -5,6 +5,9 @@
 //   pnpm exec vite preview --outDir /tmp/uam-perf --port 5178 --strictPort   # in one shell, then
 //   node --experimental-strip-types scripts/perf.ts http://127.0.0.1:5178 [items=2000]     # SCROLL_STEP=120 for a fling-speed stress run
 //
+// CPU_SLOWDOWN=6 makes the processor six times slower while it scrolls, as a small machine or a remote desktop is: a
+// run to compare two builds by their frames over 33 ms, as the 20 ms bar then fails.
+//
 // Prints p95 (and max) of: Thread switch (click to the target's transcript painted), scroll frames while
 // scrolling to the top of the Thread (older pages load on the way), keydown-to-paint while a reply streams,
 // and long tasks during that turn; then the hardware.
@@ -124,6 +127,8 @@ report('Thread switch', 'p95 ≤200 ms', switches, (v) => p95(v) <= 200);
 await page.click('button[data-nav="t-perf"]');
 await page.waitForTimeout(2500);
 await page.mouse.move(900, 400);
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU_SLOWDOWN ?? 1) });
 const scroll = await page.evaluate(
   ({ sel, step: px }) =>
     new Promise<ScrollResult>((resolve) => {
@@ -154,6 +159,7 @@ const scroll = await page.evaluate(
     }),
   { sel: conversation, step: Number(process.env.SCROLL_STEP ?? 40) },
 );
+await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 // Item 1 (mock perfTask p0) opens turn 1; a run that timed out or stopped short of it fails.
 const reachedFirst = scroll.settled && scroll.top.startsWith('Turn 1: ');
 report(
@@ -217,8 +223,9 @@ rows.push({
 });
 
 const slow = scroll.frames.filter((f) => f > 20).length;
+const missed = scroll.frames.filter((f) => f > 33.4).length;
 console.log(
-  `Fixture: ${count} items; scroll ran ${scroll.seconds.toFixed(1)} s, ${slow} of ${scroll.frames.length} frames (${((100 * slow) / scroll.frames.length).toFixed(1)}%) over 20 ms, and reached "${scroll.top.slice(0, 60)}"`,
+  `Fixture: ${count} items; scroll ran ${scroll.seconds.toFixed(1)} s, ${slow} of ${scroll.frames.length} frames (${((100 * slow) / scroll.frames.length).toFixed(1)}%) over 20 ms and ${missed} over 33 ms, and reached "${scroll.top.slice(0, 60)}"`,
 );
 console.table(rows);
 const cpus = os.cpus();
