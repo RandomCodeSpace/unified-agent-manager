@@ -22,39 +22,55 @@ export function unquote(raw: string): string {
 }
 
 /**
- * A note of uam about another Thread (create_task.go, messages.go): its quoted name and ID, then what happened. The
- * journal hands notices back with line breaks as spaces, so the reply is cut at its marker, not at a line break.
+ * A note of uam about another Thread (create_task.go, messages.go): its quoted name and ID, then what happened, all on
+ * its first line. Its last reply is on the lines after that, each quoted ("> ").
  */
 const END =
-  /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\), which you started, (?:ended its turn: ([a-z]+)( by the owner)?|was (settled|archived))( at its spending limit)?\.(?:[\s\S]*? Its last reply:\s*([\s\S]*?)(?: uam data \([\s\S]*)?|[\s\S]*)$/;
+  /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\), which you started, (?:ended its turn: ([a-z]+)( by the owner)?|was (settled|archived))( at its spending limit)?\./;
+const REPLY = ' Its last reply:';
 const NO_ANSWER =
   /^uam thread: Thread "((?:[^"\\]|\\.)*)" \(([^)]+)\) (did not answer your message|answered your message) [^:\s,]+(?:, but its answer did not arrive)?: ([\s\S]*?)\. Go on without the answer/;
+const NOT_CREATED = /^uam thread: the thread \S+ you started was not created: ([\s\S]*?)\.?$/;
 
 const ENDS: Record<string, string> = { completed: 'finished', failed: 'failed', stopped: 'was stopped' };
 
-/** uam's quotes ("> ") off a reply, whose line breaks may be spaces. */
-const unquoted = (reply: string) =>
-  /^>\s/.test(reply)
-    ? reply
-        .replace(/(?:^|\s)>(?=\s|$)/g, '\n')
-        .replace(/\n /g, '\n')
-        .trim()
-    : reply.trim();
+/** The last reply in a note of an end: its quoted lines without the marks; an earlier uam did not quote it. */
+function replyIn(note: string): string | undefined {
+  const at = note.indexOf(REPLY);
+  if (at < 0) return undefined;
+  const lines = note
+    .slice(at + REPLY.length)
+    .trim()
+    .split('\n');
+  const end = lines.findIndex((line) => !line.startsWith('>'));
+  if (end === 0)
+    return lines
+      .join('\n')
+      .split(/\suam data \(/)[0]
+      .trim();
+  return lines
+    .slice(0, end < 0 ? undefined : end)
+    .map((line) => line.replace(/^> ?/, ''))
+    .join('\n')
+    .trim();
+}
 
-/** The Thread's end, or its missing answer, that a note tells; null for any other note. */
+/** The Thread's end, its missing answer, or that it was not created, as a note tells it; null for any other note. */
 export function threadArrival(note: string): ThreadArrival | null {
   const end = END.exec(note);
   if (end) {
-    const [, name, id, state, owner, stage, limit, reply] = end;
+    const [head, name, id, state, owner, stage, limit] = end;
     const did = stage ? `was ${stage}` : (ENDS[state] ?? `ended: ${state}`);
     return {
       id,
       name: unquote(name),
       did: did + (owner ? ' by you' : '') + (limit ? ' at its spending limit' : ''),
       failed: state === 'failed',
-      text: reply && unquoted(reply),
+      text: replyIn(note.slice(head.length)),
     };
   }
+  const gone = NOT_CREATED.exec(note);
+  if (gone) return { id: '', name: '', did: `was not created: ${gone[1]}`, failed: true };
   const none = NO_ANSWER.exec(note);
   return (
     none && {

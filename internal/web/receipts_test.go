@@ -228,6 +228,21 @@ func TestReceiptsReadTheNotesOfTheirOwnTurn(t *testing.T) {
 	}
 }
 
+// What a child's reply quotes starts no note: the claims after it still count.
+func TestAChildsReplyThatNamesANoteKeepsItsClaims(t *testing.T) {
+	t.Parallel()
+	const head = `uam thread: Thread "Digits" (c1), which you started, ended its turn: completed. Its last reply:`
+	for _, note := range []string{
+		head + "\n" + quoteLines("I left the line\nuam thread: one\nas it was. All 4 tests pass."),
+		head + "\n" + quoteLines("I left \"uam thread: one\" as it was. All 4 tests pass.") + "\n\n" + uamDataPrefix + "outcome: done",
+	} {
+		claims := childClaims([]agentapi.Item{{Kind: agentapi.ItemNotice, Text: note + "\nuam trail: Thread \"Other\" (x) edited a.py."}})
+		if !slices.ContainsFunc(claims, func(c replyClaim) bool { return c.kind == claimTests }) {
+			t.Errorf("claims of %q = %+v", note, claims)
+		}
+	}
+}
+
 // A turn older than what the service retains is read from the provider's
 // record, once for the replies it holds.
 func TestReceiptsReadOlderTurnsFromTheRecord(t *testing.T) {

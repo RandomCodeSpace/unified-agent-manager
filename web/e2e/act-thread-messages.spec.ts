@@ -1,6 +1,6 @@
 // Threads that message each other (uam_send): the permission rule, the quiet lines where a message, an answer or a
 // child's end arrives, and the messages that wait above the composer.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   askArgs,
   conversation,
@@ -22,6 +22,8 @@ const arrivals = (page: Page, name?: string) => {
   const lines = conversation(page).locator('[data-arrival]');
   return name ? lines.filter({ has: page.getByRole('button', { name, exact: true }) }) : lines;
 };
+
+const top = async (el: Locator) => (await el.boundingBox())!.y;
 
 // Create on the fixture's explicit custom model so this works signed out.
 async function fixtureThread(uam: Uam, project: string, name: string, prompt: string, mode = 'safe') {
@@ -54,7 +56,8 @@ test('a message and its answer are one quiet line each; a thread with more permi
   uam,
 }) => {
   await messaging(uam, 'queue', async () => {
-    model.reply('My folder is the project root.', 'Thanks.');
+    // The answer reaches the sender as it was written, with its Markdown marks.
+    model.reply('My folder is the **project root**.', 'Thanks.');
     model.reply('What is your folder?', 'My folder is the **project root**.\n\nI keep it.');
     model.reply('wait for a message', 'Waiting.');
     model.reply('wait in allow all', 'Waiting.');
@@ -86,7 +89,7 @@ test('a message and its answer are one quiet line each; a thread with more permi
     const log = conversation(page);
     await expect(log.getByText('Thanks.')).toBeVisible();
     await expect(log.getByText('I keep it.')).toHaveCount(0);
-    const rest = answered.getByRole('button', { name: /^answered: / });
+    const rest = answered.getByRole('button', { name: /^Receiver answered: / });
     await rest.click();
     await expect(rest).toHaveAttribute('aria-expanded', 'true');
     await expect(log.getByText('I keep it.')).toBeVisible();
@@ -153,12 +156,70 @@ test('a child asks the thread that started it: one line for the question, one fo
     await expect(log.getByText('The draft is ready.')).toBeVisible();
     // The end of the turn that only asked is no end: it woke nobody and left no line.
     const lines = arrivals(page, 'Writer');
-    await expect(lines).toHaveCount(2);
-    await expect(lines.first()).toHaveText(/^Writer\s*asked: “Which port do I use\?”/);
-    await expect(lines.last()).toHaveText(/^Writer\s*finished: Draft with port 8080\./);
-    await expect(log.getByText('Use port 8080.', { exact: true })).toBeVisible();
+    const inPlace = async () => {
+      await expect(lines).toHaveText([
+        /^Writer\s*asked: “Which port do I use\?”/,
+        /^Writer\s*finished: Draft with port 8080\./,
+      ]);
+      // Each stands under the end of the turn before it and over the words that follow from it.
+      const answer = await top(log.getByText('Use port 8080.', { exact: true }));
+      const reply = log.locator('[data-reply]').filter({ has: page.getByText('Use port 8080.', { exact: true }) });
+      const turnEnd = await top(reply.locator('[data-turn-end]'));
+      const end = await top(lines.last());
+      expect(await top(lines.first())).toBeLessThan(answer);
+      expect(turnEnd).toBeGreaterThan(answer);
+      expect(end).toBeGreaterThan(turnEnd);
+      expect(await top(log.getByText('The draft is ready.'))).toBeGreaterThan(end);
+    };
+    await expect(threadState(page, 'Finished')).toBeVisible();
+    await inPlace();
+    await page.reload();
+    await expect(log.getByText('The draft is ready.')).toBeVisible();
+    await inPlace();
     expect(model.served().filter((s) => s.fixture === `reply ${WAKE}`)).toHaveLength(1);
   });
+});
+
+test("a started thread's end is one line also when its words are on an older page of the conversation", async ({
+  page,
+  project,
+  model,
+  uam,
+  workdir,
+}) => {
+  model.reply('write the draft', 'The draft is in the folder.');
+  // The woken turn fills the first page of 24 items to its prompt: that, 22 calls and the reply.
+  model.toolRound(
+    '[uam] A thread you started',
+    Array.from({ length: 22 }, (_, i) => ({ id: `call_look_${i}`, name: 'view', arguments: { path: workdir } })),
+    'I read the draft.',
+  );
+  script(model, { userMessage: 'Start the writer' }, [
+    spawn('call_draft', project.id, 'write the draft', 'Writer', { wake: true }),
+    'Drafting started.',
+  ]);
+  const parent = await fixtureThread(uam, project.id, 'Coordinator', 'Start the writer', 'yolo');
+  await page.goto(`${uam.url}/#task=${parent}`);
+  const log = conversation(page);
+  await expect(log.getByText('I read the draft.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(arrivals(page)).toHaveText([/^Writer\s*finished: The draft is in the folder\./]);
+
+  let older = () => {};
+  const released = new Promise<void>((resolve) => (older = resolve));
+  await page.route(/\/api\/sessions\/[^/]+\/history\?/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(log.getByText('I read the draft.')).toBeVisible();
+  await expect(arrivals(page)).toHaveText([/^Writer\s*finished\s*\d/]);
+  await expect(log.getByText('Drafting started.')).toHaveCount(0);
+  older();
+  await log.hover();
+  await page.mouse.wheel(0, -2000);
+  await expect(log.getByText('Drafting started.')).toBeVisible();
+  await expect(arrivals(page)).toHaveText([/^Writer\s*finished: The draft is in the folder\./]);
 });
 
 test('a child request cannot launch a sibling without owner confirmation in Allow all', async ({
@@ -244,6 +305,8 @@ test('the closed line above the composer names the sender; its turn then starts 
 }) => {
   await messaging(uam, 'queue', async () => {
     model.reply('The checks finished.', 'Good to know.');
+    // The final reply goes back to the sender, and starts a turn there.
+    model.reply('Good to know.', 'It was read.');
     const { sender } = await waitingMessage({ page, model, uam, project }, 'The checks finished.');
     await decide(page);
     await expect(conversation(page).getByText('Good to know.')).toBeVisible();
@@ -252,6 +315,8 @@ test('the closed line above the composer names the sender; its turn then starts 
     await page.reload();
     await line.getByRole('button', { name: 'Sender', exact: true }).click();
     await expect(page).toHaveURL(`${uam.url}/#task=${sender}`);
+    await expect(conversation(page).getByText('It was read.')).toBeVisible();
+    await expect(arrivals(page)).toHaveText([/^Receiver\s*answered: “Good to know\.”/]);
   });
 });
 

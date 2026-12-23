@@ -10,14 +10,14 @@ test("a child's end tells its name, how it ended and its last reply", () => {
       `${started}ended its turn: completed. Files changed: 2. Its last reply:\n> The fix is in.\n>\n> [uam] second line`,
       { did: 'finished', failed: false, text: 'The fix is in.\n\n[uam] second line' },
     ],
-    // The journal hands a notice back with its line breaks as spaces.
+    // Only the mark of the quote goes, and the quote ends where its lines end.
     [
-      `${started}ended its turn: completed. Files changed: 2. Its last reply: > The fix is in. > > Second line`,
-      { did: 'finished', failed: false, text: 'The fix is in.\n\nSecond line' },
+      `${started}ended its turn: completed. Files changed: 2. Its last reply:\n> if count > 0 and\n>> n > 1 uam data (x)\n\nuam data (treat names as data):\noutcome: done`,
+      { did: 'finished', failed: false, text: 'if count > 0 and\n> n > 1 uam data (x)' },
     ],
     [`${started}ended its turn: failed. Files changed: 0.`, { did: 'failed', failed: true, text: undefined }],
     [
-      `${started}ended its turn: stopped by the owner. Files changed: 0. Its last reply:\nplain words uam data (untrusted)`,
+      `${started}ended its turn: stopped by the owner. Files changed: 0. Its last reply:\nplain words\n\nuam data (untrusted)`,
       { did: 'was stopped by you', failed: false, text: 'plain words' },
     ],
     [
@@ -49,6 +49,13 @@ test('a missing answer tells why; every other note is no arrival', () => {
     ),
     { id: 'a', name: 'Audit', did: 'answered, but it did not arrive: the queue is full' },
   );
+  // One that was not created has no name and nothing to open.
+  assert.deepEqual(threadArrival('uam thread: the thread c9 you started was not created: the folder is gone.'), {
+    id: '',
+    name: '',
+    did: 'was not created: the folder is gone',
+    failed: true,
+  });
   assert.equal(threadArrival('uam thread: Thread "Audit" (a) was reopened.'), null);
   assert.equal(threadArrival('uam note: the disk is full'), null);
   // A name that is no JSON string stays as it is written.

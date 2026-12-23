@@ -101,9 +101,9 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   await expect(line).toHaveText(/^Count files\s*finished: There are 3 files\.\s*\d/);
   expect((await line.boundingBox())!.y).toBeLessThan((await conv.getByText('Subagent said 3.').boundingBox())!.y);
   await expect(conv.getByRole('paragraph').filter({ hasText: 'There are 3 files.' })).toHaveCount(0);
-  await line.getByRole('button', { name: /^finished: / }).click();
+  await line.getByRole('button', { name: /^Count files finished: / }).click();
   await expect(line.getByRole('paragraph')).toHaveText('There are 3 files.');
-  await line.getByRole('button', { name: /^finished: / }).click();
+  await line.getByRole('button', { name: /^Count files finished: / }).click();
   await expect(conv.getByRole('button', { name: /sleep 4; echo 3/ })).toHaveCount(0);
   await expect(agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 finished' }).click();

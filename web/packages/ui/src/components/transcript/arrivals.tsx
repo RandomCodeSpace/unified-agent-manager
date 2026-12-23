@@ -2,7 +2,7 @@
 // ended, a Thread this one started that ended, another Thread's message or answer, or that no answer comes.
 import { ChevronRight, MessageSquare, Reply, Workflow } from 'lucide-react';
 import { useContext, useId, useState, type ReactNode } from 'react';
-import type { Item, Subagent, TurnPeer, TurnTiming } from '../../api';
+import type { Item, Subagent, TurnPeer } from '../../api';
 import { cn } from '../../lib/cn';
 import { subagentName } from '../../lib/subagents';
 import { duration, firstLine, peerText, runBefore, type ThreadArrival } from '../../lib/transcript';
@@ -13,7 +13,7 @@ import { Copyable } from './shared';
 
 /**
  * One line, cut at its end: who (a link to the subagent's view or the Thread), what came of it with the first words of
- * its text, and when. The line but for the name opens the whole text under it.
+ * its text, and when. The line but for the name opens the whole text under it; a screen reader hears the name there too.
  */
 function ArrivalLine({
   icon: Icon,
@@ -48,7 +48,8 @@ function ArrivalLine({
   children?: ReactNode;
 }>) {
   const [open, setOpen] = useState(false);
-  const bodyId = useId();
+  const id = useId();
+  const [nameId, restId, bodyId] = [`${id}name`, `${id}rest`, `${id}body`];
   const words = firstLine(text);
   const opens = !!text || !!children;
   const rest = (
@@ -75,17 +76,24 @@ function ArrivalLine({
         {onName ? (
           <button
             type="button"
+            id={nameId}
             className="max-w-1/2 shrink-0 truncate font-medium text-body underline-offset-2 hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             onClick={onName}
           >
             {name}
           </button>
         ) : (
-          name && <span className="max-w-1/2 shrink-0 truncate font-medium text-body">{name}</span>
+          name && (
+            <span id={nameId} className="max-w-1/2 shrink-0 truncate font-medium text-body">
+              {name}
+            </span>
+          )
         )}
         {opens ? (
           <button
             type="button"
+            id={restId}
+            aria-labelledby={name ? `${nameId} ${restId}` : undefined}
             aria-expanded={open}
             aria-controls={bodyId}
             className={cn(REST, 'hover:text-body')}
@@ -123,7 +131,7 @@ const Clock = ({ at }: Readonly<{ at: string }>) => (
   </time>
 );
 
-/** Another Thread's message, or its answer to this Thread's. */
+/** Another Thread's message, or its answer to this Thread's. The name of a deleted Thread opens nothing. */
 export function PeerLine({
   peer,
   item,
@@ -137,7 +145,7 @@ export function PeerLine({
     <ArrivalLine
       icon={peer.reply ? Reply : MessageSquare}
       name={live?.name || live?.title || peer.from_name || 'New thread'}
-      onName={() => actions.select(peer.from)}
+      onName={live && (() => actions.select(live.id))}
       did={peer.reply ? 'answered' : 'asked'}
       text={peerText(item.text ?? '')}
       quote
@@ -168,7 +176,7 @@ export function ThreadLine({
     <ArrivalLine
       icon={MessageSquare}
       name={live?.name || live?.title || a.name || 'New thread'}
-      onName={a.id ? () => actions.select(a.id) : undefined}
+      onName={live && (() => actions.select(live.id))}
       did={a.did}
       text={a.text}
       failed={a.failed}
@@ -178,25 +186,17 @@ export function ThreadLine({
   );
 }
 
-/** The Threads whose news started a turn (`woke`), each with what its note in that turn says. */
+/** The news of other Threads that started a turn, at its head. */
 export function WakeLines({
-  timing,
-  notes,
+  lines,
+  at,
   className,
-}: Readonly<{ timing: Pick<TurnTiming, 'woke' | 'started_at'>; notes: ThreadArrival[]; className?: string }>) {
+}: Readonly<{ lines: ThreadArrival[]; at: string; className?: string }>) {
   return (
     <div className={cn('flex flex-col', className)}>
-      {(timing.woke ?? []).map((w, i) => {
-        const note = notes.find((n) => n.id === w.thread);
-        const did = w.end === 'finished' ? 'finished' : w.end === 'no answer' ? 'did not answer' : `was ${w.end}`;
-        return (
-          <ThreadLine
-            key={i}
-            arrival={note ?? { id: w.thread, name: w.name ?? '', did: w.why ? `${did}: ${w.why}` : did }}
-            at={timing.started_at}
-          />
-        );
-      })}
+      {lines.map((arrival, i) => (
+        <ThreadLine key={i} arrival={arrival} at={at} />
+      ))}
     </div>
   );
 }

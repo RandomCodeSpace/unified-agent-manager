@@ -13,10 +13,8 @@ import {
   timingForTurn,
   joinEnds,
   readBefore,
-  threadArrival,
   turnWithFollowUps,
   type Entry,
-  type ThreadArrival,
 } from '../lib/transcript';
 import { cn } from '../lib/cn';
 import { ACTION_PREFIX } from '../lib/surface';
@@ -26,7 +24,7 @@ import { useSubagentReplies } from './Subagents';
 import { WakeLines } from './transcript/arrivals';
 import { CICaption, UamPromptCaption, type UamPromptTurn } from './transcript/captions';
 import { ChildCard } from './transcript/childThread';
-import { CHECK_GATE_PROMPT, RESUME_WARNING, UAM_NOTES, cardedNote, noteParts } from './transcript/notes';
+import { CHECK_GATE_PROMPT, RESUME_WARNING, isUamNotice, leadingNotes, onCards, wakeNews } from './transcript/notes';
 import { Thinking, Turn, UserBubble } from './transcript/messages';
 import { QuestionBlock } from './transcript/question';
 import { SettledTurn } from './transcript/settledTurn';
@@ -257,6 +255,8 @@ export const Transcript = memo(function Transcript({
   // The turn's message is in this window, so all of its reply would be too (the last one only when the window reaches the live tail).
   let ownMessage = false;
   let ownerQuestion: string | undefined;
+  // The space over the next turn's first row.
+  let turnStart = TURN_START;
   // The owner's last bubble and where it stands in `out`.
   let bubble: { at: number; item: Item } | undefined;
   const flush = (last = false, boundary = true) => {
@@ -271,6 +271,20 @@ export const Transcript = memo(function Transcript({
     const end = cut ? turnTimings[turnTimings.indexOf(own!) + 1]?.started_at : timing?.ended_at;
     const endedAt = end ? Date.parse(end) : cut ? Infinity : Number.NaN;
     const begunSince = (entry: Entry) => !!entry.item && !(Date.parse(entry.item.time) < endedAt);
+    // Copilot records the notes of a prompt before the prompt: those from after this turn's end are the next one's, and
+    // stand between the two. While that prompt is on its way they wait for it: their place depends on what it is.
+    const ahead: Item[] = [];
+    while (Number.isFinite(endedAt) && isUamNotice(group.at(-1)?.item) && begunSince(group.at(-1)!))
+      ahead.unshift(group.pop()!.item!);
+    turnStart = TURN_START;
+    const drawAhead = () => {
+      if (last && working) return;
+      for (const item of ahead) {
+        const className = cn(arrival(item.id), turnStart);
+        out.push(contained(item, <Turn item={item} sessionId={sessionId} streaming={false} className={className} />));
+        turnStart = '';
+      }
+    };
     const open = turn === 'idle' || turn === 'running' || group.some(begunSince);
     const showEnd = showTurnEnd(timing, { hasContent: group.length > 0, boundary, last, live: live && open });
     const runs = last && working && open;
@@ -288,6 +302,7 @@ export const Transcript = memo(function Transcript({
             ending={ended}
           />,
         );
+      drawAhead();
       return;
     }
     const groupLive = live && group.some((entry) => entry.item && foreground.has(entry.item.id) && begunSince(entry));
@@ -341,15 +356,20 @@ export const Transcript = memo(function Transcript({
       const child = item && cardsByCall.get(item.id);
       if (child) out.push(<ChildCard key={`child-${child.id}`} thread={child} />);
     }
+    drawAhead();
     group = [];
   };
   const flow = mergeByTime(items, [...loose, ...questions]);
-  // What is left of a notice whose news stands above its turn (WakeLines), by its item.
-  const lifted = new Map<string, string>();
+  // What is left of a notice whose news stands at the head of its turn (WakeLines), by its item; null for nothing.
+  let lifted = new Map<string, Item | null>();
+  const without = (entry: Entry): Entry | null => {
+    const left = entry.item && lifted.get(entry.item.id);
+    if (left === undefined) return entry;
+    return left && !onCards(left, carded) ? { item: left } : null;
+  };
   flow.forEach((given, at) => {
-    const left = given.item && lifted.get(given.item.id);
-    if (left === '') return;
-    const entry = left ? { ...given, item: { ...given.item!, text: left } } : given;
+    const entry = without(given);
+    if (!entry) return;
     if (!entry.item || !isRealUserTurn(entry.item)) {
       if (entry.item?.subagent_end) {
         if (
@@ -368,12 +388,7 @@ export const Transcript = memo(function Transcript({
         }
       }
       // A notice of nothing but notes the cards show is no row, under any turn.
-      if (
-        entry.item?.kind === 'notice' &&
-        UAM_NOTES.test(entry.item.text ?? '') &&
-        noteParts(entry.item.text ?? '').every((part) => cardedNote(part, carded))
-      )
-        return;
+      if (onCards(entry.item, carded)) return;
       // Bare continuations in a row, with nothing between them, are one row that counts them.
       if (entry.item && bareContinuation(entry.item)) {
         if (continued > 0 && group.length > 0) {
@@ -395,6 +410,18 @@ export const Transcript = memo(function Transcript({
     const again = uam?.uam_prompt === 'resume_answer' || uam?.uam_prompt === 'resume_permission';
     const noise = again && group.length > 0 && group.every(restartNoise);
     if (again) group = group.filter((e) => !restartNoise(e));
+    const woke = wakes.get(entry.item.id);
+    let news: ReturnType<typeof wakeNews>['lines'] = [];
+    if (woke) {
+      const next = flow.findIndex((e, i) => i > at && !!e.item && isRealUserTurn(e.item));
+      const turn = flow.slice(at + 1, next < 0 ? undefined : next);
+      const [before] = leadingNotes([...group].reverse());
+      const [after, rest] = leadingNotes(turn);
+      const taken = wakeNews(woke.woke!, [...before, ...after], rest);
+      news = taken.lines;
+      lifted = taken.left;
+      group = group.flatMap((e) => without(e) ?? []);
+    }
     flush(false, !noise);
     userItemId = entry.item.id;
     ownerQuestion = undefined;
@@ -413,32 +440,18 @@ export const Transcript = memo(function Transcript({
         );
         return;
       }
-      const className = cn(arrival(entry.item.id), TURN_START);
+      const className = cn(arrival(entry.item.id), turnStart);
       out.push(<UamPromptCaption key={`uam-${uam.id}`} turns={[turn]} className={className} />);
       restarts = restart ? { at: out.length - 1, turns: [turn], className } : undefined;
       return;
     }
-    const woke = wakes.get(entry.item.id);
     if (woke) {
-      const notes: ThreadArrival[] = [];
-      for (const { item } of flow.slice(at + 1)) {
-        if (item && isRealUserTurn(item)) break;
-        if (item?.kind !== 'notice' || !UAM_NOTES.test(item.text ?? '')) continue;
-        const parts = noteParts(item.text ?? '');
-        const kept = parts.filter((part) => {
-          const news = threadArrival(part);
-          const here = !!news && !!woke.woke?.some((w) => w.thread === news.id);
-          if (here) notes.push(news);
-          return !here;
-        });
-        if (kept.length < parts.length) lifted.set(item.id, kept.join('\n'));
-      }
       out.push(
         <WakeLines
           key={`wake-${entry.item.id}`}
-          timing={woke}
-          notes={notes}
-          className={cn(arrival(entry.item.id), TURN_START)}
+          lines={news}
+          at={woke.started_at}
+          className={cn(arrival(entry.item.id), turnStart)}
         />,
       );
       return;
@@ -450,7 +463,7 @@ export const Transcript = memo(function Transcript({
           key={`ci-${entry.item.id}`}
           timing={ci}
           text={entry.item.text}
-          className={cn(arrival(entry.item.id), TURN_START)}
+          className={cn(arrival(entry.item.id), turnStart)}
         />,
       );
       return;
@@ -485,7 +498,7 @@ export const Transcript = memo(function Transcript({
       <UserBubble
         item={item}
         sessionId={sessionId}
-        className={cn(arrival(item.id), TURN_START)}
+        className={cn(arrival(item.id), turnStart)}
         asideTurn={!agentId && !replied.has(entry.item.id) ? entry.item.id : undefined}
         peer={agentId ? undefined : peers.get(item.id)}
         onEdit={agentId ? undefined : onEdit}

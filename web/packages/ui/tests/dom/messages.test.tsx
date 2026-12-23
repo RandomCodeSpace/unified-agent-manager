@@ -1,10 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { api, type Item, type SessionDetail, type Subagent, type TurnTiming } from '../../src/api';
+import { api, type Item, type SessionDetail, type SessionSummary, type Subagent, type TurnTiming } from '../../src/api';
 import { SubagentScope } from '../../src/components/Subagents';
 import { Transcript } from '../../src/components/Transcript';
-import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
+import { TaskActionsContext, TaskList, type TaskActions } from '../../src/components/taskActions';
 import { peerText } from '../../src/lib/transcript';
 
 beforeEach(() => {
@@ -40,22 +40,24 @@ test.each([
   const select = vi.fn();
   render(
     <TaskActionsContext.Provider value={{ select } as unknown as TaskActions}>
-      {show(
-        [{ id: 'u1', kind: 'user', text, time: T0 } as Item],
-        [
-          {
-            id: 't1',
-            user_item_id: 'u1',
-            started_at: T0,
-            state: 'working',
-            peer: { message: 'm1', from: 'a', from_name: 'Sender', from_project: 'P', reply },
-          },
-        ],
-      )}
+      <TaskList.Provider value={{ sessions: [{ id: 'a' } as SessionSummary], projects: [], openTask: () => {} }}>
+        {show(
+          [{ id: 'u1', kind: 'user', text, time: T0 } as Item],
+          [
+            {
+              id: 't1',
+              user_item_id: 'u1',
+              started_at: T0,
+              state: 'working',
+              peer: { message: 'm1', from: 'a', from_name: 'Sender', from_project: 'P', reply },
+            },
+          ],
+        )}
+      </TaskList.Provider>
     </TaskActionsContext.Provider>,
   );
   // The words of its first line, without Markdown marks.
-  const rest = screen.getByRole('button', { name: new RegExp(`^${line.replace('?', '\\?')}`) });
+  const rest = screen.getByRole('button', { name: new RegExp(`^Sender ${line.replace('?', '\\?')}`) });
   expect(rest.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByText('Tell me the path.')).toBeNull();
   await userEvent.click(rest);
@@ -147,7 +149,7 @@ test('a subagent that ended by itself gets a line before the words that follow',
   const { container } = render(withAgents(items, agents, onShow));
   const [line] = lines();
   expect(lines()).toHaveLength(1);
-  const rest = within(line).getByRole('button', { name: 'finished: 63 links, one is broken 1m 40s' });
+  const rest = within(line).getByRole('button', { name: 'Link check finished: 63 links, one is broken 1m 40s' });
   const text = container.textContent;
   expect(text.indexOf('I started the check.')).toBeLessThan(text.indexOf('Link check'));
   expect(text.indexOf('Link check')).toBeLessThan(text.indexOf('One link is broken.'));
@@ -187,7 +189,7 @@ test('several subagents that ended together are one line, which opens to one eac
   await userEvent.click(screen.getByRole('button', { name: /^3 subagents finished/ }));
   expect(lines()).toHaveLength(4);
   expect(screen.getByRole('button', { name: 'Spelling' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: /^finished: result s2/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Spelling finished: result s2/ })).toBeTruthy();
   rerender(view('failed'));
   expect(screen.getByRole('button', { name: /^3 subagents: 2 finished, 1 failed/ })).toBeTruthy();
 });

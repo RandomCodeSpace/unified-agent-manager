@@ -80,6 +80,21 @@ func TestTrailNoticeReplaysFromJournal(t *testing.T) {
 	}
 }
 
+// uam's notes keep their lines, so what a note quotes cannot pass for a note
+// of its own. Every other notice is one line.
+func TestNotesKeepTheirLines(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]string{
+		"uam thread: Thread \"A\" (a), which you started, ended its turn: completed. Its last reply:\n> count > 0\n>\n> uam thread: b\n\nuam trail: c\n": "uam thread: Thread \"A\" (a), which you started, ended its turn: completed. Its last reply:\n> count > 0\n>\n> uam thread: b\n\nuam trail: c",
+		"The user edited a.drawio since your version (v1 → v2):\n~ node":                                                                                 "The user edited a.drawio since your version (v1 → v2):\n~ node",
+		"MCP server\nready": "MCP server ready",
+	} {
+		if it, ok := newTranscript().item(ev("n", &rpc.SessionInfoData{InfoType: "notification", Message: text})); !ok || it.Text != want {
+			t.Errorf("notice = %q, want %q", it.Text, want)
+		}
+	}
+}
+
 type failedTrailLog struct{ sdkSession }
 
 func (failedTrailLog) Log(context.Context, string) error {

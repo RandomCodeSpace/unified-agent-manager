@@ -455,17 +455,18 @@ export function talkTasks(dir: string): MockTask[] {
         said('b1', 39.8, 'Port 8080, as before. Only the preview moved.'),
         user('u3', 30, letter('**Port 8080** is free, use that one.\n\nNothing else in the test setup listens there.')),
         said('c1', 29.8, 'I use port 8080 for the API tests.'),
-        user(
-          'u4',
-          20,
-          "[uam] A thread you started ended its turn. uam started this turn to deliver its 'uam thread:' note.",
-        ),
+        // Copilot records the notes of a prompt before the prompt; n5 has the other order.
         {
           id: 'n4',
           kind: 'notice',
           time: ago(20),
           text: 'uam thread: Thread "Write the release notes" (t-notes), which you started, ended its turn: completed. Files changed: 1. Its last reply: > The notes are in `docs/releases/next.md`. > > They name the new port and the setting.',
         },
+        user(
+          'u4',
+          20,
+          "[uam] A thread you started ended its turn. uam started this turn to deliver its 'uam thread:' note.",
+        ),
         said('d1', 19.8, 'The release notes are ready.'),
         user(
           'u5',
