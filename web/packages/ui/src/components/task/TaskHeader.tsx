@@ -237,8 +237,8 @@ function HeaderState({
     );
   const finished = shown.word === STATE_LABELS.completed;
   const stopped = shown.word === STOPPED_BY_YOU;
-  // A finished thread's state is where its settle check is.
-  const settles = finished || shown.word === CAN_SETTLE;
+  // Where its settle check is, of a thread that the service checks: completed, and not about to go on.
+  const settles = state === 'completed' && !session.waiting;
   const status = stopped
     ? 'Stopped'
     : shown.word === WAITING || shown.word === SHIP_STUCK

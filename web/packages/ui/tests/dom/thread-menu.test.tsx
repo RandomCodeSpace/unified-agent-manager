@@ -254,9 +254,20 @@ test('without a settle check the state in the header is text, as it is for a thr
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-test('only the state of a finished thread is a button', async () => {
-  await openTask('t8');
+// What the service checks (internal/web settleQuietLocked): a completed thread that waits for nothing.
+test.each<[string, Partial<SessionSummary>, boolean]>([
+  ['Finished', {}, true],
+  ['Can settle', { settle_suggestion: 'The change is merged' }, true],
+  ['Budget reached', { budget: { spent: 5, reached: true } }, true],
+  ['Stopped', { denied: 'rm -r build' }, true],
+  ['Ship stuck', { ship: { state: 'needs_you', base: 'main' } as SessionSummary['ship'] }, true],
+  ['Waiting to start', { waiting: { reason: 'limit', limit: 2 } }, false],
+  ['Working', { subagents_running: 1 }, false],
+  ['Error', { state: 'failed' }, false],
+])('the state %s in the header opens the settle check only where there is one', async (word, over, button) => {
+  seed('t3', over);
+  await openTask('t3');
   const bar = within(document.querySelector<HTMLElement>('main header')!);
-  expect(bar.getByText('Working')).toBeTruthy();
-  expect(bar.queryByRole('button', { name: /Working/ })).toBeNull();
+  expect(bar.getByText(word, { exact: false })).toBeTruthy();
+  expect(!!bar.queryByRole('button', { name: new RegExp(word) })).toBe(button);
 });
