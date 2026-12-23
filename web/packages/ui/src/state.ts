@@ -1079,6 +1079,7 @@ export const SUMMARY_KEYS = Object.keys({
   retry: 1,
   queued: 1,
   queue_paused: 1,
+  sending: 1,
   state: 1,
   state_detail: 1,
   interrupted_at: 1,
