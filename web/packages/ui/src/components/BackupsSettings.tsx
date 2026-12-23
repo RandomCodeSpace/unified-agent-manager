@@ -598,7 +598,7 @@ function BackupList({
       )}
       {!upload && !data.running && data.items.length === 0 && <Note>No backups yet.</Note>}
       <p className="text-caption text-muted">
-        <Uam /> also copies its Projects, Threads and settings once a day and keeps the last 7 copies. The copies do not
+        UAM also copies its Projects, Threads and settings once a day and keeps the last 7 copies. The copies do not
         hold Copilot&apos;s conversations.{' '}
         {data.daily_copy ? `Last copy: ${backupWhen(data.daily_copy)}.` : 'No copy yet.'}
       </p>
