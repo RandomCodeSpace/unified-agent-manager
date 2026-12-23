@@ -385,6 +385,13 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
     await use(context);
   },
 
+  // A route handler that fetches can still wait for the service when its case ends. That its answer is gone with the page
+  // is no fault of the case.
+  page: async ({ page }, use) => {
+    await use(page);
+    if (!page.isClosed()) await page.unrouteAll({ behavior: 'ignoreErrors' });
+  },
+
   workdir: async ({ uam }, use) => {
     const dir = path.join(uam.home, 'projects', `p${++projects}-${Math.random().toString(36).slice(2, 8)}`);
     fs.mkdirSync(path.dirname(dir), { recursive: true });
