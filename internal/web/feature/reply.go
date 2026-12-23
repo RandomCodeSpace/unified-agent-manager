@@ -1,0 +1,118 @@
+package feature
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+)
+
+// Error is a failure with the HTTP status the server reports for it.
+type Error struct {
+	Status  int
+	Message string
+	// ProjectID names the existing Project when adding a directory that
+	// already has one.
+	ProjectID string
+	// Code classifies a refusal, such as utility_paused. Refs lists what it
+	// refused over, such as the Projects that share a name.
+	Code string
+	Refs []string
+	// Pending is the unsaved git work a settle or archive was refused over.
+	Pending *GitPending
+	// Cause is the error behind the failure, for errors.Is; nil when none.
+	Cause error
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func (e *Error) Unwrap() error { return e.Cause }
+
+// GitPending is a repository's unsaved work: Uncommitted counts changed
+// tracked files, Unpushed the commits HEAD has that no remote-tracking
+// branch has. A repository without remotes has nowhere to push, so its
+// commits do not count.
+type GitPending struct {
+	Uncommitted int `json:"uncommitted"`
+	Unpushed    int `json:"unpushed"`
+}
+
+// Errorf is an Error with a status and a message.
+func Errorf(status int, format string, args ...any) *Error {
+	return &Error{Status: status, Message: fmt.Sprintf(format, args...)}
+}
+
+// ErrorStatus is the HTTP status and message of err; an error that is not
+// an Error is reported as internal, without its text.
+func ErrorStatus(err error) (int, string) {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Status, e.Message
+	}
+	return http.StatusInternalServerError, "internal error"
+}
+
+// maxErrorRunes is how much of another program's error text is shown.
+const maxErrorRunes = 300
+
+// ShortError is provider error text made safe and short enough to show.
+func ShortError(err error) string {
+	return displaytext.Clip(displaytext.Sanitize(err.Error()), maxErrorRunes)
+}
+
+// WriteJSON answers v with status.
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Debug("write web response failed", "error", err)
+	}
+}
+
+// Respond answers v with status, or err as a failure:
+// Respond(w, http.StatusOK)(f.Find(ctx, q, "")).
+func Respond(w http.ResponseWriter, status int) func(any, error) {
+	return func(v any, err error) {
+		if err != nil {
+			WriteFailure(w, err)
+			return
+		}
+		WriteJSON(w, status, v)
+	}
+}
+
+// WriteError answers msg as a failure with status.
+func WriteError(w http.ResponseWriter, status int, msg string) {
+	WriteJSON(w, status, map[string]string{"error": msg})
+}
+
+// WriteFailure answers err: an Error with its status, its code and what it
+// refused over, any other error as an internal one that is logged.
+func WriteFailure(w http.ResponseWriter, err error) {
+	status, msg := ErrorStatus(err)
+	if status == http.StatusInternalServerError {
+		log.Error("web request failed", "error", err)
+	}
+	var e *Error
+	if !errors.As(err, &e) {
+		WriteError(w, status, msg)
+		return
+	}
+	body := map[string]any{"error": msg}
+	if e.ProjectID != "" {
+		body["project_id"] = e.ProjectID
+	}
+	if e.Code != "" {
+		body["code"] = e.Code
+	}
+	if len(e.Refs) > 0 {
+		body["refs"] = e.Refs
+	}
+	if e.Pending != nil {
+		body["git_pending"] = e.Pending
+	}
+	WriteJSON(w, status, body)
+}

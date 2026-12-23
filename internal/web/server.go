@@ -28,6 +28,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // The placeholder keeps source-only checkouts buildable; release tags include dist.
@@ -360,7 +361,6 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/changes/file", s.handleFileChange)
 	mux.HandleFunc("POST /api/sessions/{id}/changes/revert", s.handleRevertChange)
 	s.registerGitLabRoutes(mux)
-	mux.HandleFunc("GET /api/search", s.handleSearch)
 	mux.HandleFunc("GET /api/sessions/{id}/git", s.handleGitState)
 	mux.HandleFunc("POST /api/sessions/{id}/git/init", s.handleGitInit)
 	mux.HandleFunc("POST /api/sessions/{id}/git/branch", s.handleSwitchBranch)
@@ -371,6 +371,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}", s.handleItemBody)
 	mux.HandleFunc("GET /api/sessions/{id}/items/{item_id}/diff", s.handleItemDiff)
 	mux.HandleFunc("GET /api/sessions/{id}/subagents/{agent_id}/history", s.handleHistoryPage)
+	s.m.features.routes(mux)
 	s.chartRoutes(mux)
 	s.artifactRoutes(mux)
 	s.surfaceRoutes(mux)
@@ -545,55 +546,15 @@ func uploadPath(p string) bool {
 	return ok
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set(headerContentType, "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Debug("write web response failed", "error", err)
-	}
-}
+func writeJSON(w http.ResponseWriter, status int, v any) { feature.WriteJSON(w, status, v) }
 
 // respond answers v with status, or err as a failure:
 // respond(w, http.StatusOK)(s.m.Summary(id)).
-func respond(w http.ResponseWriter, status int) func(any, error) {
-	return func(v any, err error) {
-		if err != nil {
-			writeFailure(w, err)
-			return
-		}
-		writeJSON(w, status, v)
-	}
-}
+func respond(w http.ResponseWriter, status int) func(any, error) { return feature.Respond(w, status) }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
-}
+func writeError(w http.ResponseWriter, status int, msg string) { feature.WriteError(w, status, msg) }
 
-func writeFailure(w http.ResponseWriter, err error) {
-	status, msg := errorStatus(err)
-	if status == http.StatusInternalServerError {
-		log.Error("web request failed", "error", err)
-	}
-	var webErr *Error
-	if !errors.As(err, &webErr) {
-		writeError(w, status, msg)
-		return
-	}
-	body := map[string]any{"error": msg}
-	if webErr.ProjectID != "" {
-		body["project_id"] = webErr.ProjectID
-	}
-	if webErr.Code != "" {
-		body["code"] = webErr.Code
-	}
-	if len(webErr.Refs) > 0 {
-		body["refs"] = webErr.Refs
-	}
-	if webErr.Pending != nil {
-		body["git_pending"] = webErr.Pending
-	}
-	writeJSON(w, status, body)
-}
+func writeFailure(w http.ResponseWriter, err error) { feature.WriteFailure(w, err) }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(r.Body)

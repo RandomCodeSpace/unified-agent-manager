@@ -494,7 +494,7 @@ func (m *Manager) uamSearch(ctx context.Context, id, agentID string, raw json.Ra
 	if args.ID != "" && conv == "" {
 		return uamPage(nil, args.Cursor, map[string]any{"reason": "that thread has no conversation yet"})
 	}
-	results, err := m.searchStore(ctx, args.Query, conv)
+	results, err := m.features.search.Find(ctx, args.Query, conv)
 	if err != nil {
 		return "", err
 	}

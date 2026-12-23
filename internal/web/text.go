@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // cleanTitle is a provider title made safe and short enough to show.
@@ -38,13 +39,6 @@ func cleanName(name, fallback string) (string, error) {
 }
 
 // shortError is provider error text made safe and short enough to show.
-func shortError(err error) string {
-	return clipRunes(displaytext.Sanitize(err.Error()), maxDetailRunes)
-}
+func shortError(err error) string { return feature.ShortError(err) }
 
-func clipRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	return string([]rune(s)[:n]) + "…"
-}
+func clipRunes(s string, n int) string { return displaytext.Clip(s, n) }
