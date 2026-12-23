@@ -129,11 +129,14 @@ func newShipHostWith(t *testing.T, github bool, prov *agenttest.Provider) *shipH
 // start starts a Manager on st that reaches the host. githubLoop does not
 // run in it: the test makes each pass.
 func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
-	// Its owner read long ago that uam deletes branches on origin.
-	noErr(h.t, st.Update(func(cfg *store.Config) error {
-		cfg.WebSettings.RemoteNoticeAt, cfg.WebSettings.RemoteNoticeClosed = time.Unix(1, 0), true
-		return nil
-	}))
+	// Its owner read long ago that uam deletes branches on origin. A test can
+	// start it again on a full disk.
+	if cfg, err := st.Load(); err != nil || cfg.WebSettings.RemoteNoticeAt.IsZero() {
+		noErr(h.t, st.Update(func(cfg *store.Config) error {
+			cfg.WebSettings.RemoteNoticeAt, cfg.WebSettings.RemoteNoticeClosed = time.Unix(1, 0), true
+			return nil
+		}))
+	}
 	m := NewManager(st, []agentapi.Provider{prov})
 	m.review.first, m.review.every = 0, 0
 	m.now = h.clock
