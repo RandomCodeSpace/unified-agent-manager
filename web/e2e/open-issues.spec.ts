@@ -33,7 +33,8 @@ async function expectIssue(page: Page, n: number) {
     };
   });
   await page.getByRole('button', { name: 'Thread actions' }).click();
-  await page.getByRole('menuitem', { name: `Open issue #${n}` }).click();
+  await page.getByRole('menuitem', { name: 'Open on the web' }).click();
+  await page.getByRole('menuitem', { name: `Issue #${n}` }).click();
   await expect(page.locator('body')).toHaveAttribute('data-opened', issueURL(n));
 }
 

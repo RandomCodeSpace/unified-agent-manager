@@ -1,0 +1,243 @@
+// The thread's menu (components/taskActions taskMenuItems): few rows, always in one order, with two submenus; and what a
+// thread is asked seldom, each in its own place: the name's field, the state in the header, the composer's Tools.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { InlineName } from '../../src/components/common';
+import { SettleChip } from '../../src/components/task/SettleChip';
+import { TaskActionsContext, type TaskActions } from '../../src/components/taskActions';
+import { PHONE } from '../../src/components/ui/dialog';
+import { Menu, type ActionItem } from '../../src/components/ui/menu';
+import type { SessionSummary } from '../../src/api';
+import * as data from '../../src/mock/data';
+import { openMenu, openSubmenu, openTask, sidebar, wide, type User } from './render';
+
+afterEach(() => vi.restoreAllMocks());
+
+const rows = (menu: { getAllByRole: (role: string) => HTMLElement[] }) =>
+  menu.getAllByRole('menuitem').map((row) => row.textContent);
+
+/** Changes the mock's thread `id` before the page opens. */
+function seed(id: string, over: Partial<SessionSummary>) {
+  const state = data.seed();
+  Object.assign(
+    state.tasks.find((t) => t.id === id)!,
+    over,
+  );
+  vi.spyOn(data, 'seed').mockReturnValue(state);
+}
+
+const onPhone = () => {
+  const original = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query === PHONE
+      ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList)
+      : original(query),
+  );
+};
+
+const MIDDLE = ['Changes', 'Run again', 'Open on the web', 'Export as Markdown'];
+
+test.each<[string, Partial<SessionSummary>, string[]]>([
+  ['finished', {}, ['Pin', 'Rename', ...MIDDLE, 'Settle', 'Archive']],
+  ['pinned', { pinned: true }, ['Unpin', 'Rename', ...MIDDLE, 'Settle', 'Archive']],
+  [
+    'with a subagent at work',
+    { subagents_running: 1 },
+    ['Pin', 'Rename', ...MIDDLE, 'Settlesubagents work', 'Archive'],
+  ],
+  ['settled', { stage: 'settled' }, ['Rename', ...MIDDLE, 'Reopen', 'Archive']],
+  ['archived', { stage: 'archived' }, ['Rename', ...MIDDLE, 'Unarchive', 'Delete']],
+])('a thread that is %s has the same rows in the same order', async (_what, over, want) => {
+  wide();
+  seed('t3', over);
+  const { user } = await openTask('t3').catch(() => ({ user: userEvent.setup() }));
+  const menu = await openMenu(user, 'Thread actions');
+  expect(rows(menu)).toEqual(want);
+  // Nothing in it is a sentence.
+  expect(menu.queryByText(/\.$/, { ignore: '[hidden]' })).toBeNull();
+});
+
+test('the row of the sidebar has the same menu, without what only the open thread knows', async () => {
+  wide();
+  await openTask('t3');
+  await sidebar();
+  fireEvent.contextMenu(document.querySelector('[data-task-row="t3"]')!);
+  expect(rows(within(await screen.findByRole('menu')))).toEqual([
+    'Pin',
+    'Rename',
+    'Run again',
+    'Export as Markdown',
+    'Settle',
+    'Archive',
+  ]);
+});
+
+test('Run again and the pages on the web are submenus, for the arrow keys too', async () => {
+  wide();
+  const { user } = await openTask('t3');
+  const menu = await openMenu(user, 'Thread actions');
+  expect(rows(await openSubmenu(user, 'Run again'))).toEqual(['With the same model', 'With another model…']);
+  await user.keyboard('{ArrowLeft}');
+  await waitFor(() => expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1));
+  expect(document.activeElement).toBe(menu.getByRole('menuitem', { name: 'Run again' }));
+  expect(rows(await openSubmenu(user, 'Open on the web'))).toEqual([
+    'Branch feat/web-project-defaults-and-sidebar-revamp',
+    'Project',
+  ]);
+});
+
+test('on a phone the menu has Terminal and the project settings, which have no button there', async () => {
+  onPhone();
+  const { user } = await openTask('t3');
+  const menu = await openMenu(user, 'Thread actions');
+  expect(rows(menu).slice(-5)).toEqual([
+    'Export as Markdown',
+    'Open terminal',
+    'Project settings…',
+    'Settle',
+    'Archive',
+  ]);
+  await user.click(menu.getByRole('menuitem', { name: 'Project settings…' }));
+  expect(await screen.findByRole('dialog', { name: /Edit project/ })).toBeTruthy();
+});
+
+test('beside a question, whose row has no place for the ring, More actions opens the Tools', async () => {
+  const { user } = await openTask('t2').catch(() => ({ user: userEvent.setup() }));
+  const more = await openMenu(user, 'More actions');
+  expect(rows(more)).toEqual(['Tools', 'Stop turn']);
+  await user.click(more.getByRole('menuitem', { name: 'Tools' }));
+  const tools = within(await screen.findByRole('dialog', { name: 'Tools' }));
+  await user.click(tools.getByRole('button', { name: 'MCP servers…' }));
+  expect(await screen.findByRole('dialog', { name: 'MCP servers' })).toBeTruthy();
+});
+
+async function show(items: ActionItem[]): Promise<{ user: User; menu: ReturnType<typeof within> }> {
+  const user = userEvent.setup();
+  render(
+    <Menu.Root>
+      <Menu.Trigger>Open</Menu.Trigger>
+      <Menu.Content>
+        <Menu.Actions items={items} />
+      </Menu.Content>
+    </Menu.Root>,
+  );
+  return { user, menu: await openMenu(user, 'Open') };
+}
+
+test('a submenu of one entry is that entry, in its own words; one of none is no row, and its line stays', async () => {
+  const run = vi.fn();
+  const { user, menu } = await show([
+    { key: 'a', label: 'First', onSelect: () => {} },
+    { key: 'none', label: 'Nothing here', items: [], separator: true },
+    { key: 'one', label: 'Pages', items: [{ key: 'p', label: 'Project', alone: 'Open project', onSelect: run }] },
+    { key: 'plain', label: 'More', items: [{ key: 'q', label: 'Only this', onSelect: () => {} }] },
+  ]);
+  expect(rows(menu)).toEqual(['First', 'Open project', 'Only this']);
+  // The line between the groups is above the first row that is left of its group.
+  expect(menu.getAllByRole('separator')).toHaveLength(1);
+  expect(menu.getByRole('separator').nextElementSibling!.textContent).toBe('Open project');
+  await user.click(menu.getByRole('menuitem', { name: 'Open project' }));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+});
+
+test('Suggest a title ends the edit without a save, also of what is half typed; leaving the field and its button saves', async () => {
+  const user = userEvent.setup();
+  const calls = { save: vi.fn(), cancel: vi.fn(), suggest: vi.fn() };
+  const field = (suggesting = false) => (
+    <>
+      <InlineName
+        initial="Old name"
+        onSave={calls.save}
+        onCancel={calls.cancel}
+        onSuggest={calls.suggest}
+        suggesting={suggesting}
+      />
+      <button>Elsewhere</button>
+    </>
+  );
+  const view = render(field());
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'half');
+  await user.click(screen.getByRole('button', { name: 'Suggest a title' }));
+  expect(calls.suggest).toHaveBeenCalledTimes(1);
+  expect(calls.cancel).toHaveBeenCalledTimes(1);
+  expect(calls.save).not.toHaveBeenCalled();
+  view.unmount();
+
+  // With the keyboard: Tab goes to the button and saves nothing; Enter there suggests; Tab past it saves.
+  const second = render(field());
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Suggest a title' }));
+  expect(calls.save).not.toHaveBeenCalled();
+  await user.keyboard('{Enter}');
+  expect(calls.suggest).toHaveBeenCalledTimes(2);
+  second.unmount();
+  render(field(true));
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.keyboard('New name');
+  // One is being made: the button does nothing, and the field keeps its focus.
+  await user.click(screen.getByRole('button', { name: 'Suggest a title' }));
+  expect(calls.suggest).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Name' }));
+  await user.tab();
+  await user.tab();
+  expect(calls.save).toHaveBeenCalledExactlyOnceWith('New name');
+});
+
+test('the row of the sidebar suggests a title in its own field', async () => {
+  wide();
+  const { user } = await openTask('t10');
+  await sidebar();
+  const row = document.querySelector<HTMLElement>('[data-task-row="t3"]')!;
+  fireEvent.contextMenu(row);
+  await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Rename' }));
+  const list = await sidebar();
+  await user.click(await list.findByRole('button', { name: 'Suggest a title' }));
+  expect(list.queryByRole('textbox', { name: 'Thread name' })).toBeNull();
+  await waitFor(() => expect(row.textContent).toContain('Regenerated title'), { timeout: 3000 });
+});
+
+test.each<[string, Partial<SessionSummary>, string]>([
+  ['no check', {}, 'Not checked yet.'],
+  ['a reason', { settle_suggestion: 'The change is merged' }, 'Can settle: The change is merged'],
+  [
+    'a reason and its time',
+    { settle_suggestion: 'The change is merged', settle_check: { choice: 'done', at: new Date().toISOString() } },
+    'Last check: The change is merged · just now',
+  ],
+  ['a pick without a time', { settle_check: { choice: 'unfinished' } }, 'Last check: work left to do'],
+  ['no pick', { settle_check: {} }, 'Last check: no clear answer'],
+])('the settle check of a thread with %s, in one line', async (_what, over, line) => {
+  const user = userEvent.setup();
+  const actions = { busy: {}, checkSettle: vi.fn(), settleSuggestions: vi.fn() } as unknown as TaskActions;
+  render(
+    <TaskActionsContext value={actions}>
+      <SettleChip session={{ id: 's1', ...over } as SessionSummary} phone={false}>
+        Finished
+      </SettleChip>
+    </TaskActionsContext>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Finished' }));
+  expect(await screen.findByText(line)).toBeTruthy();
+  await user.click(screen.getByRole('switch', { name: 'Suggest settling' }));
+  expect(actions.settleSuggestions).toHaveBeenCalledWith('s1', false);
+});
+
+test('without a settle check the state in the header is text, as it is for a thread that is not finished', async () => {
+  render(
+    <TaskActionsContext value={{ busy: {} } as TaskActions}>
+      <SettleChip session={{ id: 's1' } as SessionSummary} phone={false}>
+        Finished
+      </SettleChip>
+    </TaskActionsContext>,
+  );
+  expect(screen.getByText('Finished')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+test('only the state of a finished thread is a button', async () => {
+  await openTask('t8');
+  const bar = within(document.querySelector<HTMLElement>('main header')!);
+  expect(bar.getByText('Working')).toBeTruthy();
+  expect(bar.queryByRole('button', { name: /Working/ })).toBeNull();
+});

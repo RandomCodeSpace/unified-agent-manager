@@ -765,7 +765,7 @@ export default function App() {
     [askPutAway, api, localTarget, putAway],
   );
 
-  /** Run again and Try with another model: the new Task opens; a refusal becomes the notice line. */
+  /** Run again, with the same model or with another: the new Task opens; a refusal becomes the notice line. */
   const rerun = useCallback(
     (id: string, model?: string) =>
       runTask(

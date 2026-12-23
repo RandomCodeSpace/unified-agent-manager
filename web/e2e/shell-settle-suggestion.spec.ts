@@ -102,8 +102,8 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
 });
 
 // Signed out there is no decision model, so both checks are refused with the reason shown; the seeded check's
-// result is what the row menu reports. The interval sits under Suggest settling and is kept.
-test("the logo's and the row's menus start the settle check, Settings keeps its interval, and a routine's Thread is flagged", async ({
+// result is what the state in the header reports. The interval sits under Suggest settling and is kept.
+test("the logo's menu and the state in the header start the settle check, which a thread can be left out of, Settings keeps its interval, and a routine's Thread is flagged", async ({
   browser,
   uam,
   workdir,
@@ -144,12 +144,25 @@ test("the logo's and the row's menus start the settle check, Settings keeps its 
     await row.hover();
     await expect(page.getByRole('tooltip')).toContainText('Started by a routine');
 
-    // The row's force check shows the last result and is refused without a decision model.
-    await row.click({ button: 'right' });
-    const check = page.getByRole('menuitem', { name: /Check if it can settle/ });
-    await expect(check).toContainText('Last: asks you something · 2h ago');
-    await check.click();
+    // The finished state in the header shows the last result; its check is refused without a decision model.
+    await row.click();
+    const state = page.getByRole('main').getByRole('button', { name: 'Finished', exact: true });
+    await state.click();
+    const settle = page.getByRole('dialog', { name: 'Settle suggestion' });
+    await expect(settle).toContainText('Last check: asks you something · 2h ago');
+    await settle.getByRole('button', { name: 'Check now' }).click();
     await expect(page.getByText(/^Could not check the thread:/)).toBeVisible();
+    // Out of the check, and in it again.
+    const suggest = settle.getByRole('switch', { name: 'Suggest settling' });
+    await suggest.click();
+    await expect(suggest).not.toBeChecked();
+    await expect(settle.getByRole('button', { name: 'Check now' })).toBeDisabled();
+    await suggest.click();
+    await expect(suggest).toBeChecked();
+    await expect(settle.getByRole('button', { name: 'Check now' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(settle).toBeHidden();
+    await expect(state).toBeFocused();
 
     // The interval: under the switch, kept across a reload, gone with the switch.
     await openSettings(page, 'Conversation');

@@ -173,8 +173,9 @@ the last month". **Chart tools** shows the numbers as a **Table** or as **Data**
 that you can copy.
 
 **Pin to project** keeps the chart with the Project, up to 12 of them. Open them
-with **Pinned charts** in the Thread's menu. A pinned chart does not change by
-itself. Unpinning deletes its numbers.
+with **Pinned charts** in the work column, or in the Thread's menu where there is
+no work column. A pinned chart does not change by itself. Unpinning deletes its
+numbers.
 
 An older chart can have a command. **Pinning approves that command** for
 **Refresh**. Read it first. Refresh runs it in the Project folder without a model.

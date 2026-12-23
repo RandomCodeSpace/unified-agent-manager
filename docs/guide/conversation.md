@@ -58,7 +58,7 @@ subject.
 | **Attach**, the paper clip | Add files. |
 | **The model**, such as **GPT-6 Luna Low** | Choose who works and how hard: the [[guide/copilot#Models|model]], its [[guide/copilot#Effort|effort]] and, if the model has a choice, the [[guide/copilot#Context size|context size]]. |
 | **The shield**, such as **Safe** | Choose what the agent may do: the [[guide/approvals-and-safety|permission]] and, if it is on in Settings, **Autopilot**. |
-| **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. |
+| **The ring**, such as **42%** | See how full the context is. It opens the **Tools** panel: context, usage, agent, style, skills and folders. Under **Agent** are also the MCP servers and **Close conversation…**. |
 
 At the right are the branch, **Stop** while a turn runs, and Send.
 
@@ -413,12 +413,12 @@ one. **Conversation only** is the default. You can also restore the files, as in
 If sending fails after the rewind, the conversation is already shorter. Read the
 reason before you try again.
 
-## Run again and Try with another model
+## Run again
 
-Both are in the Thread's menu. They start a new Thread in the same folder with
+**Run again** in the Thread's menu starts a new Thread in the same folder with
 your last message, but without its attachments and without the conversation.
-**Run again** sends at once. **Try with another model…** asks for the model
-first.
+**With the same model** sends at once. **With another model…** asks for the
+model first.
 
 ## Export as Markdown
 

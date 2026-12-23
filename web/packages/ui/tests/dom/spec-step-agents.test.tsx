@@ -4,7 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { StepAgentsTable } from '../../src/components/spec/StepAgents';
-import { composer, log, renderApp } from './render';
+import { composer, editProject, log, renderApp } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -62,9 +62,7 @@ describe('Project settings step agents', () => {
     at('/?spec=agents-analyze#task=t3');
     const { user } = renderApp();
     await waitFor(() => expect(composer()?.disabled).toBe(false));
-    await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Project settings…' }));
-    const dialog = within(await screen.findByRole('dialog', { name: /Edit project/ }));
+    const dialog = await editProject(user, 'unified-agent-manager');
     const section = within(await dialog.findByRole('region', { name: /Step agents/ }));
     expect(section.getByText('2 differ from Settings')).toBeTruthy();
     await waitFor(() => expect(stepRow('speckit.analyze').textContent).toContain('reviewerProject'));

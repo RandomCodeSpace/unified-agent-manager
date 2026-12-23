@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api, ApiError, type SpecSuggestions } from '../../src/api';
-import { openMenu, renderApp, withUam, openFromMenu } from './render';
+import { openMenu, renderApp, withUam, openFeature } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -320,7 +320,7 @@ describe('Feature panel → Suggested', () => {
     history.replaceState(null, '', `/?spec=${scenario}#task=t3`);
     onTestFinished(() => history.replaceState(null, '', '/'));
     const rendered = renderApp();
-    await openFromMenu(rendered.user, /^Spec Kit: Analyze · 6\/8/);
+    await openFeature(rendered.user, /^Spec Kit: Analyze · 6\/8/);
     await screen.findByRole('region', { name: 'Extensions in unified-agent-manager' });
     return rendered;
   }

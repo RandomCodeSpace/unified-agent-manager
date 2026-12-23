@@ -117,7 +117,7 @@ export async function openChanges(user: User, name: RegExp = /^Open changes/) {
   await user.click(await screen.findByRole('button', { name }));
 }
 
-/** Picks `item` in the Thread's actions menu, which also reaches what the work column holds (Changes, charts, pages, the spec). */
+/** Picks `item` in the Thread's actions menu, which also reaches Changes, and the charts, pages and spec that no work column holds. */
 export async function openFromMenu(user: User, item: string | RegExp) {
   await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: item }));
 }
@@ -129,6 +129,12 @@ export async function openWork(
 ) {
   await user.click((await screen.findAllByRole('button', { name: section }))[0]);
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
+}
+
+/** Opens the spec feature's panel from its row in the work column (`openWork`). */
+export async function openFeature(user: User, row: string | RegExp) {
+  const column = await openWork(user, /^(Linked threads|Checks and links)\b.*Show them$/);
+  await user.click(await column.findByRole('button', { name: row }));
 }
 
 /** The composer's message box (a combobox while the `/`, `$` or `@` picker is open). */
@@ -173,6 +179,44 @@ export async function openMenu(user: User, trigger: string | RegExp) {
   return within(el);
 }
 
+/**
+ * Opens the submenu that `row` of the open menu leads to, with the arrow key, and returns it: without a layout the
+ * pointer that leaves the row on its way into the submenu closes it here. The browser cases use the mouse.
+ */
+export async function openSubmenu(user: User, row: string) {
+  const menus = () => [...document.querySelectorAll<HTMLElement>('[role="menu"]')];
+  const trigger = within(menus()[0]).getByRole('menuitem', { name: row });
+  act(() => trigger.focus());
+  await user.keyboard('{ArrowRight}');
+  const menu = await waitFor(() => {
+    expect(menus()).toHaveLength(2);
+    expect(menus()[1].contains(document.activeElement)).toBe(true);
+    return menus()[1];
+  });
+  return within(menu);
+}
+
+/** Picks `item` in the submenu `row` of the Thread's actions menu, and waits until it has run: once the menus are gone. */
+export async function pickInSubmenu(user: User, row: string, item: string | RegExp) {
+  await openMenu(user, 'Thread actions');
+  const entry = (await openSubmenu(user, row)).getByRole('menuitem', { name: item });
+  act(() => entry.focus());
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+}
+
+/** Starts the open Thread's rename from its header and presses Suggest a title at the field's end. */
+export async function suggestTitle(user: User) {
+  await user.click(await screen.findByRole('button', { name: 'Rename thread' }));
+  await user.click(await screen.findByRole('button', { name: 'Suggest a title' }));
+}
+
+/** Opens Edit project for the Project `name` from the sidebar's Search. */
+export async function editProject(user: User, name: string) {
+  await user.click((await openSearch(user)).dialog.getByRole('button', { name: `Edit ${name}` }));
+  return within(await screen.findByRole('dialog', { name: /Edit project/ }));
+}
+
 /** Picks a radio item in a menu (radio items keep the menu open), then closes the menu with Escape. */
 export async function choose(user: User, trigger: string | RegExp, item: string | RegExp) {
   const menu = await openMenu(user, trigger);
@@ -193,6 +237,20 @@ export async function openTool(user: User, tab: string) {
   const panel = within(await screen.findByRole('dialog', { name: 'Tools' }));
   await user.click(await panel.findByRole('tab', { name: tab }));
   return panel;
+}
+
+/** Opens this Thread's MCP servers from the composer's Tools. */
+export async function openMcp(user: User) {
+  await user.click((await openTool(user, 'Agent')).getByRole('button', { name: 'MCP servers…' }));
+  return within(await screen.findByRole('dialog', { name: 'MCP servers' }));
+}
+
+/** Closes the conversation from the composer's Tools, and confirms. */
+export async function closeConversation(user: User) {
+  await user.click((await openTool(user, 'Agent')).getByRole('button', { name: 'Close conversation…' }));
+  const confirm = await screen.findByRole('alertdialog', { name: 'Close this conversation?' });
+  await user.click(within(confirm).getByRole('button', { name: 'Close conversation' }));
+  await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
 }
 
 /** Opens the composer's Tools on Usage and saves a budget of `credits` AI credits from its form; returns the Budget region. */

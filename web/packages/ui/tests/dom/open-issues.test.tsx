@@ -4,7 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import * as data from '../../src/mock/data';
-import { composer, fill, openMenu, renderApp, sidebar } from './render';
+import { composer, fill, pickInSubmenu, renderApp, sidebar } from './render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -108,7 +108,7 @@ describe('starting Threads', () => {
     const text = String(prompts(mock)[0].body.text);
     expect(text).toMatch(/^Fix this\. Open a pull request\.\n\n## GitHub issue #412\n/);
     const opened = vi.spyOn(window, 'open').mockReturnValue(null);
-    await user.click((await openMenu(user, 'Thread actions')).getByRole('menuitem', { name: 'Open issue #412' }));
+    await pickInSubmenu(user, 'Open on the web', 'Issue #412');
     expect(opened.mock.calls[0][0]).toBe('https://github.com/RandomCodeSpace/unified-agent-manager/issues/412');
   });
 

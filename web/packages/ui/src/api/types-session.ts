@@ -176,7 +176,7 @@ export interface SessionSummary {
   ship_base?: string;
   /** This Task's own changes (the Changes "This task" scope) once known; absent while it has none. */
   diff?: DiffStat;
-  /** The Task whose last message this one runs again (Run again, Try with another model); absent otherwise. */
+  /** The Task whose last message this one runs again (Run again, with the same model or with another); absent otherwise. */
   rerun_of?: string;
   /** The issue on GitHub or GitLab the Task started from. */
   issue?: SpecIssueRef;

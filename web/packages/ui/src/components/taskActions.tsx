@@ -5,15 +5,12 @@ import {
   CircleStop,
   Cpu,
   Download,
-  EyeOff,
+  Globe,
   Pencil,
   Pin,
   PinOff,
-  PowerOff,
   RotateCw,
-  Settings,
   Ship as ShipIcon,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { createContext, useContext } from 'react';
@@ -21,7 +18,6 @@ import { ATTENTION, LIVE, needsYou, readOnly, type Project, type SessionSummary 
 import { shipping } from '../lib/ship';
 import { putAwayWork } from '../lib/tasks';
 import type { ActionItem } from './ui/menu';
-import { relTime } from './common/primitives';
 
 /** Where an in-place rename is happening: the sidebar row or the Task header. */
 export interface Renaming {
@@ -160,178 +156,128 @@ export function canRename(s: SessionSummary, a: TaskActions): boolean {
   return s.stage !== 'archived' && !a.busy[s.id];
 }
 
-/** The decision model's picks, as the last settle check's result. */
-const SETTLE_CHECK: Record<string, string> = {
-  done: 'looks finished',
-  asks: 'asks you something',
-  unfinished: 'work left to do',
-  failed: 'failed or blocked',
-};
-
-/** "Last: asks you something · 2h ago" for a checked turn; none before its first check. */
-function settleCheckDetail(check: SessionSummary['settle_check']): string | undefined {
-  if (!check) return undefined;
-  const ago = check.at ? relTime(check.at) : '';
-  const when = ago && ` · ${ago === 'now' ? 'just now' : `${ago} ago`}`;
-  return `Last: ${SETTLE_CHECK[check.choice ?? ''] ?? 'no clear answer'}${when}`;
+/** What the menu shows of `stageReason` at the end of a disabled Settle: what comes first, in two or three words. */
+function stageHint(s: SessionSummary): string | undefined {
+  if (needsYou(s)) return 'answer first';
+  if (LIVE.includes(s.state)) return 'when it is done';
+  if (s.queued) return 'messages wait';
+  if (s.subagents_running > 0) return 'subagents work';
+  if (s.background_tasks_running) return 'a command runs';
+  return s.compacting ? 'after compaction' : undefined;
 }
 
+/** What only an open thread's header knows, for its place in the thread's menu. */
+export interface OpenThreadItems {
+  /** Its work: Changes, Ship, and what nothing else on the screen opens. */
+  work: ActionItem[];
+  /** Its pages on the web: the branch, the merge request, the issue, the project. */
+  web: ActionItem[];
+  /** What a phone has no button for. */
+  phone: ActionItem[];
+}
+const NOTHING: OpenThreadItems = { work: [], web: [], phone: [] };
+
 /**
- * The same items everywhere (T3 Code): Pin or Unpin for an active Task when App provides it, Rename, Regenerate title when App provides it, Project settings, Settle or Reopen,
- * Archive, then Check if it can settle and Never suggest settling (or Suggest settling) for an active Task, Delete; Close
- * for an open conversation; Run again, Try with another model and Export as Markdown when
- * App provides them. Unarchive and Delete appear only for archived Tasks.
+ * The thread's menu, in the header and on its rows: Pin and Rename; its work, a second run, the web and the export; then
+ * Settle and Archive, or what brings it back. The order is the same in every state, so a hand finds a row without
+ * reading; what cannot be done now is dimmed or left out, never moved. What a thread is asked seldom has its place
+ * elsewhere: a new title in the name's field (InlineName), the settle check on the header's state (task/SettleChip), MCP
+ * servers and Close conversation in the composer's Tools, the project's settings in Search.
  */
-export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming['place']): ActionItem[] {
+export function taskMenuItems(
+  s: SessionSummary,
+  a: TaskActions,
+  place: Renaming['place'],
+  open: OpenThreadItems = NOTHING,
+): ActionItem[] {
   const stage = s.stage ?? 'active';
-  const blocked = stageReason(s);
-  const busy = !!a.busy[s.id];
-  const items: ActionItem[] = [];
-  const { pin } = a;
+  const blocked = stage === 'active' ? stageReason(s) || undefined : undefined;
+  const disabled = !!a.busy[s.id];
+  const { pin, runAgain, tryModel, exportMarkdown, unarchive } = a;
+  const name: ActionItem[] = [];
   if (pin && stage === 'active')
-    items.push({
+    name.push({
       key: 'pin',
       label: s.pinned ? 'Unpin' : 'Pin',
       icon: s.pinned ? <PinOff /> : <Pin />,
-      disabled: busy,
+      disabled,
       onSelect: () => pin(s.id, !s.pinned),
     });
-  items.push({
+  name.push({
     key: 'rename',
     label: 'Rename',
     icon: <Pencil />,
     disabled: !canRename(s, a),
     takesFocus: true,
     onSelect: () => a.startRename(s.id, place),
-    separator: items.length > 0,
   });
-  const { regenerateTitle } = a;
-  if (regenerateTitle)
-    items.push({
-      key: 'regenerate-title',
-      label: 'Regenerate title',
-      icon: <Sparkles />,
-      disabled: !canRename(s, a) || !!s.title_pending || !!a.titling?.[s.id],
-      onSelect: () => regenerateTitle(s.id),
-    });
-  if (stage === 'active' && s.open)
-    items.push({
-      key: 'close',
-      label: 'Close conversation',
-      icon: <PowerOff />,
-      detail: 'Disconnects Copilot and keeps everything. Your next message opens it again.',
-      disabled: busy,
-      onSelect: () => a.close(s.id),
-    });
-  const { runAgain, tryModel, exportMarkdown, unarchive } = a;
+
+  const again: ActionItem[] = [];
   if (runAgain)
-    items.push({
+    again.push({
       key: 'run-again',
-      label: 'Run again',
+      label: 'With the same model',
+      alone: 'Run again',
       icon: <RotateCw />,
-      disabled: busy,
+      disabled,
       onSelect: () => runAgain(s.id),
-      separator: true,
     });
   if (tryModel)
-    items.push({
+    again.push({
       key: 'try-model',
-      label: 'Try with another model…',
+      label: 'With another model…',
+      alone: 'Run again with another model…',
       icon: <Cpu />,
-      disabled: busy,
+      disabled,
       onSelect: () => tryModel(s.id),
     });
+  const work: ActionItem[] = [
+    ...open.work,
+    { key: 'again', label: 'Run again', icon: <RotateCw />, items: again },
+    { key: 'web', label: 'Open on the web', icon: <Globe />, items: open.web },
+  ];
   if (exportMarkdown)
-    items.push({
+    work.push({
       key: 'export',
       label: 'Export as Markdown',
       icon: <Download />,
-      detail: 'The whole conversation, with the commands and their output.',
-      disabled: busy,
+      disabled,
       onSelect: () => exportMarkdown(s.id),
-      separator: !runAgain,
     });
-  const { editProject } = a;
-  if (editProject)
-    items.push({
-      key: 'project-settings',
-      label: 'Project settings…',
-      icon: <Settings />,
-      onSelect: () => editProject(s.project_id),
-      separator: true,
-    });
+  work.push(...open.phone);
+
+  const end: ActionItem[] = [];
   if (stage === 'active')
-    items.push({
+    end.push({
       key: 'settle',
       label: putAwayWork(s) || shipping(s) ? 'Settle…' : 'Settle',
       icon: <CheckCheck />,
-      detail: blocked ? undefined : 'Moves it under Settled in the sidebar. Write to it to open it again.',
-      disabled: busy || !!blocked,
-      reason: blocked || undefined,
+      disabled: disabled || !!blocked,
+      title: blocked,
+      hint: stageHint(s),
       onSelect: () => a.settle(s.id),
-      separator: true,
     });
   if (stage === 'settled')
-    items.push({
-      key: 'reopen',
-      label: 'Reopen',
-      icon: <ArchiveRestore />,
-      disabled: busy,
-      onSelect: () => a.reopen(s.id),
-      separator: true,
-    });
+    end.push({ key: 'reopen', label: 'Reopen', icon: <ArchiveRestore />, disabled, onSelect: () => a.reopen(s.id) });
   if (stage === 'archived' && unarchive)
-    items.push({
+    end.push({
       key: 'unarchive',
       label: 'Unarchive',
       icon: <ArchiveRestore />,
-      disabled: busy,
+      disabled,
       onSelect: () => unarchive(s.id),
-      separator: true,
     });
-  if (stage !== 'archived')
-    items.push({
-      key: 'archive',
-      label: 'Archive',
-      detail:
-        stage === 'active' && blocked ? undefined : 'Takes it out of the sidebar. Find it in Settings → Archived.',
-      icon: <Archive />,
-      disabled: busy || (stage === 'active' && !!blocked),
-      reason: (stage === 'active' && blocked) || undefined,
-      onSelect: () => a.archive(s.id),
-    });
-  // After Archive, so Settle and Archive stay side by side and share a disabled reason.
-  const { checkSettle, settleSuggestions } = a;
-  if (checkSettle && stage === 'active' && s.state === 'completed' && !s.no_settle_suggestion)
-    items.push({
-      key: 'check-settle',
-      label: 'Check if it can settle',
-      icon: <CheckCheck />,
-      detail: settleCheckDetail(s.settle_check),
-      disabled: busy,
-      onSelect: () => checkSettle(s.id),
-      separator: true,
-    });
-  if (settleSuggestions && stage === 'active')
-    items.push({
-      key: 'suggest-settle',
-      label: s.no_settle_suggestion ? 'Suggest settling' : 'Never suggest settling',
-      icon: s.no_settle_suggestion ? <CheckCheck /> : <EyeOff />,
-      detail: s.no_settle_suggestion
-        ? 'UAM checks again if this thread is finished.'
-        : 'UAM no longer checks if this thread is finished.',
-      disabled: busy,
-      onSelect: () => settleSuggestions(s.id, !!s.no_settle_suggestion),
-      separator: !(checkSettle && s.state === 'completed' && !s.no_settle_suggestion),
-    });
-  if (stage === 'archived')
-    items.push({
-      key: 'delete',
-      label: 'Delete',
-      icon: <Trash2 />,
-      disabled: busy,
-      onSelect: () => a.remove(s.id),
-      separator: true,
-    });
-  return items;
+  end.push(
+    stage === 'archived'
+      ? { key: 'delete', label: 'Delete', icon: <Trash2 />, disabled, onSelect: () => a.remove(s.id) }
+      : {
+          key: 'archive',
+          label: 'Archive',
+          icon: <Archive />,
+          disabled: disabled || !!blocked,
+          title: blocked,
+          onSelect: () => a.archive(s.id),
+        },
+  );
+  return [name, work, end].flatMap((group, at) => group.map((item, i) => ({ ...item, separator: at > 0 && i === 0 })));
 }

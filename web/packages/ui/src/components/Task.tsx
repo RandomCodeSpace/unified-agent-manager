@@ -83,7 +83,6 @@ import { sameData, sameFacts } from '../lib/sameProps';
 
 const SubagentBar = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentBar })));
 const SubagentView = lazy(() => import('./SubagentView').then((m) => ({ default: m.SubagentView })));
-const McpTaskDialog = lazy(() => import('./McpTask').then((m) => ({ default: m.McpTaskDialog })));
 
 interface Props {
   session: SessionDetail;
@@ -175,7 +174,6 @@ export const Task = memo(
       [tempRoot, tempAlias],
     );
     const actions = useTaskActions();
-    const [mcpOpen, setMcpOpen] = useState(false);
     const [fork, setFork] = useState<{ userItemId: string; anchor: HTMLElement | null } | null>(null);
     const chooseFork = useCallback(
       (userItemId: string, anchor: HTMLElement | null) => setFork({ userItemId, anchor }),
@@ -460,6 +458,10 @@ export const Task = memo(
     const gitlabShown = hasGitLab(gitlabState);
     const linksShown = hasLinks(workLinks, gitlabShown, links.available);
     const workShown = !!currentTodos || todoTurns.length > 0 || agentsShown || !!totals || linksShown;
+    // What opens a chart, a page and the spec besides the actions menu: the work column, also closed, or the count
+    // line's Links, which is away while the composer edits or shows a plan.
+    const countsHidden = !!editing || answering?.kind === 'plan';
+    const linksReached = (sidePanelInline && workShown) || (linksShown && !countsHidden);
     // The column stays mounted under a panel, which holds its place while open; as the panel closes the column comes
     // back at once, the panel leaving without its slide, so the conversation takes one width step.
     const columnMounted = sidePanelInline && columnOpen && workShown;
@@ -631,21 +633,11 @@ export const Task = memo(
                                   terminal={settings.terminal}
                                   terminalOpen={terminalOpen}
                                   onTerminal={onTerminal}
-                                  onMcp={setMcpOpen}
+                                  linksShown={linksReached}
                                   evidence={!!checks}
                                   column={columnButton}
                                 />
                               )}
-                              {mcpOpen && (
-                                <Suspense fallback={null}>
-                                  <McpTaskDialog
-                                    sessionId={session.id}
-                                    snapshot={session.mcp_status}
-                                    onClose={() => setMcpOpen(false)}
-                                  />
-                                </Suspense>
-                              )}
-
                               {sinceMark && sinceSummary && !historyLoading && !viewed && (
                                 <div className="shrink-0 px-3 pt-2 sm:px-4 md:px-6">
                                   <SinceYouLeft
@@ -750,7 +742,7 @@ export const Task = memo(
                                     session={session}
                                     counts={counts}
                                     showCounts={!columnShown}
-                                    hidden={!!editing || answering?.kind === 'plan'}
+                                    hidden={countsHidden}
                                     error={history.locateError}
                                     jump={history.jump && !viewed}
                                     onJump={history.jumpToBottom}

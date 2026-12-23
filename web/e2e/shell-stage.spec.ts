@@ -45,9 +45,13 @@ test('the sidebar row follows the turn through a permission request, and Settle 
   await expect(row(page, project, 'Held thread', 'Needs permission')).toBeVisible();
 
   const items = await menu(page);
-  await expect(items.getByRole('menuitem', { name: /^Settle/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(items.getByRole('menuitem', { name: /^Archive/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(items.getByText('To settle or archive this thread, answer what waits for you.')).toBeVisible();
+  // Two words at Settle's end say what comes first; the whole reason is for a resting pointer and a screen reader.
+  for (const name of ['Settle answer first', 'Archive']) {
+    const item = items.getByRole('menuitem', { name, exact: true });
+    await expect(item).toHaveAttribute('aria-disabled', 'true');
+    await expect(item).toHaveAccessibleDescription('To settle or archive this thread, answer what waits for you.');
+    await expect(item).toHaveAttribute('title', 'To settle or archive this thread, answer what waits for you.');
+  }
   await page.keyboard.press('Escape');
   await expect(items).toBeHidden();
   await expect(page.getByRole('button', { name: 'Settle Held thread' })).toHaveCount(0);

@@ -177,7 +177,9 @@ request. When a test, build or lint command prints more than 8 KiB, the
 agent also gets its exit code, counts and first failures. Copilot's built-in
 GitHub server starts off. Turn it on for one Thread as described below.
 
-For one Thread, open **MCP servers…** in its menu.
+For one Thread, open the **Tools** panel of its message box and choose
+**Agent → MCP servers…**. While a question waits, **…** beside **Decline** opens
+the panel.
 
 - The switch of a server turns it on or off for this Thread, until the
   configuration loads again or the conversation closes.

@@ -11,40 +11,44 @@ const finished = () => data.seed().tasks.find((t) => t.id === 't10')! as Session
 const actions = { busy: {} } as TaskActions;
 const entry = (s: SessionSummary, key: string) => taskMenuItems(s, actions, 'header').find((i) => i.key === key);
 
-test.each<[string, Partial<SessionSummary>, string | undefined]>([
-  ['a turn', { state: 'working' }, 'stop the turn or let it end.'],
-  ['a question', { state: 'awaiting_answer' }, 'answer what waits for you.'],
-  ['a queued message', { queued: 1 }, 'send or clear the waiting message.'],
-  ['queued messages', { queued: 2 }, 'send or clear the 2 waiting messages.'],
-  ['a subagent', { subagents_running: 1 }, 'let the subagent finish or stop it.'],
-  ['commands', { background_tasks_running: 3 }, 'let the 3 background commands finish or stop them.'],
-  ['a compaction', { compacting: true }, 'wait until the compaction ends.'],
+test.each<[string, Partial<SessionSummary>, string | undefined, string | undefined]>([
+  ['a turn', { state: 'working' }, 'stop the turn or let it end.', 'when it is done'],
+  ['a question', { state: 'awaiting_answer' }, 'answer what waits for you.', 'answer first'],
+  ['a queued message', { queued: 1 }, 'send or clear the waiting message.', 'messages wait'],
+  ['queued messages', { queued: 2 }, 'send or clear the 2 waiting messages.', 'messages wait'],
+  ['a subagent', { subagents_running: 1 }, 'let the subagent finish or stop it.', 'subagents work'],
+  ['commands', { background_tasks_running: 3 }, 'let the 3 background commands finish or stop them.', 'a command runs'],
+  ['a compaction', { compacting: true }, 'wait until the compaction ends.', 'after compaction'],
   [
     'two of them',
     { state: 'working', queued: 1 },
     'stop the turn or let it end, and send or clear the waiting message.',
+    'when it is done',
   ],
   // A turn waits for the owner too: both stop it, and each is said once.
   [
     'a turn with a held message',
     { state: 'working', messages_held: 1 },
     'answer what waits for you, and stop the turn or let it end.',
+    'answer first',
   ],
-  ['a question of a waiting turn', { state: 'awaiting_answer', pending: 1 }, 'answer what waits for you.'],
-  ['nothing', {}, undefined],
-])('%s: Settle and Archive name only what stops them now', (_what, over, want) => {
+  [
+    'a question of a waiting turn',
+    { state: 'awaiting_answer', pending: 1 },
+    'answer what waits for you.',
+    'answer first',
+  ],
+  ['nothing', {}, undefined, undefined],
+])('%s: Settle and Archive name only what stops them now', (_what, over, want, first) => {
   const s = { ...finished(), ...over };
   for (const key of ['settle', 'archive']) {
     const item = entry(s, key)!;
     expect(!!item.disabled).toBe(!!want);
-    expect(item.reason).toBe(want && `To settle or archive this thread, ${want}`);
+    expect(item.title).toBe(want && `To settle or archive this thread, ${want}`);
+    // The menu draws no sentence, only what comes first at the end of Settle.
+    expect(item.reason ?? item.detail).toBeUndefined();
+    expect(item.hint).toBe(key === 'settle' ? first : undefined);
   }
-});
-
-test('Close conversation says what it does, as Settle and Archive do', () => {
-  expect(entry({ ...finished(), open: true }, 'close')!.detail).toBe(
-    'Disconnects Copilot and keeps everything. Your next message opens it again.',
-  );
 });
 
 test('before the first message the empty message box says that @ adds a file; later it does not repeat it', async () => {

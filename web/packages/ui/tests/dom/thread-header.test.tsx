@@ -23,7 +23,7 @@ test.each([
   expect(within(bar()).getByText(word).dataset.rung).toBe(rung);
 });
 
-test('a finished turn says Finished once, muted, and the menu explains where Settle and Archive lead', async () => {
+test('a finished turn says Finished once, muted, and the menu has names alone', async () => {
   const { user } = await openTask('t-chart');
   const finished = within(bar()).getByText('Finished');
   expect(finished.title).toBe('Turn finished');
@@ -31,8 +31,8 @@ test('a finished turn says Finished once, muted, and the menu explains where Set
   // The sidebar row and the composer already say a reply is welcome.
   expect(bar().textContent).not.toContain('You can reply');
   const menu = await openMenu(user, 'Thread actions');
-  expect(menu.getByRole('menuitem', { name: /^Settle…?$/, description: /under Settled in the sidebar/ })).toBeTruthy();
-  expect(menu.getByRole('menuitem', { name: 'Archive', description: /Find it in Settings → Archived/ })).toBeTruthy();
+  for (const name of [/^Settle…?$/, 'Archive'])
+    expect(menu.getByRole('menuitem', { name }).getAttribute('aria-describedby')).toBeNull();
   // No changes: the menu names the view and does not count to zero.
   expect(menu.getByRole('menuitem', { name: 'Changes' })).toBeTruthy();
 });

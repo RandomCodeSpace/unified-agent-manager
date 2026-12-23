@@ -45,11 +45,11 @@ To add a Project, choose **New thread → Add project**.
 
 If UAM already has the folder, it opens that Project.
 
-**Change a Project.** Choose **Project settings…** in the menu of one of its
-Threads, or **Edit project** beside it in **Search**. There you change the
-name, the icon, the branch link, the branch prefix, the output style and the
-skills. You also import previous sessions and remove the Project there. A new
-name does not rename the folder.
+**Change a Project.** Open **Search** and choose **Edit project** beside the
+Project. On a phone, **Project settings…** in the menu of one of its Threads
+does the same. There you change the name, the icon, the branch link, the
+branch prefix, the output style and the skills. You also import previous
+sessions and remove the Project there. A new name does not rename the folder.
 
 **Icon.** UAM uses an icon file from the folder, for example
 `.uam/icon.svg`, `favicon.ico` or `logo.svg`, of at most 512 KiB. `.uam/`
@@ -132,7 +132,8 @@ UAM makes a title from the first message and can replace it later. To give a
 Thread your own name, press F2 or choose **Rename**. If you clear the name, the
 title returns. The Copilot CLI shows the same name. Branch names do not change.
 
-**Regenerate title** checks if the title still fits. UAM makes a short summary
+**Suggest a title**, at the end of the name while you rename, does not save what
+you typed. It checks if the title still fits. UAM makes a short summary
 of the Thread without a model. The Decision model compares the title with it.
 If the title does not fit, the Utility model writes a new one, also in place of
 a name you typed. While
@@ -265,14 +266,15 @@ necessary.
 
 ## Close session
 
-**Close conversation** disconnects the Thread from Copilot and keeps
-everything. The next message opens it again.
+**Close conversation…** disconnects the Thread from Copilot and keeps
+everything. The next message opens it again. It is in the **Tools** panel of the
+message box, under **Agent**.
 
 ## Settle, archive, and delete
 
 Put a Thread away when you are done with it. First let its work finish, or
 stop it. Answer its requests, and send or clear waiting messages. Then use the
-Thread's menu.
+Thread's menu. While work is open, **Settle** tells there what it waits for.
 
 | Action | Result | To undo |
 |---|---|---|
@@ -338,12 +340,13 @@ the suggestion.
 - Change the interval or turn this off with **Settings → Threads → Conversation →
   Suggest settling**. The automatic settlement above stays.
 - To check all finished Threads now, right-click or long-press the UAM logo and choose
-  **Suggest auto settle**. For one Thread, also one that was checked, choose **Check
-  if it can settle** in its menu.
+  **Suggest auto settle**. For one Thread, also one that was checked, select its state
+  beside its name, **Finished** or **Can settle**, and choose **Check now**. You see
+  there what the last check said.
 - These calls count for the [[guide/usage-and-budgets#Background AI|daily limit]].
 
-Choose **Never suggest settling** in a Thread's menu to keep it out of the
-settle check. Choose **Suggest settling** to check it again.
+Turn off **Suggest settling** in the same place to keep a Thread out of the settle
+check.
 
 ## Archived
 
