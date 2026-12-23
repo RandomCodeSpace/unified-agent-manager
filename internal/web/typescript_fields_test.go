@@ -73,6 +73,7 @@ var goNames = map[string]string{
 	"RewindPreview":        "web.RewindPreview",
 	"RoutineRun":           "store.WebRoutineRun",
 	"SearchResults":        "search.Results",
+	"SearchTurn":           "search.Turn",
 	"SessionDetail":        "web.compactSessionDetail+web.SessionDetail",
 	"SettingsPatch":        "web.SettingsPatch+store.WebSwitches",
 	"Ship":                 "web.ShipView",
