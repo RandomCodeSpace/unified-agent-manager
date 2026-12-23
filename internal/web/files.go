@@ -301,7 +301,7 @@ func (m *Manager) Tree(ctx context.Context, id, dir string) (FileList, error) {
 	}
 	list, err := listDir(ctx, root, dir)
 	if list.FromProject = why; why != "" {
-		// The worktrees of other Threads do not open from here.
+		// What does not open from here is not listed.
 		list.Files = slices.DeleteFunc(list.Files, func(f FileEntry) bool { return privatePath(f.Path) })
 	}
 	return list, err

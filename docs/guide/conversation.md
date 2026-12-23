@@ -154,8 +154,8 @@ of the Project's folder, also for an image in a reply. The preview then says so.
 absolute path of a file in another Project opens that file.
 
 From these two folders UAM opens only the one file. A page then does not have its
-style sheets, scripts and images. UAM does not open files of `.git` or of the
-worktrees of other Threads.
+style sheets, scripts and images. UAM does not open files of `.git`, files with
+credentials such as `.env`, or files of the worktrees of other Threads.
 
 A preview shows the file as it is now, also from an old reply. It has the first
 64 KiB. **Open in new tab** and **Download** give the whole file. Markdown and

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +25,10 @@ func worktreeTask(t *testing.T, ts *testServer) (id, projectDir, worktree string
 		noErr(t, os.WriteFile(filepath.Join(worktree, name), []byte(text), 0o600))
 	}
 	// What the Project's folder has beside its own files: another Thread's
-	// worktree, git's files, and links into both.
-	for name, text := range map[string]string{worktreesFolder + "/uam-y/other.txt": "other thread", ".git/config": "[core]"} {
+	// worktree, git's files, one with settings, and links into the first two.
+	for name, text := range map[string]string{
+		worktreesFolder + "/uam-y/other.txt": "other thread", ".git/config": "[core]", ".env": "A=1", ".env.example": "A=",
+	} {
 		noErr(t, os.MkdirAll(filepath.Join(realDir, filepath.Dir(name)), 0o755))
 		noErr(t, os.WriteFile(filepath.Join(realDir, name), []byte(text), 0o600))
 	}
@@ -71,6 +74,8 @@ func TestTheProjectsFolderAnswersForAWorktree(t *testing.T) {
 		"to-git.txt":                             none,
 		".git/config":                            none,
 		".git":                                   none,
+		".env":                                   none,
+		".env.example":                           {Exists: true, Kind: "file", FromProject: worktreeLacks},
 		"outside-link.png":                       none,
 		"../../notes.txt":                        none,
 		filepath.Join(worktree, "../../x/a.txt"): none,
@@ -100,6 +105,8 @@ func TestPrivatePath(t *testing.T) {
 	for path, want := range map[string]bool{
 		".git": true, ".git/config": true, ".GIT/config": true, "sub/.git/HEAD": true, ".Worktrees/uam-y/a.txt": true,
 		"a.txt": false, ".gitignore": false, ".github/ci.yml": false, "docs/git/a.md": false, "": false,
+		".env": true, "app/.ENV.local": true, "keys/server.pem": true, ".ssh/config": true, "credentials.json": true,
+		".env.example": false, "app/.env.sample": false, "docs/environment.md": false, "src/key.go": false,
 	} {
 		if got := privatePath(path); got != want {
 			t.Errorf("privatePath(%q) = %v", path, got)
@@ -263,6 +270,14 @@ func TestAFolderOfARemovedWorktreeListsFromTheProject(t *testing.T) {
 	noErr(t, os.RemoveAll(worktree))
 	tree("shots", "shots/a.PNG", worktreeRemoved)
 	tree("", "shots", worktreeRemoved)
+	list, err := ts.m.Tree(t.Context(), id, "")
+	noErr(t, err)
+	listed := func(path string) bool {
+		return slices.ContainsFunc(list.Files, func(f FileEntry) bool { return f.Path == path })
+	}
+	if listed(".env") || !listed(".env.example") {
+		t.Fatalf("the Project's folder lists %+v", list.Files)
+	}
 	if _, err := ts.m.Tree(t.Context(), id, "none"); err == nil {
 		t.Fatal("a folder of neither root listed")
 	}
@@ -276,7 +291,7 @@ func TestAFileOfAnotherProjectOpensAlone(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	id, projectDir, _ := worktreeTask(t, ts)
 	otherDir, scratch := t.TempDir(), t.TempDir()
-	for _, name := range []string{"docs/page.html", "docs/style.css", worktreesFolder + "/uam-y/a.txt", "inner/b.txt"} {
+	for _, name := range []string{"docs/page.html", "docs/style.css", worktreesFolder + "/uam-y/a.txt", "inner/b.txt", "docs/.env"} {
 		noErr(t, os.MkdirAll(filepath.Join(otherDir, filepath.Dir(name)), 0o755))
 		noErr(t, os.WriteFile(filepath.Join(otherDir, name), []byte(name), 0o600))
 	}
@@ -303,6 +318,7 @@ func TestAFileOfAnotherProjectOpensAlone(t *testing.T) {
 		filepath.Join(projectDir, "notes.txt"):                  in(own, "notes.txt"),
 		filepath.Join(otherDir, "docs"):                         none,
 		filepath.Join(otherDir, "docs/none.html"):               none,
+		filepath.Join(otherDir, "docs/.env"):                    none,
 		filepath.Join(projectDir, "outside-link.x"):             none,
 		filepath.Join(otherDir, worktreesFolder, "uam-y/a.txt"): none,
 		filepath.Join(scratch, "c.txt"):                         none,
@@ -339,7 +355,7 @@ func TestAFileOfAnotherProjectOpensAlone(t *testing.T) {
 	noErr(t, os.WriteFile(filepath.Join(otherDir, "docs", "index.html"), []byte("index"), 0o600))
 	noErr(t, os.Symlink("../"+worktreesFolder+"/uam-y/a.txt", filepath.Join(otherDir, "docs", "link.txt")))
 	for _, target := range []string{
-		"c.txt?project=none", "notes.txt?project=nope", worktreesFolder + "/uam-y/a.txt?project=" + other, ".git/config?project=" + other,
+		"c.txt?project=none", "notes.txt?project=nope", worktreesFolder + "/uam-y/a.txt?project=" + other, ".git/config?project=" + other, "docs/.env?project=" + other,
 		// One regular file, never a folder's page, and never by a link into a worktree.
 		"docs?project=" + other, "docs/?project=" + other, "docs/link.txt?project=" + other,
 	} {

@@ -85,11 +85,13 @@ func (r fileRoots) whyProject() string {
 	return worktreeLacks
 }
 
-// privatePath reports whether rel, a path in a Project's folder, is not one
-// of the Project's own files: it is git's, or in another Thread's worktree. A
-// disk that ignores the case of names has them under each spelling.
+// privatePath reports whether rel, a path in a Project's folder, is none that
+// another folder's Thread links to: it is git's, in another Thread's worktree,
+// or a file that holds credentials. A disk that ignores the case of names has
+// them under each spelling.
 func privatePath(rel string) bool {
-	return slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(part string) bool {
+	rel = filepath.ToSlash(rel)
+	return credentialName(rel, false, false) || slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
 		return strings.EqualFold(part, ".git") || strings.EqualFold(part, worktreesFolder)
 	})
 }
