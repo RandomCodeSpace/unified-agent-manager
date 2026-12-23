@@ -105,18 +105,14 @@ function CallRow({ call }: Readonly<{ call: UtilityCall }>) {
  */
 export function BackgroundAI({
   limitSetting,
-  unlimited = false,
   saving,
   onSaveLimit,
-  onSaveUnlimited,
   onPaused,
   onPausedPurposes,
 }: Readonly<{
-  limitSetting?: number;
-  unlimited?: boolean;
+  /** The saved limit; a change of it reads today's count again. */ limitSetting?: number | null;
   saving: boolean;
-  onSaveLimit: (limit: number) => Promise<unknown>;
-  onSaveUnlimited: (on: boolean) => Promise<unknown>;
+  onSaveLimit: (limit: number | null) => Promise<unknown>;
   /** Today's calls are paused at the limit, as last read (Settings marks the page). */ onPaused?: (
     paused: boolean,
   ) => void;
@@ -173,7 +169,7 @@ export function BackgroundAI({
       current = false;
       window.clearInterval(timer);
     };
-  }, [apply, limitSetting, unlimited, reads, open, api]);
+  }, [apply, limitSetting, reads, open, api]);
 
   async function loadOlder() {
     if (next === undefined) return;
@@ -256,18 +252,11 @@ export function BackgroundAI({
         id="utility-limit"
         name="Daily limit"
         label="Daily limit (calls)"
-        help="0 turns Background AI off. The count starts again at midnight on the server."
-        value={log.today.limit}
-        disabled={saving || unlimited}
-        onSave={(limit) => onSaveLimit(limit).then(refresh)}
-      />
-      <SwitchRow
-        id="utility-unlimited"
-        label="No daily limit"
-        help="Background AI calls run without a daily count. The limit above is kept for when you turn this off."
-        checked={unlimited}
+        help="0 turns Background AI off. Leave it empty for no limit. The count starts again at midnight on the server."
+        empty="No limit"
+        value={today.unlimited ? null : today.limit}
         disabled={saving}
-        onChange={(on) => void onSaveUnlimited(on).then(refresh)}
+        onSave={(limit) => onSaveLimit(limit).then(refresh)}
       />
       <div className="flex flex-col gap-1">
         {error && (
@@ -454,8 +443,7 @@ export function searchBackgroundAI(add: AddSetting, { settings, meta }: SearchSo
     decisions.find((d) => d.value === (settings.decision_model ?? ''))?.label,
     decisions.map((d) => d.label),
   );
-  add('background-ai', 'utility-limit-input', 'Daily limit (calls)', 'budget credits');
-  add('background-ai', 'utility-unlimited', 'No daily limit', 'unlimited budget', !!settings.utility_unlimited);
+  add('background-ai', 'utility-limit-input', 'Daily limit (calls)', 'budget credits no unlimited');
   add(
     'background-ai',
     'retitle-threads',
@@ -544,10 +532,8 @@ export function BackgroundAIPage({
       />
       <BackgroundAI
         limitSetting={settings.utility_daily_limit}
-        unlimited={!!settings.utility_unlimited}
         saving={saving}
         onSaveLimit={(utility_daily_limit) => save({ utility_daily_limit })}
-        onSaveUnlimited={(utility_unlimited) => save({ utility_unlimited })}
         onPaused={onPaused}
         onPausedPurposes={onPausedPurposes}
       />

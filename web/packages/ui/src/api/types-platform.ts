@@ -880,10 +880,8 @@ export interface Settings {
   suggest_settle?: boolean;
   /** How often, in minutes, finished Threads are checked for the settle suggestion: 5, 15, 30 or 60; omitted for the default, 15. PATCH null puts it back. */
   settle_check_minutes?: number | null;
-  /** Utility model calls a day, 0 for none; omitted for the service default (GET /api/utility reports the limit in force). */
-  utility_daily_limit?: number;
-  /** `true` lifts the daily limit; `utility_daily_limit` is kept for when it is turned off. Absent while off. */
-  utility_unlimited?: boolean;
+  /** Utility model calls a day, 0 for none, null for no limit. */
+  utility_daily_limit?: number | null;
   /** The share of the context, in percent (50 to 90), at which a Task's conversation starts compacting; omitted for the default, 80. PATCH null puts it back. */
   compact_threshold?: number | null;
   /** Whether a turn that edited files has its Project's check command run, a failure going back to the agent up to twice per message (`check-gate-v1`); absent while off, the default. */

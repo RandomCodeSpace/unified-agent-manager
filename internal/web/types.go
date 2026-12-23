@@ -248,8 +248,8 @@ type Settings struct {
 	// unset, and the browser then starts from the provider's own defaults.
 	TaskDefaults TaskDefaults `json:"task_defaults,omitzero"`
 	// UtilityDailyLimit is how many Utility model calls UAM makes a day, 0
-	// for none; omitted for store.DefaultUtilityDailyLimit (utility.go).
-	UtilityDailyLimit *int `json:"utility_daily_limit,omitempty"`
+	// for none, nil for no limit (utility.go).
+	UtilityDailyLimit *int `json:"utility_daily_limit"`
 	// WebSwitches are the settings that are off when absent.
 	store.WebSwitches
 	// SuggestReplies is false when replies to send next are not offered

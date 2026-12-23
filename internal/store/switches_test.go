@@ -11,10 +11,10 @@ import (
 
 // switchKeys are the keys of the switches uam saved before WebSwitches held
 // them. Saved files have them, so none may change; a new switch need not
-// be listed. failure_retry and resume_interrupted were switches too: they are
-// settings that are on by default now, and still load
-// (TestResumeSettingOfEarlierVersions).
-var switchKeys = strings.Fields(`utility_unlimited check_gate retitle_threads auto_mode_recovery
+// be listed. Three were switches too and are settings now: failure_retry and
+// resume_interrupted, which are on by default (TestResumeSettingOfEarlierVersions),
+// and utility_unlimited.
+var switchKeys = strings.Fields(`check_gate retitle_threads auto_mode_recovery
 	secret_input ci_fix_loop review_feedback merge_when_green routine_events backups
 	thread_messages handoff_evidence provider_icons autopilot gitlab_auto_investigate sdd_suggest_extensions
 	sdd_step_agents sdd_gitlab_issues sdd_extension_steps sdd_specs_repo`)

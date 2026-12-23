@@ -1186,6 +1186,9 @@ type WebSettings struct {
 	// UtilityDailyLimit is how many Utility model calls UAM makes a day, 0
 	// to make none; nil means DefaultUtilityDailyLimit.
 	UtilityDailyLimit *int `json:"utility_daily_limit,omitempty"`
+	// UtilityUnlimited is set for no daily limit, whatever UtilityDailyLimit
+	// holds; an older version kept a limit there for later.
+	UtilityUnlimited bool `json:"utility_unlimited,omitempty"`
 	// SuggestReplies, when false, stops suggesting replies after a turn;
 	// absent means on.
 	SuggestReplies *bool `json:"suggest_replies,omitempty"`

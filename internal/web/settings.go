@@ -37,9 +37,10 @@ func (m *Manager) Settings() Settings {
 // with; they are checked as a Task's selection is. Turning Terminal off
 // closes every open terminal.
 // UtilityLimit sets the daily limit of Utility calls, 0 or more; pointing at
-// nil puts the default back.
-// CompactionThreshold works the same way, store.MinCompactionThreshold to
-// store.MaxCompactionThreshold; the default itself is stored as nil.
+// nil lifts it.
+// CompactionThreshold is store.MinCompactionThreshold to
+// store.MaxCompactionThreshold; pointing at nil puts the default back, which
+// is stored as nil.
 // SettleCheckMinutes too, one of store.SettleCheckMinutes.
 type SettingsPatch struct {
 	// Switches turns settings of store.WebSwitches on or off, by JSON key.
@@ -573,7 +574,9 @@ func (m *Manager) UpdateSettings(p SettingsPatch) (Settings, error) {
 		cfg.WebSettings.OutputStyle = next.OutputStyle
 		cfg.WebSettings.CoAuthor = next.CoAuthor
 		cfg.WebSettings.TaskDefaults = store.WebTaskDefaults(next.TaskDefaults)
-		cfg.WebSettings.UtilityDailyLimit = next.UtilityDailyLimit
+		if limitChanged {
+			cfg.WebSettings.UtilityDailyLimit, cfg.WebSettings.UtilityUnlimited = next.UtilityDailyLimit, next.UtilityDailyLimit == nil
+		}
 		cfg.WebSettings.SuggestReplies = next.SuggestReplies
 		cfg.WebSettings.SuggestSettle = next.SuggestSettle
 		cfg.WebSettings.CompactionThreshold = next.CompactionThreshold

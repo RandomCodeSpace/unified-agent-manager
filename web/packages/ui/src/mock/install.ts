@@ -1514,10 +1514,9 @@ export function install(): {
         200,
         utilityLog(
           utility,
-          st.settings.utility_daily_limit ?? 400,
+          st.settings.utility_daily_limit ?? null,
           Number(url.searchParams.get('before')) || 0,
           Number(url.searchParams.get('limit')) || 200,
-          st.settings.utility_unlimited,
         ),
       );
     if (path === '/api/settings/custom-models/test-decision' && method === 'POST') return json(200, { ok: true });
@@ -1593,7 +1592,7 @@ export function install(): {
       }
       if (body.utility_daily_limit !== undefined) {
         const limit = body.utility_daily_limit;
-        if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0)
+        if (limit !== null && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0))
           return fail(400, 'utility_daily_limit must be 0 or more');
         st.settings = { ...st.settings, utility_daily_limit: limit };
         broadcast('settings', { settings: st.settings });

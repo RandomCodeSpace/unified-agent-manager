@@ -930,7 +930,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case "utility_daily_limit":
-			// null puts the default back.
+			// null lifts the limit.
 			patch.UtilityLimit = new(*int)
 			if json.Unmarshal(raw, patch.UtilityLimit) != nil {
 				writeError(w, http.StatusBadRequest, "utility_daily_limit must be a whole number or null")

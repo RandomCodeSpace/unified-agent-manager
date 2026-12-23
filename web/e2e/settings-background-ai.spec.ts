@@ -62,18 +62,13 @@ test("with no priced model the Thread's own model writes its title; Utility mode
   }
 });
 
-test('Background AI logs a title call with its Thread; a daily limit of 0 skips the next and logs why; No daily limit keeps the limit', async ({
+test('Background AI logs a title call with its Thread; a daily limit of 0 skips the next and logs why; an empty limit is no limit', async ({
   page,
   uam,
   project,
   model,
 }) => {
-  const restore = await keepSettings(uam, [
-    'title_model',
-    'suggest_replies',
-    'utility_daily_limit',
-    'utility_unlimited',
-  ]);
+  const restore = await keepSettings(uam, ['title_model', 'suggest_replies', 'utility_daily_limit']);
   try {
     await uam.api('PATCH', '/api/settings', { title_model: { copilot: '' }, suggest_replies: false });
     model
@@ -135,9 +130,9 @@ test('Background AI logs a title call with its Thread; a daily limit of 0 skips 
       .getByRole('listitem')
       .filter({ has: page.getByRole('button', { name: 'background off keeps this message' }) });
     await expect(skipped).toContainText('Skipped: Background AI off');
-    await page.getByRole('switch', { name: 'No daily limit' }).click();
-    await expect(page.getByRole('switch', { name: 'No daily limit' })).toBeChecked();
-    await expect.poll(() => readSettings(uam)).toMatchObject({ utility_unlimited: true, utility_daily_limit: 0 });
+    await limit.getByRole('spinbutton', { name: 'Daily limit (calls)' }).fill('');
+    await limit.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => readSettings(uam)).toMatchObject({ utility_daily_limit: null });
     await expect(page.getByText('calls today · no daily limit')).toBeVisible();
   } finally {
     await restore();
