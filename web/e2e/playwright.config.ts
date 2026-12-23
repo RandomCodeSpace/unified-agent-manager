@@ -7,7 +7,7 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   outputDir: 'test-results',
   // CI retries a failed case once so a flake does not drop a pull request from the
-  // merge queue; the report still marks a case that passed on retry as flaky.
+  // merge queue; the job summary names a case that passed on retry (repeat-summary.ts).
   // Locally a flaky case fails.
   retries: process.env.CI ? 1 : 0,
   timeout: 120_000,
@@ -17,7 +17,11 @@ export default defineConfig({
   // Each worker runs its own uam, Copilot CLI and aimock. Three on the 4-vCPU runners: four
   // was no faster over two runs and made timing-bound cases flaky.
   workers: process.env.CI ? 3 : undefined,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+    ...(process.env.GITHUB_STEP_SUMMARY ? [['./repeat-summary.ts'] as const] : []),
+  ],
   use: {
     ...devices['Desktop Chrome'],
     viewport: { width: 1280, height: 900 },

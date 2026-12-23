@@ -143,7 +143,8 @@ the browser. `test-race` runs the race detector and `coverage` the uninstrumente
 tests with the report, in parallel. `test-aimock` runs the real Copilot CLI, at
 the version the workflow pins, against aimock, a local mock model, with no
 sign-in or secrets, and `test-ui` drives the web interface in Chromium against
-the same CLI and mock (see [[testing/overview]]). The snapshot job cross-builds
+the same CLI and mock (see [[testing/overview]]). A browser case that fails and
+then passes when repeated leaves its shard green; the job summary names it. The snapshot job cross-builds
 and checks the release archives and rehearses the release scripts
 (`scripts/test-release-packaging`, `scripts/test-version`, the Cosign contract
 and `goreleaser check`).
