@@ -710,8 +710,17 @@ describe('messages', () => {
     const { user } = await openTask('t15');
     const show = await log().findAllByRole('button', { name: 'Show full message' });
     expect(log().getAllByText(/Shortened here to save memory\./)).toHaveLength(2);
+    // The text waits until the test has seen that it loads.
+    const itemBody = api.itemBody.bind(api);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(api, 'itemBody').mockImplementation(async (...args) => {
+      await held;
+      return itemBody(...args);
+    });
     await user.click(show[0]);
     expect(await log().findByText('Loading the full message…')).toBeTruthy();
+    answer();
     await waitFor(() => expect(conversation().textContent?.includes('build: pkg150 compiled in')).toBe(true));
     expect(log().getAllByText(/Shortened here to save memory\./)).toHaveLength(1);
   });
