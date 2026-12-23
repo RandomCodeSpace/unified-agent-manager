@@ -23,7 +23,6 @@ import {
 } from '../../api';
 import { type Kind } from '../../lib/attachments';
 import { formatCredits } from '../../lib/cost';
-import { draftForgotten, parseDraft, serializeDraft, type Draft } from '../../lib/drafts';
 import { peerText } from '../../lib/transcript';
 import { sameOutsideTranscript } from '../../state';
 import { type Pending } from '../Attachments';
@@ -131,26 +130,6 @@ export const CHOICE_LABEL = { steer: 'Send now', queue: 'After this turn' } as c
 export const CHOICE_ICON = { steer: ArrowUp, queue: ListEnd } as const;
 /** The key that does the action Enter does not while a turn runs. */
 export const MODIFIED_KEY = navigator.platform.startsWith('Mac') ? '⌘+Enter' : 'Ctrl+Enter';
-
-// Storage may be unavailable (private mode, quota): the composer works without a draft then.
-export function readDraft(key: string): Draft | null {
-  try {
-    return parseDraft(localStorage.getItem(key));
-  } catch {
-    return null;
-  }
-}
-
-export function writeDraft(key: string, draft: Draft) {
-  if (draftForgotten(key)) return;
-  const raw = serializeDraft(draft);
-  try {
-    if (raw) localStorage.setItem(key, raw);
-    else localStorage.removeItem(key);
-  } catch {
-    /* The draft lives in state until the next write. */
-  }
-}
 
 export const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 

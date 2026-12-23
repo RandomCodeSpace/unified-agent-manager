@@ -25,7 +25,7 @@ import { answered, formAnswers, recommendedChoices, type QuestionPick } from '..
 import { useArrivalGuard } from '../../lib/arrivalGuard';
 import { kindOf } from '../../lib/attachments';
 import { autopilotAction } from '../../lib/composer';
-import { type Draft } from '../../lib/drafts';
+import { NO_DRAFT, joinDrafts, takeBack, writeDraft, type Draft } from '../../lib/drafts';
 import { type Browsing } from '../../lib/history';
 import { rememberFormAnswers } from '../../lib/transcript';
 import { type Pending } from '../Attachments';
@@ -39,7 +39,6 @@ import {
   NO_CHOICES,
   reportRespondError,
   storedUpload,
-  writeDraft,
   type Answering,
   type NewTask,
 } from './shared';
@@ -425,8 +424,23 @@ export function useComposerModes({
   }, [draftNow, storageKey]);
   useEffect(() => () => writeDraft(storageKey, latestDraft.current), [storageKey]);
 
+  // A message sent from here before a switch away and back, and refused since: it goes before what was typed meanwhile.
+  const takeSent = useEffectEvent((sent: Draft, why: string) => {
+    const back = joinDrafts(sent, { ...NO_DRAFT, text: kept.text, files: kept.files });
+    const files = [...sent.attachments.map((a) => storedUpload(api, session.id, a)), ...kept.uploads];
+    if (parked) setParked({ ...parked, text: back.text, files: back.files, uploads: files });
+    else {
+      setText(back.text);
+      setCaret(back.text.length);
+      setFiles(back.files);
+      setUploads(files);
+    }
+    setError(`Your last message was not sent: ${why}`);
+  });
+  useEffect(() => takeBack(storageKey, (sent, why) => takeSent(sent, why)), [storageKey]);
+
   function clearLatestDraft() {
-    latestDraft.current = { text: '', files: [], attachments: [] };
+    latestDraft.current = NO_DRAFT;
     writeDraft(storageKey, latestDraft.current);
   }
 
@@ -614,6 +628,7 @@ export function useComposerModes({
     shownPreview,
     editNote,
     answerGuard,
+    draftNow,
     clearLatestDraft,
     enterAnswer,
     sendAnswer,
