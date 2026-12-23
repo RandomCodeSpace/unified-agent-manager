@@ -32,7 +32,6 @@ import {
 import {
   LIVE,
   describeError,
-  newRequestId,
   readOnly,
   type ChangeFile,
   type Changes as ChangesData,
@@ -41,23 +40,11 @@ import {
 } from '../api';
 import { useCopied } from '../lib/clipboard';
 import { cn } from '../lib/cn';
-import {
-  LARGE_CHANGE,
-  commentsMessage,
-  emptyReview,
-  fileDigest,
-  parseReview,
-  reviewKey,
-  riskOf,
-  serializeReview,
-  statusLetter,
-  turnFile,
-  viewState,
-  type Review,
-  type ReviewComment,
-} from '../lib/review';
+import { LARGE_CHANGE, fileDigest, riskOf, statusLetter, turnFile, viewState, type ReviewComment } from '../lib/review';
+import { CommentBatch } from './changes/comments';
 import { FileView } from './changes/fileView';
 import { RevertDialog, useRevert } from './changes/revert';
+import { useReview } from './changes/useReview';
 import { LineCounts, Note, Skeleton } from './common';
 import { lineCountsText } from '../lib/cost';
 import { FileIcon } from './FileIcon';
@@ -95,24 +82,6 @@ export function restoreScroll(el: HTMLElement, top: number): () => void {
   };
   apply();
   return () => cancelAnimationFrame(frame);
-}
-
-function readReview(id: string): Review {
-  try {
-    return parseReview(localStorage.getItem(reviewKey(id)));
-  } catch {
-    return emptyReview();
-  }
-}
-
-function writeReview(id: string, r: Review) {
-  try {
-    const raw = serializeReview(r);
-    if (raw) localStorage.setItem(reviewKey(id), raw);
-    else localStorage.removeItem(reviewKey(id));
-  } catch {
-    // Storage full or unavailable: the review lasts until reload.
-  }
 }
 
 const splitPath = (p: string) => ({ dir: p.slice(0, p.lastIndexOf('/') + 1), name: p.slice(p.lastIndexOf('/') + 1) });
@@ -213,76 +182,11 @@ export function ChangesSheet({
   const listed = useMemo(() => groups.flatMap((g) => g.files), [groups]);
   const dels = files.reduce((n, f) => n + f.deletions, 0);
 
-  // Viewed marks and line comments, per Task in localStorage; every change writes through.
-  const [stored, setStored] = useState(() => ({ id: session.id, review: readReview(session.id) }));
-  const review = stored.id === session.id ? stored.review : readReview(session.id);
-  // The latest review, for a change that lands later (a comment send resolving): it must not undo marks made meanwhile.
-  const latest = useRef(stored);
-  const updateReview = useCallback(
-    (change: (r: Review) => Review) => {
-      const id = session.id;
-      const next = change(latest.current.id === id ? latest.current.review : readReview(id));
-      writeReview(id, next);
-      latest.current = { id, review: next };
-      setStored(latest.current);
-    },
-    [session.id],
-  );
+  const { review, comments, toggleViewed, addComment, removeComment, sending, sendNote, sendComments } =
+    useReview(session);
   const viewedCount = files.filter((f) => viewState(review, f) === 'viewed').length;
-  const toggleViewed = (f: ChangeFile, viewed: boolean) =>
-    updateReview((r) => {
-      const marks = { ...r.viewed };
-      if (viewed) marks[f.path] = fileDigest(f);
-      else delete marks[f.path];
-      return { ...r, viewed: marks };
-    });
   const editable = !readOnly(session);
-  const comments = review.comments;
   const working = LIVE.includes(session.state);
-  const [sending, setSending] = useState(false);
-  const [sendNote, setSendNote] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
-  // A retry of the same batch reuses its request ID, so the service never takes it twice.
-  const pendingSend = useRef<{ text: string; id: string } | null>(null);
-  const sendComments = () => {
-    const batch = comments;
-    const text = commentsMessage(batch);
-    if (pendingSend.current?.text !== text) pendingSend.current = { text, id: newRequestId() };
-    setSending(true);
-    setSendNote(null);
-    // Queue mode sends at once to an idle Task and waits for the end of a running turn.
-    api
-      .prompt(session.id, text, pendingSend.current.id, 'queue')
-      .then((sub) => {
-        if (sub.status !== 'accepted' && sub.status !== 'queued') {
-          setSendNote({ tone: 'error', text: sub.error || 'The thread did not take the comments.' });
-          return;
-        }
-        pendingSend.current = null;
-        const sent = new Set(batch.map((c) => c.id));
-        updateReview((r) => ({ ...r, comments: r.comments.filter((c) => !sent.has(c.id)) }));
-        setSendNote({
-          tone: 'info',
-          text:
-            sub.status === 'queued' ? 'Comments queued: they go out after this turn.' : 'Comments sent to the thread.',
-        });
-      })
-      .catch((e: unknown) => {
-        setSendNote({ tone: 'error', text: `Could not send the comments: ${describeError(e)}` });
-      })
-      .finally(() => setSending(false));
-  };
-  const addComment = useCallback(
-    (c: Omit<ReviewComment, 'id'>) => {
-      setSendNote(null);
-      updateReview((r) => ({ ...r, comments: [...r.comments, { ...c, id: newRequestId() }] }));
-    },
-    [updateReview],
-  );
-  const removeComment = useCallback(
-    (id: string) => updateReview((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) })),
-    [updateReview],
-  );
-
   const stop = useEffectEvent(() => {
     request.current?.abort();
     request.current = null;
@@ -1028,76 +932,6 @@ function OpenFile({
             draftLine={draftLine}
           />
         </div>
-      </div>
-    </section>
-  );
-}
-
-/** The collected line comments and the one action that sends them to the Task as a single message. */
-function CommentBatch({
-  comments,
-  working,
-  sending,
-  note,
-  onOpen,
-  onRemove,
-  onSend,
-}: Readonly<{
-  comments: ReviewComment[];
-  working: boolean;
-  sending: boolean;
-  note: { tone: 'error' | 'info'; text: string } | null;
-  onOpen: (path: string) => void;
-  onRemove: (id: string) => void;
-  onSend: () => void;
-}>) {
-  const n = comments.length;
-  return (
-    <section aria-label="Review comments" className="shrink-0">
-      <div className="fade-rule mx-3" aria-hidden="true" />
-      {n > 0 && (
-        <ul className="max-h-32 overflow-y-auto overflow-x-hidden px-1 pt-1">
-          {comments.map((c) => (
-            <li key={c.id} className="flex items-center gap-1 text-caption">
-              <button
-                type="button"
-                className={cn(rowClass, 'block w-auto flex-1 truncate text-caption pointer-coarse:min-h-11')}
-                title={c.body}
-                onClick={() => onOpen(c.path)}
-              >
-                <span className="font-mono text-code-sm text-ink">
-                  {c.path.split('/').at(-1)}:{c.line}
-                </span>{' '}
-                {c.body}
-              </button>
-              <Button
-                size="icon-sm"
-                aria-label={`Remove comment on ${c.path} line ${c.line}`}
-                className="text-muted"
-                onClick={() => onRemove(c.id)}
-              >
-                <X />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-        {n > 0 && (
-          <span className="min-w-0 flex-1 text-caption text-muted">
-            {working ? 'Goes out after this turn, as one message.' : 'Goes to the thread as one message.'}
-          </span>
-        )}
-        {note && (
-          <Note tone={note.tone} role={note.tone === 'error' ? 'alert' : 'status'} className="min-w-0 flex-1">
-            {note.text}
-          </Note>
-        )}
-        {n > 0 && (
-          <Button variant="primary" size="md" loading={sending} onClick={onSend}>
-            Send {n} {n === 1 ? 'comment' : 'comments'} to the thread
-          </Button>
-        )}
       </div>
     </section>
   );
