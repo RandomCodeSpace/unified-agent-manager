@@ -188,16 +188,20 @@ In Safe and Assisted, UAM reserves these requests for your decision.
   Starting a Thread in your home folder does not exempt them.
 - Shell commands and fetches that appear to contact UAM itself.
 - Commands UAM cannot fully interpret. Variables, wildcards and changes
-  of directory can make a seemingly harmless command need approval.
+  of directory can make a seemingly harmless command need approval. So
+  can a file name or address that the command puts together from pieces.
 
 If the Assisted reviewer approves one of these requests, its card shows
 the review and says why the request still waits for you.
 
 UAM checks shell commands before they run and can require approval
-even when Copilot would normally skip the prompt. The following cases
-can end in a refusal **without a card**.
+even when Copilot would normally skip the prompt. It checks file tools
+too, so a credential or private file still needs your approval after
+**Allow for this session**. The following cases can end in a refusal
+**without a card**.
 
-- Keys sent to a running shell cannot wait for approval. If they contain
+- Keys sent to a running shell cannot wait for approval. UAM reads them
+  line by line, with the text already on that line. If they contain
   a protected command, have the agent submit it as a separate command.
   Do the same if UAM cannot match a command to its approval request.
 - If too many commands already await approval, answer pending requests
@@ -207,8 +211,10 @@ Repeated policy refusals can also block a whole kind of action. For
 example, if provider rules deny two shell requests, UAM refuses further
 shell attempts in that Thread. Check the rules before retrying.
 
-These checks inspect command text. They cannot predict everything a
-shell will do or isolate it from your account.
+These checks inspect command text to stop accidents and careless
+commands; they are not a sandbox, and a script that UAM cannot follow, or
+that takes too much work to read, counts as not read and asks you. They
+cannot predict everything a shell will do or isolate it from your account.
 
 ## Execution mode
 
@@ -250,7 +256,8 @@ UAM refuses common Git commands that could lose work or bypass checks.
 Follow the alternative in the refusal. Stage specific paths instead of
 `git add .`, avoid blanket restores and hard resets, and use a named
 stash with explicit paths. Unprotected force pushes, remote branch
-deletion and `--no-verify` can also be refused.
+deletion, `--no-verify` and an empty `core.hooksPath` for one command can
+also be refused. A `core.hooksPath` that names a folder of hooks is not.
 
 In an Allow all Thread you started, the main agent checks for a safe
 alternative first. When your request still requires one of these actions,
@@ -283,15 +290,17 @@ avoid branch changes, `git commit -a`, unscoped `git add -u` and
 stashing without paths. Commit only your files.
 
 A Thread in its own worktree should stay on its branch. UAM checks
-direct Git commands for changes of checkout, but cannot follow every
-directory change inside a shell. If the creating Thread will merge
+direct Git commands for changes of checkout. It follows `cd` and
+variables such as `GIT_DIR` when the command spells out the folder, but
+not a folder the shell computes. If the creating Thread will merge
 the branch, commit there and report back. Pushing or opening a pull
 or merge request from the child is refused.
 
 In Allow all, the main agent of a Thread you started can use Git options
 such as `-C` to target other folders, including other Projects.
-A direct `git -C /absolute/path switch branch` can change branches
-in a separate checkout without moving the calling Thread's branch.
+Only the branch of the Thread's own checkout is kept. Use
+`git -C /path switch branch`, or `cd /path && git switch branch`, to change
+the branch of another checkout or a submodule.
 UAM still protects a busy shared checkout and another Thread's tracked
 worktree. The Git safeguards above still apply. Subagents in an Allow all
 Thread you started can inspect other Projects with plain Git commands

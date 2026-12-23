@@ -332,8 +332,94 @@ func TestGitGuardRefusesMoreDestructiveForms(t *testing.T) {
 		{"git commit --allow-empty -m x", false},
 		{"git commit -am x", false},
 		{"git add -u", false},
+		// Every spelling of the whole folder.
+		{"git add ././", true},
+		{"git add ./.", true},
+		{"git add './*'", true},
+		{"git add :/.", true},
+		{"git checkout -- ././", true},
+		{"git restore ':(top)'", true},
+		{"git add ./main.go ./web/", false},
+		{"git add :/web/a.ts", false},
+		// The command env -S splits, and settings given for one command.
+		{`env -S "git reset --hard"`, true},
+		{`env -S"git reset" --hard`, true},
+		{`timeout 5 env -i --split-string='git push -f' origin HEAD`, true},
+		{`env -S "git status"`, false},
+		{"env X=1 git commit -S -m x", false},
+		{"git -c clean.requireForce=false clean -d", true},
+		{"git -c clean.requireForce=false clean -nd", false},
+		{"git -c core.hooksPath=/dev/null commit -m x", true},
+		{"git -c core.hooksPath= push origin HEAD", true},
+		{"git -c core.hooksPath=.githooks commit -m x", false},
+		{"git -c core.hooksPath=scripts/hooks merge topic", false},
+		{"git --config-env alias.p=P p", true},
+		{"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='push -f'; git p", true},
+		{"env GIT_CONFIG_PARAMETERS=\"'core.hookspath=/dev/null'\" git commit -m x", true},
+		{"git -c core.hooksPath=/dev/null log -1", false},
+		{"GIT_CONFIG_GLOBAL=/dev/null git commit -m x", false},
+		// A script a shell can read only in part.
+		{"git reset --hard\n)", true},
+		{"git status\n)", false},
 	} {
 		if got := gitGuardToolUse(shellUse(tc.command), gitGuard{}); (got != "") != tc.refused || tc.refused && !strings.HasPrefix(got, gitGuardLead) {
+			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
+		}
+	}
+}
+
+// A git command runs in the folder the commands before it changed to, and
+// in the repository an exported variable names.
+func TestGitGuardFollowsTheFolder(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	own, other, plain := filepath.Join(root, "own"), filepath.Join(root, "other"), filepath.Join(root, "plain")
+	for _, dir := range []string{filepath.Join(own, "web"), other, plain} {
+		noErr(t, os.MkdirAll(dir, 0o755))
+	}
+	inOther := func(dir string) bool { return withinDir(other, dir) }
+	guard := gitGuard{worktree: own, known: inOther, folder: own}
+	across := gitGuard{worktree: own, known: inOther, folder: own, across: true, shared: inOther}
+	shared := gitGuard{folder: own, shared: inOther}
+	for _, tc := range []struct {
+		command string
+		g       gitGuard
+		refused bool
+	}{
+		{"cd " + other + " && git commit -m x", guard, true},
+		{"cd ../other && git commit -m x", guard, true},
+		{"cd web && cd ../../other && git commit -m x", guard, true},
+		{"pushd ../other; git commit -m x", guard, true},
+		{"cd ../other && git status", guard, false},
+		{"cd ../other && git log --oneline", guard, false},
+		{"cd web; cd ../../other; cd -; git commit -m x", guard, false},
+		{"pushd ../other; popd; git commit -m x", guard, false},
+		{"bash -c 'cd ../other && git commit -m x'", guard, true},
+		{"env -C ../other git commit -m x", guard, true},
+		{"(cd ../other && ls); git commit -m x", guard, false},
+		{"echo $(cd ../other && git add a.go)", guard, true},
+		{"cd web && git add a.ts && git commit -m x", guard, false},
+		{"cd ../other && git -C " + own + " status", guard, false},
+		{"cd ../plain && git init -q && git commit -m x", guard, false},
+		{`cd "$D" && git status`, guard, false},
+		{"export GIT_DIR=../other/.git; git commit -m x", guard, true},
+		{"GIT_WORK_TREE=../other; export GIT_WORK_TREE; git commit -m x", guard, true},
+		{"env GIT_DIR=../other/.git git commit -m x", guard, true},
+		{"export GIT_DIR=../other/.git; unset GIT_DIR; git commit -m x", guard, false},
+		{"export GIT_PAGER=cat; git log -1", guard, false},
+		{"cd ../other && git commit -am x", across, true},
+		{"cd ../other && git commit -m x a.go", across, false},
+		{"cd web && git commit -am x", across, false},
+		{"cd ../other && git commit -am x", shared, true},
+		{"cd web && git commit -am x", shared, false},
+		{"git switch main --", across, true},
+		{"git checkout main --", across, true},
+		{"git checkout -b x --", across, true},
+		{"git checkout main -- a.go", across, false},
+	} {
+		use := shellUse(tc.command)
+		use.Workdir = own
+		if got := gitGuardToolUse(use, tc.g); (got != "") != tc.refused {
 			t.Errorf("%q: refused %q, want refused=%v", tc.command, got, tc.refused)
 		}
 	}
@@ -576,6 +662,45 @@ func TestGitGuardAllowAllOtherCheckout(t *testing.T) {
 	}
 	check(mine, "switch main", true)
 	check(other, "switch main", false)
+	// The rule is for the Thread's own checkout, whichever way a command
+	// gets to another one; a checkout in its folder is another one too.
+	noErr(t, os.MkdirAll(filepath.Join(mine, "web"), 0o755))
+	noErr(t, os.Rename(plainRepo(t), filepath.Join(mine, "submod")))
+	beside, err := filepath.Rel(mine, other)
+	noErr(t, err)
+	for command, wantDeny := range map[string]bool{
+		"cd " + other + " && git switch main":                            false,
+		"cd " + beside + "; git switch -c topic":                         false,
+		"cd submod && git checkout v1.0":                                 false,
+		"git -C submod checkout v1.0":                                    false,
+		"git -C " + beside + " switch main":                              false,
+		"git -c user.name=x -C " + other + " switch main":                false,
+		"git -C " + other + " -c user.name=x switch main":                false,
+		"git --no-pager -C " + other + " checkout main":                  false,
+		"cd web && git -C " + other + " switch main":                     false,
+		"bash -c 'cd " + other + " && git switch main'":                  false,
+		"git -c core.hooksPath=.githooks commit -m x a.go":               false,
+		"git switch main":                                                true,
+		"cd web && git switch main":                                      true,
+		"cd " + other + "; cd -; git switch main":                        true,
+		"cd " + other + " && git -C " + mine + " switch main":            true,
+		"cd submod && git -C .. switch main":                             true,
+		`cd "$D" && git switch main`:                                     true,
+		"(cd " + other + " && git status); git switch main":              true,
+		"GIT_WORK_TREE=" + mine + " git -C " + other + " switch main":    true,
+		"git -C " + other + " -c core.worktree=" + mine + " switch main": true,
+		"cd " + other + " && git reset --hard":                           true,
+	} {
+		use := shellUse(command)
+		use.Workdir = mine
+		got := m.preToolUse(t.Context(), s, use).Deny
+		if (got != "") != wantDeny {
+			t.Errorf("%q: %q, want refused %v", command, got, wantDeny)
+		}
+		if strings.Contains(got, "its own branch") && !strings.Contains(got, "git -C <") {
+			t.Errorf("%q: the refusal does not say what is accepted: %q", command, got)
+		}
+	}
 	check(other, "switch -f main", true)
 	check(other, "reset --hard", true)
 	check(other, "--work-tree="+mine+" switch main", true)

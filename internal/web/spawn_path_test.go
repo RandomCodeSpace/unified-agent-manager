@@ -105,7 +105,8 @@ func TestGitScopeKeepsAProjectFolderThreadOutOfOtherProjects(t *testing.T) {
 		"git -C sub status":                           false,
 		"git -C " + s.workdir + " log":                false,
 		"git -C " + plain + " status":                 false,
-		"cd " + other + " && git status":              false, // shell is not followed
+		"cd " + other + " && git status":              false, // it reads
+		"cd " + other + " && git commit -m x a.go":    true,
 		"git -C " + other + " cherry-pick abc":        true,
 		"git -C " + rel + " status":                   true,
 		"git -C sub -C ../" + rel + " status":         true,
