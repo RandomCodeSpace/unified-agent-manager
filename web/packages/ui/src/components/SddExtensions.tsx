@@ -31,7 +31,7 @@ import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
 
 const CHIP =
-  'rounded-full bg-fill px-2 font-normal tabular-nums aria-pressed:bg-primary aria-pressed:text-on-primary pointer-coarse:min-h-11';
+  'rounded-full bg-fill px-2 font-normal tabular-nums aria-pressed:bg-tint-selected aria-pressed:text-ink pointer-coarse:min-h-11';
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 const sourceWord = (e: SpecExtension) => (e.builtin ? 'Built-in' : e.source);
@@ -620,7 +620,7 @@ function ExtensionRow({
     action = (
       <Button
         size="sm"
-        variant="ink"
+        variant="secondary"
         aria-label={`Install ${e.name}`}
         disabled={busy}
         onClick={() => onAsk('install', e, picked)}

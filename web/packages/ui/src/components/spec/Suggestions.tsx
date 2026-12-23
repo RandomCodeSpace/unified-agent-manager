@@ -205,7 +205,7 @@ export function SuggestionRow({
 }>) {
   const buttons = (
     <div className={cn('flex shrink-0 items-center gap-1', !short && 'ml-auto')}>
-      <Button size="sm" variant="ink" aria-label={`Install ${row.name}`} disabled={busy} onClick={onInstall}>
+      <Button size="sm" variant="secondary" aria-label={`Install ${row.name}`} disabled={busy} onClick={onInstall}>
         Install
       </Button>
       <Button size="sm" variant="ghost" aria-label={`${row.name} is not useful`} onClick={onDismiss}>

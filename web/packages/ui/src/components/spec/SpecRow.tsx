@@ -341,7 +341,7 @@ function RestartButton({ disabled, onError }: Readonly<{ disabled: boolean; onEr
   }
   return (
     <>
-      <Button ref={setAnchor} size="sm" variant="ink" disabled={disabled || pressing} onClick={() => void press()}>
+      <Button ref={setAnchor} size="sm" variant="primary" disabled={disabled || pressing} onClick={() => void press()}>
         Restart UAM
       </Button>
       {confirm && (
@@ -485,7 +485,7 @@ export function SpecTopRow({
             <Button size="sm" disabled={off} onClick={() => void control.answer('decline')}>
               Not now
             </Button>
-            <Button size="sm" variant="ink" disabled={off} onClick={() => void control.answer('accept')}>
+            <Button size="sm" variant="primary" disabled={off} onClick={() => void control.answer('accept')}>
               Use {name}
             </Button>
           </span>
@@ -506,13 +506,13 @@ export function SpecTopRow({
       else if (row.kind === 'warning' && row.problem === 'not_for_copilot' && row.tool.setup?.mode === 'add_copilot') {
         const t = row.tool;
         action = (
-          <Button size="sm" variant="ink" disabled={off} onClick={() => openSetup(t, 'add_copilot')}>
+          <Button size="sm" variant="primary" disabled={off} onClick={() => openSetup(t, 'add_copilot')}>
             Set up for Copilot
           </Button>
         );
       } else
         action = (
-          <Button size="sm" variant="ink" disabled={off} onClick={() => void control.check()}>
+          <Button size="sm" variant="primary" disabled={off} onClick={() => void control.check()}>
             Check again
           </Button>
         );
@@ -574,7 +574,7 @@ export function SpecTopRow({
                 Set up {second.label}…
               </Button>
             )}
-            <Button size="sm" variant="ink" disabled={off} onClick={() => openSetup(first, 'init')}>
+            <Button size="sm" variant="primary" disabled={off} onClick={() => openSetup(first, 'init')}>
               {second && <FileText />}
               Set up {first.label}…
             </Button>
@@ -625,7 +625,7 @@ export function SpecTopRow({
               {issueButton}
               <Button
                 size="sm"
-                variant="ink"
+                variant="primary"
                 disabled={off || !control.canRun}
                 onClick={() => control.run(row.command)}
               >
@@ -683,7 +683,7 @@ export function SpecTopRow({
               </Button>
             )}
             {control.startNext && (
-              <Button size="sm" variant="ink" onClick={control.startNext}>
+              <Button size="sm" variant="primary" onClick={control.startNext}>
                 Start next {WORK[row.tool].thing}
                 <ArrowRight />
               </Button>
@@ -912,7 +912,7 @@ function StepRow({
                   </Button>
                 )}
                 {issue?.button}
-                <Button size="sm" variant="ink" disabled={off} onClick={() => control.run(next.command)}>
+                <Button size="sm" variant="primary" disabled={off} onClick={() => control.run(next.command)}>
                   {next.label}
                   {issue?.with}
                   <ArrowRight />
@@ -1106,7 +1106,7 @@ function SetupDialog({
             {orgError ? 'Nothing is written until every file is ready' : 'Review the new files in Changes'}
           </span>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="ink" disabled={!setup || !!editing || !!specsProblem} onClick={onConfirm}>
+          <Button variant="primary" disabled={!setup || !!editing || !!specsProblem} onClick={onConfirm}>
             {orgError ? 'Try again' : mode === 'init' ? 'Set up and start' : 'Set up'}
           </Button>
         </>

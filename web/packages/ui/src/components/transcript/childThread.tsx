@@ -698,7 +698,7 @@ export const ChildCard = memo(function ChildCard({ thread: newest }: { thread: C
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 rounded-sm bg-sunken py-1.5 pr-1.5 pl-2.5 max-sm:grid-cols-1 max-sm:p-2">
           <p className="m-0 text-ui break-words text-ink">{question}</p>
           <Button
-            variant="ink"
+            variant="primary"
             size="sm"
             aria-label={`Answer in ${name}`}
             className="max-sm:h-11 max-sm:w-full"
