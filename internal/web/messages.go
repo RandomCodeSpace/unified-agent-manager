@@ -547,6 +547,14 @@ func (m *Manager) armPeerLocked(s *webSession, from *store.TurnPeer) {
 	s.peerTurn, s.peerArm = nil, from
 }
 
+// setPeerLed sets s.peerLed, saved with s's record. The caller holds mu.
+func (s *webSession) setPeerLed(m *Manager, on bool) {
+	if s.peerLed != on {
+		s.peerLed = on
+		m.dirty[s.id] = struct{}{}
+	}
+}
+
 // peerStartedLocked moves the message a send armed s with onto the turn
 // that just started. The caller holds mu.
 func (m *Manager) peerStartedLocked(s *webSession) {

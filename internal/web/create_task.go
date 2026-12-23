@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,8 +24,9 @@ import (
 )
 
 // uam_create_task starts a Task in a Project or the Project of a folder.
-// Only the main agent of an owner-started Task can call it. Unbudgeted
-// Allow all can skip one card for a direct owner command (AllowAllLaunch).
+// Only the main agent of an owner-started Task can call it. In Allow all,
+// without a budget, no call shows a card (AllowAllLaunch), but in a turn that
+// another Thread started or joined (peerLed).
 // A Task at its budget cannot start one, and one with a budget that has
 // room starts one only when the owner chooses launchOutside on that card:
 // the new Task spends outside the budget (spawnBudget). The new Task starts
@@ -68,92 +68,14 @@ const (
 	maxChildThreads = 2 * maxSpawns
 )
 
-// Only a standalone command can replace a launch card. Never search prose
-// for keywords or take the agent's assertion of consent. A named destination
-// must match the resolved Project. More complex requests keep the card.
-var (
-	directThreadCommand = regexp.MustCompile(`(?i)^(?:please )?(?:start|create|open|launch) (?:(a|one|two|three|four|five|[1-5]) )?(?:new )?(threads?)(?: in (.+?))?[.!]?$`)
-	threadTargetSplit   = regexp.MustCompile(`\s*,\s*(?:and\s+)?|\s+and\s+`)
-	threadListItem      = regexp.MustCompile(`^\s*(?:[-*•]|\d+[.)])\s+\S`)
-	threadCounts        = map[string]int{"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
-)
-
-// threadRequest is an owner's direct command to start Threads. targets has
-// one entry for each Thread it still covers: the Project it named, or "".
-type threadRequest struct {
-	targets []string
-}
-
-// parseThreadRequest reads a direct command: "Start a new thread", "Start 3
-// threads in Web", "Start threads in Web and API", or such a line ending in
-// a colon over a list with one item for each Thread. nil for anything whose
-// number of Threads is not that plain.
-func parseThreadRequest(text string) *threadRequest {
-	head, list, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	head = strings.TrimSpace(head)
-	items := 0
-	if list != "" {
-		var listed bool
-		if head, listed = strings.CutSuffix(head, ":"); !listed {
-			return nil
-		}
-		for line := range strings.Lines(list) {
-			switch {
-			case strings.TrimSpace(line) == "":
-			case threadListItem.MatchString(line):
-				items++
-			default:
-				return nil
-			}
-		}
-	}
-	match := directThreadCommand.FindStringSubmatch(head)
-	if match == nil {
-		return nil
-	}
-	count, target := threadCounts[strings.ToLower(match[1])], match[3]
-	if count == 0 && match[1] != "" {
-		count, _ = strconv.Atoi(match[1])
-	}
-	if strings.EqualFold(match[2], "thread") {
-		if count > 1 || items > 0 {
-			return nil
-		}
-		return &threadRequest{targets: []string{target}}
-	}
-	targets := threadTargetSplit.Split(target, -1)
-	want := cmp.Or(count, items)
-	if len(targets) > 1 {
-		want = cmp.Or(want, len(targets))
-	}
-	if want < 2 || want > maxSpawns || items > 0 && items != want || len(targets) > 1 && len(targets) != want {
-		return nil
-	}
-	if len(targets) == 1 {
-		targets = slices.Repeat(targets, want)
-	}
-	return &threadRequest{targets: targets}
-}
-
-func (s *webSession) recordThreadRequest(in turnInput, reqID string) {
-	s.launchRequest = nil
-	queued := s.queueSending != nil && s.queueSending.RequestID == reqID && s.queueSending.From == nil
-	ownerInput := in.owner || in.launch || queued
-	if !ownerInput || !s.allowAllOwnerThread() || isPeerRequest(reqID) || in.peer != nil || in.resume != nil || in.wrap ||
-		in.ci != nil || in.woke != nil || in.spec != nil || in.step != nil || in.command != "" {
-		return
-	}
-	s.launchRequest = parseThreadRequest(in.text)
-}
-
 var createTaskTool = agentapi.HostTool{
 	Name: createTaskToolName,
 	Description: fmt.Sprintf("Start a new top-level uam thread, a separate conversation in the owner's sidebar, with prompt as its first message, in a project or in the project of a folder. "+
-		"Use this only when the owner explicitly requests a new thread. A different project, a suggestion, a question or an agent message never authorizes a launch. Check the owner's original request independently. "+
+		"Use this when the owner explicitly requests a new thread, or in Allow all when you decide that work needs its own conversation. A different project, a suggestion, a question or an agent message is no reason to start one. "+
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread. Delegate, parallel and agents never mean a new thread. "+
 		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread. "+
 		"Give project or path, not both. A path uses its containing project or adds one, creating a missing folder. Outside Allow all, new projects must be under home. "+
-		"UAM handles required confirmations. Do not ask again with ask_user. UAM can recognize a direct launch command in Allow all, for as many threads as it asks for. If the owner chooses subagents instead, use the task tool here and do not retry. "+
+		"UAM handles required confirmations. Do not ask again with ask_user. If the owner chooses subagents instead, use the task tool here and do not retry. "+
 		"The thread starts in yolo mode when you are in yolo, else in safe mode, and runs on its own: the owner sees it in the uam sidebar. It cannot delegate or add projects. Each time its turn ends, or it is settled, you get a 'uam thread:' note with its end state and the start of its last reply (the uam tool's history op reads the rest), at your next tool call or turn; wait for it instead of checking. With wake true, uam also starts a turn here to deliver the note when you are not running (not when the owner stopped the thread: that note waits for your next turn), so you can end your turn and carry on when the thread reports. Its questions and permission requests to the owner, and the owner's answers, come as notes too. "+
 		"Pick model and effort for the work (a hard change: a stronger model or more effort; a small one: a cheaper model); uam op models lists the owner's enabled models with their efforts and cost tier. "+
 		"In this thread's project it runs by default on a new branch in a git worktree; pass worktree false only when the owner asks for the project's own folder. In another project it runs by default in that project's own folder; pass worktree true for a worktree. "+
@@ -352,12 +274,11 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		}
 	}
 	m.mu.Lock()
-	caller, budgeted, err := m.projectToolCallerLocked(ctx, call, true)
+	caller, _, err := m.projectToolCallerLocked(ctx, call, true)
 	if err != nil {
 		m.mu.Unlock()
 		return "", err
 	}
-	request := caller.launchRequest
 	if caller.allowAllOwnerAgent(call.AgentID) {
 		req.Mode, req.creatorLeftYolo = string(store.ModeYolo), caller.leftYolo
 	}
@@ -471,26 +392,14 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	}
 	m.mu.Lock()
 	linkCreator := m.settings.ThreadMessages
-	// An Add project confirmation promises a separate launch decision.
-	skipCard := request != nil && request == caller.launchRequest && m.settings.AllowAllLaunch && !dest.asked &&
-		!budgeted && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
-	if request != nil && request == caller.launchRequest {
-		if len(request.targets) == 0 {
-			m.mu.Unlock()
-			return "", errors.New("the launch request was already handled. Do not retry or ask again")
-		}
-		at := slices.IndexFunc(request.targets, func(target string) bool {
-			if target == "" || target == projectDir {
-				return true
-			}
-			id, _, err := m.spawnProjectLocked(target)
-			return err == nil && id == req.ProjectID
-		})
-		skipCard = skipCard && at >= 0
-		// Reserve one launch of the command before releasing the lock, even
-		// when a card is required.
-		request.targets = slices.Delete(request.targets, max(at, 0), max(at, 0)+1)
+	// The budget may have been set, or reached, while git was asked.
+	budgeted, err := spawnBudget(caller)
+	if err != nil {
+		m.mu.Unlock()
+		return "", err
 	}
+	// An Add project confirmation promises a separate launch decision.
+	skipCard := m.settings.AllowAllLaunch && !dest.asked && !budgeted && !caller.peerLed && mode == store.ModeYolo && caller.allowAllOwnerAgent(call.AgentID) && caller.leftYolo == req.creatorLeftYolo
 	modelName := cmp.Or(m.modelLocked(req.Provider, req.Model).Name, req.Model, "the provider's default model")
 	m.mu.Unlock()
 	modeText := "Safe mode"
@@ -526,54 +435,56 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 	if !skipCard {
 		if err := m.confirmLaunch(ctx, taskID, call.CallID, start, fmt.Sprintf("Start a new thread in %s, in %s, on %s? %s%s%sIts first message: %s",
 			where, modeText, modelName, outside, link, swapped, clipRunes(strings.Join(strings.Fields(req.Prompt), " "), maxLaunchPrompt)), crossProject); err != nil {
-			// A refusal cannot be retried with another destination.
-			if request != nil {
-				m.mu.Lock()
-				request.targets = nil
-				m.mu.Unlock()
-			}
 			return "", err
 		}
 	}
 	if req.id, err = newUUID(); err != nil {
 		return "", fmt.Errorf("generate task id: %w", err)
 	}
-	m.mu.Lock()
-	// The budget may have been set, or reached, while the card waited: the
-	// owner's Start thread was for a thread with no budget to spend outside.
-	checkLaunch := func() error {
-		current, late, err := m.projectToolCallerLocked(ctx, call, true)
+	// checkLaunch looks again at what the owner may have changed since. The
+	// budget may have been set, or reached, while the card waited: the owner's
+	// Start thread was for a thread with no budget to spend outside.
+	checkLaunch := func(ctx context.Context) error {
+		current, late, err := m.launchCallerLocked(ctx, call)
 		switch {
 		case err != nil:
 			return err
-		case skipCard && (!m.settings.AllowAllLaunch || current.launchRequest != request),
-			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.leftYolo != req.creatorLeftYolo):
-			return errors.New("launch permissions changed before the thread started")
 		case late && !budgeted:
-			return errors.New("this thread got a budget while the owner was asked, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
+			return errors.New("this thread got a budget meanwhile, and a new thread would spend outside it: do this work in this thread, with subagents (the task tool), which count toward the budget")
+		case skipCard && (!m.settings.AllowAllLaunch || current.peerLed),
+			(skipCard || dest.pending != nil) && (!current.allowAllOwnerAgent(call.AgentID) || current.leftYolo != req.creatorLeftYolo):
+			return errors.New("what this thread may start changed meanwhile. If the thread is still needed, call uam_create_task again: the owner is asked then")
 		}
 		return nil
 	}
-	if err := checkLaunch(); err != nil {
+	m.mu.Lock()
+	n, wait := m.spawnsLocked(taskID), m.spawnWait
+	if err = checkLaunch(ctx); err == nil && n >= maxSpawns {
+		err = spawnCapError(n)
+	}
+	if err != nil {
 		m.mu.Unlock()
 		return "", err
 	}
-	if dest.pending != nil {
-		m.mu.Unlock()
-		if req.ProjectID, err = m.registerAgentProject(projectDir, projectName); err != nil {
-			return "", err
-		}
-		m.mu.Lock()
-		if err := checkLaunch(); err != nil {
-			m.mu.Unlock()
-			return "", err
-		}
-	}
-	n, wait := m.spawnsLocked(taskID), m.spawnWait
+	// The place is taken before anything is made, so a call past the cap
+	// makes nothing.
 	if m.spawns == nil {
 		m.spawns = map[string]*pendingSpawn{}
 	}
 	m.spawns[req.id] = &pendingSpawn{creator: taskID, linkCreator: linkCreator}
+	if dest.pending != nil {
+		m.mu.Unlock()
+		req.ProjectID, err = m.registerAgentProject(projectDir, projectName)
+		m.mu.Lock()
+		if err == nil {
+			err = checkLaunch(ctx)
+		}
+		if err != nil {
+			delete(m.spawns, req.id)
+			m.mu.Unlock()
+			return "", err
+		}
+	}
 	if worktree {
 		call.ReportProgress("Creating the worktree and starting the thread")
 	} else {
@@ -590,6 +501,12 @@ func (m *Manager) startSpawn(ctx context.Context, taskID string, call agentapi.H
 		change, err := m.awaitChange()
 		if err == nil {
 			defer change()
+			// A backup can have held it for long, and the call has then returned.
+			m.mu.Lock()
+			err = checkLaunch(m.ctx)
+			m.mu.Unlock()
+		}
+		if err == nil {
 			_, err = m.createChecked(req, prov, workdir, mode)
 		}
 		m.mu.Lock()
@@ -675,12 +592,22 @@ func (m *Manager) projectToolCallerLocked(ctx context.Context, call agentapi.Hos
 		}
 		return caller, false, nil
 	}
-	budgeted, err := spawnBudget(caller)
+	if n := m.spawnsLocked(call.TaskID); n >= maxSpawns {
+		return nil, false, spawnCapError(n)
+	}
+	return m.launchCallerLocked(ctx, call)
+}
+
+// launchCallerLocked is projectToolCallerLocked for a launch that has its
+// place under the cap. The caller holds mu.
+func (m *Manager) launchCallerLocked(ctx context.Context, call agentapi.HostToolCall) (*webSession, bool, error) {
+	caller, err := m.ownerCallerLocked(ctx, call)
 	if err != nil {
 		return nil, false, err
 	}
-	if n := m.spawnsLocked(call.TaskID); n >= maxSpawns {
-		return nil, false, spawnCapError(n)
+	budgeted, err := spawnBudget(caller)
+	if err != nil {
+		return nil, false, err
 	}
 	return caller, budgeted, nil
 }

@@ -231,7 +231,18 @@ func (m *Manager) routineCard(verb string, r Routine, budgeted bool) string {
 	m.mu.Lock()
 	model := firstNonEmpty(m.modelLocked(r.Provider, r.Model).Name, r.Model)
 	m.mu.Unlock()
-	runs := fmt.Sprintf("runs %s, in %s, on %s, at most %d times a day.", scheduleText(r.Schedule), mode, model, r.MaxRunsPerDay)
+	runs := fmt.Sprintf("runs %s, in %s, on %s", scheduleText(r.Schedule), mode, model)
+	if r.Schedule.Kind != store.ScheduleOnce {
+		runs += fmt.Sprintf(", at most %d times a day", r.MaxRunsPerDay)
+	}
+	runs += "."
+	changed := "It then " + runs
+	switch {
+	case r.DoneRun != "":
+		changed = "It is done and stays so without a new date and time."
+	case !r.Enabled:
+		changed = "It stays paused until it is resumed. " + changed
+	}
 	var text string
 	switch verb {
 	case "Pause":
@@ -240,12 +251,15 @@ func (m *Manager) routineCard(verb string, r Routine, budgeted bool) string {
 		return fmt.Sprintf("Delete the routine %q and its run history? The threads it started stay.", r.Name)
 	case "Create":
 		text = fmt.Sprintf("Create the routine %q in this Project? It %s", r.Name, runs)
+		if !r.Enabled {
+			text = fmt.Sprintf("Create the routine %q in this Project? %s", r.Name, changed)
+		}
 	case "Start":
 		text = fmt.Sprintf("Start the routine %q now? It runs in %s, on %s.", r.Name, mode, model)
 	case "Resume":
 		text = fmt.Sprintf("Resume the routine %q? It %s", r.Name, runs)
 	default:
-		text = fmt.Sprintf("Change the routine %q? It then %s", r.Name, runs)
+		text = fmt.Sprintf("Change the routine %q? %s", r.Name, changed)
 	}
 	if budgeted {
 		text += " Its runs spend outside this thread's budget."
@@ -265,6 +279,8 @@ func scheduleText(s store.RoutineSchedule) string {
 		return "every weekday at " + s.Time
 	case store.ScheduleWeekly:
 		return fmt.Sprintf("every %s at %s", time.Weekday(s.Weekday), s.Time)
+	case store.ScheduleOnce:
+		return fmt.Sprintf("once, on %s at %s", s.Date, s.Time)
 	case store.ScheduleIssueLabel:
 		return fmt.Sprintf("when an issue gets the label %q", s.Label)
 	case store.ScheduleRequestOpened:

@@ -10,7 +10,8 @@ import (
 )
 
 // Routine schedule kinds: daily at a time, Monday to Friday at a time, every
-// N hours, or weekly on one day at a time. Times are the service's local time.
+// N hours, weekly on one day at a time, or once on a date at a time. Times are
+// the service's local time.
 // The event kinds fire on the Project repository's events, polled with gh or
 // glab: an open issue gets Label, a pull or merge request opens, or a
 // pipeline fails on the default branch.
@@ -19,6 +20,7 @@ const (
 	ScheduleWeekdays = "weekdays"
 	ScheduleHours    = "hours"
 	ScheduleWeekly   = "weekly"
+	ScheduleOnce     = "once"
 
 	ScheduleIssueLabel     = "issue_label"
 	ScheduleRequestOpened  = "request_opened"
@@ -41,12 +43,14 @@ const (
 
 // RoutineSchedule is when a routine runs. Time is "HH:MM" (24-hour) for every
 // kind but hours; Hours is set only for hours, and Weekday (0 Sunday to 6
-// Saturday) only for weekly. Weekday is always written: 0 is Sunday.
+// Saturday) only for weekly. Weekday is always written: 0 is Sunday. Date is
+// "YYYY-MM-DD", only for once.
 type RoutineSchedule struct {
 	Kind    string `json:"kind"`
 	Time    string `json:"time,omitempty"`
 	Hours   int    `json:"hours,omitempty"`
 	Weekday int    `json:"weekday"`
+	Date    string `json:"date,omitempty"`
 	// Label is the issue label of an issue_label schedule.
 	Label string `json:"label,omitempty"`
 }
@@ -73,8 +77,8 @@ func (s RoutineSchedule) Clock() (hour, minute int, err error) {
 func (s RoutineSchedule) Validate() error {
 	if s.Event() {
 		switch {
-		case s.Time != "" || s.Hours != 0 || s.Weekday != 0:
-			return fmt.Errorf("an event takes no time, hours or day")
+		case s.Time != "" || s.Hours != 0 || s.Weekday != 0 || s.Date != "":
+			return fmt.Errorf("an event takes no time, hours, day or date")
 		case s.Kind == ScheduleIssueLabel && (strings.TrimSpace(s.Label) != s.Label || s.Label == "" || len(s.Label) > MaxRoutineLabelBytes || hasControlChar(s.Label)):
 			return fmt.Errorf("a label is 1 to %d bytes without control characters or surrounding spaces", MaxRoutineLabelBytes)
 		case s.Kind != ScheduleIssueLabel && s.Label != "":
@@ -85,6 +89,9 @@ func (s RoutineSchedule) Validate() error {
 	if s.Label != "" {
 		return fmt.Errorf("only an issue label event takes a label")
 	}
+	if s.Date != "" && s.Kind != ScheduleOnce {
+		return fmt.Errorf("only once takes a date")
+	}
 	switch s.Kind {
 	case ScheduleHours:
 		if s.Hours < 1 || s.Hours > MaxRoutineHours {
@@ -94,9 +101,13 @@ func (s RoutineSchedule) Validate() error {
 			return fmt.Errorf("every N hours takes no time or day")
 		}
 		return nil
+	case ScheduleOnce:
+		if _, err := time.Parse(time.DateOnly, s.Date); err != nil {
+			return fmt.Errorf("date must be YYYY-MM-DD, such as 2026-12-24")
+		}
 	case ScheduleDaily, ScheduleWeekdays, ScheduleWeekly:
 	default:
-		return fmt.Errorf("schedule must be daily, weekdays, hours, weekly, issue_label, request_opened or pipeline_failed")
+		return fmt.Errorf("schedule must be daily, weekdays, hours, weekly, once, issue_label, request_opened or pipeline_failed")
 	}
 	if _, _, err := s.Clock(); err != nil {
 		return err
@@ -159,7 +170,9 @@ type WebRoutineEvents struct {
 // is a new worktree and branch for every run, started from Base ("" starts
 // where a new Task's worktree does). Its Branch, Worktree and Named are a
 // made place's and stay empty. Budget is the budget each run's Task starts
-// with, its Credits and QuotaPercent only; nil is none.
+// with, its Credits and QuotaPercent only; nil is none. DoneRun is the run
+// that used up a one-time routine, which is then not Enabled; "" before it,
+// after a new time and for every other kind.
 type WebRoutine struct {
 	ID            string          `json:"id"`
 	ProjectID     string          `json:"project_id"`
@@ -177,6 +190,7 @@ type WebRoutine struct {
 	Budget        *Budget         `json:"budget,omitempty"`
 	CreatedAt     time.Time       `json:"created_at"`
 	NextRun       time.Time       `json:"next_run,omitzero"`
+	DoneRun       string          `json:"done_run,omitempty"`
 	Runs          []WebRoutineRun `json:"runs,omitempty"`
 	// Launch attempts count on their local calendar day, including failures.
 	RunDay    string      `json:"run_day,omitempty"`

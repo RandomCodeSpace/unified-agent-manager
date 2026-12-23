@@ -4,7 +4,7 @@ import * as data from '../../src/mock/data';
 import { renderApp } from './render';
 
 test('Allow all has one launch preference and no separate switch for routine choices', async () => {
-  const name = 'Skip confirmation for direct Thread requests in Allow all';
+  const name = 'Start Threads without confirmation in Allow all';
   const opened = async () => {
     const view = renderApp('#settings');
     await view.user.click(await screen.findByRole('button', { name: 'Conversation', exact: true }));
@@ -16,7 +16,7 @@ test('Allow all has one launch preference and no separate switch for routine cho
   const { user, toggle, unmount } = await opened();
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(
-    /starts that many without a card.*agent messages never count.*A thread with a budget always asks/,
+    /starts the Threads you ask for.*without a card, up to five active ones.*A thread with a budget always asks/,
   );
 
   const fetch = vi.spyOn(window, 'fetch');

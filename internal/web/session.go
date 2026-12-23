@@ -176,7 +176,6 @@ type webSession struct {
 	// shell, by its ID; not persisted.
 	unfinished map[string]string
 	// Owner decisions are local to this turn, never persisted or inherited.
-	launchRequest     *threadRequest
 	approval          *ownerApproval
 	declinedApprovals map[string]bool
 	// secretRun stops the uam_run_with_secret call that waits for the owner or
@@ -459,7 +458,11 @@ type webSession struct {
 	peerArm, peerTurn *store.TurnPeer
 	// peerSteered are the messages uam steered into the running turn that
 	// await a uam_send reply_to reply; the turn's end stops them.
-	peerSteered  []*store.TurnPeer
+	peerSteered []*store.TurnPeer
+	// peerLed is set while another Thread has a say in s's work: its message
+	// or its end started the last turn or joined it. The owner's next turn
+	// ends that; a reply to the message does not.
+	peerLed      bool
 	steeredPeers []store.SteeredPeer
 	// routineID is the routine whose run created this Task. It never
 	// changes, and such a Task does not get uam_create_task either.
@@ -686,9 +689,6 @@ func (s *webSession) setBase(state, detail string) {
 	s.failKind = "" // it describes the detail just replaced
 	s.interruptedAt = time.Time{}
 	s.turnSeq++
-	if state != StateWorking {
-		s.launchRequest = nil
-	}
 	s.withdrawApprovalLocked()
 	s.declinedApprovals = nil
 }

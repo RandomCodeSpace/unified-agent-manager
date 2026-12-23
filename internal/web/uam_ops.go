@@ -36,7 +36,7 @@ var uamShapes = map[string]string{
 	"models":      `{}`,
 	"pipeline":    `{}`,
 	"routines":    `{"cursor"?: string}`,
-	"routine":     `{"do": "create|change|run|delete", "id"?: "routine ID, not for create", "name"?: string, "prompt"?: string, "schedule"?: {"kind": "daily|weekdays|weekly|hours", "time"?: "HH:MM", "weekday"?: 0-6, "hours"?: 1-24}, "enabled"?: boolean, "mode"?: "safe|yolo", "model"?: string, "max_runs_per_day"?: number, "max_minutes"?: number, "budget"?: {"credits"?: number, "quota_percent"?: number}, "worktree"?: boolean}`,
+	"routine":     `{"do": "create|change|run|delete", "id"?: "routine ID, not for create", "name"?: string, "prompt"?: string, "schedule"?: {"kind": "daily|weekdays|weekly|hours|once", "time"?: "HH:MM", "date"?: "YYYY-MM-DD, for once", "weekday"?: 0-6, "hours"?: 1-24}, "enabled"?: boolean, "mode"?: "safe|yolo", "model"?: string, "max_runs_per_day"?: number, "max_minutes"?: number, "budget"?: {"credits"?: number, "quota_percent"?: number}, "worktree"?: boolean}`,
 	"rename":      `{"name": "your thread's new name; empty shows its title"}`,
 	"set_budget":  `{"credits"?: number, "quota_percent"?: number}`,
 	"pin_chart":   `{"call_id": "your uam_chart call's call_id"}`,

@@ -24,6 +24,8 @@ import {
   WEEKDAYS,
   clockText,
   describeSchedule,
+  doneRun,
+  doneText,
   isEvent,
   outcomeLabel,
   outcomeTone,
@@ -315,6 +317,12 @@ export function RoutinesView({
   );
 }
 
+/** The browser's date of tomorrow, as a date field writes it. */
+function tomorrow(): string {
+  const d = new Date();
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 1)).toISOString().slice(0, 10);
+}
+
 /** The card a Project's routines share, one row each. */
 const CARD = '@container overflow-hidden rounded-lg bg-raised shadow-raised';
 
@@ -347,9 +355,12 @@ function RoutineRow({
   const [open, setOpen] = useState(false);
   const details = usePresence(open);
   const history = useRef<HTMLOListElement>(null);
+  // A one-time routine that is done says how it went in place of its schedule, a skip with its reason.
+  const done = doneRun(r);
+  const unrun = done?.outcome === 'skipped' ? done : undefined;
   // The last run is the newest that started a Task (or tried to); a newer skip shows under the row.
-  const last = r.runs.find((run) => run.outcome !== 'skipped') ?? r.runs[0];
-  const skip = r.runs[0] !== last ? r.runs[0] : undefined;
+  const last = r.runs.find((run) => run.outcome !== 'skipped') ?? r.runs.find((run) => run !== unrun);
+  const skip = r.runs[0] !== last && r.runs[0] !== unrun ? r.runs[0] : undefined;
   const lastState = last?.task_id ? sessions.find((s) => s.id === last.task_id)?.state : undefined;
   const model = modelCatalog(meta, r.provider).find((m) => m.id === r.model)?.name ?? r.model;
   // A mode that asks for attention is a mark beside the name, and is not said again after the model.
@@ -375,6 +386,8 @@ function RoutineRow({
   if (isEvent(r.schedule.kind)) {
     if (!settings.routine_events) next = 'Off: turn on Event triggers for routines in Settings';
     else next = r.enabled ? 'Checked every 5 minutes' : 'Not checked';
+  } else if (r.done_run) {
+    next = unrun?.reason ?? 'Once';
   } else {
     next = r.enabled && r.next_run ? `Next ${untilText(r.next_run)} · ${weekTime(r.next_run)}` : 'No next run';
   }
@@ -384,7 +397,8 @@ function RoutineRow({
       key: 'pause',
       label: r.enabled ? 'Pause' : 'Resume',
       icon: r.enabled ? <Pause /> : <Play />,
-      disabled: !!busy,
+      disabled: !!busy || !!r.done_run,
+      reason: r.done_run ? 'Done. Edit it to set a new time' : undefined,
       onSelect: () => void act('pause', () => api.updateRoutine(r.id, { enabled: !r.enabled })),
     },
     { key: 'edit', label: 'Edit', icon: <Pencil />, onSelect: onEdit },
@@ -429,7 +443,7 @@ function RoutineRow({
                 </span>
               </button>
             </Heading>
-            {!r.enabled && <Chip fill="outline">Paused</Chip>}
+            {!r.enabled && !r.done_run && <Chip fill="outline">Paused</Chip>}
             {marked && (
               <Chip tone="warning" fill="well">
                 <Zap className="size-3" />
@@ -441,7 +455,7 @@ function RoutineRow({
           {!open && <p className="truncate pl-6 text-caption text-muted">{r.prompt}</p>}
         </div>
         <div className="min-w-0 @max-2xl:pl-6">
-          <p className={cn('text-ui text-ink', line)}>{describeSchedule(r.schedule)}</p>
+          <p className={cn('text-ui text-ink', line)}>{doneText(r) ?? describeSchedule(r.schedule)}</p>
           <p className={cn('text-caption text-muted', line)}>{next}</p>
         </div>
         <div className="min-w-0 @max-2xl:pl-6">
@@ -610,6 +624,7 @@ function RoutineDialog({
   const [model, setModel] = useState(routine?.model ?? defaults?.model ?? '');
   const [kind, setKind] = useState<ScheduleKind>(s?.kind ?? 'weekdays');
   const [time, setTime] = useState(s && 'time' in s ? s.time : '09:00');
+  const [date, setDate] = useState(s?.kind === 'once' ? s.date : tomorrow);
   const [label, setLabel] = useState(s?.kind === 'issue_label' ? s.label : '');
   const event = isEvent(kind);
   const [weekday, setWeekday] = useState(s?.kind === 'weekly' ? s.weekday : 1);
@@ -640,7 +655,7 @@ function RoutineDialog({
       name: name.trim(),
       prompt,
       model,
-      schedule: scheduleOf(kind, time, weekday, Number(hours), label),
+      schedule: scheduleOf(kind, time, weekday, Number(hours), label, date),
       mode,
       autopilot,
       max_runs_per_day: Number(perDay),
@@ -741,7 +756,9 @@ function RoutineDialog({
               hint={
                 event
                   ? "Checked every 5 minutes with gh or glab for this Project's repository."
-                  : 'In the local time of the host UAM runs on. A run is skipped while the previous one is still running.'
+                  : kind === 'once'
+                    ? 'In the local time of the host UAM runs on. If UAM is off then, it runs at the next start, up to 12 hours later.'
+                    : 'In the local time of the host UAM runs on. A run is skipped while the previous one is still running.'
               }
             >
               <Select
@@ -777,6 +794,11 @@ function RoutineDialog({
                 items={[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: WEEKDAYS[d] }))}
                 onValueChange={(d) => setWeekday(Number(d))}
               />
+            </Field>
+          )}
+          {kind === 'once' && (
+            <Field id="routine-date" label="Date">
+              <Input id="routine-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
           )}
           {event ? null : kind === 'hours' ? (

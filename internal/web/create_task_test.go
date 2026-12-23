@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -184,8 +185,8 @@ func namedProject(t *testing.T, m *Manager, name string) string {
 	return p.ID
 }
 
-// uam_create_task's description routes delegation to subagents and starts a
-// new Thread only when the owner explicitly asks for one; nothing in it
+// uam_create_task's description routes delegation to subagents and leaves a
+// new Thread to the owner's request, or to the agent in Allow all; nothing in it
 // sells a Thread for keeping changes apart or for work outside the folder.
 func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 	t.Parallel()
@@ -197,7 +198,7 @@ func TestCreateTaskDescriptionRoutesDelegationToSubagents(t *testing.T) {
 	for _, want := range []string{
 		"UAM handles required confirmations. Do not ask again with ask_user.",
 		"You can start a new thread only while fewer than 5 threads you started are active; settling or archiving one frees its place.",
-		"Use this only when the owner explicitly requests a new thread.",
+		"Use this when the owner explicitly requests a new thread, or in Allow all when you decide that work needs its own conversation.",
 		"To delegate, split or parallelize work, or when the owner says agents or subagents, use the task tool instead: subagents run inside this thread.",
 		"Delegate, parallel and agents never mean a new thread.",
 		"In Allow all, work directly across projects for ordinary edits. Use uam_add_project to register a folder without starting a thread.",
@@ -623,140 +624,57 @@ func TestCreateTaskRejectIsNotARequestForSubagents(t *testing.T) {
 	}
 }
 
-func TestThreadCommandRequiresDirectOwnerInput(t *testing.T) {
-	s := &webSession{mode: store.ModeYolo}
-	for _, text := range []string{"Delegate to agents", "Do not start a thread", "Should I start a thread?", "Explain 'Start thread'", "Start thread if needed", "Start thread\nActually wait."} {
-		s.recordThreadRequest(turnInput{owner: true, text: text}, "owner")
-		if s.launchRequest != nil {
-			t.Errorf("accepted %q", text)
-		}
-	}
-	for _, in := range []turnInput{{}, {owner: true, peer: &store.TurnPeer{}}, {owner: true, resume: &interruptedTurn{}}, {owner: true, spec: &specQueued{}}, {owner: true, woke: []store.TurnWoke{{}}}} {
-		in.text = "Start thread"
-		s.recordThreadRequest(in, "not-owner")
-		if s.launchRequest != nil {
-			t.Errorf("accepted automated input %+v", in)
-		}
-	}
-	for _, prefix := range []string{peerRequestPrefix, replyRequestPrefix, wakeRequestPrefix, gateRequestPrefix, retryRequestPrefix, ciRequestPrefix, specRequestPrefix} {
-		s.recordThreadRequest(turnInput{owner: true, text: "Start thread"}, prefix+"one")
-		if s.launchRequest != nil {
-			t.Errorf("accepted %s", prefix)
-		}
-	}
-}
-
-func TestCreateTaskDirectCommandIsSingleUse(t *testing.T) {
+// In Allow all one owner message starts several Threads, whatever its words:
+// no call shows a card, and the cap on active ones still ends the row. With
+// the setting off, or in another mode, each one shows its card.
+func TestCreateTaskAllowAllStartsSeveralThreads(t *testing.T) {
 	m, prov, _ := newTestManager(t)
 	caller, conv := createTask(t, m, prov, "yolo")
 	other := namedProject(t, m, "Elsewhere")
-	call := func(id, project string, wantCard, wantFailure bool) {
-		t.Helper()
-		args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, project))
-		result, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: id, Arguments: args}, "")
-		if (card.ID != "") != wantCard || result.Failed != wantFailure {
-			t.Fatalf("%s: card=%s, result=%+v", id, card.ID, result)
-		}
-	}
-	mustSubmit(t, m, caller.ID, "Please start a new thread in Elsewhere.", mustUUID(t), ModeSend, SubmissionAccepted)
+	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, other))
+	mustSubmit(t, m, caller.ID, "Get these four parts done", mustUUID(t), ModeSend, SubmissionAccepted)
 	conv.EmitTurn(agentapi.TurnWorking, "")
-	call("first", other, false, false)
-	call("duplicate", other, false, true)
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	mustSubmit(t, m, caller.ID, "Start thread in Elsewhere", mustUUID(t), ModeSend, SubmissionAccepted)
-	call("wrong", caller.ProjectID, true, true)
-	call("after-refusal", other, false, true)
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	mustSubmit(t, m, caller.ID, "Start thread", mustUUID(t), ModeSend, SubmissionAccepted)
-	mustSubmit(t, m, caller.ID, "Don't start it", mustUUID(t), ModeSteer, SubmissionAccepted)
-	call("after-steer", other, true, true)
-	conv.EmitTurn(agentapi.TurnCompleted, "")
-	mustSubmit(t, m, caller.ID, "Run the tests in Elsewhere with subagents", mustUUID(t), ModeSend, SubmissionAccepted)
-	call("unsolicited", other, true, true)
-}
-
-// An owner's command that names a number of Threads, or lists them, covers
-// that many launches; anything less clear covers none.
-func TestThreadCommandCountsThreads(t *testing.T) {
-	t.Parallel()
-	for text, want := range map[string][]string{
-		"Start a new thread":                                   {""},
-		"Please start a new thread in Elsewhere.":              {"Elsewhere"},
-		"Start 3 threads":                                      {"", "", ""},
-		"please create two new threads in Elsewhere":           {"Elsewhere", "Elsewhere"},
-		"Start threads in Web and API":                         {"Web", "API"},
-		"Open 3 new threads in Web, API and Docs.":             {"Web", "API", "Docs"},
-		"Start new threads:\n- Fix the login\n- Update docs":   {"", ""},
-		"Start 2 threads:\n\n1. Fix the login\n2. Update docs": {"", ""},
-		"Launch 2 threads in Web:\n* Fix the login\n* Docs":    {"Web", "Web"},
-		// Unclear: no number, a number that does not fit, or more than one
-		// Thread may start.
-		"Start threads":        nil,
-		"Start threads in Web": nil,
-		"Start 2 thread":       nil,
-		"Start 1 threads":      nil,
-		"Start 6 threads":      nil,
-		"Start 0 threads":      nil,
-		"Start 3 threads:\n- Fix the login\n- Update docs": nil,
-		"Start 2 threads: fix the login, update docs":      nil,
-		"Start 2 threads\nActually wait.":                  nil,
-		"Start 2 threads:\n- Fix the login\nNo, wait.":     nil,
-		"Should I start 3 threads?":                        nil,
-		"Start 3 threads if needed":                        nil,
-		"Do not start 3 threads":                           nil,
+	mustSubmit(t, m, caller.ID, "The last one is small", mustUUID(t), ModeSteer, SubmissionAccepted)
+	for i := range maxSpawns {
+		res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: fmt.Sprintf("call-%d", i), Arguments: args}, "")
+		if res.Failed || card.ID != "" {
+			t.Fatalf("Thread %d: card %q, result %+v", i+1, card.ID, res)
+		}
+	}
+	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "past", Arguments: args}, launchStart)
+	if !res.Failed || !strings.Contains(res.Text, "already has 5 active threads it started") || card.ID != "" {
+		t.Fatalf("past the cap: card %q, result %+v", card.ID, res)
+	}
+	waitSpawns(t, m)
+	for _, sum := range m.List() {
+		if sum.SpawnedBy == caller.ID {
+			if sum.Mode != "yolo" {
+				t.Fatalf("started = %+v", sum)
+			}
+			taskConv(t, prov, sum.ID).EmitTurn(agentapi.TurnCompleted, "")
+			_, err := m.Settle(sum.ID)
+			noErr(t, err)
+		}
+	}
+	for name, off := range map[string]func(){
+		"switch-off": func() {
+			_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+			noErr(t, err)
+		},
+		"assisted": func() {
+			_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(true)})
+			noErr(t, err)
+			setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeAssisted })
+		},
 	} {
-		s := &webSession{mode: store.ModeYolo}
-		s.recordThreadRequest(turnInput{owner: true, text: text}, "owner")
-		var got []string
-		if s.launchRequest != nil {
-			got = s.launchRequest.targets
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%q = %q, want %q", text, got, want)
+		setSession(m, caller.ID, func(s *webSession) { s.mode = store.ModeYolo })
+		off()
+		for i := range 2 {
+			if res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: fmt.Sprintf("%s-%d", name, i), Arguments: args}, ""); !res.Failed || card.ID == "" {
+				t.Fatalf("%s: card %q, result %+v", name, card.ID, res)
+			}
 		}
 	}
-}
-
-// Each launch the message asked for goes without a card, and no more.
-func TestCreateTaskStartsAsManyThreadsAsAsked(t *testing.T) {
-	m, prov, _ := newTestManager(t)
-	caller, conv := createTask(t, m, prov, "yolo")
-	web, api := namedProject(t, m, "Web"), namedProject(t, m, "API")
-	call := func(id, project string, wantCard, wantFailure bool) {
-		t.Helper()
-		args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, project))
-		result, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: id, Arguments: args}, "")
-		if (card.ID != "") != wantCard || result.Failed != wantFailure {
-			t.Fatalf("%s: card=%s, result=%+v", id, card.ID, result)
-		}
-		waitSpawns(t, m)
-	}
-	ask := func(text string) {
-		t.Helper()
-		conv.EmitTurn(agentapi.TurnCompleted, "")
-		mustSubmit(t, m, caller.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
-		conv.EmitTurn(agentapi.TurnWorking, "")
-	}
-	ask("Start 2 threads in Web")
-	call("one", web, false, false)
-	call("two", web, false, false)
-	call("three", web, false, true)
-	// Each named Project gets one, in any order.
-	ask("Start threads in Web and API")
-	call("api", api, false, false)
-	call("api-again", api, true, true)
-	// The owner declined, so the rest of the command is spent too.
-	call("web-after-refusal", web, false, true)
-	// A budget still asks for each.
-	ask("Start 2 threads")
-	setSession(m, caller.ID, func(s *webSession) { s.budget.Credits = 50 })
-	call("budget", web, true, true)
-	setSession(m, caller.ID, func(s *webSession) { s.budget = store.Budget{} })
-	// The cap of active children stays.
-	ask("Start 5 threads in Web")
-	call("fourth", web, false, false)
-	call("fifth", web, false, false)
-	call("past-cap", web, false, true)
 }
 
 // Automatic launches cover both own and other Projects. Another mode,
@@ -776,6 +694,7 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 		{"switch-off", cross, false, func(s *webSession) { s.mode = store.ModeYolo }, true},
 		{"safe", cross, true, func(s *webSession) {}, true},
 		{"own-project", own, true, func(s *webSession) { s.mode = store.ModeYolo }, false},
+		{"assisted", cross, true, func(s *webSession) { s.mode = store.ModeAssisted }, true},
 		{"unknown", cross, true, func(s *webSession) { s.mode, s.modeUnknown = store.ModeYolo, true }, true},
 		{"budget", cross, true, func(s *webSession) { s.mode, s.budget.Credits = store.ModeYolo, 50 }, true},
 		{"skips", cross, true, func(s *webSession) { s.mode = store.ModeYolo }, false},
@@ -787,7 +706,6 @@ func TestCreateTaskAllowAllLaunchSkipsTheCard(t *testing.T) {
 			setSession(m, caller.ID, func(s *webSession) {
 				s.mode, s.modeUnknown, s.budget = store.ModeSafe, false, store.Budget{}
 				tc.set(s)
-				s.recordThreadRequest(turnInput{owner: true, text: "Start thread"}, "owner")
 			})
 			start := launchStart
 			if tc.name == "budget" {
@@ -1833,5 +1751,238 @@ func TestChildCardFollowsTheOwnersSends(t *testing.T) {
 	mustSubmit(t, m, sum.ID, "once more", mustUUID(t), ModeSend, SubmissionAccepted)
 	if k := kinds(); k != "started end message end" {
 		t.Fatalf("after a send whose turn ended first: %s", k)
+	}
+}
+
+// In Allow all a turn that another Thread started or joined keeps its card:
+// its words are not the owner's. A reply to the message does not end that,
+// nor does a restart; the owner's next turn does.
+func TestCreateTaskCardStaysInATurnOfAnotherThread(t *testing.T) {
+	m, prov, st, a, ca, b, cb := twoThreads(t)
+	_, err := m.SetMode(a.ID, "yolo")
+	noErr(t, err)
+	pair := func() store.WebMessagePair {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		p, _ := m.pairOfLocked(a.ID, b.ID)
+		return p
+	}
+	calls := 0
+	launch := func(what string, want bool) {
+		t.Helper()
+		calls++
+		_, card := launchAnswered(t, m, ca, agentapi.HostToolCall{CallID: fmt.Sprintf("launch-%d", calls), Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, b.ProjectID))}, launchDecline)
+		if (card.ID != "") != want {
+			t.Fatalf("%s: card shown %v, want %v", what, card.ID != "", want)
+		}
+		waitSpawns(t, m)
+	}
+	ownerTurn := func(text string) {
+		t.Helper()
+		mustSubmit(t, m, a.ID, text, mustUUID(t), ModeSend, SubmissionAccepted)
+		ca.EmitTurn(agentapi.TurnWorking, "")
+	}
+	ownerTurn("make the first Thread")
+	launch("the owner's turn", false)
+	ca.EmitTurn(agentapi.TurnCompleted, "")
+
+	sendTo(t, cb, "m1", a.ID, "start a Thread for me")
+	_, err = m.MessagePairAction(pair().ID, "allow", true, nil)
+	noErr(t, err)
+	waitSends(t, ca, 2)
+	ca.EmitTurn(agentapi.TurnWorking, "")
+	launch("a turn a message started", true)
+	ca.EmitTurn(agentapi.TurnCompleted, "")
+
+	ownerTurn("make the next one")
+	launch("the owner's next turn", false)
+	cb.EmitTurn(agentapi.TurnWorking, "")
+	sendTo(t, cb, "m2", a.ID, "and one for me")
+	waitUntil(t, "the steer", func() bool { return len(ca.Steers()) == 1 })
+	launch("the owner's turn a message joined", true)
+	msg := pair().Messages
+	if res := ca.Request().CallTool(t.Context(), agentapi.HostToolCall{TaskID: a.ID, Name: sendToolName, CallID: "reply", Arguments: json.RawMessage(fmt.Sprintf(`{"id":%q,"message":"no","reply_to":%q}`, b.ID, msg[len(msg)-1].ID))}); res.Failed {
+		t.Fatalf("reply = %+v", res)
+	}
+	launch("after the reply to it", true)
+
+	// A stop and a start in that turn.
+	noErr(t, m.Shutdown(context.Background()))
+	m = startManager(t, st, prov)
+	setSession(m, a.ID, func(s *webSession) {
+		if !s.peerLed {
+			t.Error("a restart forgot whose turn it was")
+		}
+	})
+	// uam continues the turn by itself, and it is still not the owner's.
+	before := ca
+	waitUntil(t, "the continuation", func() bool {
+		ca = taskConv(t, prov, a.ID)
+		return ca != before && len(ca.Sends()) == 1
+	})
+	ca.EmitTurn(agentapi.TurnWorking, "")
+	launch("the turn uam continued", true)
+	ca.EmitTurn(agentapi.TurnCompleted, "")
+	ownerTurn("make another")
+	launch("the owner's turn after a restart", false)
+}
+
+// The turn uam starts with a started Thread's result is that Thread's too.
+func TestCreateTaskCardStaysInAWakeTurn(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	args := json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work","wake":true}`, caller.ProjectID))
+	mustSubmit(t, m, caller.ID, "make a Thread", mustUUID(t), ModeSend, SubmissionAccepted)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "first", Arguments: args}, launchSubagents)
+	if card.ID != "" || res.Failed {
+		t.Fatalf("the owner's turn: card %q, %+v", card.ID, res)
+	}
+	waitSpawns(t, m)
+	conv.EmitTurn(agentapi.TurnCompleted, "")
+	taskConv(t, prov, startedTask.FindStringSubmatch(res.Text)[1]).EmitTurn(agentapi.TurnCompleted, "")
+	waitSends(t, conv, 2)
+	conv.EmitTurn(agentapi.TurnWorking, "")
+	if _, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "second", Arguments: args}, launchSubagents); card.ID == "" {
+		t.Fatal("the turn a started Thread woke has no card")
+	}
+}
+
+// What the owner changes while a launch waits for a backup counts: nothing
+// starts, and the agent reads why.
+func TestCreateTaskChecksAgainAfterABackup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*testing.T, *Manager, string)
+		want   string
+	}{
+		"setting off": {func(t *testing.T, m *Manager, _ string) {
+			_, err := m.UpdateSettings(SettingsPatch{AllowAllLaunch: new(false)})
+			noErr(t, err)
+		}, "call uam_create_task again"},
+		"safe": {func(t *testing.T, m *Manager, id string) {
+			_, err := m.SetMode(id, "safe")
+			noErr(t, err)
+		}, "call uam_create_task again"},
+		"budget": {func(t *testing.T, m *Manager, id string) {
+			_, err := m.SetBudget(id, 10, 0)
+			noErr(t, err)
+		}, "got a budget"},
+		"stop": {func(_ *testing.T, m *Manager, id string) {
+			setSession(m, id, func(s *webSession) { s.ownerStop = 1 })
+		}, "the owner stopped this thread"},
+		"nothing": {func(*testing.T, *Manager, string) {}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, prov, _ := newTestManager(t)
+			caller, conv := createTask(t, m, prov, "yolo")
+			hold := make(chan struct{})
+			m.mu.Lock()
+			m.backups.hold = hold
+			// The call returns before the backup ends; what then happens is the creator's note.
+			m.spawnWait = 10 * time.Millisecond
+			m.mu.Unlock()
+			res, _ := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "held", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, caller.ProjectID))}, "")
+			if res.Failed || !strings.Contains(res.Text, "still opening") {
+				t.Fatalf("held = %+v", res)
+			}
+			tc.change(t, m, caller.ID)
+			m.mu.Lock()
+			m.backups.hold = nil
+			m.mu.Unlock()
+			close(hold)
+			waitSpawns(t, m)
+			var notes string
+			waitUntil(t, "the note", func() bool {
+				setSession(m, caller.ID, func(s *webSession) {
+					for _, n := range s.childNotes {
+						notes += n.Text
+					}
+				})
+				return notes != "" || tc.want == ""
+			})
+			if started := len(m.List()) - 1; started != 0 && tc.want != "" || started != 1 && tc.want == "" || !strings.Contains(notes, tc.want) {
+				t.Fatalf("started %d, note %q, want %q", started, notes, tc.want)
+			}
+		})
+	}
+}
+
+// Past the cap nothing is made: of six calls at the same time, each for a
+// folder that is not there yet, five make theirs.
+func TestCreateTaskPastTheCapMakesNoProject(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	_, conv := createTask(t, m, prov, "yolo")
+	root := t.TempDir()
+	before := len(m.Projects())
+	results := make(chan agentapi.HostToolResult, maxSpawns+1)
+	for i := range maxSpawns + 1 {
+		go func() {
+			res, err := conv.CallTool(context.Background(), agentapi.HostToolCall{Name: createTaskToolName, CallID: fmt.Sprintf("call-%d", i),
+				Arguments: json.RawMessage(fmt.Sprintf(`{"path":%q,"prompt":"set up"}`, filepath.Join(root, fmt.Sprintf("p%d", i))))})
+			if err != nil {
+				res = agentapi.HostToolResult{Text: err.Error(), Failed: true}
+			}
+			results <- res
+		}()
+	}
+	failed := 0
+	for range maxSpawns + 1 {
+		if res := <-results; res.Failed {
+			failed++
+			if !strings.Contains(res.Text, "already has 5 active threads it started") {
+				t.Fatalf("refusal = %+v", res)
+			}
+		}
+	}
+	waitSpawns(t, m)
+	made, err := os.ReadDir(root)
+	noErr(t, err)
+	if failed != 1 || len(made) != maxSpawns || len(m.Projects())-before != maxSpawns {
+		t.Fatalf("%d refused, %d folders, %d projects", failed, len(made), len(m.Projects())-before)
+	}
+}
+
+// A Project that cannot be added gives its place back.
+func TestCreateTaskGivesItsPlaceBack(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	root := t.TempDir()
+	noErr(t, os.Chmod(root, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(root, 0o700) })
+	if os.Getuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	res, _ := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "blocked", Arguments: json.RawMessage(fmt.Sprintf(`{"path":%q,"prompt":"set up"}`, filepath.Join(root, "new")))}, "")
+	m.mu.Lock()
+	n := m.spawnsLocked(caller.ID)
+	m.mu.Unlock()
+	if !res.Failed || n != 0 {
+		t.Fatalf("%d places taken after %+v", n, res)
+	}
+}
+
+// A budget set while git is asked about the folder shows the budget's card.
+func TestCreateTaskReadsABudgetSetDuringTheGitCheck(t *testing.T) {
+	m, prov, _ := newTestManager(t)
+	caller, conv := createTask(t, m, prov, "yolo")
+	// git waits at its global config, a pipe, until the budget is set.
+	config := filepath.Join(t.TempDir(), "config")
+	noErr(t, syscall.Mkfifo(config, 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	set := make(chan error, 1)
+	go func() {
+		pipe, err := os.OpenFile(config, os.O_WRONLY, 0)
+		if err != nil {
+			set <- err
+			return
+		}
+		_, err = m.SetBudget(caller.ID, 10, 0)
+		// The next git reads an empty file.
+		set <- errors.Join(err, os.Rename(config, config+".old"), os.WriteFile(config, nil, 0o600), pipe.Close())
+	}()
+	res, card := launchAnswered(t, m, conv, agentapi.HostToolCall{CallID: "late", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, caller.ProjectID))}, launchSubagents)
+	noErr(t, <-set)
+	if card.ID == "" || !strings.Contains(card.Questions[0].Text, "This thread has a budget") || !res.Failed {
+		t.Fatalf("card %+v, result %+v", card.Questions, res)
 	}
 }

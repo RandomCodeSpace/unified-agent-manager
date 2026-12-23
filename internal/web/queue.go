@@ -488,7 +488,8 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	}
 	conv, before := s.conv, m.summaryLocked(s)
 	noAutopilot := !m.settings.Autopilot
-	s.launchRequest = nil // A peer steer cannot act on an earlier launch command.
+	wasPeerLed := s.peerLed
+	s.setPeerLed(m, true)
 	s.queueSending = &q
 	s.queue = slices.Delete(s.queue, i, i+1)
 	s.queueChanged = true
@@ -523,6 +524,7 @@ func (m *Manager) steerQueued(s *webSession, reqID string, automatic bool) error
 	// The Thread may be idle now, with a step due (spec_auto.go).
 	defer m.specAutoEvaluateLocked(s)
 	if err != nil && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
+		s.setPeerLed(m, wasPeerLed)
 		if !s.removed && m.peerExchangeCurrentLocked(q.From) {
 			s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
 			s.queueChanged = true

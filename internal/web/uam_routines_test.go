@@ -133,6 +133,7 @@ func TestAgentRoutineAsksOnceOutsideAllowAll(t *testing.T) {
 		for _, step := range []struct{ args, yes, card string }{
 			{`"do":"change","prompt":"Run them twice"`, "Change routine", `Change the routine "Nightly tests"? It then runs every day at 02:00`},
 			{`"do":"change","enabled":false`, "Pause routine", `Pause the routine "Nightly tests"?`},
+			{`"do":"change","prompt":"Run them once"`, "Change routine", `Change the routine "Nightly tests"? It stays paused until it is resumed. It then runs every day at 02:00, in Safe mode`},
 			{`"do":"change","enabled":true`, "Resume routine", `Resume the routine "Nightly tests"? It runs every day at 02:00`},
 			{`"do":"run"`, "Start routine", `Start the routine "Nightly tests" now? It runs in Safe mode`},
 			{`"do":"delete"`, "Delete routine", `Delete the routine "Nightly tests" and its run history?`},
@@ -395,6 +396,7 @@ func TestScheduleText(t *testing.T) {
 		"every Monday at 08:00":                 {Kind: store.ScheduleWeekly, Time: "08:00", Weekday: 1},
 		"every hour":                            {Kind: store.ScheduleHours, Hours: 1},
 		"every 6 hours":                         {Kind: store.ScheduleHours, Hours: 6},
+		"once, on 2026-12-24 at 02:00":          {Kind: store.ScheduleOnce, Date: "2026-12-24", Time: "02:00"},
 		`when an issue gets the label "triage"`: {Kind: store.ScheduleIssueLabel, Label: "triage"},
 		"when a pull or merge request opens":    {Kind: store.ScheduleRequestOpened},
 		"when a pipeline fails":                 {Kind: store.SchedulePipelineFailed},

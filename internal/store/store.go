@@ -686,6 +686,9 @@ type WebState struct {
 	// Reasked marks a Thread a startup already asked to ask its unanswered
 	// question again, until another prompt or the owner's answer.
 	Reasked bool `json:"reasked,omitempty"`
+	// PeerLed marks a Thread whose last turn another Thread started or
+	// joined, until the owner's next one.
+	PeerLed bool `json:"peer_led,omitempty"`
 	// StopReason says why the last turn was cancelled (owner, time_limit,
 	// credit_limit, budget, remote or mcp); empty otherwise.
 	StopReason string `json:"stop_reason,omitempty"`
@@ -1230,8 +1233,8 @@ type WebSettings struct {
 	// LegacyResumeInterrupted is the switch ResumeTurns replaced, read once
 	// into it: on is ResumeAlways.
 	LegacyResumeInterrupted bool `json:"resume_interrupted,omitempty"`
-	// AllowAllLaunch lets a direct owner request skip one launch card in
-	// an unbudgeted Allow all Thread. An explicit false keeps confirmations.
+	// AllowAllLaunch starts the Threads an unbudgeted Allow all Thread asks
+	// for without a card. An explicit false keeps confirmations.
 	AllowAllLaunch *bool `json:"allow_all_launch,omitempty"`
 	// GitLabMRPrompt is the instructions for pull and merge requests, which
 	// also write GitLab merge request descriptions; the built-in ones when

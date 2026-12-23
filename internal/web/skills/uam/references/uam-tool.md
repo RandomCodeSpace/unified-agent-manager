@@ -17,14 +17,16 @@ The main agent can read its own children in any mode.
   against the commit before reporting them.
 
 Use `routine` to manage a routine of this Project, for work the owner
-wants repeated. `do` is `create`, `change`, `run` or `delete`. Every `do`
+wants repeated or started later. `do` is `create`, `change`, `run` or `delete`. Every `do`
 except `create` takes the `id` that `routines` lists.
 
 - `create` needs `name`, `prompt` (each run's first message, standalone)
   and `schedule`: `{"kind": "daily", "time": "09:00"}`, `weekdays` with a
-  time, `weekly` with a time and `weekday` (0 is Sunday), or `hours` with
-  `hours` (1 to 24). Times are the server's.
-- `change` takes only the fields that change. `"enabled": false` pauses.
+  time, `weekly` with a time and `weekday` (0 is Sunday), `hours` with
+  `hours` (1 to 24), or `once` with a time and `date` (`2026-12-24`). Times
+  are the server's.
+- `change` takes only the fields that change. `"enabled": false` pauses. A
+  new `schedule` sets a `once` routine that ran again.
 - Both take `mode` (`safe` or `yolo`, never above this Thread's mode),
   `model`, `max_runs_per_day`, `max_minutes`, `budget` (`credits`,
   `quota_percent`) and `worktree`.

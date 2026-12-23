@@ -489,6 +489,13 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		s.specRev++
 		m.persistLocked(s)
 	}
+	wasPeerLed := s.peerLed
+	switch {
+	case strings.HasPrefix(reqID, peerRequestPrefix), strings.HasPrefix(reqID, replyRequestPrefix), strings.HasPrefix(reqID, wakeRequestPrefix):
+		s.setPeerLed(m, true)
+	case s.originArm == turnOwner && in.resume == nil && !in.wrap:
+		s.setPeerLed(m, false)
+	}
 	s.promptArm = in.uamPrompt()
 	// The step's agents, from now: the turn that starts next is the step's.
 	m.recordSpecAgentsLocked(s, in.step)
@@ -530,7 +537,6 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		} else {
 			// The turn's events can arrive before the send returns.
 			m.armPeerLocked(s, in.peer)
-			s.recordThreadRequest(in, reqID)
 			s.restartNote = ""
 			if in.resend != nil {
 				s.restartNote = in.resend.note()
@@ -586,7 +592,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	}
 	if !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.originArm = turnOther
-		s.launchRequest = nil
+		s.setPeerLed(m, wasPeerLed)
 	}
 	if s.promptArm != "" && !errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		s.promptArm = ""
@@ -672,8 +678,6 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		return Submission{}, errNotReserved(err)
 	}
 	m.mu.Lock()
-	// A steer can change or withdraw the earlier request.
-	s.launchRequest = nil
 	if in.owner {
 		m.specDropPendingLocked(s)
 	}

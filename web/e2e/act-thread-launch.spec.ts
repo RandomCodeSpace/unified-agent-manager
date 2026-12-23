@@ -180,6 +180,26 @@ test('Allow all registers and edits a project outside home without starting a th
   expect(await uam.api('GET', '/api/sessions')).toHaveLength(before.length);
 });
 
+test('in Allow all one request starts several Threads, and none waits on a card', async ({ page, project, model }) => {
+  model.reply('get started', 'Ready.');
+  await startThread(page, project, 'get started');
+  await expect(conversation(page).getByText('Ready.')).toBeVisible();
+  await pickMode(page, 'Allow all');
+  const parts = ['First part', 'Second part', 'Third part'];
+  script(model, { userMessage: 'make a Thread for each of these three' }, [
+    ...parts.map((name, i) => spawn(`call_part_${i}`, project.id, `${name} task`, name)),
+    'All three started.',
+  ]);
+  for (const name of parts) model.reply(`${name} task`, `${name} done.`);
+  await send(page, 'make a Thread for each of these three');
+  await expect(conversation(page).getByText('All three started.')).toBeVisible();
+  for (const [i, name] of parts.entries()) {
+    expect(toolResult(model, `call_part_${i}`)).toMatch(/^Started thread /);
+    await expect(row(page, project.name, name)).toBeVisible();
+  }
+  await expect(page.getByRole('group', { name: /^Start a new thread in project / })).toHaveCount(0);
+});
+
 test('setting a Thread to Safe takes the Thread it started in Allow all along; one the owner set keeps its mode', async ({
   page,
   uam,

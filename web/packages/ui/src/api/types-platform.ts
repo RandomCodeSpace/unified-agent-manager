@@ -936,7 +936,7 @@ export interface Settings {
   provider_icons?: boolean;
   /** Whether a Thread can be put in Autopilot (`autopilot-setting-v1`); absent while off, the default. A routine's own Autopilot choice does not depend on it. */
   autopilot?: boolean;
-  /** A direct owner command can skip one confirmation in an unbudgeted Allow all Thread. */
+  /** An unbudgeted Allow all Thread starts the Threads it asks for without a confirmation. */
   allow_all_launch?: boolean;
   /** Investigate failed pipelines for commits made through UAM, starting with the Utility model. Off by default. */
   gitlab_auto_investigate?: boolean;

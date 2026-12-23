@@ -11,6 +11,7 @@ export const SCHEDULE_KINDS: { value: ScheduleKind; label: string }[] = [
   { value: 'weekdays', label: 'Every weekday (Monday to Friday)' },
   { value: 'hours', label: 'Every few hours' },
   { value: 'weekly', label: 'Once a week' },
+  { value: 'once', label: 'Once, on a date' },
 ];
 
 /** The repository events a routine can fire on (Settings › Event triggers for routines). */
@@ -32,6 +33,16 @@ export function clockText(time: string, locale?: string): string {
   return new Date(2000, 0, 1, h, m).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 }
 
+/** A "YYYY-MM-DD" date as this browser's locale writes it, with the year only when it is not this one: "24 Dec". */
+function dateText(date: string, locale?: string, now = new Date()): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(y === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+}
+
 /** The schedule in words: "Every weekday at 09:00", "Every 6 hours", "Every Monday at 08:30" (the time in the browser's locale). */
 export function describeSchedule(s: RoutineSchedule, locale?: string): string {
   switch (s.kind) {
@@ -43,6 +54,8 @@ export function describeSchedule(s: RoutineSchedule, locale?: string): string {
       return `Every ${WEEKDAYS[s.weekday] ?? 'week'} at ${clockText(s.time, locale)}`;
     case 'hours':
       return s.hours === 1 ? 'Every hour' : `Every ${s.hours} hours`;
+    case 'once':
+      return `Once on ${dateText(s.date, locale)} at ${clockText(s.time, locale)}`;
     case 'issue_label':
       return `When an issue gets the label ${s.label}`;
     case 'request_opened':
@@ -52,18 +65,20 @@ export function describeSchedule(s: RoutineSchedule, locale?: string): string {
   }
 }
 
-/** A schedule for the form's choice of kind, keeping the time, day and hours already entered. */
+/** A schedule for the form's choice of kind, keeping the time, day, hours and date already entered. */
 export function scheduleOf(
   kind: ScheduleKind,
   time: string,
   weekday: number,
   hours: number,
   label = '',
+  date = '',
 ): RoutineSchedule {
   if (kind === 'issue_label') return { kind, label: label.trim() };
   if (kind === 'request_opened' || kind === 'pipeline_failed') return { kind };
   if (kind === 'hours') return { kind, hours };
   if (kind === 'weekly') return { kind, time, weekday };
+  if (kind === 'once') return { kind, date, time };
   return { kind, time };
 }
 
@@ -132,6 +147,25 @@ export const TRIGGER_LABEL: Record<RoutineRun['trigger'], string> = {
   manual: 'Run now',
   event: 'Event',
 };
+
+/** How a one-time routine that is done went at its time: "Ran 24 Dec, 02:00", or "Missed" or "Skipped"; undefined until then. */
+export function doneText(r: Pick<Routine, 'done_run' | 'runs'>, locale?: string): string | undefined {
+  const run = doneRun(r);
+  if (!run) return undefined;
+  const at = new Date(run.at).toLocaleString(locale, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  if (run.outcome !== 'skipped') return `Ran ${at}`;
+  return `${run.trigger === 'missed' ? 'Missed' : 'Skipped'} ${at}`;
+}
+
+/** The run that used up a one-time routine. */
+export function doneRun(r: Pick<Routine, 'done_run' | 'runs'>): RoutineRun | undefined {
+  return r.done_run ? r.runs.find((run) => run.id === r.done_run) : undefined;
+}
 
 /** A run's moment: "Thu 1 Oct, 09:00" in this browser's locale and zone. */
 export function runTime(iso: string, locale?: string): string {

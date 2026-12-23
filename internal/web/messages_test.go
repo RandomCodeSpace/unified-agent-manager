@@ -93,7 +93,6 @@ func TestLaunchLinksOnlyCreatorAndChild(t *testing.T) {
 	m, prov, _, parent, ca, other, co := twoThreads(t)
 	_, err := m.SetMode(parent.ID, "yolo")
 	noErr(t, err)
-	mustSubmit(t, m, parent.ID, "Start thread", mustUUID(t), ModeSend, SubmissionAccepted)
 	call := agentapi.HostToolCall{CallID: "launch", Arguments: json.RawMessage(fmt.Sprintf(`{"project":%q,"prompt":"work"}`, other.ProjectID))}
 	res, card := launchAnswered(t, m, ca, call, launchStart)
 	match := startedTask.FindStringSubmatch(res.Text)

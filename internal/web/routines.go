@@ -25,7 +25,8 @@ import (
 // MaxRunsPerDay runs, and a turn still running after MaxMinutes is cancelled.
 // A run in a new worktree waits while maxRoutineWorktrees of the routine's
 // earlier ones are on disk. A firing missed while the service was down runs
-// once when it starts.
+// once when it starts. A one-time routine is off after its firing (DoneRun),
+// and one that would start more than maxOnceLate after its time does not run.
 
 // Run outcomes. A run is running from its firing until its Task's turn ends.
 const (
@@ -58,6 +59,8 @@ const (
 	// may still be on disk when a run of it starts in a new one: at that many
 	// the firing is skipped. Nothing is removed to make room.
 	maxRoutineWorktrees = 10
+	// maxOnceLate is how long after its time a one-time routine still runs.
+	maxOnceLate = 12 * time.Hour
 )
 
 // routineTick is how often the scheduler checks for due firings and ended
@@ -98,6 +101,7 @@ type activeRun struct {
 // where each run's Task works: absent is the Project's folder, else a new
 // worktree for every run (mode worktree, with its base). Budget is the budget
 // each run's Task starts with (credits, quota_percent); absent is none.
+// DoneRun is the run that used up a one-time routine; absent until then.
 type Routine struct {
 	ID            string                `json:"id"`
 	ProjectID     string                `json:"project_id"`
@@ -115,6 +119,7 @@ type Routine struct {
 	Budget        *store.Budget         `json:"budget,omitempty"`
 	CreatedAt     time.Time             `json:"created_at"`
 	NextRun       time.Time             `json:"next_run,omitzero"`
+	DoneRun       string                `json:"done_run,omitempty"`
 	Runs          []store.WebRoutineRun `json:"runs"`
 }
 
@@ -154,7 +159,7 @@ func routineView(r *store.WebRoutine) Routine {
 		runs = []store.WebRoutineRun{}
 	}
 	return Routine{ID: r.ID, ProjectID: r.ProjectID, Name: r.Name, Prompt: r.Prompt, Provider: r.Provider, Model: r.Model, Schedule: r.Schedule,
-		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: routinePlace(r.Place), Budget: r.Budget, CreatedAt: r.CreatedAt, NextRun: r.NextRun, Runs: runs}
+		Enabled: r.Enabled, Mode: string(r.Mode), Autopilot: r.Autopilot, MaxRunsPerDay: r.MaxRunsPerDay, MaxMinutes: r.MaxMinutes, Place: routinePlace(r.Place), Budget: r.Budget, CreatedAt: r.CreatedAt, NextRun: r.NextRun, DoneRun: r.DoneRun, Runs: runs}
 }
 
 // routinePlace is a routine's stored place as the place each run's Task is
@@ -182,7 +187,8 @@ func routinePlaceText(p *PlaceRequest, scratch bool) string {
 
 // nextRun is a schedule's first firing after now. Every N hours steps from
 // prev, the firing just due, or from now when there is none; the other kinds
-// take the next clock time on a day they allow, in now's location.
+// take the next clock time on a day they allow, in now's location
+// (clockMoments). It is zero for a one-time schedule whose time has passed.
 func nextRun(s store.RoutineSchedule, prev, now time.Time) time.Time {
 	if s.Event() {
 		// An event routine polls at once, then every routineEventPoll.
@@ -202,9 +208,18 @@ func nextRun(s store.RoutineSchedule, prev, now time.Time) time.Time {
 		}
 		return next
 	}
+	if s.Kind == store.ScheduleOnce {
+		for _, t := range onceMoments(s, now.Location()) {
+			if t.After(now) {
+				return t
+			}
+		}
+		return time.Time{}
+	}
 	hour, minute, _ := s.Clock()
 	for d := 0; d <= 7; d++ {
-		t := time.Date(now.Year(), now.Month(), now.Day()+d, hour, minute, 0, 0, now.Location())
+		// The first one: a time that comes twice runs once.
+		t := clockMoments(now.Year(), now.Month(), now.Day()+d, hour, minute, now.Location())[0]
 		if !t.After(now) {
 			continue
 		}
@@ -219,6 +234,45 @@ func nextRun(s store.RoutineSchedule, prev, now time.Time) time.Time {
 	return now.Add(7 * 24 * time.Hour)
 }
 
+// onceMoments are the clockMoments of a one-time schedule.
+func onceMoments(s store.RoutineSchedule, loc *time.Location) []time.Time {
+	day, _ := time.Parse(time.DateOnly, s.Date)
+	hour, minute, _ := s.Clock()
+	return clockMoments(day.Year(), day.Month(), day.Day(), hour, minute, loc)
+}
+
+// clockMoments are the moments at which the clock in loc shows a time: two
+// when it goes back over it that day. When it goes forward over it, the time
+// never comes, and the moment is that of the change.
+func clockMoments(year int, month time.Month, day, hour, minute int, loc *time.Location) []time.Time {
+	t := time.Date(year, month, day, hour, minute, 0, 0, loc)
+	from, to := t.ZoneBounds()
+	_, offset := t.Zone()
+	want := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+	switch shown := t.Add(time.Duration(offset) * time.Second); {
+	case shown.After(want):
+		return []time.Time{from}
+	case shown.Before(want):
+		return []time.Time{to}
+	}
+	// The same time under the offset before, and after, this one.
+	under := func(at time.Time) time.Time {
+		_, other := at.Zone()
+		return t.Add(time.Duration(offset-other) * time.Second)
+	}
+	if !from.IsZero() {
+		if first := under(from.Add(-1)); first.Before(from) {
+			return []time.Time{first, t}
+		}
+	}
+	if !to.IsZero() {
+		if second := under(to); !second.Before(to) {
+			return []time.Time{t, second}
+		}
+	}
+	return []time.Time{t}
+}
+
 // routineTaskName is a run's Task name: the routine's name and the firing's
 // local date and time.
 func routineTaskName(name string, at time.Time) string {
@@ -228,7 +282,9 @@ func routineTaskName(name string, at time.Time) string {
 // loadRoutines takes the stored routines at Start. The latest run still
 // running when the service stopped is resolved from its Task by the first
 // check, or failed when it had no Task yet; skips recorded after it do not
-// change that. An enabled routine without a next run gets one.
+// change that. An enabled routine without a next run gets one; a one-time one
+// takes its time, also when that has passed (fireOnceLocked), and stays off
+// once it is done.
 func (m *Manager) loadRoutines(cfg store.Config) {
 	now := m.now()
 	rs := &m.routines
@@ -276,8 +332,14 @@ func (m *Manager) loadRoutines(cfg store.Config) {
 			m.mu.Unlock()
 			rs.active[id] = &activeRun{runID: run.RunID, taskID: run.TaskID, started: started}
 		}
+		if r.Enabled && r.DoneRun != "" {
+			r.Enabled, r.NextRun = false, time.Time{}
+			dirty = true
+		}
 		if r.Enabled && r.NextRun.IsZero() {
-			r.NextRun = nextRun(r.Schedule, time.Time{}, now)
+			if r.NextRun = nextRun(r.Schedule, time.Time{}, now); r.NextRun.IsZero() {
+				r.NextRun = onceMoments(r.Schedule, now.Location())[0]
+			}
 			dirty = true
 		}
 		rs.list[id] = &r
@@ -389,8 +451,14 @@ func (m *Manager) checkRoutines() {
 		if r.NextRun.Before(rs.started) {
 			trigger = TriggerMissed
 		}
-		r.NextRun = nextRun(r.Schedule, r.NextRun, now)
 		changed[id] = true
+		if r.Schedule.Kind == store.ScheduleOnce {
+			if start, ok := m.fireOnceLocked(r, trigger, now); ok {
+				starts = append(starts, start)
+			}
+			continue
+		}
+		r.NextRun = nextRun(r.Schedule, r.NextRun, now)
 		if r.Schedule.Event() {
 			if m.Settings().RoutineEvents {
 				polls = append(polls, *r)
@@ -554,12 +622,38 @@ func (m *Manager) fireLocked(r *store.WebRoutine, trigger string, now time.Time)
 		run.Outcome = RunRunning
 		m.routines.active[r.ID] = &activeRun{runID: run.ID, started: now}
 	}
+	addRun(r, run)
+	return routineStart{routine: *r, run: run}, run.Outcome == RunRunning
+}
+
+// fireOnceLocked is the one firing of a one-time routine that is due: it is
+// off after it, whatever a restart or the clock does. Too late, it is recorded
+// as missed at its time. The caller holds routines.mu.
+func (m *Manager) fireOnceLocked(r *store.WebRoutine, trigger string, now time.Time) (routineStart, bool) {
+	due := r.NextRun
+	r.Enabled, r.NextRun = false, time.Time{}
+	if now.Sub(due) <= maxOnceLate {
+		start, ok := m.fireLocked(r, trigger, now)
+		r.DoneRun = start.run.ID
+		return start, ok
+	}
+	id, err := newUUID()
+	if err != nil {
+		log.Warn("generate routine run id failed", "routine", r.ID, "error", err)
+		return routineStart{}, false
+	}
+	r.DoneRun = id
+	addRun(r, store.WebRoutineRun{ID: id, At: due, Trigger: TriggerMissed, Outcome: RunSkipped, Reason: "UAM was off until more than 12 hours later", EndedAt: now})
+	return routineStart{}, false
+}
+
+// addRun adds run to r's history and cuts it to the newest.
+func addRun(r *store.WebRoutine, run store.WebRoutineRun) {
 	r.Runs = append(r.Runs, run)
 	if n := len(r.Runs); n > store.MaxRoutineRuns {
 		r.Runs = slices.Clone(r.Runs[n-store.MaxRoutineRuns:])
 	}
-	log.Info("routine fired", "routine", r.ID, "trigger", trigger, "outcome", run.Outcome)
-	return routineStart{routine: *r, run: run}, run.Outcome == RunRunning
+	log.Info("routine fired", "routine", r.ID, "trigger", run.Trigger, "outcome", run.Outcome)
 }
 
 // A paused queue waits for the owner. In particular, Stop pauses it at
@@ -763,7 +857,7 @@ func (m *Manager) listRoutines(projectID string) []Routine {
 // them. The model is checked against the catalog on a create and when an
 // edit sets it, so pausing never depends on the catalog. The caller holds
 // routines.mu.
-func (m *Manager) applyRoutine(r *store.WebRoutine, in RoutineInput, create bool) error {
+func (m *Manager) applyRoutine(r *store.WebRoutine, in RoutineInput, create bool, now time.Time) error {
 	if in.Name != nil {
 		name := strings.TrimSpace(displaytext.Sanitize(*in.Name))
 		switch {
@@ -786,6 +880,9 @@ func (m *Manager) applyRoutine(r *store.WebRoutine, in RoutineInput, create bool
 		}
 		if in.Schedule.Event() && !m.Settings().RoutineEvents {
 			return newError(http.StatusBadRequest, "turn on Event triggers for routines in Settings first")
+		}
+		if *in.Schedule != r.Schedule && nextRun(*in.Schedule, time.Time{}, now).IsZero() {
+			return errOncePassed(now)
 		}
 		r.Schedule = *in.Schedule
 	}
@@ -866,6 +963,11 @@ func (m *Manager) applyRoutine(r *store.WebRoutine, in RoutineInput, create bool
 	return m.validateSelectionLocked(r.Provider, r.Model, "", "default")
 }
 
+// errOncePassed refuses a one-time routine whose time is not after now.
+func errOncePassed(now time.Time) error {
+	return newError(http.StatusBadRequest, "that time has passed: it is %s on the server. Set a new date and time", now.Format("2006-01-02 15:04"))
+}
+
 // failInterruptedLocked ends a run whose turn was interrupted. The run is not
 // re-run: its Thread fails, which sends the failure notice an unattended run
 // needs. Only uam's stop or startup recovery sets interruptedDetail; anything
@@ -936,7 +1038,7 @@ func (m *Manager) newRoutine(projectID string, in RoutineInput) (store.WebRoutin
 	if in.Enabled != nil {
 		r.Enabled = *in.Enabled
 	}
-	if err := m.applyRoutine(&r, in, true); err != nil {
+	if err := m.applyRoutine(&r, in, true, now); err != nil {
 		return store.WebRoutine{}, err
 	}
 	if r.Enabled {
@@ -964,8 +1066,9 @@ func (m *Manager) saveNewRoutine(r store.WebRoutine) error {
 }
 
 // UpdateRoutine edits a routine. Pausing clears its next run; resuming it,
-// or changing its schedule while enabled, sets the next one from now. A run
-// in progress is not affected.
+// or changing its schedule while enabled, sets the next one from now. A new
+// schedule sets a one-time routine that is done again. A run in progress is
+// not affected.
 func (m *Manager) UpdateRoutine(id string, in RoutineInput) (Routine, error) {
 	return m.updateRoutine(id, in, nil)
 }
@@ -997,17 +1100,26 @@ func (m *Manager) updateRoutine(id string, in RoutineInput, check func(*store.We
 func (m *Manager) editedRoutine(held *store.WebRoutine, in RoutineInput) (store.WebRoutine, error) {
 	next := *held
 	next.Runs = slices.Clone(held.Runs)
-	if err := m.applyRoutine(&next, in, false); err != nil {
+	now := m.now()
+	if err := m.applyRoutine(&next, in, false, now); err != nil {
 		return store.WebRoutine{}, err
+	}
+	if next.Schedule != held.Schedule && held.DoneRun != "" {
+		next.Enabled, next.DoneRun = true, ""
 	}
 	if in.Enabled != nil {
 		next.Enabled = *in.Enabled
+	}
+	if next.Enabled && next.DoneRun != "" {
+		return store.WebRoutine{}, newError(http.StatusBadRequest, "this routine is done, and it runs one time. Set a new date and time to run it again")
 	}
 	switch {
 	case !next.Enabled:
 		next.NextRun = time.Time{}
 	case !held.Enabled || next.Schedule != held.Schedule:
-		next.NextRun = nextRun(next.Schedule, time.Time{}, m.now())
+		if next.NextRun = nextRun(next.Schedule, time.Time{}, now); next.NextRun.IsZero() {
+			return store.WebRoutine{}, errOncePassed(now)
+		}
 		// An event routine starts from the events there now.
 		next.Events = nil
 	}

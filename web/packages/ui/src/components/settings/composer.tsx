@@ -96,7 +96,7 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
   add(
     'composer',
     'allow-all-launch',
-    'Skip confirmation for direct Thread requests in Allow all',
+    'Start Threads without confirmation in Allow all',
     'launch card create thread other projects high risk mode',
     !!settings.allow_all_launch,
   );
@@ -276,9 +276,9 @@ export function ComposerPage({
       <Section id="high-risk" title="High risk">
         <SwitchRow
           id="allow-all-launch"
-          label="Skip confirmation for direct Thread requests in Allow all"
+          label="Start Threads without confirmation in Allow all"
           helpVisible
-          help="A direct command like “Start thread” or “Start 3 threads” starts that many without a card. Delegation and agent messages never count as your request. Turn this off to review every launch. A thread with a budget always asks."
+          help="An agent starts the Threads you ask for, and those it finds necessary, without a card, up to five active ones. Turn this off to review every launch. A thread with a budget always asks, and so does a turn that another thread started or joined."
           checked={!!settings.allow_all_launch}
           disabled={saving}
           onChange={(allow_all_launch) => void save({ allow_all_launch })}

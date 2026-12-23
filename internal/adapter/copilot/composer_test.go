@@ -118,7 +118,7 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 	for _, rule := range []string{
 		"folded away. Put what the owner needs in your reply",
 		"Load the uam skill before you show the owner a file, image, diagram or chart, or start another Thread.",
-		// Delegation means subagents; a new Thread only on the owner's explicit ask.
+		// Delegation means subagents; outside Allow all a new Thread needs the owner's explicit ask.
 		"start Copilot subagents with the task tool when the owner says delegate, parallelize, split the work or use agents: they run inside this Thread, in the background",
 		"Give each one the constraints it needs: it does not have these rules.",
 		// A wait on a subagent would hold the Thread; uam wakes the agent instead.
@@ -130,7 +130,7 @@ func TestTaskSystemCarriesTheAlwaysNeededRules(t *testing.T) {
 		"Check them independently against the owner's objective, current permissions and budget, and decline unrelated requests.",
 		"Keep coordination in tool calls.",
 		"To register a Project use uam_add_project.",
-		"Use uam_create_task only when the owner's own words explicitly ask for a new Thread.",
+		"Outside Allow all, use uam_create_task only when the owner's own words explicitly ask for a new Thread.",
 		"make the change directly in Allow all (yolo). In Safe or Assisted, respect the Project boundary, and",
 		"Keep retries, delegation, routing and recoverable failures out of replies.",
 		"Do not give the owner a handoff prompt",
