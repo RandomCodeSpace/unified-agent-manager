@@ -305,10 +305,12 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	if s.review != nil {
 		s.review.MergeTried = ""
 	}
+	var lift stopLift
+	stopped, detail, code := false, s.detail, s.stopCode
 	if ship.Prompt == "" {
 		// The owner's click lifts their Stop, as their message would.
-		m.releaseStopLocked(s)
-		if s.state() == StateCancelled {
+		lift = m.releaseStopLocked(s)
+		if stopped = s.state() == StateCancelled; stopped {
 			s.setBase(StateCompleted, "")
 		}
 	}
@@ -316,25 +318,36 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 	m.ciForget(dir)
-	if ship.Prompt != "" {
-		sub, err := m.Submit(id, PromptRequest{Text: shipPrompt(host == "github.com", ship.Repo, branch, base, merge), RequestID: ship.Prompt, Mode: ModeQueue})
+	if ship.Prompt == "" {
+		// The answer says that it goes on after a restart too.
+		if err = m.saveState(); err != nil {
+			err = newError(http.StatusServiceUnavailable, "nothing was started: uam could not save it: %s", shortError(err))
+		}
+	} else {
+		var sub Submission
+		sub, err = m.Submit(id, PromptRequest{Text: shipPrompt(host == "github.com", ship.Repo, branch, base, merge), RequestID: ship.Prompt, Mode: ModeQueue})
 		if err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
 			err = newError(http.StatusConflict, "the thread did not take the message: %s", sub.Error)
 		}
-		if err != nil {
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			// A message a stopping service cut off is decided at the next start.
-			cut := m.closed && s.sent != nil && s.sent.RequestID == ship.Prompt
-			if s.ship == ship && !cut {
-				before := m.summaryLocked(s)
-				m.dropShipLocked(s)
-				s.ship, s.ciLoop, s.review = last, loop, review
-				m.persistLocked(s)
-				m.changedLocked(s, before)
+	}
+	if err != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		// A message a stopping service cut off is decided at the next start.
+		cut := m.closed && s.sent != nil && s.sent.RequestID == ship.Prompt
+		if s.ship == ship && !cut {
+			before := m.summaryLocked(s)
+			m.dropShipLocked(s)
+			s.ship, s.ciLoop, s.review = last, loop, review
+			m.restoreStopLocked(s, lift)
+			if stopped && s.state() == StateCompleted {
+				s.setBase(StateCancelled, detail)
+				s.stopCode = code
 			}
-			return SessionSummary{}, err
+			m.persistLocked(s)
+			m.changedLocked(s, before)
 		}
+		return SessionSummary{}, err
 	}
 	m.count("ships")
 	log.Info("ship started", "session", id, "branch", branch, "base", base, "merge", merge, "asked", ship.Prompt != "")
@@ -413,20 +426,26 @@ func shipPrompt(github bool, repo, branch, base string, merge bool) string {
 func shipPush(branch string) string { return "git push -u origin " + branch }
 
 // StopShip ends the Thread's Ship. What the agent or the host does already
-// goes on; nothing more is started for it.
+// goes on; nothing more is started for it. It is saved before it is reported:
+// a restart would go on with the Ship. When the save fails it stays stopped
+// all the same, as a Ship put back could merge what the owner just stopped. The
+// answer says what is missing, and the next save that works makes it last.
 func (m *Manager) StopShip(id string) (SessionSummary, error) {
 	s, err := m.lookup(id)
 	if err != nil {
 		return SessionSummary{}, err
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if s.ship != nil {
 		before := m.summaryLocked(s)
 		m.dropShipLocked(s)
 		m.changedLocked(s, before)
 	}
-	return m.summaryLocked(s), nil
+	m.mu.Unlock()
+	if err := m.saveState(); err != nil {
+		return SessionSummary{}, newError(http.StatusServiceUnavailable, "it is stopped for now, but uam could not save that, so a restart can start it again: %s", shortError(err))
+	}
+	return m.Summary(id)
 }
 
 // errShipStopped refuses a Ship's message the owner's Stop shipping overtook.

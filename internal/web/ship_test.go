@@ -1018,6 +1018,66 @@ func TestShipHoldsAndStops(t *testing.T) {
 	}
 }
 
+// Stop shipping, and a click that needs no message, are saved before they are
+// answered. On a full disk the Ship is stopped all the same, and a click that
+// cannot be saved starts none and leaves the Thread as it was.
+func TestShipIsSavedBeforeItIsAnswered(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	h.push("work.txt", "work\n")
+	h.set(func(h *shipHost) { h.state, h.checks = "opened", "running" })
+	saved := func() *store.WebShip {
+		cfg, err := h.m.store.Load()
+		noErr(t, err)
+		return cfg.Sessions[store.Key("fake", h.id)].Web.Ship
+	}
+	free := fillDisk(t, h.m.store)
+	h.m.mu.Lock()
+	s := h.m.sessions[h.id]
+	s.setBase(StateCancelled, "why")
+	s.stopSeq, s.ownerStop, s.stopCode = 1, 1, stopOwner
+	h.m.mu.Unlock()
+	was := summaryOf(t, h.m, h.id)
+	_, err := h.m.Ship(t.Context(), h.id, true)
+	wantNoSpace(t, "Ship", err)
+	if got := summaryOf(t, h.m, h.id); got.Ship != (ShipView{}) || got.State != was.State || got.StateDetail != was.StateDetail || got.StopReason != was.StopReason {
+		t.Fatalf("after a click that was not saved = %+v, want %+v", got, was)
+	}
+	h.m.mu.Lock()
+	held := s.ownerStop
+	h.m.mu.Unlock()
+	if held != 1 {
+		t.Fatalf("the Stop is %d", held)
+	}
+
+	free()
+	h.ship(true)
+	if saved() == nil {
+		t.Fatal("the Ship was reported before it was saved")
+	}
+	if _, err := h.m.StopShip(h.id); err != nil || saved() != nil {
+		t.Fatalf("Stop shipping = %v, saved %+v", err, saved())
+	}
+
+	h.ship(true)
+	free = fillDisk(t, h.m.store)
+	_, err = h.m.StopShip(h.id)
+	wantNoSpace(t, "Stop shipping", err)
+	h.set(func(h *shipHost) { h.checks = "success" })
+	h.later(shipGrace)
+	h.pass()
+	if v := h.view(); v != (ShipView{}) || h.ran("pr merge") != 0 {
+		t.Fatalf("a stopped Ship went on: %+v", v)
+	}
+	// Asked again it still says what is missing, until it is saved.
+	_, err = h.m.StopShip(h.id)
+	wantNoSpace(t, "Stop shipping again", err)
+	free()
+	if _, err := h.m.StopShip(h.id); err != nil || saved() != nil {
+		t.Fatalf("with space again = %v, saved %+v", err, saved())
+	}
+}
+
 // A restart goes on with a Ship: with its interrupted turn, though Settings
 // continues no turn by itself, and with the request it follows.
 func TestShipGoesOnAfterARestart(t *testing.T) {
