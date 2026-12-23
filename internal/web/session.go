@@ -560,6 +560,8 @@ type webSession struct {
 
 type interaction struct {
 	agentapi.Interaction
+	// patterns are the file name patterns a search tool is given.
+	patterns []string
 	// answering is set while this service's answer is with the provider, so
 	// a concurrent second answer is refused instead of racing it.
 	answering bool

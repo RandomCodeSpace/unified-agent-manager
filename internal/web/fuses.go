@@ -72,13 +72,13 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	// for the owner without judging it again. No folder is passed for a
 	// command: the hook's is the session's, and a shell can stand anywhere.
 	if holds {
-		var call agentapi.Interaction
+		var call interaction
 		if permissionToolKind(use.Tool) == "shell" {
 			call.Command, _ = use.Args["command"].(string)
 		} else {
-			call.Files, call.FileWrite = openedFiles(use, cmp.Or(use.Workdir, s.workdir))
+			call.Files, call.patterns, call.FileWrite = openedFiles(use, cmp.Or(use.Workdir, s.workdir))
 		}
-		out.AskReason = m.neverAutoWhyLocked(s, &interaction{Interaction: call})
+		out.AskReason = m.neverAutoWhyLocked(s, &call)
 		out.Ask = out.AskReason != ""
 	}
 	m.mu.Unlock()
@@ -137,24 +137,39 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	return out
 }
 
-// openedFiles are the files a file tool opens, read from dir, and whether
-// it writes them. A web_fetch is not among the tools: the CLI raises a
-// request for each.
-func openedFiles(use agentapi.ToolUse, dir string) (files []string, write bool) {
+// openedFiles are the files a file tool opens and the file name patterns a
+// search tool is given, read from dir, and whether it writes the files. A
+// web_fetch is not among the tools: the CLI raises a request for each.
+func openedFiles(use agentapi.ToolUse, dir string) (files, patterns []string, write bool) {
 	files = toolPaths(use)
 	write = len(files) > 0
-	switch use.Tool {
-	case "view", "read_file", "grep", "glob":
-		name, _ := use.Args["path"].(string)
-		only, _ := use.Args["glob"].(string)
-		files = []string{name, rawJoin(name, only)}
-	}
-	for i, file := range files {
-		if file != "" {
-			files[i] = rawJoin(dir, file)
+	// ~ is the home folder.
+	from := func(dir, name string) string {
+		if name == "~" || strings.HasPrefix(name, "~/") {
+			return name
 		}
+		return rawJoin(dir, name)
 	}
-	return files, write
+	name, _ := use.Args["path"].(string)
+	pattern := ""
+	switch use.Tool {
+	case "view", "read_file":
+		files = []string{name}
+	case "grep":
+		files = []string{name}
+		pattern, _ = use.Args["glob"].(string)
+	case "glob":
+		files = []string{name}
+		pattern, _ = use.Args["pattern"].(string)
+	}
+	if pattern != "" {
+		patterns = []string{from(from(dir, name), pattern)}
+	}
+	files = slices.DeleteFunc(files, func(file string) bool { return file == "" })
+	for i, file := range files {
+		files[i] = from(dir, file)
+	}
+	return files, patterns, write
 }
 
 // gitDenyLocked is uam's git rules for use in s, to run without mu: why they

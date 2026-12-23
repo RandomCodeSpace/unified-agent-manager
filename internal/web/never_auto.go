@@ -169,7 +169,7 @@ const (
 // neverAutoWhyLocked is neverAutoLocked with the kind of the request, "" for
 // one a mode may allow. The caller holds m.mu.
 func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
-	if len(ix.Files) == 0 && len(ix.Paths) == 0 && len(ix.URLs) == 0 && ix.Command == "" {
+	if len(ix.Files) == 0 && len(ix.Paths) == 0 && len(ix.URLs) == 0 && len(ix.patterns) == 0 && ix.Command == "" {
 		return ""
 	}
 	// uam's and Copilot's own folders are private, except what a Thread
@@ -302,6 +302,11 @@ func (m *Manager) neverAutoWhyLocked(s *webSession, ix *interaction) string {
 		return within(private, path) && !within(open, path) && (!read || !within(readable, path))
 	}
 	if slices.ContainsFunc(ix.Files, func(f string) bool { return credential(s.workdir, f, !ix.FileWrite, false, false) }) ||
+		slices.ContainsFunc(ix.patterns, func(p string) bool {
+			// Any pattern can match some key file (*, README*), so one counts by
+			// the name it spells, but for the few names that start with a dot.
+			return credential(s.workdir, p, true, strings.HasPrefix(path.Base(p), "."), false)
+		}) ||
 		slices.ContainsFunc(ix.Paths, func(p string) bool { return credential(s.workdir, p, ix.PathAccess == "read", false, false) }) {
 		return neverAutoPrivateFile
 	}
