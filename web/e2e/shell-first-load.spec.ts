@@ -94,6 +94,16 @@ test("a new Thread's draft on a page without its code waits for it, then takes t
 });
 
 const unloaded = (page: Page) => page.getByRole('heading', { name: 'The page could not load this thread.' });
+const TRIED_AGAIN = 'It is tried again when the connection is back.';
+/**
+ * The same on a page that is connected, where the next try is a press's. Until then the page tries by itself as soon as
+ * it connects. The word "Connected" does not tell: it is there while the first connection is made, too.
+ */
+const unloadedOnline = (page: Page) =>
+  page
+    .getByRole('main')
+    .filter({ has: unloaded(page) })
+    .filter({ hasNotText: TRIED_AGAIN });
 
 /** Two finished Threads, the second on screen, on a page that then loses the way to a Thread's code. */
 async function withoutCode(page: Page, project: Project, model: Model) {
@@ -120,14 +130,13 @@ test('Try again asks for the code of a Thread again, and loads the page anew onl
 }) => {
   const { mark, same } = await withoutCode(page, project, model);
   await page.reload();
-  await expect(unloaded(page)).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: /^Connected$/ })).toBeAttached();
+  await expect(unloadedOnline(page)).toBeVisible();
   await mark();
   // The service is there and still has no such file, as after an update: the page is loaded anew.
   await page.getByRole('button', { name: 'Try again' }).click();
   // Not a poll of same(): it fails when the load ends the page it asks.
   await page.waitForFunction(() => !(window as unknown as { same?: boolean }).same);
-  await expect(unloaded(page)).toBeVisible();
+  await expect(unloadedOnline(page)).toBeVisible();
   await mark();
   await page.unroute(THREAD_CODE);
   await page.getByRole('button', { name: 'Try again' }).click();
@@ -162,7 +171,7 @@ test('with neither code nor detail a Thread says so, and opens by itself when th
   });
   await page.reload();
   await expect(unloaded(page)).toBeVisible();
-  await expect(page.getByText('It is tried again when the connection is back.')).toBeVisible();
+  await expect(page.getByText(TRIED_AGAIN)).toBeVisible();
   await mark();
   await page.unroute(THREAD_CODE);
   up = true;
