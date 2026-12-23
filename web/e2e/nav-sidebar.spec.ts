@@ -186,7 +186,9 @@ test('the list is one tab stop moved by arrows, End and Enter; a Thread renames 
   await page.keyboard.press('Enter');
   await expect(rowOf(page, 'Kbd beta f2')).toBeFocused();
 
-  // A double-click opens the Thread with its rename.
+  // A double-click opens the Thread with its rename. The new name shows before its save is answered; until then the row
+  // takes no other action, so it offers no Settle either.
+  await expect(threads(page).getByRole('button', { name: 'Settle Kbd beta f2' })).toBeAttached();
   await rowOf(page, 'Kbd beta f2').dblclick();
   await expect(page).toHaveURL(new RegExp(`#task=${beta}$`));
   await expect(nameBox).toBeFocused();
