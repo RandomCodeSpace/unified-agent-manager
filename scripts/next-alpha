@@ -10,14 +10,15 @@ source_commit=$(git rev-parse --verify "${1}^{commit}")
 # The minute makes each run its own version, so an on-demand run after the nightly one publishes too.
 stamp=${2:-$(date -u +%Y%m%d%H%M)}
 # Newest by version, not creation time: tags made in the same second would tie.
-last_alpha=$(git tag -l 'v*-alpha.*' --sort=-v:refname | head -n 1)
-if [[ -n $last_alpha ]]; then
-  last_source=$(git tag -l --format='%(contents)' "$last_alpha" | sed -n 's/^Source: //p')
+for kind in alpha beta; do
+  last=$(git tag -l "v*-$kind.*" --sort=-v:refname | head -n 1)
+  [[ -n $last ]] || continue
+  last_source=$(git tag -l --format='%(contents)' "$last" | sed -n 's/^Source: //p')
   if [[ -n $last_source ]] && git merge-base --is-ancestor "$source_commit" "$last_source" 2>/dev/null; then
-    echo "$last_alpha already covers $source_commit" >&2
+    echo "$last already covers $source_commit" >&2
     exit 0
   fi
-fi
+done
 stable=$(git tag -l 'v*' --sort=-v:refname | grep -E -m 1 '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true)
 if [[ -z $stable ]]; then
   echo "no stable release tag to follow" >&2

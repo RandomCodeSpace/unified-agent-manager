@@ -60,4 +60,10 @@ day=202612111745
 expect "$c5" "v0.1.1-alpha.$day"
 # Without new commits it releases nothing.
 expect "$c4" ''
+# Nor when a beta has the commit; a commit after the beta gets an alpha.
+release v0.1.1-beta.1 "$c5"
+expect "$c5" ''
+grep -q "v0.1.1-beta.1 already covers" "$scratch/reason"
+git commit -q --allow-empty -m 'c6'
+expect HEAD "v0.1.1-alpha.$day"
 echo "next-alpha tests passed"

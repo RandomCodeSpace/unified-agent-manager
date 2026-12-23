@@ -222,8 +222,8 @@ newest `main` commit whose CI `push` run passed (the full suite) and publishes
 stamped with the UTC date and minute, so a run on demand after the nightly one
 gets its own version. `scripts/next-alpha` picks the version
 (`scripts/test-next-alpha` tests it); it skips when the newest stable release's
-source or the newest alpha's `Source:` already contains that commit. The workflow checks
-out the source, so Node, pnpm and Go come from the commit it releases, runs
+source or the `Source:` of the newest alpha or beta already contains that commit. The
+workflow checks out the source, so Node, pnpm and Go come from the commit it releases, runs
 `scripts/prepare-release`, pushes only the tag and calls `release.yml` with it,
 which verifies and publishes as for a pushed tag. The workflow runs only from
 `main`.
