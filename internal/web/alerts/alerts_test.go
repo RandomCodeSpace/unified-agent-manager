@@ -377,6 +377,12 @@ func TestSendATest(t *testing.T) {
 	if last := f.Last(); last != (Result{}) {
 		t.Fatalf("after a test nobody waits for: %+v", last)
 	}
+	// One at a time: a second one waits for the result of the first.
+	f.testing.Lock()
+	if status, got := call(t, f, http.MethodPost, "/api/alerts/test", "{}"); status != http.StatusConflict || !strings.Contains(got, "on its way") || len(seen()) != 2 {
+		t.Fatalf("a second test = %d %s", status, got)
+	}
+	f.testing.Unlock()
 	f, _ = quick(store.WebAlerts{})
 	if status, got := call(t, f, http.MethodPost, "/api/alerts/test", "{}"); status != http.StatusConflict || !strings.Contains(got, "enter an address first") {
 		t.Fatalf("test without an address = %d %s", status, got)

@@ -594,8 +594,8 @@ func TestShipLeavesAPolicysRequestToTheOwner(t *testing.T) {
 }
 
 // In Safe and in Assisted the click allows the plain commands of a Ship in
-// the Thread's own folder: no option of git add beyond the listed ones, no
-// text from a file outside, and no request without its two branches.
+// the Thread's own repository: no option of git add beyond the listed ones, no
+// text from a file, and no request without its two branches.
 func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []store.Mode{store.ModeSafe, store.ModeAssisted} {
@@ -606,11 +606,9 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 			h.m.sessions[h.id].mode = mode
 			h.m.mu.Unlock()
 			outside := t.TempDir()
-			writeRepoFile(t, outside, "private.md", "private\n")
-			writeRepoFile(t, h.wt, "notes.md", "It adds work.\n")
-			writeRepoFile(t, h.wt, "docs/notes.md", "It adds work.\n")
-			noErr(t, os.Symlink(filepath.Join(outside, "private.md"), filepath.Join(h.wt, "link.md")))
-			noErr(t, os.Symlink("notes.md", filepath.Join(h.wt, "near.md")))
+			for _, name := range []string{"notes.md", "docs/notes.md", "nested/.git/HEAD", "nested/docs/notes.md", "module/.git", "bare/HEAD"} {
+				writeRepoFile(t, h.wt, name, "It adds work.\n")
+			}
 			noErr(t, os.Symlink(outside, filepath.Join(h.wt, "away")))
 			create := "gh pr create --repo o/r --base main --head " + h.branch + " --title T"
 			h.ship(true)
@@ -632,16 +630,15 @@ func TestShipAllowsOnlyItsOwnCommands(t *testing.T) {
 					{"git add -f work.txt", h.wt, false},
 					{"git add -p", h.wt, false},
 					{create + " --body 'It is.'", h.wt, true},
-					{create + " --body-file notes.md", h.wt, true},
-					{create + " --body-file near.md", h.wt, true},
-					{create + " --body-file notes.md", filepath.Join(h.wt, "docs"), true},
-					{create + " --body-file link.md", h.wt, false},
-					{create + " --body-file away/private.md", h.wt, false},
-					{create + " --body-file '~/notes.md'", h.wt, false},
-					{create + " --body-file ~/notes.md", h.wt, false},
-					{create + " --body-file " + filepath.Join(h.wt, "notes.md"), h.wt, false},
-					{create + " --body-file ../notes.md", filepath.Join(h.wt, "docs"), false},
-					{create + " --body-file missing.md", h.wt, false},
+					{create + " --body 'It is.'", filepath.Join(h.wt, "docs"), true},
+					// Its text is read by others, and git can leave a file out.
+					{create + " --body-file notes.md", h.wt, false},
+					{create + " -F notes.md", h.wt, false},
+					// Another repository in the folder has an origin of its own.
+					{"git push -u origin " + h.branch, filepath.Join(h.wt, "nested"), false},
+					{"git push -u origin " + h.branch, filepath.Join(h.wt, "nested", "docs"), false},
+					{"git add notes.md", filepath.Join(h.wt, "module"), false},
+					{"git push -u origin " + h.branch, filepath.Join(h.wt, "bare"), false},
 					{"gh pr create --repo o/r --base main --title T --body B", h.wt, false},
 					{"gh pr create --repo o/r --head " + h.branch + " --title T --body B", h.wt, false},
 					{"gh pr create --base main --head " + h.branch + " --title T --body B", h.wt, false},

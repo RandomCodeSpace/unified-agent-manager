@@ -337,12 +337,22 @@ func TestRestartSameVersionBeginsWhenIdle(t *testing.T) {
 }
 
 // POST /api/service/restart with {"now": true} begins immediately while a
-// Thread is busy, and the forced shutdown marks it Interrupted without queuing
-// a continuation (ResumeTurns).
-func TestRestartNowBeginsWhileBusyAndDoesNotResume(t *testing.T) {
+// Thread is busy. The forced shutdown marks it Interrupted, to go on after the
+// start or not as the setting for interrupted turns says.
+func TestRestartNowBeginsWhileBusyAndResumesBySetting(t *testing.T) {
+	t.Parallel()
+	for setting, want := range map[string]string{store.ResumeAlways: StateWorking, store.ResumeNever: ""} {
+		t.Run(setting, func(t *testing.T) {
+			restartNowWhileBusy(t, setting, want)
+		})
+	}
+}
+
+func restartNowWhileBusy(t *testing.T, setting, want string) {
+	t.Helper()
 	_, w, _ := fakeBinary(t, "v1.0.0")
 	m, prov, ts, auth := restartManager(t, w)
-	if _, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)}); err != nil {
+	if _, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(setting)}); err != nil {
 		t.Fatal(err)
 	}
 	sum, conv := createSession(t, m, prov)
@@ -368,8 +378,8 @@ func TestRestartNowBeginsWhileBusyAndDoesNotResume(t *testing.T) {
 	m.mu.Lock()
 	resumeTurn := m.sessions[sum.ID].resumeTurn
 	m.mu.Unlock()
-	if resumeTurn != "" {
-		t.Fatalf("forced restart set resumeTurn = %q, want empty", resumeTurn)
+	if resumeTurn != want {
+		t.Fatalf("resumeTurn = %q, want %q", resumeTurn, want)
 	}
 }
 

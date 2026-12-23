@@ -806,8 +806,7 @@ func (m *Manager) shutdownIfIdle(ctx context.Context) (bool, error) {
 
 // shutdownForRestart shuts down for a binary restart. When force is false it
 // waits until no Task works or waits, no backup runs and no CLI update installs; when force is
-// true only a CLI update holds it back, and interrupted turns are not marked
-// to resume on startup.
+// true only a CLI update holds it back.
 func (m *Manager) shutdownForRestart(ctx context.Context, force bool) (bool, error) {
 	if force {
 		return m.shutdown(ctx, shutdownForceRestart)
@@ -860,7 +859,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			if !cut {
 				st = resumeBackground
 			}
-			if m.resumesLocked(s) && mode != shutdownForceRestart {
+			if m.resumesLocked(s) {
 				s.resumeTurn = st
 			}
 			if work != nil {
