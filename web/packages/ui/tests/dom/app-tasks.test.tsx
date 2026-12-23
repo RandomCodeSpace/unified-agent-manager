@@ -460,7 +460,7 @@ describe('task lifecycle', () => {
     ).toBe('true');
     expect(document.querySelector('[data-task-row="t1"] [data-settle]')).toBeNull();
     // Settle and Archive are disabled for the same reason: it shows once and describes both.
-    const reason = within(menu).getByText(/Stop the turn, answer what is waiting/);
+    const reason = within(menu).getByText(/^To settle or archive this thread, stop the turn or let it end/);
     expect(reason.id).toBeTruthy();
     for (const name of [/^Settle/, /^Archive$/])
       expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-describedby')).toBe(reason.id);
@@ -478,7 +478,7 @@ describe('task lifecycle', () => {
     const menu = await openMenu(user);
     for (const name of [/^Settle/, /^Archive$/])
       expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
-    expect(within(menu).getByText(/wait for a compaction to finish/)).toBeTruthy();
+    expect(within(menu).getByText('To settle or archive this thread, wait until the compaction ends.')).toBeTruthy();
     expect(document.querySelector('[data-task-row="t3"] [data-settle]')).toBeNull();
   });
 });

@@ -46,7 +46,7 @@ test('the sidebar row follows the turn through a permission request, and Settle 
   const items = await menu(page);
   await expect(items.getByRole('menuitem', { name: /^Settle/ })).toHaveAttribute('aria-disabled', 'true');
   await expect(items.getByRole('menuitem', { name: /^Archive/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(items.getByText(/Stop the turn, answer what is waiting/).first()).toBeVisible();
+  await expect(items.getByText('To settle or archive this thread, answer what waits for you.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(items).toBeHidden();
   await expect(page.getByRole('button', { name: 'Settle Held thread' })).toHaveCount(0);

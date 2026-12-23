@@ -121,7 +121,9 @@ export function MessageBox({
     }
     const step = specPlaceholder(spec.row, !!newTask);
     if (step && !live) return step;
-    return live && !settingUp ? 'Guide this turn…' : 'Message…';
+    if (live && !settingUp) return 'Guide this turn…';
+    // Said once, where a thread begins; No Project has no files to add.
+    return newTask && !newTask.noFiles ? 'Message… Type @ to add a file.' : 'Message…';
   }
 
   // In the answer row the text's line sits level with Decline and Answer.

@@ -1040,11 +1040,12 @@ export function NewTaskPane({
     () => ({
       projectId: project.id,
       ...(filesBase ? { filesBase } : {}),
+      ...(project.scratch ? { noFiles: true } : {}),
       send: (first: FirstMessage) => send.current(first),
       issues: ticked,
       onLeave,
     }),
-    [project.id, onLeave, filesBase, ticked],
+    [project.id, project.scratch, onLeave, filesBase, ticked],
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-rise">

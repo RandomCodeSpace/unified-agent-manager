@@ -17,7 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { createContext, useContext } from 'react';
-import { LIVE, needsYou, readOnly, type Project, type SessionSummary } from '../api';
+import { ATTENTION, LIVE, needsYou, readOnly, type Project, type SessionSummary } from '../api';
 import { shipping } from '../lib/ship';
 import { putAwayWork } from '../lib/tasks';
 import type { ActionItem } from './ui/menu';
@@ -112,19 +112,26 @@ export interface TaskListValue {
 
 export const TaskList = createContext<TaskListValue>({ sessions: [], projects: [], openTask: () => {} });
 
-export const STAGE_REASON =
-  'Stop the turn, answer what is waiting, clear queued prompts, let subagents and background tasks finish (or stop them) and wait for a compaction to finish before settling or archiving.';
+/** "the subagent", "the 3 subagents". */
+const the = (n: number, noun: string) => (n === 1 ? `the ${noun}` : `the ${n} ${noun}s`);
 
-/** True while the lifecycle rules refuse a stage change (a busy or compacting Task, or work that outlived its turn). */
-export function stageBlocked(s: SessionSummary): boolean {
-  return (
-    LIVE.includes(s.state) ||
-    needsYou(s) ||
-    !!s.compacting ||
-    (s.queued ?? 0) > 0 ||
-    s.subagents_running > 0 ||
-    (s.background_tasks_running ?? 0) > 0
-  );
+/**
+ * What the owner has to do before the lifecycle rules let a Thread settle or be archived (a busy or compacting one, or
+ * work that outlived its turn), in one sentence with only what is true now; '' when nothing stops it.
+ */
+export function stageReason(s: SessionSummary): string {
+  const queued = s.queued ?? 0;
+  const commands = s.background_tasks_running ?? 0;
+  const first = [
+    needsYou(s) && 'answer what waits for you',
+    LIVE.includes(s.state) && !ATTENTION.includes(s.state) && 'stop the turn or let it end',
+    queued > 0 && `send or clear ${the(queued, 'waiting message')}`,
+    s.subagents_running > 0 &&
+      `let ${the(s.subagents_running, 'subagent')} finish or stop ${s.subagents_running === 1 ? 'it' : 'them'}`,
+    commands > 0 && `let ${the(commands, 'background command')} finish or stop ${commands === 1 ? 'it' : 'them'}`,
+    s.compacting && 'wait until the compaction ends',
+  ].filter(Boolean);
+  return first.length ? `To settle or archive this thread, ${first.join(', and ')}.` : '';
 }
 
 /**
@@ -177,7 +184,7 @@ function settleCheckDetail(check: SessionSummary['settle_check']): string | unde
  */
 export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming['place']): ActionItem[] {
   const stage = s.stage ?? 'active';
-  const blocked = stageBlocked(s);
+  const blocked = stageReason(s);
   const busy = !!a.busy[s.id];
   const items: ActionItem[] = [];
   const { pin } = a;
@@ -212,6 +219,7 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       key: 'close',
       label: 'Close conversation',
       icon: <PowerOff />,
+      detail: 'Disconnects Copilot and keeps everything. Your next message opens it again.',
       disabled: busy,
       onSelect: () => a.close(s.id),
     });
@@ -258,8 +266,8 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       label: putAwayWork(s) ? 'Settle…' : 'Settle',
       icon: <CheckCheck />,
       detail: blocked ? undefined : 'Moves it under Settled in the sidebar. Reopen it to write again.',
-      disabled: busy || blocked,
-      reason: blocked ? STAGE_REASON : undefined,
+      disabled: busy || !!blocked,
+      reason: blocked || undefined,
       onSelect: () => a.settle(s.id),
       separator: true,
     });
@@ -288,8 +296,8 @@ export function taskMenuItems(s: SessionSummary, a: TaskActions, place: Renaming
       detail:
         stage === 'active' && blocked ? undefined : 'Takes it out of the sidebar. Find it in Settings → Archived.',
       icon: <Archive />,
-      disabled: busy || (stage === 'active' && blocked),
-      reason: stage === 'active' && blocked ? STAGE_REASON : undefined,
+      disabled: busy || (stage === 'active' && !!blocked),
+      reason: (stage === 'active' && blocked) || undefined,
       onSelect: () => a.archive(s.id),
     });
   // After Archive, so Settle and Archive stay side by side and share a disabled reason.

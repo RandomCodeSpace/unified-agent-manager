@@ -194,6 +194,8 @@ export interface NewTask {
   projectId: string;
   /** The branch the `@` picker lists files from: a new worktree's base, whose files the Thread will hold. */
   filesBase?: string;
+  /** No Project: there is no file for `@` to add. */
+  noFiles?: boolean;
   /** False when nothing more is to be said here: the page names what did not start, and the draft stays. */
   send: (first: FirstMessage) => Promise<boolean>;
   /** How many open issues are ticked: Send starts a Thread from each, with the text as its instruction. */

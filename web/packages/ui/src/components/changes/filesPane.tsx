@@ -109,12 +109,7 @@ export function FilesPane({
           <Skeleton label="Loading the changes…" rows={3} className="gap-2" rowClassName="h-6 w-full" />
         )}
         {data && !data.supported && <Note>{data.reason || 'Not available for this thread.'}</Note>}
-        {data?.supported && files.length === 0 && (
-          <Note>
-            No changes attributed to this thread: no file its edit tools touched or its session tracking listed still
-            differs from how it was when the thread started.
-          </Note>
-        )}
+        {data?.supported && files.length === 0 && <Note>This thread changed no files.</Note>}
         {listed.length > 0 && (
           <nav aria-label="Changed files" className="-mx-2 flex flex-col gap-2">
             {groups.map((g) => (
