@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/daemonruntime"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/execpath"
@@ -67,8 +68,9 @@ func writeBootEnv() error {
 	var b strings.Builder
 	for _, name := range append(byomKeyEnvs(), daemonruntime.NetworkEnv...) {
 		v := os.Getenv(name)
-		// A line break would need more than quotes; such a value is left out.
-		if v == "" || strings.ContainsAny(v, "\r\n") {
+		// A line break would need more than quotes, and one value that is not
+		// UTF-8 makes systemd refuse the whole file: both are left out.
+		if v == "" || strings.ContainsAny(v, "\r\n\ufeff") || !utf8.ValidString(v) {
 			continue
 		}
 		b.WriteString(name + "=" + envFileQuote(v) + "\n")

@@ -258,6 +258,7 @@ func TestBootServiceKeepsNetworkSettings(t *testing.T) {
 	t.Setenv("no_proxy", "localhost,.example")
 	t.Setenv("NODE_EXTRA_CA_CERTS", "/etc/ssl/corp ca.pem")
 	t.Setenv("SSL_CERT_DIR", "/etc/ssl/certs\n/other")
+	t.Setenv("SSL_CERT_FILE", "/etc/ssl/\xff.pem")
 	var logged bytes.Buffer
 	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(&logged, nil)))
 	t.Cleanup(func() { uamlog.SetLogger(previous) })
