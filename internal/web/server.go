@@ -1156,7 +1156,7 @@ func (s *Server) serveView(w http.ResponseWriter, r *http.Request, open fileOpen
 			if dest == "iframe" && r.Pattern == artifactKeyRoute {
 				head = "<style data-uam-theme>" + artifactTheme + "</style>" + head
 			}
-			servePage(w, r, f, open, head)
+			servePage(w, r, f, open, head, r.Pattern == artifactKeyRoute)
 			return
 		}
 	}

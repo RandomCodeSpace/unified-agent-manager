@@ -138,6 +138,8 @@ type pageTag struct {
 	attrs      []xhtml.Attribute
 	closed     bool // written as <name …/>
 	text       string
+	foreign    bool // in an <svg> or a <math>
+	inert      bool // in a <template>
 }
 
 func tagAttr(attrs []xhtml.Attribute, key string) (string, bool) {
@@ -163,10 +165,13 @@ func tagText(name string, attrs []xhtml.Attribute, closed bool) string {
 	return tag.String()
 }
 
-// eachTag calls visit for every start tag of doc, in order.
-func eachTag(doc string, visit func(pageTag)) {
+// eachTag calls visit for every start tag of doc, in order, until it returns
+// false.
+func eachTag(doc string, visit func(pageTag) bool) {
 	z := xhtml.NewTokenizer(strings.NewReader(doc))
 	var open *pageTag
+	// parts are the open elements whose content the browser reads in its own way.
+	var parts []string
 	for offset := 0; ; {
 		tt := z.Next()
 		if tt == xhtml.ErrorToken {
@@ -181,19 +186,41 @@ func eachTag(doc string, visit func(pageTag)) {
 			open.text += doc[start:offset]
 		case open != nil && tt == xhtml.EndTagToken && tag == open.name:
 			open.end = offset
-			visit(*open)
+			if !visit(*open) {
+				return
+			}
 			open = nil
+		case tt == xhtml.EndTagToken:
+			for i := len(parts) - 1; i >= 0; i-- {
+				if parts[i] == tag {
+					parts = parts[:i]
+					break
+				}
+			}
 		case tt == xhtml.StartTagToken || tt == xhtml.SelfClosingTagToken:
-			t := pageTag{name: tag, start: start, end: offset, closed: tt == xhtml.SelfClosingTagToken}
+			t := pageTag{name: tag, start: start, end: offset, closed: tt == xhtml.SelfClosingTagToken, inert: slices.Contains(parts, "template")}
+			if len(parts) > 0 {
+				t.foreign = parts[len(parts)-1] == "svg" || parts[len(parts)-1] == "math"
+			}
+			// Only a drawing has elements that end with their own tag: <script/> starts a script in HTML.
+			empty := t.closed && (t.foreign || tag == "svg" || tag == "math")
+			if empty {
+				z.NextIsNotRawText()
+			}
 			for hasAttr {
 				var k, v []byte
 				k, v, hasAttr = z.TagAttr()
 				t.attrs = append(t.attrs, xhtml.Attribute{Key: string(k), Val: string(v)})
 			}
-			if tag == "script" || tag == "style" {
+			if !empty && (tag == "script" || tag == "style") {
 				open = &t
-			} else {
-				visit(t)
+				continue
+			}
+			if !visit(t) {
+				return
+			}
+			if !empty && slices.Contains([]string{"svg", "math", "foreignobject", "template"}, tag) {
+				parts = append(parts, tag)
 			}
 		}
 	}
@@ -201,7 +228,7 @@ func eachTag(doc string, visit func(pageTag)) {
 
 // scanPage finds a page's module scripts and style sheet links.
 func scanPage(doc string) (modules, styles []pageTag) {
-	eachTag(doc, func(t pageTag) {
+	eachTag(doc, func(t pageTag) bool {
 		kind, _ := tagAttr(t.attrs, "type")
 		switch {
 		case t.name == "script" && strings.EqualFold(strings.TrimSpace(kind), "module"):
@@ -209,6 +236,7 @@ func scanPage(doc string) (modules, styles []pageTag) {
 		case t.name == "link" && linkRel(t, "stylesheet"):
 			styles = append(styles, t)
 		}
+		return true
 	})
 	return modules, styles
 }
@@ -542,6 +570,14 @@ func (b *bundler) take(n, limit int64) bool {
 	return true
 }
 
+// fileText reads f, whose size is known, into memory once.
+func fileText(f *ServedFile) (string, error) {
+	var text strings.Builder
+	text.Grow(int(f.Info.Size()))
+	_, err := io.Copy(&text, io.LimitReader(f.File, f.Info.Size()))
+	return text.String(), err
+}
+
 // isSheet reports whether p is a style sheet the page can read.
 func (b *bundler) isSheet(p string) bool {
 	f, err := b.open(p)
@@ -577,7 +613,7 @@ func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResul
 	if !b.take(f.Info.Size(), maxBundleInput) {
 		return api.OnLoadResult{}, fmt.Errorf("the page's files pass %d MiB, too much to bundle", maxBundleInput>>20)
 	}
-	data, err := io.ReadAll(io.LimitReader(f.File, f.Info.Size()))
+	text, err := fileText(f)
 	if err != nil {
 		return api.OnLoadResult{}, fmt.Errorf("%s cannot be read", args.Path)
 	}
@@ -588,7 +624,6 @@ func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResul
 		build.files++
 	}
 	b.mu.Unlock()
-	text := string(data)
 	if err := computedImport(args.Path, text, loader); err != nil {
 		return api.OnLoadResult{}, err
 	}

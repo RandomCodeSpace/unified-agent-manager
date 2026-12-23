@@ -66,14 +66,22 @@ const artifactSecurity = "sandbox allow-scripts allow-forms allow-popups allow-m
 //go:embed artifact_theme.css
 var artifactTheme string
 
+// maxHeadToken bounds one comment or tag that pageHeadOffset reads.
+const maxHeadToken = 1 << 20
+
 // Place UAM's own script and theme after the doctype and opening html/head tags, before authored
-// styles and before a policy of the page's own.
-// Bound the scan even for a page with a huge inline script or data URL.
-func pageHeadOffset(f io.ReaderAt) int64 {
-	z := html.NewTokenizer(io.NewSectionReader(f, 0, 8192))
+// styles and before a policy of the page's own. page has size bytes. A token that is too long to
+// read, and a comment that nothing closes, would take what follows into it: UAM's part stands before it.
+func pageHeadOffset(page io.Reader, size int64) int64 {
+	z := html.NewTokenizer(page)
+	z.SetMaxBuf(maxHeadToken)
 	var offset int64
 	for {
-		switch z.Next() {
+		kind := z.Next()
+		if raw := len(z.Raw()); raw >= maxHeadToken || kind == html.CommentToken && offset+int64(raw) == size {
+			return offset
+		}
+		switch kind {
 		case html.DoctypeToken, html.CommentToken:
 		case html.TextToken:
 			if strings.TrimSpace(strings.TrimPrefix(string(z.Raw()), "\ufeff")) != "" {
@@ -186,9 +194,16 @@ func readArtifact(root, id string) (Artifact, error) {
 }
 
 // skippedName is a file or folder a snapshot leaves out: repository data,
-// installed packages and environment files, which can hold secrets.
+// installed packages and environment files, which can hold secrets. Its case
+// does not count: some file systems open .env under the name .ENV.
 func skippedName(name string) bool {
+	name = strings.ToLower(name)
 	return name == ".git" || name == "node_modules" || strings.HasPrefix(name, ".env")
+}
+
+// skippedPath reports whether a part of the path p is a skippedName.
+func skippedPath(p string) bool {
+	return slices.ContainsFunc(strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }), skippedName)
 }
 
 var (
