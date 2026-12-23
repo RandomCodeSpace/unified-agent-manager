@@ -45,22 +45,26 @@ lacks internal/cli/cli.go go_packages "$mod/internal/adapter/copilot"
 
 expect 'internal/adapter/copilot/sdk.go' full=false go=true aimock=true
 # A file a package embeds or reads (no Go file of its own) belongs to the package above it.
-expect 'internal/web/skills/uam/SKILL.md' full=false go=true docs_only=false
+expect 'internal/web/skills/uam/SKILL.md' full=false go=true e2e=true docs_only=false
 has internal/web/skills/uam/SKILL.md go_packages "$mod/internal/web"
 
+# The browser pack drives the UI and the web server, so either runs all of it; a test, the mock UI and
+# other packages do not.
 expect 'web/packages/ui/src/components/Composer.tsx' \
-  full=false go=false web=true e2e=false web_files=packages/ui/src/components/Composer.tsx
+  full=false go=false web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' web_files=packages/ui/src/components/Composer.tsx
+expect 'internal/web/server.go' full=false go=true web=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]' aimock=false
+expect 'internal/web/server_test.go' full=false go=true web=false e2e=false
+expect 'web/packages/ui/tests/dom/app.test.tsx' full=false go=false web=true e2e=false
 expect $'web/e2e/composer-layout.spec.ts\nweb/e2e/deleted-long-ago.spec.ts' \
   full=false go=false web=true e2e=true e2e_specs=e2e/composer-layout.spec.ts 'ui_shards=[1]'
 expect 'web/e2e/shell-helpers.ts' full=false e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]'
 
 expect $'docs/guide/index.md\ninternal/cli/cli.go\nweb/packages/ui/src/components/Composer.tsx' \
-  full=false go=true web=true e2e=false docs_only=false
+  full=false go=true web=true e2e=true docs_only=false
 
 # Reverse dependencies, not the escape hatch, cover these.
 expect 'internal/store/store.go' full=false go=true
 has internal/store/store.go go_packages "$mod/internal/web"
-expect 'internal/web/server.go' full=false go=true aimock=false
 expect 'web/packages/ui/src/mock/install.ts' \
   full=false go=false web=true e2e=false web_files=packages/ui/src/mock/install.ts
 # The browser harness runs the whole pack; the DOM test setup runs every DOM test.
@@ -68,7 +72,7 @@ for path in web/e2e/harness.ts web/e2e/playwright.config.ts; do
   expect "$path" full=false go=false web=true e2e=true e2e_specs= 'ui_shards=[1,2,3,4,5,6]'
 done
 for path in web/vitest.config.ts web/packages/ui/tests/dom/setup.ts; do
-  expect $'web/packages/ui/src/components/Composer.tsx\n'"$path" full=false go=false web=true e2e=false web_files=
+  expect $'web/packages/ui/src/components/Composer.tsx\n'"$path" full=false go=false web=true e2e=true web_files=
 done
 
 # A file of a deleted or build-excluded package must not map to the root package.

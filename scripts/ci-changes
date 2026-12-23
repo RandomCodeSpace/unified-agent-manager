@@ -10,7 +10,8 @@
 #               that imports them, directly, transitively or from its tests
 #   web         the web build and tests; web_files lists the changed files that
 #               still exist, relative to web/, for vitest related (empty: all DOM tests)
-#   e2e         the browser pack; e2e_specs lists the specs, empty means all of them,
+#   e2e         the browser pack: all of it when the UI or the web server changed, else
+#               the changed specs; e2e_specs lists the specs, empty means all of them,
 #               and ui_shards is the test-ui matrix
 #   aimock      internal/adapter/copilot or a package it imports changed
 #   release     the release tooling changed (GoReleaser snapshot)
@@ -59,7 +60,13 @@ for f in "${files[@]}"; do
       release=true ;;
     .goreleaser.yml) release=true ;;
     internal/version/*) go=true release=true dirs+=("$(dirname "$f")") ;;
+    # The browser pack drives this server and this UI: a pull request that changes either runs all of it.
+    internal/web/*_test.go) go=true dirs+=("$(dirname "$f")") ;;
+    internal/web/*) go=true e2e_all=true dirs+=("$(dirname "$f")") ;;
     internal/* | cmd/* | *.go) go=true dirs+=("$(dirname "$f")") ;;
+    web/packages/ui/src/mock/*) web=true ;;
+    web/packages/ui/src/* | web/packages/ui/public/* | web/packages/ui/worker/* | web/src/* | web/index.html)
+      web=true e2e_all=true ;;
     web/e2e/*-helpers.ts | web/e2e/harness.ts | web/e2e/playwright.config.ts) web=true e2e_all=true ;;
     web/vitest.config.ts | web/packages/ui/tests/dom/setup.ts) web=true dom_all=true ;;
     web/e2e/*.spec.ts) web=true; [[ ! -f $f ]] || specs+=("${f#web/}") ;;
