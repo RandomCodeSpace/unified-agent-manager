@@ -99,7 +99,7 @@ test("a Thread's MCP servers: a connected one lists its tools, a failed one says
     // Signed out, Copilot cannot start the GitHub server, and lists none in its place.
     await openMcp(page);
     await row('github-mcp-server').getByRole('switch').click();
-    await expect(row('github-mcp-server')).not.toContainText('Off for this thread');
+    await expect(row('github-mcp-server').filter({ hasText: 'Off for this thread' })).toHaveCount(0);
   } finally {
     await own.stop();
     await mcp.close();
