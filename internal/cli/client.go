@@ -60,11 +60,11 @@ var (
 
 // service is the running uam web service as uam thread reaches it: through
 // the browser's HTTP API at the address this host uses, signed in with the
-// token file. The cookie stays in this process.
+// token file. The cookies stay in this process.
 type service struct {
-	http   *http.Client
-	state  web.DaemonState
-	cookie *http.Cookie
+	http    *http.Client
+	state   web.DaemonState
+	cookies []*http.Cookie
 	// known is set once the service answered, and away is since when it
 	// does not.
 	known bool
@@ -104,10 +104,7 @@ func (s *service) signIn(ctx context.Context) error {
 		return err
 	}
 	_ = resp.Body.Close()
-	for _, c := range resp.Cookies() {
-		s.cookie = c
-	}
-	if s.cookie == nil {
+	if s.cookies = resp.Cookies(); len(s.cookies) == 0 {
 		return exitErrorf(exitCall, "UAM did not sign this command in")
 	}
 	s.known = true
@@ -142,8 +139,8 @@ func (s *service) send(ctx context.Context, method, path string, body []byte) (*
 	if method != http.MethodGet {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if s.cookie != nil {
-		req.AddCookie(s.cookie)
+	for _, c := range s.cookies {
+		req.AddCookie(c)
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
@@ -164,7 +161,7 @@ func (s *service) send(ctx context.Context, method, path string, body []byte) (*
 // request is send behind the sign-in. What the service only refuses for now
 // comes back as an awayError.
 func (s *service) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
-	if s.cookie == nil {
+	if len(s.cookies) == 0 {
 		if err := s.signIn(ctx); err != nil {
 			if s.known {
 				return nil, &awayError{err}
@@ -178,7 +175,7 @@ func (s *service) request(ctx context.Context, method, path string, body []byte)
 		err = &awayError{err}
 	}
 	if err != nil && errors.As(err, new(*awayError)) {
-		s.cookie = nil
+		s.cookies = nil
 	}
 	return resp, err
 }
