@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, us
 import { useApi } from '../ApiContext';
 import type { ApiClient } from '../api';
 import { cn } from '../lib/cn';
-import { DiagramError, errorReason, renderDiagram, svgDataUrl, type Rendered } from '../lib/diagram';
+import { DiagramError, diagramHeader, errorReason, renderDiagram, svgDataUrl, type Rendered } from '../lib/diagram';
 import { drawnHeight, keepDrawnHeight } from '../lib/diagramHeights';
 import { usePreview } from '../lib/previewContext';
 import { useScheme } from '../lib/theme';
@@ -19,18 +19,15 @@ const LEAST_HEIGHT = 120;
 type View = 'flow' | 'mermaid' | 'code';
 const VIEW_LABELS: Record<View, string> = { flow: 'Diagram', mermaid: 'Static', code: 'Source' };
 
-/** A diagram's header, after any front matter, directives and comments. */
-const header = (types: string) =>
-  new RegExp(String.raw`^(?:\s*---\n[\s\S]*?\n---\s*\n)?(?:\s*%%.*\n|\s*\n)*\s*(?:${types})\b`);
 /** A flowchart: the React Flow view reads it itself. */
-const FLOWCHART = header('flowchart|graph');
+const FLOWCHART = diagramHeader('flowchart|graph');
 /** A box-and-arrow diagram: the Utility model can turn one the view cannot read into its graph. */
-const GRAPH = header(
+const GRAPH = diagramHeader(
   'flowchart|graph|stateDiagram|classDiagram|erDiagram|mindmap|block|architecture|requirementDiagram|C4\\w*',
 );
 
 /** A state diagram: Mermaid draws its start and end markers and its order; it opens there, React Flow on request. */
-const STATE = header('stateDiagram');
+const STATE = diagramHeader('stateDiagram');
 
 /** Why the React Flow view could not draw the source: Pele cannot read it, it is too big, or the model's conversion failed. */
 export type FlowMiss = 'unreadable' | 'too-big' | { error: string };

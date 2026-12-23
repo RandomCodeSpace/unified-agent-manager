@@ -95,7 +95,7 @@ const ICON_TONE: Record<WordTone, string> = {
 /** A long text in a call's raw view: three lines, then "Show all N lines"; up to four lines show whole, as hiding one line is not worth a button. */
 function RawLines({ text: raw, className }: Readonly<{ text: string; className?: string }>) {
   const [all, setAll] = useState(false);
-  const text = raw.replace(/^\n+|\s+$/g, '');
+  const text = raw.trimEnd().replace(/^\n+/, '');
   const lines = text.split('\n').length;
   const clamped = lines > 4;
   return (

@@ -10,6 +10,13 @@
 
 import { SERIES_TOKENS } from './chart.ts';
 
+/**
+ * A diagram's header, one of `types`, after any front matter, directives and comments. Whitespace is read in one place
+ * only between two parts, so a source that has no header is refused in one pass over it.
+ */
+export const diagramHeader = (types: string) =>
+  new RegExp(String.raw`^\s*(?:---\n[\s\S]*?\n---[^\S\n]*\n\s*)?(?:%%[^\n]*\n\s*)*(?:${types})\b`);
+
 export interface DiagramRender {
   id: string;
   source: string;
