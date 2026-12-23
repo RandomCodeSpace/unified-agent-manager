@@ -35,6 +35,15 @@ func wholeText(ctx context.Context, doc, p string, open fileOpener) string {
 	return page.String()
 }
 
+// wide is plain ASCII text in UTF-16, little endian and without its mark.
+func wide(text string) string {
+	var out strings.Builder
+	for _, c := range text {
+		out.WriteString(string(c) + "\x00")
+	}
+	return out.String()
+}
+
 func dataOf(mime, text string) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString([]byte(text))
 }
@@ -107,7 +116,8 @@ func TestWholePageWritesStyleSheets(t *testing.T) {
 		"site/css/main.css":      "@import 'more/part.css' screen;\n@import url(\"gone.css\");\n@import url(https://host.example/x.css);\n.a { background: url( \"../img/b (1).png\" ) } .c { mask: url(#m) }\n/* url(../img/b.png) */ .t::before { content: \"url(../img/b.png) </style>\" }",
 		"site/css/more/part.css": "@import '../main.css';\n.p { background: URL(../../img/b.png?v=1); cursor: url(gone.cur?a=1#b), auto }",
 		"site/font.css":          "@font-face { font-family: F; src: url('f.eot?#iefix') format('embedded-opentype'), url(f.woff2) format('woff2') }",
-		"site/img/b.png":         "B", "site/img/b (1).png": "C", "site/f.woff2": "F", "site/f.eot": "\x00E", "site/bad.txt": "h1{}",
+		"site/wide.css":          "\xff\xfe" + wide(".w { color: red }"), "site/mark.css": "\ufeff.m { color: red }",
+		"site/img/b.png": "B", "site/img/b (1).png": "C", "site/f.woff2": "F", "site/f.eot": "\x00E", "site/bad.txt": "h1{}",
 	})
 	whole := func(in string) string { return wholeText(context.Background(), in, "site/index.html", open) }
 
@@ -132,6 +142,9 @@ func TestWholePageWritesStyleSheets(t *testing.T) {
 	got = whole(`<link rel="stylesheet" href="font.css">`)
 	if !strings.Contains(got, `src:url("f.eot?#iefix") format("embedded-opentype"),url("`+dataOf("font/woff2", "F")+`") format("woff2")`) {
 		t.Errorf("font sheet = %s", got)
+	}
+	if got, want := whole(`<style>@import "wide.css"; @import "mark.css";</style>`), `<style>.w{color:red}.m{color:red}</style>`; strings.ReplaceAll(got, "\n", "") != want {
+		t.Errorf("imported sheets with a byte mark\n got %s\nwant %s", got, want)
 	}
 	got = whole(`<style media="screen">@import "plain.css"; p { background: url(img/b.png) }</style>`)
 	if want := `<style media="screen">h1{color:red}p{background:url("` + dataOf("image/png", "B") + `")}</style>`; strings.TrimSpace(strings.ReplaceAll(got, "\n", "")) != want {
@@ -357,12 +370,15 @@ func TestWholePageReadsDrawingsAndTemplates(t *testing.T) {
 	a := dataOf("image/png", "A")
 	const app = `<script data-uam-script="1">uamScript(1,"app.js",{},"run()")</script>`
 	for in, want := range map[string]string{
-		`<svg><script/><style/><title/><image href="a.png"/></svg><img src="a.png">`:            `<svg><script/><style/><title/><image href="` + a + `"/></svg><img src="` + a + `">`,
-		`<svg><svg></svg><style/><image href="a.png"/></svg><script src="app.js"></script>`:     `<svg><svg></svg><style/><image href="` + a + `"/></svg>` + app,
-		`<svg/><script src="app.js"/></script>`:                                                 `<svg/>` + app,
-		`<svg><foreignObject><style>p { background: url(a.png) }</style></foreignObject></svg>`: `<svg><foreignObject><style>p{background:url("` + a + `")}` + "\n" + `</style></foreignObject></svg>`,
-		`<svg><style>a { fill: url(a.png) }</style></svg>`:                                      `<svg><style>a{fill:url("` + a + `")}` + "\n" + `</style></svg>`,
-		`<svg><style><![CDATA[ a { fill: url(a.png) } ]]></style></svg>`:                        "",
+		`<svg><script/><style/><title/><image href="a.png"/></svg><img src="a.png">`:                                             `<svg><script/><style/><title/><image href="` + a + `"/></svg><img src="` + a + `">`,
+		`<svg><svg></svg><style/><image href="a.png"/></svg><script src="app.js"></script>`:                                      `<svg><svg></svg><style/><image href="` + a + `"/></svg>` + app,
+		`<svg/><script src="app.js"/></script>`:                                                                                  `<svg/>` + app,
+		`<svg><foreignObject><style>p { background: url(a.png) }</style></foreignObject></svg>`:                                  `<svg><foreignObject><style>p{background:url("` + a + `")}` + "\n" + `</style></foreignObject></svg>`,
+		`<svg><style>a { fill: url(a.png) }</style></svg>`:                                                                       `<svg><style>a{fill:url("` + a + `")}` + "\n" + `</style></svg>`,
+		`<svg><style><![CDATA[ a { fill: url(a.png) } ]]></style></svg>`:                                                         "",
+		`<svg><title>x <b>y</title><image href="a.png"/><desc><![CDATA[ > </svg><script src="app.js"></script> ]]></desc></svg>`: `<svg><title>x <b>y</title><image href="` + a + `"/><desc><![CDATA[ > </svg><script src="app.js"></script> ]]></desc></svg>`,
+		`<svg><title><img src="a.png"></title></svg>`:                                                                            `<svg><title><img src="` + a + `"></title></svg>`,
+		`<svg><script src="app.js"></script></svg><script src="app.js"></script>`:                                                `<svg><script src="app.js"></script></svg>` + app,
 		// What a template holds is no part of the page yet.
 		`<template><meta http-equiv="Content-Security-Policy" content="script-src 'none'"><base href="https://host.example/"><script src="app.js"></script></template><script src="app.js"></script>`: `<template><meta http-equiv="Content-Security-Policy" content="script-src 'none'"><base href="https://host.example/"><script src="app.js"></script></template>` + app,
 		`<template><template></template><script src="app.js"></script><img src="a.png"></template>`:                                                                                                   `<template><template></template><script src="app.js"></script><img src="` + a + `"></template>`,
@@ -454,6 +470,33 @@ func TestWholePageKeepsTheTextOfASheet(t *testing.T) {
 	}
 }
 
+// Many open drawings take no more time for each one, and the reading ends with
+// its request.
+func TestTagsAreReadInOnePass(t *testing.T) {
+	t.Parallel()
+	const n = 200_000
+	page := strings.Repeat("<svg>", n) + strings.Repeat("</math></template>", n) + `<style></style><link rel="stylesheet" href="a.css">`
+	seen, begin := 0, time.Now()
+	eachTag(page, func(tag pageTag) bool {
+		seen++
+		return !tag.inert
+	})
+	if took := time.Since(begin); seen != n+2 || took > 8*time.Second {
+		t.Errorf("%d tags of %d in %s", seen, n+2, took)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, styles := scanPage(ctx, `<p>`+page); styles != nil {
+		t.Error("a page was read to its end after its request")
+	}
+	if (&pageWriter{bundler: &bundler{ctx: ctx}}).fits(`<svg><path/></svg>`) {
+		t.Error("a drawing was taken after its request")
+	}
+	if modules, styles := scanPage(context.Background(), `<template><script type="module" src="a.js"></script><link rel="stylesheet" href="a.css"></template><script type="module"></script>`); len(modules) != 1 || styles != nil {
+		t.Errorf("scripts and sheets outside a template = %+v, %+v", modules, styles)
+	}
+}
+
 // UAM's part does not get into a comment or a tag that is still open.
 func TestPageHeadStandsOutsideAnOpenToken(t *testing.T) {
 	t.Parallel()
@@ -463,7 +506,9 @@ func TestPageHeadStandsOutsideAnOpenToken(t *testing.T) {
 		`<!doctype html><html data-x="` + long + `"><head><p>x`:             len(`<!doctype html><html data-x="` + long + `"><head>`),
 		"<!doctype html><!--" + long + "<p>x</p>":                           len("<!doctype html>"),
 		"<!doctype html><!--" + strings.Repeat(long, 100) + "--><head><p>x": len("<!doctype html>"),
-		"<!doctype html>": len("<!doctype html>"),
+		"<!doctype html>":        len("<!doctype html>"),
+		"<!doctype html <p":      0,
+		"<!-- c --><!doctype ht": len("<!-- c -->"),
 	} {
 		if got := headOffset(page); got != int64(want) {
 			t.Errorf("offset in %.30s… (%d bytes) = %d, want %d", page, len(page), got, want)

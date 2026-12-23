@@ -170,9 +170,17 @@ func tagText(name string, attrs []xhtml.Attribute, closed bool) string {
 func eachTag(doc string, visit func(pageTag) bool) {
 	z := xhtml.NewTokenizer(strings.NewReader(doc))
 	var open *pageTag
-	// parts are the open elements whose content the browser reads in its own way.
+	// parts are the open elements whose content the browser reads in its own
+	// way, and in counts them by name.
 	var parts []string
+	in := map[string]int{}
 	for offset := 0; ; {
+		around := ""
+		if len(parts) > 0 {
+			around = parts[len(parts)-1]
+		}
+		foreign := around == "svg" || around == "math"
+		z.AllowCDATA(foreign || around == "desc" || around == "title")
 		tt := z.Next()
 		if tt == xhtml.ErrorToken {
 			return
@@ -182,36 +190,34 @@ func eachTag(doc string, visit func(pageTag) bool) {
 		name, hasAttr := z.TagName()
 		tag := string(name)
 		switch {
-		case open != nil && tt == xhtml.TextToken:
-			open.text += doc[start:offset]
-		case open != nil && tt == xhtml.EndTagToken && tag == open.name:
-			open.end = offset
+		case open != nil:
+			if tt != xhtml.EndTagToken || tag != open.name {
+				continue
+			}
+			open.text, open.end = doc[open.end:start], offset
 			if !visit(*open) {
 				return
 			}
 			open = nil
-		case tt == xhtml.EndTagToken:
-			for i := len(parts) - 1; i >= 0; i-- {
-				if parts[i] == tag {
-					parts = parts[:i]
-					break
-				}
+		case tt == xhtml.EndTagToken && in[tag] > 0:
+			for closed := ""; closed != tag; {
+				closed = parts[len(parts)-1]
+				parts = parts[:len(parts)-1]
+				in[closed]--
 			}
 		case tt == xhtml.StartTagToken || tt == xhtml.SelfClosingTagToken:
-			t := pageTag{name: tag, start: start, end: offset, closed: tt == xhtml.SelfClosingTagToken, inert: slices.Contains(parts, "template")}
-			if len(parts) > 0 {
-				t.foreign = parts[len(parts)-1] == "svg" || parts[len(parts)-1] == "math"
-			}
-			// Only a drawing has elements that end with their own tag: <script/> starts a script in HTML.
-			empty := t.closed && (t.foreign || tag == "svg" || tag == "math")
-			if empty {
-				z.NextIsNotRawText()
-			}
+			t := pageTag{name: tag, start: start, end: offset, closed: tt == xhtml.SelfClosingTagToken, foreign: foreign, inert: in["template"] > 0}
 			for hasAttr {
 				var k, v []byte
 				k, v, hasAttr = z.TagAttr()
 				t.attrs = append(t.attrs, xhtml.Attribute{Key: string(k), Val: string(v)})
 			}
+			starts := tag == "svg" || tag == "math"
+			if foreign || starts {
+				z.NextIsNotRawText()
+			}
+			// Only a drawing has elements that end with their own tag: <script/> starts a script in HTML.
+			empty := t.closed && (foreign || starts)
 			if !empty && (tag == "script" || tag == "style") {
 				open = &t
 				continue
@@ -219,24 +225,28 @@ func eachTag(doc string, visit func(pageTag) bool) {
 			if !visit(t) {
 				return
 			}
-			if !empty && slices.Contains([]string{"svg", "math", "foreignobject", "template"}, tag) {
+			// These parts of a drawing hold HTML again.
+			if !empty && (starts || tag == "template" || foreign && slices.Contains([]string{"foreignobject", "desc", "title"}, tag)) {
 				parts = append(parts, tag)
+				in[tag]++
 			}
 		}
 	}
 }
 
-// scanPage finds a page's module scripts and style sheet links.
-func scanPage(doc string) (modules, styles []pageTag) {
+// scanPage finds a page's module scripts and style sheet links. What a template
+// holds is no part of the page yet.
+func scanPage(ctx context.Context, doc string) (modules, styles []pageTag) {
 	eachTag(doc, func(t pageTag) bool {
 		kind, _ := tagAttr(t.attrs, "type")
 		switch {
+		case t.inert:
 		case t.name == "script" && strings.EqualFold(strings.TrimSpace(kind), "module"):
 			modules = append(modules, t)
 		case t.name == "link" && linkRel(t, "stylesheet"):
 			styles = append(styles, t)
 		}
-		return true
+		return ctx.Err() == nil
 	})
 	return modules, styles
 }
@@ -315,7 +325,7 @@ func (b *bundler) page(p string) {
 		return
 	}
 	doc := string(data)
-	modules, styles := scanPage(doc)
+	modules, styles := scanPage(b.ctx, doc)
 	dir, stem := path.Dir(p), strings.TrimSuffix(path.Base(p), path.Ext(p))
 	var edits []pageEdit
 	var outs []bundleFile
@@ -622,6 +632,7 @@ func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResul
 		build.fonts++
 	} else {
 		build.files++
+		text = strings.TrimPrefix(utf8Text(text), "\ufeff")
 	}
 	b.mu.Unlock()
 	if err := computedImport(args.Path, text, loader); err != nil {

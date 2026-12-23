@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -71,14 +72,15 @@ const maxHeadToken = 1 << 20
 
 // Place UAM's own script and theme after the doctype and opening html/head tags, before authored
 // styles and before a policy of the page's own. page has size bytes. A token that is too long to
-// read, and a comment that nothing closes, would take what follows into it: UAM's part stands before it.
+// read, and a comment or doctype that nothing closes, would take what follows into it: UAM's part stands before it.
 func pageHeadOffset(page io.Reader, size int64) int64 {
 	z := html.NewTokenizer(page)
 	z.SetMaxBuf(maxHeadToken)
 	var offset int64
 	for {
-		kind := z.Next()
-		if raw := len(z.Raw()); raw >= maxHeadToken || kind == html.CommentToken && offset+int64(raw) == size {
+		kind, raw := z.Next(), z.Raw()
+		last := offset+int64(len(raw)) == size
+		if len(raw) >= maxHeadToken || last && (kind == html.CommentToken || kind == html.DoctypeToken && !bytes.HasSuffix(raw, []byte(">"))) {
 			return offset
 		}
 		switch kind {

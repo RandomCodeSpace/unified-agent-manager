@@ -265,7 +265,10 @@ func wholePage(ctx context.Context, doc, p string, open fileOpener, head string)
 			w.base, ok = baseRef(p, href)
 			keep = !ok
 		case t.name == "script":
-			w.script(t)
+			// A script of a drawing names its file in another way.
+			if !t.foreign {
+				w.script(t)
+			}
 		case t.name == "link":
 			w.sheet(t)
 		case t.name == "style":
@@ -652,7 +655,7 @@ func (w *pageWriter) fits(drawing string) bool {
 			if id, ok := tagAttr(t.attrs, "id"); ok {
 				w.ids[id] = true
 			}
-			return true
+			return w.ctx.Err() == nil
 		})
 	}
 	fits, ids := true, []string{}
@@ -663,9 +666,9 @@ func (w *pageWriter) fits(drawing string) bool {
 		}
 		fits = !slices.Contains([]string{"script", "style", "foreignobject"}, t.name) && (!named || !w.ids[id]) &&
 			!slices.ContainsFunc(t.attrs, func(a html.Attribute) bool { return strings.HasPrefix(a.Key, "on") })
-		return fits
+		return fits && w.ctx.Err() == nil
 	})
-	if fits {
+	if fits = fits && w.ctx.Err() == nil; fits {
 		for _, id := range ids {
 			w.ids[id] = true
 		}
