@@ -19,7 +19,7 @@ const servers = [
   { name: 'github-mcp-server', source: 'builtin' },
 ];
 
-export function mcpMock(githubMcp: () => boolean) {
+export function mcpMock() {
   // Per Task: servers turned off or on in it, and whether tracker has signed in.
   const off = new Map<string, Set<string>>();
   const on = new Map<string, Set<string>>();
@@ -30,7 +30,7 @@ export function mcpMock(githubMcp: () => boolean) {
     const disabled = off.get(task) ?? new Set();
     const enabled = on.get(task) ?? new Set();
     return servers.map((s): McpStatus => {
-      if (disabled.has(s.name) || (s.name === 'github-mcp-server' && !githubMcp() && !enabled.has(s.name)))
+      if (disabled.has(s.name) || (s.name === 'github-mcp-server' && !enabled.has(s.name)))
         return { name: s.name, status: 'disabled', source: s.source };
       if (s.name === 'echo')
         return {

@@ -14,9 +14,7 @@ import {
   startThread,
   test,
   threadState,
-  toggleDetails,
   toolResult,
-  turnDetails,
 } from './harness';
 import { mockMcpServer, openSettings, readSettings } from './settings-helpers';
 import { ownService } from './shell-helpers';
@@ -316,126 +314,52 @@ test('skills cost a request their names and one search tool, however many are in
   expect(served(2)).toContain('Write three lines about the crossing.');
 });
 
-test("Load tools and skills on demand is saved off: a Thread opened afterwards gets Copilot's own tool list, and its described skill list is back once the service restarts", async ({
-  browser,
-  uam,
-  workdir,
+test("UAM's rarely used tools stay out of a request until the agent looks one up; it finds each by what it does and can then use it", async ({
+  page,
+  project,
   model,
-}) => {
-  fs.mkdirSync(path.join(workdir, '.github/skills/crossing-poet'), { recursive: true });
-  fs.writeFileSync(
-    path.join(workdir, '.github/skills/crossing-poet/SKILL.md'),
-    '---\nname: crossing-poet\ndescription: Translates zebra crossings into haiku.\n---\nWrite three lines.\n',
-  );
-  const own = await ownService(browser, uam.mock.url, workdir);
-  try {
-    const { page } = own;
-    const ask = async (prompt: string) => {
-      model.reply(prompt, `Answered ${prompt}.`);
-      await openHome(page);
-      await newThread(page, own.project);
-      await send(page, prompt);
-      await expect(conversation(page).getByText(`Answered ${prompt}.`)).toBeVisible();
-      await expect(threadState(page, 'Finished')).toBeVisible();
-      const request = model.served().find((s) => s.fixture === `reply ${prompt}`)!.request;
-      return {
-        search: searchableTools(request) !== '',
-        skillSearch: request.tools!.some((t) => t.function.name === 'skill_search'),
-        described: systemText(request).includes('Translates zebra crossings into haiku.'),
-      };
-    };
-    expect(await ask('on demand')).toEqual({ search: true, skillSearch: true, described: false });
-
-    await own.context.request.patch(`${own.url}/api/settings`, { data: { tools_on_demand: false } });
-    const stored = async () =>
-      (await (await own.context.request.get(`${own.url}/api/settings`)).json()).tools_on_demand;
-    await expect.poll(stored).toBe(false);
-
-    // The running CLI still lists skills by name, so the skill search stays until it restarts.
-    expect(await ask('switched off')).toEqual({ search: false, skillSearch: true, described: false });
-    await own.restart();
-    expect(await ask('restarted')).toEqual({ search: false, skillSearch: false, described: true });
-  } finally {
-    await own.stop();
-  }
-});
-
-test('Let agents run tool programs is off until it is saved on: a Thread opened afterwards is offered run_program, each call of a program asks for its own permission and has its own row, and a restart keeps it', async ({
-  browser,
-  uam,
   workdir,
-  model,
 }) => {
-  const made = path.join(workdir, 'made.txt');
-  // 400 rows are about 20 KB, over the 8 KB a tool result may have.
-  const rows =
-    "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<400) SELECT x, printf('%040d', x) AS pad FROM c";
-  const code = `const r = await tools.call("create", ${JSON.stringify({ path: made, file_text: 'made by a program\n' })});
-const big = await tools.call("sql", ${JSON.stringify({ description: 'Many rows', query: rows })});
-return r.resultType + ' ' + big.content.split(' Saved to: ')[0];`;
-  model.reply('programs off', 'No programs.');
+  const rare = ['uam_add_project', 'uam_create_task', 'uam_publish', 'uam_surface'];
+  fs.writeFileSync(path.join(workdir, 'page.html'), '<!doctype html><title>Pack page</title><p>Hello</p>');
+  const search = (id: string, query: string) => ({ id, name: 'tool_search_tool', arguments: { query } });
   script(
     model,
-    { userMessage: 'run a program' },
-    [[{ id: 'call_program', name: 'run_program', arguments: { code } }], 'Program ran.'],
+    { userMessage: 'use the rare tools' },
+    [
+      [
+        search('find_project', 'register a folder as a project'),
+        search('find_thread', 'start a new thread'),
+        search('find_publish', 'publish an html page'),
+        search('find_card', 'live card surface for the owner'),
+      ],
+      [
+        { id: 'use_project', name: 'uam_add_project', arguments: { path: workdir } },
+        { id: 'use_publish', name: 'uam_publish', arguments: { path: 'page.html', title: 'Pack page' } },
+      ],
+      'Used them.',
+    ],
     {},
-    'program',
+    'rare',
   );
-  model.reply('after the restart', 'Still on.');
-  const own = await ownService(browser, uam.mock.url, workdir);
-  try {
-    const { page } = own;
-    const open = async (prompt: string) => {
-      await openHome(page);
-      await newThread(page, own.project);
-      await send(page, prompt);
-    };
-    const offered = (fixture: string) =>
-      model
-        .served()
-        .find((s) => s.fixture === fixture)!
-        .request.tools!.some((t) => t.function.name === 'run_program');
-    await open('programs off');
-    await expect(conversation(page).getByText('No programs.')).toBeVisible();
-    await expect(threadState(page, 'Finished')).toBeVisible();
-    expect(offered('reply programs off')).toBe(false);
-
-    await own.context.request.patch(`${own.url}/api/settings`, { data: { tool_programs: true } });
-    const stored = async () => (await (await own.context.request.get(`${own.url}/api/settings`)).json()).tool_programs;
-    await expect.poll(stored).toBe(true);
-
-    // Safe mode asks for the program, then for the write the program makes.
-    await open('run a program');
-    const conv = conversation(page);
-    await conv.getByRole('group', { name: 'Run tool run_program' }).getByRole('button', { name: 'Allow once' }).click();
-    const write = conv.getByRole('group', { name: 'Write file' });
-    await expect(write.getByRole('cell', { name: '+made by a program' })).toBeVisible();
-    expect(fs.existsSync(made)).toBe(false);
-    await write.getByRole('button', { name: 'Allow once' }).click();
-    await expect(conv.getByText('Program ran.')).toBeVisible();
-    await expect(threadState(page, 'Finished')).toBeVisible();
-    expect(fs.readFileSync(made, 'utf8')).toBe('made by a program\n');
-    expect(offered('program step 0')).toBe(true);
-    // The program got the note about the saved file, not the 20 KB.
-    expect(toolResult(model, 'call_program')).toBe('success Output too large to read at once (19.9 KB).');
-    await toggleDetails(turnDetails(page));
-    const steps = conv.getByRole('list', { name: 'Steps' });
-    await expect(steps.getByRole('button', { name: /^run_program / })).toBeVisible();
-    await expect(steps.getByRole('button', { name: /^Created made\.txt/ })).toBeVisible();
-
-    // The CLI forgets the option on a resume, so the reopened conversation is given it again.
-    const status = page.getByRole('status').filter({ hasText: 'Connection lost, reconnecting.' });
-    const restarted = own.restart();
-    await expect(status).toBeAttached();
-    await restarted;
-    await expect(status).toHaveCount(0, { timeout: 30_000 });
-    await send(page, 'after the restart');
-    await expect(conv.getByText('Still on.')).toBeVisible();
-    await expect(threadState(page, 'Finished')).toBeVisible();
-    expect(offered('reply after the restart')).toBe(true);
-  } finally {
-    await own.stop();
-  }
+  await startThread(page, project, 'use the rare tools');
+  await page.getByRole('radio', { name: 'Add project' }).click();
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(conversation(page).getByText('Used them.')).toBeVisible();
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  const request = (step: number) => model.served().find((s) => s.fixture === `rare step ${step}`)!.request;
+  const offered = (step: number) =>
+    request(step)
+      .tools!.map((t) => t.function.name)
+      .filter((name) => rare.includes(name))
+      .sort();
+  // The first request only names them; the tools used in most Threads are there.
+  expect(offered(0)).toEqual([]);
+  for (const name of rare) expect(searchableTools(request(0))).toContain(name);
+  expect(request(0).tools!.map((t) => t.function.name)).toEqual(expect.arrayContaining(['uam', 'uam_chart']));
+  expect(offered(1)).toEqual(rare);
+  expect(toolResult(model, 'use_project')).toContain(project.id);
+  await expect(conversation(page).getByText('Pack page').first()).toBeVisible();
 });
 
 test("a Thread's budget is set, shown with what is spent, kept over a reload and removed in Tools, Usage", async ({

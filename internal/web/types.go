@@ -257,21 +257,10 @@ type Settings struct {
 	// store.SettleCheckMinutes; omitted for the default,
 	// store.DefaultSettleCheckMinutes.
 	SettleCheckMinutes *int `json:"settle_check_minutes,omitempty"`
-	// ToolsOnDemand is false when every request carries the runtime's own
-	// lists of tool definitions and skill descriptions
-	// (agentapi.ToolsOnDemandUser); omitted while they are kept out until
-	// the model searches for one, the default.
-	ToolsOnDemand *bool `json:"tools_on_demand,omitempty"`
 	// CompactionThreshold is the share of the context, in percent, at which
 	// a Task's conversation starts compacting; omitted for the provider
 	// default, store.DefaultCompactionThreshold.
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
-	// GitHubMCP lets Tasks start the provider's built-in GitHub MCP server
-	// (agentapi.GitHubMCPUser); omitted while off, the default.
-	GitHubMCP bool `json:"github_mcp,omitempty"`
-	// ToolPrograms lets agents call tools from a short program
-	// (agentapi.ToolProgramsUser); omitted while off, the default.
-	ToolPrograms bool `json:"tool_programs,omitempty"`
 	// CheckGate runs a Project's check command after a turn that edited
 	// files (check_gate.go); omitted while off, the default.
 	CheckGate bool `json:"check_gate,omitempty"`
@@ -291,17 +280,6 @@ type Settings struct {
 	// SecretInput lets the owner give a command a password or a token that the
 	// agent does not see (secret_run.go); omitted while off, the default.
 	SecretInput bool `json:"secret_input,omitempty"`
-	// RepoTool gives Threads the read-only uam_repo tool (uam_repo.go);
-	// omitted while off, the default.
-	RepoTool bool `json:"repo_tool,omitempty"`
-	// CheckDigest adds a short digest (exit code, counts, first failing
-	// lines) to a check command's output that was saved to a file for being
-	// too large (check_digest.go); omitted while off, the default.
-	CheckDigest bool `json:"check_digest,omitempty"`
-	// UAMToolsOnDemand loads the rarely used uam tools (onDemandTools)
-	// through the provider's tool search instead of sending their definitions
-	// with every request; omitted while off, the default.
-	UAMToolsOnDemand bool `json:"uam_tools_on_demand,omitempty"`
 	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
 	// (ci_loop.go); omitted while off, the default.
 	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
@@ -347,9 +325,6 @@ type Settings struct {
 	// CoAuthor is the Co-authored-by trailer of agents' commits; omitted
 	// while off, the default.
 	CoAuthor store.WebCoAuthor `json:"coauthor,omitzero"`
-	// WorktreesDir is a folder earlier versions put Thread worktrees in,
-	// still listed (worktreeRoots); new worktrees do not go there.
-	WorktreesDir string `json:"worktrees_dir,omitempty"`
 	// BranchPrefix starts the names of the branches uam makes for Threads
 	// (cleanBranchPrefix); nil is store.DefaultBranchPrefix, "" no prefix.
 	BranchPrefix *string `json:"branch_prefix,omitempty"`

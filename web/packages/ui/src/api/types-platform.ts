@@ -62,8 +62,6 @@ export interface Capabilities {
   mcp?: boolean;
   /** The runtime's CLI version shows in Settings, which can update it (`api.providerCli`). */
   cli_update?: boolean;
-  /** Its built-in GitHub MCP server is turned on and off for Tasks by `Settings.github_mcp`. */
-  github_mcp?: boolean;
   /** A Task can run as one of the Project's custom agents (`api.taskAgents`, `SessionSummary.agent`). */
   custom_agents?: boolean;
 }
@@ -725,7 +723,7 @@ export interface Health {
 export interface Worktrees {
   /** The folder new worktrees go in. */
   root: string;
-  /** The folder used without `Settings.worktrees_dir`; absent from older servers. */
+  /** The folder worktrees used to go in; absent from older servers. */
   default_root?: string;
   disk?: DiskInfo;
   worktrees: WorktreeEntry[];
@@ -856,18 +854,12 @@ export interface Settings {
   suggest_settle?: boolean;
   /** How often, in minutes, finished Threads are checked for the settle suggestion: 5, 15, 30 or 60; omitted for the default, 15. PATCH null puts it back. */
   settle_check_minutes?: number | null;
-  /** `false` when every request carries the provider's own MCP tool list and described skill list; absent while the agent searches for a tool or a skill instead (the default). Tool loading changes for Tasks opened afterwards, the skill list when the provider's CLI next starts. */
-  tools_on_demand?: boolean;
   /** Utility model calls a day, 0 for none; omitted for the service default (GET /api/utility reports the limit in force). */
   utility_daily_limit?: number;
   /** `true` lifts the daily limit; `utility_daily_limit` is kept for when it is turned off. Absent while off. */
   utility_unlimited?: boolean;
   /** The share of the context, in percent (50 to 90), at which a Task's conversation starts compacting; omitted for the default, 80. PATCH null puts it back. */
   compact_threshold?: number | null;
-  /** Whether Tasks, open ones included, start the provider's built-in GitHub MCP server; absent while off, the default. */
-  github_mcp?: boolean;
-  /** Whether agents may call tools from a short program (the provider's programmatic tool calling); absent while off, the default. It changes for Tasks opened or reopened afterwards, and needs Copilot CLI 1.0.123 or newer. */
-  tool_programs?: boolean;
   /** Whether a turn that edited files has its Project's check command run, a failure going back to the agent up to twice per message (`check-gate-v1`); absent while off, the default. */
   check_gate?: boolean;
   /** Whether UAM finds Spec Kit and OpenSpec in a Thread's folder and guides the Thread through their steps (on by default). */
@@ -896,14 +888,8 @@ export interface Settings {
   auto_mode_recovery?: boolean;
   /** Ask agents to continue turns interrupted by the last service stop. Absent while off, the default. */
   resume_interrupted?: boolean;
-  /** Whether Threads get the read-only `uam_repo` tool (branch state, checks already run, affected Go tests); absent while off, the default. A Thread gets the tool when its conversation next opens. */
-  repo_tool?: boolean;
   /** Whether the owner can give a command a password or a token the agent does not see (`Interaction.secret`); absent while off, the default. It changes for conversations opened or reopened afterwards. */
   secret_input?: boolean;
-  /** Whether a test, build or lint command's output that was saved to a file for being over 8 KB gets a short digest (exit code, counts, first failing lines); absent while off, the default. It applies at once, to open Threads too. */
-  check_digest?: boolean;
-  /** Whether the rarely used uam tools (`uam_create_task`, `uam_add_project`, `uam_publish`, `uam_surface`) load through tool search instead of being sent with every request; absent while off, the default. It needs `tools_on_demand` and changes for Tasks opened or reopened afterwards. */
-  uam_tools_on_demand?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */
   ci_fix_loop?: boolean;
   /** Whether new comments of unresolved review threads on a Thread's open pull or merge request are sent back to it as a uam turn, each comment once; absent while off, the default. */
@@ -938,8 +924,6 @@ export interface Settings {
   output_styles?: OutputStyle[];
   /** The default style's name; absent for the provider's own. */
   output_style?: string;
-  /** A folder servers with `worktree-folder-v1` put new Thread worktrees in; current servers only keep its worktrees listed and place new ones as the Copilot CLI does. PATCH `''` clears it; a leading `~` is the home folder. */
-  worktrees_dir?: string;
   /** What the names of new Thread branches start with (`branch-prefix-v1`): `''` for none; absent for `DEFAULT_BRANCH_PREFIX`. A prefix not ending in `/` or `-` gets a `/`. Existing branches keep their names. */
   branch_prefix?: string;
   /** Domains (host names, wildcard subdomains or IPv4 addresses, with optional port) added to the CSP of agent-made pages; omitted when empty. */

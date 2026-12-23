@@ -213,8 +213,8 @@ type Manager struct {
 	// for tests without mutating process environment variables.
 	copilotHome string
 	homeDir     string
-	// oldWorktreeRoots are the folders new worktrees went in before
-	// Settings' worktrees_dir last changed (worktreeRoots); under mu.
+	// oldWorktreeRoots are the folders earlier versions put new worktrees in
+	// (worktreeRoots); set at start.
 	oldWorktreeRoots []string
 	// checkouts caches each working directory's Git checkout by workdir;
 	// under checkoutsMu, never mu, since filling it runs git (checkout.go).
@@ -432,9 +432,6 @@ func (m *Manager) Start(ctx context.Context) error {
 	}()
 	// The catalogs include the custom models, so providers get them first.
 	m.setCustomModels(cfg.WebSettings.CustomModels)
-	m.setGitHubMCP(cfg.WebSettings.GitHubMCP)
-	m.setToolsOnDemand(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand)
-	m.setToolPrograms(cfg.WebSettings.ToolPrograms)
 	m.setAutoModeRecovery(cfg.WebSettings.AutoModeRecovery)
 	m.mu.Lock()
 	maps.Copy(m.links, cfg.WebAccountLinks)
@@ -528,8 +525,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.settings = Settings{TokenPrices: cfg.WebSettings.TokenPrices, SendDefault: cmp.Or(cfg.WebSettings.SendDefault, store.WebSendSteer), Terminal: cfg.WebSettings.Terminal, DefaultProjectDir: cfg.WebSettings.DefaultProjectDir, HiddenModels: cfg.WebSettings.HiddenModels, TitleModel: cfg.WebSettings.TitleModel, DecisionModel: cfg.WebSettings.DecisionModel,
 		CustomModels: customModelsView(cfg.WebSettings.CustomModels), TaskDefaults: TaskDefaults(cfg.WebSettings.TaskDefaults), UtilityDailyLimit: cfg.WebSettings.UtilityDailyLimit, UtilityUnlimited: cfg.WebSettings.UtilityUnlimited,
-		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), ToolsOnDemand: suggestSetting(cfg.WebSettings.ToolsOnDemand == nil || *cfg.WebSettings.ToolsOnDemand), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, GitHubMCP: cfg.WebSettings.GitHubMCP, ToolPrograms: cfg.WebSettings.ToolPrograms, RoutineEvents: cfg.WebSettings.RoutineEvents, Backups: cfg.WebSettings.Backups, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, UAMToolsOnDemand: cfg.WebSettings.UAMToolsOnDemand, CheckDigest: cfg.WebSettings.CheckDigest, RepoTool: cfg.WebSettings.RepoTool, SecretInput: cfg.WebSettings.SecretInput, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, RetitleThreads: cfg.WebSettings.RetitleThreads, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, ProviderIcons: cfg.WebSettings.ProviderIcons, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
-		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor, WorktreesDir: cfg.WebSettings.WorktreesDir,
+		SuggestReplies: suggestSetting(cfg.WebSettings.SuggestReplies == nil || *cfg.WebSettings.SuggestReplies), SuggestSettle: suggestSetting(cfg.WebSettings.SuggestSettle == nil || *cfg.WebSettings.SuggestSettle), CompactionThreshold: cfg.WebSettings.CompactionThreshold, SettleCheckMinutes: cfg.WebSettings.SettleCheckMinutes, RoutineEvents: cfg.WebSettings.RoutineEvents, Backups: cfg.WebSettings.Backups, CIFixLoop: cfg.WebSettings.CIFixLoop, MergeWhenGreen: cfg.WebSettings.MergeWhenGreen, ReviewFeedback: cfg.WebSettings.ReviewFeedback, SecretInput: cfg.WebSettings.SecretInput, CheckGate: cfg.WebSettings.CheckGate, FailureRetry: cfg.WebSettings.FailureRetry, RetitleThreads: cfg.WebSettings.RetitleThreads, AutoModeRecovery: cfg.WebSettings.AutoModeRecovery, ResumeInterrupted: cfg.WebSettings.ResumeInterrupted, ThreadMessages: cfg.WebSettings.ThreadMessages, HandoffEvidence: cfg.WebSettings.HandoffEvidence, ProviderIcons: cfg.WebSettings.ProviderIcons, Autopilot: cfg.WebSettings.Autopilot, AllowAllLaunch: cfg.WebSettings.AllowAllLaunch == nil || *cfg.WebSettings.AllowAllLaunch, GitLabAutoInvestigate: cfg.WebSettings.GitLabAutoInvestigate,
+		GitLabMRPrompt: cfg.WebSettings.GitLabMRPrompt, CommitPrompt: cfg.WebSettings.CommitPrompt, OutputStyles: cfg.WebSettings.OutputStyles, OutputStyle: cfg.WebSettings.OutputStyle, CoAuthor: cfg.WebSettings.CoAuthor,
 		GitLabHosts: gitLabHostsView(cfg.WebSettings.GitLabHosts), TrustedDomains: slices.Clone(cfg.WebSettings.TrustedDomains), SDDSuggestExtensions: cfg.WebSettings.SDDSuggestExtensions, SDDExtensionSteps: cfg.WebSettings.SDDExtensionSteps, SDDGitLabIssues: cfg.WebSettings.SDDGitLabIssues, SDDStepAgents: cfg.WebSettings.SDDStepAgents, SDDStepAgentMap: loadedStepAgents(cfg.WebSettings.SDDStepAgentMap), SpecAutoRun: cfg.WebSettings.SpecAutoRun,
 		SDDSpecKitConstitution: cfg.WebSettings.SDDSpecKitConstitution, SDDSpecKitCatalogs: cfg.WebSettings.SDDSpecKitCatalogs, SDDOpenSpecConfig: cfg.WebSettings.SDDOpenSpecConfig, SDDFound: lookSDD()}
 	m.settings.loadSpecTools(cfg.WebSettings)
@@ -541,6 +538,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.made = cfg.WebBranches
 	m.madeMu.Unlock()
 	m.oldWorktreeRoots = slices.Clone(cfg.WebSettings.WorktreeRoots)
+	if dir := cfg.WebSettings.WorktreesDir; dir != "" {
+		m.oldWorktreeRoots = append(m.oldWorktreeRoots, dir)
+	}
 	m.setGitRules(m.settings)
 	if m.settings.SendDefault != store.WebSendQueue {
 		m.settings.SendDefault = store.WebSendSteer

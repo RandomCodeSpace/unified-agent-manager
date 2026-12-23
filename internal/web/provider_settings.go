@@ -100,35 +100,6 @@ func (m *Manager) setGitRules(s Settings) {
 	}
 }
 
-// setGitHubMCP turns the built-in GitHub MCP server on or off in each
-// provider that has one.
-func (m *Manager) setGitHubMCP(on bool) {
-	for _, name := range m.order {
-		if u, ok := m.providers[name].(agentapi.GitHubMCPUser); ok {
-			u.SetGitHubMCP(on)
-		}
-	}
-}
-
-// setToolsOnDemand tells each provider that can load tools and skills on
-// demand whether to.
-func (m *Manager) setToolsOnDemand(on bool) {
-	for _, name := range m.order {
-		if u, ok := m.providers[name].(agentapi.ToolsOnDemandUser); ok {
-			u.SetToolsOnDemand(on)
-		}
-	}
-}
-
-// setToolPrograms tells each provider that can run tool programs whether to.
-func (m *Manager) setToolPrograms(on bool) {
-	for _, name := range m.order {
-		if u, ok := m.providers[name].(agentapi.ToolProgramsUser); ok {
-			u.SetToolPrograms(on)
-		}
-	}
-}
-
 // setAutoModeRecovery tells each provider that can offer to finish a
 // rate-limited request on Fusion whether to.
 func (m *Manager) setAutoModeRecovery(on bool) {

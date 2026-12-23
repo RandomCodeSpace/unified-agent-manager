@@ -70,14 +70,6 @@ type webProvider struct {
 	// without mu held, and ensureStarted waits for it.
 	starting *cliStart
 	// The flags Capabilities reads are atomic so it never takes p.mu.
-	// sendAll is the owner's choice to leave the CLI's own tool and skill
-	// lists as they are (SetToolsOnDemand(false)), and describedSkills
-	// whether the running CLI was started that way: it fixes its skill list
-	// when it starts.
-	sendAll, describedSkills atomic.Bool
-	// programs is the owner's choice to let the model call tools from a
-	// program (SetToolPrograms).
-	programs atomic.Bool
 	// rejected is GitHub's reason for refusing the sign-in the CLI still
 	// reports (checkSignIn); nil while none was refused.
 	rejected atomic.Pointer[string]
@@ -126,14 +118,12 @@ type webProvider struct {
 	// session offers it again even after the server reconnected.
 	mcpSignIns sync.Map
 	// customMu guards custom, the owner's custom models, subagent, the
-	// models subagents may use (empty for any), githubMCP, whether
-	// sessions start the built-in GitHub MCP server, and gitRules and
-	// coauthor (git_rules.go); it is never held with mu.
-	customMu  sync.Mutex
-	custom    []agentapi.CustomModel
-	githubMCP bool
-	gitRules  string
-	coauthor  bool
+	// models subagents may use (empty for any), and gitRules and coauthor
+	// (git_rules.go); it is never held with mu.
+	customMu sync.Mutex
+	custom   []agentapi.CustomModel
+	gitRules string
+	coauthor bool
 	// quotaMu guards live, the quota snapshots by type from the latest model
 	// call's response since this CLI started. account.getQuota keeps
 	// returning what the CLI read at sign-in, so these supersede it. It also
@@ -150,12 +140,7 @@ type webProvider struct {
 
 // NewWebProvider returns the Copilot integration for the web service.
 func NewWebProvider() agentapi.Provider {
-	var p *webProvider
-	p = newWebProvider(func() (sdkClient, error) {
-		all := p.sendAll.Load()
-		p.describedSkills.Store(all)
-		return newSDKClientListing(!all)
-	}, webPingInterval)
+	p := newWebProvider(newSDKClient, webPingInterval)
 	p.installedCLI = installedCLI
 	return p
 }
@@ -177,7 +162,7 @@ func (p *webProvider) Capabilities() agentapi.Capabilities {
 	if d := p.decisions.Load(); d != nil {
 		decisionModel, decisionWhy, decisionModels = d.model, d.why, d.models
 	}
-	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, DirectoryGrants: true, Questions: true, Plan: true, History: true, Fork: true, Rewind: true, SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: true, HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, GitHubMCP: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
+	return agentapi.Capabilities{DecisionModel: decisionModel, DecisionUnavailable: decisionWhy, DecisionModels: decisionModels, Cancel: true, ExecutionModes: true, Permissions: true, DirectoryGrants: true, Questions: true, Plan: true, History: true, Fork: true, Rewind: true, SessionDiff: true, SessionDiffNeedsTracking: true, ContextSize: true, ContextBreakdown: true, Usage: true, Aside: true, UsageMetrics: true, Titles: true, Import: true, HostTools: true, Account: true, DeviceSignIn: true, MCP: true, CLIUpdate: true, CustomAgents: true, AssistedPermissions: refused == "", AssistedUnavailable: refused}
 }
 
 func (p *webProvider) Check(ctx context.Context) error {

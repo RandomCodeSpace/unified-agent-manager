@@ -1175,21 +1175,11 @@ type WebSettings struct {
 	// checked for the settle suggestion, one of SettleCheckMinutes; nil
 	// means DefaultSettleCheckMinutes.
 	SettleCheckMinutes *int `json:"settle_check_minutes,omitempty"`
-	// ToolsOnDemand, when false, gives every request the runtime's own lists
-	// of tool definitions and skill descriptions instead of keeping them out
-	// until the model searches for one; absent means on.
-	ToolsOnDemand *bool `json:"tools_on_demand,omitempty"`
 	// CompactionThreshold is the share of the context, in percent, at which
 	// a Task's conversation starts compacting, MinCompactionThreshold to
 	// MaxCompactionThreshold; nil means the provider default
 	// (DefaultCompactionThreshold).
 	CompactionThreshold *int `json:"compact_threshold,omitempty"`
-	// GitHubMCP lets Tasks start the provider's built-in GitHub MCP server.
-	// Off when absent.
-	GitHubMCP bool `json:"github_mcp,omitempty"`
-	// ToolPrograms lets agents call tools from a short program (the
-	// provider's programmatic tool calling). Off when absent.
-	ToolPrograms bool `json:"tool_programs,omitempty"`
 	// CheckGate runs a Project's check command after a turn that edited
 	// files and sends a failure back to the agent. Off when absent.
 	CheckGate bool `json:"check_gate,omitempty"`
@@ -1207,14 +1197,6 @@ type WebSettings struct {
 	// SecretInput sends password prompts of agents' commands to the owner and
 	// gives Threads the uam_run_with_secret tool. Off when absent.
 	SecretInput bool `json:"secret_input,omitempty"`
-	// RepoTool gives Threads the read-only uam_repo tool. Off when absent.
-	RepoTool bool `json:"repo_tool,omitempty"`
-	// CheckDigest adds a short digest to a check command's output that was
-	// saved to a file for being too large. Off when absent.
-	CheckDigest bool `json:"check_digest,omitempty"`
-	// UAMToolsOnDemand loads the rarely used uam tools through the provider's
-	// tool search instead of sending them with every request. Off when absent.
-	UAMToolsOnDemand bool `json:"uam_tools_on_demand,omitempty"`
 	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
 	// (ci_loop.go). Off when absent.
 	CIFixLoop bool `json:"ci_fix_loop,omitempty"`
@@ -1265,11 +1247,10 @@ type WebSettings struct {
 	OutputStyle  string           `json:"output_style,omitempty"`
 	// CoAuthor is the co-author trailer of agents' commits. Off when absent.
 	CoAuthor WebCoAuthor `json:"coauthor,omitzero"`
-	// WorktreesDir is a folder earlier versions put Thread worktrees in,
-	// still listed; new worktrees do not go there.
-	WorktreesDir string `json:"worktrees_dir,omitempty"`
-	// WorktreeRoots are the folders WorktreesDir named before it last
-	// changed; the worktrees left there are still listed.
+	// WorktreesDir is the folder earlier versions put Thread worktrees in,
+	// and WorktreeRoots the ones it named before; the worktrees left there
+	// are still listed. Nothing sets either any more.
+	WorktreesDir  string   `json:"worktrees_dir,omitempty"`
 	WorktreeRoots []string `json:"worktree_roots,omitempty"`
 	// BranchPrefix starts the names of the branches uam makes for Threads;
 	// nil means DefaultBranchPrefix, "" no prefix.
@@ -1586,9 +1567,10 @@ type webSettingsAlias WebSettings
 
 var knownWebSettingsFields = knownKeys[WebSettings](
 	// The per-purpose Utility limits, the removed planner's switch (ADR 0007),
-	// the removed draw.io editor's setting and the removed subagent model
-	// allowlist.
+	// the removed draw.io editor's setting, the removed subagent model
+	// allowlist and the tool settings that now have one fixed value.
 	"utility_purpose_limits", "planner", "drawio", "subagent_models",
+	"tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp",
 )
 
 func (w WebSettings) MarshalJSON() ([]byte, error) {

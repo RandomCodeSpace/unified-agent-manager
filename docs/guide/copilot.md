@@ -211,10 +211,11 @@ Threads use the MCP servers in the service user's Copilot CLI
 configuration. UAM doesn't add or edit servers. Configure them with
 Copilot on the service host. A **Command** server runs as the UAM host user.
 
-Settings no longer shows UAM's tool switches: tools and skills on demand,
-tool programs, the [[guide/agents-and-automation#Repository tool|repository tool]],
-summaries of large checks, UAM tools on demand and the built-in GitHub
-server. Each keeps its saved value and still applies.
+An agent sees the names of MCP tools, skills and UAM's less used tools, and
+loads one when it needs it. Their descriptions stay out of every other
+request. When a test, build or lint command prints more than 8 KiB, the
+agent also gets its exit code, counts and first failures. Copilot's built-in
+GitHub server starts off. Turn it on for one Thread as described below.
 
 For one Thread, open **… → MCP servers…**. Use **Show tools** to check
 availability or **Restart** on a failed server. Per-Thread switches last

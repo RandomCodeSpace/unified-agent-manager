@@ -34,52 +34,22 @@ func mcpStatus(s rpc.MCPServerStatus) string {
 	return cmp.Or(mcpStatuses[s], string(s))
 }
 
-// githubMCPServer is the CLI's built-in GitHub MCP server. Sessions start it
-// only while the owner turns it on: connecting it took over a second of every
-// open and reopen on CLI 1.0.93.
+// githubMCPServer is the CLI's built-in GitHub MCP server. Sessions open
+// with it off: connecting it took over a second of every open and reopen on
+// CLI 1.0.93. A Thread's MCP dialog turns it on for that Thread.
 const githubMCPServer = "github-mcp-server"
 
-// SetGitHubMCP turns the built-in GitHub MCP server on or off for sessions
-// opened or resumed afterwards, and in the open ones through the session's
-// own switch, which their Task's MCP dialog also turns.
-func (p *webProvider) SetGitHubMCP(on bool) {
-	p.customMu.Lock()
-	changed := p.githubMCP != on
-	p.githubMCP = on
-	p.customMu.Unlock()
-	if !changed {
-		return
-	}
-	p.mu.Lock()
-	convs := slices.Collect(maps.Keys(p.convs))
-	p.mu.Unlock()
-	for _, c := range convs {
-		go c.syncGitHubMCP(context.Background())
-	}
-}
+// disabledMCPServers lists the servers a session opens without.
+var disabledMCPServers = []string{githubMCPServer}
 
-// disabledMCPServers lists the servers a session opened now leaves off.
-func (p *webProvider) disabledMCPServers() []string {
-	p.customMu.Lock()
-	defer p.customMu.Unlock()
-	if p.githubMCP {
-		return nil
-	}
-	return []string{githubMCPServer}
-}
-
-// syncGitHubMCP turns the server in c on or off as the setting is when it
-// runs, after any earlier switch of c ended. mcpSwitchTimeout bounds it, not
-// ctx's cancellation.
-func (c *conversation) syncGitHubMCP(ctx context.Context) {
-	defer log.Recover("copilot github mcp sync", &c.mu, &c.p.mu)
+// turnOffGitHubMCP turns the server off in c again. mcpSwitchTimeout bounds
+// it, not ctx's cancellation.
+func (c *conversation) turnOffGitHubMCP(ctx context.Context) {
+	defer log.Recover("copilot github mcp switch", &c.mu, &c.p.mu)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mcpSwitchTimeout)
 	defer cancel()
-	c.githubSwitch.Lock()
-	defer c.githubSwitch.Unlock()
-	on := len(c.p.disabledMCPServers()) == 0
-	if err := c.SetMCPServerEnabled(ctx, githubMCPServer, on); err != nil && !errors.Is(err, agentapi.ErrClosed) {
-		log.Warn("switch copilot github mcp server failed", "conversation", c.id, "on", on, "error", err)
+	if err := c.SetMCPServerEnabled(ctx, githubMCPServer, false); err != nil && !errors.Is(err, agentapi.ErrClosed) {
+		log.Warn("switch copilot github mcp server failed", "conversation", c.id, "error", err)
 	}
 }
 

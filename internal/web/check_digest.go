@@ -14,8 +14,8 @@ import (
 // A check command (commandChecks) that prints more than the provider's
 // tool-output cap reaches the model as a saved file and a 500-character
 // preview, so the model spends further calls finding out how the check came
-// out. With the owner's setting on, the result also carries a digest: the
-// exit code, the counts and the first failing lines.
+// out. So the result also carries a digest: the exit code, the counts and the
+// first failing lines.
 // See docs/guide/copilot.md "MCP servers".
 const (
 	// digestLines bounds the failing lines a digest quotes, digestLineLen
@@ -37,13 +37,10 @@ var (
 )
 
 // checkDigest is the Tasks' ToolHooks.Digest: a digest for a shell command
-// that runs a check, "" for anything else and while the setting is off.
-func (m *Manager) checkDigest(_ context.Context, use agentapi.ToolUse, exit *int, output func() string) string {
-	m.mu.Lock()
-	on := m.settings.CheckDigest
-	m.mu.Unlock()
+// that runs a check, "" for anything else.
+func checkDigest(_ context.Context, use agentapi.ToolUse, exit *int, output func() string) string {
 	command, _ := use.Args["command"].(string)
-	if !on || !commandTools[strings.ToLower(use.Tool)] || commandChecks(command) == nil {
+	if !commandTools[strings.ToLower(use.Tool)] || commandChecks(command) == nil {
 		return ""
 	}
 	return checkDigestOf(output(), exit)

@@ -17,7 +17,7 @@ const row = (project: string, slug: string, size: number, rest: Partial<Worktree
 });
 
 /** `dir` is Settings' folder for new worktrees, absent for the default. */
-export function worktreesMock(dir: () => string | undefined = () => undefined) {
+export function worktreesMock() {
   const low = new URLSearchParams(window.location.search).get('disk') === 'low';
   const disk: DiskInfo = low
     ? { total_bytes: 387 * GB, free_bytes: 31 * GB, low: true }
@@ -76,7 +76,7 @@ export function worktreesMock(dir: () => string | undefined = () => undefined) {
     disk,
     route(method: string, path: string, body: Record<string, unknown>): Response | null {
       if (path === '/api/worktrees' && method === 'GET') {
-        const list: Worktrees = { root: dir() ?? ROOT, default_root: ROOT, disk, worktrees: rows, removed };
+        const list: Worktrees = { root: ROOT, default_root: ROOT, disk, worktrees: rows, removed };
         return new Response(JSON.stringify(list), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       if (path === '/api/worktrees/remove' && method === 'POST') {

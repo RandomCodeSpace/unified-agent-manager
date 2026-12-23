@@ -214,18 +214,25 @@ func TestWebTaskDefaultsRoundTripAndLoadClean(t *testing.T) {
 	}
 }
 
-// The removed planner's switch, draw.io editor setting and subagent model
-// allowlist of earlier versions are no longer settings: a file that has them
-// still loads, and the next save drops the keys.
+// The removed planner's switch, draw.io editor setting, subagent model
+// allowlist and tool settings of earlier versions are no longer settings: a
+// file that has them still loads, and the next save drops the keys. The
+// folder of earlier worktrees stays.
 func TestRetiredWebSettingsDropOnSave(t *testing.T) {
 	s := openTestStore(t)
-	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true},"subagent_models":{"copilot":["a"]}}`)
+	writeLegacyV4State(t, s, `,"web_settings":{"planner":true,"drawio":{"origin":"https://embed.diagrams.net","enabled":true},"subagent_models":{"copilot":["a"]},"tools_on_demand":false,"uam_tools_on_demand":true,"tool_programs":true,"repo_tool":true,"check_digest":true,"github_mcp":true,"worktrees_dir":"/old/trees"}`)
 	_, err := s.Load()
 	ok(t, err)
 	ok(t, s.Update(func(cfg *Config) error { cfg.WebSettings.SendDefault = WebSendQueue; return nil }))
 	data, err := os.ReadFile(s.Path())
-	if err != nil || strings.Contains(string(data), `"planner"`) || strings.Contains(string(data), `"drawio"`) || strings.Contains(string(data), `"subagent_models"`) || string(webSettingsMap(t, s.Path())["send_default"]) != `"queue"` {
+	settings := webSettingsMap(t, s.Path())
+	if err != nil || string(settings["send_default"]) != `"queue"` || string(settings["worktrees_dir"]) != `"/old/trees"` {
 		t.Fatalf("settings after save: %s, %v", data, err)
+	}
+	for _, key := range []string{"planner", "drawio", "subagent_models", "tools_on_demand", "uam_tools_on_demand", "tool_programs", "repo_tool", "check_digest", "github_mcp"} {
+		if _, kept := settings[key]; kept {
+			t.Errorf("the save kept %s: %s", key, data)
+		}
 	}
 }
 

@@ -754,12 +754,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "default_project_dir must be a string")
 				return
 			}
-		case "worktrees_dir":
-			patch.WorktreesDir = new(string)
-			if string(raw) == "null" || json.Unmarshal(raw, patch.WorktreesDir) != nil {
-				writeError(w, http.StatusBadRequest, "worktrees_dir must be a string")
-				return
-			}
 		case "branch_prefix":
 			patch.BranchPrefix = new(string)
 			if string(raw) == "null" || json.Unmarshal(raw, patch.BranchPrefix) != nil {
@@ -918,12 +912,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "gitlab_mr_prompt must be a string")
 				return
 			}
-		case "github_mcp":
-			patch.GitHubMCP = new(bool)
-			if json.Unmarshal(raw, patch.GitHubMCP) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "github_mcp must be true or false")
-				return
-			}
 		case "thread_messages":
 			patch.ThreadMessages = new(bool)
 			if json.Unmarshal(raw, patch.ThreadMessages) != nil || string(raw) == "null" {
@@ -1038,34 +1026,10 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "backups must be true or false")
 				return
 			}
-		case "tool_programs":
-			patch.ToolPrograms = new(bool)
-			if json.Unmarshal(raw, patch.ToolPrograms) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "tool_programs must be true or false")
-				return
-			}
-		case "repo_tool":
-			patch.RepoTool = new(bool)
-			if json.Unmarshal(raw, patch.RepoTool) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "repo_tool must be true or false")
-				return
-			}
 		case "secret_input":
 			patch.SecretInput = new(bool)
 			if json.Unmarshal(raw, patch.SecretInput) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "secret_input must be true or false")
-				return
-			}
-		case "check_digest":
-			patch.CheckDigest = new(bool)
-			if json.Unmarshal(raw, patch.CheckDigest) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "check_digest must be true or false")
-				return
-			}
-		case "uam_tools_on_demand":
-			patch.UAMToolsOnDemand = new(bool)
-			if json.Unmarshal(raw, patch.UAMToolsOnDemand) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "uam_tools_on_demand must be true or false")
 				return
 			}
 		case "provider_icons":
@@ -1078,12 +1042,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			patch.HandoffEvidence = new(bool)
 			if json.Unmarshal(raw, patch.HandoffEvidence) != nil || string(raw) == "null" {
 				writeError(w, http.StatusBadRequest, "handoff_evidence must be true or false")
-				return
-			}
-		case "tools_on_demand":
-			patch.ToolsOnDemand = new(bool)
-			if json.Unmarshal(raw, patch.ToolsOnDemand) != nil || string(raw) == "null" {
-				writeError(w, http.StatusBadRequest, "tools_on_demand must be true or false")
 				return
 			}
 		case "task_defaults":

@@ -62,15 +62,6 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		seen: map[string]bool{}, watch: map[string]time.Time{},
 		reportEmptyTasks: req.ConversationID != "",
 	}
-	// Without the tool search nothing would load an on-demand tool, and the
-	// CLI left to itself still defers past 30 tools.
-	sendAll := p.sendAll.Load()
-	if sendAll {
-		req.Tools = slices.Clone(req.Tools)
-		for i := range req.Tools {
-			req.Tools[i].OnDemand = false
-		}
-	}
 	gate, uamTools, err := sessionTools(req.SessionID, req.ValidateFile, req.Tools, req.CallTool)
 	if err != nil {
 		return nil, err
@@ -97,18 +88,11 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		return &rpc.PermissionDecisionNoResult{}, nil
 	}
 	compaction := infiniteSessions(req.CompactionThreshold)
-	disabled := p.disabledMCPServers()
 	rules, coauthor := p.git()
 	system := taskSystem + "\n\n" + rules
 	skills := p.discoverSkills(ctx, req)
 	skillsOff := disabledSkills(skills, req)
-	tools, search, programs := uamTools, toolSearch(), p.toolPrograms()
-	if !p.describedSkills.Load() {
-		tools = slices.Concat(uamTools, skillSearch(skills, skillsOff))
-	}
-	if sendAll {
-		search = nil
-	}
+	tools := slices.Concat(uamTools, skillSearch(skills, skillsOff))
 	if req.Instructions != "" {
 		system += "\n\n" + req.Instructions
 	}
@@ -141,7 +125,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 				Models:          models,
 			},
 			GitHub:        copilot.SessionGitHubOptions{Capi: capi},
-			Tools:         copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search, ProgrammaticToolCalling: programs},
+			Tools:         copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: toolSearch()},
 			SystemMessage: systemMessage(system, req.OutputStyle),
 			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
@@ -162,7 +146,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			// hooks. The owner turned it on for web Tasks (#176).
 			EnableConfigDiscovery: copilot.Bool(true),
 			Skills:                copilot.SessionSkillOptions{Directories: req.SkillDirectories, DisabledSkills: skillsOff},
-			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabled},
+			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabledMCPServers},
 			State:                 copilot.SessionStateOptions{InfiniteSessions: compaction},
 			Experiments:           experiments,
 		})
@@ -171,7 +155,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		sess, err = client.ResumeSession(ctx, req.ConversationID, &copilot.ResumeSessionOptions{
 			WorkingDirectory: req.Workdir,
 			Inference:        copilot.SessionInferenceOptions{Providers: providers, Models: models},
-			Tools:            copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: search, ProgrammaticToolCalling: programs},
+			Tools:            copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: toolSearch()},
 			SystemMessage:    systemMessage(system, req.OutputStyle),
 			Git:              copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
 			Events:           copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
@@ -199,7 +183,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			// Resumed Tasks discover the same configuration as new ones.
 			EnableConfigDiscovery: copilot.Bool(true),
 			Skills:                copilot.SessionSkillOptions{Directories: req.SkillDirectories, DisabledSkills: skillsOff},
-			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabled},
+			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabledMCPServers},
 			State:                 copilot.SessionStateOptions{InfiniteSessions: compaction},
 			Experiments:           experiments,
 		})
@@ -277,11 +261,10 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 			return nil, err
 		}
 	}
-	// SetGitHubMCP does not see a session it changes during the open. The
-	// open after the owner applies current settings turns the server back
-	// to the saved setting, ending the Thread's own switch.
-	if req.ApplyMCPSettings || !slices.Equal(p.disabledMCPServers(), disabled) {
-		go c.syncGitHubMCP(ctx)
+	// The open after the owner applies current settings turns the GitHub
+	// server off again, ending the Thread's own switch.
+	if req.ApplyMCPSettings {
+		go c.turnOffGitHubMCP(ctx)
 	}
 	// The first proof waits for the runtime to start its tools, which
 	// includes connecting the built-in GitHub MCP server when it is on (over
