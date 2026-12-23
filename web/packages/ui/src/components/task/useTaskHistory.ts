@@ -23,7 +23,7 @@ import { editing } from '../../lib/overlays';
 import { mainCall, parentMap } from '../../lib/subagents';
 import { transcriptWindowStart, windowInteractions } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
-import { findTurn, onTurnTarget, takeTurnTarget, turnTarget } from '../../lib/turnTarget';
+import { findTurn, onTurnTarget, takeTurnTarget, turnPage, turnTarget } from '../../lib/turnTarget';
 import { type Action, type HistoryRequest } from '../../state';
 import { historyRow, placeOf, showPlace, type Place } from '../HistoryAnchor';
 import { EXIT_MS, FLASH_MS } from '../ui/collapse';
@@ -620,12 +620,13 @@ export function useTaskHistory({
 
   /**
    * Goes to the turn a search hit names. While its message is not in the window it reads one page towards it, and the
-   * render with that page goes on; so does the one with a newer snapshot, which drops the pages read. A turn the
-   * conversation does not hold leaves the view where it is.
+   * render with that page goes on; so does the one with a newer snapshot, which drops the pages read. A search that read
+   * pages in vain ends at the place nearest to the turn; without any, the view stays where it is.
    */
   const goToTurn = useEffectEvent(async (current: () => boolean) => {
     returning.current = undefined;
     if (towards) {
+      turnPage(session.id, towards);
       const page = await loadEarlier(
         towards === 'older' ? session.history_before : session.history_after,
         true,
@@ -635,6 +636,7 @@ export function useTaskHistory({
     }
     takeTurnTarget(session.id);
     if (sought?.id) await jumpToReply(sought.id);
+    else if (sought?.near) await locate(sought.near);
   });
   const ready = active && hydrated && session.history !== 'loading' && !historyRequest?.loading;
   useEffect(() => {
@@ -645,6 +647,17 @@ export function useTaskHistory({
       current = false;
     };
   }, [target, ready, session.items]);
+  // A turn not reached when the reader leaves is not gone to at a later visit. A development render that only mounts the
+  // Thread twice does not leave it.
+  const here = useRef(false);
+  useEffect(() => {
+    const id = session.id;
+    here.current = true;
+    return () => {
+      here.current = false;
+      window.setTimeout(() => here.current || takeTurnTarget(id));
+    };
+  }, [session.id]);
 
   /**
    * "Jump to where you stopped": scroll to the first of `ids` on screen, its own row or the folded

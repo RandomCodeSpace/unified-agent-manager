@@ -1892,11 +1892,15 @@ export function install(): {
                 .map((i) => i.kind)
                 .lastIndexOf('user');
               const next = main.findIndex((i, n) => n > here && i.kind === 'user');
+              const asked = main[own]?.text ?? '';
               return [
                 {
                   thread_id: t.id,
                   ...(own >= 0 && {
-                    turn: { message: main[own].text!.slice(0, 200), ended_at: main.at(next < 0 ? -1 : next - 1)!.time },
+                    turn: {
+                      message: asked.length > 200 ? `${asked.slice(0, 200)}…` : asked,
+                      ended_at: main.at(next < 0 ? -1 : next - 1)!.time,
+                    },
                   }),
                   snippet: [
                     { text: (start ? '…' : '') + text.slice(start, at) },
