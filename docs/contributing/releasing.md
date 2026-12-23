@@ -154,11 +154,13 @@ the tag and ancestry, validates the GoReleaser configuration, rebuilds and
 compares the tagged bundle, and runs govulncheck. A source commit without one (a
 run still going, or an unmerged alpha or beta source) runs the whole CI first.
 
-Require the `ci` job alongside CodeQL in branch protection. It needs every other
-job and fails when one failed or was cancelled, or was skipped although the
-`changes` outputs say it was needed, so a failed dependency cannot hide behind a
-skipped downstream job. The other jobs cannot be required by name, because most
-changes skip some of them. Coverage
+`main` requires three checks: the `ci` job of `ci.yml`, CodeQL and Socket
+Security. The last two are not workflows in this repository: CodeQL runs from
+GitHub's default code scanning setup and Socket Security is a GitHub App. The
+`ci` job needs every other job of its workflow and fails when one failed or was
+cancelled, or was skipped although the `changes` outputs say it was needed, so
+a failed dependency cannot hide behind a skipped downstream job. The other jobs
+cannot be required by name, because most changes skip some of them. Coverage
 thresholds are floors, not a guarantee that the percentage can never decrease.
 
 ## Merging
