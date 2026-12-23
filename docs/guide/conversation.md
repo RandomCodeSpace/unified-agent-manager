@@ -531,7 +531,9 @@ record. A note from an earlier turn does not count. The turn's end line
 says **1 claim contradicted** in red. Open the details to see each
 contradiction and inspect its call, subagent or reason. Expand **claims
 have no record in this turn** there for unsupported statements. They may
-describe earlier work. Silence alone does not verify a reply.
+describe earlier work. When a subagent of the turn has calls that UAM can
+no longer read, as in a very long Thread, a claim without a record gets no
+mark. Silence alone does not verify a reply.
 
 ## Finish evidence
 

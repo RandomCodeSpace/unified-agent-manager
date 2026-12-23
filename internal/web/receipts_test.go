@@ -309,6 +309,66 @@ func TestReceiptsSearchTheRecordOutsideTheServiceLock(t *testing.T) {
 	}
 }
 
+// A claim that only a subagent's calls could show has no mark when those
+// calls cannot all be read.
+func TestReceiptsOfSubagentsOutOfReach(t *testing.T) {
+	t.Parallel()
+	edit := func(id, path string) agentapi.Item {
+		return agentapi.Item{ID: id, AgentID: "a1", Kind: agentapi.ItemTool, Time: time.Now(), Tool: &agentapi.ToolCall{Name: "edit", Status: agentapi.ToolCompleted, Input: `{"path":"` + path + `"}`}}
+	}
+	turn := receiptCase{
+		Reply:      "I updated `a.go` and `b.go`, and ran `make lint`.",
+		Items:      []agentapi.Item{{ID: "t1", Kind: agentapi.ItemTool, Time: time.Now(), Tool: &agentapi.ToolCall{Name: "task", Status: agentapi.ToolCompleted}}},
+		Subagents:  []agentapi.Subagent{{ID: "a1", Name: "worker", ParentToolCallID: "t1"}},
+		AgentItems: []agentapi.Item{edit("e1", "a.go")},
+	}
+	unrecorded := func(m *Manager, id string) []string {
+		t.Helper()
+		got, err := m.Receipts(t.Context(), id, []string{"r1"})
+		noErr(t, err)
+		r, ok := got["r1"]
+		if !ok || len(r.Contradicted) > 0 {
+			t.Fatalf("receipts = %+v", got)
+		}
+		return receiptTexts(r.Unrecorded)
+	}
+	want := []string{"path | b.go | not changed by the main agent · 1 subagent ran |  | ", "command | make lint | not run by the main agent · 1 subagent ran |  | "}
+
+	m, prov, _ := newTestManager(t)
+	sum, conv := createSession(t, m, prov)
+	for i := range maxItems + 50 {
+		conv.EmitItem(agentapi.Item{ID: fmt.Sprintf("old-%d", i), Kind: agentapi.ItemAssistant, Text: "old", Time: time.Now()})
+	}
+	playTurn(conv, turn, "r1")
+	if got := unrecorded(m, sum.ID); !slices.Equal(got, want) {
+		t.Fatalf("a turn held whole in a long Thread = %q", got)
+	}
+	for i := range maxSubagents {
+		conv.EmitSubagent(agentapi.Subagent{ID: fmt.Sprintf("later-%d", i), Status: agentapi.SubagentCompleted, ParentToolCallID: fmt.Sprintf("call-%d", i)})
+	}
+	if got := unrecorded(m, sum.ID); len(got) != 0 {
+		t.Fatalf("a forgotten subagent = %q", got)
+	}
+
+	record := func(later int) agentapi.History {
+		items := slices.Concat([]agentapi.Item{{ID: "u1", Kind: agentapi.ItemUser, Text: "go on"}}, turn.Items, turn.AgentItems)
+		for i := range later {
+			items = append(items, agentapi.Item{ID: fmt.Sprintf("s-%d", i), AgentID: "a1", Kind: agentapi.ItemAssistant, Text: "on it"})
+		}
+		sa := turn.Subagents[0]
+		sa.Status = agentapi.SubagentCompleted
+		return agentapi.History{Items: append(items, agentapi.Item{ID: "r1", Kind: agentapi.ItemAssistant, Text: turn.Reply}), Subagents: []agentapi.Subagent{sa}}
+	}
+	m, _, _, sum = archivedTask(t, record(10), true)
+	if got := unrecorded(m, sum.ID); !slices.Equal(got, want) {
+		t.Fatalf("a transcript read whole = %q", got)
+	}
+	m, _, _, sum = archivedTask(t, record(archiveWindowItems), true)
+	if got := unrecorded(m, sum.ID); len(got) != 0 {
+		t.Fatalf("a transcript read in part = %q", got)
+	}
+}
+
 func TestCutTurn(t *testing.T) {
 	t.Parallel()
 	failed := shellRun("make lint", 2, "")

@@ -945,6 +945,8 @@ type SubagentDetail struct {
 	Seq      uint64            `json:"seq"`
 	Subagent agentapi.Subagent `json:"subagent"`
 	Items    []agentapi.Item   `json:"items"`
+	// whole says Items are the transcript from its first item.
+	whole bool
 }
 
 // Submission is the recorded outcome of one prompt request.

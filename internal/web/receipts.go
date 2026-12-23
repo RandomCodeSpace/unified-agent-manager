@@ -626,6 +626,7 @@ func (m *Manager) turnReceipts(ctx context.Context, s *webSession, t claimTurn) 
 	}
 	record, reported := m.recordOfTurn(s, t.items), childClaims(t.notices)
 	var agents *turnRecord
+	whole := true
 	judged := make([]judgement, len(claims))
 	for i, c := range claims {
 		j := record.judge(c)
@@ -636,10 +637,14 @@ func (m *Manager) turnReceipts(ctx context.Context, s *webSession, t claimTurn) 
 				j.verdict = borneOut
 			} else if record.subagents > 0 {
 				if agents == nil {
-					agents = m.recordOfTurn(s, m.turnAgentItems(ctx, s, t.items))
+					var items []agentapi.Item
+					items, whole = m.turnAgentItems(ctx, s, t.items)
+					agents = m.recordOfTurn(s, items)
 				}
 				if by := agents.judge(c); by.verdict != notShown {
 					j = by
+				} else if !whole {
+					j.verdict = borneOut
 				}
 			}
 		}
@@ -680,34 +685,38 @@ func (m *Manager) named(s *webSession, r Receipt) Receipt {
 }
 
 // turnAgentItems are the calls of the subagents that the turn's items
-// started, and of the ones those spawned. A transcript that cannot be read
-// is no evidence.
-func (m *Manager) turnAgentItems(ctx context.Context, s *webSession, turn []agentapi.Item) []agentapi.Item {
+// started, and of the ones those spawned. whole is false when some of those
+// calls are out of reach: a long Thread forgets its oldest subagents, and a
+// transcript can be held in part or be unreadable.
+func (m *Manager) turnAgentItems(ctx context.Context, s *webSession, turn []agentapi.Item) (out []agentapi.Item, whole bool) {
 	calls := map[string]bool{}
 	for _, it := range turn {
 		calls[it.ID] = true
 	}
 	m.mu.Lock()
-	in := map[string]bool{}
+	in, spawned := map[string]bool{}, map[string]bool{}
 	var ids []string
 	for grown := true; grown; {
 		grown = false
 		for _, sa := range s.subagents {
 			if !in[sa.ID] && (sa.ParentAgentID == "" && calls[sa.ParentToolCallID] || in[sa.ParentAgentID]) {
-				in[sa.ID], grown = true, true
+				in[sa.ID], spawned[sa.ParentToolCallID], grown = true, true, true
 				ids = append(ids, sa.ID)
 			}
 		}
 	}
 	m.mu.Unlock()
-	var out []agentapi.Item
+	whole = true
 	for _, id := range ids {
-		if d, err := m.subagent(ctx, s.id, id); err == nil {
-			out = append(out, d.Items...)
-		}
+		d, err := m.subagent(ctx, s.id, id)
+		out, whole = append(out, d.Items...), whole && err == nil && d.whole
 	}
 	slices.SortStableFunc(out, func(a, b agentapi.Item) int { return a.Time.Compare(b.Time) })
-	return out
+	// A task call that failed before a subagent started spawned nothing.
+	forgotten := func(it agentapi.Item) bool {
+		return it.Tool != nil && strings.EqualFold(it.Tool.Name, subagentTool) && it.Tool.Status != agentapi.ToolFailed && !spawned[it.ID]
+	}
+	return out, whole && !slices.ContainsFunc(turn, forgotten) && !slices.ContainsFunc(out, forgotten)
 }
 
 func (s *Server) handleReceipts(w http.ResponseWriter, r *http.Request) {
