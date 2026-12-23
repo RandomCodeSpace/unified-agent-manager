@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -45,6 +46,29 @@ func TestAFailedWriteKeepsTheOldFile(t *testing.T) {
 		t.Fatalf("err = %v, want fill's", err)
 	}
 	wantFile(t, path, "old", 0o600)
+}
+
+func TestFailWritesFailsOnlyItsFolder(t *testing.T) {
+	path, other := filepath.Join(t.TempDir(), "state"), filepath.Join(t.TempDir(), "state")
+	for _, p := range []string{path, other} {
+		if err := Write(p, "state.tmp.*", []byte("old")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := FailWrites(filepath.Dir(path), syscall.ENOSPC)
+	defer end()
+	if err := Write(path, "state.tmp.*", []byte("new")); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("err = %v, want no space", err)
+	}
+	wantFile(t, path, "old", 0o600)
+	if err := Write(other, "state.tmp.*", []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	end()
+	if err := Write(path, "state.tmp.*", []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	wantFile(t, path, "new", 0o600)
 }
 
 func TestCreateKeepsAFileThatExists(t *testing.T) {

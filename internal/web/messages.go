@@ -519,6 +519,21 @@ func (m *Manager) peerEndLocked(from *store.TurnPeer, status, detail string) {
 	m.setPairLocked(p)
 }
 
+// peerWaitsAgainLocked undoes a peerEndLocked of from's message, whose pair
+// was was before it. The caller holds mu.
+func (m *Manager) peerWaitsAgainLocked(from *store.TurnPeer, was store.WebMessagePair) {
+	p, ok := m.pairs[from.Pair]
+	is := func(x store.WebPeerMessage) bool { return x.ID == from.Message }
+	i, j := slices.IndexFunc(p.Messages, is), slices.IndexFunc(was.Messages, is)
+	if !ok || i < 0 || j < 0 || p.EndedThrough != was.EndedThrough || p.Messages[i].Status == was.Messages[j].Status {
+		return
+	}
+	p.Messages = slices.Clone(p.Messages)
+	p.Messages[i] = was.Messages[j]
+	p.Used += min(was.Used, refund(was, was.Messages[j]))
+	m.setPairLocked(p)
+}
+
 // peerStatusLocked moves a message on without ending it. The caller holds
 // mu.
 func (m *Manager) peerStatusLocked(from *store.TurnPeer, status, detail string) {

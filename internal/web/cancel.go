@@ -42,7 +42,9 @@ func (m *Manager) Cancel(id string) (SessionSummary, error) {
 // goes on without it, so an operation stuck in the provider (a send, a
 // steer, an answer) cannot hold it. That is safe: what Stop changes is
 // guarded by m.mu, and those operations check the state again under m.mu
-// once their provider call returns.
+// once their provider call returns. It does not wait for an agent that starts
+// for the Thread, or for a prompt with no turn yet: it ends that start, and
+// the prompt is held (stopStartLocked).
 func (m *Manager) cancelBecause(id, by, reason string) (SessionSummary, error) {
 	m.mu.Lock()
 	root := m.sessions[id]
@@ -113,11 +115,9 @@ func (m *Manager) ownerStopTreeLocked(root *webSession) *stopBranch {
 			}
 		}
 		if s != root && s.stage == StageActive && s.state() == StateStarting {
-			// A send reopening this child checks the sequence before dispatch.
-			s.stopSeq++
 			branch.opening = true
 		}
-		if s == root || branch.opening || len(branch.children) > 0 || m.waitsLocked(s) || s.retry != nil || s.stage == StageActive && s.conv != nil &&
+		if s == root || branch.opening || len(branch.children) > 0 || m.waitsLocked(s) || s.retry != nil || s.stage == StageActive && s.onWay() || s.stage == StageActive && s.conv != nil &&
 			(turnRunning(s.state()) || s.runningSubagents() > 0 || s.runningBackgroundTasks() > 0 || s.execution != nil && s.execution.Mode == "autopilot") {
 			return branch
 		}
@@ -154,8 +154,27 @@ func (m *Manager) stopBranch(branch *stopBranch, by, reason string) (bool, error
 	return did, errors.Join(failures...)
 }
 
+// onWay reports whether a prompt is on its way to s's agent and no turn runs
+// from it yet: one the owner sent, the queue's head, or what continues s after
+// a restart. The caller holds mu.
+func (s *webSession) onWay() bool {
+	return !turnRunning(s.state()) && (s.starting || s.queueSending != nil || s.resuming != nil)
+}
+
+// stopStartLocked ends the start of the agent for s, when one is under way:
+// the open returns errStoppedFirst. The caller holds mu.
+func (s *webSession) stopStartLocked() {
+	if s.stopOpen != nil {
+		s.stopOpen(errStoppedFirst)
+	}
+}
+
 func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool) (bool, error) {
-	locked := lockWithin(&s.op, stopOpWait)
+	m.mu.Lock()
+	early := s.onWay() || s.opening != nil
+	m.mu.Unlock()
+	// What sends or opens holds op until it ends, and this Stop ends it.
+	locked := !early && lockWithin(&s.op, stopOpWait)
 	m.mu.Lock()
 	if locked {
 		s.op.Unlock()
@@ -207,7 +226,8 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	// the queue it waits in is paused below, and it keeps its words. So is a
 	// failed turn that uam would try again.
 	waits := len(s.queue) > 0 && s.queue[0].CompactFirst && !s.queuePaused || m.waitsLocked(s) || s.retry != nil
-	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !waits && !setup {
+	onWay, opening := s.onWay(), s.opening != nil
+	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !waits && !setup && !onWay && !opening {
 		m.mu.Unlock()
 		return false, nil
 	}
@@ -218,7 +238,9 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	}
 	before := m.summaryLocked(s)
 	m.cancelRetryLocked(s, "")
-	if !foreground && !busy(state) {
+	s.stopStartLocked()
+	m.unmarkResumeLocked(s) // no continuation goes
+	if !foreground && (!busy(state) || opening && onWay) {
 		s.setBase(StateCancelled, reason)
 		s.stopCode = by
 	}

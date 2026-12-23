@@ -545,6 +545,8 @@ export interface ServiceStatus {
   /** Busy Threads a restart waits for or stops (bounded); `busy_total` holds the full count when > 0. */
   busy?: BusyThread[];
   busy_total?: number;
+  /** A backup or a restore runs, which a restart waits for unless it is forced. */
+  backup?: boolean;
 }
 
 /** A disk UAM writes to that is nearly full: what UAM keeps on it, and `broken` once saving is about to fail. */

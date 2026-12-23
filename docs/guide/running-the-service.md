@@ -190,8 +190,10 @@ alone, so it can ask for a look earlier.
 ## When Threads cannot be saved
 
 **Threads could not be saved** shows the cause. For a temporary error,
-such as a full disk, fix the problem and check that the warning clears
-after the next change. Until then, changes may be lost on restart.
+such as a full disk, fix the problem. UAM tries again after 30 seconds and
+with each change; check that the warning clears. Until then, changes may be
+lost on restart, and UAM starts no turn that it cannot save. If UAM started
+while the disk was full, the interrupted threads continue once it can save.
 
 If UAM moved a broken `sessions.json` to `sessions.json.bak.<number>`,
 saving stays disabled until restart. Preserve any new work separately.
@@ -269,6 +271,9 @@ you first only when a second time could do harm, such as sending,
 publishing, paying or deleting. It uses the Thread's existing permissions
 and can spend tokens or repeat side effects. Review any uncertain results.
 
+UAM continues one Thread after the other. If it stops again before it
+continued all of them, the next start continues the rest.
+
 When your last message did not reach the agent before the stop, UAM sends
 that message instead of a continuation. It tells the agent what the
 restart cut. A message UAM could not check waits for you.
@@ -307,7 +312,7 @@ or waiting, UAM lists them and asks how to proceed:
   the restart back until it finishes.
 - **Restart when idle** waits until no Thread has an active turn, pending
   answer or permission, queued prompt, running subagent or background work,
-  and no Copilot CLI update is installing. A Thread that only
+  no [[guide/backups|backup]] runs and no Copilot CLI update is installing. A Thread that only
   [[guide/threads#Threads that wait to start|waits to start]] does not hold
   the restart: it stays in its place and starts after it. While waiting, both
   Settings and the logo menu list what holds the restart back and offer

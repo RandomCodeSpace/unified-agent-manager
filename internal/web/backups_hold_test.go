@@ -144,6 +144,52 @@ func TestABackupSyncsItsFolder(t *testing.T) {
 	}
 }
 
+// A restart that waits until UAM is idle waits for a running backup too, also
+// one asked for before the backup began, and says so. It begins when the
+// backup ends, in whatever way. "Restart now" does not wait.
+func TestAPlannedRestartWaitsForTheBackup(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]error{"done": nil, "failed": errors.New("disk full")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newBackupEnv(t, true, nil)
+			ctx, err := e.m.startBackupJob("b", backup.KindExport)
+			noErr(t, err)
+			release := make(chan struct{})
+			e.m.goBackupJob("backup", "b", func() error {
+				select {
+				case <-release:
+					return end
+				case <-ctx.Done():
+					t.Error("the restart ended the backup")
+					return ctx.Err()
+				}
+			})
+			if st, err := e.m.RequestRestart(t.Context(), false); err != nil || st.Restart != restartPending || !st.Backup {
+				t.Errorf("restart during a backup = %+v, %v; want it to wait for the backup", st, err)
+			}
+			// The daemon looks again before it stops the service.
+			if stopped, _ := e.m.shutdownForRestart(t.Context(), false); stopped {
+				t.Fatal("the service stopped during the backup")
+			}
+			close(release)
+			waitUntilFor(t, 2*time.Second, "the restart", func() bool { return restartBegun(e.m.binary) })
+			if st := e.m.serviceStatus(); st.Backup {
+				t.Fatalf("status after the backup = %+v", st)
+			}
+		})
+	}
+	t.Run("now", func(t *testing.T) {
+		t.Parallel()
+		e := newBackupEnv(t, true, nil)
+		_, err := e.m.startBackupJob("b", backup.KindExport)
+		noErr(t, err)
+		if st, err := e.m.RequestRestart(t.Context(), true); err != nil || st.Restart != restartRestarting {
+			t.Fatalf("restart now = %+v, %v", st, err)
+		}
+	})
+}
+
 // A stop of the service ends a running backup and waits until its files are
 // put away, so no half-made one stays behind.
 func TestAStopWaitsForARunningBackup(t *testing.T) {

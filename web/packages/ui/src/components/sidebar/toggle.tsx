@@ -337,7 +337,9 @@ export function SidebarToggle({
         <>
           {settleItems.length > 0 && <ContextMenu.Separator />}
           <ContextMenu.Group>
-            <ContextMenu.Label className="pt-1 text-warning">{restartWaitCaption(busyTotal)}</ContextMenu.Label>
+            <ContextMenu.Label className="pt-1 text-warning">
+              {restartWaitCaption(busyTotal, service.backup)}
+            </ContextMenu.Label>
             <ContextMenu.Actions
               items={[
                 {

@@ -138,55 +138,56 @@ func (m *Manager) recordBranch(repo, branch string) {
 	if repo == "" || !store.ValidMadeBranch(branch) || strings.HasPrefix(branch, legacyBranchPrefix) {
 		return
 	}
-	add := func(made map[string][]string) map[string][]string {
-		if made == nil {
-			made = map[string][]string{}
-		}
-		if i, found := slices.BinarySearch(made[repo], branch); !found {
-			made[repo] = slices.Insert(made[repo], i, branch)
-		}
-		return made
-	}
 	m.madeMu.Lock()
-	m.made = add(m.made)
+	if m.made == nil {
+		m.made = map[string][]string{}
+	}
+	if i, found := slices.BinarySearch(m.made[repo], branch); !found {
+		m.made[repo] = slices.Insert(m.made[repo], i, branch)
+	}
 	m.madeMu.Unlock()
-	if err := m.store.Update(func(cfg *store.Config) error {
-		cfg.WebBranches = add(cfg.WebBranches)
-		return nil
-	}); err != nil {
+	if err := m.saveMade(); err != nil {
 		log.Warn("web thread branch not recorded", "branch", branch, "error", err)
 	}
+}
+
+// saveMade writes m.made whole, and so what an earlier save could not write.
+func (m *Manager) saveMade() error {
+	err := m.store.Update(func(cfg *store.Config) error {
+		m.madeMu.Lock()
+		defer m.madeMu.Unlock()
+		cfg.WebBranches = nil
+		for repo, names := range m.made {
+			if cfg.WebBranches == nil {
+				cfg.WebBranches = map[string][]string{}
+			}
+			cfg.WebBranches[repo] = slices.Clone(names)
+		}
+		return nil
+	})
+	m.madeMu.Lock()
+	m.madeUnsaved = err != nil
+	m.madeMu.Unlock()
+	return err
 }
 
 // forgetBranch drops the records of branches of the repository repo, as uam
 // deleted them or they are gone.
 func (m *Manager) forgetBranch(repo string, branches ...string) {
-	drop := func(made map[string][]string) (map[string][]string, bool) {
-		names := made[repo]
-		kept := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(branches, n) })
-		if len(kept) == len(names) {
-			return made, false
-		}
-		if len(kept) == 0 {
-			delete(made, repo)
-		} else {
-			made[repo] = kept
-		}
-		return made, true
-	}
 	m.madeMu.Lock()
-	_, changed := drop(m.made)
+	names := m.made[repo]
+	kept := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(branches, n) })
+	changed := len(kept) != len(names) || m.madeUnsaved
+	if len(kept) > 0 {
+		m.made[repo] = kept
+	} else {
+		delete(m.made, repo)
+	}
 	m.madeMu.Unlock()
 	if !changed {
 		return
 	}
-	if err := m.store.Update(func(cfg *store.Config) error {
-		cfg.WebBranches, _ = drop(cfg.WebBranches)
-		if len(cfg.WebBranches) == 0 {
-			cfg.WebBranches = nil
-		}
-		return nil
-	}); err != nil {
+	if err := m.saveMade(); err != nil {
 		log.Warn("web thread branch record not dropped", "error", err)
 	}
 }

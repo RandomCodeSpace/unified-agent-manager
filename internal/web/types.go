@@ -512,8 +512,9 @@ type SessionSummary struct {
 	// clear it; it is never set with an empty queue.
 	QueuePaused bool `json:"queue_paused"`
 	// Sending is set while a prompt is on its way to the agent: the queue's
-	// head, which has left Queued, or one sent at once. Its turn has not
-	// started, and the Task is not idle.
+	// head, which has left Queued, one sent at once, or what continues the
+	// Task after a restart. Its turn has not started, and the Task is not
+	// idle.
 	Sending bool `json:"sending,omitempty"`
 	// MessagesHeld counts the messages to or from this Thread that wait for
 	// the owner to allow them (messages.go).

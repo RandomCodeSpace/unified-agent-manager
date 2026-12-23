@@ -248,6 +248,10 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.cancelHistoryLocked(s)
 	s.gen++
 	gen := s.gen
+	// The owner's Stop ends the start of the agent (stopStartLocked).
+	stopCtx, stopOpen := context.WithCancelCause(m.ctx)
+	defer stopOpen(nil)
+	s.stopOpen = stopOpen
 	if p := s.place; p != nil && p.Worktree != "" && p.PortBase == 0 && s.stage == StageActive {
 		// Its worktree was removed, and its ports with it; the instructions
 		// below name the new ones.
@@ -287,7 +291,7 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		s.checkout = loc
 		m.mu.Unlock()
 	}
-	ctx, cancel := context.WithTimeout(m.ctx, openTimeout)
+	ctx, cancel := context.WithTimeout(stopCtx, openTimeout)
 	defer cancel()
 	var conv agentapi.Conversation
 	// A worktree that is not back fails the open: the folder may not exist.
@@ -344,6 +348,8 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.mu.Lock()
 	before = m.summaryLocked(s)
 	stale := s.gen != gen || m.closed
+	stopped := err != nil && errors.Is(context.Cause(stopCtx), errStoppedFirst)
+	s.stopOpen = nil
 	switch {
 	case err == nil && !stale:
 		s.conv, s.convID = conv, req.ConversationID
@@ -367,6 +373,8 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 			m.rereadRewindLocked(s)
 		}
 		m.autoAllowPendingLocked(s, false)
+	case stopped:
+		// The Stop said what the Thread is now.
 	case err != nil && s.gen == gen:
 		s.setBase(StateFailed, openFailureDetail(err, s.convID))
 		// The failed conversation's schedules are not this Task's.
@@ -387,6 +395,9 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 	m.changedLocked(s, before)
 	m.mu.Unlock()
 
+	if stopped {
+		return errStoppedFirst
+	}
 	if err != nil {
 		log.Warn("reopen web conversation failed", "session", s.id, "provider", s.provider, "error", err)
 		if errors.Is(err, agentapi.ErrUnsupported) {

@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -69,6 +68,12 @@ func (r interruptedTurn) sentLeads() bool {
 		queue = queue[1:]
 	}
 	return r.sent != nil && r.sent.back && len(queue) != 0 && queue[0].RequestID == r.sent.RequestID
+}
+
+// tookBack reports whether the owner took r's message back from the queue,
+// and it never began the turn. The caller holds mu.
+func (r interruptedTurn) tookBack() bool {
+	return r.sent != nil && r.sent.back && !r.sentLeads() && !r.sent.Steer
 }
 
 // note is what the agent is told beside the owner's message uam sends again
@@ -331,7 +336,11 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 	s := r.s
 	defer func() {
 		m.mu.Lock()
-		s.resuming = nil
+		if !m.closed { // a stopping service leaves what it did not send to the next start
+			before := m.summaryLocked(s)
+			m.unmarkResumeLocked(s)
+			m.changedLocked(s, before)
+		}
 		m.startWaitingLocked() // a Thread that starts after this one
 		m.mu.Unlock()
 	}()
@@ -358,12 +367,6 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 	}
 	if err != nil || sub.Status != SubmissionAccepted {
 		log.Warn("could not resume interrupted turn", "session", s.id, "status", sub.Status, "error", err)
-		if errors.Is(err, errShuttingDown) {
-			// Nothing was sent: the next start continues it.
-			m.mu.Lock()
-			m.markResumeLocked(&r)
-			m.mu.Unlock()
-		}
 		if opened {
 			m.mu.Lock()
 			defer m.mu.Unlock()
@@ -377,9 +380,8 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 // resumableLocked is canResumeLocked once the check of the message uam was
 // sending as it stopped has ended. The caller holds mu.
 func (m *Manager) resumableLocked(r *interruptedTurn) bool {
-	if r.sent != nil && r.sent.back && !r.sentLeads() && !r.sent.Steer {
-		// The owner took the message back, and it never began the turn:
-		// only the work stopped.
+	if r.tookBack() {
+		// Only the work stopped.
 		r.state = resumeBackground
 		if r.work == nil {
 			return false

@@ -49,8 +49,9 @@ export function restartStopLabel(count: number): string {
 }
 
 /** Caption above the logo menu's waiting actions. */
-export function restartWaitCaption(count: number): string {
-  return count > 0 ? `Restart waits for ${count} ${count === 1 ? 'thread' : 'threads'}` : 'Restart is waiting';
+export function restartWaitCaption(count: number, backup = false): string {
+  const waits = [count > 0 && `${count} ${count === 1 ? 'thread' : 'threads'}`, backup && 'a backup'].filter(Boolean);
+  return waits.length ? `Restart waits for ${waits.join(' and ')}` : 'Restart is waiting';
 }
 
 /** A restart onto a newer version is on offer, or a restart is pending: Settings carries a dot. */
@@ -547,6 +548,7 @@ export function UamService({ shown = true }: Readonly<{ shown?: boolean }>) {
                         Waiting for <WaitingList busy={busy} total={busyTotal} />.
                       </>
                     )}
+                    {status.backup && ' Waiting for the backup to end. Restart now stops it.'}
                   </Note>
                 )}
                 {status.restart === 'none' &&

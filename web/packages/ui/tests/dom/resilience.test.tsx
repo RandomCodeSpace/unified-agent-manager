@@ -70,7 +70,7 @@ describe('a failed save', () => {
     const { mock } = renderApp();
     await sidebar();
     const strip = withUam(
-      'Threads could not be saved: read sessions.json: no space left on device. UAM tries again with the next change.',
+      'Threads could not be saved: read sessions.json: no space left on device. UAM tries again every 30 seconds.',
     );
     mock.broadcast('save_status', { save_error: 'read sessions.json: no space left on device' });
     expect(await screen.findByText(strip)).toBeTruthy();

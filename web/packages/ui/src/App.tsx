@@ -1315,7 +1315,7 @@ export default function App() {
                           {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
                           <span className="flex-1">
                             Threads could not be saved: {state.saveError}.
-                            {state.saveError.includes('was set aside') ? '' : ' UAM tries again with the next change.'}
+                            {state.saveError.includes('was set aside') ? '' : ' UAM tries again every 30 seconds.'}
                           </span>
                         </output>
                       )}

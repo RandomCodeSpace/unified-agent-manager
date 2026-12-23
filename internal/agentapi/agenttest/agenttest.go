@@ -27,6 +27,7 @@ type Provider struct {
 	checkErr     error
 	openErr      error
 	openHook     func(*Conversation)
+	openWait     func(ctx context.Context, req agentapi.OpenRequest) error
 	setModelErr  error
 	models       []agentapi.Model
 	modelsErr    error
@@ -244,6 +245,14 @@ func (p *Provider) SetOpenHook(hook func(*Conversation)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.openHook = hook
+}
+
+// SetOpenWait runs wait at the start of each Open, before a conversation is
+// made: a slow or hung start of the agent. Its error fails the Open.
+func (p *Provider) SetOpenWait(wait func(ctx context.Context, req agentapi.OpenRequest) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.openWait = wait
 }
 
 // AddConversation registers an existing provider conversation that Open may
@@ -516,9 +525,16 @@ func (p *Provider) Check(context.Context) error {
 	return p.checkErr
 }
 
-func (p *Provider) Open(_ context.Context, req agentapi.OpenRequest) (agentapi.Conversation, error) {
+func (p *Provider) Open(ctx context.Context, req agentapi.OpenRequest) (agentapi.Conversation, error) {
 	p.mu.Lock()
 	p.opens = append(p.opens, req)
+	if wait := p.openWait; wait != nil {
+		p.mu.Unlock()
+		if err := wait(ctx, req); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+	}
 	if p.openErr != nil {
 		err := p.openErr
 		p.mu.Unlock()

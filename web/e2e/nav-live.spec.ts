@@ -392,7 +392,7 @@ test('a save the service refuses shows a strip over the pane until a save succee
     const id = await idleThread(api, own.project, 'Save target');
     await page.goto(`/#task=${id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Save target' })).toBeVisible();
-    const strip = page.getByText(/^Threads could not be saved: .*UAM tries again with the next change\.$/);
+    const strip = page.getByText(/^Threads could not be saved: .*UAM tries again every 30 seconds\.$/);
     await expect(strip).toHaveCount(0);
 
     fs.chmodSync(config, 0o500);

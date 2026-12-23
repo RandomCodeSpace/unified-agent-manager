@@ -403,10 +403,41 @@ func TestOldFullDiskRecordLoads(t *testing.T) {
 	if told := p.fullDisks(); !slices.Equal(told, []string{diskWorktrees}) {
 		t.Fatalf("not written = %q", told)
 	}
-	// One that cannot be read has no browser to tell.
-	noErr(t, os.WriteFile(path, []byte("{"), 0o600))
-	if told := (&pushStore{path: path}).fullDisks(); len(told) != 2 {
-		t.Fatalf("unreadable = %q", told)
+}
+
+// A damaged web-push.json stops no notice to the web address of the alerts:
+// it gets each full disk once, and the file stays as it is.
+func TestFullDiskGoesToTheWebAddressWithADamagedPushFile(t *testing.T) {
+	t.Parallel()
+	arrived := make(chan string, 10)
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		arrived <- string(body)
+	}))
+	defer target.Close()
+	h := newDiskHost(t, 200*testGB)
+	noErr(t, core{h.Manager}.ChangeAlerts(func(a *store.WebAlerts) error {
+		*a = store.WebAlerts{On: true, URL: target.URL}
+		return nil
+	}))
+	noErr(t, os.WriteFile(h.push.path, []byte("{"), 0o600))
+	h.restart(t)
+	h.at(1, 90*testMB)
+	h.at(1, 80*testMB)
+	h.at(1, 200*testGB)
+	h.at(1, 70*testMB)
+	for _, want := range []string{"90 MB left", "70 MB left"} {
+		select {
+		case got := <-arrived:
+			if !strings.Contains(got, want) {
+				t.Fatalf("alert = %s, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no alert with %q", want)
+		}
+	}
+	if data, err := os.ReadFile(h.push.path); err != nil || string(data) != "{" {
+		t.Fatalf("the damaged file is now %q, %v", data, err)
 	}
 }
 

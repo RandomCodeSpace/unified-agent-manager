@@ -44,6 +44,9 @@ func place(path, pattern string, fill func(*os.File) error, publish func(from, t
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
 	if err = fill(f); err == nil {
+		err = failure(path, f.Name())
+	}
+	if err == nil {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err != nil {

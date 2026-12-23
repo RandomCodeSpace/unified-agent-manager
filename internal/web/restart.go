@@ -79,6 +79,9 @@ type ServiceStatus struct {
 	// stops. BusyTotal is the total count when any Thread is busy.
 	Busy      []BusyThread `json:"busy,omitempty"`
 	BusyTotal int          `json:"busy_total,omitempty"`
+	// Backup is set while a backup or a restore runs, which a restart waits
+	// for unless it is forced.
+	Backup bool `json:"backup,omitempty"`
 }
 
 // binaryStamp identifies the file at the binary's path: replacing it changes
@@ -372,16 +375,19 @@ func (m *Manager) holdsRestartLocked(s *webSession) bool {
 	return s.runsOrWaitsLocked() && !m.onlyWaitsLocked(s)
 }
 
-// restartBusyLocked counts the Threads a restart waits for. The caller holds
-// mu.
-func (m *Manager) restartBusyLocked() int {
-	n := 0
+// restartWaitsLocked reports whether a restart that is not forced waits: for a
+// Thread, or for a backup or a restore, which it would end halfway. The caller
+// holds mu.
+func (m *Manager) restartWaitsLocked() bool {
+	if m.backups.hold != nil {
+		return true
+	}
 	for _, s := range m.sessions {
 		if m.holdsRestartLocked(s) {
-			n++
+			return true
 		}
 	}
-	return n
+	return false
 }
 
 // busyThreadsLocked returns up to maxBusyThreads Threads that hold a restart
@@ -436,6 +442,7 @@ func (m *Manager) serviceStatus() ServiceStatus {
 	st := m.binary.status()
 	m.mu.Lock()
 	st.Busy, st.BusyTotal = m.busyThreadsLocked()
+	st.Backup = m.backups.hold != nil
 	m.mu.Unlock()
 	return st
 }
@@ -454,8 +461,8 @@ func (m *Manager) updatingCLI() bool {
 }
 
 // binaryLoop looks at the binary every binaryPoll and, while a restart is
-// pending, begins it once no Task works or waits: on each Task change and
-// every restartTick.
+// pending, begins it once no Task works or waits and no backup runs: on each
+// Task change, at a backup's end and every restartTick.
 func (m *Manager) binaryLoop() {
 	w := m.binary
 	poll := time.NewTicker(binaryPoll)
@@ -488,9 +495,9 @@ func (m *Manager) restartChanged() {
 	m.startWaitingLocked()
 }
 
-// tryRestart begins a pending restart when no CLI update runs and either
-// the restart is forced or no Task works or waits. The daemon checks again
-// under mu as it shuts down.
+// tryRestart begins a pending restart when no CLI update runs and either the
+// restart is forced or no Task works or waits and no backup runs. The daemon
+// checks again under mu as it shuts down.
 func (m *Manager) tryRestart() {
 	w := m.binary
 	if !w.wanted.Load() {
@@ -501,9 +508,9 @@ func (m *Manager) tryRestart() {
 	}
 	if !w.forced() {
 		m.mu.Lock()
-		busy := m.restartBusyLocked()
+		waits := m.restartWaitsLocked()
 		m.mu.Unlock()
-		if busy > 0 {
+		if waits {
 			return
 		}
 	}
@@ -544,9 +551,9 @@ func (m *Manager) serviceMeta() *ServiceStatus {
 }
 
 // RequestRestart restarts the service onto the installed binary now when no
-// CLI update runs and either now is true or no Task works or waits; otherwise
-// it waits until allowed. It is refused when the installed binary cannot be
-// read.
+// CLI update runs and either now is true or no Task works or waits and no
+// backup runs; otherwise it waits until allowed. It is refused when the
+// installed binary cannot be read.
 func (m *Manager) RequestRestart(ctx context.Context, now bool) (ServiceStatus, error) {
 	if m.binary == nil {
 		return ServiceStatus{}, newError(http.StatusNotFound, "this service cannot restart itself")

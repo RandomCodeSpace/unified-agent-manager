@@ -206,10 +206,10 @@ type webSession struct {
 	// interruptedAt is when uam's own stop interrupted the turn, while the
 	// state it set stands; zero otherwise. It survives a restart.
 	interruptedAt time.Time
-	resumeTurn    string // written only on shutdown, consumed on startup
+	resumeTurn    string // saved until its continuation is sent (markResumeLocked)
 	// work is the running background work, kept while unchanged
-	// (runningWork), and stoppedWork what uam's stop ended of it: written
-	// only on shutdown, consumed on startup.
+	// (runningWork), and stoppedWork what uam's stop ended of it, saved
+	// as resumeTurn is.
 	work, stoppedWork *store.WebWork
 	// reasked is set once a startup asked the agent to ask its unanswered
 	// question again, until another prompt or the owner's answer: a later
@@ -553,8 +553,10 @@ type webSession struct {
 	// opens, and turnOrigin that of the last opened turn (turnOwner,
 	// turnSpec, turnShip or turnOther).
 	originArm, turnOrigin int
-	// resuming is this Thread's interrupted turn, from the start until
-	// resumeInterrupted looked at it.
+	// stopOpen ends the open under way, with the reason.
+	stopOpen context.CancelCauseFunc
+	// resuming is this Thread's interrupted turn, from the start until its
+	// continuation is sent or dropped.
 	resuming *interruptedTurn
 	// gateFailed is set while the check gate's last run failed, until a
 	// run passes or the owner sends.
