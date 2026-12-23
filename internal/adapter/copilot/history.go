@@ -593,20 +593,11 @@ func (c *conversation) History(ctx context.Context) (agentapi.History, error) {
 	}
 	c.mu.Unlock()
 	recorded := history(evs)
-	// Model-call reports are not recorded; the CLI's session total is. Live
-	// calls after the last recorded total keep the higher live figure.
-	total, ok := recordedTotal(evs)
 	c.mu.Lock()
-	// The record's models replace live ones only when its total is ahead:
-	// live calls after the last record keep theirs.
-	if models := recordedModelUse(evs); models != nil && (len(c.models) == 0 || ok && total > c.nanoAIU) {
-		c.models = models
-	}
-	recorded.Models = modelUsage(c.models)
-	if ok {
-		c.nanoAIU = max(c.nanoAIU, total)
+	if c.joinRecordLocked(evs) {
 		recorded.Usage = &agentapi.Usage{AIUnits: c.nanoAIU / nanoPerUnit}
 	}
+	recorded.Models = modelUsage(c.models)
 	c.mu.Unlock()
 	c.restoreIdle(ctx, recorded.Subagents)
 	c.mu.Lock()
@@ -615,6 +606,37 @@ func (c *conversation) History(ctx context.Context) (agentapi.History, error) {
 	}
 	c.mu.Unlock()
 	return recorded, nil
+}
+
+// joinRecordLocked joins the use evs record with the calls counted here, and
+// reports whether evs have a total. The CLI records its totals only, never a
+// call. The calls counted here before a total was known come on top of a
+// recorded one from before the first of them. One from after it may have some
+// of them: then the higher figure stays, which can be too low but counts no
+// call twice, until the CLI's next total.
+func (c *conversation) joinRecordLocked(evs []copilot.SessionEvent) bool {
+	before := func(at time.Time) bool { return c.firstCall.IsZero() || at.Before(c.firstCall) }
+	total, at, ok := recordedTotal(evs)
+	if models, at := recordedModelUse(evs); models != nil {
+		if !c.modelsKnown && before(at) {
+			for model, u := range c.models {
+				models = addModelUse(models, model, u.nano, u.requests)
+			}
+			c.models = models
+		} else if len(c.models) == 0 || ok && total > c.nanoAIU {
+			c.models = models
+		}
+		c.modelsKnown = true
+	}
+	if ok {
+		if !c.totalKnown && before(at) {
+			c.nanoAIU += total
+		} else {
+			c.nanoAIU = max(c.nanoAIU, total)
+		}
+		c.totalKnown = true
+	}
+	return ok
 }
 
 // history maps a recorded event log to transcript items, oldest first, with
@@ -652,16 +674,18 @@ func history(evs []copilot.SessionEvent) agentapi.History {
 	// Notices that waited for a change back the journal does not record.
 	items = append(items, t.modelNotices()...)
 	h := agentapi.History{Items: items, Subagents: subs.list(), Model: model, Skills: skills}
-	if total, ok := recordedTotal(evs); ok {
+	if total, _, ok := recordedTotal(evs); ok {
 		h.Usage = &agentapi.Usage{AIUnits: total / nanoPerUnit}
 	}
-	h.Models = modelUsage(recordedModelUse(evs))
+	models, _ := recordedModelUse(evs)
+	h.Models = modelUsage(models)
 	return h
 }
 
 // recordedTotal is the session-wide nano-AI units of the latest recorded
-// usage checkpoint or shutdown. The CLI never records assistant.usage.
-func recordedTotal(evs []copilot.SessionEvent) (total float64, ok bool) {
+// usage checkpoint or shutdown, and when that was. The CLI never records
+// assistant.usage.
+func recordedTotal(evs []copilot.SessionEvent) (total float64, at time.Time, ok bool) {
 	for _, ev := range evs {
 		var t *float64
 		switch d := ev.Data.(type) {
@@ -671,16 +695,15 @@ func recordedTotal(evs []copilot.SessionEvent) (total float64, ok bool) {
 			t = d.TotalNanoAiu
 		}
 		if t != nil && *t >= 0 && (ev.Ephemeral == nil || !*ev.Ephemeral) {
-			total, ok = *t, true
+			total, at, ok = *t, ev.Timestamp, true
 		}
 	}
-	return total, ok
+	return total, at, ok
 }
 
 // recordedModelUse is the use by model of the latest recorded usage
-// checkpoint or shutdown that has any, nil when none has.
-func recordedModelUse(evs []copilot.SessionEvent) map[string]modelUse {
-	var models map[string]modelUse
+// checkpoint or shutdown that has any, and when that was; nil when none has.
+func recordedModelUse(evs []copilot.SessionEvent) (models map[string]modelUse, at time.Time) {
 	for _, ev := range evs {
 		if ev.Ephemeral != nil && *ev.Ephemeral {
 			continue
@@ -693,10 +716,10 @@ func recordedModelUse(evs []copilot.SessionEvent) map[string]modelUse {
 			m = shutdownModels(d)
 		}
 		if m != nil {
-			models = m
+			models, at = m, ev.Timestamp
 		}
 	}
-	return models
+	return models, at
 }
 
 // recordedModel is the model an event records as selected, or "".

@@ -180,6 +180,11 @@ type conversation struct {
 	// session total the CLI last recorded plus each model call reported
 	// since. usageSent is what was last emitted.
 	nanoAIU, usageSent float64
+	// totalKnown and modelsKnown are set once nanoAIU and models start from a
+	// total of the CLI, and firstCall is the time of the first model call
+	// counted here (joinRecordLocked).
+	totalKnown, modelsKnown bool
+	firstCall               time.Time
 	// models is the conversation's use by model, a subagent's included;
 	// modelsChanged is set while a change is not yet emitted.
 	models        map[string]modelUse
