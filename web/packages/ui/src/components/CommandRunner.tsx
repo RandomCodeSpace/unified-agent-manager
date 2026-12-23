@@ -258,7 +258,7 @@ export function CommandRunner({
         aria-label="Command output"
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrolling log must accept keyboard scrolling.
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-2 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         onKeyDown={onKeys}
         onScroll={(e) => {
           const el = e.currentTarget;

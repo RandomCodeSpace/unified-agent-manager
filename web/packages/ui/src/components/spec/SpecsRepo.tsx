@@ -297,7 +297,7 @@ export function SpecsRepoChooser({
           )}
           <Button onClick={() => setOpen(false)}>Cancel</Button>
           <Button
-            variant="ink"
+            variant="primary"
             loading={busy}
             disabled={creating ? !parent.trim() : !picked}
             onClick={() => void done()}

@@ -1,4 +1,4 @@
-import { CheckCheck, Inbox, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
+import { CheckCheck, ChevronRight, Inbox, Plus, Search, Settings as SettingsIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { readOnly, taskName, type Project, type SessionSummary } from '../../api';
 import { cn } from '../../lib/cn';
@@ -9,7 +9,7 @@ import { diskLowText } from '../../lib/worktrees';
 import { Dot, useApp } from '../common';
 import { useTaskActions } from '../taskActions';
 import { restartNotice } from '../UamService';
-import { Button, iconBadgeClass } from '../ui/button';
+import { Button, iconBadgeClass, rowClass } from '../ui/button';
 import { Popover } from '../ui/popover';
 import { Tip } from '../ui/tooltip';
 import { uamText } from '../ui/uam';
@@ -75,7 +75,10 @@ export function NewTaskButton({
   );
 }
 
-/** The count sits on the corner of New thread and opens its own list without filtering the sidebar. */
+/**
+ * How many finished Threads can settle, and the list to settle them from. In the sidebar it is a line above Settled,
+ * where they go; the collapsed rail has room for its icon and the count alone.
+ */
 export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: SessionSummary[]; rail?: boolean }>) {
   const a = useTaskActions();
   const ready = sessions.filter((s) => (s.stage ?? 'active') === 'active' && !!s.settle_suggestion && !readOnly(s));
@@ -83,24 +86,33 @@ export function CanSettleButton({ sessions, rail }: Readonly<{ sessions: Session
   const label = `${ready.length} can settle`;
   return (
     <Popover.Root>
-      <Tip label={label} side={rail ? 'right' : undefined}>
+      {rail ? (
+        <Tip label={label} side="right">
+          <Popover.Trigger render={<Button size="icon" aria-label={label} className="text-positive" />}>
+            <CheckCheck />
+            <span
+              aria-hidden="true"
+              className={cn(iconBadgeClass, '-top-2.5 rounded-[4px] bg-positive text-on-positive')}
+            >
+              {ready.length}
+            </span>
+          </Popover.Trigger>
+        </Tip>
+      ) : (
         <Popover.Trigger
-          aria-label={label}
           className={cn(
-            'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-[4px] bg-positive px-1 text-meta font-semibold text-on-positive tabular-nums ring-2 ring-rail hover:underline after:absolute after:-inset-y-1',
-            // Beside New thread the tap area grows to the right only, so it takes none of New thread's taps.
-            rail
-              ? 'absolute -top-2.5 right-1 h-4 min-w-4 after:inset-x-0'
-              : 'relative -mt-1 -ml-1 self-start after:left-0 after:-right-1.5',
+            rowClass,
+            'mt-1 h-7 shrink-0 py-0 text-caption text-positive hover:text-positive focus-visible:-outline-offset-2 pointer-coarse:h-11',
           )}
         >
-          {ready.length}
+          <CheckCheck aria-hidden="true" className="size-3.5" />
+          {label}
+          <ChevronRight aria-hidden="true" className="ml-auto size-3.5 text-faint" />
         </Popover.Trigger>
-      </Tip>
+      )}
       <Popover.Content
-        side={rail ? 'right' : 'bottom'}
-        align={rail ? 'start' : 'end'}
-        sideOffset={rail ? 8 : 18}
+        side={rail ? 'right' : 'top'}
+        sideOffset={rail ? 8 : 4}
         className="w-72 max-h-(--available-height) overflow-y-auto"
       >
         <Popover.Title className="text-eyebrow text-muted uppercase">Can settle</Popover.Title>

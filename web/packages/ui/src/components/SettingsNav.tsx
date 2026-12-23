@@ -131,7 +131,7 @@ export const SETTINGS_GROUPS = [
       },
       {
         id: 'alerts',
-        label: 'Alerts',
+        label: 'Alerts to a web address',
         keywords:
           'alert webhook web hook url address ntfy slack teams script send notify notification notice message test phone',
       },
@@ -154,8 +154,8 @@ export const SETTINGS_GROUPS = [
     pages: [
       {
         id: 'browser',
-        label: 'Appearance & alerts',
-        keywords: 'theme dark light system motion animation reduced notifications notify push alerts',
+        label: 'Appearance & notifications',
+        keywords: 'theme dark light system motion animation reduced notifications notify push alert alerts',
       },
     ],
   },

@@ -43,7 +43,7 @@ export function pageAttention({
     };
   if (repliesPaused) attention.composer = { tone: 'warning', text: 'Suggested replies are paused for today' };
   if (missingKeys.length)
-    attention.providers = { tone: 'error', text: `API key missing: ${missingKeys.map((p) => p.name).join(', ')}` };
+    attention.providers = { tone: 'warning', text: `API key missing: ${missingKeys.map((p) => p.name).join(', ')}` };
   const broken = accountProblem(accountProviders(meta)) || cliProblem(meta?.providers);
   if (broken) attention.copilot = { tone: 'error', text: broken };
   if (restart) attention.uam = { tone: 'warning', text: 'Restart available' };

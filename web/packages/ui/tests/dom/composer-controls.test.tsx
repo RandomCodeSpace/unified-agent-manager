@@ -38,6 +38,20 @@ describe('settings in the toolbar', () => {
     ).toBe('page');
   });
 
+  test('a Thread on a model you hid says so beside it, and the words open Settings on Models', async () => {
+    const state = mockData.seed();
+    state.settings.hidden_models = { copilot: ['auto'] };
+    vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => vi.restoreAllMocks());
+    const { user } = await openTask('t3');
+    await user.click(await screen.findByRole('button', { name: 'You hid this model' }));
+    expect(
+      within(await screen.findByRole('navigation', { name: 'Settings sections' }))
+        .getByRole('button', { name: 'Models', exact: true })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+  });
+
   test('choosing a model on an idle task saves it on the task', async () => {
     const { user } = await openTask('t3');
     await choose(user, 'Model: Fusion', /GPT-5 mini/);

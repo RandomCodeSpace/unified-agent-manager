@@ -203,6 +203,7 @@ for (const [scheme, tokens] of [
       'file-link',
       'attention',
       'success',
+      'positive',
       'warning',
       'error',
       ...Object.keys(tokens).filter((k) => k.startsWith('badge-')),

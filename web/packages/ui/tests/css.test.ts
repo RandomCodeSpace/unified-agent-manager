@@ -592,7 +592,7 @@ const LOOKS = [
   ],
   [
     'components/sidebar/controls.tsx',
-    /'flex h-4\.5 min-w-4\.5 shrink-0 items-center justify-center rounded-\[4px\] bg-positive /,
+    /className=\{cn\(iconBadgeClass, '-top-2\.5 rounded-\[4px\] bg-positive text-on-positive'\)\}/,
     'the rail counts differ in shape: Can settle is a square',
   ],
   [
@@ -632,11 +632,6 @@ const LOOKS = [
     "on a phone a Settings page's values take two lines before they are cut",
   ],
   [
-    'components/sidebar/controls.tsx',
-    /rail \? 'absolute -top-2\.5 right-1 h-4 min-w-4 after:inset-x-0' : 'relative -mt-1 -ml-1 self-start after:left-0 after:-right-1\.5'/,
-    "the can-settle count's tap area reaches 24px wide on the side away from New thread",
-  ],
-  [
     'components/changes/hunk.tsx',
     /className="group\/line relative inline-flex min-h-\[1lh\] w-full/,
     'a diff gutter comment button is a whole line tall, a removed line without a number too',
@@ -645,6 +640,16 @@ const LOOKS = [
     'components/changes/hunk.tsx',
     /<mark\s+key=\{i\}\s+className=\{cn\(\s+'rounded-xs text-inherit underline decoration-2 underline-offset-3',/,
     "a changed word in a diff line is underlined in the line's colour as well as tinted",
+  ],
+  [
+    'components/spec/SpecRow.tsx',
+    /<span className="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 pointer-coarse:gap-y-4">/,
+    "a narrow phone wraps the spec row's buttons, a finger's height apart, and cuts none of them at the edge",
+  ],
+  [
+    'components/settings/models.tsx',
+    /<Note tone="warn">\s*\{p\.custom\.api_key_env/,
+    'a missing key is amber on Models as on Custom providers: nothing is lost, so it is not red',
   ],
   [
     'components/WorkColumn.tsx',
@@ -675,6 +680,22 @@ const LOOKS = [
     "the file filter's labels never wrap to a second line",
   ],
 ];
+
+test('no control hides its focus ring for good and then asks for it on the keyboard: outline-hidden wins, and the ring never shows', () => {
+  const css = styles.build(['outline-hidden', 'focus-visible:outline-2']);
+  assert.match(css, /\.outline-hidden \{\s*--tw-outline-style: none;/);
+  assert.match(css, /outline-style: var\(--tw-outline-style\);/);
+  const src = new URL('../src/', import.meta.url);
+  const hidden = readdirSync(src, { recursive: true })
+    .map(String)
+    .filter((f) => /\.tsx?$/.test(f))
+    .filter((f) =>
+      [...readFileSync(new URL(f, src), 'utf8').matchAll(/["'`][^"'`\n]*\boutline-hidden\b[^"'`\n]*["'`]/g)].some(
+        ([text]) => /focus-visible\]?:outline-\d/.test(text),
+      ),
+    );
+  assert.deepEqual(hidden, []);
+});
 
 test('a selected row, chip or rail item is the warm tint-selected tone; the cool selection blue is only for selected text', () => {
   const src = new URL('../src/', import.meta.url);

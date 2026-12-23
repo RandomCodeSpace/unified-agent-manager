@@ -11,7 +11,7 @@ const off: Alerts = {
   on: false,
   host: '',
   format: 'json',
-  notices: ['question', 'permission', 'failed', 'finished'],
+  notices: ['question', 'permission', 'failed', 'finished', 'disk'],
 };
 const saved: Alerts = { ...off, host: 'ntfy.example.com' };
 
@@ -67,11 +67,13 @@ describe('Settings → Alerts', () => {
     const user = show({ alerts: async () => saved, changeAlerts });
     await user.click(await screen.findByRole('radio', { name: 'ntfy' }));
     expect(changeAlerts).toHaveBeenLastCalledWith({ format: 'ntfy' });
-    const finished = screen.getByRole('checkbox', { name: 'Finished' });
+    const finished = screen.getByRole('checkbox', { name: 'A Thread finished' });
     await user.click(finished);
-    expect(changeAlerts).toHaveBeenLastCalledWith({ notices: ['question', 'permission', 'failed'] });
+    expect(changeAlerts).toHaveBeenLastCalledWith({ notices: ['question', 'permission', 'failed', 'disk'] });
     await user.click(finished);
-    expect(changeAlerts).toHaveBeenLastCalledWith({ notices: ['question', 'permission', 'failed', 'finished'] });
+    expect(changeAlerts).toHaveBeenLastCalledWith({
+      notices: ['question', 'permission', 'failed', 'disk', 'finished'],
+    });
   });
 
   test('a refused address says why and stays to be corrected; an address that cannot be used says so', async () => {

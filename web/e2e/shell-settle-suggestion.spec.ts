@@ -60,7 +60,7 @@ test('a stored "done" verdict marks the Thread Can settle after a restart; a new
     const second = rows.getByRole('button', { name: rowName({ title: 'Second note', state: 'Can settle' }) });
     await expect(first).toBeVisible({ timeout: 30_000 });
     await expect(second).toBeVisible();
-    // The sidebar header counts them and lists them, each with its Settle.
+    // A line above Settled counts them and lists them, each with its Settle.
     await page.getByRole('button', { name: '2 can settle', exact: true }).click();
     const list = page.getByRole('dialog', { name: 'Can settle' });
     await expect(list.getByRole('button', { name: 'Settle First note', exact: true })).toHaveText('Settle');

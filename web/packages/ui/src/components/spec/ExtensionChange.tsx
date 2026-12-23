@@ -96,7 +96,12 @@ export function ChangeDialog({
           <Button disabled={running} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant={install ? 'ink' : 'danger'} loading={running} disabled={running} onClick={() => void run()}>
+          <Button
+            variant={install ? 'primary' : 'danger'}
+            loading={running}
+            disabled={running}
+            onClick={() => void run()}
+          >
             {install ? 'Install' : 'Remove'}
           </Button>
         </>

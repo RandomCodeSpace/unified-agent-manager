@@ -26,7 +26,7 @@ import {
 } from '../api';
 import { cn } from '../lib/cn';
 import { timeAgo } from './common';
-import { Button } from './ui/button';
+import { Button, coarseHit } from './ui/button';
 import { itemClass, labelClass, popupClass, separatorClass } from './ui/menu';
 import { Segmented } from './ui/segmented';
 import { Tip } from './ui/tooltip';
@@ -491,7 +491,7 @@ export function PlaceFoot({ session, project }: Readonly<{ session: SessionSumma
                   ? `Worktree on ${branch}`
                   : `Worktree, branch ${branch}`
             }
-            className={cn(TEXT, 'cursor-default rounded-sm')}
+            className={cn(TEXT, "relative cursor-default rounded-sm after:absolute after:content-['']", coarseHit)}
           >
             <FolderGit2 aria-hidden="true" className="text-muted" />
             {shown ? (

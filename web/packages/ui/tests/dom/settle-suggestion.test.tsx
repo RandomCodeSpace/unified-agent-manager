@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../src/api';
 import { renderApp, sidebar } from './render';
@@ -61,4 +61,26 @@ test('the suggestion leaves the row when the service drops it, and the open Thre
   mock.broadcast('session', { session: summary });
   await waitFor(() => expect(label().textContent).toBe('Finished'));
   expect(header()?.getAttribute('aria-label')).toBe('State: Finished');
+});
+
+test('"1 can settle" is a line above Settled, not a mark on New thread; its list settles, and the arrow keys in it leave the Thread rows alone', async () => {
+  const { user, mock } = renderApp();
+  const side = await sidebar();
+  const summary = (await api.sessions()).find((s) => s.id === ID)!;
+  expect(side.queryByRole('button', { name: /can settle$/ })).toBeNull();
+
+  mock.broadcast('session', { session: { ...summary, settle_suggestion: REASON } });
+  const line = await side.findByRole('button', { name: '1 can settle' });
+  expect(line.nextElementSibling?.getAttribute('data-nav')).toBe('shelf:Settled');
+  expect(side.getByRole('button', { name: 'New thread' }).parentElement!.contains(line)).toBe(false);
+
+  await user.click(line);
+  const list = within(await screen.findByRole('dialog', { name: 'Can settle' }));
+  const settle = list.getByRole('button', { name: 'Settle Sign the release archives' });
+  settle.focus();
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(settle);
+  const stage = vi.spyOn(api, 'stage');
+  await user.click(settle);
+  await waitFor(() => expect(stage.mock.calls).toEqual([[ID, 'settle']]));
 });

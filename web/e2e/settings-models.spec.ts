@@ -55,7 +55,7 @@ test('a save the service refuses puts the old value back and says why', async ({
   }
 });
 
-test('a model hidden in Settings leaves the model menu; a Thread already on it keeps it, says "Hidden in Settings" and still runs on it', async ({
+test('a model hidden in Settings leaves the model menu; a Thread already on it keeps it, says "You hid this model" and still runs on it', async ({
   page,
   uam,
   project,
@@ -98,14 +98,14 @@ test('a model hidden in Settings leaves the model menu; a Thread already on it k
 
     await page.goto(thread);
     await expect(page.getByRole('button', { name: `Model: ${name}` })).toBeVisible();
-    await expect(page.getByText('Hidden in Settings', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'You hid this model', exact: true })).toBeVisible();
     await send(page, 'after it is hidden');
     await expect(conversation(page).getByText('Answered while hidden.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(model.served().map((s) => s.request.model)).toEqual([id, id]);
 
     await newThread(page, project);
-    await expect(page.getByText('Hidden in Settings', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'You hid this model', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Model:/ }).click();
     await expect(
       page

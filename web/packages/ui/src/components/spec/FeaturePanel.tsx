@@ -146,7 +146,7 @@ export function FeaturePanel({
                   Skip to {stepWord(tool, next.skip_to)}
                 </Button>
               )}
-              <Button size="sm" variant="ink" disabled={!control.canRun} onClick={() => control.run(next.command)}>
+              <Button size="sm" variant="primary" disabled={!control.canRun} onClick={() => control.run(next.command)}>
                 {next.label}
                 <ArrowRight />
               </Button>

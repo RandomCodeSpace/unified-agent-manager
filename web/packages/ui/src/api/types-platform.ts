@@ -729,7 +729,7 @@ export interface Health {
 }
 
 export type AlertFormat = 'json' | 'text' | 'ntfy';
-export type AlertKind = 'question' | 'permission' | 'failed' | 'finished';
+export type AlertKind = 'question' | 'permission' | 'failed' | 'finished' | 'disk';
 
 /** GET /api/alerts: the notices that also go to one web address, of which only the host is ever sent back. */
 export interface Alerts {

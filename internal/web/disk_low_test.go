@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -493,4 +494,54 @@ func TestDiskSpaceIsReadAfterTheStart(t *testing.T) {
 		defer h.Manager.mu.Unlock()
 		return stateOf(h.diskLow) == healthLook
 	})
+}
+
+// The web address of the alerts gets a full disk once, also while a visible
+// page shows the line. It has no path, and settings from before this kind send
+// it.
+func TestFullDiskGoesToTheWebAddress(t *testing.T) {
+	t.Parallel()
+	arrived := make(chan string, 10)
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		arrived <- string(body)
+	}))
+	defer target.Close()
+	h := newDiskHost(t, 200*testGB)
+	h.setOwnAPI("127.0.0.1:8260", []string{"https://uam.example.com"})
+	noErr(t, core{h.Manager}.ChangeAlerts(func(a *store.WebAlerts) error {
+		*a = store.WebAlerts{On: true, URL: target.URL, Skip: []string{noticeFinished}}
+		return nil
+	}))
+	noErr(t, h.features.start())
+	sub, _, err := h.Subscribe("")
+	noErr(t, err)
+	defer h.Unsubscribe(sub)
+	h.notePage(sub, "page-1")
+	h.setVisible("page-1")
+
+	for _, free := range []uint64{2 * testGB, 90 * testMB, 80 * testMB} {
+		if _, sent := h.at(1, free); len(sent) != 0 {
+			t.Fatalf("%d pushes with a visible page", len(sent))
+		}
+	}
+	var got map[string]string
+	noErr(t, json.Unmarshal([]byte(<-arrived), &got))
+	want := map[string]string{"kind": "disk", "title": "Disk nearly full", "url": "https://uam.example.com/",
+		"state": "90 MB left. It holds the settings and worktrees. When it is full, nothing is saved and Threads stop."}
+	if !strings.HasPrefix(got["key"], "disk-settings:disk:") {
+		t.Fatalf("alert = %v", got)
+	}
+	delete(got, "key")
+	if !maps.Equal(got, want) {
+		t.Fatalf("alert = %v, want %v", got, want)
+	}
+	h.at(1, 200*testGB)
+	h.at(1, 70*testMB)
+	if body := <-arrived; !strings.Contains(body, "70 MB left") {
+		t.Fatalf("the alert after there was space = %s", body)
+	}
+	if n := len(arrived); n != 0 {
+		t.Fatalf("%d more alerts", n)
+	}
 }

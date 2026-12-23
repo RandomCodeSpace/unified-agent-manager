@@ -59,6 +59,20 @@ test('Output styles is a page of its own under Threads, and Find a setting finds
   }
 });
 
+test('the two pages about alerts say where an alert goes, and the words of their old names still find them', async () => {
+  const { user } = renderApp('#settings');
+  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  const find = rail().getByRole('searchbox', { name: 'Find a setting' });
+  const pages = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-settings-page]')].map((page) => page.dataset.settingsPage);
+  expect(rail().getByRole('button', { name: 'Alerts to a web address' })).toBeTruthy();
+  await user.type(find, 'alerts');
+  await waitFor(() => expect(pages()).toEqual(expect.arrayContaining(['alerts', 'browser'])));
+  await user.clear(find);
+  await user.type(find, 'Appearance & alerts');
+  await waitFor(() => expect(pages()).toEqual(['browser']));
+});
+
 test('with the OS asking for reduced motion, Settings → Motion carries a dot until it is viewed, once', async () => {
   const media = reducedMotion();
   localStorage.setItem(MOTION_KEY, 'on');
@@ -68,7 +82,7 @@ test('with the OS asking for reduced motion, Settings → Motion carries a dot u
     expect(description(gear)).toContain('Your system asks for reduced motion');
     await user.click(gear);
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    const page = rail().getByRole('button', { name: 'Appearance & alerts' });
+    const page = rail().getByRole('button', { name: 'Appearance & notifications' });
     expect(description(page)).toBe('Your system asks for reduced motion; Motion can match it');
     await user.click(page);
     await waitFor(() => expect(page.getAttribute('aria-describedby')).toBeNull());
@@ -87,7 +101,9 @@ test('with the OS asking for reduced motion, Settings → Motion carries a dot u
 test('no Motion dot without the OS request', async () => {
   renderApp('#settings');
   await screen.findByRole('heading', { level: 1, name: 'Settings' });
-  expect(rail().getByRole('button', { name: 'Appearance & alerts' }).getAttribute('aria-describedby')).toBeNull();
+  expect(
+    rail().getByRole('button', { name: 'Appearance & notifications' }).getAttribute('aria-describedby'),
+  ).toBeNull();
 });
 
 test('no Motion dot with Match system already chosen', async () => {
@@ -96,7 +112,9 @@ test('no Motion dot with Match system already chosen', async () => {
   try {
     renderApp('#settings');
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    expect(rail().getByRole('button', { name: 'Appearance & alerts' }).getAttribute('aria-describedby')).toBeNull();
+    expect(
+      rail().getByRole('button', { name: 'Appearance & notifications' }).getAttribute('aria-describedby'),
+    ).toBeNull();
   } finally {
     media.mockRestore();
   }

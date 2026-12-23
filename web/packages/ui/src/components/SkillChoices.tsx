@@ -109,7 +109,7 @@ export function SkillChoices({
                   onClick={() => toggle(s.name)}
                   className={cn(
                     rowClass,
-                    'min-h-8 cursor-default items-start py-1.5 text-[length:inherit] text-[color:inherit] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
+                    'min-h-8 cursor-default items-start py-1.5 text-[length:inherit] text-[color:inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-coarse:min-h-11',
                   )}
                 >
                   <Check
