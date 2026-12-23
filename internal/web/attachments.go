@@ -406,8 +406,14 @@ func readUploads(dir string) map[string]*upload {
 
 // sweepUploads deletes uploads that no prompt used within uploadExpiry. An
 // upload a queued prompt carries, or a send in flight, is in use. It also
-// writes again the records markUsed could not.
+// writes again the records markUsed could not. During a backup or restore it
+// leaves all to the next sweep.
 func (m *Manager) sweepUploads() {
+	done, err := m.beginChange()
+	if err != nil {
+		return
+	}
+	defer done()
 	cutoff := m.now().Add(-uploadExpiry)
 	type expired struct{ dir, id string }
 	var gone []expired

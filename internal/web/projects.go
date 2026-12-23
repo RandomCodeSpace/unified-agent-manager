@@ -325,6 +325,11 @@ func (m *Manager) projectWorktrees(id string) []string {
 }
 
 func (m *Manager) removeProject(id string) error {
+	done, err := m.beginChange()
+	if err != nil {
+		return err
+	}
+	defer done()
 	m.projectMu.Lock()
 	defer m.projectMu.Unlock()
 	m.mu.Lock()
@@ -371,7 +376,7 @@ func (m *Manager) removeProject(id string) error {
 	}
 	// The Project's routines go with it, in the same write.
 	m.routines.mu.Lock()
-	err := m.store.Update(func(cfg *store.Config) error {
+	err = m.store.Update(func(cfg *store.Config) error {
 		delete(cfg.WebProjects, id)
 		for key, rec := range cfg.Sessions {
 			if rec.Surface == store.SurfaceWeb && rec.Web != nil && rec.Web.ProjectID == id {

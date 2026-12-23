@@ -30,6 +30,12 @@ a message you send waits in the queue and goes when the backup is done.
 During a restore UAM refuses messages, because the restored data
 replaces the queue.
 
+During both, UAM also refuses to start, branch, rewind, import or delete
+a Thread, to run a command in one and to run a routine now. It gives the
+reason: try again when the backup is done. What UAM starts by itself, such
+as a due routine or a Thread that another Thread asked for, waits and
+starts after the job.
+
 ## Make a backup
 
 Choose **Make backup**. UAM writes the backup in the background and

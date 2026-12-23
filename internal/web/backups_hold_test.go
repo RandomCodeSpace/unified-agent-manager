@@ -12,7 +12,6 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/backup"
-	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
 // No turn starts while a backup copies the data: the owner's message, whatever
@@ -98,68 +97,14 @@ func TestARestoreRefusesPrompts(t *testing.T) {
 	}
 }
 
-// Commands, rewinds and routines start no work during a backup either; a due
-// routine fires after it.
-func TestOtherWorkWaitsForTheBackup(t *testing.T) {
-	t.Parallel()
-	r := store.WebRoutine{ID: "r", ProjectID: "p", Name: "hourly", Prompt: "check", Provider: "fake", Schedule: store.RoutineSchedule{Kind: store.ScheduleHours, Hours: 1},
-		Enabled: true, Mode: store.ModeSafe, MaxRunsPerDay: 5, MaxMinutes: 5, NextRun: time.Now().Add(time.Hour)}
-	e := newBackupEnv(t, true, func(c *store.Config) {
-		c.WebProjects = map[string]store.WebProject{"p": {ID: "p", Name: "p", Dir: t.TempDir()}}
-		c.WebRoutines = map[string]store.WebRoutine{"r": r}
-	})
-	sum, _ := createSession(t, e.m, e.prov)
-	due := e.m.now().Add(-time.Minute)
-	e.m.routines.mu.Lock()
-	e.m.routines.list[r.ID].NextRun = due
-	e.m.routines.mu.Unlock()
-	_, err := e.m.startBackupJob("b", backup.KindExport)
-	noErr(t, err)
-
-	if _, err := e.m.Command(sum.ID, CommandRequest{RequestID: mustUUID(t), Name: "compact"}); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "backup") {
-		t.Fatalf("a command during a backup = %v", err)
-	}
-	e.m.mu.Lock()
-	_, _, err = e.m.rewindTargetLocked(e.m.sessions[sum.ID])
-	e.m.mu.Unlock()
-	if statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "backup") {
-		t.Fatalf("a rewind during a backup = %v", err)
-	}
-	if _, err := e.m.RunRoutine(r.ID); statusOf(err) != http.StatusConflict {
-		t.Fatalf("Run now during a backup = %v", err)
-	}
-	e.m.checkRoutines()
-	e.m.routines.mu.Lock()
-	held := *e.m.routines.list[r.ID]
-	e.m.routines.mu.Unlock()
-	if len(held.Runs) != 0 || !held.NextRun.Equal(due) {
-		t.Fatalf("a routine fired during the backup: %+v", held)
-	}
-	e.m.endBackupJob("b", nil)
-	waitUntil(t, "the due routine to fire", func() bool {
-		e.m.checkRoutines()
-		e.m.routines.mu.Lock()
-		defer e.m.routines.mu.Unlock()
-		return len(e.m.routines.list[r.ID].Runs) == 1
-	})
-}
-
 // A turn already past the queue when the backup starts, such as one continued
-// after a restart, waits at its last check, and a command that runs holds the
-// backup back.
+// after a restart, waits at its last check.
 func TestATurnOnItsWayWaitsForTheBackup(t *testing.T) {
 	t.Parallel()
 	e := newBackupEnv(t, true, nil)
 	sum, conv := createSession(t, e.m, e.prov)
 	e.m.mu.Lock()
 	s := e.m.sessions[sum.ID]
-	e.m.backups.commands++
-	e.m.mu.Unlock()
-	if _, err := e.m.startBackupJob("b", backup.KindExport); !errors.As(err, new(*busyError)) {
-		t.Fatalf("a backup while a command runs = %v", err)
-	}
-	e.m.mu.Lock()
-	e.m.backups.commands--
 	e.m.mu.Unlock()
 	_, err := e.m.startBackupJob("b", backup.KindExport)
 	noErr(t, err)

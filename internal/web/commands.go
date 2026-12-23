@@ -51,13 +51,8 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 		m.mu.Unlock()
 		return Submission{}, err
 	}
-	m.backups.commands++
+	defer m.markChangeLocked()()
 	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		m.backups.commands--
-		m.mu.Unlock()
-	}()
 	if sub, found, err := m.checkedPrompt(s, req.RequestID); found || err != nil {
 		return sub, err
 	}

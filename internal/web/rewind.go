@@ -129,9 +129,6 @@ func (m *Manager) rewindTargetLocked(s *webSession) (agentapi.HistoryRewinder, u
 	case s.removed:
 		return nil, 0, newError(http.StatusNotFound, msgSessionNotFound)
 	}
-	if err := m.refuseHeldLocked(); err != nil {
-		return nil, 0, err
-	}
 	if err := s.readOnlyLocked(); err != nil {
 		return nil, 0, err
 	}
@@ -363,6 +360,11 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 	if req.Mode != agentapi.RewindConversation && req.Mode != agentapi.RewindConversationAndFiles {
 		return RewindReceipt{}, newError(http.StatusBadRequest, "mode must be conversation or conversation-and-files")
 	}
+	done, err := m.beginChange()
+	if err != nil {
+		return RewindReceipt{}, err
+	}
+	defer done()
 	s, err := m.lookup(id)
 	if err != nil {
 		return RewindReceipt{}, err

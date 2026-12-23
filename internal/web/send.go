@@ -176,6 +176,9 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		return Submission{}, err
 	}
+	if !held {
+		defer m.markChangeLocked()()
+	}
 	state, conv := s.state(), s.conv
 	if from := s.compactFirstFrom(); in.owner && !from.IsZero() && !m.now().Before(from) {
 		m.count("compact_first_offered")

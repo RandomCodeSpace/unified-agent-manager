@@ -47,6 +47,11 @@ func (m *Manager) Fork(id string, req ForkRequest) (SessionSummary, error) {
 	if req.UserItemID == "" || len(req.UserItemID) > 256 || strings.ContainsAny(req.UserItemID, "\x00\r\n") {
 		return SessionSummary{}, newError(http.StatusBadRequest, "choose an exact recorded owner message")
 	}
+	done, err := m.beginChange()
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	defer done()
 	s, err := m.lookup(id)
 	if err != nil {
 		return SessionSummary{}, err

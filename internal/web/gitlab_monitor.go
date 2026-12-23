@@ -67,6 +67,9 @@ type GitLabPipelineState struct {
 	projectID int64
 	// head is set when Commit is the branch's HEAD, not a UAM commit.
 	head bool
+	// held is set when a backup or restore kept the automatic investigation
+	// from starting; the monitor's next pass starts it.
+	held bool
 	// pipelineID is set only when this view is a registered investigation.
 	// It pins the original event and prevents creating another investigation.
 	pipelineID int64
@@ -357,7 +360,9 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 		}
 	}
 	if refresh && out.AutoInvestigate && out.CanInvestigate && !m.gitlab.retryAt[key].After(m.now()) {
-		if taskID, err := m.createGitLabInvestigation(ctx, key, rec, gate, out); err != nil {
+		if taskID, err := m.createGitLabInvestigation(ctx, key, rec, gate, out); errors.Is(err, errBackupRunning) || errors.Is(err, errRestoring) {
+			out.held = true
+		} else if err != nil {
 			out.Error = err.Error()
 			if m.gitlab.retryAt == nil {
 				m.gitlab.retryAt = make(map[string]time.Time)
@@ -542,6 +547,11 @@ func (m *Manager) investigateGitLab(ctx context.Context, id, sha string, pipelin
 // it to the session in the same store transaction as registration. Reopening
 // never resends an uncertain first prompt, including after a process crash.
 func (m *Manager) createGitLabInvestigation(ctx context.Context, key string, rec store.WebGitLabCommit, gate glabGate, state GitLabPipelineState) (string, error) {
+	done, err := m.beginChange()
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	if err := m.gitLabStillSelected(ctx, key, rec.TaskID); err != nil {
 		return "", err
 	}
@@ -771,7 +781,7 @@ func (m *Manager) gitLabMonitorPass(ctx context.Context) {
 			return
 		}
 		cached, err := m.gitLabState(ctx, id, false)
-		if err != nil || cached.Commit == nil || gitLabSettled(cached.Pipeline, m.now()) {
+		if err != nil || cached.Commit == nil || gitLabSettled(cached.Pipeline, m.now()) && !cached.held {
 			continue
 		}
 		_, _ = m.gitLabStateRefresh(ctx, id, true, true)

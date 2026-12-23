@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -128,11 +129,12 @@ type backupState struct {
 	// covers the ready mark, the restart request and the disarm. Taken
 	// before Manager.mu, never after.
 	arm sync.Mutex
-	// hold is closed when the running job ends: no turn starts until then
-	// (turnWaitLocked). nil while none runs. commands counts the commands in
-	// flight, which hold a job back as a running Thread does.
-	hold     chan struct{}
-	commands int
+	// hold is closed when the running job ends; nil while none runs. changes
+	// counts the work in flight that changes the data (beginChange); it goes
+	// up under Manager.mu only. One of the two is always zero: such work does
+	// not begin during a job, nor a job during such work.
+	hold    chan struct{}
+	changes atomic.Int32
 }
 
 // backupSecrets is what secrets.enc holds.
@@ -167,22 +169,71 @@ func (s *Server) backupsOff(w http.ResponseWriter) bool {
 	return true
 }
 
-// refuseBusyLocked is the 409 for Threads that work or wait, nil when none
-// does. The caller holds mu.
+// refuseBusyLocked is the 409 for Threads that work or wait and for work that
+// changes the data (beginChange), nil when there is none. The caller holds mu.
 func (m *Manager) refuseBusyLocked() error {
-	if n := cmp.Or(m.busyTasksLocked(), m.backups.commands); n > 0 {
+	if n := m.busyTasksLocked(); n > 0 {
 		return &busyError{n}
+	}
+	if m.backups.changes.Load() > 0 {
+		return newError(http.StatusConflict, "UAM is starting or changing a Thread; try again in a moment")
 	}
 	return nil
 }
 
 var (
 	errBackupRunning = newError(http.StatusConflict, "UAM is making a backup; try again when it is done")
-	errRestoring     = newError(http.StatusConflict, "UAM is restoring a backup, which replaces its Threads; send this again if the restore stops")
+	errRestoring     = newError(http.StatusConflict, "UAM is restoring a backup, which replaces its Threads; try again if the restore stops")
 )
 
-// refuseHeldLocked refuses work that would change the data a running backup
-// or restore copies or replaces, nil while none runs. The caller holds mu.
+// beginChange marks work that changes what a backup copies or a restore
+// replaces, more than one write of the state file: a Thread made, removed,
+// rewound or sent a command, a message on its way, a routine's run. No job
+// starts until done is called. While one runs, the work is refused with the
+// reason. Work that began may begin more inside it.
+func (m *Manager) beginChange() (done func(), err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil, errShuttingDown
+	}
+	if err := m.refuseHeldLocked(); err != nil {
+		return nil, err
+	}
+	return m.markChangeLocked(), nil
+}
+
+// awaitChange is beginChange for work UAM starts by itself, which waits for
+// the job to end. It fails only when the service stops. The caller holds no
+// lock.
+func (m *Manager) awaitChange() (done func(), err error) {
+	for {
+		m.mu.Lock()
+		hold := m.backups.hold
+		m.mu.Unlock()
+		if hold == nil {
+			if done, err = m.beginChange(); err == nil || errors.Is(err, errShuttingDown) {
+				return done, err
+			}
+			continue // a job began in between
+		}
+		select {
+		case <-hold:
+		case <-m.ctx.Done():
+			return nil, errShuttingDown
+		}
+	}
+}
+
+// markChangeLocked is beginChange once nothing refuses it. The caller holds
+// mu; the returned func takes no lock, so it also runs after a panic under mu.
+func (m *Manager) markChangeLocked() func() {
+	m.backups.changes.Add(1)
+	return func() { m.backups.changes.Add(-1) }
+}
+
+// refuseHeldLocked refuses work that changes the data while a backup or
+// restore runs, nil while none does. The caller holds mu.
 func (m *Manager) refuseHeldLocked() error {
 	switch r := m.backups.running; {
 	case m.backups.hold == nil:
@@ -215,8 +266,8 @@ func (m *Manager) turnWaitLocked(dir string) chan struct{} {
 	return m.gitWriteLocked(dir)
 }
 
-// releaseTurnsLocked lets turns start again and sends what waited for the
-// job. The caller holds mu.
+// releaseTurnsLocked lets turns and other work start again, and sends and
+// fires what waited for the job. The caller holds mu.
 func (m *Manager) releaseTurnsLocked() {
 	if m.backups.hold == nil {
 		return
@@ -228,6 +279,7 @@ func (m *Manager) releaseTurnsLocked() {
 			m.kickDrainLocked(s)
 		}
 	}
+	m.kickRoutines()
 }
 
 type busyError struct{ running int }
