@@ -182,6 +182,10 @@ func (s *webSession) nameSearchLocked() nameSearch {
 			in.changed = at
 		}
 	}
+	// A shell command's files are known from Copilot's own record alone.
+	if s.nativePathsAt.After(in.changed) {
+		in.changed = s.nativePathsAt
+	}
 	in.recorded = append(in.recorded, s.nativePaths...)
 	return in
 }

@@ -19,8 +19,12 @@ const (
 	maxFileListBytes = 32 << 20
 	maxFileListWalk  = 200_000
 	// fileListAge is how long a list answers new questions, or a failure to
-	// read it; one that took longer answers for ten times as long as that took.
-	fileListAge = 2 * time.Second
+	// read it; one that took longer answers for ten times as long as that
+	// took, at most maxFileListAge.
+	fileListAge    = 2 * time.Second
+	maxFileListAge = 30 * time.Second
+	// maxFileListReads bounds the folders read at once.
+	maxFileListReads = 2
 	// maxNamedChecks bounds the files looked at for one name.
 	maxNamedChecks = 200
 )
@@ -31,8 +35,8 @@ type fileList struct {
 	started time.Time
 	done    chan struct{} // closed once the fields below are set
 	paths   string
-	// complete is false when the list stopped at its bound, which leaves a
-	// name's uniqueness unproven.
+	// complete is false when the folder has more files than a list holds,
+	// which leaves a name's uniqueness unproven: then it has no paths.
 	complete bool
 	err      error
 }
@@ -85,15 +89,22 @@ func (m *Manager) readFileList(dir string, list *fileList) {
 	defer log.Recover("list a folder's files", &m.mu)
 	list.err = errors.New("the folder's files were not read")
 	defer func() {
-		age := max(fileListAge, 10*time.Since(list.started))
+		age := min(max(fileListAge, 10*time.Since(list.started)), maxFileListAge)
 		close(list.done)
 		time.AfterFunc(age, func() { m.dropFileList(dir, list) })
 	}()
+	select {
+	case m.fileListReads <- struct{}{}:
+		defer func() { <-m.fileListReads }()
+	case <-m.ctx.Done():
+		return
+	}
 	list.paths, list.complete, list.err = readFileNames(m.ctx, dir)
 }
 
 // readFileNames lists dir's files as git knows them: tracked ones and new ones
-// that no .gitignore names. Without git it walks the folder.
+// that no .gitignore names. Without git it walks the folder. A folder with
+// more files than a list holds has no paths and is not complete.
 func readFileNames(ctx context.Context, dir string) (paths string, complete bool, err error) {
 	repo, _, err := openRepo(ctx, dir)
 	if err != nil {
@@ -109,12 +120,17 @@ func readFileNames(ctx context.Context, dir string) (paths string, complete bool
 	if code != 0 {
 		return "", false, newError(http.StatusBadGateway, "git ls-files failed: %s", gitMessage(stderr))
 	}
-	return string(raw), len(raw) <= maxFileListBytes, nil
+	if len(raw) > maxFileListBytes {
+		return "", false, nil
+	}
+	return string(raw), true, nil
 }
 
 // walkFiles is readFileNames for a folder without git, less its node_modules, of
-// at most limit entries.
+// at most limit entries and in the time that git has.
 func walkFiles(ctx context.Context, dir string, limit int) (paths string, complete bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
 	var out strings.Builder
 	visited := 0
 	errStop := errors.New("stop")
@@ -137,7 +153,10 @@ func walkFiles(ctx context.Context, dir string, limit int) (paths string, comple
 		}
 		return nil
 	})
-	return out.String(), err == nil, ctx.Err()
+	if err != nil {
+		return "", false, ctx.Err()
+	}
+	return out.String(), true, nil
 }
 
 // named maps each of names to the paths of the list that are the name or end

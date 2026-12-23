@@ -120,6 +120,8 @@ type Manager struct {
 	// fileLists holds each folder's files while they answer the names of
 	// replies, by resolved path; under mu (file_lists.go).
 	fileLists map[string]*fileList
+	// fileListReads bounds the folders read for them at once.
+	fileListReads chan struct{}
 
 	// timeSplits caches each journal's model/local time split.
 	timeSplits timeSplitCache
@@ -372,6 +374,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		wake:           make(chan struct{}, 1),
 		review:         reviewState{wake: make(chan struct{}, 1), first: gitHubFirstPass, every: time.Minute},
 		referenceScans: make(chan struct{}, referenceScanLimit),
+		fileListReads:  make(chan struct{}, maxFileListReads),
 		infos:          map[string]ProviderInfo{},
 		modelsAt:       map[string]time.Time{},
 		fetching:       map[string]bool{},

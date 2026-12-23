@@ -42,7 +42,7 @@ func TestFailureHintView(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &webSession{id: "s", workdir: dir}
-			m := &Manager{ctx: t.Context(), now: time.Now, sessions: map[string]*webSession{"s": s}}
+			m := &Manager{ctx: t.Context(), fileListReads: make(chan struct{}, 1), now: time.Now, sessions: map[string]*webSession{"s": s}}
 			got := m.failedToolUse(t.Context(), s, agentapi.ToolUse{Tool: "view", Args: map[string]any{"path": tc.path}}, tc.failure)
 			if got != tc.want || strings.Contains(got, "FILE-CONTENT-MARKER") {
 				t.Fatalf("hint=%q, want %q", got, tc.want)

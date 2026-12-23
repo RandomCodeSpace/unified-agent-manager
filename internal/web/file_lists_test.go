@@ -83,6 +83,56 @@ func TestAFolderIsReadAgainAfterTheThreadChangedAFile(t *testing.T) {
 	if got := resolve(); got != "out/late.csv" {
 		t.Fatalf("after an edit: %q", got)
 	}
+	// A shell command's file is in Copilot's own record alone.
+	noErr(t, os.WriteFile(filepath.Join(realDir, "out/shell.csv"), []byte("x"), 0o600))
+	ask := func() string {
+		t.Helper()
+		got, err := ts.m.resolveFiles(t.Context(), sum.ID, []string{"shell.csv"}, true)
+		noErr(t, err)
+		return got[0].Target
+	}
+	setSession(ts.m, sum.ID, func(s *webSession) { s.edits = nil })
+	heldFileList(ts.m, realDir)("notes.txt\x00")
+	if got := ask(); got != "" {
+		t.Fatalf("the list was not shared: %q", got)
+	}
+	setSession(ts.m, sum.ID, func(s *webSession) { s.nativePaths, s.nativePathsAt = []string{"other.txt"}, time.Now() })
+	if got := ask(); got != "out/shell.csv" {
+		t.Fatalf("after a shell command: %q", got)
+	}
+}
+
+func TestAtMostTwoFoldersAreReadAtOnce(t *testing.T) {
+	t.Parallel()
+	ts := newTestServer(t, ServerConfig{})
+	dir := t.TempDir()
+	noErr(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("x"), 0o600))
+	for range maxFileListReads {
+		ts.m.fileListReads <- struct{}{}
+	}
+	read := make(chan string, 1)
+	go func() {
+		list, err := ts.m.filesUnder(t.Context(), dir, time.Time{})
+		if err != nil {
+			read <- err.Error()
+			return
+		}
+		read <- list.paths
+	}()
+	waitUntil(t, "the folder to be asked for", func() bool {
+		ts.m.mu.Lock()
+		defer ts.m.mu.Unlock()
+		return ts.m.fileLists[resolvedPath(dir)] != nil
+	})
+	select {
+	case got := <-read:
+		t.Fatalf("a third folder was read: %q", got)
+	default:
+	}
+	<-ts.m.fileListReads
+	if got := <-read; got != "a.txt\x00" {
+		t.Fatalf("list = %q", got)
+	}
 }
 
 func TestReadFilesTakesGitsListAndWalksOnlyWithoutGit(t *testing.T) {
@@ -101,7 +151,7 @@ func TestReadFilesTakesGitsListAndWalksOnlyWithoutGit(t *testing.T) {
 	if want := ".gitignore\x00out/built.js\x00src/a.go\x00"; paths != want || !complete || err != nil {
 		t.Fatalf("without git: %q, %v, %v; want %q", paths, complete, err, want)
 	}
-	if paths, complete, err := walkFiles(t.Context(), dir, 2); complete || err != nil {
+	if paths, complete, err := walkFiles(t.Context(), dir, 2); paths != "" || complete || err != nil {
 		t.Fatalf("past its bound: %q, %v, %v", paths, complete, err)
 	}
 	noErr(t, exec.Command("git", "-C", dir, "init", "-q").Run())
