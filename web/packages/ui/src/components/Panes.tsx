@@ -267,6 +267,9 @@ export function LoadingPane({ leading, thread }: Readonly<{ leading: React.React
 /** A wait shorter than this shows nothing new: no loading veil or placeholder, no connection banner. */
 const QUIET_MS = 600;
 
+/** How long the first connection may fail before the banner says so: a page that never had one has lost none, and is loading. */
+const FIRST_TRY_MS = 5000;
+
 /**
  * The main pane while a Thread is on its way: the veil for a load that lasts (`loading`) and the banner for a lost
  * connection that lasts (`connection`); the Thread whose first render, a transition, is done (`mountedId`, and
@@ -284,8 +287,11 @@ export function usePaneLoad({
 }) {
   // Opening a Task reopens the stream: a load that lasts veils the pane with a spinner; only a disconnect that lasts is shown as one.
   const late = useLate(state.connection !== 'connected', QUIET_MS);
-  const loading = late && state.connection === 'connecting';
-  const connection = late && !loading ? state.connection : 'connected';
+  const down = state.connection === 'reconnecting' || state.connection === 'offline';
+  const never = useLate(!state.loaded && state.connection !== 'connected', FIRST_TRY_MS);
+  const lost = down && (state.loaded || never);
+  const loading = late && !lost;
+  const connection = late && lost ? state.connection : 'connected';
   // Task mounts only the bottom viewport synchronously and defers older turns in a transition, so an
   // arrived detail mounts immediately without an extra useEffect + transition round-trip.
   const arrivedId = state.detail?.id ?? null;

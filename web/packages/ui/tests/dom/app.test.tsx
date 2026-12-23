@@ -208,8 +208,11 @@ describe('app shell', () => {
   });
 
   test('a stream the service refuses shows the reconnecting banner once it lasts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
     renderApp('#task=gone');
     expect(await screen.findByLabelText('Loading conversation')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
     await screen.findAllByText('Connection lost, reconnecting. Work continues on the server.');
     const statuses = within(screen.getByRole('main')).getAllByRole('status');
     expect(statuses.some((s) => s.textContent?.includes('Connection lost, reconnecting.'))).toBe(true);
