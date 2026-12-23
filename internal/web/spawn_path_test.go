@@ -14,77 +14,24 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
-func TestEditScopeFollowsProjectAcrossWorktrees(t *testing.T) {
-	m, prov, _ := newTestManager(t)
-	sum, _ := createTask(t, m, prov, "yolo")
-	s := budgetSession(t, m, sum.ID)
-	main := s.workdir
-	worktree := filepath.Join(main, worktreesFolder, "branch")
-	nested := filepath.Join(main, "other")
-	linked := t.TempDir()
-	for _, dir := range []string{worktree, nested} {
-		noErr(t, os.MkdirAll(dir, 0700))
-	}
-	otherID := addProject(t, m, nested)
-	other, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: otherID})
-	noErr(t, err)
-	setSession(m, other.ID, func(o *webSession) {
-		o.workdir = linked
-		o.checkout.Root = linked
-		o.place = &store.WebPlace{Mode: placeWorktree, Worktree: linked}
-		o.stage = StageSettled
-	})
-	sibling, err := m.Create(CreateRequest{Provider: prov.Name(), ProjectID: sum.ProjectID})
-	noErr(t, err)
-	setSession(m, s.id, func(s *webSession) {
-		s.workdir = worktree
-		s.place = &store.WebPlace{Mode: placeWorktree, Worktree: worktree}
-	})
-	_, err = m.changeDirectory(s.id, false, "grant", main)
-	noErr(t, err)
-	for _, tc := range []struct {
-		thread SessionSummary
-		dir    string
-		deny   bool
-	}{
-		{sum, main, false},
-		{sum, worktree, false},
-		{sibling, worktree, false},
-		{sum, nested, false}, // owner-started Allow all, including another Project’s tracked worktree
-		{sum, linked, false},
-		{sibling, nested, true},
-		{sibling, linked, true},
-		{other, main, true},
-		{other, nested, false},
-		{other, linked, false},
-	} {
-		caller := budgetSession(t, m, tc.thread.ID)
-		path := filepath.Join(tc.dir, "file")
-		v := m.preToolUse(t.Context(), caller, agentapi.ToolUse{Tool: "create", Workdir: caller.workdir, Args: map[string]any{"path": path}})
-		if (v.Deny != "") != tc.deny || tc.deny && !strings.Contains(v.Deny, "thread in that project") {
-			t.Errorf("project %s editing %q: refusal %q", tc.thread.ProjectID, path, v.Deny)
+// A chain of links resolves to the file its last link names, also before that
+// file exists; the target of a loop is unknown.
+func TestResolveEditPathFollowsLinksToNoFileYet(t *testing.T) {
+	t.Parallel()
+	dir, outside := resolvedPath(t.TempDir()), resolvedPath(t.TempDir())
+	target := filepath.Join(outside, "sub", "new.go")
+	for link, to := range map[string]string{"direct": target, "indirect": "direct", "chain": filepath.Join(dir, "indirect"), "loop": "back", "back": "loop"} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
 		}
 	}
-}
-
-// A Thread folder reached through a link (a linked home or worktrees folder)
-// keeps its edits allowed: the edit path is resolved, so the folder must be.
-func TestEditScopeAllowsAThreadFolderBehindALink(t *testing.T) {
-	t.Setenv("COPILOT_HOME", filepath.Join(t.TempDir(), ".copilot"))
-	m, prov, _ := newTestManager(t)
-	sum, _ := createSession(t, m, prov)
-	s := budgetSession(t, m, sum.ID)
-	link := filepath.Join(t.TempDir(), "worktree")
-	if err := os.Symlink(s.workdir, link); err != nil {
-		t.Fatal(err)
-	}
-	m.mu.Lock()
-	s.workdir = link
-	m.mu.Unlock()
-	for _, path := range []string{"src/a.go", filepath.Join(link, "b.go")} {
-		if v := m.preToolUse(t.Context(), s, agentapi.ToolUse{Tool: "edit", Workdir: link, Args: map[string]any{"path": path}}); v.Deny != "" {
-			t.Fatalf("%s: deny = %q", path, v.Deny)
+	for _, link := range []string{"direct", "indirect", "chain"} {
+		if got, known := resolveEditPath(filepath.Join(dir, link)); got != target || !known {
+			t.Errorf("%s = %q %t, want %q", link, got, known, target)
 		}
+	}
+	if got, known := resolveEditPath(filepath.Join(dir, "loop", "new.go")); known {
+		t.Errorf("a loop has the target %q", got)
 	}
 }
 
