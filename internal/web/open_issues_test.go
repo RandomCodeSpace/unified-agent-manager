@@ -179,7 +179,7 @@ case "$1 $2 $mode" in
 "issue list out") echo "  GET https://git.corp.example/api/v4/projects/x/issues: 401 {message: 401 Unauthorized}." >&2; exit 1 ;;
 "issue list denied") echo "  GET https://git.corp.example/api/v4/projects/x/issues: 404 {message: 404 Project Not Found}." >&2; exit 1 ;;
 "issue list box") while IFS= read -r line; do echo "$line"; done < "$dir/box" >&2; exit 1 ;;
-"issue list slow") exec /bin/sleep 5 ;;
+"issue list long") head -c 1048577 /dev/zero ;;
 "issue view busy") printf 'first\n404 Not Found\n' >&2; exit 1 ;;
 "issue view ") printf '{"iid":128,"title":"Export \\u001b[31mthe\\u001b[0m report","state":"opened","labels":[],"description":"Finance \\u001b[1masks\\u001b[0m."}' ;;
 *) printf 'first\nboom\n' >&2; exit 1 ;;
@@ -268,9 +268,17 @@ func TestOpenIssuesFailures(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
-	slow := issueRepo{glabGate: glabGate{Host: "github.com", Path: "o/r"}, github: true}
-	if _, err := ts.m.listIssues(ctx, slow); statusOf(err) != http.StatusGatewayTimeout || !strings.Contains(err.Error(), "gh did not answer within 20s. Try again later.") {
-		t.Fatalf("slow gh: %v", err)
+	ts.m.useGlab(func(ctx context.Context, _ string, _ []string, _ ...string) (string, error) {
+		<-ctx.Done()
+		return "", errors.New("glab issue: signal: killed: ")
+	})
+	for cli, slow := range map[string]issueRepo{
+		"gh":   {glabGate: glabGate{Host: "github.com", Path: "o/r"}, github: true},
+		"glab": {glabGate: glabGate{Host: "git.corp.example", Path: "o/r"}},
+	} {
+		if _, err := ts.m.listIssues(ctx, slow); statusOf(err) != http.StatusGatewayTimeout || !strings.Contains(err.Error(), cli+" did not answer within 20s. Try again later.") {
+			t.Fatalf("slow %s: %v", cli, err)
+		}
 	}
 
 	gl, glProject, bin := gitlabIssuesFixture(t)
@@ -316,15 +324,15 @@ func TestOpenIssuesFailures(t *testing.T) {
 	if _, body := openIssues(t, gl, glProject, http.StatusBadGateway); !strings.Contains(body, "glab could not read the issues: boom.") {
 		t.Fatal(body)
 	}
+	mode("long")
+	noErr(t, os.Symlink("/usr/bin/head", filepath.Join(bin, "head")))
+	if _, body := openIssues(t, gl, glProject, http.StatusBadGateway); !strings.Contains(body, "glab could not read the issues: glab's answer was too long.") {
+		t.Fatal(body)
+	}
 	mode("busy")
 	if _, body := readIssue(t, gl, glProject, 128, http.StatusBadGateway, ""); !strings.Contains(body, "glab could not read the issue: 404 Not Found.") {
 		t.Fatal(body)
 	}
-	noErr(t, os.Rename(filepath.Join(bin, "glab"), filepath.Join(bin, "gone")))
-	if _, body := openIssues(t, gl, glProject, http.StatusConflict); !strings.Contains(body, "UAM needs glab on its PATH. Install it, then try again.") {
-		t.Fatal(body)
-	}
-	noErr(t, os.Rename(filepath.Join(bin, "gone"), filepath.Join(bin, "glab")))
 	mode("empty")
 	if got, body := openIssues(t, gl, glProject, http.StatusOK); got.Host != "gitlab" || !strings.Contains(body, `"issues":[]`) {
 		t.Fatal(body)

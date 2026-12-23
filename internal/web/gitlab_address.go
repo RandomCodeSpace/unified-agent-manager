@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 // gitLabFound is a project as GitLab itself describes it, on the GitLab that
@@ -33,24 +34,35 @@ func (f gitLabFound) on(gate glabGate) glabGate {
 // says where that is. It does not for a GitLab in a subfolder, and an ssh
 // address does not say a web port, a subfolder or another host for the web: when
 // the address gives no project, gitLabElsewhere has the other places to look.
-// passing reports a project that was not found for a reason that can be over
-// soon: no answer, or a GitLab that is busy.
-func findGitLabProject(ctx context.Context, gate glabGate) (found gitLabFound, passing bool) {
+// retry is when to look for one that was not found again: soon when GitLab did not
+// answer or was busy, and not before the time it gave itself.
+func findGitLabProject(ctx context.Context, gate glabGate) (found gitLabFound, retry time.Duration) {
 	found, _, err := readGitLabProject(ctx, gate)
-	passing = passingError(err)
+	retry = retryAfter(err)
 	if err == nil || !notThere(err) {
-		return found, passing
+		return found, retry
 	}
 	for _, place := range gitLabElsewhere(ctx, gate) {
 		found, ssh, err := readGitLabProject(ctx, place.gate)
 		// GitLab's answer has to name this very project; it does not tell
 		// capitals from small letters.
 		if err == nil && found.web != "" && strings.HasSuffix(strings.ToLower(found.web), strings.ToLower("/"+strings.Trim(gate.Path, "/"))) && (place.sure || slices.Contains(place.ssh, ssh)) {
-			return found, false
+			return found, 0
 		}
-		passing = passing || passingError(err)
+		retry = min(retry, retryAfter(err))
 	}
-	return gitLabFound{}, passing
+	return gitLabFound{}, retry
+}
+
+func retryAfter(err error) time.Duration {
+	var refused *gitLabAPIError
+	switch {
+	case errors.As(err, &refused) && refused.RetryAfter > 0:
+		return refused.RetryAfter
+	case passingError(err):
+		return gitLabBusyRetry
+	}
+	return gitLabWebRetry
 }
 
 // passingError reports whether err, of a question to GitLab, can be over at the
@@ -118,7 +130,7 @@ func gitLabElsewhere(ctx context.Context, gate glabGate) []gitLabPlace {
 			places = append(places, gitLabPlace{next, sure, ssh})
 		}
 	}
-	if u, err := url.Parse(gate.remote); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
+	if webRemote(gate.remote) {
 		// The first names of the path, of which a group and a project are left.
 		parts := strings.Split(gate.Path, "/")
 		for n := 1; n <= min(2, len(parts)-2); n++ {
@@ -139,12 +151,9 @@ func gitLabElsewhere(ctx context.Context, gate glabGate) []gitLabPlace {
 		if slices.Contains(hosts[:i], host) || host == "gitlab.com" && !strings.HasSuffix(at, ".gitlab.com") {
 			continue
 		}
-		next, port := gate, ""
-		next.Host, port = splitGitLabHost(host)
-		next.base, next.glab = "https://"+host, ""
-		if port != "" {
-			next.glab = host
-		}
+		next := gate
+		next.Host, _ = splitGitLabHost(host)
+		next.base = "https://" + host
 		add(next.placed(ctx), next.Host == gate.Host || next.Host == at || strings.HasSuffix(at, "."+next.Host), ssh...)
 	}
 	return places

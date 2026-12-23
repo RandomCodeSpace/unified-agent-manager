@@ -433,7 +433,7 @@ func TestReviewFeedbackAndMergeGitLab(t *testing.T) {
 
 	f, glab = gitLabReview(t, true)
 	f.m.reviewRound(t.Context(), f.source.ID, f.repo)
-	if got := glab(); len(got) != 1 || !slices.Equal(got[0], []string{"mr", "merge", "5", "--repo", "gitlab.example.com/group/sub/repo", "--squash", "--sha", f.sha, "--auto-merge", "--yes"}) {
+	if got := glab(); len(got) != 1 || !slices.Equal(got[0], []string{"mr", "merge", "5", "--repo", "https://gitlab.example.com/group/sub/repo", "--squash", "--sha", f.sha, "--auto-merge", "--yes"}) {
 		t.Fatalf("glab = %q", got)
 	}
 	if got := sentTexts(f.prov.Last()); len(got) != 0 {
@@ -443,17 +443,23 @@ func TestReviewFeedbackAndMergeGitLab(t *testing.T) {
 
 // Directly after a push GitLab still has the passed pipeline of the commit
 // before, and calls the request mergeable. The pipeline of the merged result has
-// a commit of its own.
+// a commit of its own, which counts when it is made of the head.
 func TestMergeWhenGreenOnGitLabNeedsThePipelineOfTheHead(t *testing.T) {
+	const of, before, gone = "c0ed4435dee67886c476dcf2e5bec4459a471724", "d1fe5546eff78997d587edf3f6cfd5560b582835", "e2af6657faa89aa8e698fea4a7dae6671c693946"
 	for pipeline, want := range map[string]int{
-		`{"status":"success","sha":"c0ed4435dee67886c476dcf2e5bec4459a471724","ref":"main"}`:                        0,
-		`{"status":"success","sha":"c0ed4435dee67886c476dcf2e5bec4459a471724","ref":"refs/merge-requests/5/merge"}`: 1,
-		`{"status":"success","sha":"` + gitLabFixtureSHA + `","ref":"refs/merge-requests/5/head"}`:                  1,
-		`{"status":"running","sha":"` + gitLabFixtureSHA + `","ref":"main"}`:                                        0,
+		`{"status":"success","sha":"` + of + `","ref":"main"}`:                                     0,
+		`{"status":"success","sha":"` + of + `","ref":"refs/merge-requests/5/merge"}`:              1,
+		`{"status":"success","sha":"` + before + `","ref":"refs/merge-requests/5/merge"}`:          0,
+		`{"status":"success","sha":"` + gone + `","ref":"refs/merge-requests/5/merge"}`:            0,
+		`{"status":"success","sha":"` + gitLabFixtureSHA + `","ref":"refs/merge-requests/5/head"}`: 1,
+		`{"status":"running","sha":"` + gitLabFixtureSHA + `","ref":"main"}`:                       0,
 		`null`: 0,
 	} {
 		f, glab := gitLabReview(t, true, func(r map[string]gitLabFixtureResponse) {
 			r["projects/group%2Fsub%2Frepo/merge_requests/5"] = gitLabFixtureResponse{body: `{"detailed_merge_status":"mergeable","sha":"` + gitLabFixtureSHA + `","head_pipeline":` + pipeline + `}`}
+			// The target's commit comes first, as GitLab makes it.
+			r["projects/group%2Fsub%2Frepo/repository/commits/"+of] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + gitLabFixtureSHA + `"]}`}
+			r["projects/group%2Fsub%2Frepo/repository/commits/"+before] = gitLabFixtureResponse{body: `{"parent_ids":["` + gone + `","` + of + `"]}`}
 		})
 		f.m.reviewRound(t.Context(), f.source.ID, f.repo)
 		if got := glab(); len(got) != want {
@@ -481,6 +487,25 @@ func TestRunGlabFromThePath(t *testing.T) {
 	}
 	if _, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "rebase", "5"); err == nil || !strings.Contains(err.Error(), "no rights") {
 		t.Fatalf("a refused rebase: %v", err)
+	}
+}
+
+// An answer that is cut is no answer, and what glab says of a failure can name
+// the credential it used.
+func TestRunGlabLongAnswerAndCredentials(t *testing.T) {
+	t.Parallel()
+	m := &Manager{}
+	api := newGitLabClient(nil)
+	m.glab.useClient(api)
+	bin := filepath.Join(t.TempDir(), "glab")
+	noErr(t, os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" = mr ] && { echo 'Get https://oauth2:fake-word@git.corp.example/api/v4: PRIVATE-TOKEN: "+gitLabFakeToken+" is refused' >&2; exit 1; }\nhead -c 1048577 /dev/zero\n"), 0o700))
+	api.lookPath = func(string) (string, error) { return bin, nil }
+	if out, err := m.runGlab(t.Context(), t.TempDir(), nil, "issue", "list"); out != "" || !errors.Is(err, errGlabLong) {
+		t.Errorf("a long answer = %d bytes, %v", len(out), err)
+	}
+	_, err := m.runGlab(t.Context(), t.TempDir(), nil, "mr", "merge")
+	if err == nil || !strings.Contains(err.Error(), "is refused") || strings.Contains(err.Error(), gitLabFakeToken) || strings.Contains(err.Error(), "fake-word") {
+		t.Errorf("a refusal = %v", err)
 	}
 }
 

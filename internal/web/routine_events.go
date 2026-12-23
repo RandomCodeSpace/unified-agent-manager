@@ -329,14 +329,11 @@ func gitHubURL(raw string) string {
 }
 
 func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.RoutineSchedule) ([]repoEvent, error) {
-	gate, ok := m.glab.origin(ctx, dir)
-	if !ok {
-		return nil, fmt.Errorf("no GitLab origin")
+	gate, err := m.gitLabGate(ctx, dir)
+	if err != nil {
+		return nil, err
 	}
-	if m.glab.noAuthActive(gate.Host, m.now()) {
-		return nil, errGitLabNoCredentials
-	}
-	project := "projects/" + url.PathEscape(gate.Path)
+	project := gitLabProject(gate)
 	page := "&per_page=" + strconv.Itoa(maxRoutineEventList)
 	var items []struct {
 		ID     int64  `json:"id"`
@@ -346,7 +343,6 @@ func (m *Manager) readGitLabEvents(ctx context.Context, dir string, s store.Rout
 		Source int64  `json:"source_project_id"`
 		Target int64  `json:"target_project_id"`
 	}
-	var err error
 	noun, key, sigil, branch := "issue", "issue:", "#", ""
 	switch s.Kind {
 	case store.ScheduleIssueLabel:

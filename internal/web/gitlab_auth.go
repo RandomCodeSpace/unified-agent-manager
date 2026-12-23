@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -50,8 +51,22 @@ func gitLabPrivateToken(token string) bool {
 	return slices.ContainsFunc(gitLabPATPrefixes, func(p string) bool { return strings.HasPrefix(token, p) })
 }
 
-// errGitLabNoCredentials never names a token or its source's output.
-var errGitLabNoCredentials = errors.New("no GitLab credentials for this host. Add a token in Settings → GitLab, set GITLAB_TOKEN, or sign in with Git Credential Manager or glab")
+// errGitLabNoCredentials is what each noGitLabCredentials is.
+var errGitLabNoCredentials = errors.New("no GitLab credentials")
+
+// noGitLabCredentials says which sign-in is missing: that of a host, with its
+// port when it has one of its own. It never names a token or its source's output.
+type noGitLabCredentials struct{ host string }
+
+func (e noGitLabCredentials) Error() string {
+	return "no GitLab credentials for " + e.host + ". " + signInTo(e.host)
+}
+
+func (noGitLabCredentials) Is(err error) bool { return err == errGitLabNoCredentials }
+
+func signInTo(host string) string {
+	return "Run glab auth login --hostname " + host + ", add a token for " + host + " in Settings → GitLab, or set GITLAB_HOST and GITLAB_TOKEN"
+}
 
 // gitLabRunner runs a credential helper: name with args in dir, stdin on
 // its standard input, env added to the service's environment.
@@ -94,18 +109,19 @@ type glabSite struct {
 	at                          time.Time
 }
 
-// site reads glab's configuration for host, with the port (":8443") of a web
-// remote, once per gitLabNoAuthBackoff. glab keeps a sign-in by the remote's
-// host and port, or by the host alone when it was made so. Without glab, or
-// before a sign-in, only the host is known.
-func (c *gitLabClient) site(ctx context.Context, host, port, dir string) glabSite {
-	site := glabSite{host: host + port, at: c.now()}
+// site reads glab's configuration for the GitLab at the address at, a host with
+// the port it has when that is not the usual one, once per gitLabNoAuthBackoff.
+// A sign-in is for one host and port. That of the host alone counts for another
+// port only when glab's own setting puts the API there. Without glab, or before
+// a sign-in, only the host is known.
+func (c *gitLabClient) site(ctx context.Context, at, dir string) glabSite {
+	site := glabSite{host: at, at: c.now()}
 	bin, err := c.lookPath("glab")
 	if err != nil {
 		return site
 	}
 	c.mu.Lock()
-	known, ok := c.sites[site.host]
+	known, ok := c.sites[at]
 	c.mu.Unlock()
 	if ok && site.at.Sub(known.at) < gitLabNoAuthBackoff {
 		return known
@@ -117,8 +133,10 @@ func (c *gitLabClient) site(ctx context.Context, host, port, dir string) glabSit
 		}
 		return out
 	}
-	if port != "" && get("user", site.host) == "" && get("user", host) != "" {
-		site.host = host
+	if host, port := splitGitLabHost(at); port != "" && get("user", at) == "" {
+		if strings.EqualFold(gitLabPlaceOf(get("api_protocol", host), cmp.Or(get("api_host", host), host)), at) {
+			site.host = host
+		}
 	}
 	site.api, site.protocol, site.folder = strings.ToLower(get("api_host", site.host)), get("api_protocol", site.host), strings.Trim(get("subfolder", site.host), "/")
 	if strings.Contains(site.api, "/") {
@@ -132,8 +150,20 @@ func (c *gitLabClient) site(ctx context.Context, host, port, dir string) glabSit
 	if c.sites == nil {
 		c.sites = make(map[string]glabSite)
 	}
-	c.sites[host+port] = site
+	c.sites[at] = site
 	return site
+}
+
+// gitLabPlaceOf is host with the port that scheme gives it: none for the usual
+// one of https.
+func gitLabPlaceOf(scheme, host string) string {
+	switch u := (&url.URL{Host: host}); {
+	case scheme == "http" && u.Port() == "":
+		return host + ":80"
+	case scheme != "http" && u.Port() == "443":
+		return strings.TrimSuffix(host, ":443")
+	}
+	return host
 }
 
 func newGitLabClient(hosts func() []store.WebGitLabHost) *gitLabClient {
@@ -181,9 +211,9 @@ func (c *gitLabClient) hostList() []store.WebGitLabHost {
 	return c.hosts()
 }
 
-// hostSetting is host's configured entry, or the default chain.
+// hostSetting is the configured entry of host, with its port, or the default
+// chain.
 func (c *gitLabClient) hostSetting(host string) store.WebGitLabHost {
-	host, _ = splitGitLabHost(host)
 	for _, h := range c.hostList() {
 		if h.Host == host {
 			return h
@@ -282,20 +312,19 @@ func (c *gitLabClient) resolve(ctx context.Context, gate glabGate) (*gitLabToken
 			return &gitLabToken{token: tok, source: source, username: user, private: gitLabPrivateToken(tok)}, nil
 		}
 	}
-	return nil, errGitLabNoCredentials
+	return nil, noGitLabCredentials{host}
 }
 
 // envHost reports whether the environment's token may go to host: the
 // GITLAB_HOST instance (gitlab.com when unset), as glab reads it, or a host
-// configured in Settings. Every other source is bound to its host already.
+// configured in Settings, each with its port. Every other source is bound to its
+// host already.
 func (c *gitLabClient) envHost(host string) bool {
-	host, port := splitGitLabHost(host)
-	want, wantPort := "gitlab.com", ""
+	want := "gitlab.com"
 	if raw := c.getenv("GITLAB_HOST"); raw != "" {
-		want, wantPort = splitGitLabHost(gitLabHostPort(raw))
+		want = gitLabHostPort(raw)
 	}
-	return host == want && (port == "" || wantPort == "" || port == wantPort) ||
-		slices.ContainsFunc(c.hostList(), func(h store.WebGitLabHost) bool { return h.Host == host })
+	return host == want || slices.ContainsFunc(c.hostList(), func(h store.WebGitLabHost) bool { return h.Host == host })
 }
 
 // splitGitLabHost splits the port, with its colon, off a host.
@@ -352,13 +381,14 @@ func (c *gitLabClient) glabSetting(ctx context.Context, bin, dir, key, host stri
 // askpass program, and Git Credential Manager non-interactive.
 var gitCredentialEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS="}
 
-// credentialHost is gate's host as git names it to a credential helper: with
-// the port of its web address.
-func credentialHost(gate glabGate) string {
-	if u, err := url.Parse(gate.base); err == nil && u.Scheme == "https" && u.Hostname() == gate.Host {
-		return u.Host
+// credentialPlace is gate's address as git names it to a credential helper: the
+// API's, else that of the remote whose API glab puts on another host.
+func credentialPlace(gate glabGate) string {
+	scheme, host := "https", gate.glabHost()
+	if u, err := url.Parse(gate.base); err == nil && u.Hostname() == gate.Host {
+		scheme, host = u.Scheme, u.Host
 	}
-	return gate.Host
+	return "protocol=" + scheme + "\nhost=" + host + "\n"
 }
 
 func (c *gitLabClient) fillGCM(ctx context.Context, gate glabGate) (token, user string) {
@@ -366,7 +396,7 @@ func (c *gitLabClient) fillGCM(ctx context.Context, gate glabGate) (token, user 
 	if err != nil {
 		return "", ""
 	}
-	out, err := c.run(ctx, gate.Dir, "protocol=https\nhost="+credentialHost(gate)+"\n\n", gitCredentialEnv, git, "credential", "fill")
+	out, err := c.run(ctx, gate.Dir, credentialPlace(gate)+"\n", gitCredentialEnv, git, "credential", "fill")
 	if err != nil {
 		return "", ""
 	}
@@ -392,7 +422,7 @@ func (c *gitLabClient) rejectGCM(ctx context.Context, gate glabGate, failed *git
 	if err != nil || !strings.Contains(helpers, "manager") {
 		return
 	}
-	_, _ = c.run(ctx, gate.Dir, "protocol=https\nhost="+credentialHost(gate)+"\nusername="+failed.username+"\npassword="+failed.token+"\n\n", gitCredentialEnv, git, "credential", "reject")
+	_, _ = c.run(ctx, gate.Dir, credentialPlace(gate)+"username="+failed.username+"\npassword="+failed.token+"\n\n", gitCredentialEnv, git, "credential", "reject")
 }
 
 // glabToken asks glab, when installed, for its token for host.
@@ -541,6 +571,9 @@ func gitLabAPIBase(remote string) string {
 	if !ok {
 		return ""
 	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]" // an IPv6 address
+	}
 	u, err := url.Parse(strings.TrimSpace(remote))
 	if err != nil || u.Host == "" {
 		return "https://" + host
@@ -585,10 +618,10 @@ func checkGitLabHosts(list []GitLabHostPatch) error {
 	}
 	seen := make(map[string]bool, len(list))
 	for _, h := range list {
-		host := cleanGitLabHost(h.Host)
+		host := gitLabHostPort(h.Host)
 		switch {
 		case host == "":
-			return newError(http.StatusBadRequest, "a GitLab host must be a host name such as gitlab.example.com")
+			return newError(http.StatusBadRequest, "a GitLab host must be a host name such as gitlab.example.com, or gitlab.example.com:8443 when it has a port")
 		case seen[host]:
 			return newError(http.StatusBadRequest, "GitLab host %s is listed twice", host)
 		case !validGitLabAuthSource(strings.ToLower(strings.TrimSpace(h.AuthSource))):
@@ -607,7 +640,7 @@ func checkGitLabHosts(list []GitLabHostPatch) error {
 func mergeGitLabHosts(list []GitLabHostPatch, saved []store.WebGitLabHost) []store.WebGitLabHost {
 	out := make([]store.WebGitLabHost, 0, len(list))
 	for _, h := range list {
-		next := store.WebGitLabHost{Host: cleanGitLabHost(h.Host), AuthSource: strings.ToLower(strings.TrimSpace(h.AuthSource))}
+		next := store.WebGitLabHost{Host: gitLabHostPort(h.Host), AuthSource: strings.ToLower(strings.TrimSpace(h.AuthSource))}
 		if next.AuthSource == "auto" {
 			next.AuthSource = ""
 		}

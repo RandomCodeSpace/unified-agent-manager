@@ -404,13 +404,15 @@ Clear the field to have no branch link.
 UAM reads merge requests, pipelines and issues from GitLab with your account.
 
 1. Open **Settings → Accounts → GitLab**. Choose **Add host**.
-2. Enter the host. Choose how UAM signs in, or keep **Auto**.
+2. Enter the host, with its port if the address has one: `example.com:8443`. Choose
+   how UAM signs in, or keep **Auto**.
 3. Choose **Save hosts**, then **Check access**.
 
 **Auto** tries a saved token, then `GITLAB_TOKEN` or `GL_TOKEN` of the service,
 then Git Credential Manager, then `glab`. UAM uses the two variables only for
 `GITLAB_HOST` (`gitlab.com` if it is not set) and for hosts you added here. If
-your hosts need different tokens, choose a source for each.
+your hosts need different tokens, choose a source for each. A sign-in is for one host
+and one port: UAM does not send it to another port of the same host.
 
 **Check access** tests the first host of the list. It shows the account, the
 rights of the token and its end date. It does not test a Project.
@@ -420,14 +422,15 @@ service and signed in to the host. Threads from open issues need it too.
 
 **The address of your GitLab.** UAM reads it from `origin`. Groups in groups, a port
 and a GitLab in a subfolder, such as `https://example.com/gitlab/`, need no setting
-with an `https` origin. Sign `glab` in with the port:
+with an `https` origin. Sign in with the port, here or with
 `glab auth login --hostname example.com:8443`. An `ssh` origin does not have all of
 this:
 
-- If `ssh` uses another host than the web page, add the web host here. UAM uses it when
-  GitLab says that the project has this `ssh` address.
-- If the web page has a port or a subfolder, tell `glab`: `glab config set --global
-  api_host example.com:8443 --host example.com`, and `subfolder` in the same way.
+- If `ssh` uses another host or port than the web page, add the web host here. UAM uses
+  it when GitLab says that the project has this `ssh` address.
+- If the web page is in a subfolder, tell `glab`: `glab config set --global
+  subfolder gitlab --host example.com`. If the sign-in of `glab` has no port, tell it
+  the port in the same way: `api_host example.com:8443`.
 
 **Check access** makes UAM read the settings of `glab` again.
 

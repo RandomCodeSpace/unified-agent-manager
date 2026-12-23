@@ -369,16 +369,15 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 	slices.Sort(dirs)
 	var hosts, first []string
 	for _, dir := range dirs {
-		if gate, ok := m.glab.origin(ctx, dir); ok && !slices.Contains(hosts, gate.Host) {
-			hosts, first = append(hosts, gate.Host), append(first, dir)
+		if gate, ok := m.glab.origin(ctx, dir); ok && !slices.Contains(hosts, gate.glabHost()) {
+			hosts, first = append(hosts, gate.glabHost()), append(first, dir)
 		}
 	}
 	checks := make([]HealthCheck, len(hosts))
 	var wg sync.WaitGroup
 	for i, host := range hosts {
 		wg.Go(func() {
-			// Read only: what this finds does not lift the background's back-off.
-			st := m.glabStatus(ctx, first[i], func(string) {})
+			st := m.glabStatus(ctx, first[i])
 			c := HealthCheck{Name: "GitLab", State: healthOK, Text: "Signed in.", Detail: host}
 			switch {
 			case st.Authenticated:

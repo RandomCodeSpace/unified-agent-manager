@@ -178,6 +178,9 @@ func (m *Manager) issueRepo(ctx context.Context, id string) (repo issueRepo, ok 
 		return issueRepo{glabGate: glabGate{Host: host, Path: path, Dir: dir}, github: true}, strings.Count(path, "/") == 1, nil
 	}
 	gate, ok := m.glab.originOf(ctx, dir, remote)
+	if ok {
+		gate = m.gitLabAt(ctx, gate)
+	}
 	return issueRepo{glabGate: gate}, ok, nil
 }
 

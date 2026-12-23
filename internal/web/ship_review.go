@@ -267,12 +267,13 @@ func faultList(r *store.WebShipReview) string { return "\n\n- " + strings.Join(r
 var errFaultsOpen = errors.New("a review by a second model found faults in it that nobody accepted. Ship the thread to decide, or merge it on the host")
 
 // shipHoldsMergeLocked reports why no other than a Ship may merge req, of repo's
-// branch: a Ship of that branch runs, in whatever folder, or a review found
-// faults in this commit on its way into this base. The caller holds mu.
+// branch: a Ship of that branch or of that request runs, in whatever folder and
+// however its origin is written, or a review found faults in this commit on its
+// way into this base. The caller holds mu.
 func (m *Manager) shipHoldsMergeLocked(repo, branch string, req *reviewRequest) (ships, faults bool) {
 	for _, s := range m.sessions {
 		w, r := s.runningShip(), s.shipReview
-		ships = ships || w != nil && w.Repo == repo && w.Branch == branch
+		ships = ships || w != nil && w.Branch == branch && (w.Repo == repo || w.URL != "" && w.URL == req.url)
 		faults = faults || r != nil && r.Head == req.head && r.Base == req.base && len(r.Faults) > 0
 	}
 	return ships, faults

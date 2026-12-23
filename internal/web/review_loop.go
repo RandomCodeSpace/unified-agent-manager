@@ -537,7 +537,7 @@ func (m *Manager) gitLabGate(ctx context.Context, dir string) (glabGate, error) 
 	if !ok {
 		return gate, errors.New("no GitLab origin")
 	}
-	if m.glab.noAuthActive(gate.Host, m.now()) {
+	if m.glab.noAuthActive(gate.glabHost(), m.now()) {
 		return gate, errGitLabNoCredentials
 	}
 	return m.glab.withWeb(ctx, gate), nil
@@ -610,7 +610,7 @@ func gitLabRequests(ctx context.Context, gate glabGate, state, branch string, in
 		if is != requestMerged && is != requestClosed {
 			is = requestOpen
 		}
-		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.glabHost() + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.glabHost())})
+		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.repoArg(), draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.glabHost())})
 	}
 	return reqs, nil
 }
@@ -693,12 +693,23 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 		}
 		_, err := gitLabGetJSON(ctx, gate, project+"/merge_requests/"+req.number, &view)
 		// After a push GitLab names the pipeline of the commit before until it
-		// starts one for the new head; one of the merged result has its own commit.
+		// starts one for the new head.
 		req.head = view.SHA
-		p := view.Pipeline
-		req.green = err == nil && view.Status == "mergeable" && p != nil && p.Status == "success" && (p.SHA == view.SHA || strings.HasSuffix(p.Ref, "/merge"))
+		if p := view.Pipeline; err == nil && view.Status == "mergeable" && p != nil && p.Status == "success" {
+			req.green = p.SHA == view.SHA || strings.HasSuffix(p.Ref, "/merge") && gitLabResultHolds(ctx, gate, p.SHA, view.SHA)
+		}
 	}
 	return req, nil
+}
+
+// gitLabResultHolds reports whether result, the commit of a merged result, is of
+// head: GitLab makes it from the target and the head of the request.
+func gitLabResultHolds(ctx context.Context, gate glabGate, result, head string) bool {
+	var commit struct {
+		Parents []string `json:"parent_ids"`
+	}
+	_, err := gitLabGetJSON(ctx, gate, gitLabProject(gate)+"/repository/commits/"+url.PathEscape(result), &commit)
+	return err == nil && slices.Contains(commit.Parents, head)
 }
 
 // gitLabNote is a note of a merge request discussion.
@@ -725,6 +736,9 @@ func (m *Manager) useGlab(run func(ctx context.Context, dir string, env []string
 	m.review.glab = run
 }
 
+// errGlabLong is an answer of glab that is cut at glabOutputLimit.
+var errGlabLong = errors.New("glab's answer was too long")
+
 // runGlab runs glab in dir with env added to the service's environment.
 func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	m.review.mu.Lock()
@@ -747,7 +761,10 @@ func (m *Manager) runGlab(ctx context.Context, dir string, env []string, args ..
 	var out, stderr glabOutput
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := ended(cmd.Run()); err != nil {
-		return "", fmt.Errorf("glab %s: %w: %s", args[0], err, clampText(glabWords(stderr.buf.String()), 300))
+		return "", fmt.Errorf("glab %s: %w: %s", args[0], err, clampText(redactTraceCredentials(glabWords(stderr.buf.String())), 300))
+	}
+	if out.exceeded {
+		return "", errGlabLong
 	}
 	return out.buf.String(), nil
 }

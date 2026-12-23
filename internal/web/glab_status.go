@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -58,15 +60,16 @@ func (s *Server) handleGlabStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkGlabStatus reads the sign-in the owner asked about, which lifts the
-// background's back-off from its host.
+// background's back-off.
 func (m *Manager) checkGlabStatus(ctx context.Context, projectDir string) glabStatus {
-	m.glab.client().forgetSites()
-	return m.glabStatus(ctx, projectDir, m.glab.clearNoAuth)
+	m.glab.forgetSites()
+	m.glab.clearNoAuth("")
+	return m.glabStatus(ctx, projectDir)
 }
 
-// glabStatus is checkGlabStatus; asked is called with the host it asks, or ""
-// when there is none to ask.
-func (m *Manager) glabStatus(caller context.Context, projectDir string, asked func(host string)) glabStatus {
+// glabStatus is checkGlabStatus for a check the owner did not ask for: the
+// background's back-off stays.
+func (m *Manager) glabStatus(caller context.Context, projectDir string) glabStatus {
 	ctx, cancel := context.WithTimeout(caller, glabTimeout)
 	defer cancel()
 	out := glabStatus{CheckedAt: time.Now().UTC()}
@@ -80,31 +83,29 @@ func (m *Manager) glabStatus(caller context.Context, projectDir string, asked fu
 			out.Message = "This project's origin is not a supported GitLab remote. Choose a GitLab project or the default instance."
 			return out
 		}
+		gate = m.glab.withWeb(ctx, gate)
 		out.Project = &glabProjectStatus{Path: gate.Path}
 	} else {
 		at := m.defaultGitLabHost(ctx)
 		if gate.Host, _ = splitGitLabHost(at); gate.Host == "" {
-			asked("")
 			out.Message = "No GitLab instance is configured. Add a GitLab host in Settings, or set GITLAB_HOST on the UAM server."
 			return out
 		}
 		// Match a configured project on this host so non-standard ports (or a
 		// local loopback GitLab) use the remote's API base outside a project.
-		if projGate, ok := m.gitLabProjectForHost(ctx, gate.Host); ok {
+		if projGate, ok := m.gitLabProjectForHost(ctx, at); ok {
 			gate = projGate
 		} else {
 			gate.remote, gate.base, gate.api = "https://"+at, "https://"+at, api
 			gate = gate.placed(ctx)
 		}
 	}
-	asked(gate.Host)
+	out.Hostname = gate.glabHost()
 	out.AuthSource = api.source(ctx, gate)
 	if out.AuthSource == gitLabAuthNone {
-		out.Hostname = gate.Host
-		out.Message = "No GitLab credentials were found for this instance. Add a personal access token below, set GITLAB_TOKEN, or sign in with Git Credential Manager or glab on the UAM server."
+		out.Message = fmt.Sprintf("No GitLab credentials were found for this instance. Add a personal access token for %[1]s below, set GITLAB_HOST and GITLAB_TOKEN, or sign in with Git Credential Manager or with glab auth login --hostname %[1]s on the UAM server.", out.Hostname)
 		return out
 	}
-	out.Hostname = gate.Host
 	var user struct {
 		ID       int64  `json:"id"`
 		Username string `json:"username"`
@@ -201,8 +202,8 @@ func (m *Manager) defaultGitLabHost(ctx context.Context) string {
 }
 
 // gitLabProjectForHost finds a registered project whose GitLab origin matches
-// host so Settings → GitLab can reuse its API base (e.g., custom port or local
-// loopback instance) when no project_id is specified.
+// host, first one with the same port, so Settings → GitLab can reuse its API base
+// (e.g., custom port or local loopback instance) when no project_id is specified.
 func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (glabGate, bool) {
 	m.mu.Lock()
 	dirs := make([]string, 0, len(m.projects))
@@ -212,25 +213,32 @@ func (m *Manager) gitLabProjectForHost(ctx context.Context, host string) (glabGa
 		}
 	}
 	m.mu.Unlock()
+	slices.Sort(dirs)
+	var other glabGate
 	for _, dir := range dirs {
-		if gate, ok := m.glab.origin(ctx, dir); ok && gate.Host == host {
+		gate, ok := m.glab.origin(ctx, dir)
+		if ok && gate.glabHost() == host {
 			return gate, true
 		}
+		if ok && gate.Host == host && other.Host == "" {
+			other = gate
+		}
 	}
-	return glabGate{}, false
+	return other, other.Host != ""
 }
 
 // cleanGitLabHost is raw as a bare lower-case host name (an https:// prefix
 // dropped), or "" when it is not one.
 func cleanGitLabHost(raw string) string {
 	host := gitLabHostPort(raw)
-	if name, port := splitGitLabHost(host); port != "" || name != host {
+	if _, port := splitGitLabHost(host); port != "" {
 		return ""
 	}
 	return host
 }
 
-// gitLabHostPort is cleanGitLabHost for a host that may name its port.
+// gitLabHostPort is cleanGitLabHost for a host that may name its port, which goes
+// when it is the usual one.
 func gitLabHostPort(raw string) string {
 	host := strings.ToLower(strings.TrimSpace(raw))
 	host = strings.TrimSuffix(strings.TrimPrefix(host, "https://"), "/")
@@ -238,5 +246,5 @@ func gitLabHostPort(raw string) string {
 	if host == "" || err != nil || u.Host != host || u.Hostname() == "" || strings.HasSuffix(host, ":") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return ""
 	}
-	return host
+	return gitLabPlaceOf("https", host)
 }

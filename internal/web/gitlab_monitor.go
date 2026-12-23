@@ -218,7 +218,7 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 			selected = store.WebGitLabCommit{TaskID: id, ProjectID: t.projectID, Host: gate.Host, Path: gate.Path, SHA: sha, Branch: branch, CreatedAt: at}
 			out.head = true
 			out.Commit = &GitLabCommit{SHA: sha, Branch: branch, TaskID: id, TaskName: name, CreatedAt: at, Source: "head"}
-			return gitLabCommitKey(gate.Host, gate.Path, sha), selected, gate, out, nil
+			return gitLabCommitKey(gate.Host, gate.Path, sha), selected, m.gitLabAt(ctx, gate), out, nil
 		}
 	}
 	if key == "" {
@@ -245,7 +245,17 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 		return "", store.WebGitLabCommit{}, gate, out, nil
 	}
 	out.Commit = &GitLabCommit{SHA: selected.SHA, Branch: branch, TaskID: selected.TaskID, TaskName: name, CreatedAt: selected.CreatedAt}
-	return key, selected, gate, out, nil
+	return key, selected, m.gitLabAt(ctx, gate), out, nil
+}
+
+// gitLabAt is gate as GitLab itself names the project (withWeb), which every read
+// and command goes by. A host without a sign-in is left alone while the back-off
+// of the background lasts.
+func (m *Manager) gitLabAt(ctx context.Context, gate glabGate) glabGate {
+	if m.glab.noAuthActive(gate.glabHost(), m.now()) {
+		return gate
+	}
+	return m.glab.withWeb(ctx, gate)
 }
 
 // gitLabHead is the checked-out commit and its commit time.
@@ -303,6 +313,9 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 	if refresh {
 		m.gitlab.work.Lock()
 		defer m.gitlab.work.Unlock()
+		if !background {
+			m.glab.clearNoAuth("")
+		}
 	}
 	key, rec, gate, out, err := m.gitLabSelection(ctx, id)
 	if err != nil || key == "" {
@@ -310,13 +323,11 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 	}
 	cacheKey := gitLabStateCacheKey(key, out)
 	if refresh {
-		if !background {
-			m.glab.clearNoAuth(gate.Host)
-		} else if m.glab.noAuthActive(gate.Host, m.now()) {
+		if background && m.glab.noAuthActive(gate.glabHost(), m.now()) {
 			if cached, found := m.cachedGitLabState(key, out); found {
 				return cached, nil
 			}
-			out.Error = errGitLabNoCredentials.Error()
+			out.Error = noGitLabCredentials{gate.glabHost()}.Error()
 			return out, nil
 		}
 		if until := m.gitlab.retryAt[gate.Host]; until.After(m.now()) {
@@ -333,11 +344,11 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 		m.gitLabRememberBackoff(gate.Host, readErr)
 		if readErr != nil {
 			if background && errors.Is(readErr, errGitLabNoCredentials) {
-				m.glab.rememberNoAuth(gate.Host, checkedAt)
+				m.glab.rememberNoAuth(gate.glabHost(), checkedAt)
 			}
 			out.Error = readErr.Error()
 		} else {
-			m.glab.clearNoAuth(gate.Host)
+			m.glab.clearNoAuth(gate.glabHost())
 			// Refresh replaces the header's entire state. Use the project already
 			// validated by this read, without a second trip to GitLab.
 			out.Origin = &snapshot.Origin
