@@ -263,17 +263,18 @@ test('Resume interrupted turns is Never, In Allow all or Always, with In Allow a
   }
 });
 
-test('retryText counts seconds under a minute, whole minutes above, and "now" once due', () => {
+test('retryText counts seconds under a minute, whole minutes above, the time of day from an hour on, and "now" once due', () => {
   const at = Date.parse('2026-12-10T09:00:00Z');
   const retry = { at: new Date(at).toISOString(), attempt: 2, of: 3 };
   expect(retryText(retry, at - 28_500)).toBe('Retrying in 29s (2 of 3)');
   expect(retryText(retry, at - 120_000)).toBe('Retrying in 2m (2 of 3)');
   expect(retryText(retry, at - 61_000)).toBe('Retrying in 2m (2 of 3)');
   expect(retryText(retry, at + 1)).toBe('Retrying now (2 of 3)');
-  // A long wait names the time of day too.
+  // A long wait names the time of day instead.
   const clock = new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  expect(retryText(retry, at - 3 * 3_600_000)).toBe(`Retrying at ${clock}, in 3h (2 of 3)`);
-  expect(retryText(retry, at - 200 * 60_000)).toBe(`Retrying at ${clock}, in 3h 20m (2 of 3)`);
+  expect(retryText(retry, at - 3 * 3_600_000)).toBe(`Retrying at ${clock} (2 of 3)`);
+  expect(retryText(retry, at - 60 * 60_000)).toBe(`Retrying at ${clock} (2 of 3)`);
+  expect(retryText(retry, at - 59 * 60_000)).toBe('Retrying in 59m (2 of 3)');
 });
 
 test.each([
