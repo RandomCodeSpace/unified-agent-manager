@@ -76,6 +76,10 @@ type GitLabPipelineState struct {
 	// into is the base a Ship's pipeline of the merged result ran with
 	// (ciFailure.into).
 	into string
+	// noneSince is when reads of this commit began to find no pipeline, with
+	// origin's copy of its branch at pushed (gitLabQuiet).
+	noneSince time.Time
+	pushed    string
 }
 
 type GitLabOrigin struct {
@@ -339,6 +343,12 @@ func (m *Manager) gitLabStateRefresh(ctx context.Context, id string, refresh, ba
 			out.Origin = &snapshot.Origin
 			out.projectID, out.Pipeline, out.Jobs, out.MergeRequests = snapshot.ProjectID, snapshot.Pipeline, snapshot.Jobs, snapshot.MergeRequests
 			m.classifyGitLabJobs(ctx, gate, snapshot.ProjectID, key, out.Jobs)
+		}
+		if out.Pipeline == nil {
+			out.noneSince, out.pushed = checkedAt, gitLabPushed(ctx, gate.Dir, rec.Branch)
+			if last, found := m.cachedGitLabState(key, out); found && !last.noneSince.IsZero() && last.pushed == out.pushed {
+				out.noneSince = last.noneSince
+			}
 		}
 		m.gitlab.mu.Lock()
 		if m.gitlab.cache == nil {
@@ -744,10 +754,33 @@ func gitLabSettled(p *GitLabPipeline, now time.Time) bool {
 	return err != nil || now.Sub(at) >= gitLabSettleAfter
 }
 
+// gitLabPushed is origin's commit of branch as the refs on disk have it, ""
+// when it was never pushed.
+func gitLabPushed(ctx context.Context, dir, branch string) string {
+	sha, _ := glabGit(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
+	return strings.TrimSpace(sha)
+}
+
+// gitLabQuiet reports whether a commit without a pipeline needs no read now:
+// after gitLabSettleAfter without one it is read once in that time, and after
+// an hour once an hour. A failed read, as of a project the account cannot see,
+// is not spaced further than the first. A push starts anew.
+func gitLabQuiet(s GitLabPipelineState, pushed string, now time.Time) bool {
+	if s.Pipeline != nil || s.CheckedAt == nil || s.noneSince.IsZero() || s.pushed != pushed {
+		return false
+	}
+	age, every := now.Sub(s.noneSince), gitLabSettleAfter
+	if age >= time.Hour && s.Error == "" {
+		every = time.Hour
+	}
+	return age >= gitLabSettleAfter && now.Sub(*s.CheckedAt) < every
+}
+
 // gitLabMonitorPass refreshes each Thread's selected commit: every Thread
 // with a UAM commit, and each other active Thread's folder once. Removed
 // Threads, Threads without a selection and pipelines finished long ago cost
-// no GitLab call; receipts of deleted Threads are dropped.
+// no GitLab call, and commits without a pipeline few (gitLabQuiet); receipts of
+// deleted Threads are dropped.
 func (m *Manager) gitLabMonitorPass(ctx context.Context) {
 	m.reconcileGitLabCommits(ctx)
 	cfg, err := m.store.Load()
@@ -791,6 +824,9 @@ func (m *Manager) gitLabMonitorPass(ctx context.Context) {
 		}
 		cached, err := m.gitLabState(ctx, id, false)
 		if err != nil || cached.Commit == nil || gitLabSettled(cached.Pipeline, m.now()) && !cached.held {
+			continue
+		}
+		if t, err := m.gitTarget(id); err == nil && gitLabQuiet(cached, gitLabPushed(ctx, t.workdir, cached.Commit.Branch), m.now()) {
 			continue
 		}
 		_, _ = m.gitLabStateRefresh(ctx, id, true, true)

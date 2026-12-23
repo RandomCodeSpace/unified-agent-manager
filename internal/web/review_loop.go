@@ -629,7 +629,7 @@ func (m *Manager) readGitLabReview(ctx context.Context, dir, branch, base string
 	var me struct {
 		Username string `json:"username"`
 	}
-	if _, err := gitLabGetJSON(ctx, gate, "user", &me); err != nil {
+	if err := gitLabGetKnown(ctx, gate, "user", &me); err != nil {
 		return nil, err
 	}
 	discussions, err := gitLabDiscussions(ctx, gate, project+"/merge_requests/"+req.number+"/discussions?per_page=100")

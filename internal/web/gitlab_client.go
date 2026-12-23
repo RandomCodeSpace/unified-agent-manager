@@ -145,7 +145,7 @@ func readGitLabPipelineSelection(ctx context.Context, gate glabGate, sha, branch
 		WebURL            string `json:"web_url"`
 		Builds            string `json:"builds_access_level"`
 	}
-	if _, err := gitLabGetJSON(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err != nil {
+	if err := gitLabGetKnown(ctx, gate, "projects/"+url.PathEscape(gate.Path), &project); err != nil {
 		return result, err
 	}
 	if project.ID <= 0 || !strings.EqualFold(project.PathWithNamespace, gate.Path) || (projectID > 0 && project.ID != projectID) {
@@ -294,6 +294,40 @@ func gitLabGetJSON(caller context.Context, gate glabGate, endpoint string, into 
 		return nil, gitLabSlow(caller, ctx, errors.New("GitLab returned an invalid or oversized response"))
 	}
 	return resp.Header, nil
+}
+
+// gitLabKnownFor is how long an answer that hardly changes is kept.
+const gitLabKnownFor = 10 * time.Minute
+
+type gitLabKnown struct {
+	body json.RawMessage
+	at   time.Time
+}
+
+// gitLabGetKnown is gitLabGetJSON for what each pass asks and what hardly
+// changes: the project of an origin, and the account.
+func gitLabGetKnown(ctx context.Context, gate glabGate, endpoint string, into any) error {
+	c := gate.client()
+	key := gate.glabHost() + "\n" + c.gitLabBase(gate) + "\n" + endpoint
+	c.mu.Lock()
+	known, ok := c.known[key]
+	c.mu.Unlock()
+	if !ok || c.now().Sub(known.at) >= gitLabKnownFor {
+		known = gitLabKnown{at: c.now()}
+		if _, err := gitLabGetJSON(ctx, gate, endpoint, &known.body); err != nil {
+			return err
+		}
+	}
+	if json.Unmarshal(known.body, into) != nil {
+		return errors.New("GitLab returned an invalid or oversized response")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.known == nil || len(c.known) > 1000 {
+		c.known = make(map[string]gitLabKnown)
+	}
+	c.known[key] = known
+	return nil
 }
 
 func gitLabResponseError(status int, headers http.Header) *gitLabAPIError {

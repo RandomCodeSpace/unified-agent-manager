@@ -83,6 +83,7 @@ type gitLabClient struct {
 	mu    sync.Mutex
 	cache map[string]*gitLabToken
 	sites map[string]glabSite
+	known map[string]gitLabKnown
 }
 
 // glabSite is what glab's configuration says of the GitLab behind a remote:
@@ -163,6 +164,7 @@ func (c *gitLabClient) forget() {
 	defer c.mu.Unlock()
 	clear(c.cache)
 	clear(c.sites)
+	clear(c.known)
 }
 
 // forgetSites has glab's configuration read again, which may have changed.

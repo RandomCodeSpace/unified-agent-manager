@@ -439,6 +439,10 @@ job, or choose **Investigate** to start a Thread that looks for the cause.
 Check the commit before you act: the pipeline can belong to a commit that the
 Thread did not make. **No pipeline** tells why none shows.
 
+UAM asks for a pipeline each minute until it ends. When a commit has none, UAM asks
+each ten minutes after a while, and each hour after an hour. A push or **Refresh**
+asks at once.
+
 Two switches in **Settings → Threads → Pipelines & reviews** act on a failure
 by themselves. Both are off by default and cost credits.
 

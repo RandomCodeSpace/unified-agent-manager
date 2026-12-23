@@ -430,6 +430,38 @@ func TestGitLabClientWithoutCICD(t *testing.T) {
 	}
 }
 
+// The project of an origin and the account are the same at each pass: they are
+// asked once in a while, and again after the settings changed.
+func TestGitLabClientKeepsWhatHardlyChanges(t *testing.T) {
+	t.Parallel()
+	gate := gitLabClientFake(t, gitLabClientResponses("main"))
+	now := time.Now()
+	gate.api.now = func() time.Time { return now }
+	read := func() int {
+		t.Helper()
+		before := strings.Count(gitLabCalls(gate), "projects/group%2Fsub%2Frepo\n")
+		if _, err := readGitLabPipeline(t.Context(), gate, gitLabFixtureSHA, "main"); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(gitLabCalls(gate), "projects/group%2Fsub%2Frepo\n") - before
+	}
+	if first, second := read(), read(); first != 1 || second != 0 {
+		t.Fatalf("the project was asked %d and %d times", first, second)
+	}
+	now = now.Add(gitLabKnownFor)
+	if again := read(); again != 1 {
+		t.Fatalf("the project was asked %d times later", again)
+	}
+	gate.api.forget()
+	if again := read(); again != 1 {
+		t.Fatalf("the project was asked %d times after a change", again)
+	}
+	var number int
+	if err := gitLabGetKnown(t.Context(), gate, "projects/group%2Fsub%2Frepo", &number); err == nil {
+		t.Fatal("an object was read as a number")
+	}
+}
+
 func TestGitLabClientTraceTail(t *testing.T) {
 	t.Parallel()
 	for _, size := range []int{12, gitLabTraceLimit, glabOutputLimit * 2} {
