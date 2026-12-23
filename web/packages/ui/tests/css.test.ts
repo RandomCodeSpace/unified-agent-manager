@@ -679,6 +679,28 @@ const LOOKS = [
     /className="mx-3 mb-2 self-start whitespace-nowrap /,
     "the file filter's labels never wrap to a second line",
   ],
+  ...['files', 'openFile'].map((part) => [
+    `components/changes/${part}.tsx`,
+    /\btext-warning" title=\{risk\.detail\}/,
+    'a file to look at with care is amber: red is for what is lost',
+  ]),
+  [
+    'components/Projects.tsx',
+    /\bbg-primary\b/,
+    "the steps of Add project wear the main button's ink blue, not black",
+    false,
+  ],
+  [
+    'components/common/status.tsx',
+    /success: 'bg-positive',/,
+    'the dot of a good state is a green that a person sees as green',
+  ],
+  [
+    'components/Attachments.tsx',
+    /className=\{cn\(cls, 'opacity-/,
+    'an attachment without a stored copy keeps the contrast of its words',
+    false,
+  ],
 ];
 
 test('no control hides its focus ring for good and then asks for it on the keyboard: outline-hidden wins, and the ring never shows', () => {

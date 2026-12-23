@@ -97,7 +97,7 @@ export function OpenFile({
           <Counts file={f} />
           {f.old_path && <span className="min-w-0 break-all">{`${f.status} from ${f.old_path}`}</span>}
           {risk && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-meta text-error" title={risk.detail}>
+            <span className="inline-flex shrink-0 items-center gap-1 text-meta text-warning" title={risk.detail}>
               <ShieldAlert aria-hidden="true" className="size-3" />
               {risk.label}
             </span>
