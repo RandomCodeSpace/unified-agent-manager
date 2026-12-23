@@ -281,6 +281,9 @@ func TestThreadStartChoices(t *testing.T) {
 // A new worktree is set up before the first message goes, and --wait counts
 // that as work.
 func TestThreadStartInAWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed") // the distro images of CI
+	}
 	s := startThreadService(t)
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"}} {
 		cmd := exec.Command("git", args...)
