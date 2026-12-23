@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/aiusage-core/adapter"
-	"github.com/RandomCodeSpace/aiusage-core/adapter/all"
 	"github.com/RandomCodeSpace/aiusage-core/collect"
 	coremodel "github.com/RandomCodeSpace/aiusage-core/model"
 	corestore "github.com/RandomCodeSpace/aiusage-core/store"
@@ -38,23 +37,54 @@ type harnessUsage struct {
 	periods    map[string][]corestore.Bucket
 	adapters   *adapter.Registry
 	wake       chan struct{} // a reader of the totals asks for a fresh pass
+	pace       *harnessPace
 }
 
-// A pass re-reads only the sources that changed, but the first after a start
-// re-reads every Claude Code transcript (tens of CPU-seconds on a busy
-// machine) and a pass with changes still takes seconds. The totals are rarely
-// read, so a pass runs every harnessUsageInterval in the background and, while
-// someone reads them, at most once per harnessUsageViewInterval.
+// Only a page shows the totals, and no limit or alert uses them, so a pass
+// runs when someone reads them, at most once per harnessUsageViewInterval.
+// Without a reader one still runs every harnessUsageInterval: a tool deletes
+// its old records, and uam forgets which Copilot sessions were its own
+// (copilotOwnershipKeep).
 var (
-	harnessUsageInterval     = 15 * time.Minute
+	harnessUsageInterval     = 24 * time.Hour
 	harnessUsageViewInterval = time.Minute
 )
+
+// harnessPace lets a long reading give way to the Threads and the pages: after
+// each piece of work, a file or a few megabytes of one, it rests as long as
+// the piece took, up to a second. A pass with little to read never rests. Only
+// the collector uses it.
+type harnessPace struct{ since time.Time }
+
+func (p *harnessPace) start() { p.since = time.Now() }
+
+func (p *harnessPace) rest(ctx context.Context) {
+	worked := time.Since(p.since)
+	if p.since.IsZero() || worked < 50*time.Millisecond {
+		return
+	}
+	sleepCtx(ctx, min(worked, time.Second))
+	p.start()
+}
+
+// sleepCtx waits for d and reports whether ctx is still open.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
 
 func (m *Manager) prepareHarnessUsage() (*corestore.Ledger, error) {
 	if m.usageHome == "" {
 		return nil, nil
 	}
-	m.harness = &harnessUsage{collection: HarnessCollection{Status: "starting", CopilotSince: m.now()}, adapters: all.Default(), wake: make(chan struct{}, 1)}
+	m.harness = &harnessUsage{collection: HarnessCollection{Status: "starting", CopilotSince: m.now()}, wake: make(chan struct{}, 1), pace: &harnessPace{}}
+	m.harness.adapters = m.harnessAdapters()
 	if m.tokens.CopilotSince.IsZero() {
 		// Legacy daily totals have no call identities. Import external Copilot
 		// only after this durable boundary, while preserving those totals.
@@ -173,16 +203,39 @@ type usageOnlyStore struct {
 	m *Manager
 }
 
+// Checkpoint is read before each source: there a long pass gives way.
+func (s usageOnlyStore) Checkpoint(ctx context.Context, tool, path string) (*coremodel.SourceCheckpoint, error) {
+	s.m.harness.pace.rest(ctx)
+	return s.Ledger.Checkpoint(ctx, tool, path)
+}
+
 func (s usageOnlyStore) ApplyBatch(ctx context.Context, b corestore.ObservationBatch) (corestore.Applied, error) {
+	for i := range b.Events {
+		b.Events[i].Raw, b.Events[i].Project = "", ""
+	}
+	// Only Copilot's calls can be uam's own. The others need no lock.
+	if slices.ContainsFunc(b.Events, func(e coremodel.UsageEvent) bool { return e.Tool == coremodel.ToolCopilot }) {
+		var err error
+		if b.Events, err = s.externalCalls(b.Events); err != nil {
+			return corestore.Applied{}, err
+		}
+	}
+	b.Activity, b.TurnContexts, b.CodeChanges = nil, nil, nil
+	return s.Ledger.ApplyBatch(ctx, b)
+}
+
+// externalCalls drops from events the Copilot calls that uam counts itself.
+func (s usageOnlyStore) externalCalls(all []coremodel.UsageEvent) ([]coremodel.UsageEvent, error) {
 	// An activation is provisional until its file write succeeds. Serialize
 	// classification with that write/rollback, using the persistence lock order.
 	s.m.persistMu.Lock()
+	defer s.m.persistMu.Unlock()
 	s.m.mu.Lock()
-	events := b.Events[:0]
-	for _, event := range b.Events {
+	events := all[:0]
+	for _, event := range all {
 		if event.Tool == coremodel.ToolCopilot {
 			// Before CopilotPruned the owners are no longer known.
-			if event.EventTime.Before(s.m.tokens.CopilotSince) || event.EventTime.Before(s.m.tokens.CopilotPruned) {
+			if event.EventTime.Before(s.m.copilotUsageSinceLocked()) {
 				continue
 			}
 			if s.m.copilotOwnedAtLocked(event.SessionID, event.EventTime) {
@@ -199,19 +252,11 @@ func (s usageOnlyStore) ApplyBatch(ctx context.Context, b corestore.ObservationB
 				continue
 			}
 		}
-		event.Raw = ""
-		event.Project = ""
 		events = append(events, event)
 	}
 	s.m.mu.Unlock()
 	// Save an incomplete-coverage marker before advancing its source checkpoint.
-	err := s.m.flushTokenLedger()
-	s.m.persistMu.Unlock()
-	if err != nil {
-		return corestore.Applied{}, err
-	}
-	b.Events, b.Activity, b.TurnContexts, b.CodeChanges = events, nil, nil, nil
-	return s.Ledger.ApplyBatch(ctx, b)
+	return events, s.m.flushTokenLedger()
 }
 
 func (m *Manager) copilotOwnedAtLocked(id string, at time.Time) bool {
@@ -232,34 +277,76 @@ func (m *Manager) harnessUsageLoop(ledger *corestore.Ledger) {
 		}
 	}()
 	// The collector runs again after a panic; the ledger closes once, at the end.
-	log.Supervise(m.ctx, "harness usage loop", func() {
-		err := collect.Run(m.ctx, harnessUsageInterval, m.harness.adapters, usageOnlyStore{Ledger: ledger, m: m}, adapter.DiscoverConfig{Home: m.usageHome},
-			collect.WithoutRaw(), collect.WithTrigger(m.harness.wake), collect.WithMinInterval(harnessUsageViewInterval),
-			collect.WithCycleCallback(func(stats collect.CycleStats, cycleErr error) {
-				if m.ctx.Err() != nil {
-					return
-				}
-				if err := m.refreshHarnessUsage(m.ctx, ledger.Reader, len(stats.Errors) > 0 || cycleErr != nil); err != nil {
-					m.mu.Lock()
-					m.harness.collection.Status = "partial"
-					m.mu.Unlock()
-					log.Warn("summarize harness usage failed", "error", err)
-				}
-				if cycleErr != nil || len(stats.Errors) > 0 {
-					// Source errors may contain local paths. Keep the browser's
-					// status small and never copy source payloads into its response;
-					// the log names the failed steps and tools only.
-					log.Warn("harness usage collection incomplete", "sources", stats.Sources, "failed", stats.SourcesFailed, "errors", len(stats.Errors),
-						"failing", harnessUsageFailures(stats.Errors, m.harness.adapters))
-				}
-			}))
-		if err != nil {
-			m.mu.Lock()
-			m.harness.collection.Status = "unavailable"
-			m.mu.Unlock()
-			log.Warn("harness usage collector stopped", "error", err)
+	log.Supervise(m.ctx, "harness usage loop", func() { m.collectHarnessUsage(ledger) }, &m.mu)
+}
+
+// collectHarnessUsage shows the totals of the last pass, whose time is saved,
+// and runs the next ones until the service ends.
+func (m *Manager) collectHarnessUsage(ledger *corestore.Ledger) {
+	show := func() {
+		if err := m.showHarnessUsage(m.ctx, ledger.Reader); err != nil && m.ctx.Err() == nil {
+			log.Warn("summarize harness usage failed", "error", err)
 		}
-	}, &m.mu)
+	}
+	m.mu.Lock()
+	read := m.tokens.HarnessRead
+	m.mu.Unlock()
+	if !read.IsZero() {
+		show()
+	}
+	var started time.Time
+	for {
+		now := m.now().Local()
+		due := min(read.Add(harnessUsageInterval).Sub(now), harnessUsageInterval)
+		// The periods move with the day, without a pass.
+		midnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()).Sub(now)
+		timer := time.NewTimer(min(due, midnight))
+		select {
+		case <-m.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+			if midnight < due {
+				show()
+				continue
+			}
+		case <-m.harness.wake:
+			timer.Stop()
+			if !sleepCtx(m.ctx, time.Until(started.Add(harnessUsageViewInterval))) {
+				return
+			}
+		}
+		select {
+		case <-m.harness.wake: // the same pass answers it
+		default:
+		}
+		started = time.Now()
+		m.readHarnessUsage(ledger)
+		read = m.now()
+	}
+}
+
+// readHarnessUsage is one pass over the local tools' records.
+func (m *Manager) readHarnessUsage(ledger *corestore.Ledger) {
+	m.harness.pace.start()
+	stats, err := collect.RunOnce(m.ctx, m.harness.adapters, usageOnlyStore{Ledger: ledger, m: m}, adapter.DiscoverConfig{Home: m.usageHome}, collect.WithoutRaw())
+	if m.ctx.Err() != nil {
+		return
+	}
+	failed := err != nil || len(stats.Errors) > 0
+	if err := m.refreshHarnessUsage(m.ctx, ledger.Reader, failed); err != nil {
+		m.mu.Lock()
+		m.harness.collection.Status = "partial"
+		m.mu.Unlock()
+		log.Warn("summarize harness usage failed", "error", err)
+	}
+	if failed {
+		// Source errors may contain local paths. Keep the browser's status
+		// small and never copy source payloads into its response; the log
+		// names the failed steps and tools only.
+		log.Warn("harness usage collection incomplete", "sources", stats.Sources, "failed", stats.SourcesFailed, "errors", len(stats.Errors),
+			"failing", harnessUsageFailures(stats.Errors, m.harness.adapters))
+	}
 }
 
 // requestHarnessUsage asks for a fresh pass because someone reads the totals.
@@ -274,7 +361,18 @@ func (m *Manager) requestHarnessUsage() {
 	}
 }
 
+// refreshHarnessUsage saves that a pass ended now and shows its totals.
 func (m *Manager) refreshHarnessUsage(ctx context.Context, reader *corestore.Reader, partial bool) error {
+	m.mu.Lock()
+	m.tokens.HarnessRead, m.tokens.HarnessPartial = m.now(), partial
+	m.tokens.revision++
+	m.flushLaterLocked()
+	m.mu.Unlock()
+	return m.showHarnessUsage(ctx, reader)
+}
+
+// showHarnessUsage sums what the ledger holds for the periods as of today.
+func (m *Manager) showHarnessUsage(ctx context.Context, reader *corestore.Reader) error {
 	now := m.now().Local()
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	periods := make(map[string][]corestore.Bucket, 4)
@@ -288,9 +386,9 @@ func (m *Manager) refreshHarnessUsage(ctx context.Context, reader *corestore.Rea
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.harness.periods, m.harness.today = periods, dayOf(now)
-	m.harness.collection.UpdatedAt = now
+	m.harness.collection.UpdatedAt = m.tokens.HarnessRead
 	m.harness.collection.Status = "ready"
-	if partial || m.tokens.CopilotUnattributed {
+	if m.tokens.HarnessPartial || m.tokens.CopilotUnattributed {
 		m.harness.collection.Status = "partial"
 	}
 	return nil

@@ -66,7 +66,8 @@ type tokenDay struct {
 // Daily aggregates have no transcript or task dependency, so removing a
 // task cannot subtract its usage. There is no retention cutoff for Lifetime.
 // CopilotPruned is the time before which Copilot ownership was dropped
-// (pruneCopilotOwnership); zero while none was.
+// (pruneCopilotOwnership); zero while none was. HarnessRead is when the local
+// tools' records were last read, and HarnessPartial whether some could not be.
 type tokenLedger struct {
 	Version             int                           `json:"version"`
 	Since               time.Time                     `json:"since"`
@@ -75,6 +76,8 @@ type tokenLedger struct {
 	CopilotSessions     map[string][]copilotOwnership `json:"copilot_sessions,omitempty"`
 	CopilotPruned       time.Time                     `json:"copilot_pruned,omitzero"`
 	CopilotUnattributed bool                          `json:"copilot_unattributed,omitempty"`
+	HarnessRead         time.Time                     `json:"harness_read,omitzero"`
+	HarnessPartial      bool                          `json:"harness_partial,omitempty"`
 	revision, saved     uint64
 }
 
