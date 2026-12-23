@@ -10,7 +10,6 @@ covers:
   - internal/web/project_web.go
   - internal/web/ship.go
   - internal/web/gitlab_*.go
-  - internal/web/spec_issue.go
   - internal/web/open_issues.go
   - web/e2e/workspace-worktrees.spec.ts
   - web/e2e/workspace-worktree-setup.spec.ts
@@ -481,16 +480,9 @@ description at 8,000 characters and leaves the comments out. The message
 names the command that reads the rest.
 
 UAM runs `gh` for `github.com` and `glab` for other hosts, each with its own
-sign-in on the server and the limits below. It reads the list when you open
+sign-in on the server. Each call has a limit of 20 seconds and 1 MiB. `glab`
+gets `GITLAB_TOKEN` or `GL_TOKEN` only for the hosts named in
+[[#GitLab authentication and settings]]. UAM reads the list when you open
 the page and keeps it for one minute. It reads each issue once more when its
 Thread starts, and never writes to an issue. If a command is not installed,
 is not signed in or fails, the page says why and what to do.
-
-## GitLab issues for specs
-
-The first step of Spec Kit or OpenSpec can start from a GitLab issue. See
-[[guide/spec-tools#From a GitLab issue]].
-
-UAM runs `glab` for this and for open issues. Each call has a limit of 20
-seconds and 1 MiB. `glab` gets `GITLAB_TOKEN` or `GL_TOKEN` only for the hosts
-named in [[#GitLab authentication and settings]].

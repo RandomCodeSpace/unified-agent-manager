@@ -7,11 +7,6 @@ topics: [settings, preferences, output-styles, task-defaults, configuration]
 covers:
   - internal/store/trusted_domains.go
   - internal/web/settings.go
-  - internal/web/spec.go
-  - internal/web/spec_setup.go
-  - internal/web/spec_extensions.go
-  - internal/web/spec_agents.go
-  - internal/web/sdd_first.go
   - internal/web/trusted_domains.go
   - internal/web/output_style.go
   - web/e2e/settings*.spec.ts
@@ -38,7 +33,7 @@ hides its controls and keeps your choices.
 
 | Feature | At first | What it does |
 |---|---|---|
-| **Spec-driven development** | On | Guides a Thread through [[guide/spec-tools|Spec Kit or OpenSpec]]. |
+| **Spec Kit** | Off | Offers new Threads to [[guide/spec-tools|write a specification and a plan]] before the code. |
 | **Check gate** | Off | Runs the Project's [[guide/conversation#Check gate|tests after a turn]] in Allow all. |
 | **Thread messaging** | Off | Lets Threads [[guide/agents-and-automation#Messages between Threads|send messages to each other]], each only to one with the same or fewer permissions. |
 | **Autopilot** | Off | Lets a Thread [[guide/approvals-and-safety#Autopilot is a high-risk setting, off by default|continue turn after turn]]. **High risk.** |
@@ -64,7 +59,6 @@ hides its controls and keeps your choices.
   **Clean up merged** removes the ones that are
   [[guide/git-and-gitlab#Cleanup and recovery|merged]]. **Delete merged branches on
   the remote too** is on by default.
-- **SDD** has the settings for [[#SDD|Spec Kit and OpenSpec]].
 - **Archived** lists the [[guide/threads#Archived|archived Threads]].
 - **Commits & pull requests** has your
   [[guide/copilot#Copilot configuration|rules for commits and pull requests]], for
@@ -91,23 +85,6 @@ hides its controls and keeps your choices.
 | **Report child threads' checks and merge conflicts** | Off | Adds them to the [[guide/agents-and-automation#Threads started by an agent|note for the creator]]. |
 | **Type secrets for agents' commands** | Off | Lets you give a [[guide/approvals-and-safety#Passwords and tokens|password or token]] to one command. |
 | **Start threads without confirmation in Allow all** | On | Lets an agent start Threads [[guide/approvals-and-safety#Launch confirmations|without a card]]. **High risk.** |
-
-## SDD
-
-This page is there when a workflow that you selected in **Features** has its command
-on the server: `specify` for Spec Kit, `openspec` for OpenSpec. All switches are off
-by default.
-
-| Setting | What it does |
-|---|---|
-| **Start the next step by itself** | UAM sends the next step when one ends. See [[guide/spec-tools#Steps that start by themselves]]. |
-| **Start specs from GitLab issues** | The first step can take a GitLab issue. See [[guide/spec-tools#From a GitLab issue]]. |
-| **Send steps to agents** | Each step names the agent that does it. See [[guide/spec-tools#Step agents]]. |
-| **Constitution**, **Extension catalogs**, **Project config** | Files of your organization that a setup adds. See [[guide/spec-tools#Org files]]. |
-| **First step for existing code**, **First step for a new project** | Text that goes with the first step after a setup. See [[guide/spec-tools#First step text]]. |
-| **Show extension hooks and commands** | Shows what Spec Kit extensions add. See [[guide/spec-tools#Extension steps]]. |
-| **Spec Kit extensions**, **Suggest extensions for each Project** | Installs and removes extensions. See [[guide/spec-tools#Extensions]]. |
-| **Allow a specs repo** | A Project can keep its specs in another repository. See [[guide/spec-tools#Specs repo]]. |
 
 ## Models & AI
 
