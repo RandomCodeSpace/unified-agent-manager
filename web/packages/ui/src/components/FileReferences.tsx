@@ -79,38 +79,52 @@ export function useFileHintItems(source: string, items: readonly Item[], open: b
   useLayoutEffect(() => () => owner?.removeItems(source), [owner, source]);
 }
 
-/** Not a candidate, and a candidate not known to be a file: never a path, as paths hold no NUL. */
+/** Not a candidate, a candidate that waits for its answer, and one that is no file: never a path, as paths hold no NUL. */
 const INELIGIBLE = '\0';
-const UNKNOWN = '\0?';
+const WAITING = '\0?';
+const MISSING = '\0!';
 
-/** Whether `path` may name a file, whether it is known to, the file it names (itself, or the one file a bare name means), and whether that is a folder. */
-export function useFileReference(path: string | undefined, inlineText?: string) {
+/**
+ * Whether `path` is to be looked up, whether its answer is still to come, whether it is known to name a file, the file it
+ * names (itself, or the one file a bare name means), and whether that is a folder. With `asked` false it only says
+ * whether an answer is to come, for a mention that is still arriving.
+ */
+export function useFileReference(path: string | undefined, inlineText?: string, asked = true) {
   const owner = useContext(Files);
   const lookup = path ? owner : null;
   const snapshot = useCallback(() => {
     if (!lookup || !path || (inlineText !== undefined && !lookup.eligible(inlineText, path))) return INELIGIBLE;
-    return lookup.cache.get(path) === true ? (lookup.cache.target(path) ?? path) : UNKNOWN;
-  }, [lookup, path, inlineText]);
-  // Unknown and unavailable render alike; unrelated resolver answers need no render. Every render reads the store
+    if (!asked) return WAITING;
+    const exists = lookup.cache.get(path);
+    if (exists === undefined) return WAITING;
+    return exists ? (lookup.cache.target(path) ?? path) : MISSING;
+  }, [lookup, path, inlineText, asked]);
+  // A mention that was answered as no file stays code while it shows, whatever a later answer says.
+  const [missing, setMissing] = useState<string>();
+  // Unrelated resolver answers need no render. Every render reads the store
   // (answers expire); an answer renders as a transition, since a store React must render at once
   // (useSyncExternalStore) restarts a history page's render under way.
-  const state = snapshot();
+  const state = asked && path && missing === path ? MISSING : snapshot();
   const rendered = useRef(state);
   const [, render] = useState(0);
   useEffect(() => {
     rendered.current = state;
   });
   useEffect(() => {
-    if (!lookup) return;
+    if (!lookup || !asked || missing === path) return;
     const update = () => {
-      if (snapshot() !== rendered.current) startTransition(() => render((n) => n + 1));
+      const next = snapshot();
+      if (next === MISSING) startTransition(() => setMissing(path));
+      else if (next !== rendered.current) startTransition(() => render((n) => n + 1));
     };
     update();
     return lookup.subscribe(update);
-  }, [lookup, snapshot]);
-  const exists = state !== INELIGIBLE && state !== UNKNOWN;
+  }, [lookup, snapshot, asked, missing, path]);
+  const waiting = state === WAITING;
+  const exists = state !== INELIGIBLE && !waiting && state !== MISSING;
   return {
-    eligible: state !== INELIGIBLE,
+    eligible: asked && (waiting || exists),
+    waiting,
     exists,
     file: exists ? state : undefined,
     folder: exists && !!lookup?.cache.folder(path!),

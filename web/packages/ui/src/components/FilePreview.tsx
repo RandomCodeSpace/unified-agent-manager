@@ -309,12 +309,12 @@ export function FilePreview({
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
   }, [inline, open, target.image, file?.kind, onClose]);
-  const image = target.image || file?.kind === 'image';
+  const image = !error && (target.image || file?.kind === 'image');
   const temporary = target.temporary || target.tempPath !== undefined;
   const limitation =
     "This file's contents can change. Temporary-file access expires after five minutes or when this preview closes, including in a new tab. Sibling assets are unavailable.";
   const reloadable = onReload && !temporary && !image && file;
-  const actions = target.url && target.original !== false && (
+  const actions = target.url && target.original !== false && !selection.gone && (
     <>
       {reloadable && (
         <Button size="sm" variant="secondary" disabled={selection.reloading} onClick={onReload}>

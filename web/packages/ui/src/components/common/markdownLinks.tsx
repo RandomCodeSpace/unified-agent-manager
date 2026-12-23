@@ -4,7 +4,7 @@ import { useApi } from '../../ApiContext';
 import { cn } from '../../lib/cn';
 import { gitLabWords, isGitLabCommitUrl, isGitLabProjectUrl, parseGitLabUrl } from '../../lib/gitlabRefs';
 import { codeFile, decodePath, localPath, looksLikePath, tailOf, taskFile, hintPath } from '../../lib/filePaths';
-import { fileLabel, previewClick, tempFile } from '../../lib/preview';
+import { certainFile, fileLabel, previewClick, tempFile } from '../../lib/preview';
 import { TempRootContext, usePreview } from '../../lib/previewContext';
 import { FileIcon } from '../FileIcon';
 import { useFileDemand, useFileReference } from '../FileReferences';
@@ -71,6 +71,9 @@ const FILE_CHIP = cn(
   'relative max-w-full min-w-0 bg-sunken px-1 align-middle text-file-link after:absolute after:inset-x-0 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3',
 );
 
+/** The chip of a mention whose answer is to come: the link's box with the place of its icon, so nothing moves when it links. */
+const WAITING_CHIP = cn(chipVariants(), 'max-w-full min-w-0 bg-sunken px-1 align-middle text-ink');
+
 /** A path in a table cell: its folder muted, and a line breaks only after a `/`, never inside a name ("review-" / "1201"). */
 function TablePath({ path, name, line }: Readonly<{ path: string; name: string; line?: ReactNode }>) {
   const folders = path
@@ -93,7 +96,14 @@ function TablePath({ path, name, line }: Readonly<{ path: string; name: string; 
   );
 }
 
-function FileLink({ path, url, label: words }: Readonly<{ path: string; url: string; label?: string }>) {
+/** Without `url` the answer is still to come (`WAITING_CHIP`); `folder` then says that a folder is meant. */
+function FileLink({
+  path,
+  url,
+  hash = '',
+  label: words,
+  folder = false,
+}: Readonly<{ path: string; url?: string; hash?: string; label?: string; folder?: boolean }>) {
   const preview = usePreview();
   // In a table the whole path shows in code, its folder muted, with no chip or icon: two README.md read apart, and a column of paths alike.
   const inTable = useContext(InTableContext);
@@ -101,24 +111,51 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
   // Two files under one name in a reply: each shows the shortest tail of its path that tells it apart.
   const tail = tailOf(useContext(FileTailsContext), label.path);
   const parent = tail && tail !== label.name ? tail.slice(0, tail.length - label.name.length) : '';
-  const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(url) ?? [];
+  const [, line, end] = /#L(\d+)(?:-L?(\d+))?$/.exec(hash) ?? [];
   // A cited range shows whole ("25-30"); the label names its first line, where the preview opens.
   const lines = end ? `${line}-${end}` : line;
   const image = IMAGE_FILE.test(path);
   const lineText = line && <span className="text-muted">:{lines}</span>;
+  const title = line ? `${label.path}:${lines}` : label.path;
+  const name = (
+    <span className="min-w-0 truncate">
+      {words ?? (
+        <>
+          {parent && <span className="text-muted">{parent}</span>}
+          {label.name}
+          {folder && '/'}
+          {lineText}
+        </>
+      )}
+    </span>
+  );
+  if (!url)
+    return (
+      <span title={title} className={WAITING_CHIP}>
+        <span aria-hidden="true" className="size-3.5 shrink-0" />
+        {name}
+      </span>
+    );
   return (
     <a
-      href={url}
+      href={url + hash}
       target="_blank"
       rel="noopener noreferrer"
-      title={line ? `${label.path}:${lines}` : label.path}
+      title={title}
       aria-label={`Open ${label.path}${line ? ` at line ${line}` : ''}`}
       className={inTable ? 'md-file' : FILE_CHIP}
       onClick={(event) => {
         if (preview && previewClick(event)) {
           event.preventDefault();
           preview(
-            { url, name: label.name, description: label.path, path: label.path, frameable: true, image },
+            {
+              url: url + hash,
+              name: label.name,
+              description: label.path,
+              path: label.path,
+              frameable: true,
+              image,
+            },
             event.currentTarget,
           );
         }
@@ -129,15 +166,7 @@ function FileLink({ path, url, label: words }: Readonly<{ path: string; url: str
       ) : (
         <>
           <FileIcon path={label.path} className="size-3.5" />
-          <span className="min-w-0 truncate">
-            {words ?? (
-              <>
-                {parent && <span className="text-muted">{parent}</span>}
-                {label.name}
-                {lineText}
-              </>
-            )}
-          </span>
+          {name}
         </>
       )}
     </a>
@@ -200,8 +229,7 @@ function linkTarget(
   sessionId: string | undefined,
   exists: boolean,
 ): string | undefined {
-  if (localPath(href))
-    return sessionId && file && exists ? api.viewFileUrl(sessionId, file.path) + file.hash : undefined;
+  if (localPath(href)) return sessionId && file && exists ? api.viewFileUrl(sessionId, file.path) : undefined;
   return typeof href === 'string' && /^(https?:|mailto:)/i.test(href) ? href : undefined;
 }
 
@@ -243,8 +271,8 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   const base = useContext(MdBaseContext);
   const { streaming } = useContext(MdContext);
   const gitlab = useContext(GitLabItemsContext);
-  const named = !streaming ? taskFile(href, workdir, base) : null;
-  const { eligible, exists, file: resolved, folder } = useFileReference(named?.path);
+  const named = taskFile(href, workdir, base);
+  const { eligible, waiting, exists, file: resolved, folder } = useFileReference(named?.path, undefined, !streaming);
   // A bare name opens the one file it means.
   const file = named && resolved ? { ...named, path: resolved } : named;
   const folderLink =
@@ -272,11 +300,27 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
   let link: ReactNode;
   if (folderLink) link = folderLink;
   else if (target && file && localPath(href) && !containsImage(node))
-    link = <FileLink path={file.path} url={target} label={linkWords(node, href, file.path)} />;
+    link = <FileLink path={file.path} url={target} hash={file.hash} label={linkWords(node, href, file.path)} />;
+  else if (
+    waiting &&
+    preview &&
+    sessionId &&
+    named &&
+    !containsImage(node) &&
+    certainFile(localPath(href) ?? '', named.path)
+  )
+    link = (
+      <FileLink
+        path={named.path}
+        hash={named.hash}
+        label={linkWords(node, href, named.path)}
+        folder={localPath(href)?.endsWith('/')}
+      />
+    );
   else if (target)
     link = (
       <a
-        href={target}
+        href={target + (localPath(href) && file ? file.hash : '')}
         rel="noopener noreferrer"
         target="_blank"
         onClick={(event) => {
@@ -284,7 +328,7 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
             event.preventDefault();
             preview(
               {
-                url: target,
+                url: target + file.hash,
                 name: file.path.split('/').pop() || file.path,
                 description: file.path,
                 path: file.path,
@@ -310,8 +354,8 @@ export function MdLink({ href, children, node }: Readonly<{ href?: string; child
 
 /**
  * Inline code that names a file of the Task's folder (`ai-news.html`, `out/report.html`)
- * opens it through the view route once the file is known to exist; until then, and when it
- * does not, it is the same plain code. Nothing is asked while its block is still streaming.
+ * opens it through the view route once the file is known to exist; when it does not, it is the
+ * same plain code. Until then it has the link's box. Nothing is asked while its block is still streaming.
  */
 export function InlineCode({ text, className }: Readonly<{ text: string; className?: string }>) {
   const api = useApi();
@@ -320,18 +364,17 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
   const sessionId = useContext(SessionContext);
   const workdir = useContext(WorkdirContext);
   const inTable = useContext(InTableContext);
-  // Still arriving, or the owner's own words: the code is looked up as nothing.
+  // The owner's own words are looked up as nothing, and a mention that is still arriving is not asked for yet.
   const { streaming, plain } = useContext(MdContext);
-  const quiet = streaming || plain;
-  const hintedPath = sessionId && !quiet && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
+  const hintedPath = sessionId && !plain && !text.includes('/') ? hintPath(text, workdir ?? '') : undefined;
   let file: ReturnType<typeof codeFile> = null;
-  if (sessionId && !quiet) file = codeFile(text, workdir) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
-  const { eligible, exists, file: resolved, folder } = useFileReference(file?.path, text);
+  if (sessionId && !plain) file = codeFile(text, workdir) ?? (hintedPath ? { path: hintedPath, hash: '' } : null);
+  const { eligible, waiting, exists, file: resolved, folder } = useFileReference(file?.path, text, !streaming);
   // A bare name opens the one file it means.
   const target = resolved ?? file?.path;
   const url = sessionId && target ? api.viewFileUrl(sessionId, target) : undefined;
   const temporary =
-    !quiet && sessionId && preview && text.startsWith('/')
+    !streaming && !plain && sessionId && preview && text.startsWith('/')
       ? tempFile(text.split('/').map(encodeURIComponent).join('/'), workdir, tempRoots)
       : null;
   const subagent = useContext(SubagentLinkContext)?.(text, true);
@@ -349,7 +392,9 @@ export function InlineCode({ text, className }: Readonly<{ text: string; classNa
       {folder && preview && file ? (
         <FolderLink path={file.path} />
       ) : exists && !folder && url && file && target ? (
-        <FileLink path={target} url={url + file.hash} />
+        <FileLink path={target} url={url} hash={file.hash} />
+      ) : waiting && !inTable && preview && certainFile(text, file.path) ? (
+        <FileLink path={file.path} hash={file.hash} folder={text.endsWith('/')} />
       ) : (
         code
       )}

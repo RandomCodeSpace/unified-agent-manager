@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../ApiContext';
-import { describeError, subscribeAuthLoss } from '../api';
+import { ApiError, describeError, subscribeAuthLoss } from '../api';
 import { previewMetadata, PreviewOwner, type PreviewMetadata, type TextPreview } from './preview';
 import type { OpenPreview, PreviewTarget } from './previewContext';
 
@@ -9,10 +9,17 @@ export interface PreviewSelection {
   target: PreviewTarget;
   file?: PreviewMetadata & Partial<TextPreview>;
   error?: string;
+  /** The error is that there is no such file any more. */
+  gone?: boolean;
   /** Counts reloads, so a framed page loads again too. */
   revision?: number;
   reloading?: boolean;
 }
+
+const failure = (error: unknown) => ({
+  error: describeError(error),
+  gone: error instanceof ApiError && error.status === 404,
+});
 
 /** The selected task owns one request and body; replacing or disposing it aborts both. */
 export function useFilePreview(
@@ -60,7 +67,8 @@ export function useFilePreview(
       onOpen();
       let next: PreviewSelection = { owner, target };
       setSelection(next);
-      if (target.image || target.folder !== undefined) return;
+      // A file's image shows at once, and is asked for as well: only that tells that it is gone.
+      if ((target.image && !target.path) || target.folder !== undefined) return;
       const load = async () => {
         let metadata: PreviewMetadata | undefined;
         if (target.tempPath !== undefined) {
@@ -84,7 +92,7 @@ export function useFilePreview(
         if (owner.requests.owns(controller)) setSelection({ ...next, file });
       };
       void load().catch((error) => {
-        if (owner.requests.owns(controller)) setSelection({ ...next, error: describeError(error) });
+        if (owner.requests.owns(controller)) setSelection({ ...next, ...failure(error) });
       });
     },
     [active, owner, onOpen, api, sessionId],
@@ -107,11 +115,11 @@ export function useFilePreview(
     api.filePreview(current.target.url, controller.signal).then(
       (file) => {
         if (owner.requests.owns(controller))
-          setSelection({ ...current, file, error: undefined, revision, reloading: false });
+          setSelection({ ...current, file, error: undefined, gone: undefined, revision, reloading: false });
       },
       (error) => {
         if (owner.requests.owns(controller))
-          setSelection({ ...current, error: describeError(error), revision, reloading: false });
+          setSelection({ ...current, ...failure(error), revision, reloading: false });
       },
     );
   }, [selection, owner, api]);

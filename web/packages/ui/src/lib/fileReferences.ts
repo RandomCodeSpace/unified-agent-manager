@@ -2,8 +2,9 @@ import type { Item, ResolvedFile } from '../api';
 import { looksLikePath, hintPath } from './filePaths.ts';
 import { isFileDeclaration } from './transcript.ts';
 
-export const FILE_CACHE_ENTRIES = 256;
-export const FILE_CACHE_BYTES = 256 * 1024;
+/** Room for each file a long conversation names, as an answer that is dropped would turn its link back into code. */
+export const FILE_CACHE_ENTRIES = 4096;
+export const FILE_CACHE_BYTES = 1024 * 1024;
 export const FILE_BATCH_PATHS = 64;
 export const FILE_BODY_BYTES = 512 * 1024;
 const encoder = new TextEncoder();
@@ -29,9 +30,9 @@ export function localHints(item: Item, workdir: string): string[] {
 }
 
 /**
- * Only resolver answers enter this cache. Errors remain unknown. An expired "exists" answer
- * stays readable until a fresh answer replaces it, so a link never drops back to plain code
- * while it is rechecked; an expired "missing" answer reads as unknown, which renders the same.
+ * Only resolver answers enter this cache. Errors remain unknown. Once a link, always a link: an "exists" answer
+ * stays readable past its time, until another file answers for the path, and a later "missing" does not replace it;
+ * the click says that the file is gone. An expired "missing" answer reads as unknown.
  * A name that is not itself a file but means exactly one (`gen.py` for `tools/gen.py`)
  * exists with that file as its target; a folder (`src/`) exists as a folder.
  */
@@ -80,6 +81,12 @@ export class FileCache {
     return !!entry && entry.until > now;
   }
   set(path: string, exists: boolean, now = Date.now(), target?: string, folder = false) {
+    const known = this.entries.get(path);
+    if (!exists && known?.exists) {
+      known.until = now + EXISTS_MS;
+      known.stale = false;
+      return;
+    }
     this.delete(path);
     // Count UTF-16 retained strings as well as fixed entry data, conservatively.
     const bytes = (path.length + (target?.length ?? 0)) * 2 + 64;
@@ -94,6 +101,17 @@ export class FileCache {
     this.bytes += bytes;
     while (this.size > FILE_CACHE_ENTRIES || this.bytes > FILE_CACHE_BYTES)
       this.delete(this.entries.keys().next().value!);
+  }
+  /**
+   * A tool changed `path`, so it and the names that end it (`gen.py` for `tools/gen.py`) are to be asked again: a missing
+   * one reads as unknown, and a link stays one.
+   */
+  recheck(path: string) {
+    for (const [known, entry] of this.entries) {
+      if (known !== path && !path.endsWith(`/${known}`)) continue;
+      if (entry.exists) entry.until = 0;
+      else this.delete(known);
+    }
   }
   delete(path: string) {
     this.bytes -= this.entries.get(path)?.bytes ?? 0;
@@ -287,7 +305,7 @@ export class FileReferences {
         changingTools.has(item.tool.name) &&
         (before?.tool?.status !== 'completed' || pathsChanged)
       ) {
-        for (const path of paths) this.cache.delete(path);
+        for (const path of paths) this.cache.recheck(path);
         if (paths.length) invalidated = true;
         // A source's first items are its history, not edits made while a view is open.
         if (previous) edited.push(...paths);

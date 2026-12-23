@@ -176,6 +176,78 @@ test('a bare name opens the one file the server says it means', async () => {
   expect(screen.getByText('dup.txt').tagName).toBe('CODE');
 });
 
+test("a mention has its link's box while its answer is to come; then it is the link, or code that stays code", async () => {
+  let answer = () => {};
+  let files = [
+    { path: 'src/wait.go', exists: true, kind: 'file' },
+    { path: 'docs/late.md', exists: false, kind: 'unavailable' },
+    { path: 'origin/main', exists: false, kind: 'unavailable' },
+  ];
+  const resolves = vi.fn();
+  vi.mocked(fetch).mockImplementation(async () => {
+    resolves();
+    await new Promise<void>((resolve) => (answer = resolve));
+    return Response.json({ files });
+  });
+  const reply = { ...items[1], text: 'See `src/wait.go:3`, `docs/late.md` and `origin/main`.' };
+  const view = render(<Conversation entries={[reply]} />);
+  await waitFor(() => expect(resolves).toHaveBeenCalledTimes(1));
+  const waiting = screen.getByTitle('src/wait.go:3');
+  expect(waiting.tagName).toBe('SPAN');
+  const before = [waiting.textContent, waiting.children.length];
+  expect(before).toEqual(['wait.go:3', 2]);
+  expect(screen.getByTitle('docs/late.md').textContent).toBe('late.md');
+  // What may well be no file reads as the code it is.
+  expect(screen.getByText('origin/main').tagName).toBe('CODE');
+  answer();
+  const link = await screen.findByRole('link', { name: 'Open src/wait.go at line 3' });
+  expect([link.textContent, link.children.length]).toEqual(before);
+  await waitFor(() => expect(screen.getByText('docs/late.md').tagName).toBe('CODE'));
+
+  // The file comes later: the mention that shows stays code, a new one links.
+  files = [{ path: 'docs/late.md', exists: true, kind: 'file' }];
+  const made: Item = {
+    id: 'made',
+    kind: 'tool',
+    time: '2026-10-05T10:00:02Z',
+    tool: { name: 'create', status: 'completed', file_paths: ['/repo/docs/late.md'] },
+  };
+  view.rerender(<Conversation entries={[reply, made, { ...reply, id: 'next', text: 'Wrote `docs/late.md`.' }]} />);
+  await waitFor(() => expect(resolves).toHaveBeenCalledTimes(2));
+  answer();
+  expect(await screen.findByRole('link', { name: 'Open docs/late.md' })).toBeTruthy();
+  expect(screen.getByText('docs/late.md').tagName).toBe('CODE');
+});
+
+test("a mention that is still arriving has its link's box and is not asked for", async () => {
+  render(
+    <Conversation
+      entries={[{ ...items[1], text: `Written to \`docs/${path}\` and more`, partial: true } as Item]}
+      working
+    />,
+  );
+  expect((await screen.findByTitle(`docs/${path}`)).textContent).toBe(path);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/files/resolve'))).toBe(false);
+});
+
+for (const gone of [path, 'shots/view.png'])
+  test(`the panel says in one sentence that ${gone} is gone, and the link stays`, async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).endsWith('/files/resolve'))
+        return Response.json({ files: [{ path: gone, exists: true, kind: 'file' }] });
+      return Response.json({ error: 'file not found' }, { status: 404 });
+    });
+    render(<Conversation entries={[{ ...items[1], text: `See \`${gone}\`.` }]} />);
+    fireEvent.click(await screen.findByRole('link', { name: `Open ${gone}` }));
+    const panel = await screen.findByRole('complementary', { name: `Preview ${gone.split('/').pop()}` });
+    expect(await within(panel).findByText('This file is no longer available.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Nothing is offered for a file that is not there.
+    expect(within(panel).queryByRole('link')).toBeNull();
+    expect(screen.getByRole('link', { name: `Open ${gone}` })).toBeTruthy();
+  });
+
 test('in a table every path is code with its folder, a link when the file exists, never a chip', async () => {
   vi.mocked(fetch).mockImplementation(async (input) => {
     const url = String(input);

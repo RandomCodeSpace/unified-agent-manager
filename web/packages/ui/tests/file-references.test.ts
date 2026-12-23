@@ -4,6 +4,7 @@ import {
   FileCache,
   FileReferences,
   FILE_CACHE_BYTES,
+  FILE_CACHE_ENTRIES,
   fitsFileBatch,
   taskFileCache,
 } from '../src/lib/fileReferences.ts';
@@ -78,16 +79,36 @@ test('positive/negative TTLs and both LRU caps are enforced', () => {
   // An expired positive answer stays shown until a fresh answer replaces it.
   assert.equal(cache.get('yes', 30000), true);
   assert.equal(cache.fresh('yes', 30000), false);
-  for (let i = 0; i < 256; i++) cache.set(`p${i}`, true, 0);
+  for (let i = 0; i < FILE_CACHE_ENTRIES; i++) cache.set(`p${i}`, true, 0);
   cache.get('p0', 1);
   cache.set('next', true, 1);
-  assert.equal(cache.size, 256);
+  assert.equal(cache.size, FILE_CACHE_ENTRIES);
   assert.equal(cache.get('p1', 1), undefined);
   assert.equal(cache.get('p0', 1), true);
   cache.clear();
   for (let i = 0; i < 256; i++) cache.set(`${i}/${'x'.repeat(4090)}`, true, 0);
   assert.ok(cache.bytes <= FILE_CACHE_BYTES);
   assert.ok(cache.size < 256);
+});
+
+test('once a link, always a link: a later missing answer or an edit does not take it back, another file replaces it', () => {
+  const cache = new FileCache();
+  cache.set('gen.py', true, 0, 'tools/gen.py');
+  cache.set('gen.py', false, 40_000);
+  assert.equal(cache.get('gen.py', 40_001), true);
+  assert.equal(cache.target('gen.py'), 'tools/gen.py');
+  assert.equal(cache.fresh('gen.py', 40_001), true, 'a link that is kept is not asked for at once again');
+  cache.recheck('tools/gen.py');
+  assert.equal(cache.get('gen.py', 40_002), true);
+  assert.equal(cache.fresh('gen.py', 40_002), false);
+  cache.set('gen.py', true, 40_003, 'lib/gen.py');
+  assert.equal(cache.target('gen.py'), 'lib/gen.py');
+  // A missing name is asked for again once a tool made a file that it can mean.
+  cache.set('new.py', false, 0);
+  cache.set('other.py', false, 0);
+  cache.recheck('tools/new.py');
+  assert.equal(cache.get('new.py', 1), undefined);
+  assert.equal(cache.get('other.py', 1), false);
 });
 
 test('batch count, escaped serialized bytes, UTF-8 size, and invalid paths are bounded', () => {
@@ -148,7 +169,7 @@ test('visible overflow drains once without starvation or eviction retry loops', 
     [64, 64, 64, 64, 44],
   );
   assert.equal(new Set(batches.flat()).size, 300);
-  assert.equal(owner.cache.size, 256);
+  assert.equal(owner.cache.size, 300);
 });
 
 /** A page root with one mention for each of `paths`; `place.top` moves them all out of view or back. */
@@ -347,14 +368,15 @@ test('answers outlive one lookup lifetime of the same client and Task folder', (
   assert.equal(taskFileCache({}, 'task', '/repo').get('a.ts'), undefined);
 });
 
-test('completed local edits invalidate hints, including delete, without asserting missing', async (t) => {
+test('completed local edits have their paths asked for again, including a delete, without asserting missing', async (t) => {
   dom(t, 0);
   const owner = new FileReferences('/repo', async (paths) => answer(paths));
   owner.setItems('main', [tool('apply_patch', ['old.ts', 'new.ts'], 'running')]);
   owner.cache.set('old.ts', true);
   owner.cache.set('new.ts', false);
   owner.setItems('main', [tool('apply_patch', ['old.ts', 'new.ts'])]);
-  assert.equal(owner.cache.get('old.ts'), undefined);
+  assert.equal(owner.cache.fresh('old.ts'), false);
+  assert.equal(owner.cache.get('old.ts'), true, 'a link stays one: the click says that the file is gone');
   assert.equal(owner.cache.get('new.ts'), undefined);
   owner.setItems('agent', [tool('view', ['Makefile'])]);
   assert.equal(owner.eligible('Makefile', 'Makefile'), true);
