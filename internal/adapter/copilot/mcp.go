@@ -168,17 +168,20 @@ func (p *webProvider) shareMCPSignIn(from *conversation, name string) {
 	convs := slices.Collect(maps.Keys(p.convs))
 	p.mu.Unlock()
 	for _, c := range convs {
-		if c == from || !c.waitsForMCPSignIn(name) || !c.begin() {
-			continue
+		if c != from && c.waitsForMCPSignIn(name) && c.begin() {
+			c.reuseMCPSignIn(name)
 		}
-		ctx, cancel := context.WithTimeout(c.ctx, mcpSwitchTimeout)
-		url, err := c.MCPSignIn(ctx, name, false)
-		cancel()
-		c.acting.Done()
-		if err != nil || url != "" {
-			// No stored sign-in fits this session: its server keeps waiting.
-			log.Warn("copilot mcp sign-in not reused", "conversation", c.id, "error", err, "browser", url != "")
-		}
+	}
+}
+
+// reuseMCPSignIn is shareMCPSignIn for one session, which its caller began.
+func (c *conversation) reuseMCPSignIn(name string) {
+	defer c.acting.Done()
+	ctx, cancel := context.WithTimeout(c.ctx, mcpSwitchTimeout)
+	defer cancel()
+	if url, err := c.MCPSignIn(ctx, name, false); err != nil || url != "" {
+		// No stored sign-in fits this session: its server keeps waiting.
+		log.Warn("copilot mcp sign-in not reused", "conversation", c.id, "error", err, "browser", url != "")
 	}
 }
 

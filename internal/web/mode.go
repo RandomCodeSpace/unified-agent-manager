@@ -159,6 +159,8 @@ func (m *Manager) decideLocked(s *webSession, ix *interaction) (claimed bool, ga
 		} else if !shipped {
 			return false, "owner"
 		}
+	} else {
+		ix.ship = nil // its verdict no longer decides
 	}
 	decision := allowOnceDecision(ix)
 	gate = "allow all"
@@ -256,9 +258,12 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 // allowed by that switch.
 func (m *Manager) autoAllowPendingLocked(s *webSession, switched bool) {
 	for _, ix := range s.interactions {
-		hold := ix.Hold
+		hold, judged := ix.Hold, ix.judged()
 		if m.autoAllowLocked(s, ix) {
 			ix.switched = switched && s.mode == store.ModeYolo && !ix.assisted
+			m.publishInteractionLocked(s, ix)
+		} else if judged && !ix.judged() {
+			m.childAskOnceLocked(s, ix)
 			m.publishInteractionLocked(s, ix)
 		} else if ix.Hold != hold {
 			m.publishInteractionLocked(s, ix)

@@ -1281,18 +1281,41 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 		meanwhile  func(*Manager, *webSession) // mu is held
 		state      agentapi.InteractionState
 		resolution string
+		atOnce     bool // the owner is asked before the disk answers
 	}{
-		{"allowed", func(*Manager, *webSession) {}, agentapi.InteractionAnswered, shipResolution},
-		{"the Ship ended", func(m *Manager, s *webSession) { m.dropShipLocked(s) }, agentapi.InteractionPending, ""},
-		{"the Ship ended and it came again", func(m *Manager, s *webSession) {
-			m.dropShipLocked(s)
-			m.upsertInteractionLocked(s, s.ixIdx["push"].Interaction)
-		}, agentapi.InteractionPending, ""},
+		{"allowed", func(*Manager, *webSession) {}, agentapi.InteractionAnswered, shipResolution, false},
+		{"the Ship ended", func(m *Manager, s *webSession) { m.dropShipLocked(s) }, agentapi.InteractionPending, "", true},
+		{"it came again and leaves the sandbox", func(m *Manager, s *webSession) {
+			in := s.ixIdx["push"].Interaction
+			in.LeavesSandbox = true
+			m.upsertInteractionLocked(s, in)
+		}, agentapi.InteractionPending, "", true},
 		{"Allow all", func(m *Manager, s *webSession) {
 			s.mode = store.ModeYolo
 			m.autoAllowPendingLocked(s, true)
-		}, agentapi.InteractionAnswered, switchedResolution},
-		{"stopped", func(m *Manager, s *webSession) { m.expirePendingLocked(s, "stopped") }, agentapi.InteractionExpired, "stopped"},
+		}, agentapi.InteractionAnswered, switchedResolution, false},
+		{"Allow all, but a person must decide", func(m *Manager, s *webSession) {
+			s.mode = store.ModeYolo
+			s.ixIdx["push"].Options = []agentapi.Option{{ID: "deny", Reject: true}}
+			m.autoAllowPendingLocked(s, true)
+		}, agentapi.InteractionPending, "", true},
+		{"the owner stopped the turn", func(m *Manager, s *webSession) {
+			m.mu.Unlock()
+			defer m.mu.Lock()
+			if _, err := m.Cancel(s.id); err != nil {
+				t.Error(err)
+			}
+		}, agentapi.InteractionPending, "", false},
+		{"the disk does not answer", func(m *Manager, s *webSession) {
+			m.mu.Unlock()
+			defer m.mu.Lock()
+			waitUntil(t, "the owner is asked", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				return !s.ixIdx["push"].judged()
+			})
+		}, agentapi.InteractionPending, "", true},
+		{"expired", func(m *Manager, s *webSession) { m.expirePendingLocked(s, "stopped") }, agentapi.InteractionExpired, "stopped", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1305,6 +1328,10 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 			h.m.shipRuleHook = func() {
 				reads <- struct{}{}
 				answer <- struct{}{}
+			}
+			silent := tc.name == "the disk does not answer"
+			if h.m.shipRuleWait = time.Minute; silent {
+				h.m.shipRuleWait = 50 * time.Millisecond
 			}
 			h.m.mu.Unlock()
 			go h.conv.EmitInteraction(agentapi.Interaction{
@@ -1319,10 +1346,13 @@ func TestShipReadsTheDiskWithoutTheLock(t *testing.T) {
 			s := h.m.sessions[h.id]
 			permissions, _ := s.pendingKinds()
 			ix := s.ixIdx["push"]
-			if permissions != 0 || !ix.public().Auto || interactionOpen(ix) == nil {
+			if !silent && (permissions != 0 || !ix.public().Auto || interactionOpen(ix) == nil) {
 				t.Errorf("the request waits for the owner while the disk is read: %+v", ix.public())
 			}
 			tc.meanwhile(h.m, s)
+			if tc.atOnce && (interactionOpen(ix) != nil || !ix.told || ix.public().Auto) {
+				t.Errorf("the owner is not asked before the disk answers: %+v", ix.public())
+			}
 			h.m.mu.Unlock()
 			<-answer
 			waitUntil(t, "the decision", func() bool {

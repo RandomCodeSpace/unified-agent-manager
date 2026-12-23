@@ -166,6 +166,8 @@ type Manager struct {
 	// shipRuleHook, when set (under mu), runs before a Ship's limits read the
 	// disk for a permission request; tests make the disk slow there.
 	shipRuleHook func()
+	// shipRuleWait is how long that read may take before the owner is asked.
+	shipRuleWait time.Duration
 	// pendingMu orders unsaved git work reads the same way (git_pending.go).
 	pendingMu sync.Mutex
 	// settingsMu orders settings changes, so the stored and published
@@ -416,6 +418,7 @@ func NewManager(st *store.Store, providers []agentapi.Provider) *Manager {
 		cliKick:        make(chan struct{}, 1),
 		quotaTick:      quotaCheck,
 		spawnWait:      viewWait,
+		shipRuleWait:   10 * time.Second,
 
 		titleSlots: make(chan struct{}, maxTitleJobs),
 		imageJobs:  make(chan imageJob, maxImageJobs),

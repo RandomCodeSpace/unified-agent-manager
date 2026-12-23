@@ -215,7 +215,7 @@ func TestSavedPartsAlwaysEncode(t *testing.T) {
 	check = func(path string, typ reflect.Type) {
 		switch kind := typ.Kind(); {
 		case typ == reflect.TypeFor[time.Time](): // of the clock, or read from JSON
-		case typ.Implements(custom) || typ.Implements(text) || reflect.PointerTo(typ).Implements(custom):
+		case typ.Implements(custom) || typ.Implements(text) || reflect.PointerTo(typ).Implements(custom) || reflect.PointerTo(typ).Implements(text):
 			t.Errorf("%s (%s) encodes itself, which can fail", path, typ)
 		case kind == reflect.Pointer || kind == reflect.Slice || kind == reflect.Array:
 			check(path, typ.Elem())
