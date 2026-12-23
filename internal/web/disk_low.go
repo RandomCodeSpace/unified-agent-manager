@@ -294,7 +294,7 @@ func (p *pushStore) setFullDisks(disks []string) {
 		p.unsaved = disks
 		return
 	}
-	if !p.file.DiskFull && slices.Equal(p.file.FullDisks, disks) {
+	if !p.dirty && !p.file.DiskFull && slices.Equal(p.file.FullDisks, disks) {
 		return
 	}
 	p.file.DiskFull, p.file.FullDisks = false, disks

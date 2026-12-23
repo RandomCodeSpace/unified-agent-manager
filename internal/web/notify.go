@@ -498,6 +498,9 @@ type pushStore struct {
 	file   pushFile
 	// unsaved is file.FullDisks while the file cannot be read (disk_low.go).
 	unsaved []string
+	// dirty is set while the last save failed: the disk check saves again
+	// (setFullDisks), so a browser that was signed out stays forgotten.
+	dirty bool
 	// client sends to push services; tests replace it.
 	client webpush.HTTPClient
 }
@@ -524,6 +527,7 @@ func (p *pushStore) loadLocked() error {
 }
 
 func (p *pushStore) saveLocked() error {
+	p.dirty = true
 	data, err := json.MarshalIndent(p.file, "", "  ") // #nosec G117 -- web-push.json holds the VAPID private key on purpose; it is written owner-only (0600).
 	if err != nil {
 		return err
@@ -535,6 +539,7 @@ func (p *pushStore) saveLocked() error {
 	if err := atomicfile.Write(p.path, pushFileName+".tmp.*", data); err != nil {
 		return fmt.Errorf("write push settings: %w", err)
 	}
+	p.dirty = false
 	return nil
 }
 
@@ -553,11 +558,12 @@ func (p *pushStore) publicKey() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("generate push keys: %w", err)
 	}
+	was := p.file
 	p.file.PrivateKey, p.file.PublicKey = private, public
 	// Subscriptions belong to the old key; they cannot be sent to.
 	p.file.Subscriptions = nil
 	if err := p.saveLocked(); err != nil {
-		p.file = pushFile{}
+		p.file = was
 		return "", err
 	}
 	return public, nil
@@ -578,13 +584,18 @@ func (p *pushStore) subscribe(ctx context.Context, sub pushSubscription) error {
 	if p.file.PrivateKey == "" {
 		return &Error{Status: http.StatusConflict, Message: "push keys are missing; reload the page"}
 	}
-	subs := slices.DeleteFunc(p.file.Subscriptions, func(s pushSubscription) bool { return s.Endpoint == sub.Endpoint })
+	was := p.file.Subscriptions
+	subs := slices.DeleteFunc(slices.Clone(was), func(s pushSubscription) bool { return s.Endpoint == sub.Endpoint })
 	subs = append(subs, sub)
 	if extra := len(subs) - maxPushSubscriptions; extra > 0 {
 		subs = subs[extra:]
 	}
 	p.file.Subscriptions = subs
-	return p.saveLocked()
+	if err := p.saveLocked(); err != nil {
+		p.file.Subscriptions = was // the page says it is off
+		return err
+	}
+	return nil
 }
 
 // unsubscribe forgets the subscription at endpoint, if stored.

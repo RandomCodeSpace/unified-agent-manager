@@ -418,3 +418,42 @@ func TestADroppedBranchRecordIsSavedOnceThereIsSpace(t *testing.T) {
 		t.Fatalf("saved = %v, want %v", cfg.WebBranches, want)
 	}
 }
+
+// Notifications that could not be turned on stay off. The browsers a sign-out
+// forgot stay forgotten, also when that is saved only later.
+func TestPushSubscriptionsFollowWhatWasSaved(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), pushFileName)
+	p, browser := &pushStore{path: path}, newPushReceiver(t)
+	fill := func() (free func()) {
+		free = atomicfile.FailWrites(filepath.Dir(path), syscall.ENOSPC)
+		t.Cleanup(free)
+		return free
+	}
+	subscribe := func(name string) error {
+		return p.subscribe(t.Context(), pushSubscription{Subscription: browser.subscription("https://push.example/" + name)})
+	}
+	free := fill()
+	p.setFullDisks([]string{diskSettings})
+	_, err := p.publicKey()
+	wantNoSpace(t, "the key", err)
+	if told := p.fullDisks(); len(told) != 1 {
+		t.Fatalf("a failed key forgot the announced disks: %q", told)
+	}
+	free()
+	_, err = p.publicKey()
+	noErr(t, err)
+	noErr(t, subscribe("a"))
+	free = fill()
+	wantNoSpace(t, "turn on", subscribe("b"))
+	if subs := p.file.Subscriptions; len(subs) != 1 || !strings.HasSuffix(subs[0].Endpoint, "/a") {
+		t.Fatalf("subscriptions = %+v", subs)
+	}
+	wantNoSpace(t, "sign out the others", p.keepOnly(""))
+	free()
+	p.setFullDisks([]string{diskSettings}) // the next disk check, nothing new
+	next := &pushStore{path: path}
+	if told := next.fullDisks(); len(told) != 1 || len(next.file.Subscriptions) != 0 {
+		t.Fatalf("after a restart: %d browsers, disks %q", len(next.file.Subscriptions), told)
+	}
+}
