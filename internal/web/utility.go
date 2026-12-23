@@ -232,12 +232,24 @@ func utilityCutoff(now time.Time) time.Time {
 	return time.Date(y, mo, d-utilityRetentionDays+1, 0, 0, 0, 0, time.Local)
 }
 
-// utilityLimitLocked is the daily limit in Settings. The caller holds mu.
-func (m *Manager) utilityLimitLocked() int {
-	if l := m.settings.UtilityDailyLimit; l != nil {
-		return *l
+// utilityLimit is the daily limit in the saved settings, nil for no limit.
+func utilityLimit(w store.WebSettings) *int {
+	switch {
+	case w.UtilityUnlimited:
+		return nil
+	case w.UtilityDailyLimit != nil:
+		return w.UtilityDailyLimit
 	}
-	return store.DefaultUtilityDailyLimit
+	return new(store.DefaultUtilityDailyLimit)
+}
+
+// utilityLimitLocked is the daily limit in Settings, unlimited when there is
+// none. The caller holds mu.
+func (m *Manager) utilityLimitLocked() (limit int, unlimited bool) {
+	if l := m.settings.UtilityDailyLimit; l != nil {
+		return *l, false
+	}
+	return 0, true
 }
 
 // compactionThreshold is the compaction threshold in percent.
@@ -271,7 +283,7 @@ func (m *Manager) runUtility(ctx context.Context, call UtilityCall, prompt strin
 
 func (m *Manager) runUtilityChecked(ctx context.Context, call UtilityCall, prompt string, run func(context.Context, func(agentapi.UtilityUsage)) (string, error), check func(*UtilityCall, string, error)) (string, error) {
 	m.mu.Lock()
-	limit, unlimited := m.utilityLimitLocked(), m.settings.UtilityUnlimited
+	limit, unlimited := m.utilityLimitLocked()
 	m.mu.Unlock()
 	call.At = m.now()
 	if reason := m.utility.reserve(call.At, call.Purpose, limit, unlimited); reason != "" {
@@ -489,7 +501,7 @@ func (m *Manager) loadUtilityLog() {
 // limit calls before the call with ID before (0: the newest), newest first.
 func (m *Manager) UtilityLog(before int64, limit int) UtilityLog {
 	m.mu.Lock()
-	dailyLimit, unlimited := m.utilityLimitLocked(), m.settings.UtilityUnlimited
+	dailyLimit, unlimited := m.utilityLimitLocked()
 	m.mu.Unlock()
 	now := m.now()
 	l := &m.utility

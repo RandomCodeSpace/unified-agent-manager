@@ -11,9 +11,6 @@ import (
 // switch that is off is left out of both. The two places in the browser are in
 // docs/reference/http-api.md, "Add a switch to the settings".
 type WebSwitches struct {
-	// UtilityUnlimited lifts the daily limit: Utility calls are not counted
-	// against UtilityDailyLimit, which is kept for when it is turned off.
-	UtilityUnlimited bool `json:"utility_unlimited,omitempty"`
 	// CheckGate runs a Project's check command after a turn that edited
 	// files and sends a failure back to the agent (check_gate.go).
 	CheckGate bool `json:"check_gate,omitempty"`

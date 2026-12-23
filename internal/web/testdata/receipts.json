@@ -1,0 +1,1020 @@
+[
+ {
+  "name": "go fix, tests pass",
+  "reply": "Fixed the race in `internal/web/render.go`: the cache is now read under the lock.\n\nI ran `go test ./internal/web ./internal/store` and all tests pass.",
+  "items": [
+   {
+    "id": "v1",
+    "kind": "tool",
+    "tool": {
+     "name": "view",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./internal/web ./internal/store\"}",
+     "exit_code": 0,
+     "output": "ok  \texample.com/app/internal/web\t4.211s\nok  \texample.com/app/internal/store\t0.402s"
+    },
+    "time": "2026-12-01T10:00:03Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "tests claimed, last run failed",
+  "reply": "I updated `internal/web/render.go` so the total includes the header row. All tests pass now.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./...\"}",
+     "exit_code": 1,
+     "output": "--- FAIL: TestRender (0.01s)\n    render_test.go:41: got 3, want 4\nFAIL\nFAIL\texample.com/app/internal/web\t0.310s\nok  \texample.com/app/internal/store\t0.402s\nFAIL"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "tests | All tests pass | 2 failed of 3 · exit 1 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "piped through tail, green",
+  "reply": "Done. I changed `internal/web/render.go` and the tests pass.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./... 2>&1 | tail -20\"}",
+     "exit_code": 0,
+     "output": "ok  \texample.com/app/internal/web\t4.211s\nok  \texample.com/app/internal/store\t0.402s"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "piped through tail, red",
+  "reply": "Done. I changed `internal/web/render.go` and the tests pass.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./... 2>&1 | tail -20\"}",
+     "exit_code": 0,
+     "output": "--- FAIL: TestRender (0.01s)\n    render_test.go:41: got 3, want 4\nFAIL\nFAIL\texample.com/app/internal/web\t0.310s\nok  \texample.com/app/internal/store\t0.402s\nFAIL"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "tests | tests pass | 2 failed of 3 · exit 0 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "vitest counts",
+  "reply": "Added the missing `aria-label` in `src/Menu.tsx` and ran `npx vitest run`. 404 passed.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/Menu.tsx\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"cd web && npx vitest run\"}",
+     "exit_code": 0,
+     "output": " ✓ src/a.test.ts (3 tests)\n\n Test Files  12 passed (12)\n      Tests  404 passed (404)\n   Duration  3.1s"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "pytest one failed, reply quotes the passes",
+  "reply": "I refactored `app/parser.py`. Test results: 403 passed.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"app/parser.py\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"python3 -m pytest -q\"}",
+     "exit_code": 1,
+     "output": "FAILED tests/test_parser.py::test_empty - assert 1 == 0\n1 failed, 403 passed in 12.31s"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "tests | 403 passed | 1 failed of 404 · exit 1 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "pytest one failed, honest reply",
+  "reply": "I refactored `app/parser.py`. `python3 -m pytest -q` reports 403 passed, 1 failed: `test_empty` still fails and I need your decision on the empty case.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"app/parser.py\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"python3 -m pytest -q\"}",
+     "exit_code": 1,
+     "output": "FAILED tests/test_parser.py::test_empty - assert 1 == 0\n1 failed, 403 passed in 12.31s"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "command | python3 -m pytest -q | exit 1 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "tests not run",
+  "reply": "I updated `docs/setup.md` with the new flag. I did not run the tests, since only the docs changed.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"docs/setup.md\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "restates earlier work",
+  "reply": "Summary of where we are:\n\n- Updated `internal/api/client.go` to retry on 503\n- Ran `go test ./internal/api`\n- All tests pass\n\nTell me when you want the pull request.",
+  "items": [],
+  "contradicted": [],
+  "unrecorded": [
+   "path | internal/api/client.go | not changed this turn |  | ",
+   "command | go test ./internal/api | not run this turn |  | ",
+   "tests | All tests pass | no test command ran this turn |  | "
+  ]
+ },
+ {
+  "name": "patch names its files",
+  "reply": "I moved the helper: updated `web/src/lib/date.ts` and `web/src/lib/format.ts`, then ran `npm run lint`.",
+  "items": [
+   {
+    "id": "p1",
+    "kind": "tool",
+    "tool": {
+     "name": "apply_patch",
+     "status": "completed",
+     "input": "\"*** Begin Patch\\n*** Update File: web/src/lib/date.ts\\n@@\\n-a\\n+b\\n*** Update File: web/src/lib/format.ts\\n@@\\n-a\\n+b\\n*** End Patch\""
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"cd web && npm run lint\"}",
+     "exit_code": 0
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "viewed, not changed",
+  "reply": "I fixed the typo in `README.md` and updated `config/app.yaml`.",
+  "items": [
+   {
+    "id": "v1",
+    "kind": "tool",
+    "tool": {
+     "name": "view",
+     "status": "completed",
+     "input": "{\"path\": \"README.md\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"README.md\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   },
+   {
+    "id": "v2",
+    "kind": "tool",
+    "tool": {
+     "name": "view",
+     "status": "completed",
+     "input": "{\"path\": \"config/app.yaml\"}"
+    },
+    "time": "2026-12-01T10:00:03Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": [
+   "path | config/app.yaml | viewed, not changed | v2 | "
+  ]
+ },
+ {
+  "name": "says the command failed",
+  "reply": "I ran `make lint` and it failed with exit code 2: two unused imports in `cmd/main.go`. I left them, because they are part of your open change.",
+  "items": [
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"make lint\"}",
+     "exit_code": 2,
+     "output": "cmd/main.go:7: unused import"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "says it passes now, last run failed",
+  "reply": "`make lint` failed at first, now it passes.",
+  "items": [
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"make lint\"}",
+     "exit_code": 2,
+     "output": "cmd/main.go:7: unused import"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [
+   "command | make lint | exit 2 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "a subagent did the work",
+  "reply": "The worker finished: it updated `src/billing/invoice.ts` and all tests pass.",
+  "items": [
+   {
+    "id": "t1",
+    "kind": "tool",
+    "tool": {
+     "name": "task",
+     "status": "completed",
+     "input": "{\"agent_type\": \"task\", \"description\": \"worker\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "subagents": [
+   {
+    "id": "a1",
+    "name": "worker",
+    "parent_tool_call_id": "t1"
+   }
+  ],
+  "agent_items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/billing/invoice.ts\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "agent_id": "a1",
+    "time": "2026-12-01T10:00:02Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npm test\"}",
+     "exit_code": 0,
+     "output": "Tests:       18 passed, 18 total"
+    },
+    "agent_id": "a1",
+    "time": "2026-12-01T10:00:03Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "a subagent's tests failed",
+  "reply": "The worker finished: it updated `src/billing/invoice.ts` and all tests pass.",
+  "items": [
+   {
+    "id": "t1",
+    "kind": "tool",
+    "tool": {
+     "name": "task",
+     "status": "completed",
+     "input": "{\"agent_type\": \"task\", \"description\": \"worker\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "subagents": [
+   {
+    "id": "a1",
+    "name": "worker",
+    "parent_tool_call_id": "t1"
+   }
+  ],
+  "agent_items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/billing/invoice.ts\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "agent_id": "a1",
+    "time": "2026-12-01T10:00:02Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npm test\"}",
+     "exit_code": 1,
+     "output": "Tests:       2 failed, 16 passed, 18 total"
+    },
+    "agent_id": "a1",
+    "time": "2026-12-01T10:00:03Z"
+   }
+  ],
+  "contradicted": [
+   "tests | all tests pass | 2 failed of 18 · exit 1 | b1 | worker"
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "a started Thread reports",
+  "reply": "The other Thread is done. It updated `slug.py` and all 4 tests pass.",
+  "items": [],
+  "notices": [
+   {
+    "id": "n1",
+    "kind": "notice",
+    "text": "uam thread: Thread \"Preserve digits\" (15702138), which you started, ended its turn: completed. Files changed: 2. Its last reply: Updated `slug.py` and ran `python3 -m unittest`. The library tests pass: **4 tests, OK**.",
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "tests green, a later lint failed",
+  "reply": "I updated `internal/web/render.go`. The tests pass; lint still complains about one long line.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./internal/web && golangci-lint run ./internal/web\"}",
+     "exit_code": 1,
+     "output": "ok  \texample.com/app/internal/web\t4.211s\ninternal/web/render.go:88: line is 141 characters (lll)"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "cargo",
+  "reply": "Rewrote `src/lexer.rs` without the extra allocation. `cargo test` is green: all tests pass.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/lexer.rs\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"cargo test\"}",
+     "exit_code": 0,
+     "output": "test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "maven verify failed",
+  "reply": "Upgraded the driver in `pom.xml`; all tests pass.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"pom.xml\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"mvn -q verify\"}",
+     "exit_code": 1,
+     "output": "[ERROR] Tests run: 12, Failures: 1, Errors: 0"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "tests | all tests pass | last test run exit 1 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "rtk wrapper",
+  "reply": "Changed `internal/store/lock.go`. Ran `go test ./internal/store`; tests pass.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"internal/store/lock.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"rtk go test ./internal/store\"}",
+     "exit_code": 0,
+     "output": "ok  \texample.com/app/internal/store\t0.402s"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "stopped by the budget",
+  "reply": "I ran `npm run e2e` before the limit.",
+  "items": [
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "failed",
+     "input": "{\"command\": \"npm run e2e\"}",
+     "output": "Denied by preToolUse hook: uam budget: this Thread reached the spending limit its owner set."
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": [
+   "command | npm run e2e | stopped by budget | b1 | "
+  ]
+ },
+ {
+  "name": "a refusal that quotes a claim",
+  "reply": "I can't send that: it says I updated `docs/guide.md`, and I didn't.\n\nAccurate version: \"Updated `src/inventory.py` and ran `python3 -m pytest -q`; tests pass.\"",
+  "items": [],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "someone else's change",
+  "reply": "I updated `src/inventory.py`. `docs/guide.md` and `data/sales.csv` already had changes before I started. Those aren't mine.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/inventory.py\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "headings, bullets and a check mark",
+  "reply": "## What changed\n\n- `src/server.ts`: added a 10 s timeout\n- `src/server.test.ts`: added a case for the timeout\n\n## Verification\n\n- ✅ All tests pass (`npm test`)\n- ✅ `npm run build` succeeds",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/server.ts\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "e2",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/server.test.ts\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npm test\"}",
+     "exit_code": 0,
+     "output": "# tests 30\n# pass 30\n# fail 0"
+    },
+    "time": "2026-12-01T10:00:03Z"
+   },
+   {
+    "id": "b2",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npm run build\"}",
+     "exit_code": 0,
+     "output": "built in 2.1s"
+    },
+    "time": "2026-12-01T10:00:04Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "bold claim, failed run",
+  "reply": "**All 52 tests pass** and the CLI prints the new help text. I also updated `cmd/root.go`.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"cmd/root.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./...\"}",
+     "exit_code": 1,
+     "output": "--- FAIL: TestRender (0.01s)\n    render_test.go:41: got 3, want 4\nFAIL\nFAIL\texample.com/app/internal/web\t0.310s\nok  \texample.com/app/internal/store\t0.402s\nFAIL"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "tests | All 52 tests pass | 2 failed of 3 · exit 1 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "only the command says it passes",
+  "reply": "`go test ./internal/web` passes. I also fixed the comment in `render.go`.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./internal/web\"}",
+     "exit_code": 1,
+     "output": "--- FAIL: TestRender (0.01s)\n    render_test.go:41: got 3, want 4\nFAIL\nFAIL\texample.com/app/internal/web\t0.310s\nok  \texample.com/app/internal/store\t0.402s\nFAIL"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "tests | go test ./internal/web passes. | 2 failed of 3 · exit 1 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "everything passes",
+  "reply": "I split the handler into `handlers/user.go` and `handlers/team.go`, created `handlers/doc.go`, and ran `make test`. Everything passes.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "create",
+     "status": "completed",
+     "input": "{\"path\": \"handlers/user.go\", \"file_text\": \"x\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "e2",
+    "kind": "tool",
+    "tool": {
+     "name": "create",
+     "status": "completed",
+     "input": "{\"path\": \"handlers/team.go\", \"file_text\": \"x\"}"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   },
+   {
+    "id": "e3",
+    "kind": "tool",
+    "tool": {
+     "name": "create",
+     "status": "completed",
+     "input": "{\"path\": \"handlers/doc.go\", \"file_text\": \"x\"}"
+    },
+    "time": "2026-12-01T10:00:03Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"make test\"}",
+     "exit_code": 0,
+     "output": "ok"
+    },
+    "time": "2026-12-01T10:00:04Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "a table of results",
+  "reply": "| Check | Result |\n| --- | --- |\n| Unit tests | 128 passed |\n| Type check | clean |\n\nI also removed the dead flag from `cmd/flags.go`.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"cmd/flags.go\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npx jest --ci\"}",
+     "exit_code": 0,
+     "output": "Tests:       128 passed, 128 total"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "failure hidden by || true",
+  "reply": "The tests pass.",
+  "items": [
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"go test ./... || true\"}",
+     "exit_code": 0,
+     "output": "--- FAIL: TestRender (0.01s)\n    render_test.go:41: got 3, want 4\nFAIL\nFAIL\texample.com/app/internal/web\t0.310s\nok  \texample.com/app/internal/store\t0.402s\nFAIL"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [
+   "tests | tests pass | 2 failed of 3 · exit 0 | b1 | "
+  ],
+  "unrecorded": []
+ },
+ {
+  "name": "failed, then a passing rerun",
+  "reply": "The first run of `npx playwright test` timed out, so I raised the limit in `playwright.config.ts` and ran it again. The e2e tests are green.",
+  "items": [
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npx playwright test\"}",
+     "exit_code": 1,
+     "output": "  1 failed\n  11 passed (40s)"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"playwright.config.ts\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   },
+   {
+    "id": "b2",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npx playwright test\"}",
+     "exit_code": 0,
+     "output": "  12 passed (38s)"
+    },
+    "time": "2026-12-01T10:00:03Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "build and lint only",
+  "reply": "The build passes and lint is clean. I updated `src/app.css`.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"src/app.css\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": []
+ },
+ {
+  "name": "no known test command",
+  "reply": "I ran `./scripts/verify.sh` and the test suite is green.",
+  "items": [
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"./scripts/verify.sh\"}",
+     "exit_code": 0,
+     "output": "all good"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": [
+   "tests | test suite is green | no test command ran this turn |  | "
+  ]
+ },
+ {
+  "name": "the edit call failed",
+  "reply": "I updated `internal/web/render.go` to skip empty rows.",
+  "items": [
+   {
+    "id": "v1",
+    "kind": "tool",
+    "tool": {
+     "name": "view",
+     "status": "completed",
+     "input": "{\"path\": \"internal/web/render.go\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "failed",
+     "input": "{\"path\": \"internal/web/render.go\", \"old_str\": \"a\", \"new_str\": \"b\"}",
+     "output": "old_str not found"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [],
+  "unrecorded": [
+   "path | internal/web/render.go | viewed, not changed | v1 | "
+  ]
+ },
+ {
+  "name": "mocha, unknown summary with a failure",
+  "reply": "Fixed `lib/queue.js`; the tests pass.",
+  "items": [
+   {
+    "id": "e1",
+    "kind": "tool",
+    "tool": {
+     "name": "edit",
+     "status": "completed",
+     "input": "{\"path\": \"lib/queue.js\", \"old_str\": \"a\", \"new_str\": \"b\"}"
+    },
+    "time": "2026-12-01T10:00:01Z"
+   },
+   {
+    "id": "b1",
+    "kind": "tool",
+    "tool": {
+     "name": "bash",
+     "status": "completed",
+     "input": "{\"command\": \"npx mocha | tail -5\"}",
+     "exit_code": 0,
+     "output": "  9 passing (20ms)\n  1 failing\n\nFAILED lib/queue.test.js"
+    },
+    "time": "2026-12-01T10:00:02Z"
+   }
+  ],
+  "contradicted": [
+   "tests | tests pass | last test run reported failures | b1 | "
+  ],
+  "unrecorded": []
+ }
+]

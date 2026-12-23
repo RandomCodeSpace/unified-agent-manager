@@ -219,10 +219,11 @@ func (m *Manager) configStats() []SessionStat {
 		active += b2i(s.stage == StageActive)
 	}
 	st := m.settings
-	limit := strconv.Itoa(m.utilityLimitLocked())
+	daily, unlimited := m.utilityLimitLocked()
 	providers := m.cliProvidersLocked()
 	m.mu.Unlock()
-	if st.UtilityUnlimited {
+	limit := strconv.Itoa(daily)
+	if unlimited {
 		limit = "unlimited"
 	}
 	onOff := func(on bool) string { return map[bool]string{true: "on", false: "off"}[on] }

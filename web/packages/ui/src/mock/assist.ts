@@ -1,7 +1,7 @@
 // Development-only: the assist routes (suggested replies, Run again, Export as Markdown) for the
 // in-browser mock service (install.ts). Not part of the production bundle.
 
-import type { SessionSummary, Settings, TurnEvidence } from '../api';
+import type { SessionSummary, Settings, TurnEvidence, TurnReceipts } from '../api';
 import type { MockTask } from './data';
 
 type Json = Record<string, unknown>;
@@ -22,6 +22,14 @@ function json(status: number, body?: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 const fail = (status: number, error: string) => json(status, { error });
+
+/** The replies whose tests claim the turn's record does not show (GET /api/sessions/{id}/receipts), by Task and item. */
+const UNRECORDED: Record<string, { note: string; item_id?: string }> = {
+  't3/i4': { note: 'no test command ran this turn' },
+  't3/i6': { note: 'no test command ran this turn' },
+  't15/h-done': { note: 'no test command ran in the main agent’s work · 1 subagent ran' },
+  't20/f7': { note: 'no recorded test result', item_id: 'f5' },
+};
 
 /**
  * The service's reading of a turn (GET /api/sessions/{id}/evidence): t20's ran checks, t3's last
@@ -104,43 +112,6 @@ export function assistMock(host: AssistHost) {
         on ? { item_id: last.id, replies: LONG_REPLIES[t.id] ?? REPLIES } : { item_id: '', replies: [] },
       );
     }
-    if ((r = path.match(/^\/api\/sessions\/([^/]+)\/diagram-graph$/)) && method === 'POST') {
-      if (!host.task(decodeURIComponent(r[1]))) return fail(404, 'session not found');
-      const source = String(body.source ?? '');
-      if (source.startsWith('erDiagram'))
-        return json(200, {
-          direction: 'LR',
-          groups: [],
-          nodes: [
-            { id: 'THREAD', label: 'THREAD\nid string PK\nproject_id string FK\nstate string', kind: 'step' },
-            { id: 'PROJECT', label: 'PROJECT\nid string PK\ndir string', kind: 'step' },
-            { id: 'ITEM', label: 'ITEM\nid string PK\nthread_id string FK\nkind string', kind: 'store' },
-          ],
-          edges: [
-            { from: 'PROJECT', to: 'THREAD', label: 'holds', dashed: false, thick: false, head: 'end' },
-            { from: 'THREAD', to: 'ITEM', label: 'records', dashed: false, thick: false, head: 'end' },
-          ],
-        });
-      if (!source.startsWith('stateDiagram')) return fail(502, 'the model could not turn this diagram into a graph');
-      return json(200, {
-        direction: 'TB',
-        groups: [],
-        nodes: [
-          { id: 'start', label: 'Start', kind: 'terminal' },
-          { id: 'Working', label: 'Working', kind: 'step' },
-          { id: 'NeedsAnswer', label: 'Needs answer', kind: 'decision' },
-          { id: 'Finished', label: 'Finished', kind: 'step' },
-          { id: 'end', label: 'End', kind: 'terminal' },
-        ],
-        edges: [
-          { from: 'start', to: 'Working', dashed: false, thick: false, head: 'end' },
-          { from: 'Working', to: 'NeedsAnswer', label: 'asks', dashed: false, thick: false, head: 'end' },
-          { from: 'NeedsAnswer', to: 'Working', label: 'answered', dashed: false, thick: false, head: 'end' },
-          { from: 'Working', to: 'Finished', dashed: false, thick: false, head: 'end' },
-          { from: 'Finished', to: 'end', dashed: false, thick: false, head: 'end' },
-        ],
-      });
-    }
     if ((r = path.match(/^\/api\/sessions\/([^/]+)\/evidence$/)) && method === 'GET') {
       const t = host.task(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');
@@ -154,6 +125,20 @@ export function assistMock(host: AssistHost) {
           ids: fresh.map((i) => i.id),
         };
       return json(200, out);
+    }
+    if ((r = path.match(/^\/api\/sessions\/([^/]+)\/receipts$/)) && method === 'GET') {
+      const id = decodeURIComponent(r[1]);
+      if (!host.task(id)) return fail(404, 'session not found');
+      const none: TurnReceipts = { contradicted: [], unrecorded: [] };
+      return json(
+        200,
+        Object.fromEntries(
+          url.searchParams.getAll('reply').map((reply) => {
+            const note = UNRECORDED[`${id}/${reply}`];
+            return [reply, note ? { ...none, unrecorded: [{ kind: 'tests', claim: 'tests pass', ...note }] } : none];
+          }),
+        ),
+      );
     }
     if ((r = path.match(/^\/api\/sessions\/([^/]+)\/rerun$/)) && method === 'POST') {
       const t = host.task(decodeURIComponent(r[1]));

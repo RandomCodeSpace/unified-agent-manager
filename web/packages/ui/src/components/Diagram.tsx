@@ -1,16 +1,13 @@
-import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useApi } from '../ApiContext';
-import type { ApiClient } from '../api';
-import { cn } from '../lib/cn';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DiagramError, diagramHeader, errorReason, renderDiagram, svgDataUrl, type Rendered } from '../lib/diagram';
 import { drawnHeight, keepDrawnHeight } from '../lib/diagramHeights';
 import { usePreview } from '../lib/previewContext';
 import { useScheme } from '../lib/theme';
 import { Lightbox } from './Attachments';
-import { CodeBlock, DRAWN_BLOCK, Note, SessionContext, Spinner } from './common';
+import { CodeBlock, DRAWN_BLOCK, Note, Spinner } from './common';
 import { Button } from './ui/button';
 import type { ReactNode } from 'react';
-import type { FlowEdgeState, FlowGraph, FlowNodeState, FlowVariant } from '../lib/flowGraph';
+import type { FlowEdgeState, FlowNodeState, FlowVariant } from '../lib/flowGraph';
 
 const FlowDiagram = lazy(() => import('./FlowDiagram'));
 /** The card's height before a diagram never drawn here is laid out (FlowDiagram's least). */
@@ -19,39 +16,19 @@ const LEAST_HEIGHT = 120;
 type View = 'flow' | 'mermaid' | 'code';
 const VIEW_LABELS: Record<View, string> = { flow: 'Diagram', mermaid: 'Static', code: 'Source' };
 
-/** A flowchart: the React Flow view reads it itself. */
+/** A flowchart: the React Flow view draws only this type. */
 const FLOWCHART = diagramHeader('flowchart|graph');
-/** A box-and-arrow diagram: the Utility model can turn one the view cannot read into its graph. */
-const GRAPH = diagramHeader(
-  'flowchart|graph|stateDiagram|classDiagram|erDiagram|mindmap|block|architecture|requirementDiagram|C4\\w*',
-);
-
-/** A state diagram: Mermaid draws its start and end markers and its order; it opens there, React Flow on request. */
-const STATE = diagramHeader('stateDiagram');
-
-/** Why the React Flow view could not draw the source: Pele cannot read it, it is too big, or the model's conversion failed. */
-export type FlowMiss = 'unreadable' | 'too-big' | { error: string };
-
-// One conversion per source; a failed one is forgotten so the next look asks again.
-const converted = new Map<string, Promise<FlowGraph>>();
-function convertGraph(api: ApiClient, sessionId: string, source: string): Promise<FlowGraph> {
-  let graph = converted.get(source);
-  if (!graph) {
-    graph = api.diagramGraph(sessionId, source);
-    converted.set(source, graph);
-    graph.catch(() => converted.delete(source));
-  }
-  return graph;
-}
+/** Why the React Flow view could not draw the source: Pele cannot read it, or it is too big. */
+export type FlowMiss = 'unreadable' | 'too-big';
 
 /**
  * A fenced `mermaid` block: the code-block chrome with a React Flow / Mermaid / Code toggle. A
- * box-and-arrow diagram other than a state diagram opens in the React Flow view (FlowDiagram.tsx): Pele reads a flowchart, and
- * in a Thread the Utility model converts any other one, or a flowchart Pele cannot read. When neither
- * can, or the conversion fails, the card falls back to the Mermaid view, which also takes every other
- * diagram. The Mermaid view is rendered in the sandboxed frame and shown only as a `data:` image, never as inline markup, which opens the lightbox on a click. Mermaid renders
- * only once its view is shown. Until the fence has closed (`ready`), and whenever Mermaid cannot
- * parse the source in its view, the code shows instead, the latter with a quiet note.
+ * flowchart opens in the React Flow view (FlowDiagram.tsx), or in the Mermaid view when Pele cannot
+ * read it or it is too big; every other diagram opens in the Mermaid view. That view is rendered in
+ * the sandboxed frame and shown only as a `data:` image, never as inline markup, which opens the
+ * lightbox on a click. Mermaid renders only once its view is shown. Until the fence has closed
+ * (`ready`), and whenever Mermaid cannot parse the source in its view, the code shows instead, the
+ * latter with a quiet note.
  */
 export function DiagramCard({
   source,
@@ -73,25 +50,10 @@ export function DiagramCard({
   edgeStates?: Readonly<Record<string, FlowEdgeState>>;
 }>) {
   const preview = usePreview();
-  const api = useApi();
-  const sessionId = useContext(SessionContext);
   const [miss, setMiss] = useState<FlowMiss | null>(null);
-  const readable = FLOWCHART.test(source) && miss === null;
-  const failed = miss !== null && typeof miss === 'object';
-  const flowable = readable || (GRAPH.test(source) && !!sessionId && miss !== 'too-big');
+  const flowable = FLOWCHART.test(source) && miss === null;
   const [chosen, setView] = useState<View | null>(null);
-  const view: View =
-    chosen === 'flow' && !flowable
-      ? 'mermaid'
-      : (chosen ?? (flowable && !failed && !STATE.test(source) ? 'flow' : 'mermaid'));
-  const unavailable = useCallback((why: FlowMiss) => {
-    setMiss(why);
-    if (typeof why === 'object') setView(null);
-  }, []);
-  const convert = useMemo(
-    () => (sessionId ? () => convertGraph(api, sessionId, source) : undefined),
-    [sessionId, api, source],
-  );
+  const view: View = chosen === 'flow' && !flowable ? 'mermaid' : (chosen ?? (flowable ? 'flow' : 'mermaid'));
   const [result, setResult] = useState<{ source: string; rendered?: Rendered; error?: string } | null>(null);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false);
@@ -221,8 +183,7 @@ export function DiagramCard({
           source={source}
           reserve={reserved}
           onHeight={keepHeight}
-          onUnavailable={unavailable}
-          convert={convert}
+          onUnavailable={setMiss}
           variant={variant}
           selectedId={selectedId}
           onSelect={onSelect}
@@ -260,12 +221,7 @@ export function DiagramCard({
         body={body}
         foot={
           view === 'mermaid' &&
-          (error || failed) && (
-            <>
-              {error && <Note className={cn('px-3 py-1.5')}>Diagram could not be rendered: {errorReason(error)}</Note>}
-              {failed && <Note className={cn('px-3 py-1.5')}>Diagram view unavailable: {miss.error}</Note>}
-            </>
-          )
+          error && <Note className="px-3 py-1.5">Diagram could not be rendered: {errorReason(error)}</Note>
         }
       >
         {children}

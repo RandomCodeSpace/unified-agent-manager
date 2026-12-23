@@ -288,18 +288,6 @@
 .flow-detail {
   display: block;
 }
-/* In a converted graph, an entity's columns or a class's members under its name: quieter, left-aligned, below a rule (flowLayout.ts DETAIL_RULE). */
-.flow-details .flow-detail {
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px solid var(--color-hairline);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 450;
-  color: var(--color-muted);
-  text-align: left;
-}
-
 /* Neutral decision diamond retaining Mermaid decision semantics. */
 .flow-decision {
   position: relative;

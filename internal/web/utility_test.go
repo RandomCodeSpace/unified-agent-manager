@@ -211,22 +211,12 @@ func TestUtilityLimitSettingAndRoutes(t *testing.T) {
 	if l := cfg.WebSettings.UtilityDailyLimit; l == nil || *l != 0 {
 		t.Fatalf("stored limit = %v", l)
 	}
-	if got := patch(`{"utility_daily_limit":null}`, http.StatusOK); strings.Contains(got, "utility_daily_limit") {
-		t.Fatalf("limit reset = %s", got)
+	if got := patch(`{"utility_daily_limit":null}`, http.StatusOK); !strings.Contains(got, `"utility_daily_limit":null`) {
+		t.Fatalf("limit lifted = %s", got)
 	}
 	if got := patch(`{"utility_daily_limit":250000}`, http.StatusOK); !strings.Contains(got, `"utility_daily_limit":250000`) {
 		t.Fatalf("limit past the old cap = %s", got)
 	}
-	for _, body := range []string{`{"utility_unlimited":null}`, `{"utility_unlimited":"yes"}`, `{"utility_unlimited":1}`} {
-		patch(body, http.StatusBadRequest)
-	}
-	if got := patch(`{"utility_unlimited":true}`, http.StatusOK); !strings.Contains(got, `"utility_unlimited":true`) || !strings.Contains(got, `"utility_daily_limit":250000`) {
-		t.Fatalf("unlimited = %s", got)
-	}
-	if got := patch(`{"utility_unlimited":false}`, http.StatusOK); strings.Contains(got, "utility_unlimited") {
-		t.Fatalf("unlimited off = %s", got)
-	}
-	patch(`{"utility_daily_limit":null}`, http.StatusOK)
 	ts.want(t, http.StatusUnauthorized, http.MethodGet, "/api/utility", "")
 	for _, q := range []string{"?before=x", "?before=0", "?limit=0", "?limit=201"} {
 		if w := ts.do(http.MethodGet, "/api/utility"+q, "", auth); w.Code != http.StatusBadRequest {
@@ -235,7 +225,7 @@ func TestUtilityLimitSettingAndRoutes(t *testing.T) {
 	}
 	w := ts.do(http.MethodGet, "/api/utility?limit=10", "", auth)
 	var l UtilityLog
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &l) != nil || l.Today.Limit != store.DefaultUtilityDailyLimit || l.Today.Paused || l.Calls == nil || l.Days == nil {
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &l) != nil || l.Today.Limit != 250000 || l.Today.Unlimited || l.Today.Paused || l.Calls == nil || l.Days == nil {
 		t.Fatalf("GET /api/utility = %d %s", w.Code, w.Body)
 	}
 }
@@ -243,11 +233,16 @@ func TestUtilityLimitSettingAndRoutes(t *testing.T) {
 func TestUtilityUnlimitedAndRebuild(t *testing.T) {
 	t.Parallel()
 	m, _, st, _ := titleManager(t)
-	limit, on := new(int), true
-	*limit = 1
-	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"utility_unlimited": on}, UtilityLimit: &limit}); err != nil {
-		t.Fatal(err)
+	if today := m.UtilityLog(0, 10).Today; today.Limit != store.DefaultUtilityDailyLimit || today.Unlimited {
+		t.Fatalf("no limit set: today=%+v", today)
 	}
+	// An older version kept a limit beside the switch that lifted it.
+	noErr(t, st.Update(func(cfg *store.Config) error {
+		cfg.WebSettings.UtilityUnlimited, cfg.WebSettings.UtilityDailyLimit = true, new(1)
+		return nil
+	}))
+	noErr(t, m.Shutdown(context.Background()))
+	m = startManager(t, st)
 	run := func(context.Context, func(agentapi.UtilityUsage)) (string, error) { return "A title", nil }
 	for i := 0; i < 2; i++ {
 		if _, err := m.runUtility(context.Background(), UtilityCall{Purpose: purposeTitle}, "prompt", run); err != nil {
@@ -256,12 +251,23 @@ func TestUtilityUnlimitedAndRebuild(t *testing.T) {
 	}
 	noErr(t, m.Shutdown(context.Background()))
 	again := startManager(t, st)
-	if today := again.UtilityLog(0, 10).Today; today.Calls != 2 || today.Limit != 1 || !today.Unlimited || today.Paused {
+	if today := again.UtilityLog(0, 10).Today; today.Calls != 2 || !today.Unlimited || today.Paused {
 		t.Fatalf("today=%+v", today)
 	}
-	off := false
-	if _, err := again.UpdateSettings(SettingsPatch{Switches: map[string]bool{"utility_unlimited": off}}); err != nil {
+	// Another setting saved leaves it as it is; a limit puts one back.
+	if _, err := again.UpdateSettings(SettingsPatch{SuggestSettle: new(false)}); err != nil {
 		t.Fatal(err)
+	}
+	cfg, err := st.Load()
+	noErr(t, err)
+	if w := cfg.WebSettings; !w.UtilityUnlimited || w.UtilityDailyLimit == nil || *w.UtilityDailyLimit != 1 {
+		t.Fatalf("saved settings = %v, %v", w.UtilityUnlimited, w.UtilityDailyLimit)
+	}
+	if _, err := again.UpdateSettings(SettingsPatch{UtilityLimit: new(new(1))}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = st.Load(); err != nil || cfg.WebSettings.UtilityUnlimited {
+		t.Fatalf("limit back: saved %v, %v", cfg.WebSettings.UtilityUnlimited, err)
 	}
 	if today := again.UtilityLog(0, 10).Today; today.Unlimited || !today.Paused {
 		t.Fatalf("limit back: today=%+v", today)

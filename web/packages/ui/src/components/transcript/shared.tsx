@@ -13,7 +13,6 @@ import type {
 import { useCopied } from '../../lib/clipboard';
 import { cn } from '../../lib/cn';
 import { gitLabCandidates, type GitLabOrigin } from '../../lib/gitlabRefs';
-import { receipts, type Stamp } from '../../lib/receipts';
 import type { IdentityTone } from '../../lib/subagents';
 import type { Entry } from '../../lib/transcript';
 import { isRealUserTurn } from '../../lib/turnState';
@@ -78,8 +77,6 @@ export interface RenderContext extends StepContext {
   planAvailable?: boolean;
   /** For each reasoning item with a recorded end: when it ended. */
   thoughtEnd: Map<string, string>;
-  /** For the last reply of each ended turn: its claims stamped against the turn's record (lib/receipts). */
-  receipts?: ReadonlyMap<string, Stamp[]>;
   arrival: (id: string) => string;
 }
 
@@ -166,29 +163,6 @@ export function thoughtEnds(items: Item[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const item of items) if (item.kind === 'reasoning' && item.ended_at) m.set(item.id, item.ended_at);
   return m;
-}
-
-/**
- * A reply's stamps, kept while the reply and the calls they read are unchanged, so a memoised turn holds.
- * `delivered`: the notices uam delivered as the turn began, just before its message; with the turn's own before the reply, its notes.
- */
-const stampsOf = new WeakMap<Item, { key: string; stamps: Stamp[] }>();
-export function stampsFor(reply: Item, items: Item[], delivered: readonly Item[] = NO_ITEMS): Stamp[] {
-  const at = items.indexOf(reply);
-  const notes = [...delivered, ...items.slice(0, at < 0 ? items.length : at).filter((i) => i.kind === 'notice')];
-  // A call's input and output land after its row (the detail stream sends bodies later): they are part of what was read.
-  const key = `${items
-    .map((i) =>
-      i.kind === 'tool'
-        ? `${i.id}:${i.tool?.status}:${i.tool?.exit_code ?? ''}:${i.tool?.tests?.passed ?? ''}:${i.tool?.tests?.failed ?? ''}:${i.tool?.file_edits?.length ?? 0}:${i.tool?.input?.length ?? 0}:${i.tool?.output?.length ?? 0}:${i.tool?.display_arg ?? ''}`
-        : '',
-    )
-    .join('|')}#${notes.map((i) => `${i.id}:${i.text?.length ?? 0}`).join('|')}`;
-  const held = stampsOf.get(reply);
-  if (held?.key === key) return held.stamps;
-  const stamps = receipts(reply.text ?? '', items, notes);
-  stampsOf.set(reply, { key, stamps });
-  return stamps;
 }
 
 /** A turn's items that can name GitLab items, kept while they are unchanged, so a memoised turn holds; none is undefined. */

@@ -851,7 +851,13 @@ export function install(): {
       id: tid,
       kind: 'tool',
       time: started,
-      tool: { name: 'bash', title: 'go test ./...', status: 'running', input: 'go test ./... -count=1' },
+      tool: {
+        name: 'bash',
+        test_tool: 'go test',
+        title: 'go test ./...',
+        status: 'running',
+        input: 'go test ./... -count=1',
+      },
     });
     // The output streams while the call runs: the whole output so far each time, its newest lines as the tail.
     let output = '';
@@ -868,6 +874,7 @@ export function install(): {
         tool: {
           name: 'bash',
           title: 'go test ./...',
+          test_tool: 'go test',
           status: 'running',
           input: 'go test ./... -count=1',
           output,
@@ -882,7 +889,14 @@ export function install(): {
       kind: 'tool',
       time: started,
       ended_at: now(),
-      tool: { name: 'bash', title: 'go test ./...', status: 'completed', input: 'go test ./... -count=1', output },
+      tool: {
+        name: 'bash',
+        test_tool: 'go test',
+        title: 'go test ./...',
+        status: 'completed',
+        input: 'go test ./... -count=1',
+        output,
+      },
     });
     await wait(fastMs(400, 15));
     if (!busy(t) || !current()) return;
@@ -1501,10 +1515,9 @@ export function install(): {
         200,
         utilityLog(
           utility,
-          st.settings.utility_daily_limit ?? 400,
+          st.settings.utility_daily_limit ?? null,
           Number(url.searchParams.get('before')) || 0,
           Number(url.searchParams.get('limit')) || 200,
-          st.settings.utility_unlimited,
         ),
       );
     if (path === '/api/settings/custom-models/test-decision' && method === 'POST') return json(200, { ok: true });
@@ -1580,7 +1593,7 @@ export function install(): {
       }
       if (body.utility_daily_limit !== undefined) {
         const limit = body.utility_daily_limit;
-        if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0)
+        if (limit !== null && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0))
           return fail(400, 'utility_daily_limit must be 0 or more');
         st.settings = { ...st.settings, utility_daily_limit: limit };
         broadcast('settings', { settings: st.settings });

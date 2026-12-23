@@ -1,7 +1,6 @@
 // The React Flow view of a Mermaid or structured graph (Diagram.tsx loads it on demand): Pele reads
-// a flowchart's source (lib/flowGraph.ts), or a caller supplies a structured FlowGraph directly, or
-// the Utility model converts a diagram Pele cannot read; ELK lays it out (lib/flowLayout.ts), and
-// the nodes render in UAM's live light/dark tokens.
+// a flowchart's source (lib/flowGraph.ts), or a caller supplies a structured FlowGraph directly; ELK
+// lays it out (lib/flowLayout.ts), and the nodes render in UAM's live light/dark tokens.
 
 import '@xyflow/react/dist/style.css';
 import './FlowDiagram.css';
@@ -45,7 +44,7 @@ const INLINE_FIT = { padding: `${INLINE_PAD / 2}px` as const, maxZoom: 1 };
 export interface FlowDiagramProps {
   /** Mermaid source. Optional when `graph` is provided directly. */
   source?: string;
-  /** Direct structured graph input. Bypasses Mermaid parsing and never calls `convert`. */
+  /** Direct structured graph input. Bypasses Mermaid parsing. */
   graph?: FlowGraph;
   /** Called if `source` cannot be drawn in React Flow. Optional when `graph` is provided. */
   onUnavailable?: (why: FlowMiss) => void;
@@ -53,8 +52,6 @@ export interface FlowDiagramProps {
   reserve?: number;
   /** Told the height the card takes once it is laid out, and again when it changes. */
   onHeight?: (height: number) => void;
-  /** Optional model conversion callback for non-flowchart Mermaid sources. */
-  convert?: () => Promise<FlowGraph>;
   /** Layout framing: `'flow'` (dot grid, bordered nodes, controls) or `'inline'` (compact, canvas-integrated). */
   variant?: FlowVariant;
   /** Enable mouse drag, pan and zoom controls. Defaults to `true` for `'flow'`, `false` for `'inline'`. */
@@ -681,13 +678,12 @@ async function layoutForWidth(
   graph: FlowGraph,
   width: number,
   variant: FlowVariant,
-  detailed: boolean,
   nodeStates?: Readonly<Record<string, FlowNodeState>>,
   edgeStates?: Readonly<Record<string, FlowEdgeState>>,
 ): Promise<{ layout: FlowLayout; height: number }> {
   const maxH = variant === 'inline' ? INLINE_MAX_HEIGHT : MAX_HEIGHT;
   const pad = variant === 'inline' ? INLINE_PAD : PAD;
-  const opts = { variant, detailed, nodeStates, edgeStates };
+  const opts = { variant, nodeStates, edgeStates };
   let layout = await layoutFlow(graph, graph.direction, opts);
   // A wide chart is often tall the other way, and the card can grow to maxH.
   if (fitScale(layout, width, maxH, pad) < READABLE) {
@@ -701,14 +697,13 @@ async function layoutForWidth(
 export async function flowHeight(source: string, width: number, variant: FlowVariant): Promise<number | undefined> {
   const graph = flowGraph(source);
   if (!graph || graph === 'too-big') return undefined;
-  return (await layoutForWidth(graph, width, variant, false)).height;
+  return (await layoutForWidth(graph, width, variant)).height;
 }
 
 /**
  * The diagram in `source` or structured `graph`, laid out for the card: a chart that would shrink
- * too far to read is laid out in the other direction when that draws it larger. A Mermaid source
- * Pele cannot read is converted by `convert` when given (in a Thread), else reported. `onUnavailable`
- * says why the view cannot draw it, so the card shows the Mermaid view.
+ * too far to read is laid out in the other direction when that draws it larger. `onUnavailable` says
+ * why the view cannot draw a Mermaid source, so the card shows the Mermaid view.
  */
 export function FlowDiagram({
   source,
@@ -716,7 +711,6 @@ export function FlowDiagram({
   onUnavailable,
   reserve,
   onHeight,
-  convert,
   variant = 'flow',
   interactive = variant !== 'inline',
   ariaLabel = 'Diagram',
@@ -736,10 +730,6 @@ export function FlowDiagram({
     userAdjusted.current = adjusted;
   }, []);
 
-  // A direct graph or Pele-readable source never waits on, or reruns for, model conversion.
-  const fallback = !directGraph && read === null ? convert : undefined;
-  const detailed = !directGraph && read === null;
-  const converting = !!fallback && !laid && !layoutError;
   const minHeight = reserve ?? (variant === 'inline' ? INLINE_MIN_HEIGHT : MIN_HEIGHT);
   const height = laid?.height;
   useEffect(() => {
@@ -747,32 +737,29 @@ export function FlowDiagram({
   }, [height, onHeight]);
 
   useEffect(() => {
-    if (read === 'too-big' || (read === null && !fallback)) {
+    if (read === 'too-big' || read === null) {
       onUnavailable?.(read ?? 'unreadable');
       return;
     }
     const width = box.current?.clientWidth || 640;
     let on = true;
     (async () => {
-      const resolved = read ?? (await fallback!());
-      const next = await layoutForWidth(resolved, width, variant, detailed, nodeStates, edgeStates);
+      const next = await layoutForWidth(read, width, variant, nodeStates, edgeStates);
       if (on) {
         setLayoutError(null);
-        setLaid({ ...next, graph: resolved, width });
+        setLaid({ ...next, graph: read, width });
       }
     })().catch((err: unknown) => {
       if (!on) return;
       const reason = err instanceof Error ? err.message : 'Diagram layout failed';
       setLaid(null);
       setLayoutError(reason);
-      onUnavailable?.(
-        read === null ? { error: err instanceof Error ? err.message : 'Conversion failed' } : 'unreadable',
-      );
+      onUnavailable?.('unreadable');
     });
     return () => {
       on = false;
     };
-  }, [read, fallback, onUnavailable, variant, detailed, nodeStates, edgeStates]);
+  }, [read, onUnavailable, variant, nodeStates, edgeStates]);
 
   // Single-finger touch swipes always scroll the conversation instead of letting d3-zoom/d3-drag
   // intercept touchstart on touchscreens or desktop touch emulation; taps still fire click to select.
@@ -810,7 +797,7 @@ export function FlowDiagram({
           setLaid((cur) => (cur ? { ...cur, height: nextHeight, width: nextWidth } : cur));
           return;
         }
-        void layoutForWidth(laid.graph, nextWidth, variant, detailed, nodeStates, edgeStates)
+        void layoutForWidth(laid.graph, nextWidth, variant, nodeStates, edgeStates)
           .then((next) => {
             if (active && !userAdjusted.current) {
               setLaid((cur) => (cur ? { ...cur, ...next, width: nextWidth } : cur));
@@ -825,25 +812,23 @@ export function FlowDiagram({
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [laid, variant, detailed, nodeStates, edgeStates]);
+  }, [laid, variant, nodeStates, edgeStates]);
 
   const handleResetLayout = useCallback(() => {
     const element = box.current;
     if (!element || !laid) return;
     const nextWidth = element.clientWidth;
     if (!nextWidth || Math.abs(nextWidth - laid.width) < 12) return;
-    void layoutForWidth(laid.graph, nextWidth, variant, detailed, nodeStates, edgeStates)
+    void layoutForWidth(laid.graph, nextWidth, variant, nodeStates, edgeStates)
       .then((next) => {
         if (!userAdjusted.current) {
           setLaid((cur) => (cur ? { ...cur, ...next, width: nextWidth } : cur));
         }
       })
       .catch(() => {});
-  }, [laid, variant, detailed, nodeStates, edgeStates]);
+  }, [laid, variant, nodeStates, edgeStates]);
 
-  const className = ['flow-diagram', variant === 'inline' ? 'is-inline' : 'is-flow', detailed ? 'flow-details' : '']
-    .filter(Boolean)
-    .join(' ');
+  const className = ['flow-diagram', variant === 'inline' ? 'is-inline' : 'is-flow'].filter(Boolean).join(' ');
 
   return (
     <div
@@ -872,11 +857,10 @@ export function FlowDiagram({
           Diagram unavailable: {layoutError}
         </p>
       )}
-      {/* Until the layout is in, the card shows a spinner, and says so while the Utility model converts. */}
+      {/* Until the layout is in, the card shows a spinner. */}
       {!laid && !layoutError && (
         <p className="flex h-full items-center justify-center gap-2 text-caption text-muted">
           <Spinner className="border-muted" />
-          {converting && 'Converting with the Utility model…'}
         </p>
       )}
     </div>

@@ -45,7 +45,11 @@ func (m *Manager) subagent(ctx context.Context, id, agentID string) (SubagentDet
 			}
 			continue
 		}
-		d := SubagentDetail{Seq: m.seq, Subagent: *sa, Items: append([]agentapi.Item(nil), v.items...)}
+		// Items are trimmed oldest first, so a subagent whose call is held
+		// has lost none.
+		_, spawn := s.itemIdx[itemKey(sa.ParentAgentID, sa.ParentToolCallID)]
+		d := SubagentDetail{Seq: m.seq, Subagent: *sa, Items: append([]agentapi.Item(nil), v.items...),
+			whole: v.head == "" && !v.truncated(s) || spawn && !v.archived && !s.subagentsArchived}
 		m.mu.Unlock()
 		return d, nil
 	}

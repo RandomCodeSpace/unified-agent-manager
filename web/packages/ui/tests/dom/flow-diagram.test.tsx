@@ -1,9 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import type { ApiClient } from '../../src/api';
-import { ApiContext } from '../../src/ApiContext';
-import { SessionContext } from '../../src/components/common';
 import { DiagramCard } from '../../src/components/Diagram';
 import FlowDiagram from '../../src/components/FlowDiagram';
 import { drawnHeight, keepDrawnHeight } from '../../src/lib/diagramHeights';
@@ -77,15 +73,11 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-const card = (source: string, api: Partial<ApiClient> = {}, sessionId?: string) =>
+const card = (source: string) =>
   render(
-    <ApiContext.Provider value={api as ApiClient}>
-      <SessionContext.Provider value={sessionId}>
-        <DiagramCard source={source} ready>
-          <pre>{source}</pre>
-        </DiagramCard>
-      </SessionContext.Provider>
-    </ApiContext.Provider>,
+    <DiagramCard source={source} ready>
+      <pre>{source}</pre>
+    </DiagramCard>,
   );
 
 const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent);
@@ -104,7 +96,6 @@ describe('React Flow view', () => {
     expect(figure.querySelector('.flow-group-title')?.textContent).toBe('Store');
     // Pele's line breaks only wrap a label.
     expect(figure.querySelector('.flow-step .flow-detail')?.textContent).toBe('id PK\nname');
-    expect(figure.classList.contains('flow-details')).toBe(false);
     // Edges follow ELK's route, dashed and thick as the source says, with arrow heads and labels.
     await waitFor(() => expect(figure.querySelectorAll('.flow-edge')).toHaveLength(3));
     expect(figure.querySelector('.flow-edge.is-dashed')).toBeTruthy();
@@ -159,42 +150,25 @@ describe('React Flow view', () => {
     expect(figure.querySelector('.react-flow__handle-top')).toBeTruthy();
   });
 
-  test('another diagram opens in Mermaid, with no React Flow tab outside a Thread', () => {
-    card('sequenceDiagram\n  A->>B: hi');
-    card('stateDiagram-v2\n  [*] --> Idle');
-    expect(screen.getAllByRole('group', { name: 'View' }).map((g) => g.textContent)).toEqual([
-      'StaticSource',
-      'StaticSource',
-    ]);
+  test.each([
+    'sequenceDiagram\n  A->>B: hi',
+    'stateDiagram-v2\n  [*] --> Idle',
+    'classDiagram\n  Animal <|-- Duck',
+    'erDiagram\n  CUSTOMER ||--o{ ORDER : places',
+    'C4Context\n  Person(owner, "Owner")',
+    'block-beta\n  a["Client"] --> b["API"]',
+    'mindmap\n  root((UAM))\n    Threads',
+    'architecture-beta\n  service db(database)[Database]',
+  ])('another diagram opens in Mermaid, with no React Flow tab: %s', (source) => {
+    card(source);
+    expect(pressed()).toEqual(['Static']);
+    expect(screen.getByRole('group', { name: 'View' }).textContent).toBe('StaticSource');
   });
 
-  test('in a Thread, a state diagram opens in Mermaid; in React Flow the Utility model draws it, once per source', async () => {
-    const graph: FlowGraph = {
-      direction: 'TB',
-      groups: [],
-      nodes: [
-        { id: 'idle', label: 'Idle\nwaits for a prompt', kind: 'step' },
-        { id: 'busy', label: 'Busy', kind: 'step' },
-      ],
-      edges: [{ from: 'idle', to: 'busy', label: 'start', dashed: false, thick: false, head: 'end' }],
-    };
-    const diagramGraph = vi.fn(async () => graph);
-    const user = userEvent.setup();
-    card('stateDiagram-v2\n  Idle --> Busy: start', { diagramGraph }, 'thread-1');
-    // Mermaid draws a state diagram's start marker and order; React Flow is a click away.
-    expect(pressed()).toEqual(['Static']);
-    expect(diagramGraph).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Diagram' }));
-    const figure = await screen.findByRole('figure', { name: 'Diagram' });
-    await waitFor(() => expect(within(figure).getByText('Busy')).toBeTruthy());
-    // The model's further lines are details under the name.
-    expect(figure.classList.contains('flow-details')).toBe(true);
-    expect(figure.querySelector('.flow-detail')?.textContent).toBe('waits for a prompt');
-    expect(diagramGraph).toHaveBeenCalledWith('thread-1', 'stateDiagram-v2\n  Idle --> Busy: start');
-    await user.click(screen.getByRole('button', { name: 'Source' }));
-    await user.click(screen.getByRole('button', { name: 'Diagram' }));
-    await waitFor(() => expect(within(screen.getByRole('figure', { name: 'Diagram' })).getByText('Busy')).toBeTruthy());
-    expect(diagramGraph).toHaveBeenCalledTimes(1);
+  test('a flowchart Pele cannot read goes back to Mermaid, without its React Flow tab', async () => {
+    card('graph TD; A-->');
+    await waitFor(() => expect(pressed()).toEqual(['Static']));
+    expect(screen.getByRole('group', { name: 'View' }).textContent).toBe('StaticSource');
   });
 
   test('a chart waiting for its layout shows a spinner, not an empty box', async () => {
@@ -240,21 +214,6 @@ describe('React Flow view', () => {
       clientWidth.mockRestore();
       vi.stubGlobal('ResizeObserver', Observer);
     }
-  });
-
-  test('a failed conversion goes back to Mermaid and says why', async () => {
-    const diagramGraph = vi.fn(async () => {
-      throw new Error('the model could not turn this diagram into a graph');
-    });
-    const user = userEvent.setup();
-    card('classDiagram\n  Animal <|-- Duck', { diagramGraph }, 'thread-2');
-    expect(
-      await screen.findByText('Diagram view unavailable: the model could not turn this diagram into a graph'),
-    ).toBeTruthy();
-    expect(pressed()).toEqual(['Static']);
-    // React Flow stays a click away, and asks again.
-    await user.click(screen.getByRole('button', { name: 'Diagram' }));
-    await waitFor(() => expect(diagramGraph).toHaveBeenCalledTimes(2));
   });
 
   test('ordinary Mermaid terminals named Stop stay neutral with no assumed success or status mark', async () => {
@@ -321,15 +280,11 @@ describe('React Flow view', () => {
         },
       ],
     };
-    const convert = vi.fn(async () => graph);
     const onSelect = vi.fn();
 
-    const { rerender } = render(
-      <FlowDiagram graph={graph} convert={convert} selectedId="rec-build-b" onSelect={onSelect} />,
-    );
+    const { rerender } = render(<FlowDiagram graph={graph} selectedId="rec-build-b" onSelect={onSelect} />);
     const figure = await screen.findByRole('figure', { name: 'Diagram' });
     await waitFor(() => expect(figure.querySelectorAll('.flow-edge')).toHaveLength(4));
-    expect(convert).not.toHaveBeenCalled();
 
     // Only the node matching stable ID `rec-build-b` is selected, not the duplicate-labelled `rec-build-a`.
     expect(figure.querySelector('[data-node-id="rec-build-b"]')?.classList.contains('is-selected')).toBe(true);
@@ -374,9 +329,9 @@ describe('React Flow view', () => {
     expect(onSelect).not.toHaveBeenCalled();
 
     // Missing or non-selectable controlled selectedId clears visual selection cleanly.
-    rerender(<FlowDiagram graph={graph} convert={convert} selectedId="missing-id" onSelect={onSelect} />);
+    rerender(<FlowDiagram graph={graph} selectedId="missing-id" onSelect={onSelect} />);
     expect(figure.querySelectorAll('.is-selected')).toHaveLength(0);
-    rerender(<FlowDiagram graph={graph} convert={convert} selectedId="rec-stop" onSelect={onSelect} />);
+    rerender(<FlowDiagram graph={graph} selectedId="rec-stop" onSelect={onSelect} />);
     expect(figure.querySelectorAll('.is-selected')).toHaveLength(0);
   });
 

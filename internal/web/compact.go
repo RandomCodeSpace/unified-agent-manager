@@ -40,6 +40,8 @@ type compactTool struct {
 	HasInput   bool               `json:"has_input"`
 	HasOutput  bool               `json:"has_output"`
 	Tests      *compactTestCounts `json:"tests,omitempty"`
+	// TestTool names what a command runs its tests with: "go test".
+	TestTool string `json:"test_tool,omitempty"`
 	// ShellID is the shell a command started or a follow-up (read_bash,
 	// stop_bash, ...) names, so a cut follow-up can name its command.
 	ShellID string `json:"shell_id,omitempty"`
@@ -188,9 +190,13 @@ func projectItem(it agentapi.Item) compactItem {
 			}
 		}
 		projected := compactTool{ToolCall: tool, HasInput: tool.Input != "", HasOutput: tool.Output != "", DisplayArg: arg, Path: path, FilePaths: paths, ShellID: shellID(&tool), BudgetStopped: budgetStopped(&tool), SurfaceID: cards.CreatedBy(&tool)}
-		if commandTools[strings.ToLower(tool.Name)] && (tool.Status == agentapi.ToolCompleted || tool.Status == agentapi.ToolFailed) && !it.Clipped && !strings.Contains(tool.Output, truncatedMarker) && len(commandChecks(toolCommand(&tool))) > 0 {
-			if counts := countsOf(tool.Output); counts != nil {
-				projected.Tests = &compactTestCounts{Passed: counts.passed, Failed: counts.failed}
+		if commandTools[strings.ToLower(tool.Name)] {
+			var checks []checkRun
+			checks, projected.TestTool = readCommand(toolCommand(&tool))
+			if (tool.Status == agentapi.ToolCompleted || tool.Status == agentapi.ToolFailed) && !it.Clipped && !strings.Contains(tool.Output, truncatedMarker) && len(checks) > 0 {
+				if counts := countsOf(tool.Output); counts != nil {
+					projected.Tests = &compactTestCounts{Passed: counts.passed, Failed: counts.failed}
+				}
 			}
 		}
 		// Question text and its recorded answer are semantic UI, including after reload:

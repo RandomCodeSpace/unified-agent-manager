@@ -254,10 +254,6 @@ export const Transcript = memo(function Transcript({
   let group: Entry[] = [];
   // How many bare automatic continuations in a row the group's last entry stands for.
   let continued = 0;
-  // The notices since the last other entry, and those that came just before the group's message: uam logs the notes a
-  // turn's prompt delivers (a started Thread's result) ahead of that message, so they belong to that turn's receipts.
-  let notices: Item[] = [];
-  let delivered: Item[] | undefined;
   let showedWorking = false;
   const firstIndex = identityItems.findIndex((item) => item.id === items[0]?.id);
   let userItemId: string | undefined = identityItems
@@ -330,7 +326,6 @@ export const Transcript = memo(function Transcript({
         streamingId={groupLive ? streamingId : undefined}
         replyKey={userItemId ?? 'start'}
         lastReply={lastReply}
-        delivered={delivered}
         end={groupLive ? undefined : lastReply && replyEnd?.get(lastReply.id)}
         latest={last && liveCard}
         final={groupLive ? undefined : userItemId && replied.get(userItemId)}
@@ -357,8 +352,6 @@ export const Transcript = memo(function Transcript({
   };
   mergeByTime(items, [...loose, ...questions]).forEach((entry) => {
     if (!entry.item || !isRealUserTurn(entry.item)) {
-      if (entry.item?.kind === 'notice') notices.push(entry.item);
-      else notices = [];
       // A notice of nothing but notes the cards show is no row, under any turn.
       if (
         entry.item?.kind === 'notice' &&
@@ -388,8 +381,6 @@ export const Transcript = memo(function Transcript({
     const noise = again && group.length > 0 && group.every(restartNoise);
     if (again) group = group.filter((e) => !restartNoise(e));
     flush(false, !noise);
-    delivered = notices.length ? notices : undefined;
-    notices = [];
     userItemId = entry.item.id;
     ownerQuestion = undefined;
     ownMessage = true;

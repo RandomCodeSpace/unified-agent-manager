@@ -377,7 +377,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /api/sessions/{id}/usage-metrics", s.handleTaskUsageMetrics)
 	mux.HandleFunc("GET /api/sessions/{id}/time-split", s.handleTaskTimeSplit)
 	mux.HandleFunc("POST /api/sessions/{id}/aside", s.handleAside)
-	mux.HandleFunc("POST /api/sessions/{id}/diagram-graph", s.handleDiagramGraph)
+	mux.HandleFunc("GET /api/sessions/{id}/receipts", s.handleReceipts)
 	mux.HandleFunc("GET /api/sessions/{id}/asides", s.handleAsides)
 	mux.HandleFunc("GET /api/sessions/{id}/turns/{timing_id}/todos", s.handleTurnTodos)
 	mux.HandleFunc("GET /api/sessions/{id}/todos/history", s.handleTodoHistory)
@@ -930,7 +930,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case "utility_daily_limit":
-			// null puts the default back.
+			// null lifts the limit.
 			patch.UtilityLimit = new(*int)
 			if json.Unmarshal(raw, patch.UtilityLimit) != nil {
 				writeError(w, http.StatusBadRequest, "utility_daily_limit must be a whole number or null")
