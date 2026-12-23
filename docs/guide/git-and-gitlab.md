@@ -459,11 +459,12 @@ it: a Ship, failed pipelines, investigations, review comments or **Merge when gr
 |---|---|
 | You open the Thread | Once, but not again within a minute. A page that connects again after a break asks nothing |
 | You select **Refresh** | At once |
-| A push, or a turn that pushed | At once. Without a pipeline, again after one and after five minutes, then not until the next push |
+| A push, or a turn that pushed | At once. Without a pipeline, again after one and after five minutes, then not until the next push or turn |
+| A turn ended without a push | Once, half a minute later, but not again within five minutes. The turn can have started a job again |
 | UAM starts | Its first questions are spread over two minutes. A Ship goes first |
 | The pipeline runs, or a Ship waits | After 30 seconds, one minute and two minutes, then every five minutes |
 | The pipeline ended, or waits for a person | Once more after five minutes, then not again |
-| Nothing changed for 24 hours | Nothing more. The Thread says so |
+| Nothing changed for 24 hours | Nothing more. The Thread says so. A Ship is looked at each hour for seven days, so that it still merges after a late approval |
 | Review comments go back to the Thread, or **Merge when green** | Every six minutes, one question for all Threads of a Project. A merge request that changed is read, and once more after five minutes |
 | GitLab does not show the Project | Again after 1, 5 and 30 minutes, then not until you select **Refresh**, check access or change the GitLab settings. If the host is not a GitLab, once |
 | Merged branches | Each hour, one question for all Threads of a Project, and one for each branch whose request changed |

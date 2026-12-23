@@ -27,6 +27,9 @@ const (
 	gitLabOpenedAgain = time.Minute
 	// gitLabWatchDay is how long uam follows what does not change.
 	gitLabWatchDay = 24 * time.Hour
+	// gitLabShipWaits is how long a Ship waits for a person: an approval can take
+	// a weekend and a holiday.
+	gitLabShipWaits = 7 * 24 * time.Hour
 	// gitLabTick is how often the monitor looks which reads are due. It asks
 	// nothing by that.
 	gitLabTick = 10 * time.Second
@@ -142,9 +145,10 @@ func (w *gitLabWatch) fails(now time.Time) {
 type gitLabFollow struct {
 	gitLabWatch
 	// key is the commit, its branch and origin's copy of that, which was pushed
-	// at at; "" as long as the commit is not on origin.
-	key string
-	at  time.Time
+	// at at. pushed is false as long as the commit is not on origin.
+	key    string
+	at     time.Time
+	pushed bool
 	// want: the next read is of all that the page shows, the pipeline with its
 	// jobs and the merge requests. One that failed is still wanted.
 	want bool
@@ -217,7 +221,7 @@ func (m *Manager) followGitLab(ctx context.Context, id, key string, gate glabGat
 	defer m.gitlab.mu.Unlock()
 	f := m.gitlab.follow[id]
 	if f == nil || f.key != key {
-		next := &gitLabFollow{key: key, at: at}
+		next := &gitLabFollow{key: key, at: at, pushed: sha != ""}
 		if f != nil {
 			next.opened = f.opened
 		}
@@ -393,6 +397,11 @@ func (m *Manager) gitLabSelected(ctx context.Context, t *gitLabDue, st Settings)
 		if t.opened {
 			f.looked(now)
 			f.opened = now
+		}
+		if t.asked && !t.opened && f.pushed && f.next.IsZero() && !f.seen.IsZero() {
+			// The turn can have started a job again or opened a merge request, which
+			// starts a pipeline without a push.
+			f.next = later(now.Add(gitLabRunning[0]), f.seen.Add(gitLabAfterEnd))
 		}
 		first := f.whole.IsZero() && !f.want
 		if sends || t.shown && (first || t.opened && now.Sub(f.whole) >= gitLabOpenedAgain) {

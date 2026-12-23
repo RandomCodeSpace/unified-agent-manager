@@ -1379,16 +1379,36 @@ func TestShipReadsOnGitLab(t *testing.T) {
 	}
 }
 
-// A Ship on GitLab where nothing happens for a day asks no more, and says so.
-func TestShipOnGitLabStopsAfterADay(t *testing.T) {
+// A Ship on GitLab where nothing happens for a day is read each hour, so that an
+// approval after a weekend still merges.
+func TestShipOnGitLabWaitsForDays(t *testing.T) {
 	t.Parallel()
 	h := newShipHost(t, false)
 	h.opened("running")
 	h.set(func(h *shipHost) { h.checks, h.status = "success", "not_approved" })
 	h.want(shipWaiting, shipApproval)
-	h.later(gitLabWatchDay)
+	h.later(3 * gitLabWatchDay)
 	h.minutes(1)
-	if v := h.view(); v.State != shipNeedsYou || !strings.Contains(v.Reason, "nothing changed for 24 hours") {
+	if n := h.minutes(300); n < 4 || n > 5 || h.view().State != shipWaiting {
+		t.Fatalf("%d reads in 5 hours, ship = %+v", n, h.view())
+	}
+	h.set(func(h *shipHost) { h.status = "mergeable" })
+	h.minutes(70)
+	if v := h.view(); h.merges() != 1 || v.State != shipMerged {
+		t.Fatalf("%d merges, ship = %+v", h.merges(), v)
+	}
+}
+
+// A Ship on GitLab where nothing happens for a week asks no more, and says so.
+func TestShipOnGitLabStopsAfterAWeek(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, false)
+	h.opened("running")
+	h.set(func(h *shipHost) { h.checks, h.status = "success", "not_approved" })
+	h.want(shipWaiting, shipApproval)
+	h.later(gitLabShipWaits)
+	h.minutes(1)
+	if v := h.view(); v.State != shipNeedsYou || !strings.Contains(v.Reason, "nothing changed for 7 days") {
 		t.Fatalf("ship = %+v", v)
 	}
 	if n := h.minutes(60); n != 0 {
@@ -1544,7 +1564,7 @@ func TestShipReadsReviewThreadsEachTime(t *testing.T) {
 	}
 }
 
-// Refresh starts a Ship that stopped after a quiet day, also when its first read
+// Refresh starts a Ship that stopped after a quiet week, also when its first read
 // fails. It waits neither for an error of before nor for uam's own limit, but for
 // what GitLab itself said.
 func TestShipRefresh(t *testing.T) {
@@ -1553,7 +1573,7 @@ func TestShipRefresh(t *testing.T) {
 	h.opened("running")
 	h.set(func(h *shipHost) { h.checks, h.status = "success", "not_approved" })
 	h.want(shipWaiting, shipApproval)
-	h.later(gitLabWatchDay)
+	h.later(gitLabShipWaits)
 	h.minutes(1)
 	h.set(func(h *shipHost) { h.refuse = "502" })
 	click := func() int {

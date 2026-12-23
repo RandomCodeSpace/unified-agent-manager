@@ -457,6 +457,50 @@ func TestGitLabReadsForAPage(t *testing.T) {
 	}
 }
 
+// A turn can start a job again, or open a merge request that starts a pipeline,
+// without a push: its end has the pipeline read once more, but not each turn of
+// many. A commit that is not on origin has none.
+func TestGitLabReadsAfterATurn(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	p.settings("ci_fix_loop")
+	id, sha := p.thread("work")
+	turn := func() {
+		p.m.mu.Lock()
+		defer p.m.mu.Unlock()
+		p.m.gitLabLookAtLocked(id, false)
+	}
+	looks := "/pipelines by updated_after"
+	p.run(3 * time.Hour)
+	turn()
+	p.run(20 * time.Second)
+	p.pipeline(1, sha, "work", "running") // that of the merge request
+	if got := times(p.run(5*time.Minute), looks); len(got) < 3 {
+		t.Fatalf("after a turn that opened a merge request: %s", got)
+	}
+	p.pipeline(1, sha, "work", "success")
+	p.run(3 * time.Hour)
+	p.pipeline(1, sha, "work", "failed")
+	turn()
+	if asked := p.run(4 * time.Minute); len(times(asked, looks)) != 1 || len(times(asked, "/trace")) == 0 {
+		t.Fatalf("after a turn that ran a job again: %q", asked)
+	}
+	p.run(3 * time.Hour)
+	var asked []string
+	for range 10 {
+		turn()
+		asked = append(asked, p.run(time.Minute)...)
+	}
+	if got := times(asked, looks); len(got) == 0 || len(got) > 3 {
+		t.Fatalf("%d reads for ten turns in ten minutes", len(got))
+	}
+	gitIn(t, detail(t, p.m, id).Workdir, "commit", "--allow-empty", "-m", "not pushed")
+	turn()
+	if asked := p.run(time.Hour); len(asked) != 0 {
+		t.Fatalf("asked for a commit that is not on origin: %q", asked)
+	}
+}
+
 // What does not change for a day is not read any more, and the Thread says so.
 func TestGitLabReadsStopAfterADay(t *testing.T) {
 	t.Parallel()

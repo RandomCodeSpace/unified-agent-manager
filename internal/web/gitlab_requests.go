@@ -103,8 +103,9 @@ func readGitLabRequestOf(ctx context.Context, gate glabGate, number string) (git
 }
 
 // planShip plans the next read of the request of the Thread id's Ship on GitLab
-// after one that found v. What waits for a person is read as what runs, until
-// nothing changed for gitLabWatchDay: then the owner is told.
+// after one that found v. What waits for a person is read as what runs. When
+// nothing changed for gitLabWatchDay it is read each hour, and after
+// gitLabShipWaits the owner is told.
 func (m *Manager) planShip(id string, v *shipState) {
 	ship := m.shipOf(id)
 	if ship == nil {
@@ -125,11 +126,16 @@ func (m *Manager) planShip(id string, v *shipState) {
 	if s.shipWatch.stopped { // and somebody asked for this read: another day
 		s.shipWatch = gitLabWatch{}
 	}
-	s.shipWatch.moves(what, found, m.now())
+	now := m.now()
+	s.shipWatch.moves(what, found, now)
 	stopped := s.shipWatch.stopped
+	if stopped && now.Sub(s.shipWatch.since) < gitLabShipWaits {
+		s.shipWatch.stopped, stopped = false, false
+		s.shipWatch.after(time.Hour, now)
+	}
 	m.mu.Unlock()
 	if stopped {
-		m.shipNeedsYou(id, ship, "nothing changed for 24 hours, so UAM does not ask GitLab any more. Ship again")
+		m.shipNeedsYou(id, ship, "nothing changed for 7 days, so UAM does not ask GitLab any more. Ship again")
 	}
 }
 
