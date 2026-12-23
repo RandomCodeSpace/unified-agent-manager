@@ -199,9 +199,9 @@ export interface BranchList {
   branches: { name: string; remote: boolean; updated_at?: string; unavailable?: Unavailable[] }[];
   /** Why the list is empty or cut short. */
   reason?: string;
-  /** What keeps the Project folder on its branch now: the first Thread there that has not finished, and its changed tracked files. Absent from older servers. */
+  /** What keeps the Project folder on its branch now: the first Thread there that has not finished, and its changed tracked files. */
   busy?: { id: string; name: string };
-  uncommitted?: number;
+  uncommitted: number;
 }
 
 /** `task`: files this Task's agent edited; `turn`: those of its latest turn; `workspace`: every uncommitted change; `session`: the provider's own record. */
@@ -243,7 +243,7 @@ export interface Changes {
   scope: Scope;
   label: string;
   supported: boolean;
-  reason?: string;
+  reason: string;
   files: ChangeFile[];
   /** The Thread's folder inside the repository ("sub/") on the git scopes: `files` are repository paths. */
   prefix?: string;
@@ -480,8 +480,8 @@ export interface GitLabPipelineState {
     ref: string;
     web_url: string;
     duration?: number;
-    created_at?: string;
-    updated_at?: string;
+    created_at: string;
+    updated_at: string;
   };
   merge_requests?: { iid: number; title: string; state: string; draft: boolean; web_url: string }[];
   /** A failed job's `failure_kind` ("Tests failed") and `failure_detail` ("2 tests"). */
@@ -502,7 +502,7 @@ export interface GitLabPipelineState {
   checked_at?: string;
   error?: string;
   /** The Thread's signed-in GitLab project: its items in the conversation link to it. */
-  origin?: { host: string; path: string; web_url?: string };
+  origin?: { host: string; path: string; web_url: string };
 }
 
 /** A numbered item a reply cites ("issue 4", "#4"), resolved to where the Thread itself defined it. */
@@ -513,12 +513,12 @@ export interface Reference {
   status: 'resolved' | 'ambiguous' | 'unresolved';
   title?: string;
   /** The state the Thread recorded for it; empty when none was recorded. */
-  state?: string;
+  state: string;
   /** The state word the reply itself attached to it; empty when none. */
-  claimed?: string;
-  source?: { item_id: string; time?: string };
+  claimed: string;
+  source?: { item_id: string; time: string };
   /** An ambiguous number's matches. */
-  candidates?: { title: string; noun?: string; item_id?: string }[];
+  candidates?: { title: string; noun: string; item_id: string }[];
 }
 
 /** The check command found in a Project's folder (`GET /api/check-commands`), and the file that names it. */

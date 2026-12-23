@@ -29,7 +29,7 @@ func (c *usageMetricsConversation) UsageMetrics(context.Context) (*agentapi.Task
 	return c.metrics, c.readErr
 }
 func attachUsageMetricsReader(m *Manager, id string, base *agenttest.Conversation) *usageMetricsConversation {
-	c := &usageMetricsConversation{Conversation: base, metrics: &agentapi.TaskUsageMetrics{StartedAt: time.Now(), UserRequests: 1, Models: []agentapi.UsageMetricModel{{Model: "native-reader-only", Input: 100, CacheRead: 80}}, Agents: []agentapi.UsageMetricAgent{}, TokenDetails: []agentapi.UsageTokenDetail{}}}
+	c := &usageMetricsConversation{Conversation: base, metrics: &agentapi.TaskUsageMetrics{StartedAt: time.Now(), UserRequests: 1, Models: []agentapi.UsageMetricModel{{Model: "native-reader-only", Input: 100, CacheRead: 80, TokenDetails: []agentapi.UsageTokenDetail{}}}, Agents: []agentapi.UsageMetricAgent{}, TokenDetails: []agentapi.UsageTokenDetail{}}}
 	m.mu.Lock()
 	m.sessions[id].conv = c
 	m.sessions[id].usage = &agentapi.Usage{AIUnits: 9}

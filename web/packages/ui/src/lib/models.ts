@@ -16,6 +16,9 @@ export interface ModelChoice {
   note?: 'Hidden in Settings' | 'Not offered now';
 }
 
+/** A saved model the provider does not list now. */
+export const unlistedModel = (id: string, name = id): Model => ({ id, name, efforts: [], context_sizes: [] });
+
 /**
  * What a model picker lists: the visible catalog, led by the current model when it is hidden
  * or no longer listed, so a Task or a Project default keeps showing what it runs on without
@@ -30,7 +33,7 @@ export function modelChoices(
   if (!current || visible.some((c) => c.model.id === current)) return visible;
   const listed = catalog.find((m) => m.id === current);
   return [
-    { model: listed ?? { id: current, name: current }, note: listed ? 'Hidden in Settings' : 'Not offered now' },
+    { model: listed ?? unlistedModel(current), note: listed ? 'Hidden in Settings' : 'Not offered now' },
     ...visible,
   ];
 }

@@ -1,7 +1,7 @@
 import type { Model, Settings } from '../../api';
 import { MODEL_PRICE_UNIT, modelCostLine } from '../../lib/cost';
 import { customProviders, type CustomProvider } from '../../lib/customModels';
-import { byModelName } from '../../lib/models';
+import { byModelName, unlistedModel } from '../../lib/models';
 import { Note, useApp } from '../common';
 import { TokenPricing } from '../TokenPricing';
 import { Button } from '../ui/button';
@@ -32,7 +32,7 @@ export function modelGroups(meta: Catalog, settings: Settings) {
         ...p.models,
         ...(settings.hidden_models?.[p.name] ?? [])
           .filter((id) => !p.models.some((m) => m.id === id))
-          .map((id) => ({ id, name: id })),
+          .map((id) => unlistedModel(id)),
       ].filter((m) => p.name !== 'copilot' || !customIds.has(m.id)),
     })),
     ...configured
@@ -48,7 +48,9 @@ export function modelGroups(meta: Catalog, settings: Settings) {
           .filter((m) => m.role !== 'decision')
           .map((m) => {
             const id = `${p.name}/${m.model_id}`;
-            return copilotModels.find((offered) => offered.id === id) ?? { id, name: m.display_name || m.model_id };
+            return (
+              copilotModels.find((offered) => offered.id === id) ?? unlistedModel(id, m.display_name || m.model_id)
+            );
           }),
       })),
   ];

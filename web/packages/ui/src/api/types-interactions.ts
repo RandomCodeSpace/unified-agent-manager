@@ -225,7 +225,7 @@ export interface Submission {
   request_id: string;
   status: SubmissionStatus;
   command_result?: CommandResult;
-  error?: string;
+  error: string;
   time: string;
 }
 

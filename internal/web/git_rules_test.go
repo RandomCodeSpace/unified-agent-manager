@@ -112,7 +112,7 @@ func TestMRPromptDefaultMirroredInUI(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if !strings.Contains(string(data), "export const DEFAULT_MR_PROMPT = `"+defaultMRPrompt+"`;") {
+	if !strings.Contains(strings.ReplaceAll(string(data), "\r\n", "\n"), "export const DEFAULT_MR_PROMPT = `"+defaultMRPrompt+"`;") {
 		t.Fatal("DEFAULT_MR_PROMPT in api/types-platform.ts differs from defaultMRPrompt")
 	}
 }

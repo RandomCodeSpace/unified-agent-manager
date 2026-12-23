@@ -280,7 +280,7 @@ export function DetailsProvider({
           if (!alive || es !== current) return;
           const data = { name, ...JSON.parse((event as MessageEvent).data) } as DetailFrame;
           if (data.session_id !== session.id) return;
-          if (data.epoch && data.epoch !== session.epoch) {
+          if ('epoch' in data && data.epoch && data.epoch !== session.epoch) {
             current.close();
             store.action({
               type: 'failed',

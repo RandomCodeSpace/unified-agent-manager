@@ -43,17 +43,17 @@ func (m *Manager) Settings() Settings {
 // ThreadLimit is 1 to store.MaxThreadLimit, or 0 for no limit.
 type SettingsPatch struct {
 	// Switches turns settings of store.WebSwitches on or off, by JSON key.
-	Switches          map[string]bool
+	Switches          map[string]bool                            `json:"-"`
 	TokenPrices       *map[string]map[string]store.WebTokenPrice `json:"token_prices"`
 	SendDefault       *string                                    `json:"send_default"`
 	DefaultProjectDir *string                                    `json:"default_project_dir"`
 	Terminal          *bool                                      `json:"terminal"`
-	HiddenModels      map[string][]string
-	TitleModel        map[string]string
-	DecisionModel     *string                 `json:"decision_model"`
-	CustomModels      *[]store.WebCustomModel `json:"custom_models"`
-	TaskDefaults      *TaskDefaults           `json:"task_defaults"`
-	UtilityLimit      **int                   `json:"utility_daily_limit"`
+	HiddenModels      map[string][]string                        `json:"hidden_models"`
+	TitleModel        map[string]string                          `json:"title_model"`
+	DecisionModel     *string                                    `json:"decision_model"`
+	CustomModels      *[]store.WebCustomModel                    `json:"custom_models"`
+	TaskDefaults      *TaskDefaults                              `json:"task_defaults"`
+	UtilityLimit      **int                                      `json:"utility_daily_limit"`
 	// SuggestReplies turns suggested replies on or off.
 	SuggestReplies *bool `json:"suggest_replies"`
 	// SuggestSettle turns the "can be settled" suggestion on or off.
@@ -104,8 +104,8 @@ type SettingsPatch struct {
 	SDDOpenSpecConfig      *string `json:"sdd_openspec_config"`
 	// SDDFirst sets the first-step texts, in sddFirstSteps order; "" sends
 	// the step alone. SDDFirstReset puts them back to their defaults.
-	SDDFirst      [4]*string
-	SDDFirstReset [4]bool
+	SDDFirst      [4]*string `json:"-"`
+	SDDFirstReset [4]bool    `json:"-"`
 }
 
 // orgSources are the org file defaults by kind.

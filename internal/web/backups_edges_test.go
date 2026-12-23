@@ -302,10 +302,10 @@ func TestExportOptionalParts(t *testing.T) {
 func TestRestoreNeedsAFolderForAMissingProject(t *testing.T) {
 	t.Parallel()
 	e := newBackupEnv(t, true, nil)
-	id := e.putBackup(t, backup.KindExport, backup.Manifest{Projects: []backup.Project{{ID: "p", Name: "gone", Dir: "/gone/here/repo"}}}, map[string]string{"uam/sessions.json": "{}"})
+	id := e.putBackup(t, backup.KindExport, backup.Manifest{Projects: []backup.Project{{ID: "p", Name: "gone", Dir: "/gone/here/repo", GitRemote: "https://user:secret@example.invalid/x/repo.git"}}}, map[string]string{"uam/sessions.json": "{}"})
 	var p BackupPreview
 	noErr(t, json.Unmarshal(e.ts.want(t, http.StatusOK, http.MethodPost, "/api/backups/"+id+"/preview", `{}`, e.auth).Body.Bytes(), &p))
-	if len(p.Projects) != 1 || p.Projects[0].Found || p.Projects[0].Suggestion != nil {
+	if len(p.Projects) != 1 || p.Projects[0].Found || p.Projects[0].Suggestion != nil || p.Projects[0].GitRemote != "https://example.invalid/x/repo" {
 		t.Fatalf("projects = %+v", p.Projects)
 	}
 	e.ts.want(t, http.StatusBadRequest, http.MethodPost, "/api/backups/"+id+"/restore", `{}`, e.auth)

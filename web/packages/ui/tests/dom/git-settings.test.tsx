@@ -65,6 +65,18 @@ test('the co-author name appears once the switch is on, and an empty one leaves 
   }
 });
 
+test('the co-author switch stays off when turning it on fails, with a name kept from before', async () => {
+  // The service leaves `enabled` out while it is off.
+  const onSave = vi.fn(() => Promise.reject(new Error('not saved')).catch(() => undefined));
+  const user = userEvent.setup();
+  render(<GitSettings settings={{ coauthor: { name: 'Ada' } } as Settings} saving={false} onSave={onSave} />);
+  const toggle = screen.getByRole('switch', { name: 'Co-author' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  await user.click(toggle);
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ coauthor: { name: 'Ada', enabled: true } }));
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+});
+
 test('saved drafts clear after a successful save so later server updates show, while failures keep edits and never mask a failed reset', async () => {
   const user = userEvent.setup();
   const onSave = vi

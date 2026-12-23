@@ -128,6 +128,7 @@ func parseFrame(t *testing.T, raw []byte) frame {
 		t.Fatalf("malformed frame %q", raw)
 	}
 	f := frame{event: strings.TrimPrefix(lines[0], "event: ")}
+	noErr(t, noNull("event "+f.event, []byte(lines[1])))
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(lines[1], "data: ")), &f.data); err != nil {
 		t.Fatalf("frame data: %v", err)
 	}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -145,6 +146,14 @@ func (m *Manager) forgetTodosLocked(s *webSession) {
 	next := s.turnActivity
 	next.Todos.Known = false
 	m.setTurnActivityLocked(s, next)
+}
+
+type todoViewAlias TodoView
+
+// MarshalJSON gives a view that had no list yet an empty one.
+func (v TodoView) MarshalJSON() ([]byte, error) {
+	v.Todos = orEmpty(v.Todos)
+	return json.Marshal(todoViewAlias(v))
 }
 
 // todoView bounds a provider's list for the browser.

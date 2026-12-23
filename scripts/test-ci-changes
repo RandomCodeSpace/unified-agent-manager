@@ -69,6 +69,9 @@ expect $'docs/guide/index.md\ninternal/cli/cli.go\nweb/packages/ui/src/component
 # Reverse dependencies, not the escape hatch, cover these.
 expect 'internal/store/store.go' full=false go=true
 has internal/store/store.go go_packages "$mod/internal/web"
+# A test of internal/web compares the browser's API types with the Go structs.
+expect 'web/packages/ui/src/api/types-session.ts' full=false go=true web=true e2e=true
+has web/packages/ui/src/api/types-session.ts go_packages "$mod/internal/web"
 expect 'web/packages/ui/src/mock/install.ts' \
   full=false go=false web=true e2e=false web_files=packages/ui/src/mock/install.ts
 # The browser harness runs the whole pack; the DOM test setup runs every DOM test.

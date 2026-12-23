@@ -111,10 +111,10 @@ export interface SessionSummary {
   /** Model reported by the latest turn; live only, empty when unknown. */
   last_model: string;
   subagents_running: number;
-  /** Background shell tasks of the open conversation that have not finished; absent from older servers. */
-  background_tasks_running?: number;
-  effort?: string;
-  context_size?: string;
+  /** Background shell tasks of the open conversation that have not finished. */
+  background_tasks_running: number;
+  effort: string;
+  context_size: string;
   /** The custom agent's ID, selected on every open before anything is sent; absent means the provider's default agent. */
   /** The Thread's output style (`output-style-v1`), pinned when it started: a library name or `PROVIDER_STYLE`; absent for Threads from before styles. On create, absent uses the Project's, else the default. */
   output_style?: string;
@@ -146,10 +146,10 @@ export interface SessionSummary {
   };
   /** What the Thread left at its budget: `reply_id` is the agent's handoff reply (`no_reply` says why there is none), `facts` uam's Markdown. Gone once the Thread works again. */
   handoff?: Handoff;
-  mode?: PermissionMode;
+  mode: PermissionMode;
   /** A failed change left the runtime's permission mode unread: `mode` is not a fact, and nothing is allowed automatically. */
   mode_unknown?: boolean;
-  execution?: ExecutionState | null;
+  execution: ExecutionState | null;
   /** The provider's sandbox for the open or last open conversation; absent while unknown. `source` is the provider's attribution, such as `user_enabled`. */
   sandbox?: { enabled: boolean; off_for_thread?: boolean; source?: string };
   stage?: 'active' | 'settled' | 'archived';
@@ -219,15 +219,15 @@ export interface SessionSummary {
     | 'other';
   /** The continuation UAM sends the failed turn at `at`, the `attempt`-th of `of` in a row (`failure-retry-v1`); absent when none is pending. */
   retry?: { at: string; attempt: number; of: number };
-  queued?: number;
+  queued: number;
   /** The queue waits for the owner to resume or clear it; never set with an empty queue. */
-  queue_paused?: boolean;
+  queue_paused: boolean;
   /** The queue's head is on its way to the agent: it has left `queued`, and its turn has not started. */
   sending?: boolean;
   /** Why the Thread waits to start its next turn; absent while it does not. */
   waiting?: WaitingToStart;
   state: SessionState;
-  state_detail?: string;
+  state_detail: string;
   /** When uam's own stop interrupted the turn, while the Thread stays interrupted; absent otherwise, also after a crash. */
   interrupted_at?: string;
   open: boolean;
@@ -537,10 +537,10 @@ export interface ModelCalls {
   subagents: number;
   background: number;
   local: number;
-  busy?: number;
-  model_threads?: string[];
-  subagent_threads?: string[];
-  local_threads?: string[];
+  busy: number;
+  model_threads: string[];
+  subagent_threads: string[];
+  local_threads: string[];
 }
 
 /** Live provider-owned shells. Unknown snapshots retain the last observation only. */
@@ -631,7 +631,7 @@ export interface SubagentPage extends Representation {
 }
 
 export interface SubagentDetail extends Representation {
-  before?: string;
+  before: string;
   /** SSE sequence captured with the transcript and metadata. */
   seq: number;
   subagent: Subagent;
@@ -651,14 +651,14 @@ export interface SessionDetail extends SessionSummary, Representation {
   surface_versions?: Record<string, number>;
   /** Client only: how many `gitlab` events arrived for the Thread; each has its page read the pipeline again. */
   gitlab_version?: number;
-  turn_timings?: TurnTiming[];
+  turn_timings: TurnTiming[];
   steered_peers?: { id: string; peer: TurnPeer }[];
   /** One entry per Thread this one started; absent on older instances. */
   child_threads?: ChildThread[];
   /** A branch's inherited wake turns. */
   fork_wakes?: ForkWake[];
-  seq?: number;
-  history?: 'loaded' | 'loading' | 'unavailable';
+  seq: number;
+  history: 'loaded' | 'loading' | 'unavailable';
   history_reason?: string;
   /** Opaque cursor for earlier items. Empty at the beginning; absent on older servers. */
   history_before?: string;
@@ -669,7 +669,7 @@ export interface SessionDetail extends SessionSummary, Representation {
   history_index?: Item[];
   /** Every user message and subagent call of the transcript the server holds, in order (compact-v1), so subagents find their reply before its page is loaded. */
   outline?: OutlineItem[];
-  queue?: QueuedPrompt[];
+  queue: QueuedPrompt[];
   /** Main agent items only; subagent items come from the subagent route. */
   items: Item[];
   interactions: Interaction[];

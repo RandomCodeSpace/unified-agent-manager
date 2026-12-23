@@ -68,6 +68,7 @@ import {
   specAutoTasks,
   type MockState,
   type MockTask,
+  idle,
 } from './data';
 import { seedAsides } from './asides';
 import { seedUtility, utilityLog } from './utility';
@@ -2047,7 +2048,12 @@ export function install(): {
         conversation_id: s.conversation_id,
         model: 'auto',
         last_model: '',
+        effort: '',
+        context_size: '',
+        mode: 'safe',
+        execution: null,
         subagents_running: 0,
+        ...idle(),
         state: 'completed',
         open: false,
         pending: 0,
@@ -2194,7 +2200,9 @@ export function install(): {
           return skills ? { skills: [...skills] } : {};
         })(),
         mode,
+        execution: null,
         subagents_running: 0,
+        ...idle(),
         state: prompt ? 'working' : 'idle',
         open: true,
         pending: 0,
@@ -2625,6 +2633,7 @@ export function install(): {
         const sub: Submission = {
           request_id: String(body.request_id ?? ''),
           status: 'accepted',
+          error: '',
           time: now(),
           command_result: { kind: 'text', text },
         };
@@ -2643,7 +2652,12 @@ export function install(): {
         if (name === 'autopilot')
           touch(t, { execution: { known: true, mode: arg === 'off' ? 'interactive' : 'autopilot' } });
         else touch(t, { mode: arg === 'on' || (!arg && t.mode !== 'yolo') ? 'yolo' : 'safe' });
-        const sub: Submission = { request_id: String(body.request_id ?? ''), status: 'accepted', time: now() };
+        const sub: Submission = {
+          request_id: String(body.request_id ?? ''),
+          status: 'accepted',
+          error: '',
+          time: now(),
+        };
         t.last_submission = sub;
         broadcast('submission', { session_id: t.id, submission: sub }, t.id);
         return json(202, sub);
@@ -2663,6 +2677,7 @@ export function install(): {
         const sub: Submission = {
           request_id: String(body.request_id ?? ''),
           status: 'accepted',
+          error: '',
           time: now(),
           command_result: { kind: 'completed' },
         };
@@ -2673,7 +2688,7 @@ export function install(): {
       const extras = checkExtras(t, body);
       if (extras instanceof Response) return extras;
       const args = String(body.arguments ?? '').trim();
-      const sub: Submission = { request_id: String(body.request_id ?? ''), status: 'accepted', time: now() };
+      const sub: Submission = { request_id: String(body.request_id ?? ''), status: 'accepted', error: '', time: now() };
       pushItem(t, {
         id: nextId('u'),
         kind: 'user',
@@ -2782,7 +2797,12 @@ export function install(): {
           if (!text && !extras.files.length && !extras.attachments.length)
             return fail(400, 'prompt text, a file or an attachment is required');
           const withAttachments = extras.attachments.length ? { attachments: extras.attachments } : {};
-          const sub = { request_id: String(body.request_id ?? ''), status: 'accepted' as const, time: now() };
+          const sub = {
+            request_id: String(body.request_id ?? ''),
+            status: 'accepted' as const,
+            error: '',
+            time: now(),
+          };
           if (busy(t)) {
             if (body.mode === 'queue') {
               const queued: QueuedPrompt = {

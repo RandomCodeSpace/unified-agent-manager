@@ -262,7 +262,7 @@ func chartFromArgs(raw json.RawMessage) (ChartSpec, chartInput, error) {
 		return ChartSpec{}, chartInput{}, errors.New("uam_chart runs no commands. Run the command with your shell tool, where the owner's rules apply, and pass its rows as data or its echarts option object as options")
 	}
 	spec := ChartSpec{Title: strings.TrimSpace(in.Title), Kind: in.Kind, XLabel: strings.TrimSpace(in.XLabel), YLabel: strings.TrimSpace(in.YLabel),
-		X: in.X, Y: in.Y}
+		X: in.X, Y: append([]string{}, in.Y...)}
 	if spec.Kind == "echarts" {
 		switch {
 		case in.Data != nil:

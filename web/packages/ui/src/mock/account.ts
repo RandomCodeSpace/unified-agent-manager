@@ -81,7 +81,7 @@ export function accountMock(meta: Meta) {
     copilot.signed_out = !account.signed_in || rejected || undefined;
     copilot.sign_in_rejected = rejected || undefined;
     copilot.account_mismatch = mismatch || undefined;
-    copilot.reason = !account.signed_in ? REASON : rejected ? REJECTED_REASON : mismatch ? mismatchReason() : undefined;
+    copilot.reason = !account.signed_in ? REASON : rejected ? REJECTED_REASON : mismatch ? mismatchReason() : '';
   }
   sync();
   /** The refusal a create or send gets while signed out or signed in as another account, or null. A custom model runs signed out. */

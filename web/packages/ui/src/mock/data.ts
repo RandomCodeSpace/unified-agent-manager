@@ -81,7 +81,20 @@ const CAPS = {
   context_size: true,
   import: true,
   mcp: true,
+  usage: false,
+  titles: false,
 };
+/** What a Thread has when nothing waits or runs. */
+export const idle = () => ({
+  background_tasks_running: 0,
+  state_detail: '',
+  queued: 0,
+  queue_paused: false,
+  queue: [],
+  history: 'loaded' as const,
+  turn_timings: [],
+  seq: 0,
+});
 const SIZES = [
   { id: 'default', tokens: 200_000 },
   { id: 'long_context', tokens: 1_000_000 },
@@ -119,7 +132,12 @@ function task(
     provider: 'copilot',
     conversation_id: `conv-${base.id}`,
     last_model: '',
+    effort: '',
+    context_size: '',
+    mode: 'safe',
+    execution: null,
     subagents_running: 0,
+    ...idle(),
     open: base.state !== 'closed',
     pending: 0,
     capabilities: CAPS,
@@ -770,6 +788,7 @@ export function seed(): MockState {
         name: 'copilot',
         display_name: 'GitHub Copilot',
         available: true,
+        reason: '',
         capabilities: {
           ...CAPS,
           decision_model: 'Small',
@@ -789,6 +808,7 @@ export function seed(): MockState {
             id: 'auto',
             name: 'Fusion',
             efforts: ['fusion-standard', 'fusion-high'],
+            context_sizes: [],
             unavailable_efforts: [
               { effort: 'fusion-max', reason: 'Upgrade your Copilot plan to use this preference.' },
             ],
@@ -816,6 +836,7 @@ export function seed(): MockState {
             id: 'gpt-5-mini',
             name: 'GPT-5 mini',
             efforts: ['low', 'medium', 'high'],
+            context_sizes: [],
             media: {
               images: true,
               pdf: false,
@@ -823,8 +844,14 @@ export function seed(): MockState {
               types: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
             },
           },
-          { id: 'mai-code-1.1-flash', name: 'MAI-Code-1.1-Flash', media: { images: false, pdf: false } },
-          { id: 'kimi-k3', name: 'Kimi K3', media: { images: false, pdf: false } },
+          {
+            id: 'mai-code-1.1-flash',
+            name: 'MAI-Code-1.1-Flash',
+            efforts: [],
+            context_sizes: [],
+            media: { images: false, pdf: false },
+          },
+          { id: 'kimi-k3', name: 'Kimi K3', efforts: [], context_sizes: [], media: { images: false, pdf: false } },
           // A custom (BYOM) model, as the service lists it after Copilot's own.
           {
             id: 'openrouter/qwen/qwen3-coder',

@@ -77,6 +77,8 @@ type BackupProject struct {
 	Dir        string            `json:"dir"`
 	Found      bool              `json:"found"`
 	Suggestion *BackupSuggestion `json:"suggestion,omitempty"`
+	// GitRemote is the Project's remote in the manifest, without credentials.
+	GitRemote string `json:"git_remote,omitempty"`
 }
 
 // BackupSuggestion is a folder here that looks like a moved Project's.
@@ -147,7 +149,7 @@ func (m *Manager) PreviewBackup(ctx context.Context, id string, req PreviewReque
 	if kind == backup.KindExport {
 		home, _ := m.userHomeDir()
 		for _, bp := range man.Projects {
-			pp := BackupProject{ID: bp.ID, Name: bp.Name, Dir: bp.Dir, Found: isDir(bp.Dir)}
+			pp := BackupProject{ID: bp.ID, Name: bp.Name, Dir: bp.Dir, Found: isDir(bp.Dir), GitRemote: cleanRemote(bp.GitRemote)}
 			if !pp.Found {
 				pp.Suggestion = m.suggestFolder(ctx, bp, man.Machine.Home, home, m.Settings().DefaultProjectDir)
 			}

@@ -80,12 +80,12 @@ func TestEverySettingHasOnePlace(t *testing.T) {
 	for _, in := range ruledSettings {
 		rows[in.key]++
 	}
-	unnamed := []string{"Switches", "HiddenModels", "TitleModel", "SDDFirst", "SDDFirstReset"} // decode takes them itself
+	decoded := []string{"Switches", "HiddenModels", "TitleModel", "SDDFirst", "SDDFirstReset"} // decode takes them itself
 	inPatch := map[string]bool{}
 	for _, f := range reflect.VisibleFields(reflect.TypeFor[SettingsPatch]()) {
 		key := f.Tag.Get("json")
 		inPatch[key] = true
-		if key == "" && !slices.Contains(unnamed, f.Name) || key != "" && rows[key] != 1 {
+		if !slices.Contains(decoded, f.Name) && rows[key] != 1 {
 			t.Errorf("SettingsPatch.%s: %d rows take the key %q, want one in valueSettings or ruledSettings", f.Name, rows[key], key)
 		}
 	}

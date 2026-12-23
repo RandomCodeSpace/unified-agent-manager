@@ -19,6 +19,8 @@ covers:
   - internal/web/health.go
   - internal/web/alerts/
   - web/packages/ui/src/api.ts
+  - web/packages/ui/src/api/
+  - internal/web/typescript_fields_test.go
 ---
 
 # HTTP API
@@ -60,6 +62,29 @@ check has a `name`, a `state` (`ok`, `look` or `broken`) and a `text`.
 `page` names the Settings page that takes it. `GET /api/health/report`
 answers the report as text, with the checks of the last run and without
 their `detail`.
+
+### Add a field
+
+A field has two hand-written declarations. Add it to the Go struct with its
+`json` tag, and to the TypeScript type of the same name in
+`web/packages/ui/src/api/types-*.ts`, with a comment for the browser
+developer. Add `?` in TypeScript when Go can leave the field out
+(`omitempty`, `omitzero`). Add `| null` when Go can send null: a pointer
+without them. Never send a nil list or map without them: make an empty one.
+Use the new field in the browser mock (`web/packages/ui/src/mock/`) when a
+page needs it there.
+
+`TestTypeScriptFields` in `internal/web/typescript_fields_test.go` compares
+the two sides: the fields, the kinds of the values, the words of a list of
+words, and the events of `broadcastLocked`. It names the type and the field
+when you forget one side, and the table for a difference that is meant:
+
+- `goNames`: the two names differ.
+- `goWords`: the Go constants that the words stand for.
+- `knownDifferences`: all others, each with its reason.
+
+The other tests of `internal/web` fail when an answer or an event has a null
+that no TypeScript type allows.
 
 ### Add a switch to the settings
 
