@@ -859,12 +859,8 @@ func (r repoPaths) of(p string) []string {
 // written is of for a file an edit tool wrote. Writing to a link changes
 // the file it points to, so that file is named first.
 func (r repoPaths) written(p string) []string {
-	file := r.real(p)
-	target := file
-	if info, err := os.Lstat(file); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		target = resolvedPath(file)
-	}
-	return r.names(target, file, rawJoin(r.dir, p))
+	raw := rawJoin(r.dir, p)
+	return r.names(resolvedPath(raw), r.real(p), raw)
 }
 
 // real is p with the links in its folder resolved.
