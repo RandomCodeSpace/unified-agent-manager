@@ -26,13 +26,13 @@ test('Home Needs you lists a question under Answers with inline Markdown strippe
 
   await openHome(page);
   const needs = page.getByRole('region', { name: 'Needs you' });
-  await expect(needs.getByRole('heading', { level: 2, name: 'Answers 1' })).toBeVisible();
+  // Other cases of the worker may have left Threads that wait: only this Thread's row is this case's.
+  await expect(needs.getByRole('heading', { level: 2, name: /^Answers [1-9]\d*$/ })).toBeVisible();
   await expect(needs.getByText('The agent asked you something')).toBeVisible();
-  await expect(needs.getByRole('region', { name: 'Permissions' })).toHaveCount(0);
-  const row = needs
-    .getByRole('region', { name: 'Answers' })
-    .getByRole('button', { name: /Release matrix|ask with markdown/ });
+  const mine = { name: /Release matrix|ask with markdown/ };
+  const row = needs.getByRole('region', { name: 'Answers' }).getByRole('button', mine);
   await expect(row).toBeVisible();
+  await expect(needs.getByRole('region', { name: 'Permissions' }).getByRole('button', mine)).toHaveCount(0);
   await expect(row).not.toContainText('Needs answer');
   await expect(row).toContainText('Pick darwin if signing is not ready — see the docs.');
   await expect(row).not.toContainText('**');

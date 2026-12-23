@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Item } from '../src/api/types-session.ts';
+import { growsLinearly } from './growth.ts';
 import { summarizeTurn } from '../src/lib/transcript/activity.ts';
 import { extensionStepsOn, leadsWithSpecCommand } from '../src/lib/spec.ts';
 import { hookCommands, hookLabel, hookSkillCommand, parseHookBlocks, turnHooks } from '../src/lib/specHooks.ts';
@@ -159,20 +160,16 @@ test('a turn hands its hooks to the timeline and nests an automatic hook calls',
 });
 
 test('a hostile reply parses in linear time', () => {
-  const lines = [
-    'Description: ' + ' \t'.repeat(20_000) + 'x',
-    '## Extension Hooks\n\n**Optional Hook**: git\nCommand: `/speckit.git.commit`\nDescription: ' + ' '.repeat(50_000),
-    ('## Extension Hooks\n**Automatic Pre-Hook**: git\nExecuting: `/speckit.git.commit`\n' + '\n'.repeat(5_000)).repeat(
-      20,
-    ),
-    'Prompt: ' + 'a '.repeat(50_000) + '\nTo execute: `/speckit.git.commit',
-  ];
-  for (const text of lines) {
-    const start = performance.now();
-    const r = parseHookBlocks(text);
-    assert.equal(r.hooks.length, 0);
-    assert.ok(performance.now() - start < 200, `took ${performance.now() - start} ms`);
-  }
+  const block = '## Extension Hooks\n**Automatic Pre-Hook**: git\nExecuting: `/speckit.git.commit`\n';
+  const replies: Record<string, (n: number) => string> = {
+    'spaces in a description': (n) => 'Description: ' + ' \t'.repeat(n / 2) + 'x',
+    'spaces after a description': (n) =>
+      '## Extension Hooks\n\n**Optional Hook**: git\nCommand: `/speckit.git.commit`\nDescription: ' + ' '.repeat(n),
+    'empty lines after blocks': (n) => (block + '\n'.repeat(n / 20)).repeat(20),
+    'an open command': (n) => 'Prompt: ' + 'a '.repeat(n / 2) + '\nTo execute: `/speckit.git.commit',
+  };
+  for (const [name, make] of Object.entries(replies))
+    growsLinearly(name, 40_000, make, (text) => assert.equal(parseHookBlocks(text).hooks.length, 0));
   // Past the cap, nothing is parsed.
   const big = `${optionalAfter}\n${'x'.repeat(200_001)}`;
   assert.equal(parseHookBlocks(big).text, big);

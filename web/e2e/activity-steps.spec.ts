@@ -1,6 +1,7 @@
 // What the agent is doing: live tool steps, model and local phases, background shells, retries.
 import { conversation, expect, newThread, openHome, send, startThread, test, threadState } from './harness';
 import { agentsSection, pickMode, script } from './activity-helpers';
+import { stopThreads } from './settings-helpers';
 
 const COUNT = 'for i in 1 2 3 4 5 6; do echo line$i; sleep 1; done';
 
@@ -49,9 +50,12 @@ test('a command runs as the live line, which opens its output, then shows as a f
 
 test('the sidebar and the live line tell the model phase from a local tool, and go idle after the turn', async ({
   page,
+  uam,
   project,
   model,
 }) => {
+  // The sidebar counts the work of the whole service.
+  await stopThreads(uam);
   // The first answer takes 3 s to arrive; the command needs approval, then runs 3 s.
   model.toolRound(
     'phase check',

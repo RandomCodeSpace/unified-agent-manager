@@ -339,9 +339,11 @@ describe('the review fixes', () => {
     for (let i = 0; i < 24; i++)
       components.push({ id: `n${i}`, component: 'Column', children: [`n${i + 1}`, `n${i + 1}`] });
     components.push(text('n24', 'leaf'));
-    const started = performance.now();
-    expect(drawnCount(new Map(components.map((c) => [c.id, c])), {}, 2000)).toBe(2001);
-    expect(performance.now() - started).toBeLessThan(200);
+    // Without the budget it would look at 33 million.
+    const byId = new Map(components.map((c) => [c.id, c]));
+    const looks = vi.spyOn(byId, 'get');
+    expect(drawnCount(byId, {}, 2000)).toBe(2001);
+    expect(looks.mock.calls.length).toBeLessThan(10_000);
     draw(surfaceOf(components));
     expect(screen.getByText('This card is too large to show')).toBeTruthy();
     expect(screen.queryByText('leaf')).toBeNull();

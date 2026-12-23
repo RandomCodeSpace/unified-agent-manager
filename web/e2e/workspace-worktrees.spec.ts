@@ -13,6 +13,12 @@ async function settle(page: Page) {
   await page.getByRole('menuitem', { name: /^Settle/ }).click();
 }
 
+/** Settles a Thread with nothing unsaved. The menu says "Settle…" until the page knows of the last commit. */
+async function settleClean(page: Page) {
+  await page.getByRole('button', { name: 'Thread actions' }).click();
+  await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
+}
+
 test("a Thread in a new worktree works on its own uam/ branch, and the Project folder's branch is untouched", async ({
   page,
   project,
@@ -152,7 +158,7 @@ test('New worktree on an existing branch checks that branch out: its commits lan
   expect(git(workdir, 'branch', '--show-current')).toBe('main');
   await expect(page.getByRole('button', { name: 'Worktree on feature/x', exact: true })).toBeVisible();
 
-  await settle(page);
+  await settleClean(page);
   await expect(threadState(page, 'Settled')).toBeVisible();
   await expect.poll(() => worktrees(workdir)).toEqual([]);
   expect(git(workdir, 'log', '-1', '--format=%s', 'feature/x')).toBe('feat: x');
@@ -192,7 +198,7 @@ test('settling a worktree Thread asks over uncommitted work; once committed it s
   expect(git(tree.path, 'status', '--porcelain')).toBe('');
 
   // Clean, and no remote to push to: it settles at once.
-  await settle(page);
+  await settleClean(page);
   await expect(threadState(page, 'Settled')).toBeVisible();
   await expect(guard).toHaveCount(0);
   await expect.poll(() => worktrees(project.dir)).toEqual([]);
@@ -257,7 +263,7 @@ test('settling keeps a worktree that holds an ignored file, and Settings counts 
   expect(git(tree.path, 'status', '--porcelain')).toBe('');
 
   // Nothing git tracks is pending, so it settles without asking.
-  await settle(page);
+  await settleClean(page);
   await expect(threadState(page, 'Settled')).toBeVisible();
 
   await openSettings(page, 'Projects & worktrees');
