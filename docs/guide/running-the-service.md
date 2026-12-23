@@ -263,8 +263,10 @@ active Thread in its saved conversation. It asks the agent to check
 what finished and to ask unanswered questions or request permission
 again. It names the subagents and background commands that ran, also when
 the turn itself had ended, so that the agent can start them again. The
-agent uses the Thread's existing permissions and can spend tokens or
-repeat side effects. Review any uncertain results.
+agent does an action that the restart cut again when that is safe. It asks
+you first only when a second time could do harm, such as sending,
+publishing, paying or deleting. It uses the Thread's existing permissions
+and can spend tokens or repeat side effects. Review any uncertain results.
 
 When your last message did not reach the agent before the stop, UAM sends
 that message instead of a continuation. It tells the agent what the
