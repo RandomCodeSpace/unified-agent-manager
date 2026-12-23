@@ -619,8 +619,10 @@ export function useTaskHistory({
   /** Scroll to the user's message `id`, reading the pages up to it, and flash it; false when it is not there. */
   async function jumpToMessage(id: string): Promise<boolean> {
     setLocateError('');
+    takeTurnTarget(session.id);
     const mine = ++jumps.current;
-    const wanted = () => jumps.current === mine;
+    // A search hit that is picked meanwhile goes before it.
+    const wanted = () => jumps.current === mine && !turnTarget(session.id);
     const found = await bring(id, wanted);
     if (found === false) setLocateError('That message is not in the retained history.');
     if (!found) return false;
@@ -647,7 +649,10 @@ export function useTaskHistory({
       const read = loadEarlier(towards === 'older' ? session.history_before : session.history_after, true, towards);
       if (!historyAbort.current) return;
       turnPage(session.id, towards);
-      if ((await read) || !current() || historyAbort.current) return;
+      const page = await read;
+      // A jump that came meanwhile goes on from the page that just landed.
+      if (waiting.current) wake((n) => n + 1);
+      if (page || !current() || historyAbort.current) return;
     }
     takeTurnTarget(session.id);
     if (sought?.id) await jumpToReply(sought.id);

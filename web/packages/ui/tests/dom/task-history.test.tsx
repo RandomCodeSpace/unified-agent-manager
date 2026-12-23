@@ -5,6 +5,7 @@ import { api, type HistoryPage, type Item, type SessionDetail } from '../../src/
 import { useTaskHistory } from '../../src/components/task/useTaskHistory';
 import { Collapse } from '../../src/components/ui/collapse';
 import { ACTIVE_BYTES } from '../../src/lib/historyWindow';
+import { openAtTurn } from '../../src/lib/turnTarget';
 import { initialState, reducer } from '../../src/state';
 import { composer, openTask } from './render';
 
@@ -178,6 +179,36 @@ test('a second jump ends the first at the page it reads, and only the second lan
   expect(screen.queryByText('target')).toBeNull();
   expect(scrollTo).toHaveBeenCalledOnce();
   expect(screen.queryByText(/not in the retained history/)).toBeNull();
+});
+
+test('of a search hit and a jump to a message, the later one wins', async () => {
+  const at = (id: string, second: number) => ({ ...message(id), time: new Date(second * 1000).toISOString() });
+  const page = Promise.withResolvers<HistoryPage>();
+  const read = vi.spyOn(api, 'history').mockReturnValueOnce(page.promise);
+  read.mockResolvedValue({ seq: 2, items: [at('target', 1)], before: '', after: 'next' });
+  onTestFinished(() => read.mockRestore());
+  // The hit's turn is in a page that is being read when the reader picks a message.
+  openAtTurn('task', { message: 'target', ended_at: new Date(2000).toISOString() });
+  const view = render(<Reader items={[at('here', 5)]} />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByText('Go to the loaded one'));
+  await act(async () => page.resolve({ seq: 1, items: [at('middle', 3)], before: 'next', after: 'cursor' }));
+  await waitFor(() => expect(screen.getByText('here').classList.contains('animate-flash')).toBe(true));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByText('target')).toBeNull();
+  view.unmount();
+
+  // The other way round: a hit in the loaded page ends the jump that still reads.
+  const second = Promise.withResolvers<HistoryPage>();
+  read.mockReturnValueOnce(second.promise);
+  render(<Reader items={[at('here', 5)]} />);
+  fireEvent.click(screen.getByText('Go to message'));
+  await waitFor(() => expect(screen.getByTestId('reader').textContent).toContain('here'));
+  act(() => openAtTurn('task', { message: 'here', ended_at: new Date(6000).toISOString() }));
+  await act(async () => second.resolve({ seq: 3, items: [at('middle', 3)], before: 'next', after: 'cursor' }));
+  await waitFor(() => expect(screen.getByText('here').classList.contains('animate-flash')).toBe(true));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByText('target')).toBeNull();
 });
 
 test('a jump to a message that is gone says so', async () => {
