@@ -1,10 +1,7 @@
 package web
 
 import (
-	"errors"
-	"io/fs"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -43,13 +40,7 @@ func (m *Manager) reopenWorktree(s *webSession) (release func(), err error) {
 			m.kickWorktreeRemoveLocked(s)
 		}
 	}
-	// A removal under way ends first; none starts from here on.
-	m.worktrees.ops.Lock()
-	_, err = os.Lstat(resolvedPath(path))
-	m.worktrees.ops.Unlock()
-	if !errors.Is(err, fs.ErrNotExist) {
-		return release, nil
-	}
+	// A removal under way ends first (restoreWorktree); none starts from here on.
 	done, err := m.beginChange()
 	if err == nil {
 		defer done()
