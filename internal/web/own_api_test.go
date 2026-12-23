@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 )
@@ -91,24 +90,27 @@ func TestEachModeDecidesAboutUsingUAM(t *testing.T) {
 					t.Errorf("%q: %+v, want ask = %v", command, got, asks)
 				}
 			}
-			for id, edit := range map[string]func(*agentapi.Interaction){
+			own := map[string]func(*agentapi.Interaction){
 				"command": func(ix *agentapi.Interaction) { ix.Command = "uam thread start x" },
 				"fetch":   func(ix *agentapi.Interaction) { ix.URLs = []string{"http://localhost:8443/api/settings"} },
-				"other":   func(ix *agentapi.Interaction) { ix.Command = "go test ./..." },
-			} {
+			}
+			for id, edit := range own {
 				ix := reviewed(id, "approve", assistedApprovalModel)
 				edit(&ix)
 				conv.EmitInteraction(ix)
 			}
-			if tc.reviews {
-				waitUntil(t, "other allowed", func() bool { return interactionOf(t, m, s.id, "other").State == agentapi.InteractionAnswered })
-			}
-			for _, id := range []string{"command", "fetch"} {
+			// The last request says that those before it were looked at.
+			other := reviewed("other", "approve", assistedApprovalModel)
+			other.Command = "go test ./..."
+			conv.EmitInteraction(other)
+			waitUntil(t, "the last request", func() bool {
+				return (interactionOf(t, m, s.id, "other").State == agentapi.InteractionAnswered) == tc.reviews
+			})
+			for id := range own {
 				if !tc.asks {
 					waitUntil(t, id+" allowed", func() bool { return interactionOf(t, m, s.id, id).State == agentapi.InteractionAnswered })
 					continue
 				}
-				time.Sleep(30 * time.Millisecond)
 				if ix := interactionOf(t, m, s.id, id); ix.State != agentapi.InteractionPending || ix.Auto || ix.Hold != tc.hold {
 					t.Errorf("%s = %+v, want it to wait for the owner with hold %q", id, ix, tc.hold)
 				}
@@ -123,10 +125,10 @@ func TestEachModeDecidesAboutUsingUAM(t *testing.T) {
 			attachModeSetter(m, s.id, conv)
 			_, err = m.SetMode(s.id, "safe")
 			noErr(t, err)
-			for cleared := map[string]bool{}; len(cleared) < 2; {
+			for cleared := map[string]bool{}; len(cleared) < len(own); {
 				var ix agentapi.Interaction
 				decodeField(t, frameOf(t, sub, "interaction"), "interaction", &ix)
-				if (ix.ID == "command" || ix.ID == "fetch") && ix.Hold == "" && ix.State == agentapi.InteractionPending {
+				if own[ix.ID] != nil && ix.Hold == "" && ix.State == agentapi.InteractionPending {
 					cleared[ix.ID] = true
 				}
 			}
@@ -208,9 +210,10 @@ func TestAskedShellCallsWaitForTheOwner(t *testing.T) {
 			t.Fatalf("a hard reset was not refused: %+v", got)
 		}
 	}
-	for id, call := range map[string]string{"asked": "call_uam", "other": "call_ls"} {
-		ix := reviewed(id, "approve", assistedApprovalModel)
-		ix.Command, ix.ToolCallID = "cat README.md", call
+	// "other" comes last, so once it is allowed "asked" was looked at too.
+	for _, call := range [][2]string{{"asked", "call_uam"}, {"other", "call_ls"}} {
+		ix := reviewed(call[0], "approve", assistedApprovalModel)
+		ix.Command, ix.ToolCallID = "cat README.md", call[1]
 		conv.EmitInteraction(ix)
 	}
 	// A call whose request cannot be matched, or one past the bound,
@@ -229,7 +232,6 @@ func TestAskedShellCallsWaitForTheOwner(t *testing.T) {
 		t.Errorf("a call past the bound was not refused: %+v", got)
 	}
 	waitUntil(t, "other allowed", func() bool { return interactionOf(t, m, s.id, "other").State == agentapi.InteractionAnswered })
-	time.Sleep(30 * time.Millisecond)
 	if ix := interactionOf(t, m, s.id, "asked"); ix.State != agentapi.InteractionPending || ix.Auto {
 		t.Errorf("asked = %+v, want waiting for the owner", ix)
 	}
