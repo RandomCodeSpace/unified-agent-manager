@@ -16,9 +16,6 @@ import (
 // ProbeTimeout bounds one login-shell lookup.
 const ProbeTimeout = 5 * time.Second
 
-// probeTimeout is ProbeTimeout; tests shorten it.
-var probeTimeout = ProbeTimeout
-
 // probeName is a command name safe to put in a shell script.
 var probeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
@@ -39,7 +36,7 @@ func LoginShellPath(ctx context.Context, name string, run ShellFunc) string {
 	if run == nil {
 		run = execShell
 	}
-	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	pctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
 	marker := "UAM-PROBE-" + rand.Text()
 	script := "echo " + marker + "; command -v " + name + "; echo " + marker

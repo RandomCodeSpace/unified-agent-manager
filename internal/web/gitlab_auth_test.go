@@ -25,6 +25,10 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	// On a Mac the temporary folder is a link, and uam names real paths.
+	if dir, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
+		_ = os.Setenv("TMPDIR", dir)
+	}
 	specLookPath = testSpecLookPath
 	startSaveRetry = 50 * time.Millisecond
 	// A test runs the passes itself: one of the loops' own would come in

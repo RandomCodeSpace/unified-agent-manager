@@ -57,14 +57,14 @@ func TestAChangeEndsWhatIsUnderWay(t *testing.T) {
 				})
 				next, nextSeen := target(t, nil)
 				f, _ := quick(store.WebAlerts{On: true, URL: old})
-				f.limit, f.pauses = 400*time.Millisecond, []time.Duration{200 * time.Millisecond, 200 * time.Millisecond}
+				// An attempt that did not end with the change would go on for good.
+				f.limit, f.pauses = time.Hour, []time.Duration{200 * time.Millisecond, 200 * time.Millisecond}
 				notify := serve(t, f)
 				notify(numbered(1))
 				eventually(t, "the first attempt", func() bool { return len(oldSeen()) == 1 })
 				notify(numbered(2)) // waits
 				time.Sleep(20 * time.Millisecond)
 
-				at := time.Now()
 				on := true
 				for _, body := range map[string][]string{
 					"new address": {`{"url":"` + next + `"}`},
@@ -77,11 +77,8 @@ func TestAChangeEndsWhatIsUnderWay(t *testing.T) {
 				}
 				if during == "attempt" {
 					<-ended
-					if took := time.Since(at); took > 300*time.Millisecond {
-						t.Errorf("the attempt went on for %v", took)
-					}
 				}
-				time.Sleep(600 * time.Millisecond) // longer than what was left of it
+				time.Sleep(600 * time.Millisecond) // longer than the pauses that were left
 				if n, m := len(oldSeen()), len(nextSeen()); n != 1 || m != 0 {
 					t.Errorf("after the change: %d attempts at the old address, %d at the new one", n, m)
 				}
@@ -108,17 +105,16 @@ func TestAChangeEndsATest(t *testing.T) {
 			t.Parallel()
 			slow, seen := target(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 			f, _ := quick(store.WebAlerts{On: true, URL: slow})
-			f.limit = time.Second
+			f.limit = time.Hour // only the change ends it
 			answered := make(chan string, 1)
 			go func() {
 				_, body := call(t, f, http.MethodPost, "/api/alerts/test", "{}")
 				answered <- body
 			}()
 			eventually(t, "the test", func() bool { return len(seen()) == 1 })
-			at := time.Now()
 			call(t, f, http.MethodPatch, "/api/alerts", change)
-			if body := <-answered; !strings.Contains(body, `"ok":false`) || !strings.Contains(body, "changed") || time.Since(at) > 500*time.Millisecond {
-				t.Errorf("the test answered %s after %v", body, time.Since(at))
+			if body := <-answered; !strings.Contains(body, `"ok":false`) || !strings.Contains(body, "changed") {
+				t.Errorf("the test answered %s", body)
 			}
 			if last := f.Last(); last != (Result{}) {
 				t.Errorf("the ended test says how the last alert went: %+v", last)

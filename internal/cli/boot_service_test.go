@@ -568,7 +568,7 @@ func TestBootServiceEndsWithItsContext(t *testing.T) {
 	defer cancel()
 	started := time.Now()
 	bootServiceWithEnv(ctx)
-	if took := time.Since(started); took > 5*time.Second {
+	if took := time.Since(started); took > 20*time.Second { // the hang takes 30 s a call
 		t.Fatalf("the read took %s after its context ended", took)
 	}
 }

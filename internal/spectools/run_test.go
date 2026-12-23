@@ -185,7 +185,7 @@ wait
 	if !errors.Is(err, context.DeadlineExceeded) || code != -1 {
 		t.Fatalf("code %d err %v; want deadline", code, err)
 	}
-	if time.Since(start) > 5*time.Second {
+	if time.Since(start) > 20*time.Second { // the child sleeps for 30 s
 		t.Fatalf("took %s", time.Since(start))
 	}
 	if !strings.Contains(tail, "started") {

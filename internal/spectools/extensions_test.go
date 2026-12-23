@@ -149,9 +149,6 @@ func TestBuiltinExtensionsCap(t *testing.T) {
 
 // Any failure to find the built-ins lists none and says why.
 func TestBuiltinExtensionsFailures(t *testing.T) {
-	prev := builtinTimeout
-	builtinTimeout = 300 * time.Millisecond
-	t.Cleanup(func() { builtinTimeout = prev })
 	withFirstLine := func(line string) string {
 		p := filepath.Join(t.TempDir(), "specify")
 		if err := os.WriteFile(p, []byte(line+"\nimport sys\n"), 0o700); err != nil { // #nosec G306 -- a test CLI stand-in.
@@ -162,19 +159,17 @@ func TestBuiltinExtensionsFailures(t *testing.T) {
 	exits, _ := fakeSpecify(t, "echo 'No module named specify_cli' >&2\nexit 1\n")
 	relative, _ := fakeSpecify(t, "echo core_pack/extensions\n")
 	missing, _ := fakeSpecify(t, "echo /nonexistent/core_pack/extensions\n")
-	hangs, _ := fakeSpecify(t, "sleep 5\n")
 	silent, _ := fakeSpecify(t, "exit 0\n")
 	for name, tc := range map[string]struct{ specify, note string }{
-		"env shebang":         {withFirstLine("#!/usr/bin/env python3"), "first line names no interpreter"},
-		"relative":            {withFirstLine("#!python3"), "first line names no interpreter"},
-		"no shebang":          {withFirstLine("import sys"), "first line names no interpreter"},
-		"binary":              {withFirstLine("\x7fELF"), "first line names no interpreter"},
-		"gone":                {filepath.Join(t.TempDir(), "specify"), "specify cannot be read"},
-		"interpreter fails":   {exits, "exit 1"},
-		"relative answer":     {relative, "no folder"},
-		"empty answer":        {silent, "no folder"},
-		"missing folder":      {missing, "extensions cannot be read"},
-		"interpreter timeout": {hangs, "did not answer within"},
+		"env shebang":       {withFirstLine("#!/usr/bin/env python3"), "first line names no interpreter"},
+		"relative":          {withFirstLine("#!python3"), "first line names no interpreter"},
+		"no shebang":        {withFirstLine("import sys"), "first line names no interpreter"},
+		"binary":            {withFirstLine("\x7fELF"), "first line names no interpreter"},
+		"gone":              {filepath.Join(t.TempDir(), "specify"), "specify cannot be read"},
+		"interpreter fails": {exits, "exit 1"},
+		"relative answer":   {relative, "no folder"},
+		"empty answer":      {silent, "no folder"},
+		"missing folder":    {missing, "extensions cannot be read"},
 	} {
 		var c ExtensionCache
 		got := c.List(t.Context(), tc.specify, "", false, nil)
@@ -197,6 +192,19 @@ func TestBuiltinExtensionsFailures(t *testing.T) {
 	}
 	if got := c.List(t.Context(), specify, "", false, nil); len(got.Extensions) != 2 {
 		t.Errorf("after a canceled run = %+v", got)
+	}
+}
+
+// Only the case whose interpreter hangs has a short limit: a busy machine
+// takes longer than that to start any interpreter.
+func TestBuiltinExtensionsTimeout(t *testing.T) {
+	prev := builtinTimeout
+	builtinTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { builtinTimeout = prev })
+	hangs, _ := fakeSpecify(t, "sleep 60\n")
+	var c ExtensionCache
+	if got := c.List(t.Context(), hangs, "", false, nil); len(got.Extensions) != 0 || got.Note != "Built-in extensions: specify's interpreter did not answer within 300ms" {
+		t.Errorf("a hanging interpreter = %+v", got)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -118,18 +119,17 @@ func TestLoginShellPathReadsBetweenMarkers(t *testing.T) {
 
 // A login shell that hangs is given up on after the probe's time limit.
 func TestLoginShellPathTimesOut(t *testing.T) {
-	prev := probeTimeout
-	probeTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { probeTimeout = prev })
 	t.Setenv("SHELL", "")
-	start := time.Now()
-	p := LoginShellPath(context.Background(), "openspec", func(ctx context.Context, _ []string) (string, error) {
-		<-ctx.Done()
-		return "", ctx.Err()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		p := LoginShellPath(context.Background(), "openspec", func(ctx context.Context, _ []string) (string, error) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		})
+		if took := time.Since(start); p != "" || took != ProbeTimeout {
+			t.Fatalf("path %q after %s, want none after %s", p, took, ProbeTimeout)
+		}
 	})
-	if p != "" || time.Since(start) > 2*time.Second {
-		t.Fatalf("path %q after %s", p, time.Since(start))
-	}
 }
 
 // A shell that exits non-zero or cannot start gives no output.
