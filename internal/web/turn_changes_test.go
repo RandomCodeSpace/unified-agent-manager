@@ -476,6 +476,48 @@ func TestTurnChangesLeaveOutFilesOutsideTheThreadFolder(t *testing.T) {
 // native changes list it, as the turn's change chip counts it, and still
 // after a turn the provider began on its own. The finish card's "Changed in
 // this turn" rows stay the recorded edits.
+// The Project's folder is kept by its real path; the agent can name a file in
+// it through a link, and the CLI reports the name the agent used.
+func TestTurnChangesKeepFilesWrittenThroughALinkToTheFolder(t *testing.T) {
+	t.Parallel()
+	root := resolvedPath(t.TempDir())
+	dir, link := filepath.Join(root, "work"), filepath.Join(root, "link")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+	facts := agentapi.NativeTurnChanges{Status: "available", EventID: "native", Files: 4, Additions: 10, Deletions: 1, Entries: []agentapi.NativeTurnFile{
+		{Path: filepath.Join(link, "new.txt"), Kind: "created", Additions: 1},
+		{Path: filepath.Join(dir, "both.txt"), Kind: "created", Additions: 2},
+		{Path: filepath.Join(link, "both.txt"), Kind: "modified", Additions: 3, Deletions: 1},
+		{Path: filepath.Join(root, "outside.txt"), Kind: "created", Additions: 4},
+	}}
+	m, p, _ := newTestManager(t)
+	sum, c := createSession(t, m, p)
+	ownTurnChangeReader(m, sum.ID, c, func(context.Context, string) (agentapi.NativeTurnChanges, error) { return facts, nil })
+	m.mu.Lock()
+	m.sessions[sum.ID].workdir = dir
+	m.mu.Unlock()
+	c.EmitTurn(agentapi.TurnWorking, "")
+	c.EmitItem(agentapi.Item{ID: "turn", Kind: agentapi.ItemUser})
+	c.EmitTurn(agentapi.TurnCompleted, "")
+	timing := waitTurnChanges(t, m, sum.ID, "available")
+	if got := *timing.Changes; got.Files != 2 || got.Additions != 6 || got.Deletions != 1 {
+		t.Fatalf("counts=%+v, want the folder's 2 files, +6 -1", got)
+	}
+	// The rows name each file once, by the folder's own path.
+	rec, err := m.TurnChanges(sum.ID, timing.ID)
+	want := []agentapi.NativeTurnFile{
+		{Path: filepath.Join(dir, "new.txt"), Kind: "created", Additions: 1},
+		{Path: filepath.Join(dir, "both.txt"), Kind: "created", Additions: 5, Deletions: 1},
+	}
+	if err != nil || !slices.Equal(rec.Files, want) {
+		t.Fatalf("rows=%+v, %v; want %+v", rec.Files, err, want)
+	}
+}
+
 func TestOutcomeCountsFilesTheTurnsNativeChangesList(t *testing.T) {
 	t.Parallel()
 	m, p, _ := newTestManager(t)
