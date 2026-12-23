@@ -132,7 +132,7 @@ test('one click ships a Thread: the agent pushes and opens the request, its row 
   try {
     const { page } = own;
     const saved = await page.request.patch('/api/settings', {
-      data: { gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] },
+      data: { ship: true, gitlab_hosts: [{ host: HOST, auth_source: 'pat', token: TOKEN }] },
     });
     expect(saved.ok()).toBe(true);
     chain(model, 'add a greeting', [[bash('write', 'echo hello > greeting.txt')]], 'Added greeting.txt.');
