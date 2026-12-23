@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // A full disk stops every save and every Thread, and nobody opens Health
@@ -208,8 +209,8 @@ func (m *Manager) diskLoop() {
 
 // checkDiskSpace reads the free space, tells the pages when what their line
 // shows changed, and announces each full disk once until it has space again,
-// also across a restart. A visible page shows the line, so then nothing is
-// sent. The record follows the notice: one that a stop cut goes at the next
+// also across a restart. A visible page shows the line, so then no browser
+// gets it; the web address does, as it gets a Thread's notices. The record follows the notice: one that a stop cut goes at the next
 // start.
 func (m *Manager) checkDiskSpace() {
 	m.disk.mu.Lock()
@@ -230,13 +231,20 @@ func (m *Manager) checkDiskSpace() {
 	}
 	var pushes []pushPayload
 	for _, name := range []string{diskSettings, diskWorktrees} {
-		if low := found.full[name]; low != nil && !slices.Contains(told, name) {
-			told = append(told, name)
-			if !m.pageVisibleLocked() {
-				// It passes the browser's push service: no path.
-				pushes = append(pushes, m.tellPagesLocked("disk-"+name, noticeDisk, "Disk nearly full: "+low.left(), "It holds the "+low.Of+". When it is full, nothing is saved and Threads stop."))
-			}
+		low := found.full[name]
+		if low == nil || slices.Contains(told, name) {
+			continue
 		}
+		told = append(told, name)
+		// It passes the browser's push service and goes to the web address of
+		// the alerts: no path.
+		id, holds := "disk-"+name, "It holds the "+low.Of+". When it is full, nothing is saved and Threads stop."
+		key := noticeKey(id, noticeDisk, m.seq)
+		if !m.pageVisibleLocked() {
+			push := m.tellPagesLocked(id, noticeDisk, "Disk nearly full: "+low.left(), holds)
+			pushes, key = append(pushes, push), push.Key
+		}
+		m.alert(feature.Notice{Key: key, Kind: noticeDisk, Title: "Disk nearly full", State: low.left() + ". " + holds, URL: m.address.Address()})
 	}
 	m.mu.Unlock()
 	for _, payload := range pushes {

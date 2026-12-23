@@ -19,10 +19,11 @@ const FORMATS: { value: AlertFormat; label: string }[] = [
 ];
 
 const KINDS: { value: AlertKind; label: string }[] = [
-  { value: 'question', label: 'Needs an answer' },
-  { value: 'permission', label: 'Needs a permission' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'finished', label: 'Finished' },
+  { value: 'question', label: 'A Thread needs an answer' },
+  { value: 'permission', label: 'A Thread needs a permission' },
+  { value: 'failed', label: 'A Thread failed' },
+  { value: 'finished', label: 'A Thread finished' },
+  { value: 'disk', label: 'A disk is nearly full' },
 ];
 
 /**
@@ -186,7 +187,7 @@ export function AlertsSettings() {
         />
       </div>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-ui font-medium text-ink">Send when a Thread</legend>
+        <legend className="mb-1.5 text-ui font-medium text-ink">Send when</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-1">
           {KINDS.map(({ value, label }) => (
             <label key={value} className="flex min-h-6 items-center gap-2 text-ui text-body pointer-coarse:min-h-11">

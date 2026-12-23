@@ -52,7 +52,7 @@ const (
 var (
 	formats = []string{formatJSON, formatText, formatNtfy}
 	// kinds are the notices, as the owner chooses them.
-	kinds = []string{"question", "permission", "failed", "finished"}
+	kinds = []string{"question", "permission", "failed", "finished", "disk"}
 )
 
 // Core is what alerts need of the service.

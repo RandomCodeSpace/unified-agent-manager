@@ -128,8 +128,8 @@ from the conversation, no file names and no prompt. But a title can repeat
 words of your first message. [[guide/threads#Names and titles|Rename the Thread]]
 if that is a problem. An alert is sent also while a page shows the Thread.
 
-**Plain JSON** has these fields. `kind` is `question`, `permission`, `failed`
-or `finished`, and `test` for a test. `key` is the same if UAM sends one notice again.
+**Plain JSON** has these fields. `kind` is `question`, `permission`, `failed`,
+`finished` or `disk`, and `test` for a test. `key` is the same if UAM sends one notice again.
 
 ```json
 {
@@ -179,7 +179,8 @@ of the worktrees has 1.8 GB left". **Remove old worktrees** opens
 **Settings → Threads → Projects & worktrees**. Below 100 MB the line turns
 red, and browsers with [[#Notifications]] on get one alert for this disk
 until it has space again. While a UAM page is visible on any of your
-devices, its line is enough and no alert goes. UAM stops and holds nothing.
+devices, its line is enough and no browser gets one. The
+[[#Alerts to a web address|web address for alerts]] gets one each time. UAM stops and holds nothing.
 
 The line goes from 12% or 12 GB free. If you close it, it comes back in this
 browser only when less than 100 MB is left, or after there was space again.

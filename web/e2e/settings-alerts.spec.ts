@@ -112,11 +112,11 @@ test.describe('on a phone', () => {
           expect(box.x + box.width).toBeLessThanOrEqual(390);
         }
       };
-      await fits(8);
-      await alerts(page).getByRole('button', { name: 'Change' }).tap();
       await fits(9);
-      await alerts(page).getByText('Finished', { exact: true }).tap();
-      await expect(alerts(page).getByRole('checkbox', { name: 'Finished' })).not.toBeChecked();
+      await alerts(page).getByRole('button', { name: 'Change' }).tap();
+      await fits(10);
+      await alerts(page).getByText('A Thread finished', { exact: true }).tap();
+      await expect(alerts(page).getByRole('checkbox', { name: 'A Thread finished' })).not.toBeChecked();
       await alerts(page).getByRole('radio', { name: 'ntfy' }).tap();
       await expect(alerts(page).getByRole('radio', { name: 'ntfy' })).toBeChecked();
     } finally {
