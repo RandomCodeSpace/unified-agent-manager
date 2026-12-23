@@ -102,7 +102,10 @@ Search for the feature in **Find a setting** to turn it back on.
   They apply to every Project.
 - **Pipelines & reviews** has what UAM does by itself with a Thread's branch:
   send failed pipelines or review comments back, merge when green, and
-  investigate failed GitLab pipelines. Each switch is off by default. See
+  investigate failed GitLab pipelines. **Ship** offers
+  [[guide/git-and-gitlab#Ship|Ship]] in each Thread's menu and in
+  **Changes**: one click takes that Thread's work to a merged request. Each
+  switch is off by default. See
   [[guide/agents-and-automation#Failed pipelines]].
 
 ## SDD
