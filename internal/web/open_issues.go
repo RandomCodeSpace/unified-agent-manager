@@ -99,7 +99,7 @@ func (r issueRepo) arg() string {
 	if r.github {
 		return "github.com/" + r.Path
 	}
-	return r.address("/" + r.Path)
+	return r.repoArg()
 }
 
 func (r issueRepo) issueURL(number int64) string {
@@ -179,8 +179,7 @@ func (m *Manager) issueRepo(ctx context.Context, id string) (repo issueRepo, ok 
 		// Not host/owner/repo, which gh takes for a repository on that host.
 		return issueRepo{glabGate: glabGate{Host: host, Path: path, Dir: dir}, github: true}, strings.Count(path, "/") == 1, nil
 	}
-	gate, ok := glabOriginFromRemote(dir, remote)
-	gate.api = m.glab.client()
+	gate, ok := m.glab.originOf(ctx, dir, remote)
 	return issueRepo{glabGate: gate}, ok, nil
 }
 

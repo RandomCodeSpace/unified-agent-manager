@@ -402,6 +402,17 @@ func TestGitLabClientSafeLinks(t *testing.T) {
 	if got := gitLabSafeURL(remote, valid); got != valid {
 		t.Fatalf("valid link discarded: %q", got)
 	}
+	// So does the address of its API, when an SSH remote has no web port.
+	port := glabGate{Host: "gitlab.example.com", base: "https://gitlab.example.com:8443/gitlab"}
+	for raw, want := range map[string]bool{
+		"https://gitlab.example.com:8443/gitlab/group/repo/-/issues/3": true,
+		"https://gitlab.example.com:9443/group/repo":                   false,
+		"http://gitlab.example.com:8443/group/repo":                    false,
+	} {
+		if got := gitLabSafeURL(port, raw); (got != "") != want {
+			t.Errorf("gitLabSafeURL(%q) = %q, want kept %v", raw, got, want)
+		}
+	}
 	// The project's web address names the host links are on.
 	web := glabGate{Host: "ssh.example.com", Web: "http://web.example.com:8080/gitlab/group/repo"}
 	for raw, want := range map[string]bool{

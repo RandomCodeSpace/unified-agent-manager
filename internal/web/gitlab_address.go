@@ -13,6 +13,8 @@ import (
 // has it.
 type gitLabFound struct {
 	host, path, base, web string
+	// glab is the host glab signs in to for it, when that is not host.
+	glab string
 	// id is the project's, and forkOf the one it was forked from; 0 when
 	// GitLab does not say.
 	id, forkOf int64
@@ -21,7 +23,7 @@ type gitLabFound struct {
 // on gives gate the address of the GitLab the project was found on.
 func (f gitLabFound) on(gate glabGate) glabGate {
 	if f.host != "" {
-		gate.Host, gate.Path, gate.base = f.host, f.path, f.base
+		gate.Host, gate.Path, gate.base, gate.glab = f.host, f.path, f.base, f.glab
 		gate.Web, gate.id, gate.forkOf = f.web, f.id, f.forkOf
 	}
 	return gate
@@ -79,7 +81,7 @@ func readGitLabProject(ctx context.Context, gate glabGate) (gitLabFound, string,
 	if host, path, ok := parseRemote(project.SSH); ok {
 		ssh = strings.ToLower(host + "/" + path)
 	}
-	return gitLabFound{host: gate.Host, path: gate.Path, base: gate.base, web: glabWebURL(gate, project.WebURL), id: project.ID, forkOf: project.ForkOf.ID}, ssh, nil
+	return gitLabFound{host: gate.Host, path: gate.Path, base: gate.base, glab: gate.glab, web: glabWebURL(gate, project.WebURL), id: project.ID, forkOf: project.ForkOf.ID}, ssh, nil
 }
 
 // notThere reports whether err leaves it open that the project is on a GitLab
@@ -106,37 +108,23 @@ type gitLabPlace struct {
 // gitLabElsewhere are the places where gate's project may be besides the
 // address its origin gives: for a web address, a GitLab in a subfolder of the
 // host; for an ssh one, the host behind an alias of the owner's ssh settings,
-// and the GitLab hosts uam knows; and for each host the API address and the
-// subfolder glab is told. A token only goes to the host it was saved for.
+// and the GitLab hosts uam knows, each at the address glab is told (placed). A
+// token only goes to the host it was saved for.
 func gitLabElsewhere(ctx context.Context, gate glabGate) []gitLabPlace {
 	c := gate.client()
 	var places []gitLabPlace
-	add := func(host, base, path string, sure bool, ssh ...string) {
-		next := gate
-		next.Host, next.base, next.Path = host, base, path
-		if host != gate.Host || base != gate.base {
+	add := func(next glabGate, sure bool, ssh ...string) {
+		if next.Host != gate.Host || next.base != gate.base {
 			places = append(places, gitLabPlace{next, sure, ssh})
 		}
 	}
 	if u, err := url.Parse(gate.remote); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
-		if api, folder := c.glabAddress(ctx, gate.Host, gate.Dir); api != "" || folder != "" {
-			base := gate.base
-			if api != "" {
-				base = "https://" + api
-			}
-			if folder != "" {
-				base += pathIn(folder)
-			}
-			path := gate.Path
-			if n := len(folder) + 1; folder != "" && len(path) > n && strings.EqualFold(path[:n], folder+"/") {
-				path = path[n:]
-			}
-			add(gate.Host, base, path, true)
-		}
 		// The first names of the path, of which a group and a project are left.
 		parts := strings.Split(gate.Path, "/")
 		for n := 1; n <= min(2, len(parts)-2); n++ {
-			add(gate.Host, gate.base+pathIn(parts[:n]...), strings.Join(parts[n:], "/"), true)
+			next := gate
+			next.base, next.Path = gate.base+pathIn(parts[:n]...), strings.Join(parts[n:], "/")
+			add(next, true)
 		}
 		return places
 	}
@@ -151,15 +139,13 @@ func gitLabElsewhere(ctx context.Context, gate glabGate) []gitLabPlace {
 		if slices.Contains(hosts[:i], host) || host == "gitlab.com" && !strings.HasSuffix(at, ".gitlab.com") {
 			continue
 		}
-		base := "https://" + host
-		api, folder := c.glabAddress(ctx, host, gate.Dir)
-		if api != "" {
-			base = "https://" + api
+		next, port := gate, ""
+		next.Host, port = splitGitLabHost(host)
+		next.base, next.glab = "https://"+host, ""
+		if port != "" {
+			next.glab = host
 		}
-		if folder != "" {
-			base += pathIn(folder)
-		}
-		add(host, base, gate.Path, host == gate.Host || host == at || strings.HasSuffix(at, "."+host), ssh...)
+		add(next.placed(ctx), next.Host == gate.Host || next.Host == at || strings.HasSuffix(at, "."+next.Host), ssh...)
 	}
 	return places
 }
@@ -180,27 +166,9 @@ func (c *gitLabClient) knownHosts(ctx context.Context, dir string) []string {
 		hosts = append(hosts, c.glabSetting(ctx, bin, dir, "host", ""))
 	}
 	for i, host := range hosts {
-		hosts[i] = cleanGitLabHost(host)
+		hosts[i] = gitLabHostPort(host)
 	}
 	return slices.DeleteFunc(hosts, func(host string) bool { return host == "" })
-}
-
-// glabAddress is what glab, when installed, is told about host: the host and
-// port of its API, and the subfolder GitLab is in; "" for what it does not say.
-func (c *gitLabClient) glabAddress(ctx context.Context, host, dir string) (api, folder string) {
-	bin, err := c.lookPath("glab")
-	if err != nil {
-		return "", ""
-	}
-	api = strings.ToLower(c.glabSetting(ctx, bin, dir, "api_host", host))
-	folder = strings.Trim(c.glabSetting(ctx, bin, dir, "subfolder", host), "/")
-	if u, err := url.Parse("https://" + api); err != nil || u.Host != api || u.User != nil || api == host {
-		api = ""
-	}
-	if u, err := url.Parse("/" + folder); err != nil || u.Path != "/"+folder || strings.Contains(folder, "..") {
-		folder = ""
-	}
-	return api, folder
 }
 
 // sshHost is the host ssh connects to for host, which can be an alias in the

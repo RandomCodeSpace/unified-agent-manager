@@ -417,15 +417,16 @@ rights of the token and its end date. It does not test a Project.
 
 **The address of your GitLab.** UAM reads it from `origin`. Groups in groups, a port
 and a GitLab in a subfolder, such as `https://example.com/gitlab/`, need no setting
-with an `https` origin. An `ssh` origin does not have all of this:
+with an `https` origin. Sign `glab` in with the port:
+`glab auth login --hostname example.com:8443`. An `ssh` origin does not have all of
+this:
 
 - If `ssh` uses another host than the web page, add the web host here. UAM uses it when
   GitLab says that the project has this `ssh` address.
 - If the web page has a port or a subfolder, tell `glab`: `glab config set --global
   api_host example.com:8443 --host example.com`, and `subfolder` in the same way.
 
-This is so for merge requests and merged branches. Pipelines and issues use the address
-of `origin` as it is.
+**Check access** makes UAM read the settings of `glab` again.
 
 ## GitLab links and pipelines
 

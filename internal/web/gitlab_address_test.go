@@ -409,7 +409,7 @@ func TestSubfolderIsFoundWithoutRegardToCase(t *testing.T) {
 	gate, _ := glabOriginFromRemote(t.TempDir(), "https://git.corp.example/GitLab/group/project.git")
 	gate.api = newGitLabClient(nil)
 	tools(map[string]string{"glab config get subfolder --host git.corp.example": "gitlab\n"})(gate.api)
-	if at := gitLabElsewhere(t.Context(), gate); len(at) == 0 || at[0].gate.base != "https://git.corp.example/gitlab" || at[0].gate.Path != "group/project" {
-		t.Fatalf("places = %+v", at)
+	if gate = gate.placed(t.Context()); gate.base != "https://git.corp.example/gitlab" || gate.Path != "group/project" {
+		t.Fatalf("placed = %+v", gate)
 	}
 }

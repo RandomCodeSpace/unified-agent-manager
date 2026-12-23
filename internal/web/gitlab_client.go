@@ -283,7 +283,8 @@ func gitLabValidSHA(sha string) bool {
 }
 
 // gitLabSafeURL keeps an address GitLab returned when it is on the
-// project's web host (gate.Web's scheme and host) or https on the remote's.
+// project's web host (gate.Web's scheme and host), where its API is, or https
+// on the remote's.
 func gitLabSafeURL(gate glabGate, raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil {
@@ -291,6 +292,9 @@ func gitLabSafeURL(gate glabGate, raw string) string {
 	}
 	web, webErr := url.Parse(gate.Web)
 	onWeb := gate.Web != "" && webErr == nil && u.Scheme == web.Scheme && strings.EqualFold(u.Host, web.Host)
+	if base, err := url.Parse(gate.base); err == nil && gate.base != "" {
+		onWeb = onWeb || u.Scheme == base.Scheme && strings.EqualFold(u.Host, base.Host)
+	}
 	if !onWeb && (u.Scheme != "https" || !strings.EqualFold(u.Host, gate.Host)) {
 		return ""
 	}

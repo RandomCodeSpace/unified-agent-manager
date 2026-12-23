@@ -82,6 +82,57 @@ type gitLabClient struct {
 
 	mu    sync.Mutex
 	cache map[string]*gitLabToken
+	sites map[string]glabSite
+}
+
+// glabSite is what glab's configuration says of the GitLab behind a remote:
+// the host it signs in to for it, and where its API is when that is not at the
+// root of https on that host.
+type glabSite struct {
+	host, api, protocol, folder string
+	at                          time.Time
+}
+
+// site reads glab's configuration for host, with the port (":8443") of a web
+// remote, once per gitLabNoAuthBackoff. glab keeps a sign-in by the remote's
+// host and port, or by the host alone when it was made so. Without glab, or
+// before a sign-in, only the host is known.
+func (c *gitLabClient) site(ctx context.Context, host, port, dir string) glabSite {
+	site := glabSite{host: host + port, at: c.now()}
+	bin, err := c.lookPath("glab")
+	if err != nil {
+		return site
+	}
+	c.mu.Lock()
+	known, ok := c.sites[site.host]
+	c.mu.Unlock()
+	if ok && site.at.Sub(known.at) < gitLabNoAuthBackoff {
+		return known
+	}
+	get := func(key, host string) string {
+		out := c.glabSetting(ctx, bin, dir, key, host)
+		if strings.ContainsAny(out, " \t\r\n@?#\\") || strings.Contains(out, "..") {
+			return ""
+		}
+		return out
+	}
+	if port != "" && get("user", site.host) == "" && get("user", host) != "" {
+		site.host = host
+	}
+	site.api, site.protocol, site.folder = strings.ToLower(get("api_host", site.host)), get("api_protocol", site.host), strings.Trim(get("subfolder", site.host), "/")
+	if strings.Contains(site.api, "/") {
+		site.api = ""
+	}
+	if ctx.Err() != nil {
+		return site
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sites == nil {
+		c.sites = make(map[string]glabSite)
+	}
+	c.sites[host+port] = site
+	return site
 }
 
 func newGitLabClient(hosts func() []store.WebGitLabHost) *gitLabClient {
@@ -105,11 +156,20 @@ func gitLabRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// forget drops every resolved token, so changed settings apply at once.
+// forget drops every resolved token, site and kept answer, so changed settings
+// apply at once.
 func (c *gitLabClient) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.cache)
+	clear(c.sites)
+}
+
+// forgetSites has glab's configuration read again, which may have changed.
+func (c *gitLabClient) forgetSites() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.sites)
 }
 
 func (c *gitLabClient) hostList() []store.WebGitLabHost {
@@ -121,6 +181,7 @@ func (c *gitLabClient) hostList() []store.WebGitLabHost {
 
 // hostSetting is host's configured entry, or the default chain.
 func (c *gitLabClient) hostSetting(host string) store.WebGitLabHost {
+	host, _ = splitGitLabHost(host)
 	for _, h := range c.hostList() {
 		if h.Host == host {
 			return h
@@ -129,12 +190,12 @@ func (c *gitLabClient) hostSetting(host string) store.WebGitLabHost {
 	return store.WebGitLabHost{Host: host}
 }
 
-// token is the credential for gate's host: the cached one while fresh, else a new
-// resolve. failed is a token GitLab refused: a newer cached token is
-// returned as is, else the cache is resolved again, rejecting failed in
-// Git Credential Manager first when it came from there.
+// token is the credential for gate's host as glab knows it (glabHost): the
+// cached one while fresh, else a new resolve. failed is a token GitLab refused: a
+// newer cached token is returned as is, else the cache is resolved again,
+// rejecting failed in Git Credential Manager first when it came from there.
 func (c *gitLabClient) token(ctx context.Context, gate glabGate, failed *gitLabToken) (*gitLabToken, error) {
-	host := gate.Host
+	host := gate.glabHost()
 	for {
 		c.mu.Lock()
 		e := c.cache[host]
@@ -188,7 +249,7 @@ func (c *gitLabClient) token(ctx context.Context, gate glabGate, failed *gitLabT
 // resolve walks the credential sources of gate's host: its pinned one, else the
 // chain.
 func (c *gitLabClient) resolve(ctx context.Context, gate glabGate) (*gitLabToken, error) {
-	host := gate.Host
+	host := gate.glabHost()
 	setting := c.hostSetting(host)
 	sources := gitLabAuthChain
 	if s := setting.AuthSource; s != "" && s != "auto" {
@@ -226,11 +287,21 @@ func (c *gitLabClient) resolve(ctx context.Context, gate glabGate) (*gitLabToken
 // GITLAB_HOST instance (gitlab.com when unset), as glab reads it, or a host
 // configured in Settings. Every other source is bound to its host already.
 func (c *gitLabClient) envHost(host string) bool {
-	want := "gitlab.com"
+	host, port := splitGitLabHost(host)
+	want, wantPort := "gitlab.com", ""
 	if raw := c.getenv("GITLAB_HOST"); raw != "" {
-		want = cleanGitLabHost(raw)
+		want, wantPort = splitGitLabHost(gitLabHostPort(raw))
 	}
-	return host == want || slices.ContainsFunc(c.hostList(), func(h store.WebGitLabHost) bool { return h.Host == host })
+	return host == want && (port == "" || wantPort == "" || port == wantPort) ||
+		slices.ContainsFunc(c.hostList(), func(h store.WebGitLabHost) bool { return h.Host == host })
+}
+
+// splitGitLabHost splits the port, with its colon, off a host.
+func splitGitLabHost(host string) (name, port string) {
+	if i := strings.LastIndexByte(host, ':'); i > 0 && strings.Count(host, ":") == 1 {
+		return host[:i], host[i:]
+	}
+	return host, ""
 }
 
 // gitLabTokenVars are the token variables of the service's environment:

@@ -276,7 +276,7 @@ func (m *Manager) shipAccepting(ctx context.Context, id string, merge bool, acce
 	if !git.has("refs/remotes/origin/"+base) && git.err == nil {
 		return SessionSummary{}, newError(http.StatusConflict, "origin has no branch %s to merge into; push it first", base)
 	}
-	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Repo: shipRepo(host, path), Branch: branch, Base: base, State: shipOpening, StateAt: m.now()}
+	ship := &store.WebShip{StartedAt: m.now(), Merge: merge, Repo: m.shipRepo(ctx, dir, remote, path), Branch: branch, Base: base, State: shipOpening, StateAt: m.now()}
 	if merge {
 		ship.AcceptedReview = accept
 	}
@@ -467,14 +467,14 @@ func shipNames(names ...string) error {
 	return nil
 }
 
-// shipRepo names origin's repository for --repo. Without it gh, and glab too,
-// open a fork's request in the repository it was forked from. A GitLab is named
-// with its address: glab takes a path alone for its default host's.
-func shipRepo(host, path string) string {
-	if host == "github.com" {
-		return path
+// shipRepo names origin's repository for --repo, which has path on its host.
+// Without it gh, and glab too, open a fork's request in the repository it was
+// forked from.
+func (m *Manager) shipRepo(ctx context.Context, dir, remote, path string) string {
+	if gate, ok := m.glab.originOf(ctx, dir, remote); ok {
+		return gate.repoArg()
 	}
-	return "https://" + host + "/" + path
+	return path
 }
 
 // shipStartLocked reports why ship may not start in s now, after the slow

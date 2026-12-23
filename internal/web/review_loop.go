@@ -219,7 +219,7 @@ func (m *Manager) reviewRound(ctx context.Context, id, dir string) {
 	}
 	// Only into the default branch: a request aimed elsewhere is not merged.
 	if st.MergeWhenGreen && req.green && !req.draft && req.unresolved == 0 && req.base == originDefaultBranch(ctx, dir) {
-		m.mergeWhenGreen(ctx, id, dir, host == "github.com", shipRepo(host, path), branch, req)
+		m.mergeWhenGreen(ctx, id, dir, host == "github.com", m.shipRepo(ctx, dir, remote, path), branch, req)
 	}
 }
 
@@ -597,7 +597,7 @@ func gitLabRequests(ctx context.Context, gate glabGate, state, branch string, in
 		if is != requestMerged && is != requestClosed {
 			is = requestOpen
 		}
-		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.Host + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.Host)})
+		reqs = append(reqs, &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gitLabSafeURL(gate, mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.glabHost() + "/" + gate.Path, draft: mr.Draft, base: mr.TargetBranch, state: is, glabEnv: gate.client().glabTokenEnv(gate.glabHost())})
 	}
 	return reqs, nil
 }

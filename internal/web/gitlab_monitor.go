@@ -114,6 +114,8 @@ func (m *Manager) recordGitLabCommit(ctx context.Context, taskID, sha, branch st
 	if len(expectedOrigin) > 0 && expectedOrigin[0] != gitLabOriginFingerprint(gate) {
 		return nil
 	}
+	gate.api = m.glab.client()
+	gate = gate.placed(ctx)
 	key := gitLabCommitKey(gate.Host, gate.Path, sha)
 	// Replaying old reflog receipts must preserve both ordering and ownership.
 	cfg, err := m.store.Load()
@@ -946,7 +948,7 @@ func (m *Manager) gitLabRegistrationScope(ctx context.Context, cfg *store.Config
 		_, valid = cfg.Sessions[store.Key(source.provider, rec.TaskID)]
 	}
 	m.mu.Unlock()
-	gate, ok := glabOrigin(ctx, dir)
+	gate, ok := m.glab.origin(ctx, dir)
 	branch, err := glabGit(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if !valid || !ok || err != nil || gate.Host != rec.Host || gate.Path != rec.Path || strings.TrimSpace(branch) != rec.Branch {
 		return newError(http.StatusConflict, "the GitLab investigation scope changed while opening the thread; refresh first")
