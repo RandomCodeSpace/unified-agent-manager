@@ -53,10 +53,13 @@ type DaemonState struct {
 	PublicOrigins []string `json:"public_origins,omitempty"`
 	// LegacyNoAuth detects unsupported insecure daemons written by older
 	// versions. New daemons never set this field.
-	LegacyNoAuth bool      `json:"no_auth,omitempty"`
-	LogHeaders   bool      `json:"log_headers,omitempty"`
-	Version      string    `json:"version"`
-	StartedAt    time.Time `json:"started_at"`
+	LegacyNoAuth bool `json:"no_auth,omitempty"`
+	LogHeaders   bool `json:"log_headers,omitempty"`
+	// NetworkEnv names the proxy and certificate variables the service has,
+	// never their values.
+	NetworkEnv []string  `json:"network_env,omitempty"`
+	Version    string    `json:"version"`
+	StartedAt  time.Time `json:"started_at"`
 }
 
 // URL is the address browsers on this host use (see LocalAddr).
@@ -523,7 +526,7 @@ func runDaemon(cfg DaemonConfig, ready *os.File) error {
 	mgr.setOwnAPI(ln.Addr().String(), origins)
 	state := DaemonState{
 		PID: os.Getpid(), StartTime: daemonruntime.ProcStartTime(os.Getpid()), Listen: ln.Addr().String(),
-		PublicOrigins: origins, LogHeaders: cfg.LogHeaders, Version: cfg.Version, StartedAt: time.Now().UTC(),
+		PublicOrigins: origins, LogHeaders: cfg.LogHeaders, NetworkEnv: daemonruntime.NetworkEnvSet(), Version: cfg.Version, StartedAt: time.Now().UTC(),
 	}
 	if err := writeStateFile(dir, state); err != nil {
 		_ = mgr.Shutdown(context.Background())

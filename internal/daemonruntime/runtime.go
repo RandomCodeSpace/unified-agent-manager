@@ -88,6 +88,20 @@ func ProcStartTime(pid int) int64 { return procStartTime(pid) }
 // relative value means "relative to where uam web was started".
 var PathEnv = []string{"UAM_SESSION_DIR", "UAM_CONFIG_DIR", "UAM_CACHE_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"}
 
+// NetworkEnv lists the environment variables that say how to reach the
+// network: the proxies, and the certificates to trust. A proxy address can
+// hold a password, so only the names may be shown or logged.
+var NetworkEnv = []string{
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+	"http_proxy", "https_proxy", "no_proxy", "all_proxy",
+	"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+}
+
+// NetworkEnvSet names the variables of NetworkEnv this process has.
+func NetworkEnvSet() []string {
+	return slices.DeleteFunc(slices.Clone(NetworkEnv), func(name string) bool { return os.Getenv(name) == "" })
+}
+
 // WorkDir is the directory the web daemon and its provider runtimes run in:
 // the user's home, which outlives any checkout the service was started
 // from, else the root directory.
