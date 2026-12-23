@@ -14,6 +14,7 @@ import { PanelSection } from '../ui/panel';
 import { Tip } from '../ui/tooltip';
 import { clock, rowSummary, useScope, type Seek } from '../Subagents';
 import { useTranscript } from './useTranscript';
+import { WaitingMessages } from './waiting';
 
 /**
  * One subagent's transcript as a conversation, in the Conversation pane (DESIGN.md subagent view):
@@ -183,6 +184,7 @@ export function AgentTranscriptView({
         </p>
       )}
       {body}
+      {live && !detail.agent?.after && <WaitingMessages subagent={subagent} items={items} spawner={spawner} />}
       {(outcome || parentNotice) && (
         <PanelSection
           label={subagent.status === 'failed' ? 'Error' : 'Result'}
