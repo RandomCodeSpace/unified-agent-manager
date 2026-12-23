@@ -284,10 +284,10 @@ Mac) does the other. The arrow beside Send opens a menu with both.
 
 ## Paused queue
 
-UAM pauses the queue after a stop, a failure, a closed conversation or a problem
-with saving or sending a message. After a restart of UAM, the queue is paused only
-when the turn is [[guide/running-the-service#Resume interrupted turns|not
-continued]].
+UAM pauses the queue after a stop, a **Deny** that ends the turn, a failure, a
+closed conversation or a problem with saving or sending a message. After a restart of
+UAM, the queue is paused only when the turn is
+[[guide/running-the-service#Resume interrupted turns|not continued]].
 
 1. Look at what already ran, and at the first waiting message.
 2. Correct the problem with the account, the model or the session. Remove the

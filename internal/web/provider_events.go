@@ -313,8 +313,13 @@ func (m *Manager) applyTurnLocked(s *webSession, turn agentapi.Turn) {
 		// A stop that lost the race to the turn's end must not explain a
 		// later one.
 		s.stopReason, s.stopBy = "", ""
-		// The whole turn is over, steers included: the queue may go on.
-		m.kickDrainLocked(s)
+		// The whole turn is over, steers included: the queue may go on, unless
+		// the owner's Deny ended the turn (letsQueueGoOn).
+		if s.endingDenial() != nil {
+			m.pauseQueueLocked(s)
+		} else {
+			m.kickDrainLocked(s)
+		}
 		s.retries = 0
 	case agentapi.TurnCancelled:
 		code, detail := s.stopCause(turn.Reason)

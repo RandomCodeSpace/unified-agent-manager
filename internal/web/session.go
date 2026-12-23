@@ -619,7 +619,8 @@ type interaction struct {
 	autoRetried bool
 	// shipped is set when the owner's Ship allowed it (ship.go).
 	shipped bool
-	// ownerDenied is set once the owner denied this permission request.
+	// ownerDenied is set while the owner's Deny of this permission request is
+	// given, and stays once it is.
 	ownerDenied bool
 	// told is set once the creator of a started Thread was told the owner
 	// has this request (childAskLocked).

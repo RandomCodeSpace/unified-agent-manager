@@ -149,6 +149,32 @@ test('After this turn: a queued message is sent when the turn ends; a stop or a 
   expect(sent('queued then cleared')).toBe(false);
 });
 
+test('a Deny that ends the turn pauses the queue as Stop does; Resume sends the waiting message', async ({
+  page,
+  project,
+  model,
+  workdir,
+}) => {
+  heldTurn(model, workdir, 'run the denied turn', 'call_denied', { content: 'Never reached.' });
+  model.reply('queued behind a deny', 'Went on after Resume.');
+  const sent = () => model.served().some((s) => s.fixture === 'reply queued behind a deny');
+  await startThread(page, project, 'run the denied turn');
+  const conv = conversation(page);
+  await expect(allow(page)).toBeVisible();
+  await sendAfterThisTurn(page, 'queued behind a deny');
+  await expect(page.getByText('1 waiting')).toBeVisible();
+
+  await conv.getByRole('group', { name: 'Write file' }).getByRole('button', { name: 'Deny' }).click();
+  await expect(threadState(page, 'Stopped').getByText('Stopped by you')).toBeVisible();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 waiting')).toBeVisible();
+  expect(sent()).toBe(false);
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(conv.getByText('Went on after Resume.')).toBeVisible();
+  await expect(page.getByText('1 waiting')).toHaveCount(0);
+  await expect(threadState(page, 'Finished')).toBeVisible();
+});
+
 test('Send now takes a waiting message into the running turn, whose background subagent and its command go on', async ({
   page,
   project,
