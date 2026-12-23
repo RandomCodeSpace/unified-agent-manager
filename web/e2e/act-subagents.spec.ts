@@ -193,9 +193,12 @@ test('stopping a subagent ends its running tool call, and the Thread is finished
   await agentRow(page, 'napper', 'running').click();
   const transcript = page.getByRole('region', { name: /^Transcript of / });
   // Its live line opens the steps so far, the running call among them; closed again, the end line opens the same list.
+  // The live line names the running call too, a moment later, so the step is the button that is not the line.
   const live = transcript.locator('[data-live-line]');
   await live.click();
-  await expect(transcript.getByRole('button', { name: /^Running sleep 90\b/ })).toBeVisible();
+  await expect(
+    transcript.getByRole('button', { name: /^Running sleep 90\b/ }).and(page.locator(':not([data-live-line])')),
+  ).toBeVisible();
   await live.click();
   await expect(live).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: 'Stop subagent napper' }).click();
