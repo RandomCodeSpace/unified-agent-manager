@@ -263,10 +263,23 @@ func (s *webSession) uncheckedLocked() bool {
 	return slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.Unchecked })
 }
 
+// keptMessage is the message that goes in place of a continuation that waits
+// to start, as it is in the queue now; nil for none. The caller holds mu.
+func (s *webSession) keptMessage() *sentPrompt {
+	r := s.waitingResume()
+	if r == nil || !r.sentLeads() {
+		return nil
+	}
+	p := *r.sent
+	p.QueuedPrompt = s.queue[1]
+	return &p
+}
+
 // savedSentPrompt is the message to save with s: the one on its way, or one a
-// stop left undecided.
+// stop left undecided. One that waits to start in place of a continuation is
+// decided again by the next start (resend).
 func (s *webSession) savedSentPrompt() *sentPrompt {
-	p := cmp.Or(s.sent, s.unconfirmed)
+	p := cmp.Or(s.sent, s.unconfirmed, s.keptMessage())
 	if p == nil {
 		return nil
 	}

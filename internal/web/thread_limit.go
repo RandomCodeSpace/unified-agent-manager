@@ -166,7 +166,7 @@ func (m *Manager) awaitsRestartLocked(s *webSession) bool {
 // nothing in its queue that a restart of uam would lose or pause. The caller
 // holds mu.
 func (m *Manager) onlyWaitsLocked(s *webSession) bool {
-	if !m.waitsLocked(s) || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits || q.From != nil && q.From.Reply }) {
+	if !m.waitsLocked(s) || slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return !q.Waits && !s.queuePaused || q.From != nil && q.From.Reply }) {
 		return false
 	}
 	// What else would keep it from being put away?

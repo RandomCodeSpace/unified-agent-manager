@@ -28,11 +28,13 @@ func (s *webSession) savedQueue() []QueuedPrompt {
 	if h := s.queueSending; h != nil && !isPeerRequest(h.RequestID) && !slices.ContainsFunc(s.commandSubmissions, func(sub Submission) bool { return sub.RequestID == h.RequestID }) {
 		queue = append(queue, *h)
 	}
+	kept := s.keptMessage()
 	for _, q := range append(queue, s.queue...) {
 		// A spec step uam queued by itself is not kept: it was planned
 		// against a turn a restart ends. A continuation has its own mark
-		// (queueResumeLocked), and a reply ends with its message.
-		if (q.From == nil || q.Waits && !q.From.Reply) && q.spec == nil && q.resume == nil {
+		// (queueResumeLocked), as the message has that goes with one, and a
+		// reply ends with its message.
+		if (q.From == nil || q.Waits && !q.From.Reply) && q.spec == nil && q.resume == nil && (kept == nil || q.RequestID != kept.RequestID) {
 			out = append(out, q)
 		}
 	}
