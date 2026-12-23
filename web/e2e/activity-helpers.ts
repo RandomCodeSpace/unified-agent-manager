@@ -44,6 +44,15 @@ export const spawn = (
 ): Call[] => [
   { id, name: 'uam_create_task', arguments: { project: projectId, prompt, name, worktree: false, ...more } },
 ];
+/** Starts the Thread the model's uam_create_task call asks for, on its launch card. */
+export async function startLaunched(page: Page) {
+  const launch = page.getByRole('group', { name: /^Start a new thread in project / });
+  await launch.getByRole('radio', { name: 'Start thread' }).check();
+  const answer = page.getByRole('button', { name: 'Answer', exact: true });
+  await answer.click();
+  await expect(answer).toBeHidden();
+}
+
 /** The sidebar row of the Thread named `name` in the test's own Project. */
 export const row = (page: Page, projectName: string, name: string) =>
   page
@@ -92,6 +101,6 @@ export const agentsSection = (page: Page) =>
 export const agentRow = (page: Page, name: string, status: string | RegExp = /\w+/) =>
   agentsSection(page).getByRole('button', {
     name: new RegExp(
-      `^${name}, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}\\. Show it$`,
+      `^${name} ?(?: .*)?, ${typeof status === 'string' ? status : `(?:${status.source.replace(/^\^|\$$/g, '')})`}\\. Show it$`,
     ),
   });

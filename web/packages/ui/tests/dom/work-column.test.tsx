@@ -95,7 +95,7 @@ const rowNames = () =>
 test('Todos: the count in the head, the row the work is at first in ink at 600, then the open and blocked rows, the done ones folded', async () => {
   const user = userEvent.setup();
   render(draw(withTodos(listOf(rows()))));
-  expect(head().textContent).toBe('Todos1 of 4');
+  expect(head().textContent).toBe('Todos 1 of 4');
   expect(rowNames()).toEqual(['Build the index page', 'Build the about page', 'Sign in to the registry']);
   const now = screen.getByRole('button', {
     name: /^Build the index page ?, now, by Index page writer\. Show its detail$/,
@@ -151,7 +151,7 @@ test('a native plan names the list "Plan" while it runs', async () => {
       }),
     ),
   );
-  expect(head().textContent).toBe('Plan1 of 4');
+  expect(head().textContent).toBe('Plan 1 of 4');
   await user.click(screen.getByRole('button', { name: /^Build the about page/ }));
   expect(
     within(await screen.findByRole('dialog', { name: 'Plan' })).getByRole('heading', { name: 'Plan' }),
@@ -251,7 +251,7 @@ test('a closed Thread shows the last list uam kept; History, among the earlier t
   });
   render(draw(closed, todoHistory));
   // With no conversation open the list is not known: the column reads the last one uam kept, once.
-  await waitFor(() => expect(head().textContent).toBe('Todos1 of 3'));
+  await waitFor(() => expect(head().textContent).toBe('Todos 1 of 3'));
   expect(todoHistory).toHaveBeenCalledTimes(1);
   // Idle, no row is the one the work is at.
   expect(screen.queryByRole('button', { name: /, now/ })).toBeNull();
@@ -542,14 +542,16 @@ test('Changes shows at most eight files, then how many more; the head opens Chan
     />,
   );
   const section = within(screen.getByRole('region', { name: 'Changes' }));
-  expect(section.getByRole('button', { name: 'Open changes, 12 files' }).textContent).toBe('Changes+66 −6');
+  expect(section.getByRole('button', { name: /^Changes .*12 files\. Show them$/ }).textContent).toBe(
+    'Changes +66 −6. 12 files. Show them',
+  );
   expect(section.getAllByRole('button', { name: /^src\// })).toHaveLength(8);
   // A side with no lines is left out.
   const chip = section.getByRole('button', { name: /^src\/f0\.ts/ }).querySelector('[data-row-file]')!;
   expect([chip.firstElementChild?.textContent, chip.getAttribute('title')]).toEqual(['f0.ts', 'src/f0.ts']);
   await user.click(section.getByRole('button', { name: /^src\/f3\.ts/ }));
   await user.click(section.getByRole('button', { name: '4 more files' }));
-  await user.click(section.getByRole('button', { name: 'Open changes, 12 files' }));
+  await user.click(section.getByRole('button', { name: /^Changes .*12 files\. Show them$/ }));
   expect(opened).toEqual(['src/f3.ts', undefined, undefined]);
 });
 
@@ -558,14 +560,16 @@ test('Agents: running first, failed next with its reason, the finished ones fold
   const { user } = await openTask('t8');
   const agents = within(await screen.findByRole('region', { name: /^Agents/ }));
   const head = agents.getByRole('button', { name: /Show the subagents$/ });
-  expect(head.textContent).toBe('Agents3 running');
-  const names = agents.getAllByRole('button', { name: /Show it$/ }).map((b) => b.getAttribute('aria-label'));
-  expect(names).toEqual([
-    'Survey templates for missing alt text and labels, running. Show it',
-    'Check contrast of the theme tokens, running. Show it',
-    'Verify store callers, running. Show it',
-    'Run the accessibility linter, failed. Show it',
-  ]);
+  expect(head.textContent).toBe('Agents 3 running. Show the subagents');
+  const names = agents.getAllByRole('button', { name: /Show it$/ }).map((b) => b.textContent);
+  expect(names).toHaveLength(4);
+  for (const [i, name] of [
+    /^Survey templates for missing alt text and labels .*, running\. Show it$/,
+    /^Check contrast of the theme tokens .*, running\. Show it$/,
+    /^Verify store callers .*, running\. Show it$/,
+    /^Run the accessibility linter .*, failed\. Show it$/,
+  ].entries())
+    expect(names[i]).toMatch(name);
   expect(agents.getByText('axe-core is not installed in this project.')).toBeTruthy();
   expect(agents.getByRole('button', { name: '1 finished' }).getAttribute('aria-expanded')).toBe('false');
   await user.click(agents.getByRole('button', { name: /^Verify store callers/ }));
@@ -580,7 +584,7 @@ test("a background command opens its output, and the count line opens the column
   const work = await openWork(user, /^Agents, /);
   const sheet = await screen.findByRole('dialog', { name: 'Work' });
   await user.click(
-    work.getByRole('button', { name: /^Background command Repeat the redraw tests, running: show its output$/ }),
+    work.getByRole('button', { name: /^Repeat the redraw tests .*background command, running\. Show its output$/ }),
   );
   // A row that opens a panel closes the sheet.
   await waitFor(() => expect(sheet.isConnected).toBe(false));
@@ -653,18 +657,19 @@ test("on a narrow window a press in a reader the column's sheet opened keeps the
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Work' })).toBeNull());
 });
 
-test("a subagent's row in the column is described by its line: what it does or needs, or its error; a finished one is its name and time", async () => {
+test("a subagent's row in the column is named by its words: its name, what it does or needs, or its error, and no running clock; a finished one is its name and time", async () => {
   wide();
   const { user } = await openTask('t8');
   const agents = within(await screen.findByRole('region', { name: 'Agents' }));
-  const failed = agents.getByRole('button', { name: /^Run the accessibility linter, failed/ });
-  const described = (row: HTMLElement) => document.getElementById(row.getAttribute('aria-describedby')!)?.textContent;
-  expect(described(failed)).toBe('axe-core is not installed in this project.');
-  const running = agents.getByRole('button', { name: /^Survey templates for missing alt text and labels, running/ });
-  expect(described(running)).toBeTruthy();
+  agents.getByRole('button', {
+    name: /^Run the accessibility linter axe-core is not installed in this project\. .*, failed\. Show it$/,
+  });
+  const running = agents.getByRole('button', {
+    name: /^Survey templates for missing alt text and labels \D+, running\. Show it$/,
+  });
+  expect(running.querySelector('[aria-hidden="true"]:not(svg, svg *)')?.textContent).toMatch(/\d+s$/);
   await user.click(agents.getByRole('button', { name: '1 finished' }));
   const finished = agents.getByRole('button', { name: /, finished\. Show it$/ });
-  expect(finished.hasAttribute('aria-describedby')).toBe(false);
   expect(finished.querySelectorAll('.text-meta')).toHaveLength(0);
 });
 
@@ -708,7 +713,7 @@ describe('a folder without git', () => {
       noGit(read as () => Promise<TurnEvidence>);
       wide();
       const { user } = await openTask('t20');
-      const row = await screen.findByRole('button', { name: `${words}. Show the evidence` });
+      const row = await screen.findByRole('button', { name: new RegExp(`^${words}.*Show the evidence$`) });
       await user.click(row);
       expect(await screen.findByRole('complementary', { name: 'Changes' })).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Close changes' }));
@@ -847,7 +852,7 @@ describe("the todos link in a turn's details", () => {
     await user.click(link);
     const sheet = await screen.findByRole('dialog', { name: 'Work' });
     const todos = within(within(sheet).getByRole('region', { name: 'Todos' }));
-    expect(todos.getByRole('heading').textContent).toBe('Todos3 of 6');
+    expect(todos.getByRole('heading').textContent).toBe('Todos 3 of 6');
     await waitFor(() => expect(document.activeElement).toBe(todos.getAllByRole('button')[0]));
     expect(todos.queryByRole('button', { name: /^Earlier turns/ })).toBeNull();
   });

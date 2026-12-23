@@ -413,7 +413,6 @@ export function AsideChip({
         data-aside-chip=""
         aria-haspopup="dialog"
         aria-expanded={!!at?.open}
-        aria-label={`${count(n)} in this turn${waiting ? ', one waiting for its answer' : ''}`}
         className="flex gap-1 text-stamp font-normal text-muted max-sm:px-1 aria-expanded:bg-fill-strong aria-expanded:text-ink [&_svg]:size-3"
         onClick={(e) =>
           setAt({ open: true, phone: window.matchMedia(PHONE).matches, anchor: e.currentTarget, lift: e.currentTarget })
@@ -424,8 +423,10 @@ export function AsideChip({
         ) : (
           <MessageCircleQuestion aria-hidden="true" className="size-3" />
         )}
-        <span className="font-medium max-sm:hidden">btw</span>
-        <span className="tabular-nums">{n}</span>
+        <span className="font-medium max-sm:hidden">btw</span> <span className="tabular-nums">{n}</span>
+        <span className="sr-only">
+          {` ${n === 1 ? 'aside' : 'asides'} in this turn${waiting ? ', one waiting for its answer' : ''}`}
+        </span>
       </Button>
       {at && (
         <AsideReader

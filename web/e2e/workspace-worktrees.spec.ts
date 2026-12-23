@@ -16,7 +16,7 @@ async function settle(page: Page) {
 /** Settles a Thread with nothing unsaved. The menu says "Settle…" until the page knows of the last commit. */
 async function settleClean(page: Page) {
   await page.getByRole('button', { name: 'Thread actions' }).click();
-  await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Settle\b/ }).click();
 }
 
 test("a Thread in a new worktree works on its own uam/ branch, and the Project folder's branch is untouched", async ({
@@ -47,14 +47,14 @@ test("a Thread in a new worktree works on its own uam/ branch, and the Project f
   const chip = page.getByRole('button', { name: `Worktree from main, branch ${tree.branch}`, exact: true });
   await expect(chip).toBeVisible();
   await expect(chip).toHaveText(tree.branch);
-  await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
+  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
   const files = page
     .getByRole('complementary', { name: 'Changes' })
     .getByRole('navigation', { name: 'Changed files' })
     .getByRole('button');
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName(/^Go to b\.txt/);
-  await expect(files.nth(1)).toHaveAccessibleName(/^Go to where\.txt/);
+  await expect(files.nth(0)).toHaveAccessibleName(/^b\.txt /);
+  await expect(files.nth(1)).toHaveAccessibleName(/^where\.txt /);
 });
 
 test('a long first message names the branch and its folder by its key words; one in another alphabet gets the name the Utility model writes', async ({

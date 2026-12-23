@@ -69,10 +69,18 @@ async function usable(page: Page, root: Locator): Promise<number> {
   return edges.length;
 }
 
-/** Holds a whole screen to that, and to what axe-core calls serious or critical. */
+/** Holds a whole screen to that, and to what axe-core finds in it. */
 async function accessible(page: Page, root: Locator) {
   expect(await usable(page, root), 'controls that forced colours take the look of').toBeGreaterThan(0);
-  expect(await axeFaults(page), 'axe-core, serious or critical').toEqual([]);
+  await passesAxe(page);
+}
+
+/** Axe-core finds nothing in the page, light and dark. */
+async function passesAxe(page: Page) {
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme });
+    expect(await axeFaults(page), `axe-core, ${colorScheme}`).toEqual([]);
+  }
 }
 
 const question = {
@@ -105,7 +113,7 @@ async function threadWithChanges(
   await startThread(page, project, 'edit the readme');
   await conversation(page).getByRole('button', { name: 'Allow once' }).click();
   await expect(threadState(page, 'Finished')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^(Open changes, 1 file|Changes, .*1 file)/ }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Changes.*1 file/ }).first()).toBeVisible();
 }
 
 test.describe('to a finger', () => {

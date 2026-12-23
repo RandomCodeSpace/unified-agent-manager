@@ -47,47 +47,41 @@ export function FileRow({
     f.committed && (f.committed === 'committed' ? 'Committed' : 'Partly committed'),
     f.session_tracked && 'Session tracking',
   ].filter(Boolean);
-  // The row's name says all the row shows: the label stands in for its content.
-  const label = [
-    `Go to ${f.path}`,
-    changeCounts(f),
-    f.status,
-    risk?.label,
-    ...notes,
-    comments > 0 && `${comments} ${comments === 1 ? 'comment' : 'comments'}`,
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const { dir, name } = splitPath(f.path);
   return (
     <li className="flex items-center">
       <button
         type="button"
         data-change-file={f.path}
         aria-current={current || undefined}
-        aria-label={label}
         title={f.path}
         className={cn(rowClass, 'min-h-8 flex-1 pointer-coarse:min-h-11')}
         onClick={onOpen}
       >
         <StatusLetter status={f.status} />
         <span className={cn('min-w-0 truncate', viewed === 'viewed' ? 'text-muted' : 'font-medium text-ink')}>
-          {splitPath(f.path).name}
-        </span>
+          {name}
+        </span>{' '}
         {risk && (
           <span className="inline-flex shrink-0 items-center gap-1 text-meta text-warning" title={risk.detail}>
             <ShieldAlert aria-hidden="true" className="size-3" />
             {risk.label}
           </span>
-        )}
+        )}{' '}
         {/* The notes give way before the name does. */}
-        <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes.join(' · ')}</span>
+        <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-muted">{notes.join(' · ')}</span>{' '}
         {comments > 0 && (
           <span className="inline-flex shrink-0 items-center gap-1 text-meta font-medium text-file-link tabular-nums">
             <MessageSquare aria-hidden="true" className="size-3" />
             {comments}
+            <span className="sr-only">{comments === 1 ? 'comment' : 'comments'}</span>
           </span>
-        )}
+        )}{' '}
         <Counts file={f} />
+        <span className="sr-only">
+          , {f.status}
+          {dir && `, in ${dir}`}
+        </span>
       </button>
       <span className="flex size-8 shrink-0 items-center justify-center pointer-coarse:size-11">
         <Checkbox aria-label={`Viewed ${f.path}`} checked={viewed === 'viewed'} onCheckedChange={onViewed} />

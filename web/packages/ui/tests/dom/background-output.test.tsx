@@ -28,7 +28,7 @@ async function agents(user: User) {
 
 async function openOutput(user: User, task: string, command: string) {
   await user.click(
-    (await agents(user)).getByRole('button', { name: new RegExp(`^Background command ${task}, .*show its output$`) }),
+    (await agents(user)).getByRole('button', { name: new RegExp(`^${task} .*background command, .*Show its output$`) }),
   );
   return within(await screen.findByRole('region', { name: `Output of ${command}` }));
 }
@@ -42,10 +42,10 @@ test('only a command whose output can be read opens it; a snapshot without the f
   expect(section.queryByRole('button', { name: /Lint the web package/ })).toBeNull();
   // The other two carry no field, as from an older server.
   expect(
-    section.getByRole('button', { name: 'Background command Repeat the redraw tests, running: show its output' }),
+    section.getByRole('button', { name: /^Repeat the redraw tests .*background command, running\. Show its output$/ }),
   ).toBeTruthy();
   expect(
-    section.getByRole('button', { name: 'Background command Serve the docs preview, finished: show its output' }),
+    section.getByRole('button', { name: /^Serve the docs preview .*background command, finished\. Show its output$/ }),
   ).toBeTruthy();
 });
 

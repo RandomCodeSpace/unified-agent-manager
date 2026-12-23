@@ -37,13 +37,13 @@ test('the files the agent creates and edits are counted and listed in Changes, w
   expect(fs.readFileSync(path.join(workdir, 'notes.txt'), 'utf8')).toBe('first line\nsecond line\n');
   expect(fs.readFileSync(path.join(workdir, 'README.md'), 'utf8')).toBe('# Edited fixture\n');
 
-  const open = page.getByRole('button', { name: /^Open changes, 2 files/ });
+  const open = page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ });
   await open.click();
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName('Go to README.md, +1 −1, modified');
-  await expect(files.nth(1)).toHaveAccessibleName('Go to notes.txt, +2, untracked');
+  await expect(files.nth(0)).toHaveAccessibleName(/^README\.md \+1 −1 ?, modified$/);
+  await expect(files.nth(1)).toHaveAccessibleName(/^notes\.txt \+2 ?, untracked$/);
 
   const readme = panel.getByRole('region', { name: 'README.md' });
   await files.nth(0).click();
@@ -87,7 +87,7 @@ test('a file the agent writes through a link is counted and listed in Changes', 
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(fs.readFileSync(path.join(workdir, 'README.md'), 'utf8')).toBe('# Edited fixture\n');
 
-    await page.getByRole('button', { name: /^Open changes, 1 file/ }).click();
+    await page.getByRole('button', { name: /^Changes .*1 file ?\. Show them$/ }).click();
     const panel = await changesPanel(page);
     const readme = panel.getByRole('region', { name: 'README.md' });
     await expect(readme.getByRole('row', { name: /\+ # Edited fixture$/ })).toBeVisible();

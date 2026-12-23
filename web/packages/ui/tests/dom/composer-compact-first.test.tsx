@@ -84,11 +84,10 @@ test('the menu names Compact first and Send without compacting; the second skips
   await fill(user, composer(), 'the whole conversation');
   const menu = await openMenu(user, 'More send options');
   const items = menu.getAllByRole('menuitem');
-  expect(items.map((it) => it.getAttribute('aria-label') ?? it.textContent)).toEqual([
+  expect(items.map((it) => it.textContent)).toEqual([
     'Compact first↵',
-    'Send without compacting',
+    'Send without compacting Sends the whole conversation again',
   ]);
-  expect(items[1].textContent).toContain('Sends the whole conversation again');
   await user.click(items[1]);
   await waitFor(() => expect(promptBodies(mock)).toHaveLength(1));
   expect(promptBodies(mock)[0]).toMatchObject({ text: 'the whole conversation', mode: 'send' });

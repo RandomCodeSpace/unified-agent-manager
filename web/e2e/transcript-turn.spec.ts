@@ -190,7 +190,7 @@ test("a background command's output opens in the Command output panel, and Jump 
   await startYoloThread(page, project, 'count in the background');
   const conv = conversation(page);
   await expect(conv.getByText('Started the count.')).toBeVisible();
-  await page.getByRole('button', { name: 'Background command Count to 5000, running: show its output' }).click();
+  await page.getByRole('button', { name: /^Count to 5000 .*background command, running\. Show its output$/ }).click();
   const panel = page
     .getByRole('complementary', { name: 'Command output' })
     .or(page.getByRole('dialog', { name: 'Command output' }));
@@ -263,7 +263,7 @@ test("Finish evidence: Changes opens with the checks, the claims and what nothin
   await expect(threadState(page, 'Finished')).toBeVisible();
 
   // The work column says how the checks went; the row opens Changes, where the evidence is.
-  await page.getByRole('button', { name: /^Checks failed\. Show the evidence$/ }).click();
+  await page.getByRole('button', { name: /^Checks failed .*Show the evidence$/ }).click();
   const card = page.getByRole('region', { name: 'Finished — check the evidence' });
   await expect(card).toContainText('2 claims not verified');
   const rows = card.getByRole('listitem');

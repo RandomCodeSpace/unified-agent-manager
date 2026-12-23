@@ -160,8 +160,8 @@ describe('settling or archiving with unsaved git work', () => {
     await screen.findByRole('region', { name: 'Conversation' });
     await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
     const menu = within(await screen.findByRole('menu'));
-    expect(menu.getByRole('menuitem', { name: 'Settle…' })).toBeTruthy();
-    await user.click(menu.getByRole('menuitem', { name: 'Archive' }));
+    expect(menu.getByRole('menuitem', { name: /^Settle…/ })).toBeTruthy();
+    await user.click(menu.getByRole('menuitem', { name: /^Archive\b/ }));
     const guard = within(await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' }));
     expect(screen.queryByRole('alertdialog', { name: 'Archive this thread?' })).toBeNull();
     await user.click(guard.getByRole('button', { name: 'Open Changes' }));
@@ -175,7 +175,7 @@ describe('settling or archiving with unsaved git work', () => {
     const check = vi.spyOn(api, 'archiveCheck');
     const stage = vi.spyOn(api, 'stage');
     await user.click(await screen.findByRole('button', { name: 'Thread actions' }));
-    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Archive' }));
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /^Archive\b/ }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Archive with unsaved work?' });
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
     expect(check.mock.calls).toEqual([['t3']]);
@@ -205,7 +205,7 @@ describe('settling or archiving with unsaved git work', () => {
       .mockImplementation(real);
     const trigger = await screen.findByRole('button', { name: 'Thread actions' });
     await user.click(trigger);
-    const archive = within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Archive' });
+    const archive = within(await screen.findByRole('menu')).getByRole('menuitem', { name: /^Archive\b/ });
     // Floating UI measures the element a popover hangs from.
     const measured = vi.spyOn(trigger, 'getBoundingClientRect');
     await user.click(archive);

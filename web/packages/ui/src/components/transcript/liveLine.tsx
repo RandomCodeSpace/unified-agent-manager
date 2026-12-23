@@ -106,13 +106,18 @@ export const LiveLine = forwardRef<
       ) : (
         <StepDots />
       )}
-      <span className={cn('shrink-0', attention ? 'text-attention' : 'text-activity')}>{verb}</span>
+      <span className={cn('shrink-0', attention ? 'text-attention' : 'text-activity')}>{verb}</span>{' '}
       {now?.detail && (
         <span title={now.detail} className={cn('min-w-0 truncate text-body', now.mono && 'font-mono text-code-sm')}>
           {now.detail}
         </span>
       )}
-      {clock && <span className="shrink-0 tabular-nums text-muted">{clock}</span>}
+      {clock && (
+        // Out of the button's name: a screen reader would read the button in focus again each second.
+        <span aria-hidden={!!onToggle || undefined} className="shrink-0 tabular-nums text-muted">
+          {clock}
+        </span>
+      )}
     </>
   );
   const className =
@@ -131,11 +136,11 @@ export const LiveLine = forwardRef<
       data-turn-steps=""
       aria-expanded={open}
       aria-controls={controls}
-      aria-label={`${[verb, now?.detail, clock].filter(Boolean).join(' ')}. Show the steps so far`}
-      className={cn(className, '-mx-1 rounded-sm px-1 text-left hover:bg-fill')}
+      className={cn(className, 'relative -mx-1 rounded-sm px-1 text-left hover:bg-fill')}
       onClick={onToggle}
     >
       {body}
+      <span className="sr-only">. Show the steps so far</span>
     </button>
   );
 });

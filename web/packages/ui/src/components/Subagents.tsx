@@ -1,13 +1,5 @@
 import { useApi } from '../ApiContext';
-import {
-  awaitsUser,
-  isSubagentCall,
-  subagentSummary,
-  duration,
-  formatMs,
-  toolLabel,
-  uamCallText,
-} from '../lib/transcript';
+import { awaitsUser, isSubagentCall, subagentSummary, duration, formatMs, toolLabel } from '../lib/transcript';
 import { Check, ChevronRight, CornerDownRight, Diamond, Layers, Minus, Terminal, Workflow, X } from 'lucide-react';
 import {
   createContext,
@@ -59,7 +51,7 @@ import {
   type SubagentCounts,
 } from '../lib/subagents';
 import type { AgentTranscript } from '../state';
-import { Num, StepDots, SubagentIdleIcon, clockTime, useApp, useSecond } from './common';
+import { Num, StepDots, SubagentIdleIcon, WordGap, clockTime, useApp, useSecond } from './common';
 import { SubagentRetry } from './StatusLine';
 import { Blocks } from './ui/blocks';
 import { Button, rowClass } from './ui/button';
@@ -488,7 +480,7 @@ export function SubagentTag({
       <span
         role="button"
         tabIndex={0}
-        aria-label={`Open subagent ${name}`}
+        title={`Open the subagent ${name}`}
         onClick={() => show(id)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -516,7 +508,7 @@ export function SubagentTag({
   return (
     <button
       type="button"
-      aria-label={`Open subagent ${name}`}
+      title={`Open the subagent ${name}`}
       onClick={() => show(id)}
       className={cn(
         "relative -mx-0.5 inline-flex min-w-0 items-center gap-1 rounded-sm px-0.5 after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] hover:bg-fill-hover active:bg-fill-strong pointer-coarse:after:-inset-x-4 pointer-coarse:after:-inset-y-3",
@@ -608,7 +600,11 @@ export function Took({
   // A running clock counts whole seconds, as the strip's live line does (`liveClock`): the two agree on one command.
   if (running && s.started_at) text = formatMs(Math.floor(Math.max(0, now - ms(s.started_at)) / 1000) * 1000);
   return (
-    <span className={cn('shrink-0 text-meta tabular-nums', running ? 'text-activity' : 'text-muted', className)}>
+    // A running clock is out of its row's name: a screen reader would read the row in focus again each second.
+    <span
+      aria-hidden={running || undefined}
+      className={cn('shrink-0 text-meta tabular-nums', running ? 'text-activity' : 'text-muted', className)}
+    >
       {text ?? ''}
     </span>
   );
@@ -714,7 +710,6 @@ export const SubagentRow = memo(function SubagentRow({
         type="button"
         data-subagent-toggle=""
         data-index-row=""
-        aria-label={`${name}${own ? ` (${own})` : ''}${s.background ? ' in the background' : ''}, ${STATUS_WORD[s.status]}${runs ? `, ${runs}` : ''}${text ? `: ${s.status === 'running' ? uamCallText(text) : text}` : ''}`}
         aria-haspopup={onOpen ? 'dialog' : undefined}
         aria-expanded={onOpen ? open : undefined}
         className={cn(
@@ -731,12 +726,14 @@ export const SubagentRow = memo(function SubagentRow({
         {!!place && <PlaceMark place={place} />}
         <span
           className={cn(
-            'min-w-0 truncate',
+            // `relative`: the hidden words after a cut name stay inside it.
+            'relative min-w-0 truncate',
             'text-ink',
             text ? 'max-w-[45%] shrink-0 max-sm:max-w-none max-sm:flex-1' : 'flex-1',
           )}
         >
           {name}
+          <WordGap />
           {own && (
             <span translate="no" className="ml-1.5 font-mono text-code-sm text-muted">
               {own}
@@ -745,9 +742,10 @@ export const SubagentRow = memo(function SubagentRow({
           {s.background && (
             <span title="In the background" className="ml-1.5 inline-flex align-middle text-muted">
               <Layers aria-hidden="true" className="size-3" />
+              <span className="sr-only"> in the background</span>
             </span>
           )}
-        </span>
+        </span>{' '}
         {text && (
           <span
             className={cn(
@@ -759,11 +757,19 @@ export const SubagentRow = memo(function SubagentRow({
             {s.status === 'running' ? <ToolText text={text} running={text.startsWith('Running ')} /> : uamText(text)}
           </span>
         )}
-        {runs && <Blocks items={[{ key: 'runs', tone: 'none', label: runs, title: runs }]} />}
-        <Took subagent={s} className="w-14 text-right" />
+        {runs && <Blocks items={[{ key: 'runs', tone: 'none', label: runs, title: runs }]} />}{' '}
+        <Took subagent={s} className="w-14 text-right" />{' '}
         <span className="w-10 shrink-0 text-right text-meta tabular-nums text-muted">
-          {s.tokens ? <Num value={s.tokens} /> : ''}
+          {s.tokens ? (
+            <>
+              <Num value={s.tokens} />
+              <span className="sr-only"> tokens</span>
+            </>
+          ) : (
+            ''
+          )}
         </span>
+        <span className="sr-only">, {STATUS_WORD[s.status]}</span>
       </button>
       {stopError && (
         <p role="alert" className={cn('pr-2 pb-1 text-caption text-error', UNDER_NAME)}>
@@ -787,7 +793,6 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
     <button
       type="button"
       data-index-row=""
-      aria-label={`Follow-up to ${name}${from ? `, ${from}` : ''}, ${STATUS_WORD[f.run.status]}: show where it started`}
       className={cn(
         rowClass,
         'ml-1 min-h-7 w-[calc(100%-var(--spacing))] gap-1.5 rounded-none rounded-r-sm border-l-2 border-hairline-strong py-0.5 pr-1.5 pl-2 text-caption text-muted max-sm:min-h-11 pointer-coarse:min-h-11',
@@ -797,13 +802,14 @@ export function FollowUpRow({ f, onShow }: Readonly<{ f: FollowUp; onShow: (f: F
       <span aria-hidden="true" className="shrink-0">
         ↪
       </span>
-      <span className="shrink-0">Follow-up to</span>
-      <SubagentTag id={f.subagent.id} name={name} still className="font-medium text-link" />
+      <span className="shrink-0">Follow-up to</span>{' '}
+      <SubagentTag id={f.subagent.id} name={name} still className="font-medium text-link" />{' '}
       {from && <span className="shrink-0 whitespace-nowrap">· {from}</span>}
       <span className="flex-1" />
       {f.run.status === 'running' && <StepDots className="text-activity" />}
       <Took subagent={f.run} className="w-14 text-right" />
       <span aria-hidden="true" className="w-10 shrink-0" />
+      <span className="sr-only">, {STATUS_WORD[f.run.status]}. Show where it started</span>
     </button>
   );
 }
@@ -829,15 +835,16 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
       <Terminal aria-hidden="true" className="size-3 shrink-0 text-faint" />
       <span
         className={cn(
-          'min-w-0 truncate',
+          'relative min-w-0 truncate',
           c.description ? 'max-w-[45%] shrink-0 max-sm:max-w-none max-sm:flex-1' : 'flex-1',
         )}
       >
         <code translate="no" className="font-mono text-code-sm text-body">
           {c.command}
         </code>
+        <WordGap />
         <span className="ml-1.5 text-caption text-muted">background</span>
-      </span>
+      </span>{' '}
       {c.description && (
         <span
           className="min-w-0 flex-1 truncate text-muted max-sm:order-last max-sm:basis-full max-sm:pl-6 max-sm:text-meta"
@@ -845,17 +852,16 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
         >
           {c.description}
         </span>
-      )}
+      )}{' '}
       <Took subagent={{ status, started_at: c.started_at, ended_at: c.ended_at }} className="w-14 text-right" />
       <span aria-hidden="true" className="w-10 shrink-0" />
     </>
   );
   const row =
     'flex min-h-7 w-full items-center gap-2 rounded-sm py-0.5 pr-1.5 pl-2 text-left text-caption text-body max-sm:min-h-11 max-sm:flex-wrap max-sm:gap-y-0 pointer-coarse:min-h-11';
-  const label = `Background command ${c.description || c.command}, ${word}`;
   if (!readable)
     return (
-      <div role="group" aria-label={label} className={row}>
+      <div role="group" aria-label={`Background command ${c.description || c.command}, ${word}`} className={row}>
         {body}
       </div>
     );
@@ -863,7 +869,6 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
     <button
       type="button"
       data-index-row=""
-      aria-label={`${label}: show its output`}
       className={cn(rowClass, row)}
       onClick={() =>
         actions.output({
@@ -877,6 +882,7 @@ export function CommandRow({ command: c }: Readonly<{ command: BackgroundCommand
       }
     >
       {body}
+      <span className="sr-only">, {word}. Show its output</span>
     </button>
   );
 }
@@ -897,7 +903,6 @@ export function FusionPhaseRow({
   const mark = phaseStatus(p);
   const caption = phaseCaption(p);
   const model = [p.model ? modelName(meta, provider, p.model) : '', p.effort].filter(Boolean).join(' · ');
-  const label = `Fusion ${fusionStep(p.kind)}${model ? ` (${model})` : ''}, ${p.status}: ${caption}`;
   const row = cn(
     'flex min-h-7 w-full items-center gap-2 rounded-sm py-0.5 pr-1.5 pl-2 text-left text-caption text-body max-sm:min-h-11 max-sm:flex-wrap max-sm:gap-y-0 pointer-coarse:min-h-11',
     !mark && 'text-muted opacity-70',
@@ -906,14 +911,15 @@ export function FusionPhaseRow({
     <>
       <span className="flex size-4 shrink-0 items-center justify-center">{mark && <SubagentMark status={mark} />}</span>
       <Diamond aria-hidden="true" className="size-3 shrink-0 fill-current text-faint" />
-      <span className="min-w-0 max-w-[45%] shrink-0 truncate max-sm:max-w-none max-sm:flex-1">
+      <span className="relative min-w-0 max-w-[45%] shrink-0 truncate max-sm:max-w-none max-sm:flex-1">
         <span className="font-medium">{fusionStep(p.kind)}</span>
+        <WordGap />
         {model && (
           <span translate="no" className="ml-1.5 font-mono text-code-sm text-muted">
             {model}
           </span>
         )}
-      </span>
+      </span>{' '}
       <span
         className={cn(
           'min-w-0 flex-1 truncate max-sm:order-last max-sm:basis-full max-sm:pl-6 max-sm:text-meta',
@@ -922,7 +928,7 @@ export function FusionPhaseRow({
         title={caption}
       >
         {caption}
-      </span>
+      </span>{' '}
       {mark ? (
         <Took subagent={{ status: mark, started_at: p.started_at, ended_at: p.ended_at }} className="w-14 text-right" />
       ) : (
@@ -937,13 +943,13 @@ export function FusionPhaseRow({
     <button
       type="button"
       data-index-row=""
-      aria-label={label}
       aria-haspopup="dialog"
       aria-expanded={open}
       className={cn(rowClass, row, open && 'bg-fill text-ink shadow-highlight-tonal')}
       onClick={(e) => onOpen(e.currentTarget)}
     >
       {body}
+      <span className="sr-only">, Fusion step, {p.status}</span>
     </button>
   );
 }

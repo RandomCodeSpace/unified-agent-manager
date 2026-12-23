@@ -110,7 +110,9 @@ describe('/btw', () => {
     await dismiss(user);
     expect(document.activeElement).toBe(composer());
     // Kept with the latest turn: its reply's chip counts it.
-    await waitFor(() => expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw2'));
+    await waitFor(() =>
+      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
+    );
   });
 
   test('the kept record that comes before the reply stands for the question, which shows once', async () => {
@@ -141,12 +143,12 @@ describe('/btw', () => {
     const { user } = await openTask('t3');
     await waitFor(() =>
       expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([
-        ['i4', 'btw2'],
-        ['i6', 'btw1'],
+        ['i4', 'btw 2 asides in this turn'],
+        ['i6', 'btw 1 aside in this turn'],
       ]),
     );
     const [first] = chips();
-    expect(first.chip.getAttribute('aria-label')).toBe('2 asides in this turn');
+    expect(first.chip.textContent).toBe('btw 2 asides in this turn');
     await user.click(first.chip);
     const dialog = await screen.findByRole('dialog', { name: TURN });
     expect(questions(dialog)).toEqual(KEPT.slice(0, 2));
@@ -183,7 +185,9 @@ describe('/btw', () => {
         working
       />,
     );
-    await waitFor(() => expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', 'btw1']]));
+    await waitFor(() =>
+      expect(chips().map((c) => [c.item, c.chip.textContent])).toEqual([['u1', 'btw 1 aside in this turn']]),
+    );
     // Once the turn ends, its details take the chip.
     view.rerender(
       <Transcript
@@ -244,7 +248,9 @@ describe('/btw', () => {
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Doctor: add terminal line'),
     );
     await waitFor(() => expect(composer()?.disabled).toBe(false));
-    await waitFor(() => expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw2'));
+    await waitFor(() =>
+      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 2 asides in this turn'),
+    );
     await btw(user, 'second question');
     const dialog = await screen.findByRole('dialog', { name: TASK });
     await waitFor(() => expect(questions(dialog)).toEqual([...KEPT, 'first question', 'second question']));
@@ -275,7 +281,7 @@ describe('/btw', () => {
     const signal = ask.mock.calls[0][3]!;
     expect(signal.aborted).toBe(false);
     const chip = chips().find((c) => c.item === 'i6')!.chip;
-    expect(chip.getAttribute('aria-label')).toBe('2 asides in this turn, one waiting for its answer');
+    expect(chip.textContent).toBe('btw 2 asides in this turn, one waiting for its answer');
     // The turn's ring is enough: the waiting aside is a still hourglass.
     expect(chip.querySelector('[data-spinner]')).toBeNull();
     expect(chip.querySelector('.lucide-hourglass')).not.toBeNull();
@@ -291,7 +297,9 @@ describe('/btw', () => {
     history.pushState(null, '', '/#task=t3');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(composer()?.disabled).toBe(false));
-    await waitFor(() => expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw1'));
+    await waitFor(() =>
+      expect(chips().find((c) => c.item === 'i6')?.chip.textContent).toBe('btw 1 aside in this turn'),
+    );
     await btw(user);
     const dialog = await screen.findByRole('dialog', { name: TASK });
     expect(questions(dialog)).toEqual(KEPT);

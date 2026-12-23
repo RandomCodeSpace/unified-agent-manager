@@ -17,6 +17,8 @@ const ask = (question: string, choices: string[], extra: Partial<ToolCall> = {})
 const draw = (tool: ToolCall | undefined, interaction?: Interaction, live = false) =>
   render(<QuestionBlock id="q" asked={questionOf(tool, interaction, live)!} />);
 const card = () => within(screen.getByRole('region', { name: 'Question' }));
+/** The button's name: the words of its line, with those only a screen reader gets. */
+const nameOf = (el: HTMLElement) => el.textContent.replaceAll(/\s+/g, ' ').trim();
 const toggle = () => card().getByRole('button', { expanded: false });
 
 describe('a settled question', () => {
@@ -30,9 +32,7 @@ describe('a settled question', () => {
 
   test('a chosen option reads as its label in ink after the muted question; the button names the whole question and answer', () => {
     draw(ask('Which port should the local server use?', ['8000', '8080'], { output: 'User selected: 8000' }));
-    expect(toggle().getAttribute('aria-label')).toBe(
-      'Question: Which port should the local server use? You chose: 8000',
-    );
+    expect(nameOf(toggle())).toBe('Which port should the local server use? You chose: 8000');
     // The line is the question and the answer alone: "You chose" is in its name and in the full question it opens.
     expect(card().queryByText('You chose')).toBeNull();
     expect(card().getByText('8000').className).toContain('text-ink');
@@ -43,13 +43,11 @@ describe('a settled question', () => {
     expect(card().queryByText('8080')).toBeNull();
   });
 
-  test('a long question and answer keep the button name at most 80 characters, cut with an ellipsis; the whole text stays in the tooltips', () => {
+  test("a long question and answer are the button's name as the line has them; the whole text stays in the tooltips", () => {
     const question = 'Capture the whole page with every section expanded, or only the viewport the game renders into?';
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame and nothing else shows';
     draw(ask(question, ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));
-    const name = toggle().getAttribute('aria-label')!;
-    expect(name.length).toBeLessThanOrEqual(80);
-    expect(name).toMatch(/^Question: Capture the whole page.*… You wrote: Only the viewport.*…$/);
+    expect(nameOf(toggle())).toBe(`${question} You wrote: ${long}`);
     expect(card().getByTitle(question)).toBeTruthy();
     expect(card().getByTitle(long)).toBeTruthy();
   });
@@ -72,9 +70,9 @@ describe('a settled question', () => {
   test('typed text reads as the text, whole in its tooltip; its name says "You wrote"', () => {
     const long = 'Only the viewport, at 1280 by 800, so the game fills the frame';
     draw(ask('Whole page or viewport?', ['Whole page', 'Viewport only'], { output: `User responded: ${long}` }));
-    expect(toggle().getAttribute('aria-label')).toContain('You wrote: ');
+    expect(nameOf(toggle())).toContain('You wrote: ');
     expect(card().getByTitle(long).textContent).toBe(long);
-    expect(toggle().getAttribute('aria-label')).not.toContain('You chose');
+    expect(nameOf(toggle())).not.toContain('You chose');
   });
 
   test('several chosen options read as their labels joined', () => {
@@ -88,13 +86,13 @@ describe('a settled question', () => {
       questions: [{ text: 'Which platforms?', choices: ['Linux', 'macOS', 'Windows'], multiple: true, custom: true }],
     };
     draw(undefined, ix);
-    expect(toggle().getAttribute('aria-label')).toContain('You chose: Linux, macOS');
+    expect(nameOf(toggle())).toContain('You chose: Linux, macOS');
     expect(card().getByText('Linux, macOS')).toBeTruthy();
   });
 
   test('declined reads "Declined"', () => {
     draw(ask('Which port?', ['8000'], { status: 'failed', output: 'the user declined to answer' }));
-    expect(toggle().getAttribute('aria-label')).toBe('Question: Which port? Declined');
+    expect(nameOf(toggle())).toBe('Which port? Declined');
     expect(card().getByText('Declined')).toBeTruthy();
   });
 
@@ -137,12 +135,12 @@ describe('a settled question', () => {
       elicitation: { mode: 'url', source: 'r2tools', url: 'https://example.invalid/approve' },
     };
     const done = draw(undefined, link);
-    expect(toggle().getAttribute('aria-label')).toBe('Question: Link from r2tools. Done');
+    expect(nameOf(toggle())).toBe('Link from r2tools. Done');
     done.unmount();
     const reason = 'only an https link without credentials can be shown';
     const refused = draw(undefined, { ...link, state: 'rejected', resolution: `declined: ${reason}` });
     // The button's name is cut short; the line beside it holds the whole reason.
-    expect(toggle().getAttribute('aria-label')).toMatch(/^Question: Link from r2tools\. Declined: only an https link/);
+    expect(nameOf(toggle())).toMatch(/^Link from r2tools\. Declined: only an https link/);
     expect(card().getByText(`Declined: ${reason}`)).toBeTruthy();
     refused.unmount();
     // Declined by the owner: no reason to give.
@@ -164,7 +162,7 @@ describe('a settled question', () => {
       questions: [{ text: 'Colour', choices: ['Red', 'Blue'], field: { name: 'colour', type: 'string' } }],
     };
     draw(undefined, form);
-    expect(toggle().getAttribute('aria-label')).toBe('Question: Choose a colour. You answered: Submit · Colour: Blue');
+    expect(nameOf(toggle())).toBe('Choose a colour. You answered: Submit · Colour: Blue');
     expect(card().queryByText('You wrote')).toBeNull();
   });
 
@@ -217,9 +215,7 @@ describe('a settled question', () => {
       ],
     };
     draw(undefined, ix);
-    expect(toggle().getAttribute('aria-label')).toBe(
-      '3 questions: Pick one · Pick many · Anything else? You answered: A; X, Y',
-    );
+    expect(nameOf(toggle())).toBe('3 questions Pick one · Pick many · Anything else? You answered: A; X, Y');
     await user.click(toggle());
     const body = within(
       document.getElementById(card().getByRole('button', { expanded: true }).getAttribute('aria-controls')!)!,

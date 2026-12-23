@@ -50,7 +50,7 @@ test('Pin from the row menu puts the Thread in the Pinned section on top; Unpin 
   await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
   await expect(row(pinned, project, 'Pinned note')).toBeVisible();
   await row(pinned, project, 'Pinned note').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Settle\b/ }).click();
   await expect(pinned).toHaveCount(0);
   await expect(row(unsettled, project, 'Pinned note')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Settled \d+/ })).toBeVisible();

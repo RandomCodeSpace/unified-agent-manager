@@ -144,25 +144,25 @@ function renderActions(parts: MenuParts, given: ActionItem[], defer: Deferred['d
           )}
           disabled={it.disabled}
           title={it.title}
-          aria-label={it.detail ? it.label : undefined}
-          aria-describedby={reason(it) ? shownUnder(i) : it.detail || it.title ? `${id}-detail-${i}` : undefined}
+          aria-describedby={reason(it) ? shownUnder(i) : it.title ? `${id}-title-${i}` : undefined}
           onClick={() => it.onSelect && defer(it.onSelect, it.takesFocus)}
         >
           {it.icon}
           <span className="min-w-0 flex-1 break-words">
             {it.label}
             {it.detail && (
-              <span id={`${id}-detail-${i}`} className="block max-w-64 text-caption text-muted">
-                {it.detail}
-              </span>
+              <>
+                {' '}
+                <span className="block max-w-64 text-caption text-muted">{it.detail}</span>
+              </>
             )}
           </span>
           {it.hint && <span className="shrink-0 text-caption text-muted">{it.hint}</span>}
           {it.end}
         </parts.Item>
       )}
-      {it.title && !it.detail && (
-        <span id={`${id}-detail-${i}`} hidden>
+      {it.title && (
+        <span id={`${id}-title-${i}`} hidden>
           {it.title}
         </span>
       )}

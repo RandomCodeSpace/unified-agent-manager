@@ -57,8 +57,8 @@ test("a turn's changes stay as that turn left them after a later turn", async ({
     .getByRole('navigation', { name: 'Changed files' })
     .getByRole('button');
   await expect(files).toHaveCount(2);
-  await expect(files.nth(0)).toHaveAccessibleName(/^Go to one\.txt/);
-  await expect(files.nth(1)).toHaveAccessibleName(/^Go to two\.txt/);
+  await expect(files.nth(0)).toHaveAccessibleName(/^one\.txt /);
+  await expect(files.nth(1)).toHaveAccessibleName(/^two\.txt /);
   expect(fs.readFileSync(one, 'utf8')).toBe('uno\n');
 
   await conv.getByRole('button', { name: 'Turn actions' }).first().click();
@@ -122,7 +122,7 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   // Changed outside the Thread, after its turn.
   fs.appendFileSync(path.join(workdir, 'outside.txt'), 'x\n');
 
-  await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
+  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
   const panel = await changesPanel(page);
   await panel.getByRole('button', { name: 'Refresh' }).click();
   await expect(changeRow(panel, 'shell.txt')).toContainText('Session tracking');
@@ -150,7 +150,7 @@ test('a shell-written file reads Session tracking and cannot be reverted; outsid
   await expect(other.getByRole('checkbox')).toHaveCount(0);
   await expect(other.getByRole('button')).toHaveCount(1);
   await expect(
-    panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /^Go to outside\.txt/ }),
+    panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /^outside\.txt / }),
   ).toHaveCount(0);
 });
 
@@ -178,7 +178,7 @@ test('a file the Thread committed stays in Changes, and the filters split commit
   expect(git(workdir, 'log', '-1', '--format=%s')).toBe('feat: add c1');
   expect(git(workdir, 'status', '--porcelain')).toBe('?? c2.txt');
 
-  await page.getByRole('button', { name: /^Open changes, 2 files/ }).click();
+  await page.getByRole('button', { name: /^Changes .*2 files ?\. Show them$/ }).click();
   const panel = await changesPanel(page);
   const files = panel.getByRole('navigation', { name: 'Changed files' }).getByRole('button');
   const show = panel.getByRole('radiogroup', { name: 'Show files' });
@@ -220,7 +220,7 @@ test("in a low window Changes opens expanded, and the owner's own choice there w
   const openChanges = async () => {
     await page
       .getByRole('complementary', { name: 'Work' })
-      .getByRole('button', { name: /^Open changes/ })
+      .getByRole('button', { name: /^Changes .*Show them$/ })
       .click();
     await expect(panel.getByRole('region', { name: 'long.txt' })).toContainText('line 60');
   };

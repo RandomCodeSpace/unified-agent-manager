@@ -21,7 +21,7 @@ export function Head({
   onOpen,
   title,
   popup,
-  name,
+  action,
 }: Readonly<{
   label: string;
   right?: ReactNode;
@@ -29,12 +29,12 @@ export function Head({
   title?: string;
   /** The head opens a dialog (the agents sheet) rather than a panel. */
   popup?: 'dialog';
-  /** The head button's name, when its words alone do not say what it opens. */
-  name?: string;
+  /** What the head button opens, read after its words. */
+  action?: string;
 }>) {
   const inner = (
     <>
-      <span className="min-w-0 truncate">{label}</span>
+      <span className="min-w-0 truncate">{label}</span>{' '}
       {right !== undefined && <span className="ml-auto shrink-0 font-normal tabular-nums text-muted">{right}</span>}
     </>
   );
@@ -45,7 +45,6 @@ export function Head({
         type="button"
         data-work-head=""
         aria-haspopup={popup}
-        aria-label={name}
         title={title}
         className={cn(
           HEAD,
@@ -55,6 +54,7 @@ export function Head({
         onClick={(e) => onOpen(e.currentTarget)}
       >
         {inner}
+        {action && <span className="sr-only">. {action}</span>}
       </button>
     </h3>
   );

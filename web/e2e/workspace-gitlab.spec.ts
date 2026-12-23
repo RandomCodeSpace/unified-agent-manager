@@ -225,10 +225,10 @@ test("a branch's HEAD pipeline and merge request show in the work column as dire
     await page.reload();
 
     const column = page.getByRole('complementary', { name: 'Work' });
-    const mr = column.getByRole('link', { name: new RegExp(`^Merge request !${MR_IID}: `) });
+    const mr = column.getByRole('link', { name: new RegExp(`^Merge request !${MR_IID} `) });
     await expect(mr).toHaveAttribute('href', `${WEB}/merge_requests/${MR_IID}`);
     await expect(mr).toHaveAttribute('target', '_blank');
-    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
+    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID} Failed` }).click();
     const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
     await expect(panel.getByRole('link', { name: `Pipeline #${PIPELINE_ID}` })).toHaveAttribute(
       'href',
@@ -283,7 +283,7 @@ test("a runner's stamped job log counts the failed tests and shows the failing l
     await page.reload();
 
     const column = page.getByRole('complementary', { name: 'Work' });
-    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID}: failed` }).click();
+    await column.getByRole('button', { name: `Pipeline #${PIPELINE_ID} Failed` }).click();
     const panel = page.getByRole('dialog', { name: `Pipeline #${PIPELINE_ID}` });
     await expect(panel.getByText('Tests failed · 2 tests')).toBeVisible();
     await panel.getByRole('button', { name: 'unit log' }).click();

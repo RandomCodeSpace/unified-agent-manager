@@ -20,6 +20,7 @@ export {
   TONE_TEXT,
   TaskTitle,
   VIEW_BAR,
+  WordGap,
   WorkingMark,
   interruptedText,
   type StatusWord,

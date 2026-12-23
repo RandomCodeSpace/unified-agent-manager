@@ -405,7 +405,7 @@ export const CountLine = memo(
                     <button
                       type="button"
                       className={COUNT}
-                      aria-label="Checks and links. Show them"
+                      aria-label="Links. Show the checks and links"
                       onClick={(e) => onOpen('links', e.currentTarget)}
                     >
                       Links

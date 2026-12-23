@@ -280,11 +280,13 @@ test("Settings, Background AI logs uam's Utility calls, and a subagent's name co
     await expect(conversation(page).getByText('Tally back.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
     // What the agent said it does names it.
-    await agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' }).click();
+    await agentsSection(page)
+      .getByRole('button', { name: /^Agents 1 ?\. Show the subagents$/ })
+      .click();
     await expect(
       page
         .getByRole('dialog', { name: 'Agents and commands' })
-        .getByRole('button', { name: /^Count files \(counter\) in the background, / }),
+        .getByRole('button', { name: /^Count files counter in the background / }),
     ).toContainText('There are 3 files.');
     const id = page.url().split('#task=')[1];
 

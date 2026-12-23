@@ -501,10 +501,10 @@ describe("background commands (the work column's Agents section)", () => {
     expect(within(confirm).getByText('go test ./internal/vterm/... -run Redraw -count=200')).toBeTruthy();
     await user.click(within(confirm).getByRole('button', { name: 'Stop command' }));
     await waitFor(() => expect(agents.queryByRole('button', { name: STOP })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents, / })));
+    await waitFor(() => expect(document.activeElement).toBe(agents.getByRole('button', { name: /^Agents / })));
     await user.click(agents.getByRole('button', { name: '2 finished · 1 stopped' }));
     expect(
-      agents.getByRole('button', { name: 'Background command Repeat the redraw tests, stopped: show its output' }),
+      agents.getByRole('button', { name: /^Repeat the redraw tests .*background command, stopped\. Show its output$/ }),
     ).toBeTruthy();
   });
 

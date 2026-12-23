@@ -49,7 +49,7 @@ test('the work column comes with the first change; its header button closes it f
   await expect(conv.getByText('Wrote both notes.')).toBeVisible();
   await expect(threadState(page, 'Finished')).toBeVisible();
   const changes = column.getByRole('region', { name: 'Changes' });
-  await expect(changes.getByRole('listitem')).toHaveText([/a\.txt\+1$/, /b\.txt\+2$/]);
+  await expect(changes.getByRole('listitem')).toHaveText([/a\.txt \+1$/, /b\.txt \+2$/]);
   await expect(count).toHaveCount(0);
   await expect.poll(widthOf).toBeLessThan(whole);
 

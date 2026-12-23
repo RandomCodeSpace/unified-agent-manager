@@ -96,8 +96,7 @@ export const LinksSection = memo(function LinksSection({
     <>
       <GitPullRequest aria-hidden="true" className={cn(GLYPH, 'text-faint')} />
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline">
-        <span className="max-w-full truncate text-body">{shipName}</span>
-        <span className={RIGHT}>{shipState}</span>
+        <span className="max-w-full truncate text-body">{shipName}</span> <span className={RIGHT}>{shipState}</span>
       </span>
     </>
   );
@@ -107,44 +106,33 @@ export const LinksSection = memo(function LinksSection({
     glyph: ReactNode,
     text: ReactNode,
     right?: ReactNode,
-    label?: string,
     title?: string,
+    more?: string,
   ) => (
     <li key={key}>
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={label}
-        title={title}
-        className={cn(ROW, 'items-center')}
-      >
+      <a href={href} target="_blank" rel="noopener noreferrer" title={title} className={cn(ROW, 'items-center')}>
         <span
           aria-hidden="true"
           className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
         >
           {glyph}
         </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>
+        <span className="min-w-0 flex-1 truncate text-body">{text}</span>{' '}
         {right !== undefined && <span className={RIGHT}>{right}</span>}
+        {more && <span className="sr-only">, {more}</span>}
       </a>
     </li>
   );
   const buttonRow = (key: string, glyph: ReactNode, text: string, onClick: () => void, right?: number) => (
     <li key={key}>
-      <button
-        type="button"
-        aria-label={right === undefined ? text : `${text}, ${right}`}
-        className={cn(ROW, 'items-center')}
-        onClick={onClick}
-      >
+      <button type="button" className={cn(ROW, 'items-center')} onClick={onClick}>
         <span
           aria-hidden="true"
           className="flex size-3.5 shrink-0 items-center justify-center text-faint [&_svg]:size-3.5"
         >
           {glyph}
         </span>
-        <span className="min-w-0 flex-1 truncate text-body">{text}</span>
+        <span className="min-w-0 flex-1 truncate text-body">{text}</span>{' '}
         {right !== undefined && <span className={RIGHT}>{right}</span>}
       </button>
     </li>
@@ -154,28 +142,18 @@ export const LinksSection = memo(function LinksSection({
       <ul className="flex flex-col">
         {checks && (
           <li>
-            <button
-              type="button"
-              className={cn(ROW, 'items-center')}
-              aria-label={`${checks.words}. Show the evidence`}
-              onClick={actions.openEvidence}
-            >
+            <button type="button" className={cn(ROW, 'items-center')} onClick={actions.openEvidence}>
               {CHECK_MARK[checks.outcome]}
-              <span className="min-w-0 flex-1 truncate text-body">{checks.words}</span>
+              <span className="min-w-0 flex-1 truncate text-body">{checks.words}</span>{' '}
               {checks.at && <span className={RIGHT}>{clockTime(checks.at)}</span>}
+              <span className="sr-only">. Show the evidence</span>
             </button>
           </li>
         )}
         {ship && (
           <li>
             {ship.url ? (
-              <a
-                href={ship.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`${shipName}: ${shipState.toLowerCase()}`}
-                className={ROW}
-              >
+              <a href={ship.url} target="_blank" rel="noopener noreferrer" className={ROW}>
                 {shipRow}
               </a>
             ) : (
@@ -197,7 +175,6 @@ export const LinksSection = memo(function LinksSection({
               <KindGlyph r={{ kind: 'mr', id: mr.iid }} draft={mr.draft} className="size-3.5" />,
               `Merge request !${mr.iid}`,
               mr.draft && mr.state === 'opened' ? 'Draft' : statusLabel(mr.state),
-              `Merge request !${mr.iid}: ${mr.draft && mr.state === 'opened' ? 'draft' : statusLabel(mr.state).toLowerCase()}`,
               mr.title,
             ),
           )}
@@ -205,19 +182,12 @@ export const LinksSection = memo(function LinksSection({
           <li>
             <Popover.Root>
               <Popover.Trigger
-                render={
-                  <button
-                    id="branch-pipeline"
-                    type="button"
-                    className={cn(ROW, 'items-center')}
-                    aria-label={`Pipeline #${pipeline.id}: ${statusLabel(pipeline.status).toLowerCase()}`}
-                  />
-                }
+                render={<button id="branch-pipeline" type="button" className={cn(ROW, 'items-center')} />}
               >
                 <span className="flex size-3.5 shrink-0 items-center justify-center">
                   <KindGlyph r={{ kind: 'pipeline', id: pipeline.id }} state={pipeline.status} className="size-3.5" />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-body">{`Pipeline #${pipeline.id}`}</span>
+                <span className="min-w-0 flex-1 truncate text-body">{`Pipeline #${pipeline.id}`}</span>{' '}
                 <span className={RIGHT}>{statusLabel(pipeline.status)}</span>
               </Popover.Trigger>
               <Popover.Content
@@ -244,7 +214,8 @@ export const LinksSection = memo(function LinksSection({
             <CircleDot aria-hidden="true" />,
             `Issue #${issue.iid}`,
             undefined,
-            `From ${issueHost(issue.url)} issue #${issue.iid}, opens on ${issueHost(issue.url)}`,
+            undefined,
+            `where this thread started, opens on ${issueHost(issue.url)}`,
           )}
         {pages > 0 && buttonRow('pages', <AppWindow />, 'Published pages', actions.toggleArtifacts, pages)}
         {pages > 0 && <PageRows sessionId={sessionId} />}

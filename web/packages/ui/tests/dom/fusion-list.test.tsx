@@ -70,15 +70,15 @@ test('the list shows Fusion phases and commands with the subagents, filters them
   expect(list.getByRole('searchbox', { name: 'Search agents and commands' }).getAttribute('placeholder')).toMatch(
     /^Search \d+ items$/,
   );
-  expect(list.getByRole('button', { name: 'Background command Race tests, running: show its output' })).toBeTruthy();
+  expect(list.getByRole('button', { name: / background Race tests .*, running\. Show its output$/ })).toBeTruthy();
 
   await user.click(kinds.getByRole('button', { name: 'Fusion 3' }));
-  expect(list.queryByRole('button', { name: /^Background command/ })).toBeNull();
+  expect(list.queryByRole('button', { name: /Show its output$/ })).toBeNull();
   expect(
-    list.getByRole('button', { name: 'Fusion Revision, planned: Runs only if the review asks for changes' }),
+    list.getByRole('button', { name: /^Revision Runs only if the review asks for changes .*, Fusion step, planned$/ }),
   ).toBeTruthy();
   await user.click(
-    list.getByRole('button', { name: /^Fusion Critic \(GPT-5\.6 Luna · high\), succeeded: Asked for changes/ }),
+    list.getByRole('button', { name: /^Critic GPT-5\.6 Luna · high Asked for changes.*, Fusion step, succeeded$/ }),
   );
   // In the list's place: no room beside the sheet here.
   const reader = within(await screen.findByRole('region', { name: 'Critic · GPT-5.6 Luna' }));
@@ -97,7 +97,9 @@ test('a Thread with commands and no subagent opens the list from the work column
   const { user } = await openTask('t1');
   const list = await openSubagentIndex(user);
   expect(
-    await list.findByRole('button', { name: 'Background command Repeat the redraw tests, running: show its output' }),
+    await list.findByRole('button', {
+      name: / background Repeat the redraw tests .*, running\. Show its output$/,
+    }),
   ).toBeTruthy();
   expect(screen.getByRole('dialog', { name: 'Agents and commands' })).toBeTruthy();
 });

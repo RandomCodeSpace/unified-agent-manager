@@ -109,13 +109,13 @@ export const workColumn = () =>
  * Opens Changes from the work column's head (`name`): the column beside the conversation when `wide`, else the
  * column's sheet that the count line opens.
  */
-export async function openChanges(user: User, name: RegExp = /^Open changes/) {
+export async function openChanges(user: User, name: RegExp = /^Changes .*Show them$/) {
   const first = await screen.findByRole('button', {
     name: (label) => name.test(label) || /^Changes, .*Show them$/.test(label),
   });
-  if (name.test(first.getAttribute('aria-label') ?? '')) return user.click(first);
   await user.click(first);
-  await user.click(await screen.findByRole('button', { name }));
+  // The count line's opened the column's sheet: its head is there now.
+  if (first.id === 'changes-link') await user.click(await screen.findByRole('button', { name }));
 }
 
 /** Picks `item` in the Thread's actions menu, which also reaches Changes, and the charts and pages that no work column holds. */
@@ -124,7 +124,10 @@ export async function openFromMenu(user: User, item: string | RegExp) {
 }
 
 /** Opens the work column's sheet from the count line at `section` (the default 1024px window cannot show it beside the conversation). */
-export async function openWork(user: User, section: RegExp = /^(Todos|Agents|Changes|Checks and links)\b.*Show them$/) {
+export async function openWork(
+  user: User,
+  section: RegExp = /^(Todos|Agents|Changes|Links)\b.*Show (them|the checks and links)$/,
+) {
   await user.click((await screen.findAllByRole('button', { name: section }))[0]);
   return within(await waitFor(() => document.querySelector<HTMLElement>('[data-work-column]')!));
 }
@@ -145,7 +148,7 @@ export async function openSubagentIndex(user: User) {
     name: (label) => /Show the subagents$/.test(label) || /^Agents, .*Show them$/.test(label),
   });
   await user.click(head);
-  if (!/Show the subagents$/.test(head.getAttribute('aria-label') ?? ''))
+  if (!head.textContent.endsWith('Show the subagents'))
     await user.click(await screen.findByRole('button', { name: /Show the subagents$/ }));
   const el = await waitFor(() => {
     const found = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Agents and commands"]');

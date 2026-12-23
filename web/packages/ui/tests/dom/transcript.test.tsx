@@ -1730,7 +1730,7 @@ describe('activity', () => {
         }),
       );
       const line = view.getByRole('button', {
-        name: 'Running tests go test ./internal/attach 12s. Show the steps so far',
+        name: 'Running tests go test ./internal/attach . Show the steps so far',
       });
       expect(line.querySelector('[data-step-mark]')).toBeTruthy();
       expect(within(line).getByText('Running tests').className).toContain('text-activity');
@@ -1742,9 +1742,11 @@ describe('activity', () => {
       ).toBeTruthy();
       // The step changes in place: the same element, new words.
       view.rerender(draw({ verb: 'Thinking', since: '2026-10-09T00:00:08Z', tone: 'activity' }));
-      expect(view.getByRole('button', { name: 'Thinking 4s. Show the steps so far' })).toBe(line);
+      expect(view.getByRole('button', { name: 'Thinking . Show the steps so far' })).toBe(line);
+      const clock = () => line.querySelector('[aria-hidden="true"].tabular-nums')?.textContent;
+      expect(clock()).toBe('4s');
       act(() => vi.advanceTimersByTime(1000));
-      expect(line.getAttribute('aria-label')).toBe('Thinking 5s. Show the steps so far');
+      expect(clock()).toBe('5s');
     } finally {
       vi.useRealTimers();
     }
@@ -2308,7 +2310,7 @@ describe('turn card', () => {
       />,
     );
     const question = view.getByRole('region', { name: 'Question' });
-    expect(within(question).getByRole('button', { name: 'Question: Which checks? Answered' })).toBeTruthy();
+    expect(within(question).getByRole('button', { name: 'Which checks? Answered' })).toBeTruthy();
     expect(view.getByRole('img')).toBeTruthy();
   });
 

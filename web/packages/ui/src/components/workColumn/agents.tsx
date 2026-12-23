@@ -21,7 +21,6 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 import { CoveredContext } from '../ui/reader';
 import { Tip } from '../ui/tooltip';
 import { SECTION, ROW, RIGHT, GLYPH, Head, KeptFold } from './parts';
-import { plural } from '../../lib/plural';
 
 /** Time since `start` (to `end` once it ended), a second at a time while it runs on screen; still once the column closes or scrolls away. */
 function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: string; running: boolean }>) {
@@ -33,7 +32,8 @@ function Elapsed({ start, end, running }: Readonly<{ start?: string; end?: strin
   const to = running ? now : end ? Date.parse(end) : Number.NaN;
   const ms = to - from;
   return (
-    <span ref={setEl} className={RIGHT}>
+    // A running clock is out of the row's name: a screen reader would read the row in focus again each second.
+    <span ref={setEl} aria-hidden={running || undefined} className={RIGHT}>
       {Number.isFinite(ms) ? formatMs(Math.floor(Math.max(0, ms) / 1000) * 1000) : ''}
     </span>
   );
@@ -44,10 +44,10 @@ const agentStatus = (a: Agent) =>
   a.kind === 'subagent' ? a.s.status : commandRunning(a.c) ? 'running' : (a.c.status as Subagent['status']);
 
 /** What a running subagent does now, from the scope; the row renders again only when it changes. */
-function SubagentLine({ s, id }: Readonly<{ s: Subagent; id: string }>) {
+function SubagentLine({ s }: Readonly<{ s: Subagent }>) {
   const words = useScope((d) => rowSummary(d.summaries, s, d.task.interactions)) ?? '';
   return words ? (
-    <span id={id} className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
+    <span className={cn('truncate text-meta', words.startsWith('Needs ') ? 'text-attention' : 'text-muted')}>
       {uamCallText(words)}
     </span>
   ) : null;
@@ -68,7 +68,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
   const running = commandRunning(c);
   const status = running ? 'running' : (c.status as Subagent['status']);
   const name = c.description || c.command;
-  const label = `Background command ${name}, ${STATUS_WORD[status] ?? status}`;
+  const state = STATUS_WORD[status] ?? status;
   const stoppable = running && !locked && !c.stop_refused;
   const kill = async () => {
     // The stopped command leaves for the finished ones: focus stays in the section.
@@ -88,13 +88,13 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
     <>
       {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn('truncate', running ? 'text-ink' : 'text-body')}>{name}</span>
+        <span className={cn('truncate', running ? 'text-ink' : 'text-body')}>{name}</span>{' '}
         {c.description && (
           <code translate="no" className={cn('truncate font-mono text-meta text-muted', stoppable && 'pr-4')}>
             {c.command}
           </code>
         )}
-      </span>
+      </span>{' '}
       <Elapsed start={c.started_at} end={c.ended_at} running={running} />
     </>
   );
@@ -103,14 +103,17 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
   return (
     <li ref={item} className="relative">
       {c.output_unreadable || !actions ? (
-        <div role="group" aria-label={label} className={cn(ROW, 'hover:bg-transparent', room)}>
+        <div
+          role="group"
+          aria-label={`Background command ${name}, ${state}`}
+          className={cn(ROW, 'hover:bg-transparent', room)}
+        >
           {body}
         </div>
       ) : (
         <button
           type="button"
           className={cn(ROW, room)}
-          aria-label={`${label}: show its output`}
           aria-describedby={c.stop_refused && running ? line : undefined}
           onClick={() =>
             actions.output({
@@ -124,6 +127,7 @@ function ShellRow({ sessionId, c, locked }: Readonly<{ sessionId: string; c: Bac
           }
         >
           {body}
+          <span className="sr-only">, background command, {state}. Show its output</span>
         </button>
       )}
       {stoppable && (
@@ -196,7 +200,6 @@ export const AgentsSection = memo(function AgentsSection({
   locked?: boolean;
 }>) {
   const actions = useActions();
-  const rowId = useId();
   const { meta } = useApp();
   const provider = useScope((d) => d.task.provider) ?? '';
   const route = useScope((d) => d.fusion);
@@ -218,27 +221,23 @@ export const AgentsSection = memo(function AgentsSection({
       const s = a.s;
       return (
         <li key={`s:${s.id}`}>
-          <button
-            type="button"
-            className={ROW}
-            aria-label={`${subagentName(s)}, ${STATUS_WORD[status]}. Show it`}
-            // What it does, asks or failed on: read after its name.
-            aria-describedby={status === 'running' || status === 'failed' ? `${rowId}-${s.id}` : undefined}
-            onClick={() => actions.show(s.id)}
-          >
+          <button type="button" className={ROW} onClick={() => actions.show(s.id)}>
             {status === 'failed' && <CircleX aria-hidden="true" className={cn(GLYPH, 'text-error')} />}
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>{subagentName(s)}</span>
+              <span className={cn('truncate', status === 'running' ? 'text-ink' : 'text-body')}>
+                {subagentName(s)}
+              </span>{' '}
               {status === 'failed'
                 ? s.error && (
-                    <span id={`${rowId}-${s.id}`} className="truncate text-meta text-error" title={s.error}>
+                    <span className="truncate text-meta text-error" title={s.error}>
                       {firstLine(s.error)}
                     </span>
                   )
                 : // Once it ended, its name and time say enough: its result is one press away.
-                  status === 'running' && <SubagentLine s={s} id={`${rowId}-${s.id}`} />}
-            </span>
+                  status === 'running' && <SubagentLine s={s} />}
+            </span>{' '}
             <Elapsed start={s.started_at} end={s.ended_at} running={status === 'running'} />
+            <span className="sr-only">, {STATUS_WORD[status]}. Show it</span>
           </button>
         </li>
       );
@@ -251,11 +250,7 @@ export const AgentsSection = memo(function AgentsSection({
         label="Agents"
         right={running.length ? `${running.length} running` : agents.length || undefined}
         title="Show every agent and command"
-        name={
-          agents.length
-            ? `Agents, ${running.length ? `${running.length} running` : plural(agents.length, 'agent')}. Show the subagents`
-            : 'Agents. Show the Fusion steps'
-        }
+        action={agents.length ? 'Show the subagents' : 'Show the Fusion steps'}
         popup="dialog"
         onOpen={() => actions.open({})}
       />

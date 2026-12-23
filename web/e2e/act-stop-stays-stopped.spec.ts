@@ -41,7 +41,7 @@ test('a detached shell that ends after Stop does not restart the thread, and Sto
   await startYoloThread(page, project, 'start a detached shell');
   await expect(conversation(page).getByText('essay line 1', { exact: true })).toBeVisible();
   const agents = agentsSection(page);
-  const shell = agents.getByRole('button', { name: /^Background command Wait detached, running: show its output$/ });
+  const shell = agents.getByRole('button', { name: /^Wait detached .*background command, running\. Show its output$/ });
   await expect(shell).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop turn' }).click();

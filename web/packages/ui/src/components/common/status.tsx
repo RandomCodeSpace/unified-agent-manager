@@ -377,6 +377,12 @@ export function Sep() {
   return <span className="sr-only">, </span>;
 }
 
+/**
+ * Parts two words of a control's name that a margin parts on screen: a plain space would move the second one. Between
+ * flex items a plain space draws nothing.
+ */
+export const WordGap = () => <span className="sr-only"> </span>;
+
 /** A token, credit or other count in the one format (`formatCount`, or `format`); once compacted, its exact value is the title. */
 export function Num({ value, format = formatCount }: Readonly<{ value: number; format?: (n: number) => string }>) {
   const text = format(value);

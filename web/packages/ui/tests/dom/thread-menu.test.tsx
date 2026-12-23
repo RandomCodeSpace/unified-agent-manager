@@ -107,7 +107,7 @@ test('on a phone the menu always has what the work column holds: the row above t
   seed('t20', { artifacts: 2 });
   const { user } = await openTask('t20');
   // That row opens the same things here.
-  await screen.findByRole('button', { name: /^Checks and links\b.*Show them$/ });
+  await screen.findByRole('button', { name: /^Links\b.*Show the checks and links$/ });
   const menu = await openMenu(user, 'Thread actions');
   expect(menu.getByRole('menuitem', { name: /^Pinned charts/ })).toBeTruthy();
   expect(menu.getByRole('menuitem', { name: /^Published pages/ })).toBeTruthy();

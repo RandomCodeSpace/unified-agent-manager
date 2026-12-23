@@ -60,7 +60,7 @@ test('the first message waits, visibly, for the setup of its worktree, which has
 
   // Nothing here is the owner's or the agent's work, so settling removes the worktree, its .env too.
   await page.getByRole('button', { name: 'Thread actions' }).click();
-  await page.getByRole('menuitem', { name: 'Settle', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Settle\b/ }).click();
   await expect.poll(() => worktrees(workdir).length).toBe(0);
   expect(fs.readFileSync(path.join(workdir, '.env'), 'utf8')).toBe('KEY=1\n');
 });

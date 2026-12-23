@@ -82,7 +82,7 @@ test('the counts are plain text buttons, each only for what the column holds, an
     'Todos, 3 of 6 done. Show them',
     'Agents, 3 running. Show them',
     'Changes, +96 −12, 4 files. Show them',
-    'Checks and links. Show them',
+    'Links. Show the checks and links',
   ]);
   expect(screen.getByRole('button', { name: /^Todos/ }).textContent).toBe('Todos 3 of 6');
   expect(screen.getByRole('button', { name: /^Agents/ }).textContent).toBe('Agents 3');
