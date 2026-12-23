@@ -91,7 +91,7 @@ func detectCheckCommand(dir string) (command, foundIn string) {
 	// GNU make's own order.
 	for _, name := range []string{"GNUmakefile", "makefile", "Makefile"} {
 		if makeTestRE.Match(readSmall(filepath.Join(dir, name))) {
-			return "make test", name
+			return "make test", nameIn(dir, name)
 		}
 	}
 	var pkg struct {
@@ -112,6 +112,22 @@ func detectCheckCommand(dir string) (command, foundIn string) {
 		return "go test ./...", "go.mod"
 	}
 	return "", ""
+}
+
+// nameIn is name as dir spells it: where case does not count, as on a Mac,
+// makefile opens Makefile too.
+func nameIn(dir, name string) string {
+	entries, _ := os.ReadDir(dir)
+	found := name
+	for _, e := range entries {
+		if e.Name() == name {
+			return name
+		}
+		if strings.EqualFold(e.Name(), name) {
+			found = e.Name()
+		}
+	}
+	return found
 }
 
 // readSmall reads up to maxDetectBytes of a regular file; nil otherwise.
