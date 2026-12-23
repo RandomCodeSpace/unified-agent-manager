@@ -78,7 +78,7 @@ export function SkillChoices({
   const missing = (effective ?? []).filter((n) => skills && !names.includes(n));
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex min-h-8 items-center gap-2">
+      <div className="flex min-h-8 items-center gap-2 pointer-coarse:min-h-11">
         <span className="flex-1 text-ui text-ink">Every skill</span>
         <Switch
           aria-label="Every skill"

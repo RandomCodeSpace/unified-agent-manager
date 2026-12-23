@@ -138,7 +138,7 @@ describe('composer attachments', () => {
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('New thread'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^New thread in /));
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['not really a png\n'], 'fake.png', { type: 'image/png' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull());
@@ -156,7 +156,7 @@ describe('composer attachments', () => {
     const side = await sidebar();
     await user.click(side.getByRole('button', { name: 'New thread' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('New thread'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^New thread in /));
     await user.type(composer(), 'Summarize the build log');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));

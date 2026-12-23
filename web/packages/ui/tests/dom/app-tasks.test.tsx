@@ -13,7 +13,7 @@ describe('new task', () => {
     await user.click(side.getByRole('button', { name: 'New thread' }));
     const palette = await screen.findByRole('dialog');
     await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread'));
+    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
     expect(screen.getByText('New thread in notes-site')).toBeTruthy();
     const box = screen.getByRole('textbox', { name: 'Message' });
     await waitFor(() => expect(document.activeElement).toBe(box));
@@ -113,7 +113,7 @@ describe('new task', () => {
     await user.click(side.getByRole('button', { name: 'New thread' }));
     const palette = await screen.findByRole('dialog');
     await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread'));
+    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true');
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, new File(['hello from a log\n'], 'build.log', { type: 'text/plain' }));
@@ -141,7 +141,7 @@ describe('new task', () => {
     await user.click(side.getByRole('button', { name: 'New thread' }));
     const palette = await screen.findByRole('dialog');
     await user.click(within(palette).getByRole('option', { name: /notes-site/ }));
-    await waitFor(() => expect(header().textContent).toBe('New thread'));
+    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
     const input = document.querySelector<HTMLInputElement>('form input[type="file"]')!;
     await user.upload(input, [
       new File(['first\n'], 'a.log', { type: 'text/plain' }),
@@ -184,7 +184,7 @@ describe('new task', () => {
     expect(at()).toBe(next);
     const name = options[next].querySelector('[title]')!.previousElementSibling!.textContent!;
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(header().textContent).toBe('New thread'));
+    await waitFor(() => expect(header().textContent).toBe('New thread in notes-site'));
     expect(screen.getByText(`New thread in ${name}`)).toBeTruthy();
   });
 

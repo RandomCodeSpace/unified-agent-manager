@@ -47,7 +47,11 @@ export function Head({
         aria-haspopup={popup}
         aria-label={name}
         title={title}
-        className={cn(HEAD, rowClass, '-mx-2 w-[calc(100%+--spacing(4))] px-2 text-caption font-semibold')}
+        className={cn(
+          HEAD,
+          rowClass,
+          '-mx-2 w-[calc(100%+--spacing(4))] px-2 text-caption font-semibold pointer-coarse:h-11',
+        )}
         onClick={(e) => onOpen(e.currentTarget)}
       >
         {inner}

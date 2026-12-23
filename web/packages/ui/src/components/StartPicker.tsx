@@ -1,6 +1,7 @@
 import { ChevronDown, Hourglass } from 'lucide-react';
 import { useContext } from 'react';
 import { taskName } from '../api';
+import { cn } from '../lib/cn';
 import { startsAfter } from '../lib/tasks';
 import { TaskList } from './taskActions';
 import { Button } from './ui/button';
@@ -28,7 +29,10 @@ export function StartPicker({
             data-start=""
             aria-label={`Start: ${face}`}
             title={after ? `Start ${face}` : undefined}
-            className="min-w-0 shrink text-caption font-normal aria-expanded:bg-fill-strong aria-expanded:text-ink pointer-coarse:h-9 [&_svg]:size-3.5"
+            className={cn(
+              after && 'min-w-0 shrink',
+              'text-caption font-normal aria-expanded:bg-fill-strong aria-expanded:text-ink pointer-coarse:h-9 [&_svg]:size-3.5',
+            )}
           />
         }
       >

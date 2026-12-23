@@ -650,7 +650,6 @@ export const Task = memo(
                                   )}
                                   <TaskConversation
                                     session={session}
-                                    project={project}
                                     viewed={!!viewed}
                                     scrollerRef={scroller}
                                     logRef={history.log}
@@ -1027,12 +1026,12 @@ export function NewTaskPane({
         <div className={BAR_BOX}>
           {leading}
           <ProjectBadge badge={project.badge} />
-          <h1 className="min-w-0 truncate text-title text-ink">New thread{issues.shown && ` in ${project.name}`}</h1>
+          <h1 className="min-w-0 truncate text-title text-ink">{`New thread in ${project.name}`}</h1>
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <div className="flex w-full flex-col gap-6 px-3 pt-6 pb-16 sm:px-4 md:px-6">
-          {issues.shown ? <OpenIssuesList control={issues} /> : <NewTaskIntro project={project} />}
+          {issues.shown ? <OpenIssuesList control={issues} /> : <NewTaskIntro />}
         </div>
       </div>
       <div className="transcript-dock -mt-10 w-full shrink-0 px-3 pt-10 pb-4 sm:px-4 md:px-6">
