@@ -475,7 +475,7 @@ test('a new Thread starts in a new worktree from the newest commit on the remote
 
   const restore = await keepSettings(uam, ['threads_in_folder']);
   try {
-    await openSettings(page, 'New threads');
+    await openSettings(page, 'Projects & worktrees');
     await page
       .getByRole('radiogroup', { name: 'New threads start in' })
       .getByRole('radio', { name: 'Project folder' })

@@ -50,9 +50,6 @@ hides its controls and keeps your choices.
 
 - **New threads** sets the model, the effort, the context size and the mode with which
   a Thread starts, and when Copilot [[guide/usage-and-budgets#Compacting|compacts]].
-  **New threads start in** is a
-  [[guide/git-and-gitlab#Branches and worktrees|new worktree from the remote]], or
-  the Project folder.
   **Open issues on the new thread page**, off by default, lets you start
   [[guide/git-and-gitlab#Threads from open issues|Threads from issues]].
 - **Conversation** has the settings in the [[#Conversation|table below]].
@@ -60,7 +57,9 @@ hides its controls and keeps your choices.
   or in simple English. A new Thread uses its own choice, else the one of its
   Project, else the default. A started Thread keeps its style.
 - **Projects & worktrees** has the first folder for **Add project**, the branch
-  prefix, the [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project,
+  prefix, whether new Threads start in a
+  [[guide/git-and-gitlab#Branches and worktrees|new worktree]] or in the Project
+  folder, the [[guide/git-and-gitlab#Worktree setup|setup command]] of each Project,
   the disk space, and all worktrees and branches that UAM made.
   **Clean up merged** removes the ones that are
   [[guide/git-and-gitlab#Cleanup and recovery|merged]]. **Delete merged branches on

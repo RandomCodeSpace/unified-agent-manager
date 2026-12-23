@@ -93,12 +93,12 @@ describe('Settings → Worktrees', () => {
     expect(screen.queryByText(/3 stay/)).toBeNull();
   });
 
-  test('says how many branches went on origin, and what origin refused; with the switch off it names no origin', async () => {
+  test('says how many branches went on origin, and why others stay there; with the switch off it names no origin', async () => {
     const { user } = await openWorktrees();
     expect(screen.getByText('UAM also deleted 7 merged branches on origin.')).toBeTruthy();
     expect(
       screen.getByText(
-        /^uam\/release-notes could not be deleted on origin: “You can only delete protected branches using the web interface\.”/,
+        /^uam\/release-notes stays on origin: “You can only delete protected branches using the web interface\.”/,
       ),
     ).toBeTruthy();
     await user.click(screen.getByRole('switch', { name: 'Delete merged branches on the remote too' }));

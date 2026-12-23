@@ -662,6 +662,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	m.pairsDirty = m.loadPairsLocked(cfg.WebMessagePairs)
+	if noticeForUpdate(cfg.WebSettings, len(m.sessions)) {
+		m.settings.RemoteNotice = true
+	}
 	usage := m.usageProviderLocked()
 	cliNames := m.cliProvidersLocked()
 	loaded := slices.Collect(maps.Values(m.sessions))

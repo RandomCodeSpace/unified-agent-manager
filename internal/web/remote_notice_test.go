@@ -1,11 +1,14 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 )
 
@@ -135,5 +138,45 @@ func TestRemoteNoticeIsKept(t *testing.T) {
 	noErr(t, err)
 	if !cfg.WebSettings.RemoteNoticeAt.Equal(at) || !cfg.WebSettings.RemoteNoticeClosed {
 		t.Fatalf("kept as %v, %v", cfg.WebSettings.RemoteNoticeAt, cfg.WebSettings.RemoteNoticeClosed)
+	}
+}
+
+// Who has Threads from an earlier version, and set neither of what the notice
+// tells, reads it on the first page after the update, before a branch is due.
+func TestNoticeComesWithAnUpdate(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		settings func(s *store.WebSettings)
+		threads  int
+		want     bool
+	}{
+		"an update":           {func(*store.WebSettings) {}, 1, true},
+		"a new installation":  {func(*store.WebSettings) {}, 0, false},
+		"branches stay":       {func(s *store.WebSettings) { s.KeepRemoteBranches = true }, 1, false},
+		"threads in a folder": {func(s *store.WebSettings) { s.ThreadsInFolder = true }, 1, false},
+		"read already":        {func(s *store.WebSettings) { s.RemoteNoticeAt, s.RemoteNoticeClosed = time.Unix(1, 0), true }, 1, false},
+	} {
+		var s store.WebSettings
+		tc.settings(&s)
+		if got := noticeForUpdate(s, tc.threads); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	m, prov, _ := newTestManager(t)
+	createSession(t, m, prov)
+	if m.Settings().RemoteNotice {
+		t.Fatal("the notice shows with the first Thread")
+	}
+	st := m.store
+	noErr(t, m.Shutdown(t.Context()))
+	m = NewManager(st, []agentapi.Provider{agenttest.NewProvider("fake", allCaps)})
+	noErr(t, m.Start(t.Context()))
+	defer func() { _ = m.Shutdown(context.Background()) }()
+	if !m.Settings().RemoteNotice {
+		t.Fatal("no notice after an update")
+	}
+	m.RemoteNoticeShown(false)
+	if m.remoteTold() {
+		t.Fatal("told at once")
 	}
 }

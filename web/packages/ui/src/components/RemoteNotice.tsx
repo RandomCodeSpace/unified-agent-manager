@@ -5,8 +5,9 @@ import { Dot } from './common/status';
 import { Button } from './ui/button';
 
 /**
- * Said once, before UAM deletes the first merged branch on origin: the service starts that only some minutes after a
- * page has shown this line, so there is time to turn it off. It stays until somebody closes it.
+ * Said once: on the first page after an update that brought it, or before UAM deletes the first merged branch on
+ * origin. The service starts that only some minutes after a page has shown this line, so there is time to turn it off.
+ * It stays until somebody closes it. `onOpen` opens the page with both settings.
  */
 export function RemoteNotice({ due, onOpen }: Readonly<{ due: boolean; onOpen: () => void }>) {
   const api = useApi();
@@ -32,7 +33,7 @@ export function RemoteNotice({ due, onOpen }: Readonly<{ due: boolean; onOpen: (
       </span>
       <span className="ml-auto flex items-center gap-1">
         <Button size="sm" variant="secondary" onClick={onOpen}>
-          Open the setting
+          Open the settings
         </Button>
         <Button
           size="icon"

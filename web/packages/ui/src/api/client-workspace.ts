@@ -172,8 +172,8 @@ export function workspaceEndpoints({ call, download, slow, runCommand, uploadBac
     tokenPrices: () => call<TokenPriceCatalog>('GET', '/api/usage/prices'),
     utility: (before?: number, limit = 25) =>
       call<UtilityLog>('GET', `/api/utility?limit=${limit}${before ? `&before=${before}` : ''}`),
-    /** Settings → Worktrees: the Thread worktrees, the disk and the ones removed on settling. */
-    worktrees: () => call<Worktrees>('GET', '/api/worktrees'),
+    /** Settings → Worktrees: the Thread worktrees, the disk and the ones removed on settling. `sizes`: the last list with the sizes measured since, which reads no branch again. */
+    worktrees: (sizes = false) => call<Worktrees>('GET', sizes ? '/api/worktrees?sizes=1' : '/api/worktrees'),
     /** Removes a listed worktree, keeping its branch; one with changes needs `force` (409 `worktree_unsaved` without). */
     removeWorktree: (path: string, force: boolean) => slow<void>('/api/worktrees/remove', { path, force }),
     /** The hourly clean-up, now: what is merged goes, on the remote too. */

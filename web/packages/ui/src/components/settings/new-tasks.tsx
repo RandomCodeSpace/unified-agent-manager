@@ -1,13 +1,11 @@
 import { DEFAULT_COMPACT_THRESHOLD, modelCatalog, resolveTaskDefaults, type Settings } from '../../api';
 import { effortLabel, modelChoices } from '../../lib/models';
 import { useApp } from '../common';
-import { Field, Row, TaskDefaultsFields, contextItems, modeItems } from '../TaskDefaults';
-import { Segmented } from '../ui/segmented';
+import { Field, TaskDefaultsFields, contextItems, modeItems } from '../TaskDefaults';
 import { Select } from '../ui/select';
 import {
   CatalogError,
   PendingSection,
-  SETTINGS_SEGMENTS,
   Section,
   SwitchRow,
   type AddSetting,
@@ -87,14 +85,6 @@ export function searchNewTasks(add: AddSetting, { settings, meta }: SearchSource
       COMPACT_THRESHOLDS.map((n) => `${n}%`),
     );
   }
-  add(
-    'new-tasks',
-    'threads-in-folder',
-    'New threads start in',
-    'place folder worktree branch origin default checkout',
-    settings.threads_in_folder ? 'Project folder' : 'New worktree from the remote',
-    ['New worktree from the remote', 'Project folder'],
-  );
   add(
     'new-tasks',
     'open-issues',
@@ -182,24 +172,6 @@ export function NewTasksPage({ saving, save }: Readonly<Pick<SettingsSave, 'savi
           />
         </Field>
       </div>
-      <Row
-        id="threads-in-folder"
-        label="New threads start in"
-        help="A new worktree gives each thread its own copy of the repository, from the newest commit of the default branch on origin. A project without git or without a remote always uses its folder. You can pick another place for each thread."
-      >
-        <Segmented
-          aria-labelledby="threads-in-folder-label"
-          aria-describedby="threads-in-folder-help"
-          className={SETTINGS_SEGMENTS}
-          disabled={saving}
-          value={settings.threads_in_folder ? 'folder' : 'worktree'}
-          onValueChange={(v) => void save({ threads_in_folder: v === 'folder' })}
-          items={[
-            { value: 'worktree', label: 'New worktree from the remote' },
-            { value: 'folder', label: 'Project folder' },
-          ]}
-        />
-      </Row>
       <SwitchRow
         id="open-issues"
         label="Open issues on the new thread page"

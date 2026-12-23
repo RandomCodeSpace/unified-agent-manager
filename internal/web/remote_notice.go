@@ -23,6 +23,12 @@ type remoteNotice struct {
 	closed bool
 }
 
+// noticeForUpdate reports whether the pages show the notice from the start: to
+// an owner with Threads from before, who has set neither of what it tells.
+func noticeForUpdate(cfg store.WebSettings, threads int) bool {
+	return threads > 0 && cfg.RemoteNoticeAt.IsZero() && !cfg.KeepRemoteBranches && !cfg.ThreadsInFolder
+}
+
 // remoteTold reports whether the owner had the time to read that uam deletes
 // branches on origin. Until a page said so, it has the pages say it.
 func (m *Manager) remoteTold() bool {

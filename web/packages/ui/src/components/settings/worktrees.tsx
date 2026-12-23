@@ -17,22 +17,23 @@ import {
 import { cn } from '../../lib/cn';
 import { cleanedText, counted, percentFree, sizeText, worktreeSizeText } from '../../lib/worktrees';
 import { useApp, Note, ProjectBadge, Skeleton, dateTime, timeAgo, useMinuteTick } from '../common';
-import { Field } from '../TaskDefaults';
+import { Field, Row } from '../TaskDefaults';
 import { TaskList } from '../taskActions';
 import { Collapse, usePresence } from '../ui/collapse';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { AlertDialog, useConfirm } from '../ui/dialog';
 import { Input } from '../ui/input';
+import { Segmented } from '../ui/segmented';
 import { HelpTip } from '../ui/tooltip';
-import { SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
+import { SETTINGS_SEGMENTS, SwitchRow, type AddSetting, type SearchSources, type SettingsSave } from './parts';
 import { BranchRow, WorktreeRow } from './worktree-rows';
 
 const RULE =
   'Settling, archiving or deleting a thread removes its worktree. The branch UAM made for it goes too once its work is merged: at that moment, or with the check that runs every hour and also settles a thread whose work is merged. A worktree with changes not committed is kept until you remove it here. Using the thread again brings it back.';
 // A part of the page, as every Settings section: the dialog is the one raised surface, so it draws no card of its own.
 const card = 'flex flex-col gap-2 px-1';
-/** While a size is still being measured, the list is read again this often. */
+/** While a size is still being measured, the sizes are read again this often. */
 const MEASURING_POLL_MS = 3000;
 const MB = 1024 ** 2;
 /** Floor for worktree size bar scaling so tiny/0-byte worktrees never render a full-width bar. */
@@ -42,7 +43,7 @@ const MIN_BAR_BYTES = 10 * MB;
  * Settings → Projects & worktrees (mock C, "storage first"): the folders new projects and worktrees go in, the disk
  * with its 10% line, the Thread worktrees biggest first with what removing each would lose, and the ones settling
  * removed on its own. `projectFolder` is the default project location's field, shown first in Folders; `branches` is
- * the branch prefix field (BranchPrefixField) and the switch for the remote, shown in Branches; each Project's setup command follows (SetupCard), and
+ * where new threads start, the branch prefix field (BranchPrefixField) and the switch for the remote, shown in Branches; each Project's setup command follows (SetupCard), and
  * `checkGate` says the Check gate is on in Features, which shows each Project's check command (CheckGateCard).
  */
 export function WorktreesSettings({
@@ -65,8 +66,8 @@ export function WorktreesSettings({
     };
   }, []);
   const load = useCallback(
-    () =>
-      api.worktrees().then(
+    (sizes = false) =>
+      api.worktrees(sizes).then(
         (l) => {
           if (!mounted.current) return;
           setList(l);
@@ -88,7 +89,7 @@ export function WorktreesSettings({
     let timer: number | undefined;
     const schedule = () => {
       timer = window.setTimeout(() => {
-        void load().finally(() => {
+        void load(true).finally(() => {
           if (active) schedule();
         });
       }, MEASURING_POLL_MS);
@@ -122,7 +123,7 @@ export function WorktreesSettings({
       <SetupCard />
       {checkGate && <CheckGateCard />}
       {list.disk && <DiskCard disk={list.disk} worktrees={total} />}
-      <WorktreeList list={list} total={total} measuring={measuring} onChanged={load} />
+      <WorktreeList list={list} total={total} measuring={measuring} onChanged={() => load()} />
       {list.removed.length > 0 && <RemovedCard list={list} />}
       {error && (
         <Note tone="error" role="alert">
@@ -591,7 +592,7 @@ const branchLoss = (b: KeptBranch) =>
     ? `${b.commits} ${b.commits === 1 ? 'commit is' : 'commits are'} on no other branch and will be lost.`
     : 'Its commits are also on another branch or on origin. Older versions of them, from before a reset or an amend, are lost.';
 
-/** What UAM did with the copies on origin, and the ones that origin does not let it delete, by the reason it gives. */
+/** What UAM did with the copies on origin, and the ones that stay there, by the reason. */
 function RemoteBranches({ remote }: Readonly<{ remote?: Worktrees['remote'] }>) {
   if (!remote) return null;
   const reasons = new Map<string, string[]>();
@@ -602,9 +603,9 @@ function RemoteBranches({ remote }: Readonly<{ remote?: Worktrees['remote'] }>) 
         <Note>UAM also deleted {counted(remote.deleted, 'merged branch', 'merged branches')} on origin.</Note>
       )}
       {[...reasons].map(([reason, branches]) => (
-        <Note key={reason} tone="warn">
-          {branches.length === 1 ? branches[0] : counted(branches.length, 'merged branch', 'merged branches')} could not
-          be deleted on origin: “{reason}” UAM tries again when you choose the clean-up.
+        <Note key={reason}>
+          {branches.length === 1 ? `${branches[0]} stays` : `${branches.length} branches stay`} on origin: “{reason}”
+          UAM tries again when you choose the clean-up.
         </Note>
       ))}
     </>
@@ -697,6 +698,14 @@ const FolderPicker = lazy(() => import('../FolderPicker').then((m) => ({ default
 
 export function searchWorktrees(add: AddSetting, { settings }: SearchSources) {
   add('worktrees', 'default-project-dir', 'Default project location', 'folder directory home path');
+  add(
+    'worktrees',
+    'threads-in-folder',
+    'New threads start in',
+    'place folder worktree branch origin default checkout',
+    settings.threads_in_folder ? 'Project folder' : 'New worktree from the remote',
+    ['New worktree from the remote', 'Project folder'],
+  );
   add('worktrees', 'branch-prefix', 'Branch prefix', 'branch name');
   add(
     'worktrees',
@@ -733,6 +742,24 @@ export function WorktreesPage({
   const savedPrefix = settings.branch_prefix ?? DEFAULT_BRANCH_PREFIX;
   const branches = loaded && (
     <>
+      <Row
+        id="threads-in-folder"
+        label="New threads start in"
+        help="A new worktree gives each thread its own copy of the repository, from the newest commit of the default branch on origin. A project without git or without a remote always uses its folder. You can pick another place for each thread."
+      >
+        <Segmented
+          aria-labelledby="threads-in-folder-label"
+          aria-describedby="threads-in-folder-help"
+          className={SETTINGS_SEGMENTS}
+          disabled={saving}
+          value={settings.threads_in_folder ? 'folder' : 'worktree'}
+          onValueChange={(v) => void save({ threads_in_folder: v === 'folder' })}
+          items={[
+            { value: 'worktree', label: 'New worktree from the remote' },
+            { value: 'folder', label: 'Project folder' },
+          ]}
+        />
+      </Row>
       <BranchPrefixField prefix={savedPrefix} saving={saving} onSave={(branch_prefix) => save({ branch_prefix })} />
       <SwitchRow
         id="delete-remote-branches"

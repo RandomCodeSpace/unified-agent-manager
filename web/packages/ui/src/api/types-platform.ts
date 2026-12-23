@@ -633,7 +633,7 @@ export interface CleanResult {
   remote?: number;
 }
 
-/** The copies on origin of the branches UAM deleted: how many it deleted, and those that origin does not let it delete. */
+/** The copies on origin of the branches UAM deleted: how many it deleted, and those that stay there. */
 export interface RemoteBranches {
   deleted: number;
   refused?: RefusedBranch[];
@@ -641,7 +641,7 @@ export interface RemoteBranches {
 
 export interface RefusedBranch {
   branch: string;
-  /** What origin or its host says. */
+  /** Why it stays: what UAM, origin or its host says. */
   reason: string;
 }
 
