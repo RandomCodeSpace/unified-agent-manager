@@ -27,6 +27,9 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	specLookPath = testSpecLookPath
 	startSaveRetry = 50 * time.Millisecond
+	// A test runs the passes itself: one of the loops' own would come in
+	// between on a machine that is slow enough.
+	gitLabFirstPass, gitHubFirstPass = time.Hour, time.Hour
 	os.Exit(m.Run())
 }
 

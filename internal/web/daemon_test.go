@@ -74,6 +74,9 @@ func serveDaemon(t *testing.T, cfg DaemonConfig) (dir string, done <-chan error,
 	dir = ownerOnlyDir(t)
 	t.Setenv("UAM_SESSION_DIR", dir)
 	t.Setenv("UAM_CONFIG_DIR", t.TempDir())
+	// The service counts the usage of the tools in the home folder: with the
+	// developer's own it writes to the settings folder all through a test.
+	t.Setenv("HOME", t.TempDir())
 	logs = &lockedBuffer{}
 	previous := uamlog.SetLogger(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { uamlog.SetLogger(previous) })

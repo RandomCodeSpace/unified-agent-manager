@@ -194,6 +194,9 @@ func TestBootUnitMissingWorkingDirectory(t *testing.T) {
 	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Getwd(); err == nil {
+		t.Skip("this kernel still names a removed working folder, as macOS does")
+	}
 	if unit, err := bootUnit("/usr/bin/uam", webOptions{}); err == nil || !strings.Contains(err.Error(), "resolve boot environment file") || unit != "" {
 		t.Fatalf("unresolved relative environment file, got unit length %d, err %v", len(unit), err)
 	}

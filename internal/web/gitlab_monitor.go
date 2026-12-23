@@ -704,8 +704,12 @@ func (m *Manager) gitLabStillSelected(ctx context.Context, key, taskID string) e
 	return ctx.Err()
 }
 
+// gitLabFirstPass is how long after the start the monitor first polls; a var
+// for tests.
+var gitLabFirstPass = 2 * time.Second
+
 func (m *Manager) gitlabLoop() {
-	timer := time.NewTimer(2 * time.Second)
+	timer := time.NewTimer(gitLabFirstPass)
 	defer timer.Stop()
 	for {
 		select {
