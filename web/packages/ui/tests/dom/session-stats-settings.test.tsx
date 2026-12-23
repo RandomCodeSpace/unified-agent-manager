@@ -31,7 +31,7 @@ describe('Settings → Session stats', () => {
     expect(await within(dialog).findByRole('img', { name: 'Code 1 of 4' })).toBeTruthy();
     expect(within(dialog).getAllByRole('img')).toHaveLength(4);
     await user.click(within(dialog).getByRole('button', { name: /^Close/ }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session stats as QR codes' })).toBeNull());
   });
 
   test('QR codes says why there are none', async () => {

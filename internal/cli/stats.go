@@ -59,7 +59,7 @@ func joinStatsCodes(text string) ([]byte, error) {
 		parts[at-1] = part
 	}
 	if parts == nil {
-		return nil, errors.New("no code of the session stats: each one starts with " + statsCodeMark)
+		return nil, fmt.Errorf("no code of the session stats: each one starts with %q", statsCodeMark)
 	}
 	for i, part := range parts {
 		if part == "" {
