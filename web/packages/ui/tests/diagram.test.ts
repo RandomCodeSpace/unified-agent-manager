@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { growsLinearly } from './growth.ts';
 import {
   DiagramError,
   DiagramQueue,
@@ -44,18 +45,19 @@ test('a diagram header is found after front matter, directives, comments and emp
 
 test('a source without a diagram header is refused at once, however many empty lines it has', () => {
   const chart = diagramHeader('flowchart|graph');
-  for (const [limit, source] of [
-    [5, '\n'.repeat(100) + 'x'],
-    [100, ' \n'.repeat(20_000) + 'x'],
-    [100, '%%\n\n'.repeat(10_000) + 'x'],
-    [100, '---\n' + '\n---\n\n'.repeat(10_000) + 'x'],
-    [100, '---\na\n---\n' + '\n'.repeat(20_000) + 'x'],
-  ] as const) {
-    const start = performance.now();
-    assert.equal(chart.test(source), false);
-    const took = performance.now() - start;
-    assert.ok(took < limit, `${JSON.stringify(source.slice(0, 12))} took ${took} ms`);
-  }
+  for (const [start, part] of [
+    ['', '\n'],
+    ['', ' \n'],
+    ['', '%%\n\n'],
+    ['---\n', '\n---\n\n'],
+    ['---\na\n---\n', '\n'],
+  ])
+    growsLinearly(
+      JSON.stringify(start + part),
+      5_000,
+      (n) => start + part.repeat(n) + 'x',
+      (source) => assert.equal(chart.test(source), false),
+    );
 });
 
 test('requests and replies are validated on both sides', () => {
