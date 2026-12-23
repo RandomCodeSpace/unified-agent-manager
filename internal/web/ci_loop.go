@@ -50,10 +50,11 @@ type ciJobLog struct{ name, tail string }
 
 // ciState is the GitHub side's memory: when the runs of a pushed commit
 // were last found finished and handled, so they cost no gh call again for
-// gitLabSettleAfter, after which a re-run is seen.
+// gitLabSettleAfter, after which a re-run is seen; and when a commit was first
+// found without any.
 type ciState struct {
-	mu   sync.Mutex
-	done map[string]time.Time
+	mu         sync.Mutex
+	done, none map[string]time.Time
 }
 
 func cloneCILoop(c *store.WebCILoop) *store.WebCILoop {
@@ -370,8 +371,10 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 	if err != nil || !validGitLabSHA(sha) || strings.TrimSpace(head) != sha {
 		return
 	}
-	_, err = m.gitHubFailedRuns(ctx, id, dir, repo, branch, sha)
-	if err != nil {
+	if m.ciDone(ciCommit(dir, sha)) {
+		return
+	}
+	if _, err = m.gitHubFailedRuns(ctx, id, dir, repo, branch, sha); err != nil {
 		log.Debug("ci loop: runs not read", "session", id, "error", err)
 	}
 }
@@ -383,10 +386,7 @@ var errRunsGoing = errors.New("the runs have not finished")
 // of branch checked out in dir, back to the Thread id, and reports whether it
 // did.
 func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, sha string) (bool, error) {
-	done := dir + "\n" + sha
-	if m.ciDone(done) {
-		return false, nil
-	}
+	done := ciCommit(dir, sha)
 	out, err := m.runGH(ctx, dir, "run", "list", "--repo", repo, "--branch", branch, "--commit", sha, "--limit", "20", "--json", "databaseId,attempt,status,conclusion,workflowName,url")
 	var runs []gitHubRun
 	if err != nil {
@@ -396,8 +396,10 @@ func (m *Manager) gitHubFailedRuns(ctx context.Context, id, dir, repo, branch, s
 		return false, fmt.Errorf("gh run list: %w", err)
 	}
 	if len(runs) == 0 {
-		// No Actions for this commit: ask again after the settle interval only.
-		m.ciMarkDone(done, true)
+		// GitHub can take a moment to list the runs of a new push. A commit
+		// without any after that has no Actions: ask again after the settle
+		// interval only.
+		m.ciMarkDone(done, m.ciWithoutRuns(done) >= shipGrace)
 		return false, nil
 	}
 	if slices.ContainsFunc(runs, func(r gitHubRun) bool { return r.Status != "completed" }) {
@@ -473,6 +475,24 @@ func (m *Manager) ciSent(id, key string) bool {
 	defer m.mu.Unlock()
 	s := m.sessions[id]
 	return s != nil && ciSentLocked(s, key)
+}
+
+// ciCommit is what ciState knows the commit sha pushed from dir by.
+func ciCommit(dir, sha string) string { return dir + "\n" + sha }
+
+// ciWithoutRuns is how long ago the commit was first found without runs, which
+// it is now.
+func (m *Manager) ciWithoutRuns(key string) time.Duration {
+	m.ci.mu.Lock()
+	defer m.ci.mu.Unlock()
+	if m.ci.none == nil || len(m.ci.none) > 1000 {
+		m.ci.none = make(map[string]time.Time)
+	}
+	now := m.now()
+	if _, ok := m.ci.none[key]; !ok {
+		m.ci.none[key] = now
+	}
+	return now.Sub(m.ci.none[key])
 }
 
 func (m *Manager) ciDone(key string) bool {

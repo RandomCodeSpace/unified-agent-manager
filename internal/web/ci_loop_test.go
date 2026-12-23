@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -160,6 +161,13 @@ func (g *fakeGH) set(run int64, status string) {
 	g.run, g.status = run, status
 }
 
+// lists has GitHub list the commit's runs, or none.
+func (g *fakeGH) lists(runs bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.none = !runs
+}
+
 // githubThread is a Thread on a branch pushed to github.com, and its fake gh.
 func githubThread(t *testing.T) (*Manager, *agenttest.Conversation, SessionSummary, string, *fakeGH) {
 	t.Helper()
@@ -267,14 +275,30 @@ func TestCIFixLoopGitHubOwnCommitOnly(t *testing.T) {
 	}
 	gitIn(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	gh.set(77, "completed")
-	gh.mu.Lock()
-	gh.none = true
-	gh.mu.Unlock()
-	m.gitHubCIPass(t.Context())
-	m.gitHubCIPass(t.Context())
-	if gh.count() != 1 || len(sentTexts(conv)) != 0 {
-		t.Fatalf("no runs: %d gh calls, prompts %q", gh.count(), sentTexts(conv))
+	gh.lists(false)
+	now := time.Now()
+	for i, calls := range []int{1, 2, 3, 3, 3} {
+		setNow(m, now.Add(time.Duration(i)*shipGrace/2))
+		m.gitHubCIPass(t.Context())
+		if gh.count() != calls || len(sentTexts(conv)) != 0 {
+			t.Fatalf("no runs, pass %d: %d gh calls, want %d, prompts %q", i+1, gh.count(), calls, sentTexts(conv))
+		}
 	}
+}
+
+// GitHub can take a moment to list the runs of a new push: a failure of one is
+// sent at the next pass, not ten minutes later.
+func TestCIFixLoopGitHubRunsListedLate(t *testing.T) {
+	m, conv, _, _, gh := githubThread(t)
+	if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}}); err != nil {
+		t.Fatal(err)
+	}
+	gh.lists(false)
+	m.gitHubCIPass(t.Context())
+	gh.lists(true)
+	setNow(m, time.Now().Add(time.Minute))
+	m.gitHubCIPass(t.Context())
+	waitUntil(t, "round 1", func() bool { return len(sentTexts(conv)) == 1 })
 }
 
 // The owner's Stop ends the loop until the owner's next message, and queued

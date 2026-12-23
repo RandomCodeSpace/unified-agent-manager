@@ -55,6 +55,7 @@ type shipHost struct {
 	run    int    // the pipeline of the head, a new one for each push
 	job    string // the failed job's name; unit when empty
 	going  bool   // GitHub's list still has a run that has not finished
+	late   bool   // GitHub lists no run of the head yet
 	slow   bool   // a merge the host took is not finished
 	down   bool   // git cannot reach the host: a read is meant to fail
 	lists  int    // how often a Ship read GitLab's list of requests
@@ -271,6 +272,8 @@ func (h *shipHost) gh(args []string) (string, error) {
 	case line == "api --method PUT repos/o/r/pulls/12/update-branch -f expected_head_sha="+h.head():
 		h.update()
 		return `{"message":"Updating pull request branch."}`, nil
+	case strings.HasPrefix(line, "run list") && h.late:
+		return "[]", nil
 	case strings.HasPrefix(line, "run list") && h.going:
 		return `[{"databaseId":77,"attempt":2,"status":"in_progress"}]`, nil
 	case strings.HasPrefix(line, "run list"):
@@ -619,6 +622,29 @@ func TestShipFixesChecksForTwoRounds(t *testing.T) {
 			t.Fatalf("notices = %+v, %d finished", stuck, finished)
 		}
 	})
+}
+
+// A pass of the failed-pipeline loop that found no run for the head does not
+// keep a Ship from its rounds once the host says that a check failed.
+func TestShipFixesChecksListedLate(t *testing.T) {
+	t.Parallel()
+	h := newShipHost(t, true)
+	_, err := h.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"ci_fix_loop": true}})
+	noErr(t, err)
+	h.set(func(h *shipHost) { h.checks, h.late = "failed", true })
+	h.ship(true)
+	h.openRequest()
+	h.m.gitHubCIPass(t.Context())
+	h.later(shipGrace)
+	h.m.gitHubCIPass(t.Context())
+	h.set(func(h *shipHost) { h.late = false })
+	h.pass()
+	if v := h.view(); v.State != shipFixing || v.Round != 1 {
+		t.Fatalf("ship = %+v", v)
+	}
+	if text := h.turn(2, nil); !strings.Contains(text, "FAIL: TestWork") {
+		t.Fatalf("round = %s", text)
+	}
 }
 
 // The base moved on: the host brings the branch up to date, no message is
