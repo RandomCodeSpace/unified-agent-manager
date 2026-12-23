@@ -93,16 +93,16 @@ test('positive/negative TTLs and both LRU caps are enforced', () => {
 
 test('once a link, always a link: a later missing answer or an edit does not take it back, another file replaces it', () => {
   const cache = new FileCache();
-  cache.set('gen.py', true, 0, 'tools/gen.py');
+  cache.set('gen.py', true, 0, { kind: 'file', target: 'tools/gen.py' });
   cache.set('gen.py', false, 40_000);
   assert.equal(cache.get('gen.py', 40_001), true);
-  assert.equal(cache.target('gen.py'), 'tools/gen.py');
+  assert.equal(cache.answer('gen.py')?.target, 'tools/gen.py');
   assert.equal(cache.fresh('gen.py', 40_001), true, 'a link that is kept is not asked for at once again');
   cache.recheck('tools/gen.py');
   assert.equal(cache.get('gen.py', 40_002), true);
   assert.equal(cache.fresh('gen.py', 40_002), false);
-  cache.set('gen.py', true, 40_003, 'lib/gen.py');
-  assert.equal(cache.target('gen.py'), 'lib/gen.py');
+  cache.set('gen.py', true, 40_003, { kind: 'file', target: 'lib/gen.py' });
+  assert.equal(cache.answer('gen.py')?.target, 'lib/gen.py');
   // A missing name is asked for again once a tool made a file that it can mean.
   cache.set('new.py', false, 0);
   cache.set('other.py', false, 0);
@@ -217,7 +217,7 @@ test('exact paths do not wait for the search of a name, which is asked for once 
   await tick();
   found();
   await tick();
-  assert.equal(owner.cache.target('gen.py'), 'tools/gen.py');
+  assert.equal(owner.cache.answer('gen.py')?.target, 'tools/gen.py');
   assert.deepEqual(asked, [
     [false, 'src/a.ts', 'gen.py'],
     [true, 'gen.py'],
@@ -246,7 +246,7 @@ test('a name that was missing while a tool changed a file is searched for again;
   assert.equal(answers.length, 2);
   answers[1].resolve({ files: [{ path: 'gen.py', exists: false, kind: 'file', target: 'tools/gen.py' }] });
   await tick();
-  assert.equal(owner.cache.target('gen.py'), 'tools/gen.py');
+  assert.equal(owner.cache.answer('gen.py')?.target, 'tools/gen.py');
 
   owner.cache.clear();
   owner.focus();

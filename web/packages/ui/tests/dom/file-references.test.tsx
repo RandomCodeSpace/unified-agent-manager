@@ -8,7 +8,7 @@ import { FileReferencesProvider } from '../../src/components/FileReferences';
 import { Markdown, PlainText, SessionContext, WorkdirContext } from '../../src/components/common';
 import { FilePreview, useFilePreview } from '../../src/components/FilePreview';
 import { Transcript } from '../../src/components/Transcript';
-import { PreviewContext } from '../../src/lib/previewContext';
+import { PreviewContext, TempRootContext } from '../../src/lib/previewContext';
 
 const path = 'CODE-REVIEW-2026-10-05.md';
 const items: Item[] = [
@@ -458,6 +458,34 @@ test('a whole message too large for Markdown still links its files', async () =>
   expect(screen.getByText('it again')).toBeTruthy();
 });
 
+test('a temporary image inside a file link opens its own exact file, not the link around it', async () => {
+  const opened = vi.fn();
+  const text = `[![shot](/tmp/owned.png)](${path}) and \`/tmp/run.log\``;
+  render(
+    <FileReferencesProvider sessionId="task" workdir="/repo" generation="history" active items={items}>
+      <PreviewContext.Provider value={opened}>
+        <TempRootContext.Provider value={{ temp_root: '/tmp' }}>
+          <SessionContext.Provider value="task">
+            <WorkdirContext.Provider value="/repo">
+              <Markdown text={text} />
+            </WorkdirContext.Provider>
+          </SessionContext.Provider>
+        </TempRootContext.Provider>
+      </PreviewContext.Provider>
+    </FileReferencesProvider>,
+  );
+  await waitFor(() => expect(document.querySelector(`a[href$="${path}"]`)).toBeTruthy());
+  const image = screen.getByRole('button', { name: /owned\.png/ });
+  expect(image.closest('a')).toBeTruthy();
+  // False: the click's default, which is to follow the link around it, was stopped.
+  expect(fireEvent.click(image)).toBe(false);
+  const temp = (tempPath: string) => ({ tempPath, hash: '', name: tempPath.split('/').pop(), description: tempPath });
+  expect(opened.mock.calls).toEqual([[temp('/tmp/owned.png'), image]]);
+  const log = screen.getByRole('button', { name: /run\.log/ });
+  fireEvent.click(log);
+  expect(opened).toHaveBeenLastCalledWith(temp('/tmp/run.log'), log);
+});
+
 test('a reply that stops streaming with its text unchanged still asks for its references', async () => {
   const code = 'src/app.go';
   vi.mocked(fetch).mockImplementation(async (input) => {
@@ -476,7 +504,7 @@ test('a reply that stops streaming with its text unchanged still asks for its re
     </FileReferencesProvider>
   );
   const view = render(reply(true));
-  expect(screen.getByText(code).tagName).toBe('CODE');
+  expect(screen.getByTitle(code).tagName).toBe('SPAN');
   // The lookup's first scan, while streaming, finds nothing to ask.
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   view.rerender(reply(false));

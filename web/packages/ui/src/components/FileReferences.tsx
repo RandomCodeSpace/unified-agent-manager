@@ -79,15 +79,14 @@ export function useFileHintItems(source: string, items: readonly Item[], open: b
   useLayoutEffect(() => () => owner?.removeItems(source), [owner, source]);
 }
 
-/** Not a candidate, a candidate that waits for its answer, and one that is no file: never a path, as paths hold no NUL. */
-const INELIGIBLE = '\0';
-const WAITING = '\0?';
-const MISSING = '\0!';
+/** Not a candidate, a candidate that waits for its answer, and one that is no file. */
+const INELIGIBLE = 'ineligible';
+const WAITING = 'waiting';
+const MISSING = 'missing';
 
 /**
- * Whether `path` is to be looked up, whether its answer is still to come, whether it is known to name a file, the file it
- * names (itself, or the one file a bare name means), and whether that is a folder. With `asked` false it only says
- * whether an answer is to come, for a mention that is still arriving.
+ * Whether `path` is to be looked up, whether its answer is still to come, and what it is when it names a file or folder.
+ * With `asked` false it only says whether an answer is to come, for a mention that is still arriving.
  */
 export function useFileReference(path: string | undefined, inlineText?: string, asked = true) {
   const owner = useContext(Files);
@@ -97,7 +96,7 @@ export function useFileReference(path: string | undefined, inlineText?: string, 
     if (!asked) return WAITING;
     const exists = lookup.cache.get(path);
     if (exists === undefined) return WAITING;
-    return exists ? (lookup.cache.target(path) ?? path) : MISSING;
+    return lookup.cache.answer(path) ?? MISSING;
   }, [lookup, path, inlineText, asked]);
   // A mention that was answered as no file stays code while it shows, whatever a later answer says.
   const [missing, setMissing] = useState<string>();
@@ -121,15 +120,8 @@ export function useFileReference(path: string | undefined, inlineText?: string, 
     return lookup.subscribe(update);
   }, [lookup, snapshot, asked, missing, path]);
   const waiting = state === WAITING;
-  const exists = state !== INELIGIBLE && !waiting && state !== MISSING;
-  return {
-    eligible: asked && (waiting || exists),
-    waiting,
-    exists,
-    file: exists ? state : undefined,
-    folder: exists && !!lookup?.cache.folder(path!),
-    fromProject: exists && !!lookup?.cache.fromProject(path!),
-  };
+  const answer = typeof state === 'string' ? undefined : state;
+  return { eligible: asked && (waiting || !!answer), waiting, answer };
 }
 
 /**

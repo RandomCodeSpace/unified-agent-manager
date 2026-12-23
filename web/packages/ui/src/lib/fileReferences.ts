@@ -29,12 +29,16 @@ export function localHints(item: Item, workdir: string): string[] {
   });
 }
 
+/** What a path that names something is: a file or folder, by its own path or another (`target`). */
+export type FileAnswer = Omit<ResolvedFile, 'path' | 'exists'>;
+const A_FILE: FileAnswer = { kind: 'file' };
+
 /**
  * Only resolver answers enter this cache. Errors remain unknown. Once a link, always a link: an "exists" answer
  * stays readable past its time, until another file answers for the path, and a later "missing" does not replace it;
  * the click says that the file is gone. An expired "missing" answer reads as unknown.
  * A name that is not itself a file but means exactly one (`gen.py` for `tools/gen.py`)
- * exists with that file as its target; a folder (`src/`) exists as a folder.
+ * exists with that file as its answer's target, and a folder (`src/`) exists as a folder.
  */
 export class FileCache {
   private readonly entries = new Map<
@@ -44,9 +48,7 @@ export class FileCache {
       until: number;
       bytes: number;
       stale?: boolean;
-      target?: string;
-      folder?: boolean;
-      fromProject?: boolean;
+      answer?: FileAnswer;
     }
   >();
   expired?: (path: string) => void;
@@ -75,24 +77,17 @@ export class FileCache {
     this.entries.set(path, entry);
     return entry.exists;
   }
-  /** The file `path` means when it is not itself one, as last answered. */
-  target(path: string): string | undefined {
-    return this.entries.get(path)?.target;
-  }
-  /** Whether `path` was last answered as a folder. */
-  folder(path: string): boolean {
-    return !!this.entries.get(path)?.folder;
-  }
-  /** Whether `path` was last answered from the Project's folder. */
-  fromProject(path: string): boolean {
-    return !!this.entries.get(path)?.fromProject;
+  /** What `path` was last answered to be; the same object until it is answered otherwise. */
+  answer(path: string): FileAnswer | undefined {
+    const entry = this.entries.get(path);
+    return entry?.exists ? (entry.answer ?? A_FILE) : undefined;
   }
   /** Whether the answer for `path` needs no recheck yet. */
   fresh(path: string, now = Date.now()): boolean {
     const entry = this.entries.get(path);
     return !!entry && entry.until > now;
   }
-  set(path: string, exists: boolean, now = Date.now(), target?: string, folder = false, fromProject = false) {
+  set(path: string, exists: boolean, now = Date.now(), answer?: FileAnswer) {
     const known = this.entries.get(path);
     if (!exists && known?.exists) {
       known.until = now + EXISTS_MS;
@@ -101,15 +96,14 @@ export class FileCache {
     }
     this.delete(path);
     // Count UTF-16 retained strings as well as fixed entry data, conservatively.
-    const bytes = (path.length + (target?.length ?? 0)) * 2 + 64;
+    const said = answer && JSON.stringify(answer);
+    const bytes = (path.length + (said?.length ?? 0)) * 2 + 64;
     if (bytes > FILE_CACHE_BYTES) return;
     this.entries.set(path, {
       exists,
       until: now + (exists ? EXISTS_MS : MISSING_MS),
       bytes,
-      ...(target ? { target } : {}),
-      ...(folder ? { folder } : {}),
-      ...(fromProject ? { fromProject } : {}),
+      ...(answer ? { answer: said === JSON.stringify(known?.answer) ? known?.answer : answer } : {}),
     });
     this.bytes += bytes;
     while (this.size > FILE_CACHE_ENTRIES || this.bytes > FILE_CACHE_BYTES)
@@ -492,14 +486,10 @@ export class FileReferences {
     }
   }
   private keep(file: ResolvedFile) {
-    const from = !!file.from_project;
-    if (file.exists === true && file.kind === 'file')
-      this.cache.set(file.path, true, undefined, undefined, false, from);
-    else if (file.exists === false && file.kind === 'file' && file.target)
-      this.cache.set(file.path, true, undefined, file.target, false, from);
-    else if (file.exists === false && file.kind === 'directory')
-      this.cache.set(file.path, true, undefined, undefined, true, from);
-    else if (file.exists === false && file.kind === 'unavailable') this.cache.set(file.path, false);
+    const { path, exists, ...answer } = file;
+    if (exists ? file.kind === 'file' : file.kind === 'directory' || (file.kind === 'file' && file.target))
+      this.cache.set(path, true, undefined, answer);
+    else if (exists === false && file.kind === 'unavailable') this.cache.set(path, false);
   }
   /**
    * Never cache transport or auth failures. Retry the visible candidates with backoff, as a slow or briefly unreachable

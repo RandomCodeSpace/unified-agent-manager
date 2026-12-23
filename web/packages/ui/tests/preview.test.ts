@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
-import { parse, stripTypes, walk } from './oxc.ts';
 import {
   PREVIEW_BYTES,
   PreviewOwner,
@@ -17,48 +14,6 @@ import {
 const bytes = (text) => new TextEncoder().encode(text);
 const response = (body, status = 206, headers = {}) =>
   new Response(body, { status, headers: { 'Content-Type': 'text/plain', ...headers } });
-
-test('a temp action inside a file link opens its exact target without ancestor preview or navigation', async () => {
-  // Exercise the actual inline handler without adding a production seam or DOM dependency.
-  const { program, text } = parse(
-    'markdownLinks.tsx',
-    await readFile(new URL('../src/components/common/markdownLinks.tsx', import.meta.url), 'utf8'),
-  );
-  const component = program.body
-    .map((node) => (node.type === 'ExportNamedDeclaration' ? node.declaration : node))
-    .find((node) => node?.type === 'FunctionDeclaration' && node.id?.name === 'TempFileAction');
-  let handler;
-  assert.ok(component);
-  walk(component, (node) => {
-    if (node.type === 'JSXAttribute' && text(node.name) === 'onClick') handler = node.value.expression;
-  });
-  assert.ok(handler);
-  const opened = [];
-  const exports = {};
-  runInNewContext(`'use strict'; ${await stripTypes(`exports.default = ${text(handler)}`, 'handler.ts')}`, {
-    exports,
-    file: { path: '/tmp/owned.png', hash: '#detail' },
-    preview: (target, opener) => opened.push({ path: target.tempPath, hash: target.hash, opener }),
-  });
-  const opener = {};
-  const event = {
-    currentTarget: opener,
-    defaultPrevented: false,
-    stopped: false,
-    preventDefault() {
-      this.defaultPrevented = true;
-    },
-    stopPropagation() {
-      this.stopped = true;
-    },
-  };
-  exports.default(event);
-  let navigated = false;
-  if (!event.stopped) opened.push({ path: 'report.html' });
-  if (!event.defaultPrevented) navigated = true;
-  assert.deepEqual(opened, [{ path: '/tmp/owned.png', hash: '#detail', opener }]);
-  assert.equal(navigated, false);
-});
 
 test('file labels use basename and case-insensitive format hints, with a generic fallback', () => {
   const examples = {

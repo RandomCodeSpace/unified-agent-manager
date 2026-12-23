@@ -10,7 +10,7 @@ import { Lightbox } from '../Attachments';
 import { GitLabItemsContext } from '../GitLabStrip';
 import { buttonVariants } from '../ui/button';
 import { MdBaseContext, MdContext, SessionContext, WorkdirContext } from './codeBlock';
-import { TempFileAction } from './markdownLinks';
+import { FileLink } from './fileLink';
 import { keptMap } from '../../lib/kept';
 
 /** Natural sizes of local images that loaded, by URL, so a block parsed again reserves the same box before the bytes arrive. */
@@ -219,7 +219,14 @@ export function MdImage({ src, alt }: Readonly<{ src?: string; alt?: string }>) 
   const path = localPath(src);
   const file = taskFile(src, workdir, base);
   const temporary = !streaming && sessionId && preview ? tempFile(src, workdir, tempRoots) : null;
-  if (temporary) return <TempFileAction file={temporary}>{text && <span>{text}</span>}</TempFileAction>;
+  // A temporary path is an explicit owner choice, never an image or discovery request.
+  if (temporary)
+    return (
+      <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-1">
+        {text && <span>{text}</span>}
+        <FileLink kind="temp" path={temporary.path} hash={temporary.hash} />
+      </span>
+    );
   if (path)
     return sessionId && file ? (
       <LocalImage sessionId={sessionId} path={file.path} alt={text} />
