@@ -23,6 +23,7 @@ jobs:
     # Only main's copy of this workflow may tag and publish.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       actions: read

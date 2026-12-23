@@ -51,7 +51,7 @@ Run `./scripts/docs help` for search and editing commands.
 
 | WikiLink | File | Status | Summary | Topics |
 |---|---|---|---|---|
-| [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest |
+| [[testing/overview]] | [docs/testing/overview.md](testing/overview.md) | current | Go unit/race tests, aimock Copilot CLI tests, web unit/DOM tests, and the Playwright browser regression pack. | testing, e2e, playwright, aimock, coverage, vitest, nightly, fuzzing |
 | [[testing/e2e-coverage]] | [web/e2e/COVERAGE.md](../web/e2e/COVERAGE.md) | current | Finding browser regression cases and recognising what the mock model cannot exercise. | testing, e2e, coverage, playwright |
 
 ## Contributing & Releases

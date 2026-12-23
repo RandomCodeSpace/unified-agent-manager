@@ -1,0 +1,52 @@
+name: Check a published release
+
+# Does what README.md tells a user to do with a download, on both architectures
+# uam is released for: checks the signature and the checksum of the published
+# archive, then starts the binary once. The release workflow calls it after it
+# published; start it by hand to check an older release again.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published release tag to check.
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to check, such as v0.24.39.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    name: Check and start (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          # Free for public repositories, as the other standard runners are.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v2.6.5
+
+      - name: Download, verify and start the release
+        env:
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: scripts/check-release "$TAG" "$ARCH"

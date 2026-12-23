@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Checks a published release the way README.md ("Verify a release") tells a user
+# to, then starts its binary once with scripts/smoke-binary. Needs curl and cosign.
+#
+#   scripts/check-release TAG [amd64|arm64]   # default: this machine's
+set -euo pipefail
+tag=${1:?usage: scripts/check-release TAG [amd64|arm64]}
+case ${2:-$(uname -m)} in
+  amd64 | x86_64) arch=amd64 ;;
+  arm64 | aarch64) arch=arm64 ;;
+  *) echo "no release for ${2:-$(uname -m)}" >&2; exit 2 ;;
+esac
+here=$(cd "$(dirname "$0")" && pwd)
+repo=https://github.com/RandomCodeSpace/unified-agent-manager
+# The nightly alpha, whose tag ends in a date and a minute, is signed by the workflow on main.
+case $tag in
+  *-alpha.????????????) ref='refs/heads/main$' ;;
+  *) ref=refs/tags/v ;;
+esac
+identity="^$repo/.github/workflows/release.yml@$ref"
+if ! grep -qF -- "'$identity'" "$here/../README.md"; then
+  echo "README.md does not name the identity $identity" >&2; exit 1
+fi
+
+dir=$(mktemp -d "${TMPDIR:-/tmp}/uam-release.XXXXXXXX")
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+archive=uam_${tag#v}_linux_$arch.tar.gz
+# A new release can take a moment to be on every download server.
+for file in "$archive" SHA256SUMS SHA256SUMS.sig SHA256SUMS.pem; do
+  curl -fsSL --retry 6 --retry-all-errors --max-time 120 -o "$file" "$repo/releases/download/$tag/$file"
+done
+cosign verify-blob --certificate SHA256SUMS.pem --signature SHA256SUMS.sig \
+  --certificate-identity-regexp "$identity" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sums=$(sha256sum -c SHA256SUMS --ignore-missing)
+echo "$sums"
+grep -qxF "$archive: OK" <<<"$sums"
+tar -xzf "$archive" uam
+"$here/smoke-binary" uam "${tag#v}"

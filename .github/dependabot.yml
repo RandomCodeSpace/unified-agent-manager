@@ -48,8 +48,11 @@ updates:
         patterns:
           - "*"
 
+  # "/" is the workflows; the actions they share are listed on their own.
   - package-ecosystem: github-actions
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: weekly
     cooldown:

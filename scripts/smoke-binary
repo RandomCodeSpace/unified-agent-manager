@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Starts a uam binary once, in folders of its own: its version, the web service,
+# a signed-in request, the page, and a stop. Needs curl; no Copilot CLI.
+#
+#   scripts/smoke-binary BINARY [VERSION]   # VERSION: what uam version must print
+set -euo pipefail
+bin=$(realpath -- "${1:?usage: scripts/smoke-binary BINARY [VERSION]}")
+want=${2:-}
+root=$(mktemp -d "${TMPDIR:-/tmp}/uam-smoke.XXXXXXXX")
+export HOME=$root/home UAM_CONFIG_DIR=$root/config UAM_SESSION_DIR=$root/run UAM_CACHE_DIR=$root/cache
+mkdir -m 700 "$HOME" "$UAM_CONFIG_DIR" "$UAM_SESSION_DIR" "$UAM_CACHE_DIR"
+# Keeps uam from installing a systemd unit.
+touch "$UAM_CONFIG_DIR/boot-service-removed"
+finish() {
+  local status=$?
+  "$bin" web stop >/dev/null 2>&1 || true
+  if ((status)); then tail -n 40 "$UAM_CACHE_DIR"/*.log >&2 2>/dev/null || true; fi
+  rm -rf "$root"
+}
+trap finish EXIT
+
+version=$("$bin" version)
+echo "version: $version"
+test -n "$version"
+if [[ -n $want && $version != "$want" ]]; then echo "uam version is not $want" >&2; exit 1; fi
+
+# Not the output of uam web: it prints the access token.
+"$bin" web --listen 127.0.0.1:0 >/dev/null
+url=http://$(sed -n 's/.*"listen": *"\([^"]*\)".*/\1/p' "$UAM_SESSION_DIR/web.json")
+fetch() { curl -fsS --max-time 20 -b "$root/cookies" -c "$root/cookies" "$@"; }
+printf '{"token":"%s"}' "$(tr -d '\n' <"$UAM_CONFIG_DIR/web-token")" |
+  fetch -H 'Content-Type: application/json' --data-binary @- "$url/api/login"
+fetch "$url/api/settings" | grep -q '"send_default"'
+fetch "$url/" | grep -q '<script'
+echo "web service: started, signed in, page and settings answered"
+
+"$bin" web stop
+if curl -s --max-time 5 -o /dev/null "$url/api/auth"; then echo 'the web service still answers after its stop' >&2; exit 1; fi

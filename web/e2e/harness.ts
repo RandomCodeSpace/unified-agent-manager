@@ -365,6 +365,7 @@ export const test = base.extend<{ workdir: string; project: Project; model: Mode
       try {
         // On a busy machine Copilot can answer later than uam waits at its start; uam then asks it again by itself.
         await expect.poll(async () => copilotStarting(await api('GET', '/api/meta')), { timeout: 60_000 }).toBe(false);
+        if (process.env.UAM_E2E_OTHERS) await others(svc);
         await use(svc);
       } finally {
         await stopService(proc);
@@ -613,3 +614,53 @@ export const turnDetails = (page: Page) =>
 
 /** Presses the end line at its start: its changed files, in the middle of a short line, are a button of their own. */
 export const toggleDetails = (line: Locator) => line.click({ position: { x: 4, y: 8 } });
+
+/** With UAM_E2E_OTHERS set, the service starts with what other cases can leave on it: Threads that wait, work, ended and are settled. */
+async function others(svc: Service) {
+  const dir = path.join(svc.home, 'projects', 'others');
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  fs.cpSync(svc.templateRepo, dir, { recursive: true });
+  svc.dir = dir;
+  const m = new Model(svc);
+  const ask = (id: string) => [{ id, name: 'ask_user', arguments: askArgs('There are two. Which one?', ['A', 'B']) }];
+  m.toolRound('other asks one', ask('call_o1'), 'ok');
+  m.toolRound('other asks two', ask('call_o2'), 'ok');
+  m.toolRound(
+    'other permission',
+    [{ id: 'call_o3', name: 'bash', arguments: { command: 'printf hi > hi.txt', description: 'Say hi' } }],
+    'ok',
+  );
+  m.reply('other works', 'Working'.padEnd(4000, '.'), { latency: 3000, chunkSize: 2 });
+  m.reply('other finished', 'Finished work.');
+  m.reply('other settled', 'Settled work.');
+  const p = (await svc.api('POST', '/api/projects', { dir })) as Project;
+  for (const [prompt, state] of [
+    ['other asks one', 'awaiting_answer'],
+    ['other asks two', 'awaiting_answer'],
+    ['other permission', 'awaiting_permission'],
+    ['other works', 'working'],
+    ['other finished', 'completed'],
+    ['other settled', 'completed'],
+  ]) {
+    const { id } = (await svc.api('POST', '/api/sessions', {
+      project_id: p.id,
+      provider: 'copilot',
+      model: 'mock/mock-1',
+      name: prompt,
+      prompt,
+    })) as { id: string };
+    await expect
+      .poll(
+        async () =>
+          ((await svc.api('GET', '/api/sessions')) as { id: string; state: string }[]).find((s) => s.id === id)?.state,
+        { timeout: 60_000 },
+      )
+      .toBe(state);
+    if (prompt === 'other settled') await svc.api('POST', `/api/sessions/${id}/settle`, {});
+  }
+  svc.dir = '';
+  svc.scripts = [];
+  svc.served = [];
+  svc.unscripted = [];
+  svc.apply();
+}

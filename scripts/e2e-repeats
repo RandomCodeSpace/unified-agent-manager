@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Counts the browser cases that passed only when CI repeated them, by day, as
+# Markdown: such a case leaves its run green, so nothing else shows how often it
+# happens. web/e2e/repeat-summary.ts marks each one with a warning on its test-ui
+# job; this reads them from the runs on main and in the merge queue. Needs gh and jq.
+#
+#   scripts/e2e-repeats [DAYS]    # default 7
+set -euo pipefail
+days=${1:-7}
+repo=${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}
+export title='Passed only when repeated' # as in web/e2e/repeat-summary.ts
+
+# Twenty runs a question: there can be a hundred runs a day, and the token of a workflow has 1,000 calls an hour.
+export query='query($ids: [ID!]!) { nodes(ids: $ids) { ... on CheckSuite {
+  createdAt
+  workflowRun { url }
+  checkRuns(first: 50) { nodes { name conclusion annotations(first: 20) { nodes { title message } } } }
+} } }'
+read_runs() {
+  local ids=() id
+  for id; do ids+=(-f "ids[]=$id"); done
+  gh api graphql -f "query=$query" "${ids[@]}"
+}
+export -f read_runs
+
+since=$(date -u -d "$days days ago" +%Y-%m-%d)
+for event in push merge_group; do
+  gh api --paginate "repos/$repo/actions/workflows/ci.yml/runs?event=$event&status=completed&created=%3E%3D$since&per_page=100" \
+    --jq '.workflow_runs[].check_suite_node_id'
+done | xargs -r -P 4 -n 20 bash -euo pipefail -c 'read_runs "$@"' _ | jq -rs --arg since "$since" '
+  # The runs that had the pack, each with the cases repeated in it.
+  [ .[].data.nodes[]
+    | {day: .createdAt[:10], url: .workflowRun.url,
+       jobs: [.checkRuns.nodes[] | select((.name | startswith("test-ui (")) and .conclusion != "SKIPPED")]}
+    | select(.jobs != [])
+    | .cases = [.jobs[].annotations.nodes[] | select(.title == env.title) | .message] ] as $runs
+  | [$runs[] | {day, url, case: .cases[]}] as $again
+  | "### Browser cases that passed only when repeated: \($again | length) in \($runs | length) runs since \($since)\n",
+    "| Day (UTC) | Runs with the pack | Cases repeated |\n| --- | ---: | ---: |",
+    ($runs | group_by(.day)[] | "| \(.[0].day) | \(length) | \([.[].cases[]] | length) |"),
+    if $again == [] then empty else
+      "\n| Case | Times | A run |\n| --- | ---: | --- |",
+      ($again | group_by(.case) | sort_by(-length)[]
+        | "| \(.[0].case | gsub("\\|"; "\\|")) | \(length) | \(max_by(.day).url) |")
+    end'
