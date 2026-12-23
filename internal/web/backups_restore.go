@@ -268,11 +268,9 @@ func (m *Manager) StartRestore(ctx context.Context, id string, req RestoreReques
 	if err != nil {
 		return err
 	}
-	go func() {
-		defer log.Recover("restore", &m.mu)
-		err := m.restore(jobCtx, id, path, kind, a, dirs, secrets, version)
-		m.endBackupJob(id, err)
-	}()
+	go m.runBackupJob("restore", id, func() error {
+		return m.restore(jobCtx, id, path, kind, a, dirs, secrets, version)
+	})
 	return nil
 }
 
@@ -458,6 +456,7 @@ func (m *Manager) disarmRestore() {
 		log.Warn("disarm the staged restore failed", "error", err)
 	}
 	r.Phase, r.Note = backupFailed, "The restart was cancelled, so the backup was not restored."
+	m.releaseTurnsLocked()
 	m.noteBackupLocked(true, nil)
 }
 

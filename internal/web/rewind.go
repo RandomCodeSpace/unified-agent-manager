@@ -129,6 +129,9 @@ func (m *Manager) rewindTargetLocked(s *webSession) (agentapi.HistoryRewinder, u
 	case s.removed:
 		return nil, 0, newError(http.StatusNotFound, msgSessionNotFound)
 	}
+	if err := m.refuseHeldLocked(); err != nil {
+		return nil, 0, err
+	}
 	if err := s.readOnlyLocked(); err != nil {
 		return nil, 0, err
 	}

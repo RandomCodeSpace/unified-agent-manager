@@ -355,6 +355,9 @@ function MakeBackup({ data, refresh }: Readonly<{ data: Backups; refresh: () => 
           <p className="text-caption text-muted">
             {countsText(e, ', ')}, settings, daily usage totals and SDD org files.
           </p>
+          <p className="text-caption text-muted">
+            Copilot session folders can hold secrets from conversations. The passphrase covers only keys and tokens.
+          </p>
         </div>
         <Button
           variant="primary"
@@ -1155,6 +1158,7 @@ function ImportPreview({
           {preview.backup_first.threads === 1 ? 'Thread' : 'Threads'}) and their Copilot sessions go to{' '}
           <span className="font-mono text-body">{preview.backup_first.path}</span>.
         </p>
+        <p className="text-caption text-muted">Copilot session folders already on this machine stay as they are.</p>
       </div>
       {preview.sign_in_after.length > 0 && (
         <div className="flex flex-col gap-2">

@@ -25,7 +25,10 @@ another machine or to go back to earlier data. Turn on **Backups** in
 Turning the switch off hides the page and keeps existing backups.
 
 Wait until no Thread runs. UAM refuses to make or restore a backup
-while a Thread works or waits.
+while a Thread works or waits. No turn starts while UAM makes a backup:
+a message you send waits in the queue and goes when the backup is done.
+During a restore UAM refuses messages, because the restored data
+replaces the queue.
 
 ## Make a backup
 
@@ -47,7 +50,8 @@ Two options change what the backup holds:
 A backup never holds UAM's sign-in token, browser sessions, push
 subscriptions, the boot service's environment file, Copilot's sign-in
 or MCP sign-ins. Copilot records the output of commands in its session
-folders, and that output can include secrets. Keep backups private.
+folders, and that output can include secrets. The passphrase does not
+cover those folders. Keep backups private.
 
 ## Restore a backup
 

@@ -44,10 +44,20 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 	if m.closed {
 		err = errShuttingDown
 	}
-	m.mu.Unlock()
+	if err == nil {
+		err = m.refuseHeldLocked()
+	}
 	if err != nil {
+		m.mu.Unlock()
 		return Submission{}, err
 	}
+	m.backups.commands++
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.backups.commands--
+		m.mu.Unlock()
+	}()
 	if sub, found, err := m.checkedPrompt(s, req.RequestID); found || err != nil {
 		return sub, err
 	}

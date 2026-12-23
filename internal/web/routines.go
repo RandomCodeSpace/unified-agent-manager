@@ -334,7 +334,11 @@ type routineStart struct {
 // the routine's next run past now first, so a firing missed while the
 // service was down runs once, not once per missed firing.
 func (m *Manager) checkRoutines() {
-	if m.isClosed() {
+	// What is due while a backup or restore runs fires once it is done.
+	m.mu.Lock()
+	wait := m.closed || m.refuseHeldLocked() != nil
+	m.mu.Unlock()
+	if wait {
 		return
 	}
 	rs := &m.routines
@@ -939,8 +943,14 @@ func (m *Manager) DeleteRoutine(id string) error {
 // schedule (fireLocked): a firing that may not start is recorded as skipped.
 // Its next scheduled run does not move.
 func (m *Manager) RunRoutine(id string) (Routine, error) {
-	if m.isClosed() {
-		return Routine{}, errShuttingDown
+	m.mu.Lock()
+	err := m.refuseHeldLocked()
+	if m.closed {
+		err = errShuttingDown
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return Routine{}, err
 	}
 	rs := &m.routines
 	rs.mu.Lock()

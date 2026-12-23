@@ -124,6 +124,11 @@ type backupState struct {
 	// covers the ready mark, the restart request and the disarm. Taken
 	// before Manager.mu, never after.
 	arm sync.Mutex
+	// hold is closed when the running job ends: no turn starts until then
+	// (turnWaitLocked). nil while none runs. commands counts the commands in
+	// flight, which hold a job back as a running Thread does.
+	hold     chan struct{}
+	commands int
 }
 
 // backupSecrets is what secrets.enc holds.
@@ -161,10 +166,64 @@ func (s *Server) backupsOff(w http.ResponseWriter) bool {
 // refuseBusyLocked is the 409 for Threads that work or wait, nil when none
 // does. The caller holds mu.
 func (m *Manager) refuseBusyLocked() error {
-	if n := m.busyTasksLocked(); n > 0 {
+	if n := cmp.Or(m.busyTasksLocked(), m.backups.commands); n > 0 {
 		return &busyError{n}
 	}
 	return nil
+}
+
+var (
+	errBackupRunning = newError(http.StatusConflict, "UAM is making a backup; try again when it is done")
+	errRestoring     = newError(http.StatusConflict, "UAM is restoring a backup, which replaces its Threads; send this again if the restore stops")
+)
+
+// refuseHeldLocked refuses work that would change the data a running backup
+// or restore copies or replaces, nil while none runs. The caller holds mu.
+func (m *Manager) refuseHeldLocked() error {
+	switch r := m.backups.running; {
+	case m.backups.hold == nil:
+		return nil
+	case r != nil && r.Kind == kindRestore:
+		return errRestoring
+	}
+	return errBackupRunning
+}
+
+// holdPromptLocked reports whether a prompt, or a command when it names one,
+// waits in the queue for the running backup. It refuses a command, which
+// cannot wait there, and during a restore every prompt: the restored data
+// would replace the queue. The caller holds mu.
+func (m *Manager) holdPromptLocked(command string) (bool, error) {
+	err := m.refuseHeldLocked()
+	if err == errBackupRunning && command == "" {
+		return true, nil
+	}
+	return false, err
+}
+
+// turnWaitLocked is closed when what keeps a turn in the real path dir from
+// starting ends: a backup or restore, or a git action that writes there. nil
+// when nothing does. The caller holds mu.
+func (m *Manager) turnWaitLocked(dir string) chan struct{} {
+	if m.backups.hold != nil {
+		return m.backups.hold
+	}
+	return m.gitWriteLocked(dir)
+}
+
+// releaseTurnsLocked lets turns start again and sends what waited for the
+// job. The caller holds mu.
+func (m *Manager) releaseTurnsLocked() {
+	if m.backups.hold == nil {
+		return
+	}
+	close(m.backups.hold)
+	m.backups.hold = nil
+	for _, s := range m.sessions {
+		if !busy(s.state()) {
+			m.kickDrainLocked(s)
+		}
+	}
 }
 
 type busyError struct{ running int }
@@ -248,12 +307,14 @@ func (m *Manager) startBackupJob(id, kind string) (context.Context, error) {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.backups.running = &BackupRunning{ID: id, Kind: kind, Phase: backupCollect}
 	m.backups.cancel = cancel
+	m.backups.hold = make(chan struct{})
 	m.noteBackupLocked(true, nil)
 	return ctx, nil
 }
 
 // endBackupJob ends the job id: cleared on success, kept as failed with why
-// otherwise, and the list sent again.
+// otherwise, and the list sent again. Turns start again, except after a
+// restore that is ready: its restart comes first.
 func (m *Manager) endBackupJob(id string, err error) {
 	items := m.listForEvent()
 	m.mu.Lock()
@@ -277,6 +338,9 @@ func (m *Manager) endBackupJob(id string, err error) {
 	default:
 		log.Warn("backup failed", "id", id, "error", err)
 		r.Phase, r.Note = backupFailed, err.Error()
+	}
+	if err != nil || r.Kind != kindRestore {
+		m.releaseTurnsLocked()
 	}
 	m.noteBackupLocked(true, items)
 }
@@ -400,12 +464,19 @@ func (m *Manager) StartBackup(req BackupRequest, version string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	go func() {
-		defer log.Recover("backup", &m.mu)
-		err := m.makeBackup(ctx, id, id, backupOptions{kind: backup.KindExport, usageDetail: req.UsageDetail, passphrase: req.Passphrase, version: version})
-		m.endBackupJob(id, err)
-	}()
+	go m.runBackupJob("backup", id, func() error {
+		return m.makeBackup(ctx, id, id, backupOptions{kind: backup.KindExport, usageDetail: req.UsageDetail, passphrase: req.Passphrase, version: version})
+	})
 	return id, nil
+}
+
+// runBackupJob runs the job id and ends it, also after a panic, so no turn
+// waits for a job that is gone.
+func (m *Manager) runBackupJob(what, id string, job func() error) {
+	err := errors.New("it stopped on an internal error; see the log")
+	defer func() { m.endBackupJob(id, err) }()
+	defer log.Recover(what, &m.mu)
+	err = job()
 }
 
 type backupOptions struct {
@@ -474,8 +545,8 @@ func (m *Manager) pruneBackups(dir, kind string, keep ...string) {
 	}
 }
 
-// saveBackup writes backup id through a temporary file in dir and renames
-// it once whole.
+// saveBackup writes backup id through a temporary file in dir, renames it
+// once whole and syncs dir, so a crash never loses a backup UAM called made.
 func saveBackup(dir, id string, write func(*os.File) error) error {
 	f, err := os.CreateTemp(dir, ".writing-*"+backup.Ext)
 	if err != nil {
@@ -488,6 +559,9 @@ func saveBackup(dir, id string, write func(*os.File) error) error {
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
 		err = os.Rename(f.Name(), filepath.Join(dir, id+backup.Ext))
+	}
+	if err == nil {
+		err = syncDir(dir)
 	}
 	return err
 }
