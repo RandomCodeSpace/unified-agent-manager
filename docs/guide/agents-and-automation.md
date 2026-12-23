@@ -362,7 +362,9 @@ Choose where each run works under **Runs in**.
 
 - **Project folder** uses whatever branch is checked out at run time and
   shares local edits with anyone working there.
-- **New worktree** gives each run a separate branch. If creation fails,
+- **New worktree** gives each run a separate branch and
+  [[guide/git-and-gitlab#Worktree setup|sets it up]]. The setup counts
+  toward the run's time limit. If creation fails,
   the run fails without switching to the shared folder. At ten previous
   worktrees still on disk, further worktree runs are skipped. Review and
   settle old Threads or check **Settings → Threads → Projects &
