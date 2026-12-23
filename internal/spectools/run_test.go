@@ -170,20 +170,27 @@ func TestExecSetupMissingCLI(t *testing.T) {
 	}
 }
 
-func TestRunGroupKillsGroupOnTimeout(t *testing.T) {
+func TestRunGroupKillsGroupWhenItsContextEnds(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "child.pid")
 	fakeTool(t, "specify", `sleep 30 &
-echo $! > `+pidFile+`
 echo started >&2
+echo $! > `+pidFile+`
 wait
 `)
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go func() { // the time is up once the command and its child run
+		for ; ctx.Err() == nil; time.Sleep(5 * time.Millisecond) {
+			if raw, _ := os.ReadFile(pidFile); strings.HasSuffix(string(raw), "\n") {
+				cancel()
+			}
+		}
+	}()
 	start := time.Now()
 	code, tail, err := execSetup(ctx, dir, os.Environ(), []string{"specify"})
-	if !errors.Is(err, context.DeadlineExceeded) || code != -1 {
-		t.Fatalf("code %d err %v; want deadline", code, err)
+	if !errors.Is(err, context.Canceled) || code != -1 {
+		t.Fatalf("code %d err %v; want the end of the context", code, err)
 	}
 	if time.Since(start) > 20*time.Second { // the child sleeps for 30 s
 		t.Fatalf("took %s", time.Since(start))
@@ -196,10 +203,9 @@ wait
 		t.Fatal(err)
 	}
 	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-	deadline := time.Now().Add(2 * time.Second)
-	for syscall.Kill(pid, 0) == nil {
+	for looks := 0; syscall.Kill(pid, 0) == nil; looks++ {
 		// The killed child may linger briefly as a zombie of init.
-		if time.Now().After(deadline) {
+		if looks == 250 {
 			if b, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); strings.Contains(string(b), ") Z ") {
 				break
 			}
