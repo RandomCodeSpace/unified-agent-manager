@@ -12,7 +12,7 @@ import {
   type PromptMode,
   type SessionSummary,
 } from '../api';
-import { answerPlaceholder, formAnswers } from '../lib/answer';
+import { answerPlaceholder } from '../lib/answer';
 import { kindOf } from '../lib/attachments';
 import { cn } from '../lib/cn';
 import {
@@ -69,12 +69,10 @@ import {
   NO_CHOICES,
   sameComposerProps,
   storedUpload,
-  useBudgetWarning,
   type ComposerProps,
 } from './composer/shared';
 import { useCommandResults } from './composer/useCommandResults';
 import { useComposerAttachments } from './composer/useComposerAttachments';
-import { useComposerModes } from './composer/useComposerModes';
 import { useComposerPickers } from './composer/useComposerPickers';
 import { useFill, useMessageBox } from './composer/useMessageBox';
 import { useNextSettings, useSettingsChoices } from './composer/useNextSettings';
@@ -93,6 +91,11 @@ export {
   type FirstMessage,
   type NewTask,
 } from './composer/shared';
+import { useAnswer } from './composer/useAnswer';
+import { useBudget } from './composer/useBudget';
+import { useEditPreview, useSendEdited } from './composer/useEdit';
+import { useKeptDraft } from './composer/useKeptDraft';
+import { usePicks } from './composer/usePicks';
 
 export const Composer = memo(ComposerView, sameComposerProps);
 
@@ -125,11 +128,7 @@ function ComposerView({
 }: Readonly<ComposerProps>) {
   const api = useApi();
   const { meta, settings: appSettings, refreshMeta, openAccount } = useApp();
-  const budgetWarning = useBudgetWarning(session);
-  // A send the service refused at the budget before this client saw it reached; it holds until the budget changes.
-  const budgetKey = `${session.id}\u0000${JSON.stringify(session.budget ?? null)}`;
-  const [budgetRefused, setBudgetRefused] = useState('');
-  const atBudget = !newTask && !subagent && (!!session.budget?.reached || budgetRefused === budgetKey);
+  const budget = useBudget(session, !!newTask || !!subagent);
   const box = useMessageBox(session, newTask);
   const { storageKey, text, setText, caret, setCaret, files, setFiles, browsing, setBrowsing, textarea } = box;
   const request = useRequest(textarea);
@@ -198,54 +197,35 @@ function ComposerView({
     pickers.setDismissed(null);
   }
 
-  const modes = useComposerModes({
+  const picks = usePicks({ session, answering, box, busy });
+  const edit = useEditPreview(session, answering || newTask || editProp?.sessionId !== session.id ? null : editProp);
+  const { editing } = edit;
+  const kept = useKeptDraft({ session, box, attachments, picks, editing, settings, pickers, results, request });
+  const answer = useAnswer({
     session,
-    newTask,
     answering,
-    answerImages,
-    editProp,
-    storageKey,
-    promptSettings: settings.promptSettings,
-    setPromptSettings: settings.setPromptSettings,
-    text,
-    setText,
-    setCaret,
-    files,
-    setFiles,
-    uploads: attachments.uploads,
-    setUploads: attachments.setUploads,
-    restoreUploads: attachments.restoreUploads,
-    setBrowsing,
-    setDismissed: pickers.setDismissed,
-    textarea,
-    giveFocusBack: request.giveFocusBack,
-    busy,
-    setBusy,
-    setError,
-    setNotice,
-    setOutcome: results.setOutcome,
-    setBudgetRefused,
-    budgetKey,
-    selection,
-    mode,
-    autopilot,
-    attachmentIds: attachments.attachmentIds,
-    extras: attachments.extras,
-    askRiskConfirm: confirmRisk,
+    picks,
+    kept,
+    box,
+    attachments,
+    settings,
+    request,
+    confirmRisk,
     clearBuffer,
   });
-  /**
-   * A command waits for a password or a token. Its value lives here, bound to that request, and never in `text`: the
-   * message box is kept in the tab's storage, and its text can become a message to the agent.
-   */
-  const secret = answering?.kind === 'question' ? answering.interaction.secret : undefined;
-  const secretId = secret ? answering!.interaction.id : '';
-  const [typedSecret, setTypedSecret] = useState({ id: '', value: '' });
-  if (typedSecret.id !== secretId) setTypedSecret({ id: secretId, value: '' });
-  const secretValue =
-    !secret || typedSecret.id !== secretId ? '' : secret.input === 'confirm' ? 'yes' : typedSecret.value;
-  /** The question the composer shows: a form's open tab. */
-  const asked = answering?.kind === 'question' ? answering.questions[modes.tab] : undefined;
+  const sendEdited = useSendEdited({
+    session,
+    edit,
+    box,
+    attachments,
+    settings,
+    request,
+    results,
+    refuseAtBudget: budget.refuse,
+    clearBuffer,
+  });
+  const { asked } = picks;
+  const { secret } = answer;
 
   useFill(box, fill);
 
@@ -255,10 +235,10 @@ function ComposerView({
     setFiles((f) => pruneFiles(next, f));
     if (!triggerAt(next, nextCaret)) pickers.setDismissed(null);
     // Typing an answer replaces the open question's staged option(s): the answer is one or the other.
-    if (answering && (answering.kind === 'plan' || asked?.custom) && modes.staged.length && next.trim())
-      modes.choose(NO_CHOICES);
+    if (answering && (answering.kind === 'plan' || asked?.custom) && picks.staged.length && next.trim())
+      picks.choose(NO_CHOICES);
     // Typing keeps the owner on the open question; choosing an option clears the text without that.
-    if (next.trim() && next !== text) modes.stay();
+    if (next.trim() && next !== text) picks.stay();
   }
 
   /** Takes an `@` file out of the message, its token in the text too. */
@@ -311,10 +291,9 @@ function ComposerView({
       : null;
   // Offered only when there is something to put back: its text or an upload with a stored copy. A prompt of
   // only file references, or of uploads without an ID, offers nothing rather than an older prompt.
-  const resendable =
-    !modes.editing && (lastSent?.text?.trim() || lastSent?.attachments?.some((a) => a.id)) ? lastSent : null;
+  const resendable = !editing && (lastSent?.text?.trim() || lastSent?.attachments?.some((a) => a.id)) ? lastSent : null;
   const failure =
-    !locked && !modes.editing
+    !locked && !editing
       ? failureWords(session, session.recent_items ?? session.items, appSettings.custom_models)
       : null;
   const accountFix = !!failure?.recovery && !!openAccount;
@@ -333,7 +312,7 @@ function ComposerView({
     textarea.current?.focus();
   }
 
-  const cmd = pickers.commands && !answering && !modes.editing ? parseCommand(text, pickers.commands) : null;
+  const cmd = pickers.commands && !answering && !editing ? parseCommand(text, pickers.commands) : null;
   const descriptor = pickers.commands?.find((c) => c.name === cmd?.name);
   // A draft has no command list: `/plan` starts the Thread in Plan, another known name waits for the Thread.
   const draftCmd = newTask && !answering ? parseCommand(text, DRAFT_COMMANDS) : null;
@@ -357,7 +336,7 @@ function ComposerView({
   // Not while issues are ticked either: each Thread starts from its issue, not from a step.
   const issues = newTask?.issues ?? 0;
   const shownSpec =
-    spec && !subagent && !modes.editing && !locked && !issues
+    spec && !subagent && !editing && !locked && !issues
       ? specRow(spec.state, { draft: !!newTask, choice: spec.choice, setup: spec.setup })
       : null;
   // From issue: the first step's issue, which its Run (or Send) sends with the typed text as the owner's notes.
@@ -371,7 +350,8 @@ function ComposerView({
     if (waiting) return 'Wait for the thread to load';
     if (cardWaits && !cmd) return CARD_FIRST;
     // An aside is a model call too; a bare `/btw` only shows the kept ones.
-    if (atBudget && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args))) return 'The budget is reached';
+    if (budget.reached && !answering && (!cmd || (cmd.name === ASIDE_COMMAND && !!cmd.args)))
+      return 'The budget is reached';
     if (attachments.uploading) return 'Wait for the upload to finish';
     if (attachments.refused) return 'Remove the attachment that was refused';
     if (attachments.modelRefusal) return attachments.modelRefusal;
@@ -391,11 +371,7 @@ function ComposerView({
   const steerBlocked = steerUnavailable || settingsSteerReason || (settingUp ? AFTER_SETUP : '');
   // A message needs text, a file reference or a finished upload; blank text alongside them goes as none.
   const empty = answering
-    ? answering.kind === 'plan'
-      ? !(text.trim() || (!answering.plan.truncated && answering.plan.actions?.some((a) => modes.staged.includes(a))))
-      : secret
-        ? !secretValue
-        : !formAnswers(answering.questions, modes.formPicks) && !(answerImages && attachments.attachmentIds.length)
+    ? answer.empty
     : !issues && !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
   const cannotSubmit =
     !!busy ||
@@ -403,7 +379,7 @@ function ComposerView({
     (session.state === 'starting' && !settingUp) ||
     empty ||
     !!blocked ||
-    (!!modes.editing && !modes.shownPreview.preview);
+    (!!editing && !edit.preview);
   // A spec step's Run needs no typed text: its command alone is a turn. It waits for the turn, an upload, the budget and a card.
   // The Thread still works after its turn while a subagent, a background task, a compaction, a queue that is not paused,
   // an open conversation's active objective or a working child Thread is left.
@@ -420,10 +396,10 @@ function ComposerView({
     !!attachments.refused ||
     !!attachments.modelRefusal ||
     cardWaits ||
-    atBudget;
+    budget.reached;
   // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
   const compactOffered =
-    cacheExpired && !session.compacting && !live && !newTask && !answering && !cmd && !modes.editing && !locked;
+    cacheExpired && !session.compacting && !live && !newTask && !answering && !cmd && !editing && !locked;
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   // While a turn runs a message has one Send for Enter's action, named and drawn for it, and a menu beside it with the other.
@@ -457,7 +433,7 @@ function ComposerView({
     request.giveFocusBack();
     setBusy('send');
     setError(null);
-    const ended = draftSent(storageKey, modes.draftNow);
+    const ended = draftSent(storageKey, kept.draftNow);
     try {
       const sent = await newTask.send({
         settings: {
@@ -492,7 +468,7 @@ function ComposerView({
       // The Task exists and holds the message now (or its composer does); this draft is done.
       ended(gone.current, { left: NO_DRAFT });
       if (issues) clearBuffer();
-      if (!gone.current) modes.clearLatestDraft();
+      if (!gone.current) kept.clearLatest();
       if (issue) spec?.dropIssue();
       return true;
     } catch (e) {
@@ -520,11 +496,10 @@ function ComposerView({
    */
   async function send(promptMode: PromptMode, confirmed = false, runStep?: string, compact = true) {
     // With an issue on the first step, a plain Send runs that step too: the typed text is the notes.
-    const step =
-      runStep ?? (firstIssue && firstStep && !cmd && !answering && !modes.editing ? firstStep.command : undefined);
-    if (step !== undefined && (answering || modes.editing)) return false;
-    if (answering) return modes.sendAnswer(cannotSubmit, false, secret && secretValue);
-    if (modes.editing) return modes.sendEdited(cannotSubmit);
+    const step = runStep ?? (firstIssue && firstStep && !cmd && !answering && !editing ? firstStep.command : undefined);
+    if (step !== undefined && (answering || editing)) return false;
+    if (answering) return answer.send(cannotSubmit);
+    if (editing) return sendEdited(cannotSubmit);
     const t =
       step === undefined
         ? text.trim()
@@ -562,7 +537,7 @@ function ComposerView({
     request.giveFocusBack();
     setBusy(promptMode);
     setError(null);
-    const ended = draftSent(storageKey, modes.draftNow);
+    const ended = draftSent(storageKey, kept.draftNow);
     try {
       const sub = asCommand
         ? await api.command(session.id, asCommand.name, asCommand.args, id, extras)
@@ -606,7 +581,7 @@ function ComposerView({
         return;
       }
       if (errorCode(e) === BUDGET_REACHED) {
-        setBudgetRefused(budgetKey);
+        budget.refuse();
         return;
       }
       if (errorCode(e) === SIGNED_OUT || errorCode(e) === ACCOUNT_NOT_LINKED) {
@@ -641,7 +616,7 @@ function ComposerView({
     return () => registerRun(null);
   }, [registerRun, runStep]);
   // A question or an edit waiting, a turn, an upload or a card first: the row's and the panel's Run and Skip wait.
-  const runBlocked = !!answering || !!modes.editing || stepBlocked;
+  const runBlocked = !!answering || !!editing || stepBlocked;
   const blockRun = spec?.blockRun;
   useEffect(() => {
     if (!blockRun) return;
@@ -742,9 +717,9 @@ function ComposerView({
         return;
       }
     }
-    if (e.key === 'Escape' && modes.editing && !busy) {
+    if (e.key === 'Escape' && editing && !busy) {
       e.preventDefault();
-      modes.editing.onDone();
+      editing.onDone();
       return;
     }
     // Esc in an empty new-Thread draft goes back Home; typed text, a held file or a ticked issue keeps it open.
@@ -755,7 +730,7 @@ function ComposerView({
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (modes.enterAnswer(e.repeat)) return;
+      if (picks.enter(e.repeat)) return;
       void send(e.ctrlKey || e.metaKey ? modified : enter);
     }
   }
@@ -767,7 +742,7 @@ function ComposerView({
     // A question with options and a free answer: the options are above, the text field is the other way.
     if (answering)
       return asked!.custom && asked!.choices?.length ? 'Or type your own answer…' : answerPlaceholder(asked!, false);
-    if (modes.editing) return 'Edit your prompt';
+    if (editing) return 'Edit your prompt';
     if (cardWaits) return `${CARD_FIRST}…`;
     if (issues) return `Instruction for ${issues === 1 ? 'the' : 'each'} issue (optional)`;
     if (firstStep && !live && spec?.issues) {
@@ -802,7 +777,7 @@ function ComposerView({
         }
         setStopping(true);
       }),
-    onDecline: (how?: 'decline' | 'cancel') => void modes.decline(how),
+    onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
     onSend: (m: PromptMode) => void send(m),
     onSendWithoutCompacting: () => void send('send', false, undefined, false),
     onSendPress: pickers.wakeCommands,
@@ -818,11 +793,11 @@ function ComposerView({
         issues ||
         files.length ||
         attachments.uploads.length ||
-        modes.parked?.text.trim() ||
-        modes.parked?.files.length ||
-        modes.parked?.uploads.length ||
-        modes.picks.typed.some((t) => t.trim()) ||
-        typedSecret.value
+        kept.parked?.text.trim() ||
+        kept.parked?.files.length ||
+        kept.parked?.uploads.length ||
+        picks.hasTyped ||
+        answer.typedSecret
           ? ''
           : undefined
       }
@@ -835,8 +810,8 @@ function ComposerView({
         e.preventDefault();
         void send(enter);
       }}
-      onKeyDownCapture={modes.answerGuard}
-      onKeyUpCapture={modes.answerGuard}
+      onKeyDownCapture={answer.guard}
+      onKeyUpCapture={answer.guard}
       {...attachments.dragProps}
     >
       {attachments.dragging > 0 && (!answering || answerImages) && (
@@ -869,26 +844,26 @@ function ComposerView({
       {spec && shownSpec && (
         <SpecTopRow row={shownSpec} control={spec} answering={!!answering} disabled={!!busy || locked} />
       )}
-      {modes.editing && (
+      {editing && (
         <EditStrip
           workdir={session.workdir}
-          editing={modes.editing}
-          preview={modes.shownPreview.preview}
-          error={modes.shownPreview.error}
-          mode={modes.editMode}
-          onMode={modes.setEditMode}
+          editing={editing}
+          preview={edit.preview}
+          error={edit.error}
+          mode={edit.mode}
+          onMode={edit.setMode}
           disabled={!!busy}
-          note={modes.editNote}
+          note={edit.note}
         />
       )}
       {secret && answering && (
         <ComposerSecret
-          key={secretId}
+          key={answering.interaction.id}
           interaction={answering.interaction}
           secret={secret}
-          value={typedSecret.value}
+          value={answer.typedSecret}
           disabled={!!busy || locked}
-          onChange={(value) => setTypedSecret({ id: secretId, value })}
+          onChange={answer.setSecret}
         />
       )}
       {answering?.kind === 'question' && !secret && (
@@ -897,31 +872,31 @@ function ComposerView({
         <ComposerQuestion
           interaction={answering.interaction}
           questions={answering.questions}
-          tab={modes.tab}
-          picks={modes.formPicks}
-          seen={modes.seen}
-          chosen={modes.staged}
+          tab={picks.tab}
+          picks={picks.formPicks}
+          seen={picks.seen}
+          chosen={picks.staged}
           disabled={!!busy || locked}
           onChoose={(choices) => {
-            modes.choose(choices);
+            picks.choose(choices);
             if (choices.length && asked?.custom && text) updateText('', 0);
           }}
-          onTab={modes.openTab}
-          onPicked={modes.picked}
+          onTab={picks.openTab}
+          onPicked={picks.picked}
           onConfirm={() => {
-            if (!modes.confirm()) void modes.sendAnswer(cannotSubmit);
+            if (!picks.confirm()) void answer.send(cannotSubmit);
           }}
-          onEnter={modes.enterAnswer}
+          onEnter={picks.enter}
         />
       )}
       {answering?.kind === 'question' &&
-        modes.parked &&
-        !modes.parked.id.startsWith('edit:') &&
-        (modes.parked.text.trim() || modes.parked.files.length > 0 || modes.parked.uploads.length > 0) && (
+        kept.parked &&
+        !kept.parked.id.startsWith('edit:') &&
+        (kept.parked.text.trim() || kept.parked.files.length > 0 || kept.parked.uploads.length > 0) && (
           // The draft typed before the question came is kept for after it; it can wait in the queue instead.
           <div className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5 text-caption text-muted">
-            <span className="min-w-0 truncate" title={modes.parked.text}>
-              Draft kept{modes.parked.text.trim() ? `: ${modes.parked.text.trim().split('\n')[0]}` : ''}
+            <span className="min-w-0 truncate" title={kept.parked.text}>
+              Draft kept{kept.parked.text.trim() ? `: ${kept.parked.text.trim().split('\n')[0]}` : ''}
             </span>
             <Button
               size="xs"
@@ -929,7 +904,7 @@ function ComposerView({
               className="shrink-0"
               loading={busy === 'queue'}
               disabled={!!busy || locked}
-              onClick={() => void modes.queueParked()}
+              onClick={() => void kept.queueParked()}
             >
               Queue it
             </Button>
@@ -940,10 +915,10 @@ function ComposerView({
           plan={answering.plan}
           sessionId={session.id}
           planVersion={session.plan_version}
-          chosen={modes.staged}
+          chosen={picks.staged}
           disabled={!!busy || locked}
           onChoose={(choices) => {
-            modes.choose(choices);
+            picks.choose(choices);
             if (choices.length && text) updateText('', 0);
           }}
         />
@@ -961,8 +936,8 @@ function ComposerView({
         accountFix={accountFix}
         failureRecoveryLabel={failure?.recoveryLabel}
         resendable={resendable}
-        budgetWarning={budgetWarning}
-        atBudget={atBudget}
+        budgetWarning={budget.warning}
+        atBudget={budget.reached}
         last={results.last}
         error={error}
         notice={notice}
@@ -1077,10 +1052,10 @@ function ComposerView({
           newTask={newTask}
           subagent={subagent}
           answering={answering}
-          unopened={modes.unopened}
-          editing={!!modes.editing}
+          unopened={picks.unopened}
+          editing={!!editing}
           hasText={!!text.trim()}
-          staged={modes.staged}
+          staged={picks.staged}
           cmdName={cmd?.name ?? ''}
           cmdArgs={!!cmd?.args}
           asideOK={pickers.asideOK}
