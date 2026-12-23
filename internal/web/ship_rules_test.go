@@ -158,6 +158,33 @@ func TestShipAsksAboutCommitsOfOthers(t *testing.T) {
 	})
 }
 
+// A request without a commit of this branch, a new or an amended one, is not
+// merged: the agent pushes it first. Its old head is no commit of others.
+func TestShipAsksForCommitsNotPushed(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string][]string{
+		"new":     {"commit", "-q", "--allow-empty", "-m", "more"},
+		"amended": {"commit", "-q", "--amend", "-m", "work, better said"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			bothHosts(t, func(t *testing.T, h *shipHost) {
+				h.opened("running")
+				gitIn(t, h.wt, change...)
+				before := h.local()
+				h.set(func(h *shipHost) { h.checks = "success" })
+				h.want(shipFixing, shipCommits)
+				if text := h.turn(2, nil); !strings.Contains(text, "does not have the commits of this branch") {
+					t.Fatalf("message = %s", text)
+				}
+				if h.local() != before || h.merges() != 0 {
+					t.Fatalf("moved to %s, %d merges", h.local(), h.merges())
+				}
+			})
+		})
+	}
+}
+
 // An update uam asked for is the Thread's own; a commit on top of it, and on
 // GitHub a merge that holds more than its two sides, are not.
 func TestShipTellsAnUpdateFromOtherCommits(t *testing.T) {
@@ -341,6 +368,28 @@ func TestShipLosesNoCommitToAnUpdate(t *testing.T) {
 		h.want(shipChecks, "")
 		if h.local() != h.rev("refs/heads/"+h.branch) || !slices.Equal(updated(h), []string{before}) {
 			t.Fatalf("at %s, updated %q", h.local(), updated(h))
+		}
+	})
+	// GitLab's rebase drops a merge, and with it what only the merge holds.
+	t.Run("a merge with work of its own", func(t *testing.T) {
+		t.Parallel()
+		h := newShipHost(t, false)
+		h.opened("running")
+		h.set(func(h *shipHost) {
+			h.onHost("main", func(dir string) { commitFile(t, dir, "first.txt", "first\n") })
+		})
+		gitIn(t, h.wt, "fetch", "-q", "origin")
+		gitIn(t, h.wt, "merge", "-q", "--no-ff", "--no-commit", "origin/main")
+		writeRepoFile(t, h.wt, "solved.txt", "only in the merge\n")
+		gitIn(t, h.wt, "add", "solved.txt")
+		gitIn(t, h.wt, "commit", "-q", "-m", "merge main")
+		gitIn(t, h.wt, "push", "-q", "origin", h.branch)
+		behind(h)
+		before := h.local()
+		h.m.shipPass(t.Context())
+		h.want(shipNeedsYou, "1 commit here is not in the request after its update")
+		if h.local() != before {
+			t.Fatal("left a merge behind")
 		}
 	})
 	t.Run("after a merge of the base", func(t *testing.T) {
