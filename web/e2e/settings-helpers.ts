@@ -75,6 +75,17 @@ export async function quietBackground(uam: Api): Promise<() => Promise<void>> {
   return restore;
 }
 
+/** Stops what runs on the worker's service, which its cases share: some end with a turn still running. */
+export async function stopThreads(uam: Api) {
+  const running = async () =>
+    ((await uam.api('GET', '/api/sessions')) as { id: string; state: string }[]).filter((s) =>
+      ['starting', 'working'].includes(s.state),
+    );
+  // One that ended a moment ago refuses the stop.
+  for (const { id } of await running()) await uam.api('POST', `/api/sessions/${id}/cancel`).catch(() => {});
+  await expect.poll(running).toEqual([]);
+}
+
 /** Turns Settings → Autopilot on, which a Thread needs to offer Autopilot, until the returned function puts the setting back. */
 export async function autopilotOn(uam: Api): Promise<() => Promise<void>> {
   const restore = await keepSettings(uam, ['autopilot']);
