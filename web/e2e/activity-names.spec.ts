@@ -1,0 +1,72 @@
+// What a subagent is called and what it does: its own name stays readable in its view, and its step has one wording everywhere.
+import { expect, newThread, openHome, send, test } from './harness';
+import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
+
+test("a subagent's view keeps its own name readable, and its step reads the same in the work column, the Agents list and its live line", async ({
+  page,
+  project,
+  model,
+  uam,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const title = 'Look through every template of the site for text that says one thing two times';
+  const name = 'survey-the-settings-pages-for-double-labels';
+  delegate(
+    model,
+    { userMessage: 'survey the templates' },
+    [
+      [
+        {
+          id: 'call_task',
+          name: 'task',
+          arguments: {
+            name,
+            description: 'Survey the pages',
+            prompt: 'Survey the pages',
+            agent_type: 'general-purpose',
+          },
+        },
+      ],
+      'The survey runs.',
+    ],
+    name,
+    'Survey done.',
+  );
+  script(
+    model,
+    subagentAsked('Survey the pages'),
+    [
+      [{ id: 'call_sub', name: 'bash', arguments: { command: 'sleep 12; echo pages', description: 'Wait' } }],
+      'All read.',
+    ],
+    {},
+    'subagent',
+  );
+  await openHome(page);
+  await newThread(page, project);
+  await pickMode(page, 'Allow all');
+  await send(page, 'survey the templates');
+  const row = agentRow(page, name, 'running');
+  const step = 'Running sleep 12; echo pages';
+  await expect(row).toHaveAccessibleDescription(step);
+  await uam.api('PATCH', `/api/sessions/${page.url().split('#task=')[1]}`, { name: title });
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+
+  await agentsSection(page)
+    .getByRole('button', { name: /Show the subagents$/ })
+    .click();
+  const list = page.getByRole('dialog', { name: /Agents|Subagents/ });
+  await expect(list.getByText(step, { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+
+  await row.click();
+  const view = page.getByRole('region', { name: /^Transcript of / });
+  await expect(view.locator('[data-live-line]')).toHaveText(/^Running\s*sleep 12; echo pages/);
+  // The Thread's crumb gives way first, down to its badge: the subagent's own name takes what is left of the bar.
+  const trail = page.getByRole('navigation', { name: 'Trail' });
+  const own = trail.locator('[aria-current="page"] .truncate');
+  await expect(own).toHaveText(name);
+  expect(await own.evaluate((el) => el.clientWidth), 'px of the name shown').toBeGreaterThan(150);
+  expect(Math.round((await trail.getByRole('button').first().boundingBox())!.width)).toBe(28);
+});

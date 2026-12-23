@@ -1,7 +1,7 @@
 import { createContext, forwardRef, useContext, useEffect, useState } from 'react';
 import type { SessionDetail, TurnTiming } from '../../api';
 import { cn } from '../../lib/cn';
-import { toolKind, uamCallText, uamToolWord } from '../../lib/transcript';
+import { stepWords, uamCallParts, uamCallText, uamToolWord } from '../../lib/transcript';
 import { liveClock, liveLine } from '../StatusLine';
 import { StepDots } from '../ui/spinner';
 
@@ -17,14 +17,10 @@ export interface LiveNow {
   tone: 'activity' | 'attention';
 }
 
-/** The Thread's live step, from the Task view; none outside it (a subagent's transcript, a test). */
+/** The live step: the Thread's from the Task view, a subagent's from its own view. */
 export const LiveNowContext = createContext<LiveNow | null>(null);
 
 const READS = new Set(['view', 'read', 'list']);
-/** A command that runs tests: its line says "Running tests". */
-const TESTS =
-  /(?:^|[\s/])(?:test|tests|pytest|jest|vitest|mocha|rspec|phpunit|ctest)(?:\s|$)|\b(?:go|cargo|npm|pnpm|yarn|bun|dotnet|mvn|gradle) (?:run )?test\b/i;
-
 /**
  * The live step from what the service says the turn waits on (`liveLine`, which the status line used to show): a local
  * tool as its verb and its command or file, the model at work as "Thinking", a wait on the owner, on subagents, a
@@ -43,31 +39,26 @@ export function liveNow(session: SessionDetail, compacting: boolean): LiveNow | 
     const arg = phase?.detail ?? '';
     if (live.uam || uamToolWord(tool, arg))
       return { verb: uamCallText(live.phase), since: live.since, tone: 'activity' };
-    const kind = toolKind(tool);
     // Several reads at once are counted in the words ("Reading 3 files").
     if (READS.has(tool.toLowerCase()) && !live.phase.endsWith(arg || tool))
       return { verb: live.phase, since: live.since, tone: 'activity' };
-    const verb = READS.has(tool.toLowerCase())
-      ? 'Reading'
-      : kind === 'file'
-        ? 'Editing'
-        : kind === 'search'
-          ? 'Searching'
-          : kind === 'command'
-            ? TESTS.test(arg)
-              ? 'Running tests'
-              : 'Running'
-            : 'Running';
-    const detail =
-      kind === 'command' || READS.has(tool.toLowerCase()) || kind === 'file'
-        ? arg || tool
-        : [tool, arg].filter(Boolean).join(' ');
-    return { verb, detail: detail || undefined, mono: true, since: live.since, tone: 'activity' };
+    const { verb, what } = stepWords(tool, arg);
+    return { verb, detail: what || undefined, mono: true, since: live.since, tone: 'activity' };
   }
   // The model at work, with or without its first token yet.
   if (live.phase === 'Thinking' || live.phase === 'Writing the reply' || live.phase === 'Waiting for the model')
     return { verb: 'Thinking', since: live.since ?? started, tone: 'activity' };
   return { verb: live.phase, detail: live.detail, since: live.since ?? started, tone: 'activity' };
+}
+
+/** A subagent's live step, from the words its row in Agents shows (`rowSummary`); null before its first step. */
+export function agentNow(line: string): LiveNow | null {
+  if (!line) return null;
+  if (line.startsWith('Needs ')) return { verb: line, tone: 'attention' };
+  const step = !uamCallParts(line) && /^(Running tests|Running|Reading|Editing|Searching) (.+)$/s.exec(line);
+  return step
+    ? { verb: step[1], detail: step[2], mono: true, tone: 'activity' }
+    : { verb: uamCallText(line).replace(/…$/, ''), tone: 'activity' };
 }
 
 /** `a` again when it says the same as `b`, so the context keeps its value while a frame changes nothing it shows. */
@@ -105,14 +96,13 @@ export const LiveLine = forwardRef<
   HTMLButtonElement,
   Readonly<{
     timing?: TurnTiming;
-    /** A subagent's transcript: no live step is known, it says "Working". */ agent?: boolean;
+    /** A subagent's transcript: it says "Working" until its first step is known. */ agent?: boolean;
     open: boolean;
     controls?: string;
     onToggle?: () => void;
   }>
 >(function LiveLine({ timing, agent = false, open, controls, onToggle }, ref) {
-  const context = useContext(LiveNowContext);
-  const now = agent ? null : context;
+  const now = useContext(LiveNowContext);
   const verb = now?.verb ?? (agent ? 'Working' : 'Thinking');
   const since = now?.since ?? (timing?.ended_at ? undefined : timing?.started_at);
   const tick = useSecond(!!since);

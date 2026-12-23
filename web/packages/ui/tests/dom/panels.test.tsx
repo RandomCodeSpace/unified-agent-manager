@@ -756,7 +756,7 @@ describe('one working ring per place', () => {
     expect(transcript.querySelectorAll('[data-step-mark]')).toHaveLength(1);
     expect(within(transcript).queryByText('Thinking…')).toBeNull();
   });
-  test("between steps a subagent's foot is its live line: Working, no filler verb, no ring", async () => {
+  test("a subagent's foot is its live line, its step in the words of its row in Agents: no filler verb, no ring", async () => {
     const { user } = await openTask('t8');
     await openSubagent(user, /^Verify store callers, running/);
     const transcript = await screen.findByRole('region', { name: /^Transcript of / });

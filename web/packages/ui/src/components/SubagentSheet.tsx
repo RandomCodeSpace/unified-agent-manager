@@ -52,6 +52,7 @@ import type { AgentTranscript } from '../state';
 import { useFileHintItems } from './FileReferences';
 import { Markdown, Note, Skeleton, Spinner, useApp } from './common';
 import { AgentItems } from './Transcript';
+import { LiveNowContext, agentNow } from './transcript/liveLine';
 import { Button, rowClass } from './ui/button';
 import { Input } from './ui/input';
 import { PanelFoot, PanelHead, PanelSection } from './ui/panel';
@@ -736,7 +737,7 @@ function SubagentReader({
   else if (s.status === 'running')
     outcome = (
       <p className={cn('text-ui', needsYou(caption) ? 'text-warning' : 'text-body')}>
-        <ToolText text={caption || 'Working…'} running={caption.startsWith('Running:')} />
+        <ToolText text={caption || 'Working…'} running={caption.startsWith('Running ')} />
       </p>
     );
   else if (result)
@@ -1234,6 +1235,8 @@ export function AgentTranscriptView({
     return () => cancelAnimationFrame(frame);
   }, [seeking, items, transcript?.loading, transcript?.error, detail.agent?.page, detail.agent?.pageError]);
 
+  // Its live line names the step in the words its row in Agents shows.
+  const step = agentNow(useScope((d) => rowSummary(d.summaries, subagent, d.task.interactions)) ?? '');
   const visibleInteractions = detail.compact
     ? windowInteractions(items, interactions, 0, !!detail.agent?.before, !!detail.agent?.after)
     : interactions;
@@ -1280,17 +1283,19 @@ export function AgentTranscriptView({
           resetKey={`${detail.store?.value.epoch}:${windowReset}`}
           className="flex flex-col gap-4"
         >
-          <AgentItems
-            sessionId={sessionId}
-            provider={provider}
-            workdir={workdir}
-            agentId={subagent.id}
-            items={work}
-            identityItems={detail.agent?.index}
-            historyItemSeq={detail.agent?.itemSeq}
-            interactions={visibleInteractions}
-            live={live && !detail.agent?.after}
-          />
+          <LiveNowContext value={step}>
+            <AgentItems
+              sessionId={sessionId}
+              provider={provider}
+              workdir={workdir}
+              agentId={subagent.id}
+              items={work}
+              identityItems={detail.agent?.index}
+              historyItemSeq={detail.agent?.itemSeq}
+              interactions={visibleInteractions}
+              live={live && !detail.agent?.after}
+            />
+          </LiveNowContext>
         </HistoryAnchor>
         {items.length === 0 && <Note>Nothing recorded yet.</Note>}
       </>

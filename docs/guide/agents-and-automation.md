@@ -233,7 +233,9 @@ the main agent while they work. **After this turn** waits for the current
 turn to end, even if subagents are still running.
 
 Open **Agents and commands** or the subagents for a reply to inspect the
-assignment, tool calls, permissions, result or failure. Use **Show older
+assignment, tool calls, permissions, result or failure. Its current step
+has the same words in the work column, in that list and at the end of its
+transcript, such as **Reading app.go**. Use **Show older
 subagents** for earlier work. An idle subagent can be resumed by the
 main agent. To change its assignment, ask the main agent in the Thread.
 
