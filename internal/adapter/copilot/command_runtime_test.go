@@ -519,17 +519,29 @@ func TestWebUnknownExecutionIsReadAgain(t *testing.T) {
 	webTasksRetry = 10 * time.Millisecond
 	t.Cleanup(func() { webTasksRetry = retry })
 	h, runtime := unknownModeIdle(t)
-	reads := func() int {
+	c := h.conv.(*conversation)
+	// The reads so far, and the wait before the next one.
+	next := func() (reads int, wait time.Duration) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
 		runtime.runtimeMu.Lock()
 		defer runtime.runtimeMu.Unlock()
-		return runtime.reads
+		return runtime.reads, c.modeWait
 	}
-	before, told := reads(), executions(h.sink)
-	waitFor(t, "more reads", func() bool { return reads() >= before+3 })
-	time.Sleep(50 * webTasksRetry)
-	// Each wait is twice the one before: 10, 20, 40, 80, 160 and 160 ms.
-	if n := reads() - before; n > 10 {
-		t.Fatalf("%d reads", n)
+	told := executions(h.sink)
+	longest, last := modeRetryMax*webTasksRetry, time.Duration(0)
+	waitFor(t, "the longest wait", func() bool {
+		_, wait := next()
+		if wait < last || wait > longest || wait%webTasksRetry != 0 {
+			t.Errorf("a wait of %v after one of %v", wait, last)
+		}
+		last = wait
+		return wait == longest
+	})
+	reads, _ := next()
+	waitFor(t, "two more reads", func() bool { n, _ := next(); return n >= reads+2 })
+	if _, wait := next(); wait != longest {
+		t.Fatalf("the wait is %v after the longest one", wait)
 	}
 	if n := executions(h.sink); n != told {
 		t.Fatalf("%d events for a mode that is still not known", n-told)
