@@ -213,6 +213,7 @@ func (m *Manager) startCheckGateLocked(s *webSession, ended time.Time) {
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		m.awaitQueueLocked(s) // a message the owner removes can be back
 		if s.gate != run {
 			return // a new turn or the Thread's end took it
 		}

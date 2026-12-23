@@ -6,7 +6,7 @@ import type { ReviewComment } from '../../lib/review';
 import { Highlighted } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { CommentBox } from './comments';
+import { CommentBox, type Written } from './comments';
 import { changedWords, numberedLines, type Anchor, type DiffHunk, numbersAt, type QuietDiff } from './patch';
 
 /** What the rows of a diff can do besides showing it: comments on their lines and Revert on each hunk. */
@@ -15,8 +15,8 @@ export interface LineNotes {
   glyph: string;
   comments: ReviewComment[];
   draft: Anchor | null;
-  /** What is written of the draft; null when it was just opened. */
-  written: RefObject<string | null>;
+  /** What is written of the draft. */
+  written: RefObject<Written>;
   open?: (anchor: Anchor) => void;
   save: (body: string) => void;
   cancel: () => void;

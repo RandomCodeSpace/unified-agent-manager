@@ -554,11 +554,9 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 	s.queueSending = nil
 	defer m.startWaitingLocked()
 	defer m.changedLocked(s, before)
-	if slices.ContainsFunc(s.queue, func(k QueuedPrompt) bool { return k.RequestID == reqID }) {
-		// A stop or the provider's end put it back before the steer ended.
-		s.forgetRequestLocked(reqID)
-		m.broadcastSubmissionLocked(s, Submission{RequestID: reqID, Status: SubmissionQueued, Time: q.QueuedAt})
-	} else if err != nil && !s.removed {
+	// A stop or the provider's end can have put it back before the steer ended.
+	back := slices.ContainsFunc(s.queue, func(k QueuedPrompt) bool { return k.RequestID == reqID })
+	if err != nil && !back && !s.removed {
 		s.queue = slices.Insert(s.queue, min(i, len(s.queue)), q)
 		s.queueChanged = true
 	}
@@ -576,21 +574,25 @@ func (m *Manager) sendNow(s *webSession, reqID string) error {
 }
 
 // sendNextLocked moves s's queued message i, which was to join a turn that
-// ended meanwhile, to the front: it starts the next one. The caller holds mu.
+// ended meanwhile, to the front: it starts the next one. It is refused when
+// nothing would come of that now. The caller holds mu.
 func (m *Manager) sendNextLocked(s *webSession, i int) error {
-	if s.queuePaused {
+	switch {
+	case s.queue[0].Waits:
+		return newError(http.StatusConflict, "the thread still waits to start; this message is sent after that")
+	case s.queuePaused:
 		return newError(http.StatusConflict, "no turn is running, and the queue is paused; resume it to send this message")
+	case busy(s.state()):
+		return newError(http.StatusConflict, "the agent is still starting; send this message once it works")
 	}
-	if i > 0 && s.queue[0].resume == nil && s.queue[0].spec == nil && !s.queue[0].Waits {
+	if i > 0 && s.queue[0].resume == nil && s.queue[0].spec == nil {
 		before := m.summaryLocked(s)
 		q := s.queue[i]
 		s.queue = slices.Insert(slices.Delete(s.queue, i, i+1), 0, q)
 		s.queueChanged = true
 		m.changedLocked(s, before)
 	}
-	if !busy(s.state()) {
-		m.kickDrainLocked(s)
-	}
+	m.kickDrainLocked(s)
 	return nil
 }
 

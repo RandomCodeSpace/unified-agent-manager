@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -812,6 +813,13 @@ func (s *webSession) remember(sub Submission) {
 func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pauseQueue bool) Submission {
 	sub := Submission{RequestID: reqID, Status: status, Error: msg, Time: m.now()}
 	m.mu.Lock()
+	if slices.ContainsFunc(s.queue, func(q QueuedPrompt) bool { return q.RequestID == reqID }) {
+		// The turn ended before the provider's call did, and the message is back
+		// (backInQueueLocked): its next send is no repeat.
+		m.mu.Unlock()
+		sub.Status, sub.Error = SubmissionQueued, ""
+		return sub
+	}
 	before := m.summaryLocked(s)
 	if status == SubmissionUncertain && s.arrived(reqID) {
 		status = SubmissionAccepted

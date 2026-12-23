@@ -309,6 +309,7 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 		before := m.summaryLocked(s)
 		last, loop, review := s.ship, s.ciLoop, cloneReviewLoop(s.review)
 		s.startShipLocked(ship)
+		s.shipAsks = ship
 		m.persistLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
@@ -317,8 +318,11 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 		if err == nil && sub.Status != SubmissionAccepted && sub.Status != SubmissionQueued && sub.Status != SubmissionUncertain {
 			err = newError(http.StatusConflict, "the thread did not take the message: %s", sub.Error)
 		}
+		m.mu.Lock()
+		if s.shipAsks == ship {
+			s.shipAsks = nil
+		}
 		if err != nil {
-			m.mu.Lock()
 			// A message a stopping service cut off is decided at the next start.
 			cut := m.closed && s.sent != nil && s.sent.RequestID == ship.Prompt
 			if s.ship == ship && !cut {
@@ -328,8 +332,8 @@ func (m *Manager) Ship(ctx context.Context, id string, merge bool) (SessionSumma
 				m.persistLocked(s)
 				m.changedLocked(s, before)
 			}
-			m.mu.Unlock()
 		}
+		m.mu.Unlock()
 	}
 	if err != nil {
 		return SessionSummary{}, err
@@ -377,9 +381,22 @@ func (c *shipClick) record(s *webSession, web *store.WebState) {
 	}
 }
 
-// saveShipClick saves c, which s has, and then makes it.
+// saveShipClick saves c, which s has, and then makes it. One that is refused
+// after all is off the disk before the answer: a restart does not make it.
 func (m *Manager) saveShipClick(s *webSession, c *shipClick) error {
-	err := m.saveState()
+	saved := m.saveState()
+	err := m.makeShipClick(s, c, saved)
+	if err == nil {
+		return nil
+	}
+	if again := m.saveState(); again != nil && saved == nil {
+		return newError(http.StatusServiceUnavailable, "nothing was started, but uam could not save that, so a restart can start it: %s", shortError(again))
+	}
+	return err
+}
+
+// makeShipClick makes c, which s has, once its save ended with err.
+func (m *Manager) makeShipClick(s *webSession, c *shipClick, err error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	made := s.shipClick == c
@@ -390,7 +407,7 @@ func (m *Manager) saveShipClick(s *webSession, c *shipClick) error {
 	case err != nil:
 		err = newError(http.StatusServiceUnavailable, "nothing was started: uam could not save it: %s", shortError(err))
 	case !made:
-		err = errShipClickStopped
+		err = cmp.Or[error](m.shipStartLocked(s, c.ship), errShipClickStopped)
 	case !m.closed: // else the next start goes on with what is saved
 		err = m.shipStartLocked(s, c.ship)
 	}
@@ -494,10 +511,7 @@ func (m *Manager) StopShip(id string) (SessionSummary, error) {
 		return SessionSummary{}, err
 	}
 	m.mu.Lock()
-	if s.shipClick != nil {
-		s.shipClick = nil // it is not made (saveShipClick)
-		m.persistLocked(s)
-	}
+	m.dropShipClickLocked(s)
 	if s.ship != nil {
 		before := m.summaryLocked(s)
 		m.dropShipLocked(s)
@@ -515,6 +529,15 @@ var errShipStopped = newError(http.StatusConflict, "you stopped shipping before 
 
 // errShipClickStopped refuses a click on Ship that Stop shipping overtook.
 var errShipClickStopped = newError(http.StatusConflict, "you stopped shipping before it was started")
+
+// dropShipClickLocked forgets a click on Ship that is being saved: it is not
+// made (makeShipClick). The caller holds mu.
+func (m *Manager) dropShipClickLocked(s *webSession) {
+	if s.shipClick != nil {
+		s.shipClick = nil
+		m.persistLocked(s)
+	}
+}
 
 // dropShipLocked forgets s's Ship, with the messages it still has queued or
 // on their way (shipDropped). The caller holds mu and publishes the change.
@@ -542,6 +565,7 @@ func (m *Manager) dropShipLocked(s *webSession) {
 // turned the switch off. The caller holds mu and publishes the changes.
 func (m *Manager) endShipsLocked() {
 	for _, s := range m.sessions {
+		m.dropShipClickLocked(s)
 		if s.shipping() {
 			m.dropShipLocked(s)
 		}

@@ -192,7 +192,11 @@ test('Send now takes a waiting message into the running turn, whose background s
         {
           id: 'call_sleep',
           name: 'bash',
-          arguments: { command: 'sleep 8; printf slept > slept.txt', description: 'Sleep' },
+          // It ends when the test says so: the steps before that take as long as the machine needs.
+          arguments: {
+            command: 'until [ -f wake.txt ]; do sleep 0.2; done; printf slept > slept.txt',
+            description: 'Sleep',
+          },
         },
       ],
       'Slept well.',
@@ -211,12 +215,13 @@ test('Send now takes a waiting message into the running turn, whose background s
   await expect(page.getByRole('button', { name: '1 waiting' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(conv.getByText('You (accepted, not delivered yet):')).toBeVisible();
-  expect(fs.existsSync(path.join(workdir, 'slept.txt'))).toBe(false);
   await allow(page).click();
   await expect(conv.getByText('Tabs it is.')).toBeVisible();
   // The rest of the queue follows the turn, and the subagent ends as if nothing had come between.
   await expect(conv.getByText('Changelog done.')).toBeVisible();
+  fs.writeFileSync(path.join(workdir, 'wake.txt'), '');
   await expect(conv.getByText('The sleeper is back.')).toBeVisible();
+  await expect.poll(() => fs.existsSync(path.join(workdir, 'slept.txt'))).toBe(true);
   expect(fs.readFileSync(path.join(workdir, 'slept.txt'), 'utf8')).toBe('slept');
   const heard = model.served().filter((s) => s.fixture === 'reply use tabs instead');
   expect(heard).toHaveLength(1);

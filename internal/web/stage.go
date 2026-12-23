@@ -158,6 +158,7 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 	if to != StageActive {
 		// Pinning is for active Tasks; Reopen and Unarchive do not pin again.
 		s.pinned = false
+		m.dropShipClickLocked(s)
 		if s.shipping() {
 			if by == settledByMerged {
 				m.setShipLocked(s, shipMerged, "")
@@ -191,7 +192,7 @@ func (s *webSession) settleableLocked() error {
 		return newError(http.StatusConflict, "the thread is running or waiting for input; stop the turn first")
 	case slices.ContainsFunc(s.interactions, func(ix *interaction) bool { return ix.State == agentapi.InteractionPending }):
 		return newError(http.StatusConflict, "a permission request is still being answered; try again")
-	case len(s.queue) > 0 || s.queueSending != nil || s.unconfirmed != nil:
+	case s.queued() || s.queueSending != nil || s.unconfirmed != nil:
 		return newError(http.StatusConflict, "the thread has queued prompts; send or clear them first")
 	case s.runningSubagents() > 0:
 		return newError(http.StatusConflict, "subagents are still running; wait for them or stop them first")

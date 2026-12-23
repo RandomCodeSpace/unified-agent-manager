@@ -462,8 +462,11 @@ type webSession struct {
 	// ship is the owner's Ship (ship.go), nil without one. shipReadAt is when
 	// its request was last read, shipErrs counts the reads that failed in a
 	// row, and shipHoldUntil is when the next one may go after a failure.
-	ship                      *store.WebShip
-	shipClick                 *shipClick // being saved; nil for none
+	ship      *store.WebShip
+	shipClick *shipClick // being saved; nil for none
+	// shipAsks is the Ship whose message is on its way to the queue; nil for
+	// none. Nothing acts on it before the agent has that (idleBlockedLocked).
+	shipAsks                  *store.WebShip
 	shipErrs                  int
 	shipReadAt, shipHoldUntil time.Time
 	// shipDropped is the request ID of a stopped Ship's message that was on

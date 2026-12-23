@@ -53,6 +53,18 @@ function watchedView() {
   return { slices, rows, move, watched };
 }
 
+test('what is written of a comment does not move to another line that is asked for', () => {
+  const view = (line: number) => (
+    <FileView path="f.txt" file={long} error={null} onComment={() => {}} draftLine={line} />
+  );
+  const page = render(view(1));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Comment on line 1' }), { target: { value: 'For line 1' } });
+  page.rerender(view(2));
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on line 2' });
+  expect(box.value).toBe('');
+  expect(document.activeElement).toBe(box);
+});
+
 /** The scroll box Changes puts a diff in. */
 const inScroller = (view: React.ReactNode) => <div data-diff-scroller="">{view}</div>;
 

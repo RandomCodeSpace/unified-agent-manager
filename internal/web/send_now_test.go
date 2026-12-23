@@ -458,10 +458,12 @@ func TestSendNowRefusalsWithoutATurn(t *testing.T) {
 		change func(m *Manager, s *webSession)
 		code   int
 	}{
-		"uam's own":  {func(_ *Manager, s *webSession) { s.queue[1].RequestID = ciRequestPrefix + s.queue[1].RequestID }, http.StatusBadRequest},
-		"the budget": {func(_ *Manager, s *webSession) { s.budget.Reached = true }, http.StatusConflict},
-		"a backup":   {func(m *Manager, _ *webSession) { m.backups.hold = make(chan struct{}) }, http.StatusConflict},
-		"a rewind":   {func(_ *Manager, s *webSession) { s.rewind = &store.WebRewind{State: rewindPending} }, http.StatusConflict},
+		"uam's own":                  {func(_ *Manager, s *webSession) { s.queue[1].RequestID = ciRequestPrefix + s.queue[1].RequestID }, http.StatusBadRequest},
+		"the budget":                 {func(_ *Manager, s *webSession) { s.budget.Reached = true }, http.StatusConflict},
+		"a backup":                   {func(m *Manager, _ *webSession) { m.backups.hold = make(chan struct{}) }, http.StatusConflict},
+		"a rewind":                   {func(_ *Manager, s *webSession) { s.rewind = &store.WebRewind{State: rewindPending} }, http.StatusConflict},
+		"the start":                  {func(_ *Manager, s *webSession) { s.setup = &worktreeSetup{} }, http.StatusConflict},
+		"a head that waits to start": {func(_ *Manager, s *webSession) { s.queue[0].Waits = true }, http.StatusConflict},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -478,11 +480,79 @@ func TestSendNowRefusalsWithoutATurn(t *testing.T) {
 			s.op.Unlock()
 			m.mu.Lock()
 			order := s.queue[0].Text + s.queue[1].Text
-			m.backups.hold = nil
+			m.backups.hold, s.setup = nil, nil
 			m.mu.Unlock()
 			if statusOf(err) != c.code || order != "ab" {
 				t.Fatalf("Send now = %v (%d), queue %q", err, statusOf(err), order)
 			}
 		})
 	}
+}
+
+// A stop puts the message back while the provider's call still runs, and uam
+// dies before that call returned, or right after it: the message waits once,
+// and goes once the owner resumes the queue.
+func TestSendNowPutBackBeforeTheCallReturned(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, conv, ids := sendNowSession(t, m, prov, "a", "b")
+	crashed := map[string]*store.Store{}
+	conv.SetSteerHook(func(_ context.Context, text string) error {
+		prompts := conv.SteerPrompts()
+		prompts[len(prompts)-1].SteerAccepted("m-" + text)
+		conv.EmitItem(agentapi.Item{ID: "m-" + text, Kind: agentapi.ItemUser, Text: text, Delivery: agentapi.DeliverySteer, SteerStatus: agentapi.SteerNotDelivered})
+		conv.EmitTurn(agentapi.TurnCancelled, "")
+		err := m.flush()
+		crashed["before"] = crashCopy(t, st)
+		return err
+	})
+	noErr(t, m.SteerQueued(sum.ID, ids[1]))
+	crashed["after"] = crashCopy(t, st)
+	if rec, _ := loadRecord(t, st, prov.Name(), sum.ID); rec.Web.RequestID == ids[1] {
+		t.Errorf("saved as %q while it waits in the queue", rec.Web.RequestStatus)
+	}
+	for when, st := range crashed {
+		sentOnceResumed(t, when, st, sum)
+	}
+}
+
+// sentOnceResumed starts uam on st, where the paused queue of the Thread sum
+// holds b and a, and resumes it: b goes once, and first.
+func sentOnceResumed(t *testing.T, when string, st *store.Store, sum SessionSummary) {
+	t.Helper()
+	p := agenttest.NewProvider("fake", allCaps)
+	p.AddConversation(sum.ConversationID, journal(false))
+	m := startManager(t, st, p)
+	waitUntil(t, "the check of the last message", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.sessions[sum.ID].unconfirmed == nil
+	})
+	if d := detail(t, m, sum.ID); queueTexts(d) != "b,a" || !d.QueuePaused {
+		t.Errorf("%s: queue %q, paused %t", when, queueTexts(d), d.QueuePaused)
+		return
+	}
+	noErr(t, m.ResumeQueue(sum.ID))
+	waitUntil(t, "a message", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
+	if got := p.Last().Sends(); got[0] != "b" {
+		t.Errorf("%s: sends = %q", when, got)
+	}
+}
+
+// A record that has a queued message as accepted too, as an earlier uam could
+// save it: the queue counts, and the message goes.
+func TestAQueuedMessageSavedAsAcceptedIsSent(t *testing.T) {
+	t.Parallel()
+	m, prov, st := newTestManager(t)
+	sum, _, ids := sendNowSession(t, m, prov, "b", "a")
+	setSession(m, sum.ID, func(s *webSession) {
+		s.setBase(StateCancelled, "")
+		s.queuePaused = true
+		sub := Submission{RequestID: ids[0], Status: SubmissionAccepted, Time: m.now()}
+		s.last = &sub
+		s.ledgerLocked(ids[0], &sub)
+		m.persistLocked(s)
+	})
+	noErr(t, m.flush())
+	sentOnceResumed(t, "accepted", crashCopy(t, st), sum)
 }
