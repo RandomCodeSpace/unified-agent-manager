@@ -163,6 +163,8 @@ Find the current list in the **Todos** section of the work column. The
 item the work is at comes first, then the open and blocked items. A
 blocked item says why. Open **N done** for the finished items. Select an
 item to see what it waits on, its history and the agent that wrote it.
+UAM adds an item for each subagent: in progress while it works, done when
+it finishes, blocked with the reason when it fails or is stopped.
 
 Open **Earlier turns** to see what each turn had on its list. A row has
 the first words of the turn's prompt, or its time, and a count such as

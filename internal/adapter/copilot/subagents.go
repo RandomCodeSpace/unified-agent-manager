@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 	"time"
 
@@ -26,14 +27,19 @@ type subagentLog struct {
 	byID   map[string]*agentapi.Subagent
 	byCall map[string]string          // spawning tool call ID -> agent ID
 	asked  map[string]string          // spawning tool call ID -> the call's description
-	prompt map[string]string          // spawning tool call ID -> the start of the call's prompt, until its start
 	tools  map[string]map[string]bool // agent ID -> tool call IDs counted live
 	// callErr holds a failed task call's error until its subagent's end,
 	// which Copilot records after it.
 	callErr map[string]string
 	cause   map[string]string // agent ID -> why uam stopped it
-	order   []string
+	// wroteTodos holds the agents that wrote to the session's todos table:
+	// they keep their own rows, so uam adds none for them (subagentTodo).
+	wroteTodos map[string]bool
+	order      []string
 }
+
+// todosWriteRE matches a statement that writes to the todos table.
+var todosWriteRE = regexp.MustCompile(`(?i)\b(?:insert|update|replace)\b[^;]*\btodos\b`)
 
 // The causes uam records for the subagents it stops.
 const (
@@ -90,22 +96,23 @@ func (c *conversation) backgroundArgs(in copilot.PreToolUseHookInput) (map[strin
 }
 
 func newSubagentLog() *subagentLog {
-	return &subagentLog{byID: map[string]*agentapi.Subagent{}, byCall: map[string]string{}, asked: map[string]string{}, prompt: map[string]string{}, tools: map[string]map[string]bool{}, callErr: map[string]string{}, cause: map[string]string{}}
+	return &subagentLog{byID: map[string]*agentapi.Subagent{}, byCall: map[string]string{}, asked: map[string]string{}, tools: map[string]map[string]bool{}, callErr: map[string]string{}, cause: map[string]string{}, wroteTodos: map[string]bool{}}
 }
 
 // noteCall keeps what a task call asked its subagent to do, in the call's own
 // words: a predefined agent's description says only what that agent is for,
-// the same on every spawn.
-func (l *subagentLog) noteCall(d *rpc.ToolExecutionStartData) {
+// the same on every spawn. It also notes a subagent (agentID) that writes to
+// the todos table.
+func (l *subagentLog) noteCall(agentID string, d *rpc.ToolExecutionStartData) {
+	args, _ := d.Arguments.(map[string]any)
+	if query, _ := args["query"].(string); agentID != "" && d.ToolName == "sql" && todosWriteRE.MatchString(query) {
+		l.wroteTodos[agentID] = true
+	}
 	if d.ToolName != taskTool {
 		return
 	}
-	args, _ := d.Arguments.(map[string]any)
 	if text, _ := args["description"].(string); strings.TrimSpace(text) != "" {
 		l.asked[d.ToolCallID] = displaytext.Sanitize(strings.TrimSpace(text))
-	}
-	if text, _ := args["prompt"].(string); strings.TrimSpace(text) != "" {
-		l.prompt[d.ToolCallID] = clip(displaytext.Sanitize(strings.TrimSpace(text)), subagentPromptBytes)
 	}
 }
 
@@ -139,11 +146,7 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 			sa.Model = *d.Model
 		}
 		l.byCall[d.ToolCallID] = agentID
-		out := sa.Snapshot()
-		// Only the start carries the prompt: it feeds the Utility name once.
-		out.Prompt = l.prompt[d.ToolCallID]
-		delete(l.prompt, d.ToolCallID)
-		return out, true
+		return sa.Snapshot(), true
 	case *rpc.SubagentConfiguredData:
 		if agentID == "" {
 			return agentapi.Subagent{}, false
@@ -169,7 +172,7 @@ func (l *subagentLog) apply(ev copilot.SessionEvent) (agentapi.Subagent, bool) {
 		errMsg = clip(displaytext.Sanitize(d.Error), maxErrorText)
 		tokens, toolCalls = d.TotalTokens, d.TotalToolCalls
 	case *rpc.ToolExecutionStartData:
-		l.noteCall(d)
+		l.noteCall(agentID, d)
 		return agentapi.Subagent{}, false
 	case *rpc.ToolExecutionCompleteData:
 		return l.callFailed(d)

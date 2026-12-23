@@ -47,6 +47,8 @@ var (
 	errNoBranchName = errors.New("the reply holds no branch name")
 	// nameURL is an address in a message: its words say nothing of the work.
 	nameURL = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
+	// messageSentence ends the first sentence of a message.
+	messageSentence = regexp.MustCompile(`[.!?:;]\s|\n`)
 	// fillerWords are left out of a name made from a message.
 	fillerWords = func() map[string]bool {
 		out := map[string]bool{}
@@ -56,7 +58,9 @@ var (
 			to of in on at by for from with into onto about as and or but if so than then
 			please pls kindly hi hey hello thanks thank
 			what why how when where which who there here just also some any all
-			need needs want wants like let lets make sure look looking take help`) {
+			need needs want wants like let lets make sure look looking take help
+			their there his her him now still currently working every
+			s t m d ll re ve don doesn didn isn wasn won`) {
 			out[w] = true
 		}
 		return out
@@ -71,26 +75,25 @@ func nameWords(text string) []string {
 }
 
 // fitName joins the first words that fit maxWords and maxBytes with
-// hyphens, never cutting a word but a first one too long to fit, and says
-// whether it left words out.
-func fitName(words []string, maxWords, maxBytes int) (name string, cut bool) {
+// hyphens, never cutting a word but a first one too long to fit.
+func fitName(words []string, maxWords, maxBytes int) string {
 	var b strings.Builder
 	n := 0
 	for _, w := range words {
 		switch {
 		case n == maxWords:
-			return b.String(), true
+			return b.String()
 		case n == 0:
 			w = w[:min(len(w), maxBytes)]
 		case b.Len()+1+len(w) > maxBytes:
-			return b.String(), true
+			return b.String()
 		default:
 			b.WriteByte('-')
 		}
 		b.WriteString(w)
 		n++
 	}
-	return b.String(), false
+	return b.String()
 }
 
 // workWords are the words of text that are no filler and no part of an
@@ -103,18 +106,23 @@ func workWords(text string) []string {
 	return words
 }
 
-// keyWords names work from a message without a model: its first
-// maxNameWords work words. cut says the text held more than the name does.
-// "" when text has no ASCII letter or digit.
-func keyWords(text string) (name string, cut bool) {
-	return fitName(workWords(text), maxNameWords, maxNameBytes)
+// keyWords names work from a message without a model: the first maxNameWords
+// work words of its first sentence, or of the whole message when that
+// sentence has fewer than three. "" when text has no ASCII letter or digit.
+func keyWords(text string) string {
+	words := workWords(text)
+	if end := messageSentence.FindStringIndex(text); end != nil {
+		if first := workWords(text[:end[0]]); len(first) > 2 {
+			words = first
+		}
+	}
+	return fitName(words, maxNameWords, maxNameBytes)
 }
 
 // givenName names work from a name someone gave (a Thread's name or title,
 // a routine run's name): every work word that fits maxGivenBytes.
 func givenName(text string) string {
-	name, _ := fitName(workWords(text), math.MaxInt, maxGivenBytes)
-	return name
+	return fitName(workWords(text), math.MaxInt, maxGivenBytes)
 }
 
 // modelName is the name in the Utility model's reply: its first line when
@@ -125,23 +133,22 @@ func modelName(reply string) string {
 	if strings.ContainsFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r >= utf8.RuneSelf }) {
 		return ""
 	}
-	name, _ := fitName(nameWords(line), maxNameWords, maxNameBytes)
-	return name
+	return fitName(nameWords(line), maxNameWords, maxNameBytes)
 }
 
 // workName is the name, after its prefix, of the branch and folder uam
 // makes for a Thread, from text: the Thread's name when someone gave one
 // (typed, givenName), else its first message. A message's key words name it
-// at once when they say it all. A message that holds more, or has no ASCII
-// words, is named by the Utility model within branchNameTimeout, and by its
-// key words when that is off, fails or runs late. "" when text names
-// nothing.
+// at once, without a model call. Letters a branch name cannot hold break
+// words up, so a message in another language is named by the Utility model
+// within branchNameTimeout, and by its key words when that is off, fails or
+// runs late. "" when text names nothing.
 func (m *Manager) workName(ctx context.Context, projectID, text string, typed bool) string {
 	if typed {
 		return givenName(text)
 	}
-	name, cut := keyWords(text)
-	if strings.TrimSpace(text) == "" || name != "" && !cut {
+	name := keyWords(text)
+	if !strings.ContainsFunc(text, func(r rune) bool { return r >= utf8.RuneSelf && unicode.IsLetter(r) }) {
 		return name
 	}
 	if asked := m.askBranchName(ctx, projectID, text); asked != "" {
@@ -185,7 +192,9 @@ func (m *Manager) askBranchName(ctx context.Context, projectID, text string) str
 		return reply, err
 	}, func(call *UtilityCall, _ string, err error) {
 		if errors.Is(err, errNoBranchName) {
-			call.Reason = "invalid_answer"
+			call.Valid, call.Reason = new(false), "invalid_answer"
+		} else if err == nil {
+			call.Valid = new(true)
 		}
 	})
 	if err != nil {

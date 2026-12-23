@@ -197,8 +197,8 @@ test('subagents still running after their turn: a restart names them and marks t
     await send(page, 'delegate two jobs');
     const conv = conversation(page);
     await expect(conv.getByText('Both are at work.')).toBeVisible();
-    await expect(agentRow(page, 'writer', 'running')).toBeVisible();
-    await expect(agentRow(page, 'tester', 'running')).toBeVisible();
+    await expect(agentRow(page, 'Run writer', 'running')).toBeVisible();
+    await expect(agentRow(page, 'Run tester', 'running')).toBeVisible();
     // The turn has ended; the subagents keep the Thread working.
     await expect.poll(() => state()).toEqual(['completed', 2]);
     // A deploy that waits for idle sees the work.
@@ -209,7 +209,7 @@ test('subagents still running after their turn: a restart names them and marks t
     // Named in the order they started, which the CLI chooses for calls of one step.
     await expect(
       conv.getByRole('button', {
-        name: /^Interrupted: UAM stopped while 2 subagents were running: (writer, tester|tester, writer)\. They were not started again\./,
+        name: /^Interrupted: UAM stopped while 2 subagents were running: (Run writer, Run tester|Run tester, Run writer)\. They were not started again\./,
       }),
     ).toBeVisible();
     await expect(row).toBeVisible();
@@ -226,7 +226,7 @@ test('subagents still running after their turn: a restart names them and marks t
       };
       return Object.values(sessions).map(({ web }) => [web.turn, web.running_work?.agents?.map((a) => a.name)]);
     };
-    await expect.poll(saved).toEqual([['completed', ['second']]]);
+    await expect.poll(saved).toEqual([['completed', ['Run second']]]);
     await own.crash();
     await expect(conv.getByText('Started what is still needed.')).toBeVisible({ timeout: 30_000 });
     await expect(threadState(page, 'Finished')).toBeVisible();

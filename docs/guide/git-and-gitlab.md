@@ -79,7 +79,9 @@ in place when removing the worktree.
 
 **Names and locations.** UAM names new branches from the Thread name or
 first message. For example, “Add dark mode” can become
-`uam/add-dark-mode`. A new branch has no upstream yet. To publish it from
+`uam/add-dark-mode`. Key words name it without a model call. For a message
+in another alphabet, the [[guide/usage-and-budgets#Background AI|Utility
+model]] suggests an English name. A new branch has no upstream yet. To publish it from
 its checkout, verify the current branch and run `git push -u origin HEAD`.
 **Settings → Threads → Projects & worktrees → Branch prefix** changes the
 default `uam/` for future branches. **Edit project → Branch prefix**

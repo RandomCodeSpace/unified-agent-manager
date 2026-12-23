@@ -146,7 +146,7 @@ func (s *webSession) runningWork() *store.WebWork {
 	if s.conv != nil {
 		for _, sa := range s.subagents {
 			if sa.Status == agentapi.SubagentRunning && !s.stoppedSubagents[sa.ID] {
-				next.Agents = append(next.Agents, store.WebWorkItem{Name: clipRunes(cmp.Or(s.subagentLabels[sa.ID], sa.Name, "subagent"), maxWorkName), Own: clipRunes(sa.Name, maxWorkName)})
+				next.Agents = append(next.Agents, store.WebWorkItem{Name: clipRunes(cmp.Or(s.subagentLabels[sa.ID], subagentLabel(sa.Description), sa.Name, "subagent"), maxWorkName), Own: clipRunes(sa.Name, maxWorkName)})
 			}
 		}
 		if s.backgroundTasks != nil {

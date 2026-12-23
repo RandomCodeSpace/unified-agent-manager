@@ -480,7 +480,7 @@ type webSession struct {
 	memoryRun     chan struct{}
 	memoryPin     string
 
-	// subagentLabels are the Utility model's short subagent names by agent
+	// subagentLabels are the subagent names an earlier uam saved, by agent
 	// ID (subagent_labels.go).
 	subagentLabels map[string]string
 

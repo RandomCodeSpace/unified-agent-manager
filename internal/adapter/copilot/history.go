@@ -344,7 +344,7 @@ func (f *subagentFold) add(ev copilot.SessionEvent) {
 	id := agentOf(ev)
 	switch d := ev.Data.(type) {
 	case *rpc.ToolExecutionStartData:
-		f.log.noteCall(d)
+		f.log.noteCall(id, d)
 		return
 	case *rpc.ToolExecutionCompleteData:
 		if parent := f.log.byCall[d.ToolCallID]; f.log.byID[parent] != nil {
@@ -608,6 +608,11 @@ func (c *conversation) History(ctx context.Context) (agentapi.History, error) {
 	}
 	c.mu.Unlock()
 	c.restoreIdle(ctx, recorded.Subagents)
+	c.mu.Lock()
+	if len(c.subs.order) > 0 {
+		c.checkTodosLocked() // the list takes uam's row for each (subagentTodo)
+	}
+	c.mu.Unlock()
 	return recorded, nil
 }
 

@@ -1445,7 +1445,7 @@ export function StopSubagent({
       <Button
         size="sm"
         variant="secondary"
-        aria-label={`Stop subagent ${subagent.name}`}
+        aria-label={`Stop subagent ${subagentName(subagent)}`}
         loading={busy}
         disabled={requested || readOnly(session)}
         onClick={onStop}

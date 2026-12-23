@@ -15,7 +15,6 @@ import {
 } from './harness';
 import type { ChatCompletionRequest } from '@copilotkit/aimock';
 import { agentRow, agentsSection, delegate, pickMode, script, subagentAsked } from './activity-helpers';
-import { systemText, useMockUtility } from './composer-helpers';
 import { autopilotOn } from './settings-helpers';
 import { startYoloThread } from './workspace-helpers';
 
@@ -75,7 +74,7 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   const threadUrl = page.url();
 
   // Its row says what it runs now.
-  const row = agentRow(page, 'counter', 'running');
+  const row = agentRow(page, 'Count files', 'running');
   await expect(row).toHaveAccessibleDescription('Running sleep 4; echo 3');
   await expect(
     agentsSection(page).getByRole('button', { name: 'Agents, 1 running. Show the subagents' }),
@@ -102,66 +101,65 @@ test('a subagent shows in the Agents section while it works, opens its own trans
   await expect(agentsSection(page).getByRole('button', { name: 'Agents, 1 agent. Show the subagents' })).toBeVisible();
   await agentsSection(page).getByRole('button', { name: '1 finished' }).click();
   // A background subagent that finished its work waits idle.
-  await expect(agentRow(page, 'counter', /^(completed|idle)$/)).toBeVisible();
+  await expect(agentRow(page, 'Count files', /^(completed|idle)$/)).toBeVisible();
 
   await page.goto(subUrl);
   await expect(page.getByRole('region', { name: /^Transcript of / }).getByText('There are 3 files.')).toBeVisible();
 });
 
-test('a subagent whose Utility name says what its own name says shows the name once', async ({
+test('uam keeps a todo item for each subagent, and shows a name its own name repeats once', async ({
   page,
   project,
   model,
-  uam,
 }) => {
-  const restore = await useMockUtility(uam);
-  try {
-    uam.scripts.push({
-      match: { predicate: (req) => systemText(req).includes("You name a coding agent's subagent") },
-      response: () => ({ content: JSON.stringify({ name: 'Counter' }) }),
-    });
-    uam.apply();
-    delegate(
-      model,
-      { userMessage: 'delegate the tally' },
+  delegate(
+    model,
+    { userMessage: 'delegate the tally' },
+    [
       [
-        [
-          {
-            id: 'call_task',
-            name: 'task',
-            arguments: {
-              name: 'counter',
-              description: 'Count files',
-              prompt: 'Tally the files',
-              agent_type: 'general-purpose',
-            },
+        {
+          id: 'call_task',
+          name: 'task',
+          arguments: {
+            name: 'count-files',
+            description: 'Count files',
+            prompt: 'Tally the files',
+            agent_type: 'explore',
           },
-        ],
-        'Counter is at work.',
+        },
       ],
-      'counter',
-      'Subagent said 3.',
-    );
-    script(
-      model,
-      subagentAsked('Tally the files'),
-      [
-        [{ id: 'call_sub_tally', name: 'bash', arguments: { command: 'sleep 8; echo 3', description: 'Count' } }],
-        'There are 3 files.',
-      ],
-      {},
-      'subagent',
-    );
-    await openHome(page);
-    await newThread(page, project);
-    await pickMode(page, 'Allow all');
-    await send(page, 'delegate the tally');
+      'The count is at work.',
+    ],
+    'count-files',
+    'Subagent said 3.',
+  );
+  script(
+    model,
+    subagentAsked('Tally the files'),
+    [
+      [{ id: 'call_sub_tally', name: 'bash', arguments: { command: 'sleep 8; echo 3', description: 'Count' } }],
+      'There are 3 files.',
+    ],
+    {},
+    'subagent',
+  );
+  await openHome(page);
+  await newThread(page, project);
+  await pickMode(page, 'Allow all');
+  await send(page, 'delegate the tally');
 
-    await expect(agentRow(page, 'Counter', 'running')).toBeVisible();
-    await expect(agentsSection(page).getByText('counter', { exact: true })).toHaveCount(0);
-  } finally {
-    await restore();
-  }
+  await expect(agentRow(page, 'Count files', 'running')).toBeVisible();
+  await expect(agentsSection(page).getByText('count-files', { exact: true })).toHaveCount(0);
+  // No agent wrote this item: the model only started the subagent.
+  const todos = page.getByRole('complementary', { name: 'Work' }).getByRole('region', { name: 'Todos' });
+  await expect(
+    todos.getByRole('button', { name: /^Count files ?, (now|in progress)\. Show its detail$/ }),
+  ).toBeVisible();
+  await expect(conversation(page).getByText('Subagent said 3.')).toBeVisible();
+  await expect(todos.getByRole('heading')).toHaveText('Todos1 of 1');
+  expect(
+    model.served().filter((s) => JSON.stringify(s.request.messages).includes('Keep your own row in the session')),
+  ).toEqual([]);
 });
 
 test('the todo list counts each stage live in the work column, and keeps the end state of the turn', async ({

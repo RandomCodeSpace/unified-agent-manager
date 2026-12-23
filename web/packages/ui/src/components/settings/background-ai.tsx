@@ -330,7 +330,7 @@ export function BackgroundAI({
 }
 
 const UTILITY_NOTE =
-  'Writes titles, suggested replies, names, notes, drafts and diagrams, and investigates failed GitLab pipelines.';
+  'Writes titles, suggested replies, branch names for messages in another alphabet, notes, drafts and diagrams, and investigates failed GitLab pipelines.';
 const UTILITY_HELP =
   "Calls use the lowest supported reasoning effort. Left as Cheapest, or when the chosen model can no longer be used, the cheapest model is asked; a thread's own model is asked only when no model is priced. None keeps provider titles without utility AI calls.";
 const DECISION_NOTE =

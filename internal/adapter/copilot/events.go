@@ -367,7 +367,7 @@ func (c *conversation) onEvent(ev copilot.SessionEvent) {
 		if agentID == "" {
 			c.emptyContinuation = ""
 		}
-		c.subs.noteCall(d)
+		c.subs.noteCall(agentID, d)
 		if sa, ok := c.subs.count(ev); ok {
 			c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
 		}

@@ -12,6 +12,7 @@ const PURPOSES: Record<string, string> = {
   'configuration-draft': 'Configuration draft',
   'mr-description': 'Merge request description',
   'memory-notes': 'Memory notes',
+  // Made only by older versions; their calls stay in the 30-day log.
   'subagent-label': 'Subagent name',
   'branch-name': 'Branch name',
   'suggest-replies': 'Suggested replies',

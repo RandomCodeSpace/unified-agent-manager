@@ -557,7 +557,9 @@ export const TodosSection = memo(
     );
     const row = (t: Todo) => {
       const current = t.id === now;
-      const who = t.agent_id ? names.get(t.agent_id) : undefined;
+      // A subagent's own row is titled by its name.
+      const agent = t.agent_id ? names.get(t.agent_id) : undefined;
+      const who = agent === t.title ? undefined : agent;
       return (
         <li key={t.id}>
           <button

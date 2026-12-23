@@ -335,7 +335,7 @@ describe('subagents', () => {
     ).toBeTruthy();
   });
 
-  test('the Stop confirmation names a subagent as its row does: its Utility name when it has one', async () => {
+  test('Stop and its confirmation name a subagent as its row does', async () => {
     const state = mockData.seed();
     const a2 = state.tasks.find((t) => t.id === 't8')!.subagents!.find((s) => s.id === 'a2')!;
     a2.label = 'Contrast Check';
@@ -344,7 +344,7 @@ describe('subagents', () => {
     const { user } = await openTask('t8');
     await open(user, /^Contrast Check \(Check contrast of the theme tokens\), running/);
     await view('Contrast Check');
-    await user.click(within(bar()).getByRole('button', { name: /^Stop subagent / }));
+    await user.click(within(bar()).getByRole('button', { name: 'Stop subagent Contrast Check' }));
     expect(await screen.findByRole('alertdialog', { name: 'Stop subagent “Contrast Check”?' })).toBeTruthy();
   });
 

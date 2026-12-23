@@ -667,8 +667,8 @@ type WebState struct {
 	// SettleVerdict is the decision model's verdict on the last completed
 	// turn, behind the "can be settled" suggestion.
 	SettleVerdict *WebSettleVerdict `json:"settle_verdict,omitempty"`
-	// SubagentLabels are the Utility model's short names of the Thread's
-	// subagents, by agent ID.
+	// SubagentLabels are the names an earlier uam gave the Thread's
+	// subagents, by agent ID; new ones are named from their description.
 	SubagentLabels map[string]string `json:"subagent_labels,omitempty"`
 	// UnseenEnd marks a Task whose turn ended while no visible page showed
 	// it, and that none has shown since: its unread mark in every browser.

@@ -194,8 +194,8 @@ func TestResumeTellsTheAgentWhichBackgroundWorkStopped(t *testing.T) {
 	}
 }
 
-// A cut turn names the subagents that stopped with it, to the owner and to
-// the agent.
+// A cut turn names the subagents that stopped with it: to the owner as the
+// page does, and to the agent as it knows them.
 func TestRestartNamesSubagentsOfAnInterruptedTurn(t *testing.T) {
 	t.Parallel()
 	for name, end := range restartEnds {
@@ -205,13 +205,13 @@ func TestRestartNamesSubagentsOfAnInterruptedTurn(t *testing.T) {
 			_, err := m.UpdateSettings(SettingsPatch{ResumeTurns: new(store.ResumeAlways)})
 			noErr(t, err)
 			sum, conv := busySession(t, m, prov)
-			conv.EmitSubagent(agentapi.Subagent{ID: "w", Name: "writer", Status: agentapi.SubagentRunning})
+			conv.EmitSubagent(agentapi.Subagent{ID: "w", Name: "writer", Description: "write the docs", Status: agentapi.SubagentRunning})
 			st = end(t, m, st)
 			p := agenttest.NewProvider("fake", allCaps)
 			p.AddConversation(sum.ConversationID, nil)
 			next := startManager(t, st, p)
 			if name == "forced" {
-				if got := summaryOf(t, next, sum.ID); got.State != StateInterrupted || !strings.Contains(got.StateDetail, "writer") {
+				if got := summaryOf(t, next, sum.ID); got.State != StateInterrupted || !strings.Contains(got.StateDetail, "1 subagent also ran: Write the docs.") {
 					t.Fatalf("after a forced restart: %s, %q", got.State, got.StateDetail)
 				}
 				return

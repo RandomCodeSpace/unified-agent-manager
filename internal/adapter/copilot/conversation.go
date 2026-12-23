@@ -221,6 +221,9 @@ func (c *conversation) isClosed() bool {
 }
 
 func (c *conversation) emitLocked(e agentapi.Event) {
+	if e.Kind == agentapi.EventSubagent {
+		c.emitTodosLocked() // uam's row for it (subagentTodo)
+	}
 	if !c.closed {
 		c.sink.Emit(e)
 	}
