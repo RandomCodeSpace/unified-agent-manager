@@ -1314,7 +1314,13 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           status: 'completed',
           output: '@@ -30,4 +30,5 @@\n \tprintRow("shell", shell)\n+\tprintRow("terminal", term.Describe())',
         }),
-        tool('i3', 50, { name: 'bash', test_tool: 'go test', title: 'go test ./cmd/...', status: 'completed', output: 'ok  \tcmd\t0.41s' }),
+        tool('i3', 50, {
+          name: 'bash',
+          test_tool: 'go test',
+          title: 'go test ./cmd/...',
+          status: 'completed',
+          output: 'ok  \tcmd\t0.41s',
+        }),
         {
           id: 'i4',
           kind: 'assistant',
@@ -1841,7 +1847,7 @@ The full-size capture is in [attach-flow.png](docs/assets/attach-flow.png); the 
           time: ago(11),
           text: 'September had **113 commits**, about 3.8 a day. The busiest days were the 20th (9) and the 13th (8); weekends are mostly empty.\n\nGo is most of the code at 41k lines across 212 files; the web UI adds 28k in TSX and TS.',
         },
-        // Diagrams: two flowcharts, a gantt and a state diagram (React Flow through the Utility model).
+        // Diagrams: two flowcharts, a gantt and a state diagram.
         {
           id: 'd1',
           kind: 'user',

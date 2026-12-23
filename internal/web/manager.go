@@ -311,11 +311,10 @@ type Manager struct {
 	fetchFuses         map[string]*fetchFuse // guarded by mu; saved beside the store (fuses.go)
 	fetchFusesMu       sync.Mutex            // orders the writes of that file; taken before mu
 	suggestPauseLogged atomic.Bool
-	diagramGraphs      diagramGraphCache // guarded by mu (diagram_graph.go)
-	tokens             tokenLedger       // guarded by mu; persisted by the existing flush loop
-	harness            *harnessUsage     // optional local harness collector; snapshots guarded by mu
-	usageHome          string            // set by RunDaemon before Start; empty disables local discovery
-	ownPort            string            // guarded by mu; this service's port and public hosts (never_auto.go)
+	tokens             tokenLedger   // guarded by mu; persisted by the existing flush loop
+	harness            *harnessUsage // optional local harness collector; snapshots guarded by mu
+	usageHome          string        // set by RunDaemon before Start; empty disables local discovery
+	ownPort            string        // guarded by mu; this service's port and public hosts (never_auto.go)
 	ownHosts           []string
 	address            DaemonState // guarded by mu; where a browser opens this service
 	// routines is the routine scheduler (routines.go).

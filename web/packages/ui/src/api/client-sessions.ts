@@ -1,4 +1,3 @@
-import type { FlowGraph } from '../lib/flowGraph.ts';
 import { foregroundRead } from '../lib/reads.ts';
 import { ApiError, PAGE_ID, PROMPT_TIMEOUT_MS, detailEventsQuery, enc, type Transport } from './transport.ts';
 import type { BodyData, BodyReference } from './types-events.ts';
@@ -492,8 +491,6 @@ export function sessionEndpoints({ call, slow, download, filePreview, uploadFile
     /** `question` goes to the model; `typed`, what the owner asked, is what the Task keeps. */
     askAside: (id: string, question: string, typed: string, signal?: AbortSignal) =>
       slow<AsideAnswer>(`/api/sessions/${enc(id)}/aside`, { question, typed }, signal),
-    /** A mermaid diagram as the React Flow view's graph, written by the Utility model (cached per source on the server). */
-    diagramGraph: (id: string, source: string) => slow<FlowGraph>(`/api/sessions/${enc(id)}/diagram-graph`, { source }),
     asides: (id: string) => call<{ asides: Aside[] }>('GET', `/api/sessions/${enc(id)}/asides`).then((r) => r.asides),
     taskMcp: (id: string, summary = false) =>
       call<McpTaskStatus>('GET', `/api/sessions/${enc(id)}/mcp${summary ? '?summary=1' : ''}`),

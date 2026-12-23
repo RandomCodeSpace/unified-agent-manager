@@ -187,11 +187,12 @@ removed items.
 
 ## Diagrams and code
 
-Ask for a fenced Mermaid diagram to explore a flow. Use **Diagram**
-where available to move nodes and **Reset layout** to undo those moves.
-Switch to **Static** or **Source** to check the original. Some diagrams
-use the Utility model for conversion, which can miss details. If drawing
-fails, use the source and any parse error to request a correction.
+Ask for a fenced Mermaid diagram to explore a flow. A flowchart opens as
+a **Diagram** whose nodes you can move; **Reset layout** undoes those
+moves. Mermaid draws every other type, such as class, ER, C4, block and
+mindmap diagrams, as a **Static** picture. No diagram uses a model. If
+drawing fails, use the **Source** and any parse error to request a
+correction.
 A diagram seen before takes its height at once, so the text under it
 stays in place.
 

@@ -850,7 +850,13 @@ export function install(): {
       id: tid,
       kind: 'tool',
       time: started,
-      tool: { name: 'bash', test_tool: 'go test', title: 'go test ./...', status: 'running', input: 'go test ./... -count=1' },
+      tool: {
+        name: 'bash',
+        test_tool: 'go test',
+        title: 'go test ./...',
+        status: 'running',
+        input: 'go test ./... -count=1',
+      },
     });
     // The output streams while the call runs: the whole output so far each time, its newest lines as the tail.
     let output = '';
@@ -882,7 +888,14 @@ export function install(): {
       kind: 'tool',
       time: started,
       ended_at: now(),
-      tool: { name: 'bash', test_tool: 'go test', title: 'go test ./...', status: 'completed', input: 'go test ./... -count=1', output },
+      tool: {
+        name: 'bash',
+        test_tool: 'go test',
+        title: 'go test ./...',
+        status: 'completed',
+        input: 'go test ./... -count=1',
+        output,
+      },
     });
     await wait(fastMs(400, 15));
     if (!busy(t) || !current()) return;

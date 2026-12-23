@@ -112,43 +112,6 @@ export function assistMock(host: AssistHost) {
         on ? { item_id: last.id, replies: LONG_REPLIES[t.id] ?? REPLIES } : { item_id: '', replies: [] },
       );
     }
-    if ((r = path.match(/^\/api\/sessions\/([^/]+)\/diagram-graph$/)) && method === 'POST') {
-      if (!host.task(decodeURIComponent(r[1]))) return fail(404, 'session not found');
-      const source = String(body.source ?? '');
-      if (source.startsWith('erDiagram'))
-        return json(200, {
-          direction: 'LR',
-          groups: [],
-          nodes: [
-            { id: 'THREAD', label: 'THREAD\nid string PK\nproject_id string FK\nstate string', kind: 'step' },
-            { id: 'PROJECT', label: 'PROJECT\nid string PK\ndir string', kind: 'step' },
-            { id: 'ITEM', label: 'ITEM\nid string PK\nthread_id string FK\nkind string', kind: 'store' },
-          ],
-          edges: [
-            { from: 'PROJECT', to: 'THREAD', label: 'holds', dashed: false, thick: false, head: 'end' },
-            { from: 'THREAD', to: 'ITEM', label: 'records', dashed: false, thick: false, head: 'end' },
-          ],
-        });
-      if (!source.startsWith('stateDiagram')) return fail(502, 'the model could not turn this diagram into a graph');
-      return json(200, {
-        direction: 'TB',
-        groups: [],
-        nodes: [
-          { id: 'start', label: 'Start', kind: 'terminal' },
-          { id: 'Working', label: 'Working', kind: 'step' },
-          { id: 'NeedsAnswer', label: 'Needs answer', kind: 'decision' },
-          { id: 'Finished', label: 'Finished', kind: 'step' },
-          { id: 'end', label: 'End', kind: 'terminal' },
-        ],
-        edges: [
-          { from: 'start', to: 'Working', dashed: false, thick: false, head: 'end' },
-          { from: 'Working', to: 'NeedsAnswer', label: 'asks', dashed: false, thick: false, head: 'end' },
-          { from: 'NeedsAnswer', to: 'Working', label: 'answered', dashed: false, thick: false, head: 'end' },
-          { from: 'Working', to: 'Finished', dashed: false, thick: false, head: 'end' },
-          { from: 'Finished', to: 'end', dashed: false, thick: false, head: 'end' },
-        ],
-      });
-    }
     if ((r = path.match(/^\/api\/sessions\/([^/]+)\/evidence$/)) && method === 'GET') {
       const t = host.task(decodeURIComponent(r[1]));
       if (!t) return fail(404, 'session not found');

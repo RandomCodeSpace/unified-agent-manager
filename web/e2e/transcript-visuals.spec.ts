@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { conversation, expect, send, startThread, test, threadState, toolResult } from './harness';
 import { expectPinned, pageErrors, yolo } from './transcript-helpers';
-import { systemText, useMockUtility } from './composer-helpers';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -99,72 +98,35 @@ test('a React Flow diagram fits its card again when the window narrows to a phon
   expect(errors).toEqual([]);
 });
 
-test('a state diagram opens in Mermaid and in React Flow through one Utility-model conversion, and one the model cannot convert falls back to Mermaid', async ({
+test('Mermaid draws every type but a flowchart, and says why it cannot draw a broken one', async ({
   page,
   project,
   model,
-  uam,
 }) => {
   const errors = pageErrors(page);
-  const restore = await useMockUtility(uam);
-  try {
-    const graph = {
-      direction: 'TB',
-      groups: [],
-      nodes: [
-        { id: 'Idle', label: 'Idle', kind: 'step', group: '' },
-        { id: 'Busy', label: 'Busy', kind: 'decision', group: '' },
-      ],
-      edges: [{ from: 'Idle', to: 'Busy', label: 'start', dashed: false, thick: false, head: 'end' }],
-    };
-    let asked = 0;
-    uam.scripts.push({
-      match: { predicate: (req) => systemText(req).includes('You convert a Mermaid diagram') },
-      response: (req) => {
-        asked++;
-        uam.served.push({ fixture: 'diagram graph', request: req });
-        return {
-          content: JSON.stringify(req).includes('stateDiagram') ? JSON.stringify(graph) : 'There is no graph here.',
-        };
-      },
-    });
-    uam.apply();
-    model.reply('draw the states', 'States:\n\n```mermaid\nstateDiagram-v2\n  Idle --> Busy: start\n```\n');
-    model.reply('draw a broken flow', 'Broken:\n\n```mermaid\ngraph TD; A-->\n```\n');
-    await startThread(page, project, 'draw the states');
-    const conv = conversation(page);
-    const view = conv.getByRole('group', { name: 'View' });
-    // Mermaid draws a state diagram's start marker and order, so it opens there; React Flow converts it on request.
-    await expect(view.getByRole('button', { name: 'Static' })).toHaveAttribute('aria-pressed', 'true', {
-      timeout: 30_000,
-    });
-    await expect(conv.getByRole('img', { name: 'Diagram' })).toBeVisible({ timeout: 30_000 });
-    expect(asked).toBe(0);
-    await view.getByRole('button', { name: 'Diagram' }).click();
-    const flow = conv.getByRole('figure', { name: 'Diagram' });
-    for (const label of ['Idle', 'Busy', 'start'])
-      await expect(flow.getByText(label, { exact: true })).toBeVisible({ timeout: 60_000 });
-    // Back and forth costs nothing more: the graph is kept per source.
-    await view.getByRole('button', { name: 'Static' }).click();
-    await view.getByRole('button', { name: 'Diagram' }).click();
-    await expect(flow.getByText('Busy', { exact: true })).toBeVisible();
-    expect(asked).toBe(1);
+  const sources = [
+    'stateDiagram-v2\n  Idle --> Busy: start',
+    'classDiagram\n  Animal <|-- Duck\n  Animal : +int age',
+    'erDiagram\n  CUSTOMER ||--o{ ORDER : places',
+    'C4Context\n  Person(owner, "Owner", "Uses it")\n  System(uam, "UAM", "Workspace")\n  Rel(owner, uam, "Uses")',
+    'block-beta\n  columns 2\n  a["Client"] b["API"]\n  a --> b',
+    'mindmap\n  root((UAM))\n    Threads\n    Projects',
+  ];
+  model.reply('draw the types', sources.map((source) => `\`\`\`mermaid\n${source}\n\`\`\`\n`).join('\n'));
+  model.reply('draw a broken flow', 'Broken:\n\n```mermaid\ngraph TD; A-->\n```\n');
+  await startThread(page, project, 'draw the types');
+  const conv = conversation(page);
+  const images = conv.getByRole('img', { name: 'Diagram' });
+  await expect(images).toHaveCount(sources.length, { timeout: 60_000 });
+  for (const image of await images.all())
+    expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth * img.naturalHeight)).toBeGreaterThan(0);
+  await expect(conv.getByRole('group', { name: 'View' }).first().getByRole('button')).toHaveText(['Static', 'Source']);
 
-    // A flowchart neither Pele nor the model can read falls back to Mermaid, which says why it cannot draw it either; React Flow stays a click away.
-    await send(page, 'draw a broken flow');
-    await expect(threadState(page, 'Finished')).toBeVisible();
-    await expect(conv.getByText(/^Diagram view unavailable: \S/)).toBeVisible({ timeout: 60_000 });
-    await expect(conv.getByText(/^Diagram could not be rendered: \S/)).toBeVisible({ timeout: 30_000 });
-    await expect(conv.locator('pre', { hasText: 'graph TD; A-->' }).last()).toBeVisible();
-    await expect(view.last().getByRole('button')).toHaveText(['Diagram', 'Static', 'Source']);
-    await expect(view.last().getByRole('button', { name: 'Static' })).toHaveAttribute('aria-pressed', 'true');
-    expect(asked).toBe(2);
-    const log = (await uam.api('GET', '/api/utility')) as { calls: { purpose: string; valid?: boolean }[] };
-    // Newest first: the broken flowchart's failed conversion, then the state diagram's.
-    expect(log.calls.filter((c) => c.purpose === 'diagram-graph').map((c) => c.valid)).toEqual([false, true]);
-  } finally {
-    await restore();
-  }
+  // A flowchart Pele cannot read falls back to Mermaid, which says why it cannot draw it either.
+  await send(page, 'draw a broken flow');
+  await expect(threadState(page, 'Finished')).toBeVisible();
+  await expect(conv.getByText(/^Diagram could not be rendered: \S/)).toBeVisible({ timeout: 30_000 });
+  await expect(conv.locator('pre', { hasText: 'graph TD; A-->' }).last()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
