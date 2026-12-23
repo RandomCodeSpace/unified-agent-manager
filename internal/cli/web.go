@@ -8,9 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/x/term"
@@ -119,6 +121,9 @@ func runWeb(ctx context.Context, args []string) error {
 		return fmt.Errorf("uam web (pid %d): %s", st.PID, legacyNoAuthNotice)
 	}
 	token, err := web.LoadOrCreateToken(web.TokenPath())
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+		return fmt.Errorf("%w. UAM keeps its settings and its log in your home folder. Make that folder writable, or name two folders that you can write to and start again:\n  export UAM_CONFIG_DIR=/path/to/settings UAM_CACHE_DIR=/path/to/log\n  uam web", err)
+	}
 	if err != nil {
 		return err
 	}

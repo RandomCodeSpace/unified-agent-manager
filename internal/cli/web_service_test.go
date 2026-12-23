@@ -296,6 +296,27 @@ func TestWebStartupNeedsItsDirectories(t *testing.T) {
 	}
 }
 
+// Where the settings folder cannot be written, for example in a read-only
+// home, uam web says what to change and the commands that start it.
+func TestWebStartSaysHowToUseAnotherSettingsFolder(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+	home := t.TempDir()
+	must(t, os.Chmod(home, 0o500)) // #nosec G302 -- a home folder that this test may not write.
+	t.Setenv("UAM_SESSION_DIR", secureSessionDir(t))
+	t.Setenv("UAM_CONFIG_DIR", filepath.Join(home, ".config", "uam"))
+	err := Run(context.Background(), []string{"web", "--listen", "127.0.0.1:0"})
+	if err == nil {
+		t.Fatal("uam web started without a settings folder")
+	}
+	for _, want := range []string{home, "permission denied", "export UAM_CONFIG_DIR=/path/to/settings UAM_CACHE_DIR=/path/to/log\n  uam web"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("uam web = %q, want %q", err, want)
+		}
+	}
+}
+
 // uam web stop reports a service that has not stopped yet when the caller
 // gives up waiting.
 func TestWebStopReportsAnUnfinishedStop(t *testing.T) {

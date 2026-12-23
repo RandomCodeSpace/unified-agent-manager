@@ -81,6 +81,16 @@ func TestMainWebStatusFallsBackToStderrWhenLoggerFails(t *testing.T) {
 	}
 }
 
+// Without a log file, a command that fails says why once, in plain words.
+func TestMainReportsAFailureOnceWhenLoggerFails(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "not-a-directory")
+	must(t, os.WriteFile(blocked, []byte("x"), 0o600))
+	out, err := cliMainSubprocess(t, "dispatch", blocked, t.TempDir()).CombinedOutput()
+	if err == nil || strings.Count(string(out), "terminal support has been removed") != 1 || strings.Contains(string(out), `"level"`) {
+		t.Fatalf("dispatch with blocked logger = %v, %s", err, out)
+	}
+}
+
 func TestMainStatelessCommandsSkipLoggerAndStore(t *testing.T) {
 	blocked := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
