@@ -31,8 +31,8 @@ export const TabRow = createContext<{ row: ReactNode; panel: string; tab: string
 /** Whether a panel takes the focus as it shows: not one that comes back by its tab or with its Thread. */
 export const TakesFocus = createContext(true);
 
-/** A panel's own Close, which takes the focus; not the × of a tab. */
-export const PANEL_CLOSE = 'button[aria-label^="Close"]:not([aria-label^="Close tab"])';
+/** A panel's own Close, which takes the focus. */
+export const PANEL_CLOSE = 'button[aria-label^="Close"]';
 
 /** For a panel's scroller, or (`diff`) that of the file open in Changes: it starts where the reader left it, and says where that is. */
 export function useKeptScroll(of: 'top' | 'diff' = 'top') {

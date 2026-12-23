@@ -87,7 +87,7 @@ test('Changes and a file are two tabs: each comes back where it was left, and th
   expect(await link.boundingBox()).toEqual(beside);
 
   // One tab less is one thing again; Esc closes the panel.
-  await page.getByRole('button', { name: 'Close tab Changes' }).click();
+  await page.getByTitle('Close tab Changes').click();
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(file.getByRole('heading', { name: 'notes.txt' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -277,7 +277,7 @@ test.describe('on a touch screen', () => {
     await link(names[1]).tap();
     const tab = page.getByRole('tab');
     await expect(tab).toHaveCount(2);
-    for (const part of [...(await tab.all()), ...(await page.getByRole('button', { name: /^Close tab / }).all())]) {
+    for (const part of [...(await tab.all()), ...(await page.getByTitle(/^Close tab /).all())]) {
       const box = (await part.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }

@@ -2,7 +2,9 @@ import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type RefObjec
 import { X } from 'lucide-react';
 import type { Changes as ChangesData } from '../../api';
 import { cn } from '../../lib/cn';
+import { nameTails, tailOf } from '../../lib/filePaths';
 import type { PanelTab } from '../../lib/panelTabs';
+import type { PreviewTarget } from '../../lib/previewContext';
 import { outputHeading } from '../CommandOutput';
 import { LineCounts } from '../common';
 import { Button, corner } from '../ui/button';
@@ -13,7 +15,11 @@ const TAIL = 7;
 /** A name this short is never cut. */
 const SHORT = 9;
 
-/** What a tab says, and the whole of it. A file shows its path when another tab's file has the same name, after the Project it is in when that is another one. */
+/** A file's path for its tab; one of another Project is in that Project's folder. */
+const placeOf = ({ alone, badge, path, description, name }: PreviewTarget) =>
+  (alone ? `${badge}/` : '') + (path ?? description ?? name);
+
+/** What a tab says, and the whole of it. A file shows its name, and the end of its path that tells it apart when another tab's file has the same name. */
 function words(tab: PanelTab, tabs: PanelTab[]): { label: string; full?: string } {
   switch (tab.kind) {
     case 'changes':
@@ -25,11 +31,15 @@ function words(tab: PanelTab, tabs: PanelTab[]): { label: string; full?: string 
     case 'output':
       return { label: outputHeading(tab.output) };
     case 'file': {
-      const { name, path, description, badge, published } = tab.target;
+      const { name, folder, published } = tab.target;
+      // A page has a title, not a path.
       if (published) return { label: name, full: `${name}, version ${published.version}` };
-      const twin = tabs.some((t) => t !== tab && t.kind === 'file' && t.target.name === name);
-      const full = [badge, path ?? description].filter(Boolean).join(' ');
-      return { label: (twin && full) || name, full };
+      const full = placeOf(tab.target);
+      if (folder !== undefined) return { label: name, full };
+      const files = tabs.flatMap((t) =>
+        t.kind === 'file' && t.target.folder === undefined && !t.target.published ? placeOf(t.target) : [],
+      );
+      return { label: tailOf(nameTails(files), full) ?? name, full };
     }
   }
 }
@@ -86,9 +96,11 @@ export function TabStrip({
     e.preventDefault();
   };
   return (
-    <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto [scrollbar-width:none]">
-      {/* A tab list may hold tabs alone, so it owns them from beside: each has its own × next to it. */}
-      <div role="tablist" aria-label="Open panels" aria-owns={tabs.map((_, i) => `${id}${i}`).join(' ')} />
+    <div
+      role="tablist"
+      aria-label="Open panels"
+      className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto [scrollbar-width:none]"
+    >
       {tabs.map((tab, i) => {
         const { label, full } = words(tab, tabs);
         const chosen = i === at;
@@ -116,6 +128,7 @@ export function TabStrip({
               aria-selected={chosen}
               aria-controls={panelId(tab.key)}
               aria-label={label}
+              aria-describedby={`${id}-close`}
               aria-keyshortcuts="Delete"
               tabIndex={chosen ? 0 : -1}
               title={full ?? label}
@@ -134,11 +147,12 @@ export function TabStrip({
                 </span>
               )}
             </button>
+            {/* A tab list holds tabs alone to a screen reader: there Delete closes one, as each says. */}
             <Button
               size="icon-sm"
               tabIndex={-1}
-              aria-label={`Close tab ${label}`}
-              title="Close tab"
+              aria-hidden
+              title={`Close tab ${label}`}
               className="text-muted pointer-coarse:size-11"
               onClick={() => onClose(tab.key)}
             >
@@ -147,6 +161,9 @@ export function TabStrip({
           </div>
         );
       })}
+      <span id={`${id}-close`} hidden>
+        Delete closes this tab.
+      </span>
     </div>
   );
 }
