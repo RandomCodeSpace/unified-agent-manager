@@ -946,6 +946,9 @@ type QueuedPrompt struct {
 	// CompactFirst is set while the prompt waits for the compaction its
 	// owner asked for (compact_first.go); it is sent once that ended.
 	CompactFirst bool `json:"compact_first,omitempty"`
+	// Unchecked is set when uam stopped while it sent the prompt and could
+	// not check if it arrived (sent_prompt.go): the owner decides.
+	Unchecked bool `json:"unchecked,omitempty"`
 	// stopMark is the owner prompt's turnInput.stopMark; not saved, so after
 	// a restart a Thread the owner stopped holds its whole queue.
 	stopMark uint64

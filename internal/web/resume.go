@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
@@ -22,6 +23,8 @@ type interruptedTurn struct {
 	seq   uint64
 	// work is the background work that stopped with it; nil when none did.
 	work *store.WebWork
+	// sent is the message uam was sending as it stopped, if any.
+	sent *sentPrompt
 }
 
 // resumeBackground is the state of a Thread whose turn had ended while its
@@ -123,6 +126,25 @@ func (s *webSession) runningWork() *store.WebWork {
 	return s.work
 }
 
+// savedWork is work as saved with a Thread last changed at updated.
+func savedWork(work *store.WebWork, updated time.Time) *store.WebWork {
+	if work == nil {
+		return nil
+	}
+	saved := *work
+	saved.UpdatedAt = updated
+	return &saved
+}
+
+// loadedWork is the work web was saved with, nil when none ran or an older
+// version went on with the Thread since (store.WebWork.UpdatedAt).
+func loadedWork(web *store.WebState) *store.WebWork {
+	if web.RunningWork == nil || !web.RunningWork.UpdatedAt.Equal(web.UpdatedAt) {
+		return nil
+	}
+	return web.RunningWork
+}
+
 // interruptedWhy is the detail of s's interrupted state: cut is set when a
 // turn was running, and work is the background work that ran. A page shows it
 // as it is when it names work.
@@ -131,6 +153,25 @@ func (s *webSession) interruptedWhy(cut bool, work *store.WebWork) string {
 	if work == nil || s.routineID != "" {
 		return interruptedDetail
 	}
+	if cut {
+		return "UAM stopped while this turn was running; it was not resumed or resent. " + alsoRan(work)
+	}
+	what, names, total := workInWords(work)
+	return fmt.Sprintf("UAM stopped while %s %s running: %s. %s not started again.", what, plural(total, "was", "were"), names, plural(total, "It was", "They were"))
+}
+
+// alsoRan is the sentence that names the work which stopped beside a turn or
+// a message; "" for nil.
+func alsoRan(work *store.WebWork) string {
+	if work == nil {
+		return ""
+	}
+	what, names, _ := workInWords(work)
+	return fmt.Sprintf("%s also ran: %s.", what, names)
+}
+
+// workInWords counts work, lists its names and says how many there are.
+func workInWords(work *store.WebWork) (what, list string, total int) {
 	var names, counts []string
 	count := func(items []store.WebWorkItem, one, many string) {
 		if len(items) == 0 {
@@ -143,15 +184,12 @@ func (s *webSession) interruptedWhy(cut bool, work *store.WebWork) string {
 	}
 	count(work.Agents, "subagent", "subagents")
 	count(work.Commands, "background command", "background commands")
-	total := len(names)
-	list := strings.Join(names[:min(total, maxWorkNames)], ", ")
+	total = len(names)
+	list = strings.Join(names[:min(total, maxWorkNames)], ", ")
 	if total > maxWorkNames {
 		list += fmt.Sprintf(" and %d more", total-maxWorkNames)
 	}
-	if cut {
-		return fmt.Sprintf("UAM stopped while this turn was running; it was not resumed or resent. %s also ran: %s.", strings.Join(counts, " and "), list)
-	}
-	return fmt.Sprintf("UAM stopped while %s %s running: %s. %s not started again.", strings.Join(counts, " and "), plural(total, "was", "were"), list, plural(total, "It was", "They were"))
+	return strings.Join(counts, " and "), list, total
 }
 
 // The caller holds m.mu. Recheck after a slow provider open or git write.
@@ -166,6 +204,10 @@ func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
 // errUncertainSend refuses a turn uam would send by itself while the last
 // message's outcome is not confirmed.
 var errUncertainSend = newError(http.StatusConflict, "the last message's outcome is not confirmed")
+
+// errMessageWaits refuses a command while a message uam was sending as it
+// stopped waits for the owner's decision.
+var errMessageWaits = newError(http.StatusConflict, "a message from before uam stopped waits in the queue; send or remove it first")
 
 // errBudgetHold refuses a turn uam would send by itself past the Thread's
 // budget.
@@ -182,7 +224,7 @@ func (m *Manager) uamSendGuardLocked(s *webSession) error {
 	if err := s.rewindHoldLocked(); err != nil {
 		return err
 	}
-	if s.last != nil && s.last.Status == SubmissionUncertain || s.unconfirmed != nil || specMaybeSent(s.spec) {
+	if s.last != nil && s.last.Status == SubmissionUncertain || s.unconfirmed != nil || s.uncheckedLocked() || specMaybeSent(s.spec) {
 		return errUncertainSend
 	}
 	if s.budget.Reached {
@@ -212,6 +254,11 @@ func (m *Manager) resumeTurn(r interruptedTurn) {
 	m.awaitConfirmed(s)
 	m.mu.Lock()
 	ok := m.canResumeLocked(&r)
+	if r.sent != nil && r.sent.back && !r.sent.Steer {
+		// Its message never began the turn: only the work stopped.
+		r.state = resumeBackground
+		ok = ok && r.work != nil
+	}
 	m.mu.Unlock()
 	if !ok {
 		return

@@ -162,6 +162,8 @@ export interface QueuedPrompt {
   from?: TurnPeer;
   /** Set while the message waits for the compaction its owner asked for (Compact first). */
   compact_first?: boolean;
+  /** Set when UAM stopped while it sent the message and could not check if it arrived: the owner sends or removes it. */
+  unchecked?: boolean;
 }
 
 export type PeerStatus =

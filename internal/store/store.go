@@ -727,11 +727,14 @@ type WebState struct {
 
 // WebWork is the work of a Thread that outlives its turn: running subagents
 // and background commands. Stopped is set by uam's own stop, which already
-// told of it: work without it was cut by a crash.
+// told of it: work without it was cut by a crash. UpdatedAt is the Thread's at
+// the save: work of another time is of the past, kept by an older version
+// that does not know the field.
 type WebWork struct {
-	Agents   []WebWorkItem `json:"agents,omitempty"`
-	Commands []WebWorkItem `json:"commands,omitempty"`
-	Stopped  bool          `json:"stopped,omitempty"`
+	Agents    []WebWorkItem `json:"agents,omitempty"`
+	Commands  []WebWorkItem `json:"commands,omitempty"`
+	Stopped   bool          `json:"stopped,omitempty"`
+	UpdatedAt time.Time     `json:"updated_at"`
 }
 
 // WebWorkItem is one subagent or command: Name is what the owner is shown,

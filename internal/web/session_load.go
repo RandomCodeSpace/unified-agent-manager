@@ -177,7 +177,7 @@ func sessionFromRecord(rec store.SessionRecord) *webSession {
 			// waits, paused, until they resume or clear it.
 			s.queue = loadedQueue(web.Queue)
 			s.queuePaused = len(s.queue) > 0
-			s.unconfirmed = loadedSentPrompt(web.SentPrompt)
+			s.unconfirmed = loadedSentPrompt(web)
 		}
 		if web.RequestID != "" {
 			sub := Submission{RequestID: web.RequestID, Status: web.RequestStatus, Error: web.RequestError, Time: web.UpdatedAt}

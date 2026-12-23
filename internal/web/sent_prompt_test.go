@@ -2,8 +2,11 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,15 +21,25 @@ import (
 // Thread, B's request ID and the store the next start reads.
 func cutSend(t *testing.T, how, end string, resume bool) (SessionSummary, string, *store.Store) {
 	t.Helper()
+	return cutSendOf(t, how, end, resume, nil)
+}
+
+// cutSendOf is cutSend after prepare changed the Thread or the message.
+func cutSendOf(t *testing.T, how, end string, resume bool, prepare func(m *Manager, sum SessionSummary, conv *agenttest.Conversation, req *PromptRequest)) (SessionSummary, string, *store.Store) {
+	t.Helper()
 	m, prov, st := newTestManager(t)
 	if resume {
 		_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &resume})
 		noErr(t, err)
 	}
 	sum, conv := busySession(t, m, prov)
-	b, sending := mustUUID(t), make(chan struct{})
+	req := PromptRequest{Text: "B", RequestID: mustUUID(t)}
+	if prepare != nil {
+		prepare(m, sum, conv, &req)
+	}
+	b, sending := req.RequestID, make(chan struct{})
 	hook := func(ctx context.Context, prompt string) error {
-		if prompt != "B" {
+		if prompt != req.Text {
 			return nil
 		}
 		close(sending)
@@ -41,15 +54,16 @@ func cutSend(t *testing.T, how, end string, resume bool) (SessionSummary, string
 	conv.SetSteerHook(hook)
 	submitted := make(chan struct{})
 	send := func(mode string) {
+		req.Mode = mode
 		go func() {
 			defer close(submitted)
-			_, _ = m.Submit(sum.ID, PromptRequest{Text: "B", RequestID: b, Mode: mode})
+			_, _ = m.Submit(sum.ID, req)
 		}()
 	}
 	switch how {
 	case "queued":
 		close(submitted)
-		mustSubmit(t, m, sum.ID, "B", b, ModeQueue, SubmissionQueued)
+		mustSubmit(t, m, sum.ID, req.Text, b, ModeQueue, SubmissionQueued)
 		mustSubmit(t, m, sum.ID, "C", mustUUID(t), ModeQueue, SubmissionQueued)
 		conv.EmitTurn(agentapi.TurnCompleted, "")
 	case "direct":
@@ -75,6 +89,23 @@ func cutSend(t *testing.T, how, end string, resume bool) (SessionSummary, string
 	}
 	stop()
 	return sum, b, st
+}
+
+func mustLookup(t *testing.T, m *Manager, id string) *webSession {
+	t.Helper()
+	s, err := m.lookup(id)
+	noErr(t, err)
+	return s
+}
+
+// quiet waits until what holds the Thread's s.op, a drain or a continuation,
+// has ended.
+func quiet(m *Manager, id string) {
+	m.mu.Lock()
+	s := m.sessions[id]
+	m.mu.Unlock()
+	s.op.Lock()
+	s.op.Unlock() //nolint:staticcheck // SA2001: the empty section is the wait
 }
 
 // journal is the conversation's record with the first turn, and with B when
@@ -188,33 +219,232 @@ func TestResumeFollowsWhatTheJournalSaysOfTheLastMessage(t *testing.T) {
 	}
 }
 
-// Without a journal to read, nothing says whether the message went: it is
-// neither sent again nor forgotten, and the next read decides. A
-// conversation the provider has no record of took nothing.
-func TestAMessageCutOnItsWayWaitsForAReadableJournal(t *testing.T) {
+// unchecked reports whether the first waiting message is marked as one uam
+// could not check, as the page gets it.
+func unchecked(t *testing.T, d SessionDetail) bool {
+	t.Helper()
+	if len(d.Queue) == 0 {
+		return false
+	}
+	raw, err := json.Marshal(d.Queue[0])
+	noErr(t, err)
+	return strings.Contains(string(raw), `"unchecked":true`)
+}
+
+// A journal nobody can read says nothing of the message: it waits, marked,
+// before all others, and only the owner's Resume sends it. Nothing the owner
+// does in between loses it or goes first.
+func TestAMessageUAMCannotCheckWaitsForTheOwner(t *testing.T) {
 	t.Parallel()
-	sum, b, st := cutSend(t, "queued", "crash", true)
+	for _, next := range []string{"resume the queue", "send another", "send another later", "send a command", "restart"} {
+		for _, opened := range []string{"the open reads it", "the open cannot read it"} {
+			t.Run(next+"/"+opened, func(t *testing.T) {
+				t.Parallel()
+				sum, b, st := cutSend(t, "queued", "crash", true)
+				p := agenttest.NewProvider("fake", allCaps)
+				p.AddConversation(sum.ConversationID, journal(false))
+				read := make(chan struct{})
+				p.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
+					<-read
+					return agentapi.History{}, errors.New("the journal is busy")
+				})
+				if opened == "the open cannot read it" {
+					p.SetHistoryError(errors.New("the journal is busy"))
+				}
+				m := startManager(t, st, p)
+				queue := "B,C"
+				marked := func() bool { return unchecked(t, detail(t, m, sum.ID)) }
+				switch next {
+				case "resume the queue":
+					noErr(t, m.ResumeQueue(sum.ID))
+					close(read)
+				case "send another":
+					time.AfterFunc(20*time.Millisecond, func() { close(read) })
+				default:
+					close(read)
+					waitUntil(t, "the marked message", marked)
+				}
+				switch next {
+				case "send another", "send another later":
+					mustSubmit(t, m, sum.ID, "D", mustUUID(t), ModeSend, SubmissionQueued)
+					queue = "B,C,D"
+				case "send a command":
+					req := CommandRequest{RequestID: mustUUID(t), Name: "review"}
+					_, err := m.Command(sum.ID, req)
+					_, copilot := m.executeCommand(mustLookup(t, m, sum.ID), req)
+					if !errors.Is(err, errMessageWaits) || !errors.Is(copilot, errMessageWaits) {
+						t.Errorf("a command before the message: %v, %v", err, copilot)
+					}
+				case "restart":
+					noErr(t, m.Shutdown(context.Background()))
+					m = startManager(t, st, p)
+				}
+				waitUntil(t, "the marked message", marked)
+				quiet(m, sum.ID)
+				d := detail(t, m, sum.ID)
+				if last := p.Last(); queueTexts(d) != queue || last != nil && len(last.Sends()) != 0 {
+					t.Fatalf("queue %q, want %q; sends %v", queueTexts(d), queue, last)
+				}
+				if !d.QueuePaused {
+					t.Fatal("the queue went on without the owner")
+				}
+				if d.State != StateInterrupted || !strings.Contains(d.StateDetail, "could not check") {
+					t.Errorf("state %s, detail %q", d.State, d.StateDetail)
+				}
+				mustSubmit(t, m, sum.ID, "B", b, ModeSend, SubmissionQueued) // a page's retry
+				noErr(t, m.ResumeQueue(sum.ID))
+				if last := waitLastSubmission(t, m, sum.ID, b); last.Status != SubmissionAccepted {
+					t.Fatalf("resumed message = %+v", last)
+				}
+				if sends := p.Last().Sends(); len(sends) != 1 || sends[0] != "B" {
+					t.Fatalf("sends = %q", sends)
+				}
+			})
+		}
+	}
+}
+
+// A conversation the provider has no record of took nothing. One uam knew a
+// message of had a record: that it is gone proves nothing.
+func TestAMessageForAConversationWithoutARecord(t *testing.T) {
+	t.Parallel()
+	for _, known := range []bool{false, true} {
+		sum, _, st := cutSendOf(t, "direct", "crash", false, func(_ *Manager, _ SessionSummary, conv *agenttest.Conversation, _ *PromptRequest) {
+			if known {
+				conv.Emit(agentapi.Event{Kind: agentapi.EventItem, Item: &agentapi.Item{ID: "known", Kind: agentapi.ItemUser, Text: "first", Time: time.Now()}})
+			}
+		})
+		m := startManager(t, st, agenttest.NewProvider("fake", allCaps))
+		waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
+		if got := unchecked(t, detail(t, m, sum.ID)); got != known {
+			t.Errorf("known=%t: marked = %t", known, got)
+		}
+	}
+}
+
+// The record decides by what follows the last message known before the send,
+// else by the time; a record that cannot decide leaves it to the owner.
+func TestWhatTheRecordSaysOfAMessageCutOnItsWay(t *testing.T) {
+	t.Parallel()
+	// at counts from the send.
+	user := func(id, text string, at time.Duration, files ...string) agentapi.Item {
+		it := agentapi.Item{ID: id, Kind: agentapi.ItemUser, Text: text, Time: time.Time{}.Add(at)}
+		for _, name := range files {
+			it.Attachments = append(it.Attachments, agentapi.Attachment{Name: name})
+		}
+		return it
+	}
+	const arrived, waits, marked = "arrived", "waits", "marked"
+	known, upload, file := "known", "upload", "file"
+	for _, tc := range []struct {
+		name, with string
+		h          agentapi.History
+		want       string
+	}{
+		{"cut record without it", "", agentapi.History{Truncated: true, Items: []agentapi.Item{user("x", "other", -time.Hour)}}, marked},
+		{"cut record with it", "", agentapi.History{Truncated: true, Items: []agentapi.Item{user("x", "B", time.Second)}}, arrived},
+		{"clock an hour back during the send", known, agentapi.History{Items: []agentapi.Item{user("known", "first", 0), user("x", "B", -time.Hour)}}, arrived},
+		{"same words before, clock back since", known, agentapi.History{Items: []agentapi.Item{user("x", "B", time.Minute), user("known", "first", time.Minute)}}, waits},
+		{"known message rewound away", known, agentapi.History{Items: []agentapi.Item{user("x", "B", time.Second)}}, arrived},
+		{"clock two seconds back or the same words before, nothing known", "", agentapi.History{Items: []agentapi.Item{user("x", "B", -2*time.Second)}}, marked},
+		{"same words a minute before", "", agentapi.History{Items: []agentapi.Item{user("x", "B", -time.Minute)}}, waits},
+		{"only an upload, recorded", upload, agentapi.History{Items: []agentapi.Item{user("x", "", time.Second, "notes.txt")}}, arrived},
+		{"only an upload, another recorded", upload, agentapi.History{Items: []agentapi.Item{user("x", "", time.Second, "other.txt")}}, marked},
+		{"only an upload, none recorded", upload, agentapi.History{Items: []agentapi.Item{user("x", "words", time.Second)}}, waits},
+		{"only a project file, one without words recorded", file, agentapi.History{Items: []agentapi.Item{user("x", "", time.Second)}}, marked},
+		{"only a project file, after the known message", known + file, agentapi.History{Items: []agentapi.Item{user("known", "first", 0), user("x", "", time.Second)}}, arrived},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sum, b, st := cutSendOf(t, "direct", "crash", false, func(m *Manager, sum SessionSummary, conv *agenttest.Conversation, req *PromptRequest) {
+				if strings.HasPrefix(tc.with, known) {
+					conv.Emit(agentapi.Event{Kind: agentapi.EventItem, Item: &agentapi.Item{ID: "known", Kind: agentapi.ItemUser, Text: "first", Time: time.Now()}})
+				}
+				if strings.HasSuffix(tc.with, upload) {
+					req.Text, req.Attachments = "", []string{mustUpload(t, m, sum.ID, "notes.txt", []byte("notes")).ID}
+				}
+				if strings.HasSuffix(tc.with, file) {
+					noErr(t, os.WriteFile(filepath.Join(sum.Workdir, "a.go"), nil, 0600))
+					req.Text, req.Files = "", []string{"a.go"}
+				}
+			})
+			p := agenttest.NewProvider("fake", allCaps)
+			rec, _ := loadRecord(t, st, "fake", sum.ID)
+			var sent sentPrompt
+			noErr(t, json.Unmarshal(rec.Web.SentPrompt, &sent))
+			for i := range tc.h.Items {
+				tc.h.Items[i].Time = sent.SentAt.Add(tc.h.Items[i].Time.Sub(time.Time{}))
+			}
+			p.SetHistory(sum.ConversationID, tc.h)
+			m := startManager(t, st, p)
+			waitUntil(t, "the check", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				return m.sessions[sum.ID].unconfirmed == nil
+			})
+			d, got := detail(t, m, sum.ID), arrived
+			if len(d.Queue) == 1 && d.Queue[0].RequestID == b && d.QueuePaused {
+				if got = waits; unchecked(t, d) {
+					got = marked
+				}
+			}
+			if got != tc.want {
+				t.Errorf("the message %s, want: %s (queue %+v)", got, tc.want, d.Queue)
+			}
+		})
+	}
+}
+
+// A message that never arrived began no turn. Work that ran beside it still
+// stopped: the Thread names both, and the agent hears only of the work.
+func TestAMessageThatNeverArrivedCutNoTurnBesideRunningWork(t *testing.T) {
+	t.Parallel()
+	for _, end := range []string{"crash", "planned"} {
+		for _, resume := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/resume=%t", end, resume), func(t *testing.T) {
+				t.Parallel()
+				sum, _, st := cutSendOf(t, "direct", end, resume, func(_ *Manager, _ SessionSummary, conv *agenttest.Conversation, _ *PromptRequest) {
+					conv.EmitSubagent(agentapi.Subagent{ID: "w", Name: "writer", Background: true, Status: agentapi.SubagentRunning})
+				})
+				p := agenttest.NewProvider("fake", allCaps)
+				p.AddConversation(sum.ConversationID, journal(false))
+				m := startManager(t, st, p)
+				waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
+				if !resume {
+					if d := detail(t, m, sum.ID); d.State != StateInterrupted || !strings.Contains(d.StateDetail, "waits in the queue") || !strings.Contains(d.StateDetail, "writer") {
+						t.Fatalf("state %s, detail %q", d.State, d.StateDetail)
+					}
+					return
+				}
+				waitUntil(t, "continuation", func() bool { return p.Last() != nil && len(p.Last().Sends()) != 0 })
+				if sent := p.Last().Sends(); len(sent) != 1 || !strings.HasPrefix(sent[0], "UAM restarted while your background work was running.") || !strings.Contains(sent[0], "writer") {
+					t.Fatalf("continuation = %q", sent)
+				}
+				if d := detail(t, m, sum.ID); queueTexts(d) != "B" || !d.QueuePaused {
+					t.Fatalf("queue %q, paused %t", queueTexts(d), d.QueuePaused)
+				}
+			})
+		}
+	}
+}
+
+// What the owner writes in a routine's Thread after its run is kept as in
+// any other; the run's own first message is not run again.
+func TestAFollowUpInARoutinesThreadIsBackInTheQueue(t *testing.T) {
+	t.Parallel()
+	sum, _, st := cutSendOf(t, "direct", "crash", false, func(m *Manager, sum SessionSummary, _ *agenttest.Conversation, _ *PromptRequest) {
+		m.mu.Lock()
+		m.sessions[sum.ID].routineID = "routine"
+		m.mu.Unlock()
+	})
 	p := agenttest.NewProvider("fake", allCaps)
 	p.AddConversation(sum.ConversationID, journal(false))
-	p.SetReadHook(func(context.Context, agentapi.ReadRequest) (agentapi.History, error) {
-		return agentapi.History{}, errors.New("the journal is busy")
-	})
 	m := startManager(t, st, p)
-	mustSubmit(t, m, sum.ID, "B", b, ModeQueue, SubmissionUncertain)
-	if d := detail(t, m, sum.ID); queueTexts(d) != "C" || len(p.Opens()) != 0 {
-		t.Fatalf("queue %q, %d opens before the journal was read", queueTexts(d), len(p.Opens()))
-	}
-	// Still undecided after one more restart, and decided by the open.
-	noErr(t, m.Shutdown(context.Background()))
-	m = startManager(t, st, p)
-	noErr(t, m.View(context.Background(), sum.ID))
-	if d := detail(t, m, sum.ID); queueTexts(d) != "B,C" || !d.QueuePaused {
-		t.Fatalf("queue %q, paused %t after the open", queueTexts(d), d.QueuePaused)
-	}
-
-	sum, _, st = cutSend(t, "direct", "crash", false)
-	m = startManager(t, st, agenttest.NewProvider("fake", allCaps))
 	waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B" })
+	run := turnInput{text: "run", launch: true}
+	if m.sentPromptOf(mustLookup(t, m, sum.ID), run, nil, mustUUID(t), false) != nil {
+		t.Error("the run's first message is saved to be sent again")
+	}
 }
 
 // Resuming the restored queue before the journal was read does not let a
@@ -235,11 +465,7 @@ func TestResumingTheQueueWaitsForTheMessageThatComesBack(t *testing.T) {
 	noErr(t, m.ResumeQueue(sum.ID))
 	close(release)
 	waitUntil(t, "the message back in the queue", func() bool { return queueTexts(detail(t, m, sum.ID)) == "B,C" })
-	m.mu.Lock()
-	s := m.sessions[sum.ID]
-	m.mu.Unlock()
-	s.op.Lock()   // the drain has ended
-	s.op.Unlock() //nolint:staticcheck // SA2001: the empty section is the wait
+	quiet(m, sum.ID)
 	if d := detail(t, m, sum.ID); queueTexts(d) != "B,C" || !d.QueuePaused || len(p.Opens()) != 0 {
 		t.Fatalf("queue %q, paused %t, %d opens", queueTexts(d), d.QueuePaused, len(p.Opens()))
 	}
@@ -269,7 +495,7 @@ func TestAMessageCutOnItsWayKeepsItsAttachments(t *testing.T) {
 		}
 		kept("before the journal was read")
 		m.mu.Lock()
-		m.confirmSentLocked(s, journal(took))
+		m.confirmSentLocked(s, took, true)
 		queued := len(s.queue)
 		m.mu.Unlock()
 		kept("after")
@@ -279,13 +505,13 @@ func TestAMessageCutOnItsWayKeepsItsAttachments(t *testing.T) {
 	}
 }
 
-// A Thread the owner settled meanwhile gets nothing back in its queue.
-func TestAMessageCutOnItsWayLeavesASettledThreadAlone(t *testing.T) {
+// A Thread is not put away with a message that may come back.
+func TestAThreadWithAMessageCutOnItsWayIsNotSettled(t *testing.T) {
 	t.Parallel()
-	m := &Manager{}
-	s := &webSession{stage: StageSettled, unconfirmed: &sentPrompt{QueuedPrompt: QueuedPrompt{Text: "B"}}}
-	m.confirmSentLocked(s, nil)
-	if s.unconfirmed != nil || len(s.queue) != 0 {
-		t.Fatalf("unconfirmed %v, queue %v", s.unconfirmed, s.queue)
+	s := &webSession{base: StateInterrupted}
+	noErr(t, s.settleableLocked())
+	s.unconfirmed = &sentPrompt{}
+	if s.settleableLocked() == nil {
+		t.Fatal("the Thread can be settled before the check ended")
 	}
 }

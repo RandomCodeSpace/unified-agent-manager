@@ -320,9 +320,6 @@ func (m *Manager) openLocked(s *webSession, explicit bool) error {
 		if s.base == StateClosed || s.base == StateFailed && !s.turnRan {
 			s.setBase(StateIdle, "")
 		}
-		if withHistory && histErr == nil {
-			m.confirmSentLocked(s, history.Items)
-		}
 		m.noteHistoryLocked(s, history, notes, withHistory && histErr == nil)
 		m.applyHistoryLocked(s, history, false)
 		m.openedHistoryLocked(s, withHistory, histErr)

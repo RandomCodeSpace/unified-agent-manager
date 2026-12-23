@@ -95,12 +95,6 @@ func (m *Manager) viewHistoryLocked(s *webSession) {
 				log.Warn("read web task transcript failed", "session", s.id, "error", err)
 			}
 			m.historyUnavailableLocked(s, reason)
-			if errors.Is(err, agentapi.ErrConversationNotFound) {
-				// Nothing was ever recorded in it.
-				before := m.summaryLocked(s)
-				m.confirmSentLocked(s, nil)
-				m.changedLocked(s, before)
-			}
 			return
 		}
 		m.installHistoryLocked(s, h, notes)
@@ -147,7 +141,6 @@ func (m *Manager) readSlot(ctx context.Context) (func(), error) {
 // record's, read outside mu (notesOf).
 func (m *Manager) installHistoryLocked(s *webSession, h agentapi.History, notes []itemNote) {
 	before := m.summaryLocked(s)
-	m.confirmSentLocked(s, h.Items)
 	s.historyRecordFailed = false
 	if len(s.items) == 0 {
 		s.truncated = false

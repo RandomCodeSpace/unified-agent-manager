@@ -565,8 +565,11 @@ func (m *Manager) Start(ctx context.Context) error {
 			m.dirty[s.id] = struct{}{}
 		}
 		var work *store.WebWork
-		if rec.Web != nil && rec.Web.RunningWork != nil {
-			work = rec.Web.RunningWork
+		if rec.Web != nil && (rec.Web.RunningWork != nil || rec.Web.SentPrompt != nil) {
+			work = loadedWork(rec.Web)
+			if s.unconfirmed != nil && work != nil {
+				s.unconfirmed.Work = work
+			}
 			m.dirty[s.id] = struct{}{}
 		}
 		if cut := busy(s.base); cut || work != nil && !work.Stopped {
@@ -587,7 +590,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		// A Thread whose spec step UAM may have sent as it stopped is never
 		// continued by itself: it shows that hold (loadSpec).
 		if m.settings.ResumeInterrupted && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) && !specMaybeSent(s.spec) {
-			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work})
+			resume = append(resume, interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed})
 			s.resuming = true
 		}
 		s.persisted = s.key()
@@ -641,8 +644,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	for _, s := range loaded {
 		if s.unconfirmed != nil {
-			// The record says whether the message uam was sending arrived.
-			m.viewHistoryLocked(s)
+			m.wg.Add(1)
+			go m.checkSent(s, s.unconfirmed)
 		}
 		m.wakeCreatorLocked(s)
 	}
@@ -762,7 +765,11 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 			s.setBase(StateInterrupted, s.interruptedWhy(cut, work))
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
-			s.unseenEnd = !m.watchedLocked(s.id)
+			if failedOrInterrupted(before.State) {
+				// The end of its work is new. noteEndLocked marks the first
+				// end of a Thread only.
+				s.unseenEnd = !m.onScreenLocked(s.id)
+			}
 			if !cut {
 				st = resumeBackground
 			}

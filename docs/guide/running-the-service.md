@@ -148,9 +148,11 @@ them. A crash or a reboot has the same result as a stop.
 
 If UAM stops while it hands a message to the agent, the next start looks
 for the message in the saved Copilot conversation. A message that arrived
-counts as sent. One that did not is first in the paused queue. UAM never
-does both. If the conversation cannot be read, the message stays
-undecided until UAM can read it, for example when you open the Thread.
+counts as sent. One that did not is first in the paused queue. When UAM
+cannot tell, for example because the conversation cannot be read, the
+message is also first in the paused queue, with the note **UAM could not
+check if this message arrived**. Resume sends it again. Remove it if the
+agent already has it. Until then, new messages wait behind it.
 
 Your next prompt reopens the saved Copilot conversation. If UAM cannot
 restore the recorded model, effort and context size, it reports the

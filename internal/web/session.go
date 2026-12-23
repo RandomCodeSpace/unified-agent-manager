@@ -245,7 +245,7 @@ type webSession struct {
 
 	// sent is the owner's message on its way to the provider, and
 	// unconfirmed the one uam was sending as it last stopped, until the
-	// conversation's record is read (sent_prompt.go).
+	// start's check ended (sent_prompt.go).
 	sent, unconfirmed  *sentPrompt
 	commandSubmissions []Submission
 	commandLedger      string

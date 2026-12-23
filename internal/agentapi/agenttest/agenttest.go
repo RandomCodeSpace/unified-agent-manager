@@ -49,6 +49,7 @@ type Provider struct {
 	nextID       int
 	opened       chan *Conversation
 	readHook     func(ctx context.Context, req agentapi.ReadRequest) (agentapi.History, error)
+	historyErr   error
 	reads        []agentapi.ReadRequest
 	windowHook   func(ctx context.Context, req agentapi.WindowRequest) error
 	windowBytes  int
@@ -266,6 +267,14 @@ func (p *Provider) SetHistory(id string, h agentapi.History) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.known[id] = h
+}
+
+// SetHistoryError makes History of an open conversation fail with err (nil
+// restores success).
+func (p *Provider) SetHistoryError(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.historyErr = err
 }
 
 // ReadHistory returns the record of a known conversation, or
@@ -662,6 +671,12 @@ func (c *Conversation) CallTool(ctx context.Context, call agentapi.HostToolCall)
 }
 
 func (c *Conversation) History(context.Context) (agentapi.History, error) {
+	c.provider.mu.Lock()
+	err := c.provider.historyErr
+	c.provider.mu.Unlock()
+	if err != nil {
+		return agentapi.History{}, err
+	}
 	h := agentapi.History{
 		Items:     append([]agentapi.Item(nil), c.history.Items...),
 		Subagents: append([]agentapi.Subagent(nil), c.history.Subagents...),

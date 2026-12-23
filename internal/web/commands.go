@@ -29,12 +29,16 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 
 // executeCommandLocked is executeCommand for a caller that holds s.op.
 func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMark uint64) (Submission, error) {
+	back := m.awaitConfirmed(s)
 	m.mu.Lock()
 	if sub, ok := s.findRequest(req.RequestID); ok {
 		m.mu.Unlock()
 		return sub, nil
 	}
 	err := s.readOnlyLocked()
+	if err == nil && (back || s.uncheckedLocked()) {
+		err = errMessageWaits
+	}
 	if err == nil {
 		err = s.rewindHoldLocked()
 	}

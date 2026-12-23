@@ -137,8 +137,7 @@ func (m *Manager) kickDrainLocked(s *webSession) {
 func (m *Manager) drain(s *webSession) {
 	s.op.Lock()
 	defer s.op.Unlock()
-	// A message a stop left undecided may come back before the head.
-	m.awaitConfirmed(s)
+	m.awaitConfirmed(s) // that message may come back before the head
 	m.mu.Lock()
 	if reqID := m.steerablePeerLocked(s); reqID != "" {
 		m.mu.Unlock()

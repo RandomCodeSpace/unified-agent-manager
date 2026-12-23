@@ -228,21 +228,23 @@ test('subagents still running after their turn: a restart names them and marks t
   }
 });
 
-test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once', async ({
+test('a message uam was sending as it ended: one the agent has is not sent again, one it never got waits in the paused queue and is sent once, one uam cannot check says so and waits', async ({
   browser,
   uam,
   workdir,
   model,
 }) => {
   model.reply('the message on its way', 'Answered the message.');
+  model.reply('a later message', 'Answered the later one.');
   const own = await ownService(browser, uam.mock.url, workdir);
   try {
     const { page } = own;
     // The state a crash leaves while the provider has a message: its turn runs, its outcome is not known.
-    const cut = (requestId: string, sentAt: string) => () => {
+    // `after` is the last message uam knew before the send.
+    const cut = (requestId: string, sentAt: string, after?: string) => () => {
       const file = path.join(own.root, 'config', 'sessions.json');
       const state = JSON.parse(fs.readFileSync(file, 'utf8')) as {
-        sessions: Record<string, { web: { model: string } & Record<string, unknown> }>;
+        sessions: Record<string, { web: { model: string; updated_at: string } & Record<string, unknown> }>;
       };
       for (const { web } of Object.values(state.sessions))
         Object.assign(web, {
@@ -253,6 +255,8 @@ test('a message uam was sending as it ended: one the agent has is not sent again
             text: 'the message on its way',
             queued_at: sentAt,
             sent_at: sentAt,
+            after,
+            updated_at: web.updated_at,
             settings: { model: web.model, effort: '', context_size: 'default' },
           },
         });
@@ -267,6 +271,11 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     await send(page, 'the message on its way');
     await expect(conv.getByText('Answered the message.')).toBeVisible();
     await expect(threadState(page, 'Finished')).toBeVisible();
+    const detail = async () => {
+      const [{ id }] = await (await own.context.request.get(`${own.url}/api/sessions`)).json();
+      return (await own.context.request.get(`${own.url}/api/sessions/${id}`)).json();
+    };
+    const known = (await detail()).items.findLast((i: { kind: string }) => i.kind === 'user').id;
 
     // The journal has it: the turn was cut, nothing waits.
     await own.restart(cut('11111111-1111-4111-8111-111111111111', before));
@@ -275,14 +284,12 @@ test('a message uam was sending as it ended: one the agent has is not sent again
       conv.getByRole('button', { name: /^Interrupted: UAM stopped while this turn was running/ }),
     ).toBeVisible();
     await expect(resume).toHaveCount(0);
-    const last = async () => {
-      const [{ id }] = await (await own.context.request.get(`${own.url}/api/sessions`)).json();
-      return (await (await own.context.request.get(`${own.url}/api/sessions/${id}`)).json()).last_submission;
-    };
-    await expect.poll(last).toMatchObject({ request_id: '11111111-1111-4111-8111-111111111111', status: 'accepted' });
+    await expect
+      .poll(async () => (await detail()).last_submission)
+      .toMatchObject({ request_id: '11111111-1111-4111-8111-111111111111', status: 'accepted' });
 
-    // The same words sent later are not in it: that message waits for the owner.
-    await own.restart(cut('22222222-2222-4222-8222-222222222222', new Date().toISOString()));
+    // The same words sent again at once are not behind the first ones: that message waits for the owner.
+    await own.restart(cut('22222222-2222-4222-8222-222222222222', before, known));
     await expect(resume).toBeVisible({ timeout: 30_000 });
     await expect(
       conv.getByRole('button', { name: /^Interrupted: UAM stopped before your last message reached the agent/ }),
@@ -292,6 +299,28 @@ test('a message uam was sending as it ended: one the agent has is not sent again
     await expect(conv.getByText('Answered the message.')).toHaveCount(2);
     await expect(threadState(page, 'Finished')).toBeVisible();
     expect(answered()).toBe(2);
+
+    // Nobody can read the journal: the message waits, marked, and so does the next one, until the owner decides.
+    const sessions = path.join(own.root, 'home', '.copilot', 'session-state');
+    const journals = fs
+      .readdirSync(sessions, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.jsonl'));
+    expect(journals.length).toBeGreaterThan(0);
+    const mode = (bits: number) => journals.forEach((f) => fs.chmodSync(path.join(sessions, f), bits));
+    const lost = cut('33333333-3333-4333-8333-333333333333', new Date().toISOString());
+    await own.restart(() => {
+      lost();
+      mode(0o000);
+    });
+    const mark = page.getByText('UAM could not check if this message arrived.');
+    await expect(mark).toBeVisible({ timeout: 30_000 });
+    await send(page, 'a later message');
+    await expect(page.getByRole('button', { name: '2 waiting' })).toBeVisible();
+    expect(answered()).toBe(2);
+    mode(0o600);
+    await resume.click();
+    await expect(mark).toHaveCount(0);
+    await expect.poll(answered).toBe(3);
   } finally {
     await own.stop();
   }

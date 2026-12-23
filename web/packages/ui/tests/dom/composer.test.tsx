@@ -221,6 +221,22 @@ describe('sending', () => {
     expect(screen.getByRole('group', { name: 'State: Stopped' })).toBeTruthy();
   });
 
+  test('a waiting message uam could not check says so before it is sent again, on the line and in the list', async () => {
+    const state = mockData.seed();
+    const task = state.tasks.find((t) => t.id === 't1')!;
+    task.queue = [{ ...task.queue![0], unchecked: true }];
+    task.queue_paused = true;
+    const spy = vi.spyOn(mockData, 'seed').mockReturnValue(state);
+    onTestFinished(() => spy.mockRestore());
+    const { user } = await openTask('t1');
+    const mark = 'UAM could not check if this message arrived.';
+    expect((await screen.findAllByText(mark)).length).toBe(1);
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^\d+ waiting$/ }));
+    const list = within(await screen.findByRole('dialog', { name: 'Queued messages' }));
+    expect(list.getAllByText(mark).length).toBe(1);
+  });
+
   test("a turn uam queued itself has no Edit: only the owner's waiting messages are reworded", async () => {
     const state = mockData.seed();
     const task = state.tasks.find((t) => t.id === 't1')!;

@@ -130,7 +130,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
-	m.awaitConfirmed(s)
+	back := m.awaitConfirmed(s)
 	m.mu.Lock()
 	if sub, ok := s.findRequest(reqID); ok {
 		m.mu.Unlock()
@@ -155,6 +155,13 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	if s.budget.Reached {
 		m.mu.Unlock()
 		return Submission{}, errBudgetReached
+	}
+	// Behind a message that is back in the queue, or may have arrived, a new
+	// one waits too, until the owner resumes the queue.
+	behind := back || s.uncheckedLocked()
+	if behind && in.command != "" {
+		m.mu.Unlock()
+		return Submission{}, errMessageWaits
 	}
 	workdir := s.workdir
 	m.mu.Unlock()
@@ -188,7 +195,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// another, cannot compact first: only one a quiet Thread would send at
 	// once does. It waits in the queue, saved, while the drain compacts.
 	in.compactFirst = in.compactFirst && !busy(state) && (!s.compacting || s.conv == nil) && s.queueSending == nil && len(s.queue) == 0
-	willQueue := held || in.compactFirst || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
+	willQueue := held || in.compactFirst || behind || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
 	if in.command == "" {
@@ -750,9 +757,7 @@ func (m *Manager) reservePrompt(s *webSession, reqID string, sent *sentPrompt) e
 	reserved := Submission{RequestID: reqID, Status: SubmissionUncertain, Error: "prompt outcome has not been confirmed; it will not be repeated", Time: m.now()}
 	m.mu.Lock()
 	s.ledgerLocked(reqID, &reserved)
-	// A message still undecided stays uncertain: its record could not be
-	// read, and the conversation goes on without it.
-	s.sent, s.unconfirmed = sent, nil
+	s.sent = sent
 	// Only saved: viewers hear the outcome, not the reservation.
 	m.dirty[s.id] = struct{}{}
 	m.mu.Unlock()

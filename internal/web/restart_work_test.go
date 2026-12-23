@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi/agenttest"
@@ -91,6 +93,54 @@ func TestRestartInterruptsBackgroundWork(t *testing.T) {
 				t.Error("the Thread was resumed with the setting off")
 			}
 		})
+	}
+}
+
+// What a stop cuts is unread unless a visible page shows it, also in a Thread
+// the owner already knows to have failed. The page says so once at most.
+func TestStoppedWorkIsUnreadWithOneNoticeAtMost(t *testing.T) {
+	t.Parallel()
+	for name, end := range restartEnds {
+		for _, page := range []string{"none", "hidden", "visible"} {
+			for _, what := range []string{"turn", "background work", "background work of a failed Thread"} {
+				t.Run(name+"/page "+page+"/"+what, func(t *testing.T) {
+					t.Parallel()
+					m, prov, st := newTestManager(t)
+					var sum SessionSummary
+					var conv *agenttest.Conversation
+					if what == "turn" {
+						sum, _ = busySession(t, m, prov)
+					} else {
+						sum, conv = backgroundSession(t, m, prov)
+					}
+					if what == "background work of a failed Thread" {
+						oneTurn(conv, agentapi.TurnFailed)
+						m.MarkRead([]string{sum.ID})
+					}
+					all, _, err := m.Subscribe("")
+					noErr(t, err)
+					if page != "none" {
+						openPage(t, m, "tab", sum.ID)
+					}
+					if page == "visible" {
+						m.SetViewing("tab", sum.ID)
+					}
+					st = end(t, m, st)
+					told := len(notices(t, all))
+					p := agenttest.NewProvider("fake", allCaps)
+					p.AddConversation(sum.ConversationID, nil)
+					next := startManager(t, st, p)
+					all, _, err = next.Subscribe("")
+					noErr(t, err)
+					got := mustSummary(t, next, sum.ID)
+					// After a crash nobody can tell what a page showed.
+					want := page != "visible" || name == "crash"
+					if told += len(notices(t, all)); got.State != StateInterrupted || got.Unread != want || told > 1 {
+						t.Errorf("state %s, unread %t, want %t; %d notices", got.State, got.Unread, want, told)
+					}
+				})
+			}
+		}
 	}
 }
 
@@ -234,5 +284,70 @@ func TestRunningWorkSkipsStoppedSubagentsAndUsesTheirLabels(t *testing.T) {
 	s.subagentLabels = map[string]string{"writer-id": "API writer"}
 	if got := s.runningWork(); len(got.Agents) != 1 || got.Agents[0] != (store.WebWorkItem{Name: "API writer", Own: "writer"}) {
 		t.Errorf("agents = %+v", got.Agents)
+	}
+}
+
+// An older version keeps what it does not know of a Thread and goes on with
+// it. What this version saved before is then of the past: it is ignored.
+func TestWorkAndMessageSavedBeforeAnOlderVersionRanAreIgnored(t *testing.T) {
+	t.Parallel()
+	for _, older := range []bool{false, true} {
+		for _, what := range []string{"message", "work", "work a stop ended"} {
+			t.Run(fmt.Sprintf("%s/older=%t", what, older), func(t *testing.T) {
+				t.Parallel()
+				var id, conv string
+				var st *store.Store
+				if what == "message" {
+					sum, _, saved := cutSend(t, "direct", "crash", true)
+					id, conv, st = sum.ID, sum.ConversationID, saved
+				} else {
+					m, prov, saved := newTestManager(t)
+					on := true
+					_, err := m.UpdateSettings(SettingsPatch{ResumeInterrupted: &on})
+					noErr(t, err)
+					sum, _ := backgroundSession(t, m, prov)
+					end := restartEnds["crash"]
+					if what == "work a stop ended" {
+						end = restartEnds["planned"]
+					}
+					id, conv, st = sum.ID, sum.ConversationID, end(t, m, saved)
+				}
+				if older {
+					// Another turn ran and ended.
+					noErr(t, st.Update(func(cfg *store.Config) error {
+						for i, rec := range cfg.Sessions {
+							if rec.ID == id {
+								web := *rec.Web
+								web.Turn, web.Detail, web.ResumeTurn, web.UpdatedAt = StateCompleted, "", "", web.UpdatedAt.Add(time.Minute)
+								rec.Web = &web
+								cfg.Sessions[i] = rec
+							}
+						}
+						return nil
+					}))
+				}
+				p := agenttest.NewProvider("fake", allCaps)
+				p.AddConversation(conv, journal(false))
+				m := startManager(t, st, p)
+				if !older {
+					waitUntil(t, "what was saved", func() bool {
+						return queueTexts(detail(t, m, id)) == "B" || p.Last() != nil && len(p.Last().Sends()) != 0
+					})
+					return
+				}
+				quiet(m, id)
+				if d := detail(t, m, id); d.State != StateCompleted || len(d.Queue) != 0 || len(p.Opens()) != 0 {
+					t.Fatalf("state %s, queue %q, %d opens", d.State, queueTexts(d), len(p.Opens()))
+				}
+				noErr(t, m.Shutdown(context.Background()))
+				cfg, err := st.Load()
+				noErr(t, err)
+				for _, rec := range cfg.Sessions {
+					if rec.ID == id && (rec.Web.RunningWork != nil || rec.Web.SentPrompt != nil) {
+						t.Errorf("still saved: %+v, %s", rec.Web.RunningWork, rec.Web.SentPrompt)
+					}
+				}
+			})
+		}
 	}
 }
