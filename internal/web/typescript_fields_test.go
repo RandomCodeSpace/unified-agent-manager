@@ -247,7 +247,6 @@ var knownDifferences = []struct{ how, why, fields string }{
 		Settings.allow_all_launch Settings.openspec_enabled Settings.sdd_openspec_first_existing
 		Settings.sdd_openspec_first_new Settings.sdd_speckit_first_existing Settings.sdd_speckit_first_new
 		Settings.spec_auto_run Settings.speckit_enabled Settings.utility_daily_limit`},
-	{`TypeScript has "paused", no Go code has it`, "a word of the Copilot SDK", `ExecutionState.objective.status`},
 }
 
 // apiTypes compares the two sides.
