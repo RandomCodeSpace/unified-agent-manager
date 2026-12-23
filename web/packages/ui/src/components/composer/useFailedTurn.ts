@@ -6,6 +6,7 @@ import { useApp } from '../common';
 import { storedUpload, type ComposerTask } from './shared';
 import type { ComposerAttachments } from './useComposerAttachments';
 import type { MessageBoxState } from './useMessageBox';
+import { useStableHandlers } from './stable';
 
 /**
  * After a turn that failed, was stopped or was interrupted: the last prompt can come back into an empty composer, and
@@ -40,20 +41,24 @@ export function useFailedTurn({
     resendable: !!resendable,
     /** What the button to the account says; undefined without one. */
     accountLabel: failure?.recovery && openAccount ? (failure.recoveryLabel ?? 'Sign in again') : undefined,
-    openAccount: () => openAccount?.(failure?.recovery === 'providers' ? 'providers' : session.provider || 'copilot'),
-    resend: () => {
-      if (!resendable) return;
-      const t = resendable.text ?? '';
-      placeCaret(t.length);
-      updateText(t, t.length);
-      setUploads(
-        (resendable.attachments ?? []).flatMap((a) =>
-          a.id
-            ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })]
-            : [],
-        ),
-      );
-      textarea.current?.focus();
-    },
+    ...useStableHandlers({
+      openAccount: () => openAccount?.(failure?.recovery === 'providers' ? 'providers' : session.provider || 'copilot'),
+      resend: () => {
+        if (!resendable) return;
+        const t = resendable.text ?? '';
+        placeCaret(t.length);
+        updateText(t, t.length);
+        setUploads(
+          (resendable.attachments ?? []).flatMap((a) =>
+            a.id
+              ? [storedUpload(api, session.id, { id: a.id, name: a.name, size: a.size ?? 0, kind: kindOf(a.mime) })]
+              : [],
+          ),
+        );
+        textarea.current?.focus();
+      },
+    }),
   };
 }
+
+export type FailedTurn = ReturnType<typeof useFailedTurn>;

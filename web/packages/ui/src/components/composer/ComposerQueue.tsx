@@ -1,5 +1,5 @@
 import { ChevronDown, ListEnd, Pencil, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { effortLabel } from '../../lib/composer';
@@ -17,7 +17,10 @@ import { QueuedText } from './UamMentions';
 /** Such a message waits for the owner: sending it again may repeat it. */
 const UNCHECKED = 'UAM could not check if this message arrived.';
 
-export function ComposerQueue({
+/** Memoized: a keystroke changes nothing of the queue. */
+export const ComposerQueue = memo(ComposerQueueView);
+
+function ComposerQueueView({
   session,
   meta,
   queue,

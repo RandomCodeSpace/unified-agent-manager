@@ -1,67 +1,61 @@
 import { Lock, RotateCcw } from 'lucide-react';
-import { modelName, taskName, type Meta, type SessionDetail, type Subagent, type Submission } from '../../api';
+import { modelName, taskName, type Submission } from '../../api';
 import { effortLabel } from '../../lib/composer';
-import { Note } from '../common';
+import { Note, useApp } from '../common';
 import { Button } from '../ui/button';
 import { Tip } from '../ui/tooltip';
-import { sizeWords } from './shared';
+import { sizeWords, type ComposerTask } from './shared';
+import { memo } from 'react';
+import { type FailedTurn } from './useFailedTurn';
+import { type SendRules } from './useSendRules';
+import { sameFacts, sameProps } from '../../lib/sameProps';
 
-export function ComposerNotices({
-  session,
-  meta,
-  subagent,
-  onThread,
-  locked,
-  live,
-  answering,
-  hasCmd,
-  accountLabel,
-  resendable,
-  budgetWarning,
-  atBudget,
-  last,
-  error,
-  notice,
-  commandBlocked,
-  shapedCommand,
-  commandsError,
-  steerUnavailable,
-  settingsSteerReason,
-  steerBlocked,
-  selectionChanged,
-  onOpenUsage,
-  onRetryCommands,
-  onOpenAccount,
-  onResend,
-}: Readonly<{
-  session: SessionDetail;
-  meta: Meta | null;
-  subagent?: Subagent;
-  onThread?: () => void;
-  locked: boolean;
-  live: boolean;
-  answering: boolean;
-  hasCmd: boolean;
-  /** The button to the account that would fix the failure; undefined without one. */
-  accountLabel?: string;
-  resendable: boolean;
+interface NoticesProps {
+  task: ComposerTask;
+  rules: SendRules;
+  /** The next prompt may cost more than the budget has left. */
   budgetWarning: string;
   atBudget: boolean;
+  failed: FailedTurn;
   last: Submission | null | undefined;
   error: string | null;
   notice: string | null;
+  /** The text starts with a command of the Task. */
+  hasCmd: boolean;
+  /** Why the typed command cannot run now. */
   commandBlocked: string;
-  shapedCommand: boolean;
+  /** The typed command waits for a list that did not load. */
   commandsError: string | null;
-  steerUnavailable: string;
-  settingsSteerReason: string;
-  steerBlocked: string;
+  /** The next message's settings are not the ones the turn runs on. */
   selectionChanged: boolean;
+  onThread?: () => void;
   onOpenUsage: () => void;
   onRetryCommands: () => void;
-  onOpenAccount: () => void;
-  onResend: () => void;
-}>) {
+}
+
+/** What the owner should know before the next message, above the text box. Memoized: a keystroke changes none of it. */
+export const ComposerNotices = memo(ComposerNoticesView, (a, b) =>
+  sameProps<NoticesProps>(a, b, { task: sameFacts, rules: sameFacts, failed: sameFacts }),
+);
+
+function ComposerNoticesView({
+  task: { session, subagent, live, locked, answering },
+  rules: { steerUnavailable, settingsSteerReason, steerBlocked },
+  budgetWarning,
+  atBudget,
+  failed: { accountLabel, resendable, openAccount, resend },
+  last,
+  error,
+  notice,
+  hasCmd,
+  commandBlocked,
+  commandsError,
+  selectionChanged,
+  onThread,
+  onOpenUsage,
+  onRetryCommands,
+}: Readonly<NoticesProps>) {
+  const { meta } = useApp();
   return (
     <>
       {subagent && (
@@ -88,7 +82,7 @@ export function ComposerNotices({
           error ||
           notice ||
           commandBlocked ||
-          (shapedCommand && commandsError) ||
+          commandsError ||
           (live && steerBlocked && !answering) ||
           selectionChanged) && (
           <div className="flex flex-col gap-1 px-3.5 pt-2 pb-1">
@@ -131,7 +125,7 @@ export function ComposerNotices({
               </Note>
             )}
             {commandBlocked && <Note role="status">{commandBlocked}</Note>}
-            {shapedCommand && commandsError && (
+            {commandsError && (
               <Note tone="error" role="alert">
                 {commandsError}{' '}
                 <Button size="sm" variant="subtle" onClick={onRetryCommands}>
@@ -152,13 +146,13 @@ export function ComposerNotices({
             {(accountLabel || resendable) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {accountLabel && (
-                  <Button size="sm" variant="primary" className="animate-rise" onClick={onOpenAccount}>
+                  <Button size="sm" variant="primary" className="animate-rise" onClick={openAccount}>
                     {accountLabel}
                   </Button>
                 )}
                 {resendable && (
                   <Tip label="Puts the last prompt back here to edit or send again. Nothing is sent until you do.">
-                    <Button size="sm" variant="secondary" className="animate-rise" onClick={onResend}>
+                    <Button size="sm" variant="secondary" className="animate-rise" onClick={resend}>
                       <RotateCcw />
                       Resend last prompt
                     </Button>

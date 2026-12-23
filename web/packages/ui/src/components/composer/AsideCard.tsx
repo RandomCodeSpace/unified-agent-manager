@@ -23,15 +23,16 @@ export function useAsideCard(session: SessionDetail, live: boolean) {
 export type ComposerAsides = ReturnType<typeof useAsideCard>;
 
 export function AsideCard({
-  asides: { asides, card, setCard },
+  asides: { asides, setCard },
+  card,
   anchor,
   textarea,
 }: Readonly<{
   asides: ComposerAsides;
+  card: NonNullable<ComposerAsides['card']>;
   anchor: HTMLElement | null;
   textarea: RefObject<HTMLTextAreaElement | null>;
 }>) {
-  if (!card) return null;
   return (
     <TaskAsideReader
       asides={asides}

@@ -13,7 +13,6 @@ export function AttachedFiles({
   attachments: ComposerAttachments;
   onText: (next: string, caret: number) => void;
 }>) {
-  if (!uploads.length && !files.length) return null;
   /** Takes an `@` file out of the message, its token in the text too. */
   function removeFile(path: string) {
     const next = removeToken(text, path);

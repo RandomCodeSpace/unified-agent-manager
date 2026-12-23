@@ -4,7 +4,6 @@ import { AlertDialog, useConfirm } from '../ui/dialog';
 export const useRiskConfirm = () => useConfirm<{ run: () => void }>();
 
 export function RiskDialog({ confirm }: Readonly<{ confirm: ReturnType<typeof useRiskConfirm> }>) {
-  if (!confirm.target && !confirm.props.open) return null;
   return (
     <AlertDialog
       {...confirm.props}

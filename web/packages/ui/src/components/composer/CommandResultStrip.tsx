@@ -1,11 +1,14 @@
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import type { CommandResult } from '../../api';
 import { Markdown } from '../common';
 import { Button } from '../ui/button';
 
+/** Memoized: a keystroke does not read a long output again. */
+export const CommandResultStrip = memo(CommandResultView);
+
 /** What a command left under the composer: choices to pick from, Markdown, or plain text. */
-export function CommandResultStrip({
+function CommandResultView({
   result,
   disabled,
   onPick,

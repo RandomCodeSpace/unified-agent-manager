@@ -1,5 +1,5 @@
 import { memo, useRef, useState } from 'react';
-import { LIVE, readOnly, type PromptMode } from '../api';
+import { LIVE, readOnly, type PromptMode, type QueuedPrompt } from '../api';
 import { cn } from '../lib/cn';
 import { pruneFiles } from '../lib/composer';
 import { DropOverlay } from './Attachments';
@@ -54,6 +54,8 @@ export {
   type NewTask,
 } from './composer/shared';
 
+const NO_QUEUE: QueuedPrompt[] = [];
+
 export const Composer = memo(ComposerView, sameComposerProps);
 
 function ComposerView({
@@ -82,7 +84,7 @@ function ComposerView({
   const box = useMessageBox(session, newTask);
   const { text, files, setFiles, textarea } = box;
   const request = useRequest(textarea);
-  const { busy, error, setError, notice, setNotice, action } = request;
+  const { busy } = request;
   const settings = useNextSettings(session, newTask, box.draft?.settings);
   const tools = useRef<ToolsHandle>(null);
   const results = useCommandResults({ session, onCommandOutput, onRename, request, tools });
@@ -91,7 +93,7 @@ function ComposerView({
   const asides = useAsideCard(session, live);
   const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
 
-  const attachments = useComposerAttachments({ task, box, settings, setNotice });
+  const attachments = useComposerAttachments({ task, box, settings, setNotice: request.setNotice });
   const pickers = useComposerPickers({ task, box, request, autopilotOffered: settings.autopilotOffered });
 
   /** What an accepted send leaves behind: nothing (a command's prefill aside). */
@@ -189,11 +191,29 @@ function ComposerView({
     confirmRisk,
   });
 
+  // One identity each, so the parts below that a keystroke does not change are not drawn again for one.
   const handlers = useStableHandlers({
     onSend: (m: PromptMode) => void send(m),
     onSendWithoutCompacting: () => void send('send', false, undefined, false),
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
+    onOpenUsage: () => {
+      if (!tools.current?.open('usage')) request.setError('The usage control is unavailable now.');
+    },
+    onRetryCommands: () => {
+      pickers.reloadCommands();
+      pickers.reopen();
+      textarea.current?.focus();
+    },
+    onPickOption: (name: string, choice: string) => {
+      const next = `/${name} ${choice} `;
+      updateText(next, next.length);
+      box.placeCaret(next.length);
+      results.dismiss();
+      textarea.current?.focus();
+    },
+    onDismissResult: () => results.dismiss(),
+    action: request.action,
   });
 
   return (
@@ -230,7 +250,7 @@ function ComposerView({
       {attachments.dragging > 0 && (!answering || attachments.answerImages) && (
         <DropOverlay note={attachments.gateNote || LIMITS_TEXT} />
       )}
-      <AsideCard asides={asides} anchor={formEl} textarea={textarea} />
+      {asides.card && <AsideCard asides={asides} card={asides.card} anchor={formEl} textarea={textarea} />}
       {pickers.list}
       {spec.spec && spec.row && (
         <SpecTopRow row={spec.row} control={spec.spec} answering={!!answering} disabled={!!busy || locked} />
@@ -260,38 +280,21 @@ function ComposerView({
         />
       )}
       <ComposerNotices
-        session={session}
-        meta={meta}
-        subagent={subagent}
-        onThread={onThread}
-        locked={locked}
-        live={live}
-        answering={!!answering}
-        hasCmd={!!cmd}
-        accountLabel={failed.accountLabel}
-        resendable={failed.resendable}
+        task={task}
+        rules={rules}
         budgetWarning={budget.warning}
         atBudget={budget.reached}
+        failed={failed}
         last={results.last}
-        error={error}
-        notice={notice}
+        error={request.error}
+        notice={request.notice}
+        hasCmd={!!cmd}
         commandBlocked={command.blocked}
-        shapedCommand={pickers.shapedCommand}
-        commandsError={pickers.commandsError}
-        steerUnavailable={rules.steerUnavailable}
-        settingsSteerReason={rules.settingsSteerReason}
-        steerBlocked={rules.steerBlocked}
+        commandsError={pickers.shapedCommand ? pickers.commandsError : null}
         selectionChanged={settings.selectionChanged}
-        onOpenUsage={() => {
-          if (!tools.current?.open('usage')) setError('The usage control is unavailable now.');
-        }}
-        onRetryCommands={() => {
-          pickers.reloadCommands();
-          pickers.reopen();
-          textarea.current?.focus();
-        }}
-        onOpenAccount={failed.openAccount}
-        onResend={failed.resend}
+        onThread={onThread}
+        onOpenUsage={handlers.onOpenUsage}
+        onRetryCommands={handlers.onRetryCommands}
       />
       {onCommandOutput && (
         <p role="status" className="sr-only">
@@ -302,27 +305,23 @@ function ComposerView({
         <CommandResultStrip
           result={results.commandResult}
           disabled={!!busy || locked}
-          onPick={(name, choice) => {
-            const next = `/${name} ${choice} `;
-            updateText(next, next.length);
-            box.placeCaret(next.length);
-            results.dismiss();
-            textarea.current?.focus();
-          }}
-          onDismiss={() => results.dismiss()}
+          onPick={handlers.onPickOption}
+          onDismiss={handlers.onDismissResult}
         />
       )}
       <ComposerQueue
         session={session}
         meta={meta}
-        queue={session.queue ?? []}
+        queue={session.queue ?? NO_QUEUE}
         subagent={!!subagent}
         busy={busy}
         locked={locked}
-        action={action}
+        action={handlers.action}
       />
-      <RiskDialog confirm={risk} />
-      <AttachedFiles box={box} attachments={attachments} onText={updateText} />
+      {risk.target && <RiskDialog confirm={risk} />}
+      {(attachments.uploads.length > 0 || files.length > 0) && (
+        <AttachedFiles box={box} attachments={attachments} onText={updateText} />
+      )}
 
       {/* A question, a plan or a secret: its text field and its buttons share one row (the answer row). */}
       <div className={cn(answering && 'flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1 pr-2 pb-2')}>

@@ -6,3 +6,6 @@ export const sameProps = <P extends object>(a: P, b: P, rules: SameRules<P>) =>
   (Object.keys({ ...a, ...b }) as (keyof P)[]).every(
     (key) => rules[key]?.(a[key], b[key]) ?? Object.is(a[key], b[key]),
   );
+
+/** A group of facts that is built anew on every render: the same when each fact is. */
+export const sameFacts = <T extends object>(a: T, b: T) => sameProps(a, b, {});

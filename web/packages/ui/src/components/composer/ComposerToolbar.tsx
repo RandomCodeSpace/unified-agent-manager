@@ -2,7 +2,7 @@ import { Archive, ArchiveRestore } from 'lucide-react';
 import { memo, type RefObject } from 'react';
 import type { Project } from '../../api';
 import { cn } from '../../lib/cn';
-import { sameProps } from '../../lib/sameProps';
+import { sameProps, sameFacts } from '../../lib/sameProps';
 import { ASIDE_COMMAND } from '../AskAside';
 import type { ToolsHandle } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
@@ -40,9 +40,6 @@ interface ToolbarProps {
   project?: Project;
 }
 
-/** A group of facts is built anew on each render: it is the same when each fact is. */
-const same = <T extends object>(a: T, b: T) => sameProps(a, b, {});
-
 /**
  * The control row. Memoized: a keystroke changes only the text box, and every fact here stays the same (each group's
  * functions keep their identity, useStableHandlers).
@@ -53,14 +50,14 @@ export const ComposerToolbar = memo(
   },
   (a, b) =>
     sameProps<ToolbarProps>(a, b, {
-      task: same,
-      message: same,
-      rules: same,
-      settings: same,
-      execution: same,
-      attach: same,
-      stop: same,
-      reopen: same,
+      task: sameFacts,
+      message: sameFacts,
+      rules: sameFacts,
+      settings: sameFacts,
+      execution: sameFacts,
+      attach: sameFacts,
+      stop: sameFacts,
+      reopen: sameFacts,
     }),
 );
 
