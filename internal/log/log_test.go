@@ -538,6 +538,29 @@ func TestRecoverLogsPanicAndKeepsProcess(t *testing.T) {
 	}
 }
 
+// The panic record names the request's route, not its path: a path can carry
+// a file key.
+func TestRequestsLogsTheRouteOfAPanic(t *testing.T) {
+	previous := L()
+	t.Cleanup(func() { SetLogger(previous) })
+	var buf lockedBuffer
+	UseStderr(&buf)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /files/{key}/{path...}", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	handler := Requests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/early/abc123" {
+			panic("boom")
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	for _, target := range []string{"/files/abc123/report.html", "/early/abc123"} {
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, target, nil))
+	}
+	if got := buf.String(); strings.Contains(got, "abc123") || !strings.Contains(got, "GET /files/{key}/{path...}") || strings.Count(got, "request handler panicked") != 2 {
+		t.Fatalf("panic records: %s", got)
+	}
+}
+
 // A request panic with the locks free fails that request with a 500 when
 // nothing was sent, drops the connection when something was, and leaves the
 // process up; one that leaves a lock held exits, as a background one does.
@@ -584,7 +607,7 @@ func TestRequestsHandlesAPanicAsRecoverDoes(t *testing.T) {
 	if res, err := get("/free"); err != nil || res.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("free lock: %v, %v", res, err)
 	}
-	if !strings.Contains(buf.String(), "request handler panicked") || !strings.Contains(buf.String(), `"path":"/free"`) {
+	if !strings.Contains(buf.String(), "request handler panicked") || !strings.Contains(buf.String(), `"method":"GET"`) {
 		t.Fatalf("panic not logged: %s", buf.String())
 	}
 	if _, err := get("/sent"); err == nil {

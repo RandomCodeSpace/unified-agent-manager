@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,10 +26,10 @@ const eventSocketPath = "/api/events/socket"
 // The first message is the stream's HTTP status as text; on 200 the stream's
 // bytes follow as binary messages, and the socket closes when the stream ends.
 // The cross-origin check in ServeHTTP skips GET, which a WebSocket handshake
-// is: a cross-site request is refused here, and Accept refuses an Origin other
-// than this Host or a public origin.
+// is: a request from another origin is refused here, and Accept refuses an
+// Origin other than this Host or a public origin.
 func (s *Server) handleEventSocket(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if otherOrigin(r) || s.plainOrigin(r) {
 		writeError(w, http.StatusForbidden, "cross-origin request rejected")
 		return
 	}
@@ -55,6 +56,14 @@ func (s *Server) handleEventSocket(w http.ResponseWriter, r *http.Request) {
 	s.ServeHTTP(out, stream)
 	out.WriteHeader(http.StatusOK) // a handler that wrote nothing
 	_ = conn.Close(websocket.StatusNormalClosure, "")
+}
+
+// plainOrigin reports a page over plain HTTP asking UAM over HTTPS, which is
+// another origin although the host is the same; Accept compares hosts only.
+// A browser with Sec-Fetch-Site has said so itself (otherOrigin).
+func (s *Server) plainOrigin(r *http.Request) bool {
+	origin := strings.ToLower(r.Header.Get("Origin"))
+	return r.Header.Get("Sec-Fetch-Site") == "" && strings.HasPrefix(origin, "http://") && s.secureRequest(r) && !slices.Contains(s.publicOrigins, origin)
 }
 
 // originPattern is a public origin as a coder/websocket origin pattern,
