@@ -119,14 +119,14 @@ checks its rules):
 | --- | --- |
 | Docs only (`docs/`, root `*.md`) | none |
 | Go (`cmd/`, `internal/`, `*.go`) | `test-race` and `coverage` on the changed packages and every package importing them; `test-aimock` when `internal/adapter/copilot` is among them. `test-ui`, the whole pack, when `internal/web` changed (its tests aside). A file outside every package but the root one (a deleted package) runs everything |
-| Web (`web/`) | six `web-tests` shards (unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
+| Web (`web/`) | four `web-tests` shards (unit tests on the first; `vitest related` on the changed files, every DOM test when `web/vitest.config.ts` or the DOM test setup changed), `build-artifacts` (the embedded-bundle check); `test-ui`: the whole pack when the UI source (the mock UI aside), an e2e helper, the harness or the Playwright config changed, else the changed `web/e2e/*.spec.ts` |
 | Release tooling (`.goreleaser.yml`, `web/scripts/`, `internal/version/`, the release and version scripts in `scripts/`, `scripts/smoke-binary`, `scripts/check-release`) | adds `snapshot` |
 | `scripts/queue-pr`, `scripts/update-model-prices.py` (CI never runs them) | none |
 | CI, `Makefile`, `scripts/ci-changes`, `scripts/ci-proven`, their tests, `scripts/go-test-split`, `scripts/docs`, any other script, `go.mod`, `go.sum`, `.gitignore`, `web/package.json`, the lockfile, `web/vite.config.ts`, the Node version, any other path, or a path with a character outside `A-Za-z0-9._/@+-` or a part starting with `-` | everything (`full`) |
 
 On those events `quality-gate` requires at least 90% of the new Go and web lines
 covered (`coverage-gate.ts --diff-base`). A manual run and a release fallback run
-everything: six `web-tests` and six `test-ui` shards, the whole-tree `coverage`,
+everything: four `web-tests` and six `test-ui` shards, the whole-tree `coverage`,
 `quality-gate` with the 90% complete-code floors for Go, Web and combined, the
 distro matrix and the snapshot. So does a push to `main`, less what is proven for
 the same commit (see below), and it saves the Go caches. A failed `main` run is

@@ -220,11 +220,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Six shards: a full run splits every component test, otherwise the tests
-  # related to the changed web files (vitest related), which for a shared
-  # component is most of them.
+  # Four parts of equal time (web/vitest.config.ts): a full run splits every
+  # component test, otherwise the tests related to the changed web files (vitest
+  # related), which for a shared component is most of them.
   web-tests:
-    name: web-tests (${{ matrix.shard }}/6)
+    name: web-tests (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -232,7 +232,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -252,7 +252,7 @@ jobs:
       - name: Install web dependencies
         run: pnpm --dir web install --frozen-lockfile
 
-      # Shard 1, the lightest, also runs the unit tests.
+      # Shard 1, with fewer component tests, also runs the unit tests.
       - name: Web unit tests with coverage
         if: matrix.shard == 1
         run: |
@@ -282,10 +282,10 @@ jobs:
           WEB_FILES: ${{ needs.changes.outputs.web_files }}
         run: |
           if test "$FULL" = true || test -z "$WEB_FILES"; then
-            pnpm --dir web run test:dom --coverage "--shard=$SHARD/6"
+            pnpm --dir web run test:dom --coverage "--shard=$SHARD/4"
           else
             read -ra files <<<"$WEB_FILES"
-            pnpm --dir web exec vitest related --run --coverage --passWithNoTests "--shard=$SHARD/6" "${files[@]}"
+            pnpm --dir web exec vitest related --run --coverage --passWithNoTests "--shard=$SHARD/4" "${files[@]}"
           fi
 
       - name: Upload web component coverage
@@ -673,8 +673,6 @@ jobs:
           test -s web/coverage/coverage-web-dom-2/lcov.info
           test -s web/coverage/coverage-web-dom-3/lcov.info
           test -s web/coverage/coverage-web-dom-4/lcov.info
-          test -s web/coverage/coverage-web-dom-5/lcov.info
-          test -s web/coverage/coverage-web-dom-6/lcov.info
 
       - name: Enforce complete-code coverage floors
         if: env.NEW_CODE != 'true'
@@ -686,8 +684,6 @@ jobs:
             --lcov web/coverage/coverage-web-dom-2/lcov.info \
             --lcov web/coverage/coverage-web-dom-3/lcov.info \
             --lcov web/coverage/coverage-web-dom-4/lcov.info \
-            --lcov web/coverage/coverage-web-dom-5/lcov.info \
-            --lcov web/coverage/coverage-web-dom-6/lcov.info \
             --min-go 90 \
             --min-web 90 \
             --min-total 90
