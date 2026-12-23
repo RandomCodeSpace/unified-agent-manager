@@ -66,23 +66,10 @@ const artifactSecurity = "sandbox allow-scripts allow-forms allow-popups allow-m
 //go:embed artifact_theme.css
 var artifactTheme string
 
-// The sandbox prevents the transcript from inspecting a page's DOM. Only an inline
-// preview reports its root box. scrollHeight would include the empty viewport.
-const artifactSizer = `<script>
-if (window.name === "uam-inline") {
-  document.addEventListener("DOMContentLoaded", () => {
-    const root = document.documentElement;
-    if (document.compatMode === "BackCompat") root.setAttribute("data-uam-quirks", "");
-    new ResizeObserver(() => {
-      parent.postMessage({type: "uam:page-height", height: Math.ceil(root.getBoundingClientRect().height)}, "*");
-    }).observe(root);
-  });
-}
-</script>`
-
-// Place the theme after the doctype and opening html/head tags, before authored styles.
+// Place UAM's own script and theme after the doctype and opening html/head tags, before authored
+// styles and before a policy of the page's own.
 // Bound the scan even for a page with a huge inline script or data URL.
-func artifactThemeOffset(f io.ReaderAt) int64 {
+func pageHeadOffset(f io.ReaderAt) int64 {
 	z := html.NewTokenizer(io.NewSectionReader(f, 0, 8192))
 	var offset int64
 	for {
@@ -92,29 +79,19 @@ func artifactThemeOffset(f io.ReaderAt) int64 {
 			if strings.TrimSpace(strings.TrimPrefix(string(z.Raw()), "\ufeff")) != "" {
 				return offset
 			}
-		case html.StartTagToken:
-			name, _ := z.TagName()
-			if string(name) != "html" && string(name) != "head" && string(name) != "meta" {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			raw := int64(len(z.Raw()))
+			t := z.Token()
+			if t.Data != "html" && t.Data != "head" && (t.Data != "meta" || ownPolicy(t.Attr)) {
 				return offset
 			}
+			offset += raw
+			continue
 		default:
 			return offset
 		}
 		offset += int64(len(z.Raw()))
 	}
-}
-
-// Only the framed representation is themed. Source reads, downloads and snapshots retain
-// their original bytes. Stream the page so a long thread never buffers whole sites in Go.
-func serveArtifactFrame(w http.ResponseWriter, r *http.Request, f *ServedFile) {
-	const start, end = "<style data-uam-theme>", "</style>" + artifactSizer
-	w.Header().Del("ETag")
-	w.Header().Set("Content-Length", strconv.FormatInt(f.Info.Size()+int64(len(start)+len(artifactTheme)+len(end)), 10))
-	if r.Method == http.MethodHead {
-		return
-	}
-	offset := artifactThemeOffset(f.File)
-	_, _ = io.Copy(w, io.MultiReader(io.LimitReader(f.File, offset), strings.NewReader(start+artifactTheme+end), f.File))
 }
 
 // artifactPolicy is viewPolicy for a published version's file.
@@ -759,10 +736,7 @@ func (s *Server) handleOpenArtifact(w http.ResponseWriter, r *http.Request) {
 	if s.secureRequest(r) {
 		setFileCookie(w, fileCookie(s.keyFor(session), r.Host, session, scope, exp), prefix, int(fileKeyTTL/time.Second))
 	}
-	target := prefix + fileKey(s.keyFor(session), r.Host, session, scope, exp) + "/" + viewPath(p)
-	if r.URL.Query().Get("download") == "1" {
-		target += "?download=1"
-	}
+	target := prefix + fileKey(s.keyFor(session), r.Host, session, scope, exp) + "/" + viewPath(p) + viewQuery(r)
 	http.Redirect(w, r, target, http.StatusFound) // #nosec G710 -- a path under /api/sessions/ built from the route's checked values; never another host.
 }
 
@@ -775,6 +749,6 @@ func (s *Server) handleArtifactFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	f, err := s.m.ArtifactFile(id, artifact, version, r.PathValue("path"))
-	s.serveView(w, r, f, err, s.artifactPolicy, "/api/sessions/"+url.PathEscape(id)+"/artifact-files/"+url.PathEscape(artifact)+"/"+strconv.Itoa(version)+"/"+url.PathEscape(r.PathValue("key"))+"/")
+	open := func(p string) (*ServedFile, error) { return s.m.ArtifactFile(id, artifact, version, p) }
+	s.serveView(w, r, open, s.artifactPolicy, "/api/sessions/"+url.PathEscape(id)+"/artifact-files/"+url.PathEscape(artifact)+"/"+strconv.Itoa(version)+"/"+url.PathEscape(r.PathValue("key"))+"/")
 }

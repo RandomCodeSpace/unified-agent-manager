@@ -1074,35 +1074,28 @@ func (s *Server) handleViewFile(w http.ResponseWriter, r *http.Request) {
 		if s.secureRequest(r) {
 			setFileCookie(w, fileCookie(s.keyFor(session), r.Host, session, id, exp), prefix, int(fileKeyTTL/time.Second))
 		}
-		query := url.Values{}
-		for _, name := range []string{"download", "specs"} {
-			if asked.Get(name) == "1" {
-				query.Set(name, "1")
-			}
-		}
-		if other != "" {
-			query.Set("project", other)
-		}
-		if len(query) > 0 {
-			target += "?" + query.Encode()
-		}
+		target += viewQuery(r)
 		http.Redirect(w, r, target, http.StatusFound) // #nosec G710 -- a path under /api/sessions/ built from the route's escaped values; never another host.
 		return
 	}
-	var f *ServedFile
-	var err error
+	var open fileOpener
 	switch {
 	case alone:
-		f, err = s.m.ViewProjectFile(id, other, path)
-		if roots, rootErr := s.m.fileRoots(id); other == "" && rootErr == nil {
+		if roots, err := s.m.fileRoots(id); other == "" && err == nil {
 			w.Header().Set(headerFromProject, roots.whyProject())
 		}
+		open = func(p string) (*ServedFile, error) {
+			if p != path { // a page that is open alone is sent without the files beside it
+				return nil, errFileNotFound
+			}
+			return s.m.ViewProjectFile(id, other, p)
+		}
 	case specs:
-		f, err = s.m.ViewSpecsFile(id, path)
+		open = func(p string) (*ServedFile, error) { return s.m.ViewSpecsFile(id, p) }
 	default:
-		f, err = s.m.ViewFile(id, path)
+		open = func(p string) (*ServedFile, error) { return s.m.ViewFile(id, p) }
 	}
-	s.serveView(w, r, f, err, s.viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
+	s.serveView(w, r, open, s.viewPolicy, "/api/sessions/"+url.PathEscape(id)+"/files/key/"+url.PathEscape(r.PathValue("key"))+"/")
 }
 
 // oneFileScope is what a file key for one file of a Project's folder is made
@@ -1111,10 +1104,23 @@ func oneFileScope(id, other, path string) string {
 	return "project-file|" + id + "|" + other + "|" + path
 }
 
-// serveView answers a view or artifact route with f, opened with err, under
-// policy's Content-Security-Policy for its type: a folder named without its
-// slash moves to the slashed path under base, the route's escaped prefix.
-func (s *Server) serveView(w http.ResponseWriter, r *http.Request, f *ServedFile, err error, policy func(string) string, base string) {
+// viewQuery is the query a view or artifact route passes on when it redirects
+// to a file key: a page's own parameters reach the page. What the key opens
+// stays: its scope names the Project, so another one needs another key.
+func viewQuery(r *http.Request) string {
+	if query := r.URL.Query(); len(query) > 0 {
+		return "?" + query.Encode()
+	}
+	return ""
+}
+
+// serveView answers a view or artifact route with the file at its path, read
+// through open, under policy's Content-Security-Policy for its type: a folder
+// named without its slash moves to the slashed path under base, the route's
+// escaped prefix. A page to show, in a frame or a tab, is sent whole
+// (servePage); every other request gets the file as it is.
+func (s *Server) serveView(w http.ResponseWriter, r *http.Request, open fileOpener, policy func(string) string, base string) {
+	f, err := open(r.PathValue("path"))
 	if errors.Is(err, errViewFolder) {
 		target := base + viewPath(r.PathValue("path")) + "/"
 		http.Redirect(w, r, target, http.StatusFound) // #nosec G710 -- a path under /api/sessions/ built from the route's escaped values; never another host.
@@ -1143,9 +1149,14 @@ func (s *Server) serveView(w http.ResponseWriter, r *http.Request, f *ServedFile
 	} else {
 		h.Set(headerContentDisposition, disposition)
 	}
-	if r.Pattern == artifactKeyRoute && disposition == "inline" && strings.HasPrefix(f.MIME, "text/html") {
-		if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
-			serveArtifactFrame(w, r, f)
+	if disposition == "inline" && strings.HasPrefix(f.MIME, "text/html") {
+		switch dest := r.Header.Get("Sec-Fetch-Dest"); dest {
+		case "iframe", "document":
+			head := pageScript
+			if dest == "iframe" && r.Pattern == artifactKeyRoute {
+				head = "<style data-uam-theme>" + artifactTheme + "</style>" + head
+			}
+			servePage(w, r, f, open, head)
 			return
 		}
 	}

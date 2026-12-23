@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -54,8 +55,14 @@ var bundleLoaders = map[string]api.Loader{
 // moduleExts are the extensions an import without one is tried with.
 var moduleExts = []string{".js", ".ts", ".tsx", ".jsx", ".mjs"}
 
+// fileOpener opens a file by its path inside a snapshot or a Thread's folder.
+type fileOpener func(p string) (*ServedFile, error)
+
+// bundler reads through open alone. root and snap are a publish's snapshot,
+// which a page's bundles are written into; wholePage has neither.
 type bundler struct {
 	ctx      context.Context
+	open     fileOpener
 	root     *os.Root
 	snap     *snapshotter
 	mu       sync.Mutex // esbuild loads files on several goroutines: guards read and the build counts
@@ -66,11 +73,15 @@ type bundler struct {
 
 // bundleBuild is one esbuild run for a page: entry is its entry module, and
 // virtual holds the modules uam made up (the entry importing the page's
-// module scripts, and its inline ones), by path.
+// module scripts, and its inline ones), by path. A flat build is one of
+// wholePage: its entry is a style sheet's text, only the sheets it imports are
+// merged into it, and every other file it names stays a reference behind
+// fileMark, relative to dir.
 type bundleBuild struct {
 	dir     string
 	entry   string
 	virtual map[string]string
+	flat    bool
 	files   int
 	fonts   int
 }
@@ -93,7 +104,17 @@ func bundlePages(ctx context.Context, dir string, snap *snapshotter) (bundled, w
 	})
 	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
 	defer cancel()
-	b := &bundler{ctx: ctx, root: root, snap: snap}
+	b := &bundler{ctx: ctx, root: root, snap: snap, open: func(p string) (*ServedFile, error) {
+		f, err := root.Open(p)
+		if err != nil {
+			return nil, err
+		}
+		served, err := viewType(f, p)
+		if err != nil {
+			_ = f.Close()
+		}
+		return served, err
+	}}
 	for _, p := range pages {
 		if ctx.Err() != nil {
 			b.warnings = append(b.warnings, "bundling stopped after "+bundleTimeout.String()+"; the remaining pages are published as they are")
@@ -109,9 +130,13 @@ func isHTMLName(p string) bool {
 	return ext == ".html" || ext == ".htm"
 }
 
+// pageTag is a start tag of a page and its byte span; the span of a script or
+// style element also holds its text and its end tag.
 type pageTag struct {
+	name       string
 	start, end int
 	attrs      []xhtml.Attribute
+	closed     bool // written as <name …/>
 	text       string
 }
 
@@ -124,43 +149,75 @@ func tagAttr(attrs []xhtml.Attribute, key string) (string, bool) {
 	return "", false
 }
 
-// scanPage finds a page's module scripts and style sheet links, with their
-// byte spans in doc.
-func scanPage(doc string) (modules, styles []pageTag) {
+// tagText writes a start tag.
+func tagText(name string, attrs []xhtml.Attribute, closed bool) string {
+	var tag strings.Builder
+	tag.WriteString("<" + name)
+	for _, a := range attrs {
+		tag.WriteString(" " + a.Key + `="` + html.EscapeString(a.Val) + `"`)
+	}
+	if closed {
+		tag.WriteString("/")
+	}
+	tag.WriteString(">")
+	return tag.String()
+}
+
+// eachTag calls visit for every start tag of doc, in order.
+func eachTag(doc string, visit func(pageTag)) {
 	z := xhtml.NewTokenizer(strings.NewReader(doc))
 	var open *pageTag
 	for offset := 0; ; {
 		tt := z.Next()
 		if tt == xhtml.ErrorToken {
-			return modules, styles
+			return
 		}
 		start := offset
 		offset += len(z.Raw())
 		name, hasAttr := z.TagName()
-		var attrs []xhtml.Attribute
-		for hasAttr {
-			var k, v []byte
-			k, v, hasAttr = z.TagAttr()
-			attrs = append(attrs, xhtml.Attribute{Key: string(k), Val: string(v)})
-		}
-		switch tag := string(name); {
+		tag := string(name)
+		switch {
 		case open != nil && tt == xhtml.TextToken:
 			open.text += doc[start:offset]
-		case open != nil && tt == xhtml.EndTagToken && tag == "script":
+		case open != nil && tt == xhtml.EndTagToken && tag == open.name:
 			open.end = offset
-			modules = append(modules, *open)
+			visit(*open)
 			open = nil
-		case tt == xhtml.StartTagToken && tag == "script":
-			if kind, _ := tagAttr(attrs, "type"); strings.EqualFold(strings.TrimSpace(kind), "module") {
-				open = &pageTag{start: start, attrs: attrs}
+		case tt == xhtml.StartTagToken || tt == xhtml.SelfClosingTagToken:
+			t := pageTag{name: tag, start: start, end: offset, closed: tt == xhtml.SelfClosingTagToken}
+			for hasAttr {
+				var k, v []byte
+				k, v, hasAttr = z.TagAttr()
+				t.attrs = append(t.attrs, xhtml.Attribute{Key: string(k), Val: string(v)})
 			}
-		case (tt == xhtml.StartTagToken || tt == xhtml.SelfClosingTagToken) && tag == "link":
-			rel, _ := tagAttr(attrs, "rel")
-			if _, ok := tagAttr(attrs, "href"); ok && slices.ContainsFunc(strings.Fields(rel), func(r string) bool { return strings.EqualFold(r, "stylesheet") }) {
-				styles = append(styles, pageTag{start: start, end: offset, attrs: attrs})
+			if tag == "script" || tag == "style" {
+				open = &t
+			} else {
+				visit(t)
 			}
 		}
 	}
+}
+
+// scanPage finds a page's module scripts and style sheet links.
+func scanPage(doc string) (modules, styles []pageTag) {
+	eachTag(doc, func(t pageTag) {
+		kind, _ := tagAttr(t.attrs, "type")
+		switch {
+		case t.name == "script" && strings.EqualFold(strings.TrimSpace(kind), "module"):
+			modules = append(modules, t)
+		case t.name == "link" && linkRel(t, "stylesheet"):
+			styles = append(styles, t)
+		}
+	})
+	return modules, styles
+}
+
+// linkRel reports whether a link with an address has the relation rel.
+func linkRel(t pageTag, rel string) bool {
+	_, ok := tagAttr(t.attrs, "href")
+	rels, _ := tagAttr(t.attrs, "rel")
+	return ok && slices.ContainsFunc(strings.Fields(rels), func(r string) bool { return strings.EqualFold(r, rel) })
 }
 
 // snapshotRef returns the snapshot path that ref, a URL relative to the
@@ -174,9 +231,42 @@ func snapshotRef(from, ref string) (string, bool) {
 	return p, filepath.IsLocal(p)
 }
 
+// relativeRef is the reference from the folder dir to the file p, both paths
+// in one snapshot, with the query and fragment of ref, which named p. It needs
+// no quotes in a style sheet.
+func relativeRef(dir, p, ref string) string {
+	rel, _ := filepath.Rel(filepath.FromSlash(dir), filepath.FromSlash(p))
+	out := (&url.URL{Path: filepath.ToSlash(rel)}).String()
+	if i := strings.IndexAny(ref, "?#"); i >= 0 {
+		out += cssUnquoted.Replace(ref[i:])
+	}
+	return out
+}
+
+var cssUnquoted = strings.NewReplacer("(", "%28", ")", "%29", `"`, "%22", "'", "%27", `\`, "%5C", " ", "%20", "\t", "%09", "\n", "%0A")
+
 type pageEdit struct {
 	start, end int
 	text       string
+}
+
+// applyEdits returns doc with its edits, which do not overlap, made.
+func applyEdits(doc string, edits []pageEdit) string {
+	slices.SortFunc(edits, func(a, b pageEdit) int { return a.start - b.start })
+	size := len(doc)
+	for _, e := range edits {
+		size += len(e.text)
+	}
+	var page strings.Builder
+	page.Grow(size)
+	at := 0
+	for _, e := range edits {
+		page.WriteString(doc[at:e.start])
+		page.WriteString(e.text)
+		at = e.end
+	}
+	page.WriteString(doc[at:])
+	return page.String()
 }
 
 type bundleFile struct {
@@ -218,17 +308,8 @@ func (b *bundler) page(p string) {
 	if len(outs) == 0 {
 		return
 	}
-	slices.SortFunc(edits, func(a, b pageEdit) int { return a.start - b.start })
-	var page strings.Builder
-	at := 0
-	for _, e := range edits {
-		page.WriteString(doc[at:e.start])
-		page.WriteString(e.text)
-		at = e.end
-	}
-	page.WriteString(doc[at:])
 	outs = append(outs, bundleFile{name: path.Join(dir, stem+".uam-original"+path.Ext(p)), data: data})
-	if err := b.commit(p, []byte(page.String()), outs); err != nil {
+	if err := b.commit(p, []byte(applyEdits(doc, edits)), outs); err != nil {
 		b.warn(p, "it is not bundled: "+err.Error())
 		return
 	}
@@ -313,16 +394,13 @@ func (b *bundler) style(p, dir, name string, s pageTag) (pageEdit, *bundleFile) 
 	if build.fonts == 0 || len(res.OutputFiles) != 1 {
 		return pageEdit{}, nil
 	}
-	var tag strings.Builder
-	tag.WriteString("<link")
-	for _, a := range s.attrs {
+	attrs := slices.Clone(s.attrs)
+	for i, a := range attrs {
 		if a.Key == "href" {
-			a.Val = (&url.URL{Path: path.Base(name)}).String()
+			attrs[i].Val = (&url.URL{Path: path.Base(name)}).String()
 		}
-		fmt.Fprintf(&tag, ` %s="%s"`, a.Key, html.EscapeString(a.Val))
 	}
-	tag.WriteString(">")
-	return pageEdit{start: s.start, end: s.end, text: tag.String()}, &bundleFile{name: path.Join(dir, name), data: res.OutputFiles[0].Contents}
+	return pageEdit{start: s.start, end: s.end, text: tagText("link", attrs, false)}, &bundleFile{name: path.Join(dir, name), data: res.OutputFiles[0].Contents}
 }
 
 // build runs esbuild for one entry. Its plugin resolves and loads every
@@ -337,8 +415,10 @@ func (b *bundler) build(build *bundleBuild) (api.BuildResult, error) {
 		Format:      api.FormatIIFE,
 		Platform:    api.PlatformBrowser,
 		Outfile:     "/" + bundleSuffix + ".js",
-		LogLevel:    api.LogLevelSilent,
-		LogOverride: map[string]api.LogLevel{"empty-glob": api.LogLevelError},
+		// Without its spaces a flat sheet has no comment naming its files.
+		MinifyWhitespace: build.flat,
+		LogLevel:         api.LogLevelSilent,
+		LogOverride:      map[string]api.LogLevel{"empty-glob": api.LogLevelError},
 		Plugins: []api.Plugin{{Name: "uam-snapshot", Setup: func(pb api.PluginBuild) {
 			pb.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				return b.resolve(build, args)
@@ -376,7 +456,7 @@ func (b *bundler) resolve(build *bundleBuild, args api.OnResolveArgs) (api.OnRes
 	}
 	// Only the generated module entry has already resolved its imports.
 	_, virtualEntry := build.virtual[build.entry]
-	if args.Kind == api.ResolveEntryPoint || (args.Importer == build.entry && virtualEntry) {
+	if args.Kind == api.ResolveEntryPoint || (args.Importer == build.entry && virtualEntry && !build.flat) {
 		return api.OnResolveResult{Path: args.Path, Namespace: bundleNamespace}, nil
 	}
 	ref := args.Path
@@ -394,14 +474,12 @@ func (b *bundler) resolve(build *bundleBuild, args api.OnResolveArgs) (api.OnRes
 	case !css:
 		p = b.probe(p)
 	}
+	if build.flat && (args.Kind == api.ResolveCSSURLToken || !b.isSheet(p)) {
+		return api.OnResolveResult{Path: fileMark + relativeRef(build.dir, p, ref), External: true}, nil
+	}
 	if args.Kind == api.ResolveCSSURLToken && bundleLoaders[strings.ToLower(path.Ext(p))] != api.LoaderDataURL {
 		// The output sits beside the page, so keep the file it names.
-		rel, _ := filepath.Rel(build.dir, p)
-		suffix := ""
-		if i := strings.IndexAny(ref, "?#"); i >= 0 {
-			suffix = ref[i:]
-		}
-		return api.OnResolveResult{Path: filepath.ToSlash(rel) + suffix, External: true}, nil
+		return api.OnResolveResult{Path: relativeRef(build.dir, p, ref), External: true}, nil
 	}
 	return api.OnResolveResult{Path: p, Namespace: bundleNamespace}, nil
 }
@@ -453,8 +531,32 @@ func computedImport(name, text string, loader api.Loader) error {
 	return nil
 }
 
+// take counts n more bytes read, unless they pass limit.
+func (b *bundler) take(n, limit int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.read+n > limit {
+		return false
+	}
+	b.read += n
+	return true
+}
+
+// isSheet reports whether p is a style sheet the page can read.
+func (b *bundler) isSheet(p string) bool {
+	f, err := b.open(p)
+	if err != nil {
+		return false
+	}
+	_ = f.File.Close()
+	return strings.HasPrefix(f.MIME, "text/css")
+}
+
 func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResult, error) {
 	if text, ok := build.virtual[args.Path]; ok {
+		if build.flat {
+			return api.OnLoadResult{Contents: &text, Loader: api.LoaderCSS, ResolveDir: bundleResolveDir}, nil
+		}
 		if err := computedImport(args.Path, text, api.LoaderJS); err != nil {
 			return api.OnLoadResult{}, err
 		}
@@ -464,21 +566,18 @@ func (b *bundler) load(build *bundleBuild, args api.OnLoadArgs) (api.OnLoadResul
 	if !ok {
 		return api.OnLoadResult{}, fmt.Errorf("%s is not bundled: uam bundles JavaScript, TypeScript, JSX, JSON, CSS and fonts", args.Path)
 	}
-	info, err := b.root.Stat(args.Path)
-	if err != nil || !info.Mode().IsRegular() {
+	f, err := b.open(args.Path)
+	if err != nil {
 		return api.OnLoadResult{}, fmt.Errorf("%s is not in the published folder", args.Path)
 	}
-	if loader == api.LoaderDataURL && info.Size() > maxInlineFont {
+	defer func() { _ = f.File.Close() }()
+	if loader == api.LoaderDataURL && f.Info.Size() > maxInlineFont {
 		return api.OnLoadResult{}, fmt.Errorf("%s is larger than %d MiB, too large to inline", args.Path, maxInlineFont>>20)
 	}
-	b.mu.Lock()
-	b.read += info.Size()
-	over := b.read > maxBundleInput
-	b.mu.Unlock()
-	if over {
+	if !b.take(f.Info.Size(), maxBundleInput) {
 		return api.OnLoadResult{}, fmt.Errorf("the page's files pass %d MiB, too much to bundle", maxBundleInput>>20)
 	}
-	data, err := b.root.ReadFile(args.Path)
+	data, err := io.ReadAll(io.LimitReader(f.File, f.Info.Size()))
 	if err != nil {
 		return api.OnLoadResult{}, fmt.Errorf("%s cannot be read", args.Path)
 	}

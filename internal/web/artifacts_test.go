@@ -156,7 +156,7 @@ func TestPublishThemesOnlyFramedHTML(t *testing.T) {
 	view := authenticatedFileView(t, ts)
 	base := "/api/sessions/" + sum.ID + "/artifacts/" + match[1] + "/v/1/"
 	frame := withHeader("Sec-Fetch-Dest", "iframe")
-	framing := "<style data-uam-theme>" + artifactTheme + "</style>" + artifactSizer
+	framing := "<style data-uam-theme>" + artifactTheme + "</style>" + pageScript
 	w := view(http.MethodGet, base, frame)
 	if w.Code != http.StatusOK || w.Body.String() != prefix+framing+page[len(prefix):] ||
 		w.Header().Get(headerContentSecurity) != artifactSecurity || !slices.Contains(w.Header().Values("Vary"), "Sec-Fetch-Dest") {
