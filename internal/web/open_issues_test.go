@@ -421,7 +421,7 @@ func TestCreateFromIssueOnce(t *testing.T) {
 	}
 	again := req
 	again.RequestID = id()
-	if _, err := m.Create(again); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "the issue is already in the Thread “#12 Login fails”") {
+	if _, err := m.Create(again); statusOf(err) != http.StatusConflict || !strings.Contains(err.Error(), "the issue is already in the thread “#12 Login fails”") {
 		t.Fatalf("a second start = %v", err)
 	}
 
