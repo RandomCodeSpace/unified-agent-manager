@@ -154,13 +154,14 @@ func (m *Manager) waitingLocked(s *webSession) WaitingToStart {
 }
 
 // mayStartLocked reports whether a turn of s may start with q now: the
-// Thread it starts after is done, and a place is left once every working
-// Thread and every Thread before it in the line has one. The caller holds mu.
+// Thread it starts after is done, the provider it waits for can run it, and a
+// place is left once every working Thread and every Thread before it in the
+// line has one. The caller holds mu.
 func (m *Manager) mayStartLocked(s *webSession, q *QueuedPrompt) bool {
 	if s.goesOn(q) {
 		return true
 	}
-	if s.startAfter != nil || q.Waits && m.awaitsRestartLocked(s) {
+	if s.startAfter != nil || q.Waits && (m.awaitsRestartLocked(s) || !m.canRunLocked(s)) {
 		return false
 	}
 	free := m.settings.ThreadLimit
