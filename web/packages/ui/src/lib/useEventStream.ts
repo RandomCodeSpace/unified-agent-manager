@@ -293,6 +293,10 @@ export function useEventStream({
           new CustomEvent('backups', { detail: JSON.parse((e as MessageEvent).data) }),
         );
     });
+    // A provider that was slow to start has answered: read what it offers.
+    es.addEventListener('providers', () => {
+      if (alive) checkVersion(true);
+    });
     // A Task needs you or finished: a notification, when this browser asked for them (lib/notify.ts).
     es.addEventListener('notify', (e) => {
       if (alive) void handleNotice(JSON.parse((e as MessageEvent).data) as Notice);

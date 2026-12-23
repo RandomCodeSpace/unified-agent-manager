@@ -69,6 +69,44 @@ describe('new task', () => {
     expect(await screen.findByText(/^Could not start a thread: The provider list has not loaded yet\./)).toBeTruthy();
   });
 
+  test('while Copilot is slow to start a draft keeps its text and says so, then sends on the default model', async () => {
+    onTestFinished(() => vi.restoreAllMocks());
+    const real = api.meta;
+    const reason = 'Copilot is slow to start. UAM tries again.';
+    let slow = true;
+    vi.spyOn(api, 'meta').mockImplementation(async () => {
+      const meta = await real();
+      if (!slow) return meta;
+      const waits = { available: false, starting: true, signed_out: false, reason, models: [] };
+      return { ...meta, providers: meta.providers.map((p) => ({ ...p, ...waits })) };
+    });
+    const create = vi.spyOn(api, 'createSession');
+    const { user, mock } = renderApp();
+    const side = await sidebar();
+    expect(await screen.findByText(reason)).toBeTruthy();
+    await user.click(side.getByRole('button', { name: 'New thread' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name: /notes-site/ }));
+    await screen.findByText('New thread in notes-site');
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    await fill(user, box, 'Add a sitemap');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(`${reason} Your message stays here.`);
+    expect(box.value).toBe('Add a sitemap');
+    expect(create).not.toHaveBeenCalled();
+
+    slow = false;
+    act(() => mock.broadcast('providers', {}));
+    await waitFor(() => expect(screen.queryByText(reason)).toBeNull());
+    const { providers } = await real();
+    expect(box.value).toBe('Add a sitemap');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    const model = create.mock.calls[0][0].model!;
+    expect(model).not.toBe('');
+    expect(providers.flatMap((p) => p.models).map((m) => m.id)).toContain(model);
+    await waitFor(() => expect(window.location.hash).toMatch(/^#task=t\d+$/));
+  });
+
   test('a first message of only an attachment creates the task and sends it without text', async () => {
     const { user, mock } = renderApp();
     const side = await sidebar();

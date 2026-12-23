@@ -434,6 +434,8 @@ export interface ProviderInfo {
   cli_update?: string;
   /** Unavailable because the installed CLI is older than the oldest release this UAM drives: an update is required. */
   cli_too_old?: boolean;
+  /** Not known yet: its CLI did not answer in time, and the service asks it again by itself; `reason` says so. A `providers` frame follows. */
+  starting?: boolean;
   /** Signed out because GitHub refuses the sign-in the runtime still reports (revoked or expired). */
   sign_in_rejected?: boolean;
 }

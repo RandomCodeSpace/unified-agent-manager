@@ -29,6 +29,8 @@ export interface NewTaskDraft {
   projectId: string;
   defaults: TaskDefaults;
   tick: number;
+  /** Its provider had not answered yet, so the defaults name no model; they are read again once it has. */
+  unanswered?: boolean;
 }
 
 /**
@@ -72,6 +74,14 @@ export function useNewTask({
   const newTaskTick = useRef(0);
   // A Project picked before the provider list has loaded: its draft opens once it has, unless another view was opened meanwhile.
   const early = useRef<string | null>(null);
+  const draftOf = useCallback(() => {
+    const defaults = resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
+    if (!defaults) return null;
+    const from = provider(meta, defaults.provider);
+    // An Assisted default the provider cannot offer starts in Safe, never Allow all, and says so.
+    const why = defaults.mode === 'assisted' ? assistedUnavailable(from) : '';
+    return { defaults: why ? { ...defaults, mode: 'safe' as const } : defaults, why, unanswered: !!from?.starting };
+  }, [meta, settings.task_defaults, settings.hidden_models]);
   // One create per project at a time; the request ID survives a failure so a retry is idempotent.
   const creating = useRef(new Map<string, { id: string; busy: boolean }>());
   /** New task: a draft for the Project on the Task defaults of Settings, with its composer focused; no request until its first Send. */
@@ -82,21 +92,19 @@ export function useNewTask({
         early.current = projectId;
         return;
       }
-      const project = projects.find((p) => p.id === projectId);
-      const defaults = project && resolveTaskDefaults(meta, settings.task_defaults, settings.hidden_models);
-      if (!defaults) {
+      const draft = projects.some((p) => p.id === projectId) && draftOf();
+      if (!draft) {
         setNotice(
           `Could not start a thread: ${meta ? 'No provider is available.' : 'The provider list has not loaded yet.'}`,
         );
         return;
       }
       select(null);
-      // An Assisted default the provider cannot offer starts in Safe, never Allow all, and says so.
-      const why = defaults.mode === 'assisted' ? assistedUnavailable(provider(meta, defaults.provider)) : '';
-      setNewTask({ projectId, defaults: why ? { ...defaults, mode: 'safe' } : defaults, tick: ++newTaskTick.current });
+      const { defaults, why, unanswered } = draft;
+      setNewTask({ projectId, defaults, tick: ++newTaskTick.current, unanswered });
       if (why) setNotice(`Assisted is unavailable (${why}), so this thread starts in Safe.`);
     },
-    [projects, settings.task_defaults, settings.hidden_models, meta, metaError, select, setNotice, setNewTask],
+    [projects, draftOf, meta, metaError, select, setNotice, setNewTask],
   );
   useEffect(() => {
     const projectId = early.current;
@@ -104,6 +112,11 @@ export function useNewTask({
     early.current = null;
     if (!away) startTask(projectId);
   }, [meta, metaError, away, startTask]);
+  const unanswered = !!newTask?.unanswered;
+  useEffect(() => {
+    const draft = unanswered && draftOf();
+    if (draft && !draft.unanswered) setNewTask((d) => d && { ...d, defaults: draft.defaults, unanswered: false });
+  }, [unanswered, draftOf, setNewTask]);
   // Read at a press, so the Thread actions keep their identity (and the rows their renders) as Projects or Settings change.
   const latestStartTask = useRef(startTask);
   useLayoutEffect(() => {
@@ -129,6 +142,7 @@ export function useNewTask({
       let s: SessionSummary;
       try {
         const info = provider(meta, first.settings.provider);
+        if (info?.starting) throw new Error(`${info.reason} Your message stays here.`);
         // Signed out, the service decides: a custom model runs without the sign-in.
         if (info && !info.available && !info.signed_out)
           throw new Error(`${info.display_name} is unavailable: ${info.reason || 'not installed'}`);
