@@ -24,6 +24,7 @@ warning() { printf '{"title":"%s","message":"%s"}' "$@"; }
 again='Passed only when repeated'
 case $path in
   *event=push*) json='{"workflow_runs":[{"check_suite_node_id":"S1"},{"check_suite_node_id":"S2"},{"check_suite_node_id":"S3"}]}' ;;
+  *event=pull_request*) json='{"workflow_runs":[]}' ;;
   *event=merge_group*) json='{"workflow_runs":[{"check_suite_node_id":"S4"}]}' ;;
   graphql)
     if [[ " ${ids[*]} " == *" ${GH_REFUSES:-none} "* ]]; then echo 'HTTP 403' >&2; exit 1; fi

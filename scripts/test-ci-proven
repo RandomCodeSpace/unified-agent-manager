@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Exercise scripts/ci-proven on the scopes of earlier runs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mod=$(go list -m)
+complete=$(scripts/ci-changes)
+scope=$(mktemp)
+trap 'rm -f "$scope"' EXIT
+failed=0
+
+# expect "<lines of the scope>" "<jobs to keep>" key=value...
+expect() {
+  local got want keep
+  printf '%s\n' "$1" >"$scope"
+  read -ra keep <<<"$2"
+  got=$(scripts/ci-proven "$scope" "${keep[@]}" <<<"$complete")
+  for want in "${@:3}"; do
+    if ! grep -qxF -- "$want" <<<"$got"; then
+      printf 'ci-proven after:\n%s\n(keep: %s)\nwant %s, got:\n%s\n\n' "$1" "$2" "$want" "$got" >&2
+      failed=1
+    fi
+  done
+  # The rest of a complete run stays as it is.
+  if ! diff <(grep -vE '^(e2e|aimock|race|race_packages)=' <<<"$complete") <(grep -vE '^(e2e|aimock|race|race_packages)=' <<<"$got") >&2; then failed=1; fi
+}
+
+everything=(e2e=true aimock=true race=true race_packages=./...)
+# Docs only, and a scope that is empty or from before this script: nothing is proven.
+expect $'full=false\ngo=false\nrace=false\nrace_packages=\ne2e=false\ne2e_specs=\naimock=false' "" "${everything[@]}"
+expect "" "" "${everything[@]}"
+# A complete run.
+expect "$complete" "" e2e=false aimock=false race=false race_packages=
+expect "$complete" "race aimock" e2e=false aimock=true race=true race_packages=./...
+expect "$complete" "aimock" e2e=false aimock=true race=false race_packages=
+# The whole browser pack, but not some specs of it.
+expect $'e2e=true\ne2e_specs=' "" e2e=false aimock=true race=true race_packages=./...
+expect $'e2e=true\ne2e_specs=e2e/changes.spec.ts' "" e2e=true
+# Some packages: all others stay, whole names only.
+all=$(GOPROXY=off go list -e ./...)
+expect $'race=true\nrace_packages='"$mod/internal/web $mod/cmd/uam" "" e2e=true race=true \
+  "race_packages=$(grep -vxF -e "$mod/internal/web" -e "$mod/cmd/uam" <<<"$all" | paste -sd' ')"
+expect $'race=true\nrace_packages='"$mod/internal/web" "race" race=true race_packages=./...
+expect $'race=true\nrace_packages='"$(paste -sd' ' <<<"$all")" "" race=false race_packages=
+# A race job that did not run proves nothing, whatever packages are named.
+expect $'race=false\nrace_packages='"$mod/internal/web" "" race=true race_packages=./...
+exit "$failed"

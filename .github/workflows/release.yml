@@ -81,7 +81,8 @@ jobs:
           CALLED: ${{ inputs.tag != '' }}
         run: |
           source="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}^")"
-          # Only full runs count: a push to main, and for a pushed tag a manual run.
+          # Only full runs count: a push to main, which completes what the merge queue
+          # tested of the same commit, and for a pushed tag a manual run.
           # Pull request and merge queue runs check only what a change affects.
           full='(.event == "push" and .head_branch == "main")'
           if test "${CALLED}" != true; then full="${full} or .event == \"workflow_dispatch\""; fi

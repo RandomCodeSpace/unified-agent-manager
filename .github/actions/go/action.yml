@@ -10,6 +10,9 @@ inputs:
   cache:
     description: Build flavour. Jobs that compile the same packages the same way share one.
     required: true
+  lookup-only:
+    description: "'true' only tells by cache-hit whether the exact key exists, and restores nothing."
+    default: "false"
 
 outputs:
   cache-key:
@@ -57,6 +60,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.paths.outputs.path }}
+        lookup-only: ${{ inputs.lookup-only }}
         key: go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.week.outputs.week }}
         restore-keys: |
           go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
