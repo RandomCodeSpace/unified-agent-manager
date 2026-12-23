@@ -753,7 +753,7 @@ func TestRestoreWaitsForBranchRemoval(t *testing.T) {
 		t.Fatalf("restore overtook the sweep: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	m.markBranchRemoved(repo, branch)
+	m.markBranchRemoved(repo, branch, "")
 	m.worktrees.ops.Unlock()
 	noErr(t, <-restored)
 	if got, want := gitOutput(t, path, "rev-parse", "HEAD"), gitOutput(t, repo, "rev-parse", "origin/main"); got != want {

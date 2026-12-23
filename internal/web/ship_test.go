@@ -69,7 +69,10 @@ type shipHost struct {
 	broken string
 	skip   int
 	// tip is the request's head once merged, when its branch may be gone.
-	tip string
+	tip    string
+	fork   bool // the request is from a fork
+	onTop  bool // an open request merges into the branch
+	second bool // the branch has another request, still open
 	// fail is what a command of that name answers with.
 	fail map[string]error
 }
@@ -229,15 +232,23 @@ func (h *shipHost) gh(args []string) (string, error) {
 	js := func(v any) (string, error) { out, err := json.Marshal(v); return string(out), err }
 	check := map[string]any{"name": "unit", "workflowName": "CI", "startedAt": "2026-01-02T00:00:00Z", "status": "COMPLETED", "conclusion": map[string]string{"success": "SUCCESS", "failed": "FAILURE"}[h.checks]}
 	switch {
+	case strings.HasPrefix(line, "pr list") && strings.Contains(line, "--base "):
+		if !h.onTop {
+			return "[]", nil
+		}
+		return js([]any{map[string]any{"number": 20, "url": "https://github.com/o/r/pull/20", "state": "OPEN", "headRefOid": h.rev("main"), "baseRefName": h.branch}})
 	case strings.HasPrefix(line, "pr list"):
 		want := map[string]string{"opened": "open"}[h.state]
 		if want == "" {
 			want = h.state
 		}
-		if h.state == "" || !strings.Contains(line, "--state "+want+" ") {
+		if h.state == "" || !strings.Contains(line, "--state "+want+" ") && !strings.Contains(line, "--state all ") {
 			return "[]", nil
 		}
-		list := []any{map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "headRefOid": h.head(), "baseRefName": h.base}}
+		list := []any{map[string]any{"number": 12, "url": "https://github.com/o/r/pull/12", "state": strings.ToUpper(want), "headRefOid": h.head(), "baseRefName": h.base, "isCrossRepository": h.fork}}
+		if h.second {
+			list = append([]any{map[string]any{"number": 14, "url": "https://github.com/o/r/pull/14", "state": "OPEN", "headRefOid": h.head(), "baseRefName": "main"}}, list...)
+		}
 		if h.newer != "" {
 			list = append([]any{map[string]any{"number": 13, "url": "https://github.com/o/r/pull/13", "headRefOid": h.head(), "baseRefName": h.newer}}, list...)
 		}
@@ -348,13 +359,26 @@ func (h *shipHost) gitLab(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"id": 42, "path_with_namespace": shipRepoPath})
 	case endpoint == "user":
 		send(map[string]any{"username": "me"})
+	case strings.HasPrefix(endpoint, project+"/merge_requests?") && strings.Contains(endpoint, "target_branch="):
+		list := []any{}
+		if h.onTop {
+			list = append(list, map[string]any{"iid": 20, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/20", "state": "opened", "sha": h.rev("main"), "source_project_id": 42, "target_project_id": 42, "target_branch": h.branch})
+		}
+		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests?"):
 		list := []any{}
+		if h.second {
+			list = append(list, map[string]any{"iid": 14, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/14", "state": "opened", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": "main"})
+		}
 		if h.newer != "" && h.state == "opened" && strings.Contains(endpoint, "state=opened&") {
 			list = append(list, map[string]any{"iid": 6, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/6", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.newer})
 		}
-		if h.state != "" && strings.Contains(endpoint, "state="+h.state+"&") {
-			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "sha": h.head(), "source_project_id": 42, "target_project_id": 42, "target_branch": h.base})
+		if h.state != "" && (strings.Contains(endpoint, "state="+h.state+"&") || strings.Contains(endpoint, "state=all&")) {
+			source := 42
+			if h.fork {
+				source = 43
+			}
+			list = append(list, map[string]any{"iid": 5, "web_url": "https://gitlab.example.com/o/r/-/merge_requests/5", "state": h.state, "sha": h.head(), "source_project_id": source, "target_project_id": 42, "target_branch": h.base})
 		}
 		send(list)
 	case strings.HasPrefix(endpoint, project+"/merge_requests/5/discussions"):

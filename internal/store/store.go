@@ -1033,8 +1033,10 @@ type WebPlace struct {
 	// made: uam never deletes or recreates that branch.
 	Existing bool `json:"existing,omitempty"`
 	// BranchRemoved marks a uam/ branch uam deleted once its work was proven
-	// on origin's default branch, so a reopen may start it again from there.
-	BranchRemoved bool `json:"branch_removed,omitempty"`
+	// merged, so a reopen may start it again from where the work is: origin's
+	// default branch, or the branch MergedInto names.
+	BranchRemoved bool   `json:"branch_removed,omitempty"`
+	MergedInto    string `json:"merged_into,omitempty"`
 	// PortBase is the first of the ten ports the Threads in the worktree
 	// have to themselves; 0 when none were free or an older version made it.
 	PortBase int `json:"port_base,omitempty"`
