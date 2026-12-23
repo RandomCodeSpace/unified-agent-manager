@@ -311,6 +311,7 @@ type Manager struct {
 	statsScan          statsScan             // the background session-stats scan (session_stats.go)
 	health             modelHealth           // each model's recent calls (model_health.go)
 	fetchFuses         map[string]*fetchFuse // guarded by mu; saved beside the store (fuses.go)
+	fetchFusesMu       sync.Mutex            // orders the writes of that file; taken before mu
 	suggestPauseLogged atomic.Bool
 	diagramGraphs      diagramGraphCache // guarded by mu (diagram_graph.go)
 	tokens             tokenLedger       // guarded by mu; persisted by the existing flush loop
