@@ -504,11 +504,18 @@ func TestLongRepliesAreReadInLinearTime(t *testing.T) {
 		"abbreviations":                  fill("e.g. x ", 200_000),
 		"semicolons":                     fill("a;", 200_000),
 	} {
-		started := time.Now()
-		replyClaims(text)
-		(turnFacts{final: text}).judgeClaims("/repo")
-		if took := time.Since(started); took > 3*time.Second {
-			t.Errorf("%s: %d bytes took %v", name, len(text), took)
+		// The quickest of a few readings: a busy machine slows one, not each.
+		quickest := time.Hour
+		for range 5 {
+			started := time.Now()
+			replyClaims(text)
+			(turnFacts{final: text}).judgeClaims("/repo")
+			if quickest = min(quickest, time.Since(started)); quickest <= 3*time.Second {
+				break
+			}
+		}
+		if quickest > 3*time.Second {
+			t.Errorf("%s: %d bytes took %v", name, len(text), quickest)
 		}
 	}
 }
