@@ -92,7 +92,7 @@ import { Input } from './ui/input';
 import { ContextMenu, useLazyContextMenu, type ActionItem } from './ui/menu';
 import { Popover } from './ui/popover';
 import { Tip } from './ui/tooltip';
-import { Uam, UamMark, uamText } from './ui/uam';
+import { UamMark, uamText } from './ui/uam';
 import { UsageButton } from './UsageButton';
 import {
   RestartConfirm,
@@ -459,12 +459,10 @@ export function SidebarToggle({
     restarting && service ? (
       <>
         <WorkingMark />
-        <span>
-          Restarting <Uam /> {restartTarget}…
-        </span>
+        <span>Restarting UAM {restartTarget}…</span>
       </>
     ) : (
-      uamText(started) || null
+      started || null
     );
   const status = statusContent && (
     <span

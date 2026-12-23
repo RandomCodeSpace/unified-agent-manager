@@ -30,7 +30,7 @@ Use [[#Messages between Threads]] to involve a Thread that already has
 the context you need, or [[#Routines]] to repeat a task without sending
 the prompt yourself.
 
-## Reading uam
+## Reading UAM
 
 You can ask an agent to find a previous decision, check what another
 Thread changed, or identify work that might overlap. It can also check
@@ -53,7 +53,7 @@ the main agent and its subagents in Allow all get warnings about edits by active
 Threads in other Projects. A match helps locate related work but doesn't
 prove who wrote a change.
 
-## Acting through uam
+## Acting through UAM
 
 Ask the main agent to add a Project by folder, with an optional name.
 UAM creates a missing folder and registers the Project without starting

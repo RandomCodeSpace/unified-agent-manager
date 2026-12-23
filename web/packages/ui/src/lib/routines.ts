@@ -128,7 +128,7 @@ export function outcomeTone(run: Pick<RoutineRun, 'outcome'>, taskState?: Sessio
 
 export const TRIGGER_LABEL: Record<RoutineRun['trigger'], string> = {
   schedule: 'On schedule',
-  missed: 'Missed while uam was stopped',
+  missed: 'Missed while UAM was stopped',
   manual: 'Run now',
   event: 'Event',
 };

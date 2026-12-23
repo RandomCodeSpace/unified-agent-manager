@@ -10,7 +10,6 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Switch } from './ui/switch';
 import { Textarea } from './ui/textarea';
-import { uamText } from './ui/uam';
 
 type SddKey = 'sdd_speckit_constitution' | 'sdd_speckit_catalogs' | 'sdd_openspec_config';
 
@@ -87,7 +86,7 @@ function OrgFileField({
         </Note>
       )}
       <p id={`${id}-hint`} className="text-caption text-muted">
-        {uamText(hint)}
+        {hint}
       </p>
     </form>
   );
@@ -170,7 +169,7 @@ function FirstStepField({
       )}
       <div className="flex flex-wrap items-start gap-2">
         <p id={hint ? `${id}-hint` : undefined} className="min-w-48 flex-1 text-caption text-muted">
-          {uamText(hint)}
+          {hint}
         </p>
         {value !== fallback && !changed && (
           <Button
@@ -207,7 +206,7 @@ function Defaults({
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4 border-t border-hairline pt-4">
       <h3 id={`${id}-title`} className="text-ui">
-        <span className="font-semibold text-ink">{title}</span> <span className="text-muted">{uamText(lead)}</span>
+        <span className="font-semibold text-ink">{title}</span> <span className="text-muted">{lead}</span>
       </h3>
       {children}
     </section>

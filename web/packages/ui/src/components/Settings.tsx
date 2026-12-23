@@ -116,7 +116,6 @@ import { Collapse, usePresence } from './ui/collapse';
 import { Input } from './ui/input';
 import { Segmented } from './ui/segmented';
 import { HelpTip, Tip } from './ui/tooltip';
-import { uamText } from './ui/uam';
 
 const FolderPicker = lazy(() => import('./FolderPicker').then((m) => ({ default: m.FolderPicker })));
 
@@ -162,7 +161,7 @@ function Section({
           tabIndex={id === 'token-prices' || id === 'trusted-domains' || id.startsWith('account-') ? -1 : undefined}
           className="text-display-sm text-ink"
         >
-          {uamText(title)}
+          {title}
         </h2>
         {help && (
           <HelpTip label={title} id={`${id}-help`}>
@@ -208,7 +207,7 @@ function PendingSection({
   return (
     <section hidden={hidden} aria-labelledby={`${id}-title`} aria-busy="true" className="flex flex-col gap-4 px-1">
       <h2 id={`${id}-title`} className="text-display-sm text-ink">
-        {uamText(title)}
+        {title}
       </h2>
       <Skeleton label={label} rows={3} />
     </section>
@@ -1396,7 +1395,7 @@ function PageSlot({
             <ChevronRight aria-hidden="true" className="size-3.5" />
           </>
         )}
-        <span className="font-medium text-ink">{uamText(page.label)}</span>
+        <span className="font-medium text-ink">{page.label}</span>
       </Button>
     );
   } else if (line) {
@@ -3023,7 +3022,7 @@ export function SettingsView({
                     </Button>
                   </Tip>
                   <h1 className="min-w-0 truncate text-title text-ink">
-                    {uamText(current.label)}
+                    {current.label}
                     <span className="sr-only"> · Settings</span>
                   </h1>
                 </>

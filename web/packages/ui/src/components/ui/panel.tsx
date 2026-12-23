@@ -2,7 +2,6 @@ import { ChevronDown } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 import { Button } from './button';
-import { uamText } from './uam';
 
 /**
  * The parts of a floating panel (DESIGN.md Floating panels): a head on the panel's surface that
@@ -42,7 +41,7 @@ export function PanelSection({
       <div className="flex h-6 min-w-0 items-center gap-2">
         {icon}
         <h3 className="shrink-0 text-eyebrow uppercase text-muted">{label}</h3>
-        {meta && <span className="min-w-0 truncate text-caption text-muted">{uamText(meta)}</span>}
+        {meta && <span className="min-w-0 truncate text-caption text-muted">{meta}</span>}
         <span className="flex-1" />
         {action}
       </div>

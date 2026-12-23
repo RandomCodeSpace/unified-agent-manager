@@ -2,7 +2,6 @@ import { describeError, taskName, type Item, type SessionSummary } from '../api'
 import { useState } from 'react';
 import { Markdown } from './common';
 import { Button } from './ui/button';
-import { uamText } from './ui/uam';
 
 /** The facts without their own heading and byline: the card says whose they are. */
 const FACTS_HEAD = /^## Facts\s*\n+(?:_[^\n]*_\s*\n+)?/;
@@ -42,15 +41,15 @@ export function HandoffCard({
   if (!h) return null;
   // Without a reply, the first fact says why: the lead does not repeat it.
   const lead = h.reply_id
-    ? 'The reply above is the agent’s handoff. uam recorded these facts:'
-    : 'The agent wrote no handoff. uam recorded these facts:';
+    ? 'The reply above is the agent’s handoff. UAM recorded these facts:'
+    : 'The agent wrote no handoff. UAM recorded these facts:';
   return (
     <section
       aria-label="Handoff"
       className="flex w-fit min-w-0 max-w-full flex-col gap-2 rounded-md bg-tint-well px-4 py-3 shadow-raised"
     >
       <h3 className="text-eyebrow uppercase text-muted">Handoff</h3>
-      <p className="text-ui text-body">{uamText(lead)}</p>
+      <p className="text-ui text-body">{lead}</p>
       <Markdown uam text={h.facts.replace(FACTS_HEAD, '')} className="text-ui" />
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
         {onContinue && (
@@ -113,7 +112,7 @@ export function InterruptedCard({
     >
       <h3 className="text-eyebrow uppercase text-muted">Interrupted</h3>
       <p className="text-ui text-body">
-        {uamText(lead)}{' '}
+        {lead}{' '}
         {call.waiting ? 'Not run: it was waiting for your permission.' : 'This call had started and did not finish:'}
       </p>
       <code className="block truncate rounded-sm bg-sunken px-3 py-2 font-mono text-code-sm text-ink" title={call.text}>

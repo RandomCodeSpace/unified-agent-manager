@@ -19,7 +19,6 @@ import {
 import { flushSync } from 'react-dom';
 import { cn } from '../../lib/cn';
 import { corner } from './button';
-import { uamText } from './uam';
 
 /**
  * What floats (DESIGN.md, Tactile): the `float` fill. Inside it `raised` is the same colour, so a part that paints
@@ -148,7 +147,7 @@ function renderActions(parts: MenuParts, items: ActionItem[], defer: Deferred['d
       >
         {it.icon}
         <span className="min-w-0 flex-1 break-words">
-          {uamText(it.label)}
+          {it.label}
           {it.detail && (
             <span id={`${id}-detail-${i}`} className="block max-w-64 text-caption text-muted">
               {it.detail}

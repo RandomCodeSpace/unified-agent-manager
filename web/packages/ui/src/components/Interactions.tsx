@@ -53,7 +53,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { Tip } from './ui/tooltip';
 import { PLAN_ACTION_LABEL, ReadPlan } from './Plan';
-import { ToolText, Uam, UamMark, uamText } from './ui/uam';
+import { ToolText, UamMark, uamText } from './ui/uam';
 import { CodeText } from './transcript/question';
 import { SubagentTag, useScope } from './Subagents';
 
@@ -330,7 +330,7 @@ export function InteractionCard({
             {link}
           </a>
           <p className="mt-1 text-caption text-muted">
-            <Uam /> does not open this link. Open it yourself, then choose Done.
+            UAM does not open this link. Open it yourself, then choose Done.
           </p>
         </div>
       )}

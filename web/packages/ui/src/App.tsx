@@ -30,7 +30,7 @@ import { initialState, loggedIn, reducer, type Auth } from './state';
 import { AppContext, Dot, useMedia } from './components/common';
 import { ModelCallsContext } from './components/ModelPhase';
 import { MessageOutcomesContext, MessagePairsContext } from './components/Messages';
-import { Uam, UamMark, uamText } from './components/ui/uam';
+import { UamMark } from './components/ui/uam';
 import { Login } from './components/Login';
 import { Home } from './components/Home';
 import { NotifyOffer } from './components/NotifyOffer';
@@ -1228,9 +1228,7 @@ export default function App() {
                           {/* shortcut: matches the store's ErrSetAside text, whose message says what to do instead; a typed field if more kinds need their own advice */}
                           <span className="flex-1">
                             Threads could not be saved: {state.saveError}.
-                            {state.saveError.includes('was set aside')
-                              ? ''
-                              : uamText(' UAM tries again with the next change.')}
+                            {state.saveError.includes('was set aside') ? '' : ' UAM tries again with the next change.'}
                           </span>
                         </output>
                       )}
@@ -1263,7 +1261,7 @@ export default function App() {
                               )}
                             >
                               <Dot tone="accent" />
-                              <Uam /> was updated.
+                              UAM was updated.
                               <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
                                 Reload
                               </Button>

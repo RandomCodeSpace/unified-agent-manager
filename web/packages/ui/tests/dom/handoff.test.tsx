@@ -68,7 +68,7 @@ test('a handoff without a reply says why once: in its first fact, not again in t
     />,
   );
   const card = within(screen.getByRole('region', { name: 'Handoff' }));
-  expect(card.getByText(withUam('The agent wrote no handoff. uam recorded these facts:'))).toBeTruthy();
+  expect(card.getByText(withUam('The agent wrote no handoff. UAM recorded these facts:'))).toBeTruthy();
   expect(card.getAllByText(withUam(/uam restarted during the wrap-up/))).toHaveLength(1);
 });
 

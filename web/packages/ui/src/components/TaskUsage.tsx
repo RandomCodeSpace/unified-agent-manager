@@ -20,7 +20,6 @@ import { Input } from './ui/input';
 import { Meter } from './ui/meter';
 import { PanelSection } from './ui/panel';
 import { HelpTip } from './ui/tooltip';
-import { Uam } from './ui/uam';
 
 const number = new Intl.NumberFormat('en-US');
 const requestCost = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 15 });
@@ -256,14 +255,14 @@ function Budget({
       )}
       {b?.wrapping_up ? (
         <Note tone="warn" role="status" className="mt-2">
-          Budget reached: the Thread is wrapping up. A tool already running finishes; uam denies new ones and has the
+          Budget reached: the Thread is wrapping up. A tool already running finishes; UAM denies new ones and has the
           agent write a handoff.
         </Note>
       ) : (
         b?.reached && (
           <Note tone="warn" role="status" className="mt-2">
             Budget reached:{' '}
-            {session.handoff ? 'the handoff is at the end of the conversation.' : 'uam stopped this Thread.'} Raise or
+            {session.handoff ? 'the handoff is at the end of the conversation.' : 'UAM stopped this Thread.'} Raise or
             remove the budget to send more.
           </Note>
         )
@@ -298,8 +297,8 @@ function Budget({
             <span className="min-w-0">% account quota used</span>
           </div>
           <p className="text-caption text-muted">
-            Near the limit the agent is told to wrap up. At it, <Uam>uam</Uam> denies new tools and has the agent write
-            a handoff, then holds the Thread. Changing the budget counts AI credits from then.
+            Near the limit the agent is told to wrap up. At it, UAM denies new tools and has the agent write a handoff,
+            then holds the Thread. Changing the budget counts AI credits from then.
           </p>
           <div className="flex gap-2">
             <Button

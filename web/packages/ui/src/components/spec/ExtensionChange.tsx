@@ -4,7 +4,6 @@ import { describeError, type SpecExtension, type SpecExtensionProject, type Spec
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { OrgChip } from './OrgFiles';
-import { Uam } from '../ui/uam';
 
 const code = (s: string) => <code className="rounded-xs bg-tint-well px-1 font-mono text-code-sm break-all">{s}</code>;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -104,9 +103,7 @@ export function ChangeDialog({
       }
     >
       <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-ui">
-        <dt className="text-muted">
-          <Uam /> runs
-        </dt>
+        <dt className="text-muted">UAM runs</dt>
         <dd className="min-w-0">{code(command(action, e))}</dd>
         <dt className="text-muted">From</dt>
         <dd className="min-w-0">
