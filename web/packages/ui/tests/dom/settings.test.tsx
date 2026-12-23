@@ -875,7 +875,7 @@ describe('settings', () => {
       expect(tasks.getByRole('combobox', { name: 'Model' }).textContent).toContain('Fusion');
       expect(
         tasks.getByText(
-          'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+          'You hid your default model, Claude Haiku 4.5, from the menus. New threads start on Fusion until you show it again or pick another.',
         ),
       ).toBeTruthy();
       for (const field of ['Effort', 'Context size']) {
@@ -897,7 +897,7 @@ describe('settings', () => {
       await waitFor(() =>
         expect(
           tasks.queryByText(
-            'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+            'You hid your default model, Claude Haiku 4.5, from the menus. New threads start on Fusion until you show it again or pick another.',
           ),
         ).toBeNull(),
       );
@@ -926,7 +926,7 @@ describe('settings', () => {
       await waitFor(() =>
         expect(
           tasks.queryByText(
-            'Your default, Claude Haiku 4.5, is hidden in Settings › Models, so new threads start on Fusion.',
+            'You hid your default model, Claude Haiku 4.5, from the menus. New threads start on Fusion until you show it again or pick another.',
           ),
         ).toBeNull(),
       );

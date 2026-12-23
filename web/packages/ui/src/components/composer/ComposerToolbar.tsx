@@ -6,7 +6,7 @@ import { sameProps, sameFacts } from '../../lib/sameProps';
 import { ASIDE_COMMAND } from '../AskAside';
 import type { ToolsHandle } from '../ComposerTools';
 import { PlaceFoot } from '../PlacePicker';
-import { Loading } from '../common';
+import { Loading, useApp } from '../common';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Tip } from '../ui/tooltip';
@@ -149,6 +149,7 @@ function ControlRow({
   project,
 }: Readonly<ToolbarProps>) {
   const { session, newTask, subagent, locked } = task;
+  const { openModels } = useApp();
   const settledRow = locked && !subagent;
   const settingsLocked = !!busy || locked;
   return (
@@ -195,9 +196,11 @@ function ControlRow({
             />
           )}
           {settings.hiddenModel && (
-            <span className="min-w-0 shrink truncate text-caption text-muted @max-xl/toolbar:hidden">
-              Hidden in Settings
-            </span>
+            <Tip label="This thread keeps it. Opens Settings, where you can show it in the menus again.">
+              <Button variant="link" className="min-w-0 shrink @max-xl/toolbar:hidden" onClick={openModels}>
+                <span className="truncate">You hid this model</span>
+              </Button>
+            </Tip>
           )}
           <SettingsMenu
             task={task}
