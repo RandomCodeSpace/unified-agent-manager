@@ -105,7 +105,7 @@ export function InlinePicker({
                 aria-label={item.label}
                 className={cn(
                   rowClass,
-                  'min-h-[30px] cursor-default outline-hidden pointer-coarse:min-h-11 [&_svg]:size-4',
+                  'min-h-[30px] cursor-default outline-none pointer-coarse:min-h-11 [&_svg]:size-4',
                   // The highlighted row takes the row fill (`aria-selected`); its secondary text lifts a step so it stays readable on it.
                   i === highlighted && '[&_.text-faint]:text-muted [&_.text-muted]:text-body',
                   // Dimmed like a disabled menu item; the note under the rows gives the reason.

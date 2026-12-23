@@ -21,7 +21,7 @@ export const corner = {
 
 /** Counter at the top right of a sidebar icon. The caller supplies its status colour. */
 export const iconBadgeClass =
-  'absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-meta font-semibold text-on-primary tabular-nums ring-2 ring-rail';
+  'absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-meta font-semibold text-on-primary tabular-nums ring-2 ring-rail forced-edge';
 
 /**
  * One row of a list outside a popup (a Thread row, a todo, a reference, a listbox option): the tonal ramp of
@@ -29,7 +29,7 @@ export const iconBadgeClass =
  * `fill-hover`, a press `fill-strong`, the chosen row (`aria-selected`, `aria-pressed`, `aria-current`,
  * `data-selected`) the resting `fill` under the tonal highlight. Fills switch at once; nothing transitions.
  */
-export const rowClass = `relative flex w-full min-w-0 items-center gap-2 ${corner.md} px-2 py-1 text-left text-ui text-body select-none hover:bg-fill-hover hover:text-ink active:bg-fill-strong data-highlighted:bg-fill-hover data-highlighted:text-ink aria-selected:bg-fill aria-selected:text-ink aria-selected:shadow-highlight-tonal aria-pressed:bg-fill aria-pressed:text-ink aria-pressed:shadow-highlight-tonal aria-[current=true]:bg-fill aria-[current=true]:text-ink aria-[current=true]:shadow-highlight-tonal data-selected:bg-fill data-selected:text-ink data-selected:shadow-highlight-tonal disabled:pointer-events-none disabled:opacity-45 data-disabled:opacity-45 [&_svg]:shrink-0`;
+export const rowClass = `relative flex w-full min-w-0 items-center gap-2 ${corner.md} px-2 py-1 text-left text-ui text-body select-none hover:bg-fill-hover hover:text-ink active:bg-fill-strong data-highlighted:bg-fill-hover data-highlighted:text-ink aria-selected:bg-fill aria-selected:text-ink aria-selected:shadow-highlight-tonal aria-pressed:bg-fill aria-pressed:text-ink aria-pressed:shadow-highlight-tonal aria-[current=true]:bg-fill aria-[current=true]:text-ink aria-[current=true]:shadow-highlight-tonal data-selected:bg-fill data-selected:text-ink data-selected:shadow-highlight-tonal disabled:pointer-events-none disabled:opacity-45 data-disabled:opacity-45 [&_svg]:shrink-0 data-highlighted:forced-chosen aria-selected:forced-chosen aria-pressed:forced-chosen aria-[current=true]:forced-chosen data-selected:forced-chosen`;
 
 /**
  * DESIGN.md buttons (Tactile): 8px continuous rectangles at every size, `ui` 13/500. Primary is the `accent-fill`
@@ -46,7 +46,7 @@ export const rowClass = `relative flex w-full min-w-0 items-center gap-2 ${corne
 const pressIcon = 'not-aria-disabled:active:scale-[0.92]';
 
 export const buttonVariants = cva(
-  `relative inline-flex shrink-0 items-center justify-center gap-1.5 ${corner.sm} whitespace-nowrap text-ui font-medium select-none transition-[scale] duration-(--spring-fast) ease-spring not-aria-disabled:active:scale-[0.97] active:duration-75 active:ease-app after:absolute after:content-[''] disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0`,
+  `relative inline-flex shrink-0 items-center justify-center gap-1.5 ${corner.sm} whitespace-nowrap text-ui font-medium select-none transition-[scale] duration-(--spring-fast) ease-spring not-aria-disabled:active:scale-[0.97] active:duration-75 active:ease-app after:absolute after:content-[''] disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0 forced-edge aria-pressed:forced-chosen`,
   {
     variants: {
       variant: {

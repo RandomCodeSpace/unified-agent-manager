@@ -188,6 +188,7 @@ export function StateLabel({
           rung === 'now' &&
           !bare && [chipVariants({ tone: 'attention' }), '-my-0.5 gap-1 rounded-full font-medium'],
         filled && '-my-0.5 h-5 gap-1 rounded-full bg-attention-fill px-1.5 font-medium text-on-attention-fill',
+        filled && 'forced-edge',
         !filled && (rung === 'live' || rung === 'bad' || rung === 'done') && tone,
         rung === 'off' && 'text-muted',
         fresh && 'font-medium',
@@ -321,7 +322,12 @@ export function Dot({ tone, className }: Readonly<{ tone: Tone; className?: stri
     <span
       aria-hidden="true"
       data-tone={tone}
-      className={cn('inline-block size-2 shrink-0 rounded-full', TONE_BG[tone], className)}
+      className={cn(
+        'inline-block size-2 shrink-0 rounded-full',
+        TONE_BG[tone],
+        'forced-colors:bg-[CanvasText]',
+        className,
+      )}
     />
   );
 }

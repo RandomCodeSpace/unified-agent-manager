@@ -59,7 +59,7 @@ export function Segmented({
       aria-invalid={invalid || undefined}
       style={vars}
       className={cn(
-        'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well pointer-coarse:h-11',
+        'group/seg relative isolate grid h-7 shrink-0 auto-cols-fr grid-flow-col bg-fill p-0.5 shadow-well forced-edge pointer-coarse:h-11',
         corner.sm,
         className,
       )}
@@ -68,7 +68,7 @@ export function Segmented({
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-4px)/var(--seg-n))] translate-x-[calc(100%*var(--seg-i))] bg-raised shadow-thumb transition-[translate,scale] duration-(--spring-base) ease-spring group-[:active:not([data-disabled])]/seg:scale-95 in-data-[theme=dark]:bg-fill-press',
+          'pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-4px)/var(--seg-n))] translate-x-[calc(100%*var(--seg-i))] bg-raised shadow-thumb transition-[translate,scale] duration-(--spring-base) ease-spring group-[:active:not([data-disabled])]/seg:scale-95 in-data-[theme=dark]:bg-fill-press forced-chosen',
           corner.xs,
         )}
       />

@@ -634,6 +634,52 @@
   background: linear-gradient(to bottom, transparent, var(--color-hairline-strong) 18%, var(--color-hairline-strong) 82%, transparent);
 }
 
+/* Forced colours (Windows High Contrast) drop every fill, shadow and gradient, which are the only edges here. There a
+   control draws a system edge (`forced-edge`), and what is chosen or highlighted a thick one in the selection colour
+   (`forced-chosen`). Both are outlines inside the box, so nothing moves; a chosen control in focus shows both rings as one. */
+@utility forced-edge {
+  @media (forced-colors: active) {
+    &:not(:focus-visible) {
+      outline: var(--forced-edge, 1px) solid ButtonBorder;
+      outline-offset: -1px;
+    }
+    &:is(:disabled, [data-disabled], [aria-disabled='true']) {
+      outline-color: GrayText;
+      color: GrayText;
+      opacity: 1 !important;
+    }
+  }
+}
+@utility forced-chosen {
+  @media (forced-colors: active) {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+    &:focus-visible {
+      outline-width: 5px;
+    }
+  }
+}
+@media (forced-colors: active) {
+  :root {
+    --color-focus: Highlight;
+  }
+  /* Every focused control draws its ring, also a text field, which elsewhere has the caret alone. */
+  :focus-visible {
+    outline-style: solid;
+  }
+  .fade-rule,
+  .fade-rule-y {
+    background: CanvasText;
+  }
+  /* Forced colours paint a transparent border, so every tab would carry the chosen one's line. */
+  [role='tab'] {
+    border-color: Canvas;
+  }
+  [role='tab'][data-active] {
+    border-color: Highlight;
+  }
+}
+
 @layer components {
   /* Isolate each turn's layout & style recalc during transcript scrolling, and clamp dirty-rects on bounded chrome & indicators. */
   [data-reply] {

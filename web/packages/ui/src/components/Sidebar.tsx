@@ -351,7 +351,7 @@ export function SidebarToggle({
           {count > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums pointer-coarse:top-0.5 pointer-coarse:right-0.5"
+              className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention-fill px-1 text-meta font-semibold text-on-attention-fill tabular-nums forced-edge pointer-coarse:top-0.5 pointer-coarse:right-0.5"
             >
               {count}
             </span>
@@ -2298,7 +2298,7 @@ export const Sidebar = memo(function Sidebar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={searchKeys}
-            className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted"
+            className="h-11 min-w-0 w-full bg-transparent text-ui text-ink outline-none placeholder:text-muted forced-edge"
           />
         </div>
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the rows are buttons; this relays arrow keys and closes the search once one opens its Thread. */}

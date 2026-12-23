@@ -193,4 +193,5 @@ Use **Backups** to make, download and restore backups of UAM's data; see
 ## This browser
 
 Use **Appearance & alerts** to set notifications, theme and motion separately
-on each browser.
+on each browser. With Windows High Contrast on, the page takes the system's
+colours: each control has an outline, and what is chosen a thick one.
