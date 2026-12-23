@@ -10,12 +10,22 @@ const link = (path: unknown, search: unknown = '', hash: unknown = '') => ({ pat
 test('a link opens only a file of the same folder, with its own parameters and not those of the route', () => {
   expect(linkedPage(PUBLISHED, link('details.html', '?id=3', '#top'))).toBe(`${PUBLISHED}details.html?id=3#top`);
   expect(linkedPage(PUBLISHED, link('sub/../a%20b.html'))).toBe(`${PUBLISHED}a%20b.html`);
-  expect(linkedPage(PUBLISHED, link('data.csv', '?download=1&specs=1&id=3'))).toBe(`${PUBLISHED}data.csv?id=3`);
+  expect(linkedPage(PUBLISHED, link('data.csv', '?download=1&id=3&project=blue'))).toBe(
+    `${PUBLISHED}data.csv?id=3&project=blue`,
+  );
   const file = '/api/sessions/task/files/view/report/index.html';
   expect(linkedPage(file, link('report/details.html'))).toBe('/api/sessions/task/files/view/report/details.html');
   expect(linkedPage(`${file}?specs=1`, link('report/b.html', '?id=3'))).toBe(
     '/api/sessions/task/files/view/report/b.html?id=3&specs=1',
   );
+  // A page names no other Project, and one of another Project stays there.
+  expect(linkedPage(file, link('report/b.html', '?id=3&download=1&specs=1&project=other'))).toBe(
+    '/api/sessions/task/files/view/report/b.html?id=3',
+  );
+  for (const search of ['', '?project=other', '?project=other&project=third'])
+    expect(linkedPage(`${file}?project=shop`, link('report/b.html', search)), search).toBe(
+      '/api/sessions/task/files/view/report/b.html?project=shop',
+    );
   for (const path of ['../2/', '..\\2\\', '%2e%2e/2/', '../../../../../../settings', '../'])
     expect(linkedPage(PUBLISHED, link(path)), path).toBeNull();
   // The folder's own address stands before the path, so no path names another host or scheme.

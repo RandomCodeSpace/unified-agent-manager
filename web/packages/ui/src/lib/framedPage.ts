@@ -12,7 +12,8 @@ function isPrivate(path: string) {
 /**
  * The address of a file that the page at `url` links to, or null when the link does not stay in the page's folder or
  * names a private file.
- * The page chooses the parameters that its own script reads, never those of the route.
+ * The page chooses the parameters that its own script reads, never those of the route: a file of another Project stays
+ * in that Project, and the service opens it alone.
  */
 export function linkedPage(url: string, link: { path?: unknown; search?: unknown; hash?: unknown }): string | null {
   const from = new URL(url, location.origin);
@@ -26,8 +27,11 @@ export function linkedPage(url: string, link: { path?: unknown; search?: unknown
   } catch {
     return null; // No path that the service can read.
   }
-  next.searchParams.delete('download');
-  next.searchParams.delete('specs');
-  if (from.searchParams.has('specs')) next.searchParams.set('specs', '1');
+  // The route of a published page reads only the first of these.
+  for (const name of folder.includes('/files/view/') ? ['download', 'specs', 'project'] : ['download']) {
+    const own = from.searchParams.get(name);
+    if (own === null) next.searchParams.delete(name);
+    else next.searchParams.set(name, own);
+  }
   return next.pathname + next.search + next.hash;
 }
