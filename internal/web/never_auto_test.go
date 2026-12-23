@@ -997,15 +997,18 @@ func TestNeverAutomaticInTheFoldersACommandStandsIn(t *testing.T) {
 			}
 		}
 	}()
-	select {
-	case <-done:
-	case <-time.After(30 * time.Second):
-		// Opening the pipe's other end lets the check go on.
-		if f, err := os.OpenFile(pipe, os.O_RDWR, 0); err == nil {
-			defer func() { _ = f.Close() }()
+	for {
+		select {
+		case <-done:
+			return
+		case <-time.After(10 * time.Millisecond):
 		}
-		<-done
-		t.Fatal("a wildcard over a pipe held the check")
+		// The pipe's other end opens only when the check stands at this one,
+		// however long the check takes. It also lets the check go on.
+		if f, err := os.OpenFile(pipe, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = f.Close()
+			t.Error("a wildcard over a pipe held the check")
+		}
 	}
 }
 
