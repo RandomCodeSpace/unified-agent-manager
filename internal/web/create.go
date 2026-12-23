@@ -223,7 +223,7 @@ func (m *Manager) createChecked(req CreateRequest, prov agentapi.Provider, workd
 	var place *store.WebPlace
 	undoPlace := func() {}
 	if req.samePlace != nil {
-		release, err := m.keepWorktree(m.ctx, project.Dir, req.samePlace)
+		release, err := m.keepWorktree(m.ctx, project, req.sameWorkdir, req.samePlace)
 		if err != nil {
 			return SessionSummary{}, err
 		}

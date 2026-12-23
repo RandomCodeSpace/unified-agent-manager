@@ -61,19 +61,19 @@ type checkResult struct {
 
 func (r checkResult) passed() bool { return r.exit == 0 && !r.timedOut }
 
-// cleanCheckCommand checks a Project's check command and returns it trimmed;
-// "" uses the one found in the Thread's folder.
-func cleanCheckCommand(raw string) (string, error) {
+// cleanCommand checks a command the owner set for a Project, its check or
+// setup command by field, and returns it trimmed.
+func cleanCommand(field, raw string) (string, error) {
 	command := strings.TrimSpace(raw)
 	if len(command) > maxCheckCommandBytes || strings.ContainsRune(command, '`') || strings.ContainsFunc(command, unicode.IsControl) {
-		return "", newError(http.StatusBadRequest, "check_command must be one line of at most %d bytes, without backticks", maxCheckCommandBytes)
+		return "", newError(http.StatusBadRequest, "%s must be one line of at most %d bytes, without backticks", field, maxCheckCommandBytes)
 	}
 	return command, nil
 }
 
-// loadedCheckCommand is a stored check command, or "" when it is invalid.
-func loadedCheckCommand(stored string) string {
-	command, err := cleanCheckCommand(stored)
+// loadedCommand is a stored check or setup command, or "" when it is invalid.
+func loadedCommand(stored string) string {
+	command, err := cleanCommand("command", stored)
 	if err != nil {
 		return ""
 	}
@@ -343,19 +343,19 @@ func shortDuration(d time.Duration) string {
 	return fmt.Sprintf("%dm %ds", secs/60, secs%60)
 }
 
-// runCheckCommand runs command in a shell in dir, in its own process group
-// with no input and without uam's own environment, until it exits or ctx
-// ends; the group goes with it.
-func runCheckCommand(ctx context.Context, dir, command string) checkResult {
+// runCheckCommand runs command, a check or a worktree's setup, in a shell in
+// dir, in its own process group with no input and without uam's own
+// environment but env, until it exits or ctx ends; the group goes with it.
+func runCheckCommand(ctx context.Context, dir, command string, env ...string) checkResult {
 	res := checkResult{exit: -1}
 	shell, err := terminalShell()
 	if err != nil {
-		res.output = "uam found no shell to run the check: " + err.Error()
+		res.output = "uam found no shell to run it: " + err.Error()
 		return res
 	}
-	c := exec.CommandContext(ctx, shell, "-c", command) // #nosec G204 G702 -- the check command the owner set or uam found in the Project's files, run because the owner turned the check gate on.
+	c := exec.CommandContext(ctx, shell, "-c", command) // #nosec G204 G702 -- the setup command the owner set, or the check command they set or uam found in the Project's files, run because they turned the check gate on.
 	c.Dir = dir
-	c.Env = chartEnv()
+	c.Env = append(chartEnv(), env...)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = time.Second

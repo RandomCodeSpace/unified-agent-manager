@@ -338,11 +338,11 @@ func TestCheckGateFailureCountsStampedTests(t *testing.T) {
 
 func TestCleanCheckCommand(t *testing.T) {
 	t.Parallel()
-	if got, err := cleanCheckCommand("  make check  "); err != nil || got != "make check" {
+	if got, err := cleanCommand("check_command", "  make check  "); err != nil || got != "make check" {
 		t.Fatalf("= %q, %v", got, err)
 	}
 	for _, bad := range []string{"make `x`", "a\nb", strings.Repeat("x", maxCheckCommandBytes+1)} {
-		if _, err := cleanCheckCommand(bad); err == nil {
+		if _, err := cleanCommand("check_command", bad); err == nil {
 			t.Fatalf("%q was taken", bad)
 		}
 	}

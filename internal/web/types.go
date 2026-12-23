@@ -158,6 +158,9 @@ type Project struct {
 	// CheckCommand is the owner's check command for the check gate
 	// (check_gate.go); "" uses the one found in the Thread's folder.
 	CheckCommand string `json:"check_command,omitempty"`
+	// SetupCommand is the owner's command to set up each new worktree
+	// (worktree_setup.go); "" runs none.
+	SetupCommand string `json:"setup_command,omitempty"`
 	// Scratch marks No Project (scratch.go): each Thread gets a folder of
 	// its own under Dir and is deleted when that folder is.
 	Scratch bool `json:"scratch,omitempty"`
@@ -703,6 +706,10 @@ type SessionSummary struct {
 	// a prompt may be sent with compact_first; omitted while that is not on
 	// offer (compactFirstFrom).
 	CompactFirstAt time.Time `json:"compact_first_at,omitzero"`
+	// SetupStartedAt is when the Project's setup command started in the
+	// Thread's new worktree, while it runs: the Thread is starting, and its
+	// first prompt waits in the queue (worktree_setup.go). Not persisted.
+	SetupStartedAt time.Time `json:"setup_started_at,omitzero"`
 	// StopReason says why the last turn was cancelled, while the Task is:
 	// owner (Stop), time_limit (a routine's), credit_limit (autopilot's),
 	// budget (the Thread's), remote (a remote command) or mcp (an MCP server). Omitted otherwise,
@@ -958,6 +965,8 @@ type QueuedPrompt struct {
 	step *specStep
 	// spec is the spec step uam sends by itself (spec_auto.go).
 	spec *specQueued
+	// routine is turnInput.routine; not saved.
+	routine bool
 }
 
 // PromptRequest is the POST /api/sessions/{id}/prompt body.

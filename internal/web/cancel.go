@@ -169,6 +169,11 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		m.mu.Unlock()
 		return false, newError(http.StatusConflict, "this provider does not support cancelling a turn")
 	}
+	setup := s.setup != nil
+	if setup {
+		m.stopSetupLocked(s)
+		state = s.state()
+	}
 	if w := s.wrap; w != nil && by == stopOwner && !w.done {
 		// The owner's Stop ends the wrap-up: no prompt, uam's facts only.
 		w.stop, w.stopWhy = true, "you stopped the wrap-up"
@@ -201,7 +206,7 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 	// A prompt that waits for its compaction is work to stop: the queue it
 	// waits in is paused below, and it keeps its words.
 	compactFirst := len(s.queue) > 0 && s.queue[0].CompactFirst && !s.queuePaused
-	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !compactFirst {
+	if !foreground && len(agents)+len(shells) == 0 && !stopCreator && !compactFirst && !setup {
 		m.mu.Unlock()
 		return false, nil
 	}

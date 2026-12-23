@@ -195,7 +195,8 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	// another, cannot compact first: only one a quiet Thread would send at
 	// once does. It waits in the queue, saved, while the drain compacts.
 	in.compactFirst = in.compactFirst && !busy(state) && (!s.compacting || s.conv == nil) && s.queueSending == nil && len(s.queue) == 0
-	willQueue := held || in.compactFirst || behind || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
+	settingUp := s.setup != nil && in.command == ""
+	willQueue := held || in.compactFirst || behind || settingUp || mode == ModeQueue && (turnRunning(state) || s.queueSending != nil || (len(s.queue) > 0 && !s.queuePaused))
 	current := PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}
 	selection := current
 	if in.command == "" {
@@ -248,15 +249,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 			m.count("prompt_queued")
 		}
 		m.countLargeText(in.text, uploads)
-		sub, err := m.enqueueLocked(s, in, uploads, reqID)
-		m.mu.Unlock()
-		if err == nil {
-			err = m.saveQueued(s, reqID)
-		}
-		if err != nil {
-			return Submission{}, err
-		}
-		return sub, nil
+		return m.queuePromptLocked(s, in, uploads, reqID)
 	case mode == ModeSteer && turnRunning(state):
 		m.mu.Unlock()
 		m.count("prompt_steered")
@@ -273,7 +266,28 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		in.settings = nil
 	}
 	m.countLargeText(in.text, uploads)
-	return m.send(s, in, reqID)
+	sub, err = m.send(s, in, reqID)
+	if errors.Is(err, errSettingUp) && in.command == "" {
+		// The first prompt in a new worktree waits in the queue for its setup.
+		in.settings = &selection
+		m.mu.Lock()
+		return m.queuePromptLocked(s, in, uploads, reqID)
+	}
+	return sub, err
+}
+
+// queuePromptLocked queues in and saves the queue. The caller holds s.op and mu,
+// which it releases.
+func (m *Manager) queuePromptLocked(s *webSession, in turnInput, uploads []*upload, reqID string) (Submission, error) {
+	sub, err := m.enqueueLocked(s, in, uploads, reqID)
+	m.mu.Unlock()
+	if err == nil {
+		err = m.saveQueued(s, reqID)
+	}
+	if err != nil {
+		return Submission{}, err
+	}
+	return sub, nil
 }
 
 // send starts a turn with in. The caller holds s.op. An error means nothing
@@ -403,6 +417,12 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if s.ownerStop > in.stopMark {
 		m.mu.Unlock()
 		return Submission{}, errStoppedFirst
+	}
+	// The first prompt in a new worktree waits for its setup. A continuation
+	// or a spec step uam sends by itself follows a turn that ran there.
+	if in.resume == nil && in.spec == nil && !in.wrap && m.startSetupLocked(s) {
+		m.mu.Unlock()
+		return Submission{}, errSettingUp
 	}
 	// A spec step uam queued by itself goes only while nothing took over
 	// during the open or the git wait, and after whatever else is queued.

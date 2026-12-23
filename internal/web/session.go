@@ -400,6 +400,9 @@ type webSession struct {
 	// it sent back since the owner's last message (check_gate.go).
 	gate       *checkGateRun
 	gateRounds int
+	// setup is the setup command running in the Thread's new worktree
+	// (worktree_setup.go); the Thread is starting while it does.
+	setup *worktreeSetup
 	// retry is the pending continuation of the failed turn, retryTimer
 	// sends it, and retries counts those sent in a row (failure_retry.go).
 	retry      *FailureRetry
@@ -681,10 +684,11 @@ func (s *webSession) pendingKinds() (permissions, questions int) {
 	return permissions, questions
 }
 
-// state derives the reported state: opening wins, then pending permission,
-// then pending question, then the turn/lifecycle state.
+// state derives the reported state: opening or setting up the worktree wins,
+// then pending permission, then pending question, then the turn/lifecycle
+// state.
 func (s *webSession) state() string {
-	if s.opening != nil {
+	if s.opening != nil || s.setup != nil {
 		return StateStarting
 	}
 	permissions, questions := s.pendingKinds()

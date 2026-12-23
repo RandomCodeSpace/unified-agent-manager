@@ -133,7 +133,7 @@ func TestSettleKeepsAWorktreeWithIgnoredFiles(t *testing.T) {
 	}
 	waitUntil(t, "regenerable-only worktree removed", func() bool { return worktreeGone(clean.Worktree.Path) })
 	// What settling runs, called here so the refusal does not depend on timing.
-	if err := removeWorktree(t.Context(), kept.Worktree.Path, kept.Worktree.Branch, false); err == nil || !strings.Contains(err.Error(), "2 ignored files or folders would be lost") {
+	if err := removeWorktree(t.Context(), kept.Worktree.Path, kept.Worktree.Branch, false, nil); err == nil || !strings.Contains(err.Error(), "2 ignored files or folders would be lost") {
 		t.Fatalf("unforced removal = %v", err)
 	}
 	for _, name := range []string{".env", "out/report.csv"} {
@@ -391,7 +391,7 @@ func TestAWorktreeOffItsBranchIsKept(t *testing.T) {
 				t.Fatal(err)
 			}
 			// What settling runs, called here so the refusal does not depend on timing.
-			refused("removal on settling", removeWorktree(t.Context(), path, branch, false))
+			refused("removal on settling", removeWorktree(t.Context(), path, branch, false, nil))
 			// Taking the lock waits for the settle's own removal to finish.
 			ts.m.worktrees.ops.Lock()
 			ts.m.worktrees.ops.Unlock() //nolint:staticcheck // SA2001: the empty section is the wait
@@ -587,7 +587,7 @@ func TestRemoveWorktreeWhileRerunIsOpening(t *testing.T) {
 	ts.m.mu.Lock()
 	place := s.clonedPlace()
 	ts.m.mu.Unlock()
-	release, err := ts.m.keepWorktree(t.Context(), repo, place)
+	release, err := ts.m.keepWorktree(t.Context(), Project{ID: sum.ProjectID, Dir: repo}, sum.Workdir, place)
 	noErr(t, err)
 	defer release()
 	assertRemovalBusy(t, ts.m, place.Worktree)
