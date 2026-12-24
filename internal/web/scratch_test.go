@@ -362,6 +362,25 @@ func TestNoProjectGitStopsAtTheConfigFolder(t *testing.T) {
 	}
 }
 
+func TestGitCeilingIsForFoldersInARoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scratch")
+	scratchRoots.Store(root, struct{}{})
+	t.Cleanup(func() { scratchRoots.Delete(root) })
+	t.Setenv("GIT_CEILING_DIRECTORIES", "/kept")
+	want := "GIT_CEILING_DIRECTORIES=" + filepath.Dir(root) + ":/kept"
+	for dir, in := range map[string]bool{
+		root:                              true,
+		filepath.Join(root, "a", "b"):     true,
+		root + "-other":                   false,
+		filepath.Dir(root):                false,
+		filepath.Join(root, "..", "else"): false,
+	} {
+		if got := gitCeiling(dir); in != slices.Equal(got, []string{want}) || !in && got != nil {
+			t.Errorf("%s: %q", dir, got)
+		}
+	}
+}
+
 func TestNoProjectLostRecordKeepsItsThreads(t *testing.T) {
 	t.Parallel()
 	prov := agenttest.NewProvider("fake", allCaps)

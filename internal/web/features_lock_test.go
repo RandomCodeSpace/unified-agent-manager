@@ -1,3 +1,7 @@
+//go:build !race
+
+// These tests read the source, so the race detector has nothing to find in them. It only makes them slow.
+
 package web
 
 import (

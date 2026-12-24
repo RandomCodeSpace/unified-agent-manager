@@ -272,12 +272,15 @@ func (p *paced) connect(page, id string) (cut func()) {
 }
 
 // run lets d pass, with the passes of the loops in it, and returns the
-// questions with their time since the start of it.
+// questions with their time since the start of it. The pass over all Threads
+// starts git for each one. The service makes it every minute, and run only every
+// five: nothing changes a repository while run goes on.
 func (p *paced) run(d time.Duration) []string {
 	p.t.Helper()
 	start := p.clock()
 	for end := start.Add(d); p.clock().Before(end); p.ticks++ {
-		p.m.gitLabPass(p.t.Context(), p.ticks%6 == 0)
+		since := p.clock().Sub(start)
+		p.m.gitLabPass(p.t.Context(), since%(5*time.Minute) == 0)
 		if p.ticks%6 == 0 {
 			p.m.gitHubTick(p.t.Context(), p.ticks/6+1)
 		}
