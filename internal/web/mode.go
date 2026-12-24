@@ -133,18 +133,12 @@ func (m *Manager) syncAssisted(provider string) {
 // calls preToolUse made ask.
 // It reports whether it claimed ix, which it also does until it is known
 // whether the Ship allows it: then it runs again.
-func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) bool {
+func (m *Manager) autoAllowLocked(s *webSession, ix *interaction) (claimed bool) {
 	ix.Hold = ""
 	if !m.autoAnswerableLocked(s, ix) {
 		return false
 	}
-	claimed, gate := m.decideLocked(s, ix)
-	if gate != "" {
-		id, request, mode := s.id, ix.ID, string(s.mode)
-		m.logLocked(func() {
-			log.Info("permission request", "session", id, "request", request, "mode", mode, "gate", gate, "allowed", claimed)
-		})
-	}
+	claimed, ix.gate = m.decideLocked(s, ix)
 	return claimed
 }
 
@@ -157,7 +151,7 @@ func (m *Manager) decideLocked(s *webSession, ix *interaction) (claimed bool, ga
 		if shipped = m.shipAllowsLocked(s, ix); ix.judged() {
 			return true, ""
 		} else if !shipped {
-			return false, "owner"
+			return false, "the mode leaves it to the owner"
 		}
 	} else {
 		ix.ship = nil // its verdict no longer decides
@@ -227,7 +221,7 @@ func (m *Manager) allowOnceLocked(s *webSession, ix *interaction, decision strin
 		defer log.Recover("automatic approval", &m.mu)
 		defer m.wg.Done()
 		if _, err := m.respond(s, ix, conv, id, answer); err != nil {
-			log.Warn("web automatic approval failed", "session", s.id, "interaction", id, "error", err)
+			log.Warn("web automatic approval failed", "thread", s.id, "request", id, "error", err)
 			var failure *Error
 			if retried || !errors.As(err, &failure) || failure.Status != http.StatusBadGateway {
 				return
@@ -435,7 +429,7 @@ func (m *Manager) assistedModeFailed(s *webSession, conv agentapi.Conversation, 
 	case !uncertain, errors.Is(readErr, agentapi.ErrClosed):
 		// Unchanged, or the next open applies the recorded mode.
 	case readErr != nil:
-		log.Warn("web permission mode read-back failed", "session", s.id, "error", readErr)
+		log.Warn("web permission mode read-back failed", "thread", s.id, "error", readErr)
 		s.modeUnknown = true
 	default:
 		// The runtime's mode is known again; when it is the one asked for,
@@ -478,7 +472,7 @@ func setAssistedPermissions(ctx context.Context, id string, conv agentapi.Conver
 	case errors.Is(err, agentapi.ErrUnsupported):
 		return false, newError(http.StatusConflict, "this runtime does not support assisted permissions")
 	default:
-		log.Warn("web permission mode change failed", "session", id, "error", err)
+		log.Warn("web permission mode change failed", "thread", id, "error", err)
 		return true, newError(http.StatusBadGateway, "could not change the permission mode: %s", shortError(err))
 	}
 }

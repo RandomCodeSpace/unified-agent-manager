@@ -873,7 +873,7 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 	defer m.worktrees.ops.Unlock()
 	if info, err := lstatInParent(path); err != nil || !info.IsDir() {
 		if !errors.Is(err, fs.ErrNotExist) {
-			log.Info("worktree and branch kept", "session", put.log.TaskID, "why", "its folder cannot be read")
+			m.logThread(put.log.TaskID, "worktree and branch kept", "reason", "its folder cannot be read")
 			return true
 		}
 		m.mu.Lock()
@@ -900,10 +900,11 @@ func (m *Manager) removeThreadWorktree(put threadPutAway) bool {
 		return true
 	}
 	removed.ProjectID, removed.TaskID, removed.Thread = put.log.ProjectID, put.log.TaskID, put.log.Thread
+	m.logThread(removed.TaskID, "worktree removed", "path", path, "reason", "the thread is put away")
 	removed.BranchRemoved = proof.tip != "" && m.takeMergedBranch(repo, branch, proof) ||
 		put.deleted && m.removeThreadBranch(put.dir, path, branch)
 	if !removed.BranchRemoved {
-		log.Info("branch kept", "session", put.log.TaskID, "branch", branch, "why", cmp.Or(proof.kept, "it is needed, or git refused"))
+		m.logThread(put.log.TaskID, "branch kept", "branch", branch, "reason", cmp.Or(proof.kept, "it is needed, or git refused"))
 	}
 	m.logRemoved(removed)
 	return true
@@ -1111,10 +1112,11 @@ func (m *Manager) restoreWorktree(ctx context.Context, s *webSession) error {
 	m.mu.Unlock()
 	made, err := m.recreateWorktree(ctx, dir, path, branch, existing, removed, into)
 	if err != nil {
-		log.Warn("web thread worktree not recreated", "session", s.id, "path", path, "error", err)
+		log.Warn("web thread worktree not recreated", "thread", s.id, "path", path, "error", err)
 		return fmt.Errorf("%w: %w", errNoWorktree, err)
 	}
 	if made {
+		m.logThread(s.id, "worktree made again", "path", path, "branch", branch)
 		// A new checkout: what the first one was given went with it.
 		m.prepareWorktree(ctx, Project{ID: project, Dir: dir}, workdir, place)
 		m.mu.Lock()
@@ -1201,7 +1203,6 @@ func (m *Manager) recreateWorktree(ctx context.Context, dir, path, branch string
 	if branched {
 		m.recordBranch(repo.common, branch)
 	}
-	log.Info("web thread worktree recreated", "path", path, "branch", branch)
 	return true, nil
 }
 
@@ -1254,6 +1255,7 @@ func (m *Manager) keepWorktree(ctx context.Context, project Project, workdir str
 		return nil, err
 	}
 	if made {
+		log.Info("worktree made again", "project", project.ID, "path", path, "branch", place.Branch)
 		m.prepareWorktree(ctx, project, workdir, place)
 	}
 	return release, nil
@@ -1301,7 +1303,7 @@ func (m *Manager) RemoveWorktree(ctx context.Context, path string, force bool) e
 	for _, s := range users {
 		if s.conv != nil {
 			before := m.summaryLocked(s)
-			convs = append(convs, m.suspendLocked(s, false))
+			convs = append(convs, m.suspendLocked(s, false, "the owner removes the worktree"))
 			m.changedLocked(s, before)
 		}
 	}

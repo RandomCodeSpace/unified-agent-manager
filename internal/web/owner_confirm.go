@@ -87,6 +87,7 @@ func (m *Manager) askIf(ctx context.Context, taskID, prefix string, ix agentapi.
 func (m *Manager) answerOwnLocked(s *webSession, ix *interaction, answer agentapi.Answer) agentapi.Interaction {
 	before := m.summaryLocked(s)
 	ix.State, ix.Resolution = resolution(ix.Interaction, answer)
+	m.logAnsweredLocked(s, ix, "owner")
 	ix.reply <- answer
 	ix.reply = nil
 	m.publishInteractionLocked(s, ix)

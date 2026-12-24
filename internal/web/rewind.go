@@ -488,11 +488,11 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 		}
 		m.mu.Unlock()
 		if saveErr := m.flush(); saveErr != nil {
-			log.Warn("release refused rewind receipt failed", "session", id, "error", saveErr)
+			log.Warn("release refused rewind receipt failed", "thread", id, "error", saveErr)
 		}
 		return RewindReceipt{}, rewindReadError(err)
 	default:
-		log.Warn("native rewind result is unknown", "session", id, "error", err)
+		log.Warn("native rewind result is unknown", "thread", id, "error", err)
 	}
 	truncated := err == nil && (result.Outcome == "success" || result.Outcome == "checkpoint-cleanup-failed" || result.Outcome == "snapshot-prune-failed")
 	// The prune must not run while a flush appends the records it removes.
@@ -524,7 +524,7 @@ func (m *Manager) Rewind(id string, req RewindRequest) (RewindReceipt, error) {
 		m.rereadRewound(s, closeConv)
 	}
 	if err := m.flush(); err != nil {
-		log.Warn("persist rewind result failed", "session", id, "error", err)
+		log.Warn("persist rewind result failed", "thread", id, "error", err)
 	}
 	return out, nil
 }
@@ -574,7 +574,7 @@ func (m *Manager) pruneRewoundLocked(s *webSession, discarded []string) {
 func (m *Manager) resetRewoundLocked(s *webSession) agentapi.Conversation {
 	var conv agentapi.Conversation
 	if s.conv != nil {
-		conv = m.suspendLocked(s, false)
+		conv = m.suspendLocked(s, false, "the conversation is rewound")
 	}
 	m.cancelRetryLocked(s, false)
 	m.cancelHistoryLocked(s)
@@ -698,7 +698,7 @@ func (m *Manager) ReleaseRewind(id, requestID string) (RewindReceipt, error) {
 	m.mu.Unlock()
 	m.rereadRewound(s, conv)
 	if err := m.flush(); err != nil {
-		log.Warn("persist released rewind failed", "session", id, "error", err)
+		log.Warn("persist released rewind failed", "thread", id, "error", err)
 	}
 	return out, nil
 }

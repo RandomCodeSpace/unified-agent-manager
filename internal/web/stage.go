@@ -7,6 +7,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // Settle marks an active Task complete and closes its conversation. It is
@@ -81,11 +82,16 @@ func (m *Manager) setPinned(id string, pinned bool) (SessionSummary, error) {
 // moveStage moves a Task from one of the stages in from to stage to. Leaving
 // the active stage closes the conversation. Holding s.op keeps prompts, drains
 // and opens out while the preconditions are checked.
-func (m *Manager) moveStage(id, to string, from ...string) (SessionSummary, error) {
+func (m *Manager) moveStage(id, to string, from ...string) (_ SessionSummary, err error) {
 	s, err := m.lookup(id)
 	if err != nil {
 		return SessionSummary{}, err
 	}
+	defer func() {
+		if err != nil {
+			m.logThread(id, "thread stage not changed", "stage", stageName(to), "reason", feature.Reason(err))
+		}
+	}()
 	s.op.Lock()
 	defer s.op.Unlock()
 	m.mu.Lock()
@@ -105,14 +111,14 @@ func (m *Manager) moveStage(id, to string, from ...string) (SessionSummary, erro
 		m.mu.Unlock()
 		return SessionSummary{}, err
 	}
+	m.logThread(id, "thread stage changed", "stage", stageName(to), "by", "owner")
 	m.mu.Unlock()
 	if conv != nil {
 		m.closeConversation(conv)
 	}
 	if err := m.flush(); err != nil {
-		log.Warn("persist web task stage failed", "session", id, "error", err)
+		log.Warn("persist web task stage failed", "thread", id, "error", err)
 	}
-	log.Info("web task stage changed", "session", id, "stage", stageName(to))
 	return m.Summary(id)
 }
 
@@ -134,7 +140,7 @@ func (m *Manager) restageLocked(s *webSession, to, by string) (agentapi.Conversa
 			return nil, newError(http.StatusConflict, "the thread is compacting its conversation; wait for it to finish")
 		}
 		if s.conv != nil {
-			conv = m.disconnectLocked(s)
+			conv = m.disconnectLocked(s, "the thread is put away")
 		}
 	}
 	now := m.now()

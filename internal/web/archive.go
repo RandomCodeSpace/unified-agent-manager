@@ -218,7 +218,7 @@ func (m *Manager) archiveFailure(r *archiveRead, err error) error {
 	if errors.As(err, &webErr) {
 		return err
 	}
-	log.Warn("read web task record window failed", "session", r.s.id, "error", err)
+	log.Warn("read web task record window failed", "thread", r.s.id, "error", err)
 	return newError(http.StatusServiceUnavailable, "could not read the recorded transcript: %s", shortError(err))
 }
 
@@ -587,7 +587,7 @@ func (m *Manager) readSubagents(r *subagentRead) (*archiveWindow, error) {
 		if errors.As(err, &webErr) {
 			return nil, err
 		}
-		log.Warn("read web task subagents failed", "session", r.s.id, "error", err)
+		log.Warn("read web task subagents failed", "thread", r.s.id, "error", err)
 		return nil, newError(http.StatusServiceUnavailable, "could not read the recorded subagents: %s", shortError(err))
 	}
 	w := &archiveWindow{key: r.key(), subagents: make([]agentapi.Subagent, len(h.Subagents)), index: make(map[string]int, len(h.Subagents)), start: h.Start}

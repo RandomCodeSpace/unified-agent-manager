@@ -161,7 +161,7 @@ func (m *Manager) appendTurnTodos(k keptTodos) {
 		}
 	}
 	if err != nil {
-		log.Warn("keep the turn's todo list failed", "session", k.s.id, "error", err)
+		log.Warn("keep the turn's todo list failed", "thread", k.s.id, "error", err)
 	}
 	m.mu.Lock()
 	// Only flush, one at a time, takes from the queue's front.

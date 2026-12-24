@@ -226,7 +226,7 @@ func unitQuote(s string, command bool) (string, error) {
 // did not write is there. Failures are logged only: the service already runs.
 func installBootService(exe string, opts webOptions) {
 	if err := refreshBootService(exe, opts); err != nil {
-		log.Warn("boot service", "err", err)
+		log.Warn("boot service", "error", err)
 	}
 }
 
@@ -254,7 +254,7 @@ func refreshBootService(exe string, opts webOptions) error {
 		return err
 	}
 	if err := writeBootEnv(); err != nil {
-		log.Warn("boot service environment file", "err", err)
+		log.Warn("boot service environment file", "error", err)
 	}
 	changed := string(old) != unit
 	if changed {
@@ -265,7 +265,7 @@ func refreshBootService(exe string, opts webOptions) error {
 			return err
 		}
 		if _, err := bootRun(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
-			log.Warn("boot service daemon-reload", "err", err)
+			log.Warn("boot service daemon-reload", "error", err)
 		}
 	}
 	if _, err := bootRun(ctx, "systemctl", "--user", "enable", bootUnitName); err != nil {
@@ -274,7 +274,7 @@ func refreshBootService(exe string, opts webOptions) error {
 	// Without lingering the manager, and the unit with it, starts at login.
 	when, atBoot := "at boot", ""
 	if _, err := bootRun(ctx, "loginctl", "--no-ask-password", "enable-linger"); err != nil {
-		log.Info("boot service: loginctl enable-linger refused; it starts at login", "err", err)
+		log.Info("boot service: loginctl enable-linger refused; it starts at login", "error", err)
 		when, atBoot = "at your next login, not at boot", "To start it at boot, an administrator runs: "+lingerCommand()+"\n"
 	}
 	if changed {

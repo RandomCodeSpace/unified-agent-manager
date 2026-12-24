@@ -54,7 +54,7 @@ func (m *Manager) utilityModelLocked(provider string) string {
 		}
 		m.utilityWhy[provider] = why
 		if why != "" {
-			log.Info("background AI model", "provider", provider, "model", model, "why", why)
+			log.Info("background AI model", "provider", provider, "model", model, "reason", why)
 		}
 	}
 	return model
@@ -344,7 +344,7 @@ func (m *Manager) startTitleLocked(s *webSession, plan *titlePlan, blobs []agent
 	}
 	req := agentapi.TitleRequest{Workdir: m.titleWorkdirLocked(s), Text: clip(plan.text), Reply: clip(reply)}
 	if req.Text == "" && req.Reply == "" && !slices.ContainsFunc(plan.models, func(c titleCandidate) bool { return c.images }) {
-		log.Info("task title not generated; the first message and reply had no text", "session", s.id)
+		log.Info("task title not generated; the first message and reply had no text", "thread", s.id)
 		return
 	}
 	call := UtilityCall{Purpose: purposeTitle, Provider: s.provider, TaskID: s.id, ProjectID: s.projectID}
@@ -480,12 +480,12 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 	s.titling = false
 	switch {
 	case title == "":
-		log.Info("the thread keeps its title", "session", s.id)
+		log.Info("the thread keeps its title", "thread", s.id)
 	case s.renames != renames:
-		log.Info("task renamed while its title was generated; the name stays", "session", s.id)
+		log.Info("task renamed while its title was generated; the name stays", "thread", s.id)
 		title = ""
 	case stillOK != nil && !stillOK():
-		log.Info("the thread changed while its title was generated; the title stays", "session", s.id)
+		log.Info("the thread changed while its title was generated; the title stays", "thread", s.id)
 		title = ""
 	default:
 		// A first message is titled only without a name, and Rename counts
@@ -500,17 +500,17 @@ func (m *Manager) title(s *webSession, titler agentapi.Titler, models []titleCan
 		return
 	}
 	if conv == nil {
-		log.Info("task titled; its conversation closed before the provider could take the title", "session", s.id, "model", req.Model)
+		log.Info("task titled; its conversation closed before the provider could take the title", "thread", s.id, "model", req.Model)
 		return
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, controlTimeout)
 	err := conv.SetTitle(ctx, title)
 	cancel()
 	if err != nil {
-		log.Info("task titled; the provider kept its own title", "session", s.id, "model", req.Model, "error", err)
+		log.Info("task titled; the provider kept its own title", "thread", s.id, "model", req.Model, "error", err)
 		return
 	}
-	log.Info("task titled", "session", s.id, "model", req.Model)
+	log.Info("task titled", "thread", s.id, "model", req.Model)
 }
 
 // generateTitle asks each model in turn, as Utility calls within one
@@ -541,7 +541,7 @@ func (m *Manager) generateTitle(id, provider string, titler agentapi.Titler, mod
 		if rejected := (*rejectedTitle)(nil); errors.As(err, &rejected) && attempt.Err() == nil {
 			// Asked for 2 to 6 words, a model often gives 8; told why, it
 			// usually keeps to the rules.
-			log.Info("task title rejected; asking again", "session", id, "model", req.Model, "error", err)
+			log.Info("task title rejected; asking again", "thread", id, "model", req.Model, "error", err)
 			call.Retry, req.Rejected = true, rejected.feedback()
 			title, err = m.askTitle(attempt, titler, call, req, last)
 		}
@@ -549,7 +549,7 @@ func (m *Manager) generateTitle(id, provider string, titler agentapi.Titler, mod
 		if err == nil {
 			return title, c.model
 		}
-		log.Info("task title not generated", "session", id, "model", req.Model, "error", err)
+		log.Info("task title not generated", "thread", id, "model", req.Model, "error", err)
 		var e *Error
 		if errors.As(err, &e) && e.Code == codeUtilityPaused || ctx.Err() != nil {
 			break

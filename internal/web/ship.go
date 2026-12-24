@@ -163,6 +163,7 @@ func (m *Manager) setShipLocked(s *webSession, state, reason string) {
 	}
 	if s.ship.State != state || s.ship.Reason != reason {
 		s.ship.State, s.ship.Reason, s.ship.StateAt = state, reason, m.now()
+		m.logShipLocked(s)
 	}
 }
 
@@ -370,7 +371,7 @@ func (m *Manager) shipAccepting(ctx context.Context, id string, merge bool, acce
 	}
 	m.ciForget(dir)
 	m.count("ships")
-	log.Info("ship started", "session", id, "branch", branch, "base", base, "merge", merge, "asked", ship.Prompt != "")
+	m.logThread(id, "ship started", "branch", branch, "base", base, "merge", merge, "asked", ship.Prompt != "")
 	m.wakeShips()
 	return m.Summary(id)
 }
@@ -599,6 +600,7 @@ func (m *Manager) dropShipClickLocked(s *webSession) {
 func (m *Manager) dropShipLocked(s *webSession) {
 	s.endShipReview()
 	if s.shipping() {
+		m.logThread(s.id, "ship stopped", "state", s.ship.State)
 		s.shipDropped = s.ship.Prompt
 		if q := s.queueSending; q != nil && s.ships(q.RequestID) {
 			s.shipDropped = q.RequestID
@@ -696,6 +698,7 @@ func (m *Manager) updateShip(id string, was *store.WebShip, change func(*store.W
 	change(s.ship)
 	if s.ship.State != old.State || s.ship.Reason != old.Reason {
 		s.ship.StateAt = m.now()
+		m.logShipLocked(s)
 	}
 	*was = *cloneShip(s.ship)
 	if !reflect.DeepEqual(old, s.ship) {
@@ -770,7 +773,7 @@ func (m *Manager) shipRead(id string, ship *store.WebShip, at time.Time, err err
 	if err == nil {
 		return
 	}
-	log.Debug("ship: request not read", "session", id, "error", err)
+	log.Debug("ship: request not read", "thread", id, "error", err)
 	if failed >= shipReadTries {
 		m.shipNeedsYou(id, ship, "the request could not be read: "+shortError(err))
 	}
@@ -1348,7 +1351,7 @@ func (m *Manager) shipBringUpToDate(ctx context.Context, id string, ship *store.
 	} else {
 		_, err = m.runGlab(ctx, at.dir, req.glabEnv, "mr", "rebase", req.number, "--repo", req.repo)
 	}
-	log.Info("ship: branch updated from its base", "session", id, "request", req.ref, "error", err)
+	m.logThread(id, "ship: branch updated from its base", "merge_request", req.ref, "error", err)
 	if err == nil {
 		m.shipUpdated(id, ship)
 		m.count("ship_updates")
@@ -1552,7 +1555,7 @@ func (m *Manager) shipMerge(ctx context.Context, id string, ship *store.WebShip,
 		return nil
 	}
 	mergeErr := m.mergeRequest(ctx, at.dir, at.github, req)
-	log.Info("ship: merge", "session", id, "request", req.ref, "error", mergeErr)
+	m.logThread(id, "ship: merge", "merge_request", req.ref, "error", mergeErr)
 	v, err := m.readShip(ctx, at, req.number)
 	switch {
 	case err == nil && v.state != "open":
@@ -1599,7 +1602,7 @@ func (m *Manager) shipEnded(ctx context.Context, id string, ship *store.WebShip,
 	if merged {
 		text = fmt.Sprintf("%s is merged into %s.", upperFirst(ship.Ref), v.base)
 		if err := fetchBranch(ctx, at.dir, v.base); err != nil {
-			log.Warn("ship: the merged branch was not fetched", "session", id, "error", err)
+			log.Warn("ship: the merged branch was not fetched", "thread", id, "error", err)
 		}
 		m.count("ships_merged")
 	}
@@ -1624,7 +1627,7 @@ func (m *Manager) shipEnded(ctx context.Context, id string, ship *store.WebShip,
 	}
 	m.changedLocked(s, before)
 	m.mu.Unlock()
-	log.Info("ship ended", "session", id, "request", ship.Ref, "state", v.state)
+	m.logThread(id, "ship ended", "merge_request", ship.Ref, "state", v.state)
 	if merged {
 		m.askAbout(ctx, at.dir, ship.Branch)
 		m.settleLanded()

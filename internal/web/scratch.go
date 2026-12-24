@@ -192,7 +192,7 @@ func (m *Manager) sweepScratch() {
 			continue
 		}
 		if err := m.deleteTask(t.id, true); err != nil {
-			log.Debug("no project thread kept for now", "session", t.id, "error", err)
+			log.Debug("no project thread kept for now", "thread", t.id, "error", err)
 		}
 	}
 }

@@ -43,7 +43,7 @@ func (m *Manager) Rename(id, name string) (SessionSummary, error) {
 	err = conv.SetTitle(ctx, shown)
 	cancel()
 	if err != nil {
-		log.Info("task renamed; the provider kept its own title", "session", id, "error", err)
+		log.Info("task renamed; the provider kept its own title", "thread", id, "error", err)
 	}
 	return sum, nil
 }

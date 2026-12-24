@@ -164,7 +164,7 @@ func (m *Manager) removeLandedBranches() {
 		folders := removableFolders(m.allWorktreeDirs(m.ctx))
 		for _, b := range branches {
 			if why := m.removeMergedWork(repo.gitRepo, b, def, folders); why != "" {
-				log.Debug("branch kept", "branch", b.name, "why", why) // each hour
+				log.Debug("branch kept", "branch", b.name, "reason", why) // each hour
 			}
 		}
 	}
@@ -180,7 +180,7 @@ func (m *Manager) removeLandedBranch(dir, branch string) {
 	branches, _, _ := m.uamBranches(m.ctx, repo)
 	if i := slices.IndexFunc(branches, func(b uamBranch) bool { return b.name == branch }); i >= 0 {
 		if why := m.removeMergedWork(repo, branches[i], readDefaultBranch(m.ctx, repo.top), removableFolders(m.allWorktreeDirs(m.ctx))); why != "" {
-			log.Info("branch kept", "branch", branch, "why", why)
+			log.Info("branch kept", "branch", branch, "reason", why)
 		}
 	}
 }
@@ -305,6 +305,7 @@ func (m *Manager) removeMergedWork(repo *gitRepo, b uamBranch, def string, folde
 	}
 	removed.BranchRemoved = m.takeMergedBranch(repo, b.name, work.proof)
 	if work.path != "" {
+		m.logThread(removed.TaskID, "worktree removed", "path", work.path, "reason", "its work is merged")
 		m.logRemoved(removed)
 	}
 	return ""
@@ -352,14 +353,13 @@ func (m *Manager) takeWorktree(path, branch string, own *store.WebPlace) (remove
 	m.mu.Unlock()
 	if inUse || slices.ContainsFunc(m.homeDirs(), func(dir string) bool { return withinDir(real, dir) }) {
 		// Reopened meanwhile, or another Thread runs there.
-		log.Info("worktree kept", "session", removed.TaskID, "branch", branch, "why", "a thread, a command or a project uses it")
+		m.logThread(removed.TaskID, "worktree kept", "branch", branch, "reason", "a thread, a command or a project uses it")
 		return removed, false
 	}
 	if err := removeWorktree(m.ctx, path, branch, false, prepared); err != nil {
-		log.Info("worktree kept", "path", path, "error", err)
+		m.logThread(removed.TaskID, "worktree kept", "path", path, "error", err)
 		return removed, false
 	}
-	log.Info("worktree removed", "path", path)
 	m.mu.Lock()
 	m.forgetWorktreeLocked(path, base)
 	m.mu.Unlock()

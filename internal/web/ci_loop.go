@@ -149,7 +149,7 @@ func (m *Manager) queueCIRound(id string, f ciFailure) bool {
 func (m *Manager) queueRoundLocked(s *webSession, key, counter string, compose func(round int) (text string, note store.TurnCI, state, reason string)) bool {
 	reqID, err := newUUID()
 	if err != nil {
-		log.Warn("generate a round's request id", "session", s.id, "error", err)
+		log.Warn("generate a round's request id", "thread", s.id, "error", err)
 		return false
 	}
 	before := m.summaryLocked(s)
@@ -167,6 +167,7 @@ func (m *Manager) queueRoundLocked(s *webSession, key, counter string, compose f
 	}
 	s.queue = append(s.queue, QueuedPrompt{RequestID: ciRequestPrefix + reqID, Text: text, QueuedAt: m.now(),
 		Settings: PromptSettings{Model: s.model, Effort: s.effort, ContextSize: cmp.Or(s.contextSize, "default")}, CI: &note})
+	m.logThread(s.id, "message queued", "request", ciRequestPrefix+reqID, "by", "ci", "round", s.ciLoop.Rounds)
 	s.queueChanged = true
 	m.persistLocked(s)
 	m.changedLocked(s, before)
@@ -404,7 +405,7 @@ func (m *Manager) gitHubCIRound(ctx context.Context, id, dir string) {
 		return
 	}
 	if _, err = m.gitHubFailedRuns(ctx, id, dir, repo, branch, sha); err != nil {
-		log.Debug("ci loop: runs not read", "session", id, "error", err)
+		log.Debug("ci loop: runs not read", "thread", id, "error", err)
 	}
 }
 

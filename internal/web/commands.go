@@ -25,14 +25,21 @@ func (m *Manager) executeCommand(s *webSession, req CommandRequest) (Submission,
 }
 
 // executeCommandLocked is executeCommand for a caller that holds s.op.
-func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMark uint64) (Submission, error) {
+func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMark uint64) (sub Submission, err error) {
 	back := m.awaitConfirmed(s)
 	m.mu.Lock()
 	if sub, ok := s.findRequest(req.RequestID); ok {
+		m.logThread(s.id, "command came again", "request", req.RequestID, "status", sub.Status)
 		m.mu.Unlock()
 		return sub, nil
 	}
-	err := s.readOnlyLocked()
+	logged := false // send logs what it is given
+	defer func() {
+		if !logged {
+			m.logCommand(s.id, req.RequestID, sub, err)
+		}
+	}()
+	err = s.readOnlyLocked()
 	if err == nil && (back || s.uncheckedLocked()) {
 		err = errMessageWaits
 	}
@@ -81,7 +88,9 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 		if err := m.commandBudget(s, nil); err != nil {
 			return Submission{}, err
 		}
-		return m.send(s, turnInput{text: req.Arguments, command: req.Name, files: req.Files, attachments: req.Attachments, stopMark: stopMark}, req.RequestID)
+		sub, err = m.send(s, turnInput{text: req.Arguments, command: req.Name, files: req.Files, attachments: req.Attachments, stopMark: stopMark}, req.RequestID)
+		logged = err == nil
+		return sub, err
 	}
 	commands, err := m.listCommands(conv)
 	if err != nil {
@@ -204,7 +213,7 @@ func (m *Manager) executeCommandLocked(s *webSession, req CommandRequest, stopMa
 		// The reply carries the same cleaned result as the saved and broadcast one.
 		result = cleanCommandResult(*result)
 	}
-	sub := Submission{RequestID: req.RequestID, Status: SubmissionAccepted, Time: m.now(), CommandResult: result}
+	sub = Submission{RequestID: req.RequestID, Status: SubmissionAccepted, Time: m.now(), CommandResult: result}
 	if err != nil {
 		sub.Status, sub.Error = SubmissionRejected, shortError(err)
 		if errors.Is(err, agentapi.ErrSubmissionUncertain) {

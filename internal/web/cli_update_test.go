@@ -461,7 +461,7 @@ func TestCLIRestartWaitsForAnOpeningTask(t *testing.T) {
 	// Closed as an idle close does, it opens again as the restart runs.
 	m.mu.Lock()
 	s := m.sessions[sum.ID]
-	conv := m.suspendLocked(s, false)
+	conv := m.suspendLocked(s, false, "test")
 	m.mu.Unlock()
 	m.closeConversation(conv)
 	var once sync.Once

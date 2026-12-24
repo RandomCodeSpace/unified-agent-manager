@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // An interruptedTurn belongs to a single startup. A fresh continuation goes
@@ -269,13 +270,50 @@ func (m *Manager) resumesLocked(s *webSession) bool {
 	return m.settings.resumes(s) || s.shipping()
 }
 
+// notResumedLocked is why a start does not continue s, which did prior as uam
+// ended, "" when it does. The caller holds mu.
+func (m *Manager) notResumedLocked(s *webSession, prior string) string {
+	switch {
+	case !m.resumesLocked(s):
+		return "the settings do not continue it"
+	case !turnRunning(prior) && prior != resumeBackground:
+		return "no turn ran"
+	case s.budget.WrapUp:
+		return "its budget is reached"
+	case prior == StateAwaitingAnswer && s.reasked:
+		return "its question was asked again once already"
+	}
+	return ""
+}
+
 // The caller holds m.mu. Recheck after a slow provider open or git write.
-func (m *Manager) canResumeLocked(r *interruptedTurn) bool {
+func (m *Manager) canResumeLocked(r *interruptedTurn) bool { return m.resumeHeldLocked(r) == "" }
+
+// resumeHeldLocked is why r may not be continued now, "" when it may. The caller
+// holds mu.
+func (m *Manager) resumeHeldLocked(r *interruptedTurn) string {
 	s := r.s
-	return m.resumesLocked(s) && !m.closed && !s.removed && s.stage == StageActive &&
-		s.state() == StateInterrupted && s.turnSeq == r.seq && s.convID != "" &&
-		s.routineID == "" && s.ownerStop == 0 && !s.budget.Reached && s.wrap == nil &&
-		m.uamSendGuardLocked(s) == nil
+	switch {
+	case !m.resumesLocked(s):
+		return "the settings do not continue it"
+	case m.closed:
+		return "UAM stops"
+	case s.removed:
+		return "the thread is deleted"
+	case s.stage != StageActive:
+		return "the thread is put away"
+	case s.state() != StateInterrupted || s.turnSeq != r.seq:
+		return "the thread went on without it"
+	case s.convID == "":
+		return "the thread has no conversation"
+	case s.routineID != "":
+		return "a routine started the thread"
+	case s.ownerStop != 0:
+		return "the owner stopped the thread"
+	case s.budget.Reached || s.wrap != nil:
+		return "its budget is reached"
+	}
+	return feature.Reason(m.uamSendGuardLocked(s))
 }
 
 // errUncertainSend refuses a turn uam would send by itself while the last
@@ -346,6 +384,9 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 	}()
 	m.mu.Lock()
 	ok := m.resumableLocked(&r)
+	if !ok {
+		m.logThread(s.id, "turn not resumed", "reason", cmp.Or(m.resumeHeldLocked(&r), "its message is back in the queue, and no other work stopped"))
+	}
 	if !ok || r.sentLeads() {
 		m.mu.Unlock()
 		if ok {
@@ -366,7 +407,7 @@ func (m *Manager) sendContinuation(r interruptedTurn) {
 		sub, err = m.send(s, turnInput{text: r.prompt(), resume: &r}, id)
 	}
 	if err != nil || sub.Status != SubmissionAccepted {
-		log.Warn("could not resume interrupted turn", "session", s.id, "status", sub.Status, "error", err)
+		log.Warn("could not resume interrupted turn", "thread", s.id, "status", sub.Status, "reason", feature.Reason(err), "error", err)
 		if opened {
 			m.mu.Lock()
 			defer m.mu.Unlock()

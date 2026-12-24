@@ -535,7 +535,7 @@ func (m *Manager) checkRoutines() {
 	rs.mu.Unlock()
 	for _, id := range slices.Sorted(maps.Keys(cancels)) {
 		if _, err := m.cancelBecause(id, stopTimeLimit, cancels[id]); err != nil {
-			log.Warn("cancel a routine run over its time limit failed", "session", id, "error", err)
+			log.Warn("cancel a routine run over its time limit failed", "thread", id, "error", err)
 		}
 	}
 	for _, start := range starts {

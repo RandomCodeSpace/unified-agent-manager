@@ -446,14 +446,14 @@ func (m *Manager) copyUploads(source, branch *webSession) {
 		return
 	}
 	if err := privateDirs(m.uploadRoot(), to); err != nil {
-		log.Warn("copy branch attachments failed", "session", branch.id, "error", err)
+		log.Warn("copy branch attachments failed", "thread", branch.id, "error", err)
 		return
 	}
 	copied := map[string]*upload{}
 	for i := range kept {
 		u := &kept[i]
 		if err := copyUpload(from, to, u); err != nil {
-			log.Warn("copy branch attachment failed", "session", branch.id, "error", err)
+			log.Warn("copy branch attachment failed", "thread", branch.id, "error", err)
 			continue
 		}
 		copied[u.ID] = u

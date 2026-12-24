@@ -147,7 +147,7 @@ func (m *Manager) SetAgent(id, agent string) (SessionSummary, error) {
 		case errors.Is(err, agentapi.ErrAgentUnavailable):
 			return SessionSummary{}, newError(http.StatusConflict, "%s", shortError(err))
 		default:
-			log.Warn("web agent selection failed", "session", id, "error", err)
+			log.Warn("web agent selection failed", "thread", id, "error", err)
 			return SessionSummary{}, newError(http.StatusBadGateway, "could not change the custom agent: %s", shortError(err))
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // unsentDetail explains an interrupted state whose message never started its
@@ -141,7 +142,8 @@ func (m *Manager) resend(r interruptedTurn) {
 	m.mu.Lock()
 	m.awaitQueueLocked(s)
 	if !m.canResumeLocked(&r) || !r.sentLeads() {
-		m.mu.Unlock() // the owner was here first
+		m.logThread(s.id, "turn not resumed", "reason", "the owner was here first")
+		m.mu.Unlock()
 		return
 	}
 	before := m.summaryLocked(s)
@@ -171,7 +173,7 @@ func (m *Manager) resend(r interruptedTurn) {
 	before = m.summaryLocked(s)
 	m.backInQueueLocked(s, p)
 	m.changedLocked(s, before)
-	log.Warn("could not send a message a stop kept from the agent", "session", s.id, "status", sub.Status, "error", err)
+	log.Warn("could not send a message a stop kept from the agent", "thread", s.id, "request", p.RequestID, "status", sub.Status, "reason", feature.Reason(err), "error", err)
 }
 
 // checkSent decides, once and soon after the start, what became of s's
@@ -199,7 +201,7 @@ func (m *Manager) checkSent(s *webSession, p *sentPrompt) {
 	if err != nil {
 		// Without a record nothing arrived, unless uam knew there was one.
 		known = errors.Is(err, agentapi.ErrConversationNotFound) && p.After == ""
-		log.Warn("read the record of a message cut on its way failed", "session", s.id, "error", err)
+		log.Warn("read the record of a message cut on its way failed", "thread", s.id, "error", err)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -231,7 +233,7 @@ func (m *Manager) confirmSentLocked(s *webSession, found, known bool) {
 		m.backInQueueLocked(s, p)
 	}
 	m.persistLocked(s)
-	log.Info("message uam was sending as it stopped", "session", s.id, "arrived", found, "checked", known)
+	m.logThread(s.id, "message UAM was sending as it stopped", "request", p.RequestID, "arrived", found, "checked", known)
 }
 
 // backInQueueLocked puts p, which the agent does not have as far as uam

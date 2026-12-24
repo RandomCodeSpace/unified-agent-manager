@@ -77,7 +77,7 @@ func (m *Manager) preToolUse(ctx context.Context, s *webSession, use agentapi.To
 	}
 	if out.Deny != "" {
 		m.count("tool_refusals")
-		log.Info("tool call refused before a permission request", "session", s.id, "call", use.ToolCallID)
+		log.Info("tool call refused before a permission request", "thread", s.id, "call", use.ToolCallID)
 	}
 	return out
 }

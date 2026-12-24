@@ -136,7 +136,7 @@ func (c *conversation) readTodos(sess sdkSession) {
 		switch {
 		case c.closed:
 		case err != nil:
-			log.Debug("copilot todo read failed", "session", c.id, "error", errText(err))
+			log.Debug("copilot todo read failed", "conversation", c.id, "error", errText(err))
 			if t.table != nil {
 				t.table.Known = false
 				c.emitTodosLocked()

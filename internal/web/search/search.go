@@ -148,7 +148,7 @@ func (f *Feature) Find(ctx context.Context, q, conv string) (Results, error) {
 			return out, feature.Errorf(http.StatusGatewayTimeout, "the search took too long; try more specific words")
 		}
 		// The store is Copilot's own: a layout it changed reads as unavailable, not as a failure.
-		log.Warn("search in Copilot's session store failed", "err", err)
+		log.Warn("search in Copilot's session store failed", "error", err)
 		out.Reason = unavailable + "Copilot's session store could not be read."
 		return out, nil
 	}

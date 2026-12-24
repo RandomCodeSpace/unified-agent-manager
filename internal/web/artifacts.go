@@ -466,7 +466,7 @@ func (m *Manager) publish(ctx context.Context, taskID string, call agentapi.Host
 	m.mu.Unlock()
 	root := m.artifactRoot(taskID)
 	if err := os.MkdirAll(root, 0o700); err != nil {
-		log.Warn("make the artifacts directory failed", "session", taskID, "error", err)
+		log.Warn("make the artifacts directory failed", "thread", taskID, "error", err)
 		return "", errors.New("uam could not store the artifact; try again")
 	}
 	list := reconcileArtifacts(root)
@@ -524,7 +524,7 @@ func (m *Manager) publish(ctx context.Context, taskID string, call agentapi.Host
 		}
 		// The rename may have committed it before a later sync failed.
 		m.artifactsChanged(taskID, len(readArtifacts(root)))
-		log.Warn("store an artifact failed", "session", taskID, "error", err)
+		log.Warn("store an artifact failed", "thread", taskID, "error", err)
 		return "", errors.New("uam could not store the artifact; try again")
 	}
 	for _, v := range pruned {
@@ -648,7 +648,7 @@ func (m *Manager) DeleteArtifact(taskID, id string, version int) error {
 	// Also on failure: the metadata may have changed before a later step failed.
 	m.artifactsChanged(taskID, len(readArtifacts(root)))
 	if err != nil {
-		log.Warn("delete an artifact failed", "session", taskID, "error", err)
+		log.Warn("delete an artifact failed", "thread", taskID, "error", err)
 		return newError(http.StatusInternalServerError, "uam could not delete the artifact")
 	}
 	return nil

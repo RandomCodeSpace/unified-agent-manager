@@ -27,6 +27,8 @@ type Error struct {
 	Pending *GitPending
 	// Cause is the error behind the failure, for errors.Is; nil when none.
 	Cause error
+	// format is the message as the source has it, before Errorf filled it in.
+	format string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -44,7 +46,25 @@ type GitPending struct {
 
 // Errorf is an Error with a status and a message.
 func Errorf(status int, format string, args ...any) *Error {
-	return &Error{Status: status, Message: fmt.Sprintf(format, args...)}
+	return &Error{Status: status, Message: fmt.Sprintf(format, args...), format: format}
+}
+
+// Reason is why err refused something, for the log: its code, or its message
+// as the source has it. What the message was filled in with stays out: it can be
+// a name, a path or a program's own words.
+func Reason(err error) string {
+	var e *Error
+	switch {
+	case err == nil:
+		return ""
+	case !errors.As(err, &e):
+		return "internal error"
+	case e.Code != "":
+		return e.Code
+	case e.format != "" && e.format != "%s":
+		return e.format
+	}
+	return http.StatusText(e.Status)
 }
 
 // ErrShuttingDown refuses, or ends, what a service that stops does not do any

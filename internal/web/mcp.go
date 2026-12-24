@@ -183,7 +183,7 @@ func (m *Manager) ReconnectTaskMCP(id string) error {
 	}
 	if err == nil && s.conv != nil {
 		before := m.summaryLocked(s)
-		conv = m.disconnectLocked(s)
+		conv = m.disconnectLocked(s, "the MCP servers changed")
 		m.changedLocked(s, before)
 	}
 	m.mu.Unlock()
@@ -195,7 +195,7 @@ func (m *Manager) ReconnectTaskMCP(id string) error {
 		m.closeConversation(conv)
 	}
 	if err := m.flush(); err != nil {
-		log.Warn("persist reconnected web session failed", "session", id, "error", err)
+		log.Warn("persist reconnected web session failed", "thread", id, "error", err)
 	}
 	if agentErr != nil {
 		return newError(http.StatusConflict, "%s", shortError(agentErr))

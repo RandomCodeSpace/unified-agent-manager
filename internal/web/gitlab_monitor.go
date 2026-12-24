@@ -791,8 +791,13 @@ func (m *Manager) tidyGitLabCommits(ctx context.Context) {
 	m.reconcileGitLabCommits(ctx)
 	cfg, err := m.store.Load()
 	if err != nil {
-		log.Warn("GitLab monitor could not load the store", "error", err)
+		if m.causes.changed("GitLab store", err.Error()) {
+			log.Warn("GitLab monitor could not load the store", "error", err)
+		}
 		return
+	}
+	if m.causes.changed("GitLab store", "") {
+		log.Info("GitLab monitor loads the store again")
 	}
 	if len(staleGitLabCommits(&cfg)) > 0 {
 		if err := m.store.Update(func(cfg *store.Config) error {

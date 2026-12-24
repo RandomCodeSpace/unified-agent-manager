@@ -336,12 +336,12 @@ func (m *Manager) SuggestReplies(ctx context.Context, id string) (Suggestions, e
 	switch {
 	case err == nil:
 		m.suggestPauseLogged.Store(false)
-		log.Info("reply suggested", "session", id, "model", model.Model, "replies", len(replies))
+		log.Info("reply suggested", "thread", id, "model", model.Model, "replies", len(replies))
 	case paused && m.suggestPauseLogged.Swap(true):
-		log.Debug("no reply suggested", "session", id, "error", err)
+		log.Debug("no reply suggested", "thread", id, "error", err)
 	default:
 		m.suggestPauseLogged.Store(paused)
-		log.Info("no reply suggested", "session", id, "model", model.Model, "error", err)
+		log.Info("no reply suggested", "thread", id, "model", model.Model, "error", err)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -119,6 +119,10 @@ type Manager struct {
 	// persistMu too. It is taken before mu, never while holding it.
 	persistMu sync.Mutex
 	wake      chan struct{}
+	// threadLog writes the log's lines about the Threads, and causes keeps a
+	// job that repeats from logging one cause again and again (thread_log.go).
+	threadLog threadLog
+	causes    causes
 	// summaryJSON caches the snapshots' summary encodings (summary.go).
 	summaryJSON summaryJSON
 	// turnFiles caches the turn evidence's files (turn_evidence.go).
@@ -625,7 +629,11 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		// A question is asked again once: a startup after the re-ask leaves
 		// it waiting for the owner.
-		if m.resumesLocked(s) && (turnRunning(prior) || prior == resumeBackground) && !s.budget.WrapUp && (prior != StateAwaitingAnswer || !s.reasked) {
+		why := m.notResumedLocked(s, prior)
+		if s.base == StateInterrupted && prior != StateInterrupted {
+			m.logThread(s.id, "turn cut by the end of UAM", "state", prior, "resumes", why == "", "reason", why)
+		}
+		if why == "" {
 			r := interruptedTurn{s: s, state: prior, seq: s.turnSeq, work: work, sent: s.unconfirmed, queueOpen: rec.Web != nil && !rec.Web.QueueOpenAt.IsZero() && rec.Web.QueueOpenAt.Equal(rec.Web.UpdatedAt)}
 			resume = append(resume, r)
 			s.resuming = &r
@@ -879,6 +887,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 				// a limit (interruptedTurn.queueOpen).
 				s.queue[i].Waits = s.queue[i].Waits && !cut
 			}
+			m.logThread(s.id, "UAM stops while the thread works", "state", st, "resumes", m.resumesLocked(s))
 			// Before the conversations close: what the CLI records after it is this stop's doing.
 			s.interruptedAt = m.now()
 			m.cancelRetryLocked(s, false)
@@ -951,6 +960,7 @@ func (m *Manager) shutdown(ctx context.Context, mode shutdownMode) (bool, error)
 		firstErr = fmt.Errorf("persist web sessions: %w", err)
 	}
 	m.counts.close()
+	m.threadLog.flush(ctx)
 	return true, firstErr
 }
 

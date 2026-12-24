@@ -9,6 +9,7 @@ import (
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/feature"
 )
 
 // cancelledLocked remembers that reqID left the queue unsent, so a repeated
@@ -45,7 +46,12 @@ func (m *Manager) Cancel(id string) (SessionSummary, error) {
 // once their provider call returns. It does not wait for an agent that starts
 // for the Thread, or for a prompt with no turn yet: it ends that start, and
 // the prompt is held (stopStartLocked).
-func (m *Manager) cancelBecause(id, by, reason string) (SessionSummary, error) {
+func (m *Manager) cancelBecause(id, by, reason string) (_ SessionSummary, err error) {
+	defer func() {
+		if err != nil {
+			m.logThread(id, "stop failed", "by", by, "reason", feature.Reason(err))
+		}
+	}()
 	m.mu.Lock()
 	root := m.sessions[id]
 	if root == nil {
@@ -232,6 +238,7 @@ func (m *Manager) stopThread(s *webSession, by, reason string, stopCreator bool)
 		m.mu.Unlock()
 		return false, nil
 	}
+	m.logThread(s.id, "stop asked", "by", by, "state", state)
 	s.stopSeq++
 	s.stopReason, s.stopBy = reason, by
 	if by == stopOwner {
@@ -343,7 +350,7 @@ func (m *Manager) stopUninvitedLocked(s *webSession, own bool) {
 		defer log.Recover("stop uninvited turn", &m.mu)
 		if !own {
 			m.count("uninvited_turns_stopped")
-			log.Warn("web stops a turn the provider started in an owner-stopped thread", "session", s.id)
+			log.Warn("web stops a turn the provider started in an owner-stopped thread", "thread", s.id)
 		}
 		s.op.Lock()
 		defer s.op.Unlock()
@@ -361,7 +368,7 @@ func (m *Manager) stopUninvitedLocked(s *webSession, own bool) {
 			return
 		}
 		if err := m.stopForeground(conv); err != nil {
-			log.Warn("web could not stop a turn that started in an owner-stopped thread", "session", s.id, "error", err)
+			log.Warn("web could not stop a turn that started in an owner-stopped thread", "thread", s.id, "error", err)
 		}
 	}()
 }

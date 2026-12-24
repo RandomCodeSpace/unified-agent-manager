@@ -218,7 +218,7 @@ func (m *Manager) detectProjectBranchLink(ctx context.Context, id, dir string) {
 		return nil
 	}); err != nil {
 		if !errors.Is(err, errBranchLinkSet) {
-			log.Warn("web project: save detected branch link", "project", id, "err", err)
+			log.Warn("web project: save detected branch link", "project", id, "error", err)
 		}
 		return
 	}

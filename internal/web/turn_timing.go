@@ -59,6 +59,7 @@ func (m *Manager) observeTurnTimingLocked(s *webSession, state agentapi.TurnStat
 		}
 		s.turnTimings = append(s.turnTimings, timing)
 		s.activeTiming = len(s.turnTimings) - 1
+		m.logThread(s.id, "turn started", "turn", timing.ID, "by", startedBy(timing))
 		m.publishTurnTimingLocked(s, timing)
 		return nil
 	}
@@ -169,6 +170,7 @@ func (m *Manager) forgetTurnTimingLocked(s *webSession) {
 	timing.State = "unknown"
 	s.turnTimings[s.activeTiming] = timing
 	s.activeTiming = -1
+	m.logThread(s.id, "turn ended", "turn", timing.ID, "state", timing.State, "reason", "the history does not show its end")
 	m.publishTurnTimingLocked(s, timing)
 }
 

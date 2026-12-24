@@ -408,7 +408,7 @@ func (m *Manager) queueResumeLocked(r *interruptedTurn) {
 	s := r.s
 	id, err := newUUID()
 	if err != nil {
-		log.Warn("resume: generate request id", "session", s.id, "error", err)
+		log.Warn("resume: generate request id", "thread", s.id, "error", err)
 		s.resuming = nil
 		return
 	}

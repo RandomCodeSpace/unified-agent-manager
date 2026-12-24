@@ -66,7 +66,7 @@ func (m *Manager) reopenForPromptLocked(s *webSession) error {
 		return err
 	}
 	s.reopening = was
-	log.Info("web task stage changed", "session", s.id, "stage", stageName(StageActive), "by", "a prompt")
+	m.logThread(s.id, "thread stage changed", "stage", stageName(StageActive), "by", "a message")
 	return nil
 }
 
@@ -92,7 +92,7 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 	m.finishOpeningLocked(s)
 	var conv agentapi.Conversation
 	if s.conv != nil {
-		conv = m.disconnectLocked(s)
+		conv = m.disconnectLocked(s, "the message that reopened the thread was not taken")
 	}
 	s.starting = false
 	s.setBase(was.base, was.detail)
@@ -119,7 +119,7 @@ func (m *Manager) settleAgainLocked(s *webSession) agentapi.Conversation {
 	m.changedLocked(s, before)
 	s.sendUndone = false
 	m.endMessagesLocked(s, stageVerb(s.stage))
-	log.Info("web task stage changed", "session", s.id, "stage", stageName(StageSettled), "by", "a prompt that was not taken")
+	m.logThread(s.id, "thread stage changed", "stage", stageName(StageSettled), "by", "a message that was not taken")
 	return conv
 }
 
@@ -137,6 +137,6 @@ func (m *Manager) settleAgain(s *webSession) {
 		return
 	}
 	if err := m.flush(); err != nil {
-		log.Warn("persist web task stage failed", "session", s.id, "error", err)
+		log.Warn("persist web task stage failed", "thread", s.id, "error", err)
 	}
 }

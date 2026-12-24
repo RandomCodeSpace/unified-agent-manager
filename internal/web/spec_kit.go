@@ -171,7 +171,7 @@ func (m *Manager) specKitEndedLocked(s *webSession, id string, unwritten bool, s
 		return nil // removed meanwhile, or the next start does it
 	}
 	if err != nil {
-		log.Warn("spec kit not prepared", "session", s.id, "error", err)
+		log.Warn("spec kit not prepared", "thread", s.id, "error", err)
 		note := "UAM could not prepare Spec Kit, so your message waits in the queue. Resume the queue to try again."
 		if f := (*speckit.Failure)(nil); errors.As(err, &f) {
 			if strings.HasPrefix(f.Step, speckit.ExtensionStep) {
@@ -205,7 +205,7 @@ func (m *Manager) specKitEndedLocked(s *webSession, id string, unwritten bool, s
 		return nil
 	}
 	first := s.untitledFirstLocked()
-	conv := m.disconnectLocked(s)
+	conv := m.disconnectLocked(s, "Spec Kit is prepared")
 	if s.queuePaused = false; first {
 		s.truncated = false // the closed one had no message, so the next is the first
 	}

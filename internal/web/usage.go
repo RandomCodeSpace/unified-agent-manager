@@ -248,9 +248,14 @@ func (m *Manager) readQuotas(only string) {
 			continue // a read that began later already answered
 		}
 		if r.err != nil {
-			log.Warn("read web provider quota failed", "provider", name, "error", r.err)
+			if m.causes.changed("quota of "+name, r.err.Error()) {
+				log.Warn("read web provider quota failed", "provider", name, "error", r.err)
+			}
 			c.stale = true
 			continue
+		}
+		if m.causes.changed("quota of "+name, "") {
+			log.Info("web provider quota is read again", "provider", name)
 		}
 		*c = quotaCache{quotas: r.quotas, at: m.now(), from: started}
 	}

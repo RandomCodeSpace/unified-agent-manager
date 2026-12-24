@@ -149,6 +149,11 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 	switch {
 	case err == nil:
 		m.countAnswer(ix.Interaction, answer)
+		by := "owner"
+		if wasYolo {
+			by = ix.gate
+		}
+		defer func() { m.logAnsweredLocked(s, ix, by) }()
 		s.askedCalls = slices.DeleteFunc(s.askedCalls, func(id string) bool { return id != "" && id == ix.ToolCallID })
 		if ix.State == agentapi.InteractionPending {
 			ix.State, ix.Resolution = resolution(ix.Interaction, answer)
@@ -175,6 +180,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 		return agentapi.Interaction{}, newError(http.StatusGone, msgInteractionExpired)
 	default:
 		if wasYolo && ix.State == agentapi.InteractionPending {
+			ix.gate = "the automatic approval failed"
 			ix.Resolution = "Automatic approval failed. You can answer this request."
 			m.upsertItemLocked(s, agentapi.Item{ID: "auto-answer-" + ix.ID, Kind: agentapi.ItemNotice, Text: ix.Title + ": " + ix.Resolution, Time: m.now()}, true)
 			// The request is the owner's now: the creator hears of it.
@@ -182,7 +188,7 @@ func (m *Manager) respond(s *webSession, ix *interaction, conv agentapi.Conversa
 			m.publishInteractionLocked(s, ix)
 		}
 		m.changedLocked(s, before)
-		log.Warn("web interaction answer failed", "session", s.id, "error", err)
+		log.Warn("web interaction answer failed", "thread", s.id, "error", err)
 		return agentapi.Interaction{}, newError(http.StatusBadGateway, "answer failed: %s", shortError(err))
 	}
 }

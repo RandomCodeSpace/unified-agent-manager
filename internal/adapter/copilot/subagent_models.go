@@ -170,7 +170,7 @@ func (c *conversation) logNotice(text string) {
 	err := c.sess.Log(ctx, text)
 	cancel()
 	if err != nil {
-		log.Warn("persist notice failed", "session", c.id, "error", err)
+		log.Warn("persist notice failed", "conversation", c.id, "error", err)
 	}
 }
 

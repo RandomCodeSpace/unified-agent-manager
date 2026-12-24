@@ -103,38 +103,45 @@ func (m *Manager) stopMarkOf(s *webSession) uint64 {
 // ID returns the recorded outcome, or "queued" while the prompt waits in the
 // queue, without contacting the provider.
 func (m *Manager) Submit(id string, req PromptRequest) (Submission, error) {
-	if !validRequestID(req.RequestID) {
-		return Submission{}, newError(http.StatusBadRequest, msgRequestIDNotUUID)
+	s, err := m.checkPromptRequest(id, &req)
+	if err != nil {
+		m.logRefusedEarly(id, req.RequestID, err)
+		return Submission{}, err
 	}
-	mode := req.Mode
-	switch mode {
+	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specKit: req.SpecKit, reopen: req.Reopen}, req.RequestID, req.Mode)
+}
+
+// checkPromptRequest checks req for the Thread id, before its queue and its
+// agent matter, and fills in its mode.
+func (m *Manager) checkPromptRequest(id string, req *PromptRequest) (*webSession, error) {
+	if !validRequestID(req.RequestID) {
+		return nil, newError(http.StatusBadRequest, msgRequestIDNotUUID)
+	}
+	switch req.Mode {
 	case "":
-		mode = ModeSend
+		req.Mode = ModeSend
 	case ModeSend, ModeQueue, ModeSteer:
 	default:
-		return Submission{}, newError(http.StatusBadRequest, "mode must be send, queue or steer")
+		return nil, newError(http.StatusBadRequest, "mode must be send, queue or steer")
 	}
 	if strings.TrimSpace(req.Text) == "" {
 		if len(req.Files) == 0 && len(req.Attachments) == 0 {
-			return Submission{}, newError(http.StatusBadRequest, "prompt text, a file or an attachment is required")
+			return nil, newError(http.StatusBadRequest, "prompt text, a file or an attachment is required")
 		}
 		// A message of only files or uploads goes with no text, not blanks.
 		req.Text = ""
 	}
 	if err := m.checkSpecKit(req.SpecKit); err != nil {
-		return Submission{}, err
+		return nil, err
 	}
 	if specKitTooLong(req.Text, req.SpecKit) {
-		return Submission{}, newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
+		return nil, newError(http.StatusRequestEntityTooLarge, msgPromptTooLarge)
 	}
 	s, err := m.lookup(id)
 	if err != nil {
-		return Submission{}, err
+		return nil, err
 	}
-	if err := m.refuseSignedOut(s, req.Settings); err != nil {
-		return Submission{}, err
-	}
-	return m.submit(s, turnInput{text: req.Text, files: req.Files, attachments: req.Attachments, settings: req.Settings, owner: true, compactFirst: req.CompactFirst, specKit: req.SpecKit, reopen: req.Reopen}, req.RequestID, mode)
+	return s, m.refuseSignedOut(s, req.Settings)
 }
 
 var errTurnRunning = newError(http.StatusConflict, "a turn is already running in this session")
@@ -152,10 +159,18 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	}
 	s.op.Lock()
 	defer s.op.Unlock()
+	logged := false // send and steer log what they return no error for
+	defer func() {
+		if !logged {
+			m.logMessage(s, in, reqID, false, sub, err)
+		}
+	}()
 	back := m.awaitConfirmed(s)
 	m.mu.Lock()
 	m.awaitQueueLocked(s)
 	if sub, ok := s.findRequest(reqID); ok {
+		logged = true
+		m.logThread(s.id, "message came again", "request", reqID, "status", sub.Status)
 		m.mu.Unlock()
 		return sub, nil
 	}
@@ -296,7 +311,9 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 		m.mu.Unlock()
 		m.count("prompt_steered")
 		m.countLargeText(in.text, uploads)
-		return m.steer(s, conv, in, uploads, reqID)
+		sub, err = m.steer(s, conv, in, uploads, reqID)
+		logged = err == nil
+		return sub, err
 	case busy(state) || s.queueSending != nil:
 		m.mu.Unlock()
 		return Submission{}, errTurnRunning
@@ -312,6 +329,7 @@ func (m *Manager) submit(s *webSession, in turnInput, reqID, mode string) (sub S
 	}
 	m.countLargeText(in.text, uploads)
 	sub, err = m.send(s, in, reqID)
+	logged = err == nil
 	settingUp = errors.Is(err, errSettingUp) && in.command == ""
 	if settingUp || errors.Is(err, errStoppedFirst) && in.launch {
 		// The first prompt in a new worktree waits in the queue for its setup.
@@ -362,10 +380,18 @@ func (m *Manager) unsent(s *webSession, reqID, msg string) (Submission, error) {
 
 // send starts a turn with in. The caller holds s.op. An error means nothing
 // was sent and nothing was recorded; otherwise the outcome is recorded, and a
-// prompt that was not accepted pauses the queue.
-func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, error) {
+// prompt that was not accepted pauses the queue. The log has a line for a
+// recorded outcome; after an error the caller logs what becomes of the prompt.
+func (m *Manager) send(s *webSession, in turnInput, reqID string) (sub Submission, failed error) {
+	var refused error
+	defer func() {
+		if failed == nil {
+			m.logMessage(s, in, reqID, false, sub, refused)
+		}
+	}()
 	// refuse ends a prompt the provider had nothing of for err.
 	refuse := func(err error) (Submission, error) {
+		refused = err
 		if in.reopen {
 			if m.isClosed() {
 				err = errShuttingDown
@@ -466,6 +492,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 		m.holdStopLocked(s)
 		m.changedLocked(s, before)
 		m.mu.Unlock()
+		refused = errStoppedFirst
 		return m.unsent(s, reqID, "stopped by the owner before sending")
 	}
 	// Reopening can surface a turn or request the provider still has.
@@ -709,7 +736,7 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 	if closing != nil {
 		m.closeConversation(closing)
 	}
-	log.Warn("web prompt submission failed", "session", s.id, "error", err)
+	log.Warn("web prompt submission failed", "thread", s.id, "error", err)
 	var blocked peerBlockedError
 	switch {
 	case errors.Is(err, errStoppedFirst), errors.Is(err, errShuttingDown), errors.As(err, &blocked):
@@ -737,8 +764,13 @@ func (m *Manager) send(s *webSession, in turnInput, reqID string) (Submission, e
 
 // steer adds in, with its files and uploads, to the running turn. The turn
 // state does not change: the turn the steer joins reports its own end. The
-// caller holds s.op.
-func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput, uploads []*upload, reqID string) (Submission, error) {
+// caller holds s.op, and logs an error, as send's does.
+func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput, uploads []*upload, reqID string) (sub Submission, failed error) {
+	defer func() {
+		if failed == nil {
+			m.logMessage(s, in, reqID, true, sub, nil)
+		}
+	}()
 	if conv == nil {
 		return m.recordSubmission(s, reqID, SubmissionRejected, msgConversationNotOpen, false), nil
 	}
@@ -781,7 +813,7 @@ func (m *Manager) steer(s *webSession, conv agentapi.Conversation, in turnInput,
 		m.unreserve(s, reqID)
 		return Submission{}, newError(http.StatusConflict, "the running turn did not take it: %s", shortError(err))
 	}
-	log.Warn("web steer submission failed", "session", s.id, "error", err)
+	log.Warn("web steer submission failed", "thread", s.id, "error", err)
 	if errors.Is(err, agentapi.ErrSubmissionUncertain) {
 		// Never resubmit: the provider may already have folded it in.
 		return m.recordSubmission(s, reqID, SubmissionUncertain,
@@ -862,7 +894,7 @@ func (m *Manager) recordSubmission(s *webSession, reqID, status, msg string, pau
 	// The request ID must be durable before the browser hears the outcome,
 	// so a restarted service still recognizes a retry.
 	if err := m.flush(); err != nil {
-		log.Warn("persist web submission failed", "session", s.id, "error", err)
+		log.Warn("persist web submission failed", "thread", s.id, "error", err)
 	}
 	return sub
 }

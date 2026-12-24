@@ -68,7 +68,7 @@ func (m *Manager) compactFirst(s *webSession, head QueuedPrompt) {
 		s.queueChanged = true
 	}
 	if err != nil {
-		log.Warn("web compact first failed", "session", s.id, "error", err)
+		log.Warn("web compact first failed", "thread", s.id, "error", err)
 		// The failed command paused the queue (saveCommandSubmission); only
 		// the owner's Stop since keeps it paused.
 		s.queuePaused = len(s.queue) > 0 && (!compactFirstSendsAnyway || s.ownerStop > head.stopMark)

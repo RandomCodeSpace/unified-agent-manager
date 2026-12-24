@@ -240,7 +240,7 @@ func (m *Manager) keepTitle(s *webSession) {
 		before := m.summaryLocked(s)
 		s.titling, s.titleKept = false, true
 		m.changedLocked(s, before)
-		log.Info("the thread keeps its title", "session", s.id)
+		log.Info("the thread keeps its title", "thread", s.id)
 	}
 	m.mu.Unlock()
 	m.titles.Done()
@@ -271,7 +271,7 @@ func (m *Manager) retitle(job retitleJob) {
 		change = err == nil && result.Choice == "change"
 		if err != nil {
 			change = job.manual && !errors.Is(err, ErrInvalidDecision)
-			log.Info("title check failed", "session", s.id, "error", err, "fallback", change)
+			log.Info("title check failed", "thread", s.id, "error", err, "fallback", change)
 		}
 	}
 	m.mu.Lock()

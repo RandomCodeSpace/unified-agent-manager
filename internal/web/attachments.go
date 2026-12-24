@@ -614,7 +614,7 @@ func (m *Manager) readBlobs(taskID string, uploads []*upload) ([]agentapi.Blob, 
 		b := agentapi.Blob{Name: u.Name, MIME: u.MIME, Data: data}
 		if u.MIME == mimePDF || u.MIME == mimeFile || (u.MIME == mimeText && u.Size > largeTextBytes) {
 			if b.Path, err = namedCopy(m.taskUploadDir(taskID), u, data); err != nil {
-				log.Warn("name web attachment failed", "session", taskID, "error", err)
+				log.Warn("name web attachment failed", "thread", taskID, "error", err)
 				// Without its path the agent has nothing to read, and the bytes are no use to a model inline.
 				if u.MIME == mimeFile {
 					return nil, newError(http.StatusConflict, "attachment %s could not be prepared for the agent", u.Name)
@@ -743,7 +743,7 @@ func (m *Manager) recordUsed(s *webSession, used []upload) {
 			continue
 		}
 		if err != nil {
-			log.Warn("record web attachment use failed", "session", s.id, "error", err)
+			log.Warn("record web attachment use failed", "thread", s.id, "error", err)
 		}
 		m.mu.Lock()
 		if cur := s.uploads[u.ID]; cur != nil {
@@ -861,7 +861,7 @@ func (m *Manager) keepImage(s *webSession, img agentapi.Image, agent string) (*u
 		if errors.Is(err, errTaskRemoved) {
 			return nil, "the thread was deleted"
 		}
-		log.Warn("store tool image failed", "session", s.id, "error", err)
+		log.Warn("store tool image failed", "thread", s.id, "error", err)
 		return nil, "could not be stored"
 	}
 	return u, ""

@@ -81,7 +81,7 @@ func (m *Manager) ExportMarkdown(ctx context.Context, id string) ([]byte, string
 			t.items = mergeHeld(recorded, t.items)
 			t.truncated = false
 		} else {
-			log.Warn("export could not read the task's record", "session", id, "error", err)
+			log.Warn("export could not read the task's record", "thread", id, "error", err)
 			note = "The recorded transcript could not be read, so this export holds only the part the service keeps in memory."
 		}
 	}

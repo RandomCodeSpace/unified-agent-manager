@@ -265,7 +265,7 @@ func (m *Manager) GitInit(ctx context.Context, id string) error {
 	if _, err := runGitWrite(ctx, t.projectDir, nil, "init"); err != nil {
 		return gitFailed("git init failed", err)
 	}
-	log.Info("git repository initialised from the web", "session", id, "project", t.projectID)
+	log.Info("git repository initialised from the web", "thread", id, "project", t.projectID)
 	m.refreshBranches(ctx, true, t.projectID)
 	return nil
 }

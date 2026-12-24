@@ -416,7 +416,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 			err = sessionErr
 		}
 		if err != nil {
-			log.Warn("web logout: the signed-out session may come back after a restart", "err", err)
+			log.Warn("web logout: the signed-out session may come back after a restart", "error", err)
 		}
 		session, asking := fileSession(mac), openRequestOf(r)
 		s.open.end(errSignedOut, func(r *openRequest) bool { return r.session == session && r != asking })
