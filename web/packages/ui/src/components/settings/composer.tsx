@@ -95,6 +95,13 @@ export function searchComposer(add: AddSetting, { settings }: SearchSources) {
   );
   add(
     'composer',
+    'token-warning',
+    'Warn before you send a token',
+    'secret password key credential leak gitlab github aws message',
+    !!settings.token_warning,
+  );
+  add(
+    'composer',
     'allow-all-launch',
     'Start threads without confirmation in Allow all',
     'launch card create thread other projects high risk mode',
@@ -266,6 +273,14 @@ export function ComposerPage({
           checked={!!settings.secret_input}
           disabled={saving}
           onChange={(secret_input) => void save({ secret_input })}
+        />
+        <SwitchRow
+          id="token-warning"
+          label="Warn before you send a token"
+          help="When the text in the message box has a token of a known form, such as a GitLab or GitHub token, a private key or a password in a URL, a note shows and Enter does not send it. You take the token out, or send it anyway. The check runs in your browser. It does not find plain passwords, and it does not read attached files, prompts of routines, forms in the conversation or comments in Changes."
+          checked={!!settings.token_warning}
+          disabled={saving}
+          onChange={(token_warning) => void save({ token_warning })}
         />
         {repliesPaused && (
           <Note tone="warn" role="status" className="max-w-3xl">

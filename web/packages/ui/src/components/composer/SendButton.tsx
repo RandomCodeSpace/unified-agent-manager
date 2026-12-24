@@ -81,6 +81,9 @@ function describeSend({
   return CHOICE_LABEL[rules.primary];
 }
 
+/** Why Send waits while the token note shows. */
+const tokenReason = (tokens: string) => `${tokens} in the text: choose in the note above`;
+
 /** The send button's tip: why it is blocked, or what Enter and Ctrl+Enter do. */
 function describeTip(
   { task: { session, newTask, answering }, message: { cmdName, cmdArgs, unopened }, rules }: SendProps,
@@ -92,6 +95,7 @@ function describeTip(
   if (rules.empty && secret) return 'Enter the value first.';
   if (rules.empty)
     return answering ? 'Choose an option or type an answer first.' : 'Type a message or attach a file first.';
+  if (rules.tokens) return tokenReason(rules.tokens);
   if (rules.sendOff && rules.settingsSteerReason) return rules.settingsSteerReason;
   if (session.setup_started_at) return AFTER_SETUP;
   if (secret) return secret.input === 'confirm' ? secretAction(secret) : `${secretAction(secret)} (Enter)`;
@@ -181,13 +185,14 @@ function Submit({
   }
 >) {
   const { rules, busy, handlers } = props;
+  const why = rules.blocked || (rules.tokens && tokenReason(rules.tokens));
   return (
     <Tip label={describeTip(props, label)}>
       <Button
         type="submit"
         size={size}
         variant="primary"
-        aria-label={rules.blocked ? `${label}. ${rules.blocked}` : label}
+        aria-label={why ? `${label}. ${why}` : label}
         aria-keyshortcuts={enterSends ? 'Enter' : undefined}
         className={className}
         loading={busy === loadingFor}

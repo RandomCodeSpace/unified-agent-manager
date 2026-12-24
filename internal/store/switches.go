@@ -25,6 +25,10 @@ type WebSwitches struct {
 	// gives Threads the uam_run_with_secret tool, whose value the agent does
 	// not see (secret_run.go).
 	SecretInput bool `json:"secret_input,omitempty"`
+	// TokenWarning has the browser hold a message with a token of a known form
+	// until the owner takes it out or sends it anyway. Only the browser reads
+	// the text (web/packages/ui/src/lib/tokens.ts).
+	TokenWarning bool `json:"token_warning,omitempty"`
 	// CIFixLoop sends a Thread's failed pipeline back to it as a uam turn
 	// (ci_loop.go).
 	CIFixLoop bool `json:"ci_fix_loop,omitempty"`

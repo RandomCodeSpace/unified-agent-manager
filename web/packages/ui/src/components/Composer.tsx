@@ -43,6 +43,7 @@ import { useRequest } from './composer/useRequest';
 import { useSend } from './composer/useSend';
 import { useSendRules } from './composer/useSendRules';
 import { useStop } from './composer/useStop';
+import { useComposerTokens } from './composer/useTokens';
 import { ChildWorkScope } from './composer/childWork';
 import { useSpecKit } from './composer/useSpecKit';
 import { BUILD_IT } from '../lib/specKit';
@@ -154,6 +155,7 @@ function ComposerView({
   const reopen = useReopen(task, textarea);
   const command = typedCommand(task, text, pickers.commands, !!editing);
   const { cmd } = command;
+  const tokens = useComposerTokens({ task, box, picks, updateText });
   const rules = useSendRules({
     ...parts,
     command,
@@ -163,6 +165,7 @@ function ComposerView({
     answerEmpty: answer.empty,
     atBudget: budget.reached,
     asidePending: asides.asides.pending,
+    tokens: tokens.names,
   });
   const issues = newTask?.issues ?? 0;
   const refuseAtBudget = budget.refuse;
@@ -188,6 +191,8 @@ function ComposerView({
   const handlers = useStableHandlers({
     onSend: (m: PromptMode) => void send(m),
     onSendWithoutCompacting: () => void send('send', false, false),
+    onSendAnyway: () => void send(rules.enter, false, true, true),
+    onTakeTokensOut: tokens.takeOut,
     onSendPress: pickers.wakeCommands,
     onDecline: (how?: 'decline' | 'cancel') => void answer.decline(how),
     onOpenUsage: () => {
@@ -296,6 +301,9 @@ function ComposerView({
         commandBlocked={command.blocked}
         commandsError={pickers.shapedCommand ? pickers.commandsError : null}
         selectionChanged={settings.selectionChanged}
+        busy={!!busy}
+        onTakeTokensOut={handlers.onTakeTokensOut}
+        onSendAnyway={handlers.onSendAnyway}
         onThread={onThread}
         onOpenUsage={handlers.onOpenUsage}
         onRetryCommands={handlers.onRetryCommands}
