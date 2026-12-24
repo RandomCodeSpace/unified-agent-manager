@@ -1,7 +1,9 @@
 package copilot
 
 import (
+	"cmp"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/microsoft/copilot-sdk/go/v2/rpc"
@@ -86,6 +88,124 @@ func (c *conversation) forgetUnendedToolsLocked() {
 		}
 	}
 	maps.DeleteFunc(c.tr.hidden, func(_, agent string) bool { return !c.subagentRunsLocked(agent) })
+}
+
+// userMessageLocked notes a message the main agent takes: a prompt starts the
+// work a receipt answers, a steer is delivered, and a continuation of an
+// autopilot run has given nothing yet. fresh is false when the event came
+// before.
+func (c *conversation) userMessageLocked(id string, d *rpc.UserMessageData, fresh bool) {
+	steering := d.Delivery != nil && *d.Delivery == rpc.UserMessageDeliverySteering
+	continuation := d.IsAutopilotContinuation != nil && *d.IsAutopilotContinuation
+	if !steering && !continuation && !stallContinuation(d) && !autopilotNudge(d) {
+		if fresh {
+			c.completionReady = false
+		}
+		c.turnChangeUser, c.turnChangeEvent = "", ""
+		user := id
+		if d.MessageID != nil && *d.MessageID != "" {
+			user = *d.MessageID
+		}
+		if len(user) <= 256 && len(id) <= 256 {
+			c.turnChangeUser, c.turnChangeEvent = user, id
+		}
+	}
+	if d.MessageID != nil {
+		c.steers = slices.DeleteFunc(c.steers, func(st *steer) bool { return st.id == *d.MessageID })
+		if c.steering > 0 {
+			c.seen[*d.MessageID] = true
+		}
+	}
+	// A message delivered while idle starts a turn: also a steer that
+	// reached the CLI after the idle of the turn it was meant for.
+	if d.Delivery != nil && *d.Delivery == rpc.UserMessageDeliveryIdle {
+		c.startTurnLocked()
+	}
+	c.emptyContinuation = ""
+	if continuation && !steering {
+		c.emptyContinuation = cmp.Or(id, "continuation")
+	}
+}
+
+// stepStartedLocked notes the start of an agent's model call. The main
+// agent's starts a turn or goes on with one; a subagent's can be a follow-up
+// that makes it run again. fresh is false when the event came before.
+func (c *conversation) stepStartedLocked(agentID string, at time.Time, completionCtx completionContext, fresh bool) {
+	delete(c.streamed, agentID)
+	if agentID == "" {
+		c.refreshActiveSchedulesLocked()
+	}
+	c.tr.stepStart[agentID] = at
+	if agentID != "" {
+		if c.resumeSubagentLocked(agentID, at) {
+			c.checkTasksLocked()
+		}
+		return
+	}
+	if c.fusion == nil && c.standardPick != nil {
+		f := *c.standardPick
+		c.fusion = &f
+		c.emitActivityLocked()
+	}
+	if !fresh {
+		return
+	}
+	c.startTurnLocked()
+	c.completionReady = completionCtx.userID != "" && completionCtx.userID == c.tr.completions.users[""]
+}
+
+// assistantIdleLocked ends the turn when the main agent has nothing left to
+// do. In an autopilot run, or while the mode is not known, the CLI may
+// continue it: the turn then waits for the mode, the task list or
+// session.idle (idleUnresolved).
+func (c *conversation) assistantIdleLocked(d *rpc.AssistantIdleData, at time.Time) {
+	if !c.autopilotStopped && (c.autopilotTurn || c.execution != nil && (c.execution.Mode == "autopilot" || c.execution.Mode == "")) && (d.Aborted == nil || !*d.Aborted) {
+		if c.emptyContinuation != "" && c.emptyStop == "" && c.turnRunning && c.sess != nil && !c.stopPendingLocked() {
+			// The continuation gave nothing: the next would too, up to
+			// the CLI's limit. Its aborted idle ends the run.
+			c.emptyStop = c.emptyContinuation
+			go c.abortEmptyContinuation(c.sess)
+		}
+		c.idleUnresolved = true
+		if c.execution != nil && c.execution.Mode == "" {
+			c.checkExecutionLocked()
+		}
+		c.checkTasksLocked()
+		c.autopilotTurn = true
+		return
+	}
+	c.assistantIdleSeen = true
+	c.finishTurnLocked(d.Aborted, at)
+}
+
+// sessionIdleLocked notes that nothing of the session runs any more, its
+// background work included. It ends a turn that no assistant.idle ended.
+func (c *conversation) sessionIdleLocked(d *rpc.SessionIdleData, at time.Time) {
+	c.releaseIdleWaitersLocked()
+	c.refreshActiveSchedulesLocked()
+	c.fusion = nil // a turn cut off before Fusion said it completed
+	// Copilot CLI 1.0.89 reports the autopilot mode on the idle that ends
+	// a run after task_complete too; only a task_complete tells them apart.
+	if d.Mode != nil && *d.Mode == rpc.SessionModeAutopilot && (d.Aborted == nil || !*d.Aborted) && !c.taskCompleted {
+		c.autopilotTurn = true
+		next := agentapi.ExecutionState{Mode: "autopilot"}
+		if c.execution != nil {
+			next = *c.execution
+			next.Mode = "autopilot"
+			next.Known = false
+		}
+		c.execution = &next
+		c.executionRevision++
+		c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: &next})
+		c.checkExecutionLocked()
+		return
+	}
+	// An assistant.idle that ended nothing (idleUnresolved) leaves the end
+	// of the turn to this one.
+	if (!c.assistantIdleSeen || c.autopilotTurn || c.idleUnresolved) && (c.taskCompleted || d.Mode == nil || *d.Mode != rpc.SessionModeAutopilot || d.Aborted != nil && *d.Aborted) {
+		c.finishTurnLocked(d.Aborted, at)
+		c.autopilotTurn = false
+	}
 }
 
 // requestTooLarge is the session error code for a turn whose request does

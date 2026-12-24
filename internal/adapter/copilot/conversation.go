@@ -8,8 +8,10 @@ import (
 	"time"
 
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	"github.com/microsoft/copilot-sdk/go/v2/rpc"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/displaytext"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/log"
 )
 
@@ -323,6 +325,31 @@ func (c *conversation) release(ctx context.Context, perms []string, detached fun
 		c.p.poke()
 		return fmt.Errorf("close copilot conversation: %w", ctx.Err())
 	}
+}
+
+// sessionShutDownLocked takes over the totals of a session the CLI ended, and
+// ends the conversation when an error ended it.
+func (c *conversation) sessionShutDownLocked(d *rpc.SessionShutdownData) {
+	c.usageTotalLocked(d.TotalNanoAiu, shutdownModels(d))
+	if d.ShutdownType != rpc.ShutdownTypeError {
+		return
+	}
+	reason := "Copilot session shut down"
+	if d.ErrorReason != nil {
+		reason += ": " + clip(displaytext.Sanitize(*d.ErrorReason), maxErrorText)
+	}
+	// Released as detach does it, off the event goroutine: the detach
+	// is due before the exit lets anything reopen the session. The CLI
+	// ended the session, so no permission request waits on an answer.
+	detached := c.p.detachStarted(c.id)
+	c.exitLocked(reason)
+	c.p.forget(c)
+	go func() {
+		defer log.Recover("copilot shut down session release", &c.mu, &c.p.mu)
+		if err := c.release(context.Background(), nil, detached); err != nil {
+			log.Warn("copilot session shut down: detaching it failed", "conversation", c.id, "error", err)
+		}
+	}()
 }
 
 func (c *conversation) exit(reason string) {

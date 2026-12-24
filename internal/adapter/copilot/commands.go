@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -123,6 +124,29 @@ func (c *conversation) refreshExecution(ctx context.Context) {
 	if changed {
 		c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: state})
 	}
+}
+
+// modeChangedLocked takes over the execution mode the CLI reports. Leaving
+// autopilot ends a turn that waits for the mode (idleUnresolved).
+func (c *conversation) modeChangedLocked(mode rpc.SessionMode, at time.Time) {
+	c.executionRevision++
+	if c.execution == nil {
+		c.execution = &agentapi.ExecutionState{}
+	}
+	next := *c.execution
+	next.Mode, next.Known = string(mode), false
+	c.execution = &next
+	c.emitLocked(agentapi.Event{Kind: agentapi.EventExecution, Execution: &next})
+	if mode != rpc.SessionModeAutopilot {
+		c.autopilotTurn = false
+		if c.idleUnresolved {
+			// Nothing continues the turn. The read below can fail, and
+			// the CLI withholds session.idle while a shell runs.
+			c.assistantIdleSeen = true
+			c.finishTurnLocked(nil, at)
+		}
+	}
+	c.checkExecutionLocked()
 }
 
 // retryModeLocked reads the mode again after a while: only the mode says
@@ -256,79 +280,23 @@ func (c *conversation) ExecuteCommand(ctx context.Context, name string, args age
 	if c.isClosed() {
 		return nil, agentapi.ErrClosed
 	}
-	listed, err := c.Commands(ctx)
+	cmd, err := c.offeredCommand(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	var offered *agentapi.Command
-	for i := range listed {
-		cmd := &listed[i]
-		if cmd.Name == name {
-			offered = cmd
-			break
-		}
-		for _, alias := range cmd.Aliases {
-			if alias == name {
-				offered = cmd
-				break
-			}
-		}
-	}
-	if offered == nil {
-		return nil, fmt.Errorf("unknown command /%s", name)
-	}
-	if offered.DisabledReason != "" {
-		return nil, errors.New(offered.DisabledReason)
-	}
-	name = offered.Name
-	switch name {
-	case "model", "rename", allowAllCommand, "permissions":
-		return nil, errors.New("this command is handled by the web thread settings")
-	}
-	if offered.InputRequired && strings.TrimSpace(args.Text) == "" {
-		return nil, errors.New("this command requires arguments")
-	}
-	promptCommand := offered.Kind == agentapi.CommandSkill || name == "init" || name == "review" || name == "blame" || name == "fleet" || name == "research" || name == "security-review"
-	if !promptCommand && (len(args.Files) > 0 || len(args.Attachments) > 0) {
-		return nil, errors.New("this command does not accept attachments")
-	}
-	// Its prompt could not start a turn: refuse before the invocation.
-	c.mu.Lock()
-	running := c.turnRunning
-	c.mu.Unlock()
-	if promptCommand && running {
-		return nil, agentapi.ErrBusy
-	}
-	if (name == "context" || name == "usage" || name == "list-dirs" || name == "env" || name == "skills") && strings.TrimSpace(args.Text) != "" {
-		return nil, errors.New("this read-only command takes no arguments")
+	if err := c.checkCommand(cmd, args); err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	wasIn := false
 	if args.NoAutopilot {
-		if name == agentapi.AutopilotCommand && agentapi.EntersAutopilot(args.Text) {
-			return nil, errAutopilotOff
+		if wasIn, err = c.keepCommandOutOfAutopilot(ctx, cmd, args); err != nil {
+			return nil, err
 		}
-		// A prompt command starts a turn: it leaves autopilot first, as a prompt does.
-		if promptCommand {
-			if err := c.leaveAutopilot(ctx); err != nil {
-				return nil, err
-			}
-		}
-		// What the command finds, to tell what it changes: a run already in
-		// autopilot is left to finish, and so is a running turn whose mode
-		// could not be read.
-		if in, out := c.autopilotReading(); !in && !out {
-			c.refreshExecution(ctx)
-		}
-		c.mu.Lock()
-		running := c.turnRunning
-		c.mu.Unlock()
-		in, out := c.autopilotReading()
-		wasIn = in || running && !out
 	}
-	res, err := c.sess.InvokeCommand(ctx, name, args.Text)
+	res, err := c.sess.InvokeCommand(ctx, cmd.Name, args.Text)
 	// Invocation can mutate settings before returning an error. Never describe
 	// a transport failure as a safe rejection or automatically retry it.
 	c.refreshExecution(ctx)
@@ -340,33 +308,139 @@ func (c *conversation) ExecuteCommand(ctx context.Context, name string, args age
 	if err != nil {
 		return nil, fmt.Errorf("%w: command outcome unknown: %s", agentapi.ErrSubmissionUncertain, errText(err))
 	}
+	if prompt, ok := res.(*rpc.SlashCommandAgentPromptResult); ok {
+		return nil, c.sendCommandPrompt(ctx, cmd.Name, prompt, args)
+	}
+	return c.commandResult(ctx, cmd.Name, res)
+}
+
+// offeredCommand is the command the CLI offers now under name, its own name
+// or an alias.
+func (c *conversation) offeredCommand(ctx context.Context, name string) (*agentapi.Command, error) {
+	listed, err := c.Commands(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var offered *agentapi.Command
+	for i := range listed {
+		cmd := &listed[i]
+		if cmd.Name == name {
+			offered = cmd
+			break
+		}
+		// The search goes on: a command of that name goes before an alias.
+		if slices.Contains(cmd.Aliases, name) {
+			offered = cmd
+		}
+	}
+	if offered == nil {
+		return nil, fmt.Errorf("unknown command /%s", name)
+	}
+	return offered, nil
+}
+
+// startsTurn reports whether cmd gives a prompt the agent then works on.
+func startsTurn(cmd *agentapi.Command) bool {
+	switch cmd.Name {
+	case "init", "review", "blame", "fleet", "research", "security-review":
+		return true
+	}
+	return cmd.Kind == agentapi.CommandSkill
+}
+
+// checkCommand refuses, before anything runs, a command the web client has no
+// handler for, arguments it does not take, and a prompt during a turn.
+func (c *conversation) checkCommand(cmd *agentapi.Command, args agentapi.Prompt) error {
+	if cmd.DisabledReason != "" {
+		return errors.New(cmd.DisabledReason)
+	}
+	switch cmd.Name {
+	case "model", "rename", allowAllCommand, "permissions":
+		return errors.New("this command is handled by the web thread settings")
+	}
+	if cmd.InputRequired && strings.TrimSpace(args.Text) == "" {
+		return errors.New("this command requires arguments")
+	}
+	if !startsTurn(cmd) && (len(args.Files) > 0 || len(args.Attachments) > 0) {
+		return errors.New("this command does not accept attachments")
+	}
+	// Its prompt could not start a turn: refuse before the invocation.
+	c.mu.Lock()
+	running := c.turnRunning
+	c.mu.Unlock()
+	if startsTurn(cmd) && running {
+		return agentapi.ErrBusy
+	}
+	switch cmd.Name {
+	case "context", "usage", "list-dirs", "env", "skills":
+		if strings.TrimSpace(args.Text) != "" {
+			return errors.New("this read-only command takes no arguments")
+		}
+	}
+	return nil
+}
+
+// keepCommandOutOfAutopilot refuses, for a command marked NoAutopilot, one
+// that enters autopilot, and leaves it before one that starts a turn. wasIn
+// says the conversation is in autopilot, which undoAutopilot then keeps. The
+// caller holds control.
+func (c *conversation) keepCommandOutOfAutopilot(ctx context.Context, cmd *agentapi.Command, args agentapi.Prompt) (wasIn bool, err error) {
+	if cmd.Name == agentapi.AutopilotCommand && agentapi.EntersAutopilot(args.Text) {
+		return false, errAutopilotOff
+	}
+	// A prompt command starts a turn: it leaves autopilot first, as a prompt does.
+	if startsTurn(cmd) {
+		if err := c.leaveAutopilot(ctx); err != nil {
+			return false, err
+		}
+	}
+	// What the command finds, to tell what it changes: a run already in
+	// autopilot is left to finish, and so is a running turn whose mode
+	// could not be read.
+	if in, out := c.autopilotReading(); !in && !out {
+		c.refreshExecution(ctx)
+	}
+	c.mu.Lock()
+	running := c.turnRunning
+	c.mu.Unlock()
+	in, out := c.autopilotReading()
+	return in || running && !out, nil
+}
+
+// sendCommandPrompt sends the agent the prompt that command name gave. The
+// caller holds control.
+func (c *conversation) sendCommandPrompt(ctx context.Context, name string, res *rpc.SlashCommandAgentPromptResult, args agentapi.Prompt) error {
+	if strings.TrimSpace(res.Prompt) == "" {
+		return fmt.Errorf("%w: command returned an empty prompt", agentapi.ErrSubmissionUncertain)
+	}
+	if res.Mode != nil {
+		if err := c.ensureExecutionMode(ctx, *res.Mode); err != nil {
+			return err
+		}
+	}
+	// Any command's prompt starts a turn, whatever mode its result names.
+	if args.NoAutopilot {
+		if err := c.leaveAutopilot(ctx); err != nil {
+			return err
+		}
+	}
+	if args.BeforeTurn != nil {
+		if err := args.BeforeTurn(); err != nil {
+			return err
+		}
+	}
+	display := strings.TrimSpace("/" + name + " " + args.Text)
+	if err := c.send(ctx, copilot.MessageOptions{Prompt: res.Prompt, DisplayPrompt: display, Attachments: attachments(args)}); err != nil {
+		return fmt.Errorf("%w: command resolved but prompt submission failed: %s", agentapi.ErrSubmissionUncertain, errText(err))
+	}
+	return nil
+}
+
+// commandResult is what the page shows of the result of command name, one
+// that started no turn. The caller holds control.
+func (c *conversation) commandResult(ctx context.Context, name string, res rpc.SlashCommandInvocationResult) (*agentapi.CommandResult, error) {
 	result := &agentapi.CommandResult{}
 	switch value := res.(type) {
-	case *rpc.SlashCommandAgentPromptResult:
-		if strings.TrimSpace(value.Prompt) == "" {
-			return nil, fmt.Errorf("%w: command returned an empty prompt", agentapi.ErrSubmissionUncertain)
-		}
-		if value.Mode != nil {
-			if err := c.ensureExecutionMode(ctx, *value.Mode); err != nil {
-				return nil, err
-			}
-		}
-		// Any command's prompt starts a turn, whatever mode its result names.
-		if args.NoAutopilot {
-			if err := c.leaveAutopilot(ctx); err != nil {
-				return nil, err
-			}
-		}
-		if args.BeforeTurn != nil {
-			if err := args.BeforeTurn(); err != nil {
-				return nil, err
-			}
-		}
-		display := strings.TrimSpace("/" + name + " " + args.Text)
-		if err := c.send(ctx, copilot.MessageOptions{Prompt: value.Prompt, DisplayPrompt: display, Attachments: attachments(args)}); err != nil {
-			return nil, fmt.Errorf("%w: command resolved but prompt submission failed: %s", agentapi.ErrSubmissionUncertain, errText(err))
-		}
-		return nil, nil
 	case *rpc.SlashCommandTextResult:
 		if value.SandboxSessionChange != nil {
 			return nil, fmt.Errorf("%w: unexpected sandbox change", agentapi.ErrSubmissionUncertain)

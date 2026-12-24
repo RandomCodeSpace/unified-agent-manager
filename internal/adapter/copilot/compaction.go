@@ -50,6 +50,19 @@ func (c *conversation) observeCompactionLocked(ev copilot.SessionEvent, agentID 
 	}
 }
 
+// compactionCompletedLocked reports the end the CLI gives the main
+// conversation's compaction, failed or not.
+func (c *conversation) compactionCompletedLocked(d *rpc.SessionCompactionCompleteData) {
+	c.compaction = compactionNone
+	// The context reading follows the compaction at once when its size is
+	// reported, not at the next usage report.
+	if d.Success && d.PostCompactionTokens != nil && *d.PostCompactionTokens >= 0 {
+		c.usage.Used = *d.PostCompactionTokens
+		c.emitContextLocked()
+	}
+	c.emitLocked(agentapi.Event{Kind: agentapi.EventCompaction, Compacted: d.Success, CompactionSummary: deref(d.SummaryContent)})
+}
+
 // endCompactionLocked ends a compaction with the main turn, or with the
 // abort of /compact: the CLI reports its end as the turn ends, and one never
 // reported must not mark the next turn or hold the conversation.

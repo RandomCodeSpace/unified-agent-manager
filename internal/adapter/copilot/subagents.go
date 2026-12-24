@@ -354,6 +354,52 @@ func (l *subagentLog) trim() []string {
 	return gone
 }
 
+// subagentChangedLocked reports the start, the configuration or the end of a
+// subagent, and does what its end asks for.
+func (c *conversation) subagentChangedLocked(ev copilot.SessionEvent) {
+	sa, ok := c.subs.apply(ev)
+	if !ok {
+		return
+	}
+	if sa.Status == agentapi.SubagentCancelled {
+		c.expireSubagentLocked(sa.ID)
+	}
+	if sa.Status == agentapi.SubagentCompleted && sa.Background {
+		c.expectWakeLocked()
+	}
+	if sa.Status.Terminal() {
+		c.subagentEndedLocked(sa.ID)
+	}
+	c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
+	if sa.Status == agentapi.SubagentCompleted {
+		c.watch[sa.ID] = time.Time{}
+		c.checkTasksLocked()
+	}
+}
+
+// toolStartedLocked notes what a tool call's start says beside its item: the
+// main agent works, or a subagent has one more call.
+func (c *conversation) toolStartedLocked(ev copilot.SessionEvent, d *rpc.ToolExecutionStartData, agentID string) {
+	if agentID == "" {
+		c.emptyContinuation = ""
+	}
+	c.subs.noteCall(agentID, d)
+	if sa, ok := c.subs.count(ev); ok {
+		c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
+	}
+}
+
+// toolEndedLocked notes what a tool call's end says beside its item: a failed
+// task call may say why its subagent ended.
+func (c *conversation) toolEndedLocked(ev copilot.SessionEvent, d *rpc.ToolExecutionCompleteData, agentID string) {
+	if agentID == "" {
+		delete(c.shellDirs, d.ToolCallID)
+	}
+	if sa, ok := c.subs.apply(ev); ok {
+		c.emitLocked(agentapi.Event{Kind: agentapi.EventSubagent, Subagent: &sa})
+	}
+}
+
 // subagentEndedLocked drops what the conversation keeps for agentID while it
 // works, and the records of the oldest ended subagents.
 func (c *conversation) subagentEndedLocked(agentID string) {

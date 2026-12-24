@@ -310,41 +310,16 @@ func autopilotNudge(d *rpc.UserMessageData) bool {
 	return d.Source != nil && *d.Source == autopilotSource && strings.TrimSpace(d.Content) == "" && len(d.Attachments) == 0
 }
 
+// item is the transcript item of one event, and false for an event that gives
+// none. The kinds that take more than a few lines have a function below.
 func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 	it := agentapi.Item{Time: ev.Timestamp, AgentID: agentOf(ev)}
+	ok := true
 	switch d := ev.Data.(type) {
 	case *rpc.ExitPlanModeRequestedData, *rpc.ExitPlanModeCompletedData, *rpc.HumanResponseRecordedData:
 		return t.planItem(ev)
 	case *rpc.UserMessageData:
-		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemUser, d.Content
-		if strings.TrimSpace(it.Text) == "" {
-			it.Text = "" // the space an attachment-only Send carries
-		}
-		if d.MessageID != nil && *d.MessageID != "" {
-			it.ID = *d.MessageID
-		}
-		if stallContinuation(d) {
-			// uam's continuation of a stalled request reads as its note.
-			it.Kind = agentapi.ItemNotice
-			return it, true
-		}
-		it.Attachments = blobAttachments(d.Attachments, d.SupportedNativeDocumentMIMETypes, d.NativeDocumentPathFallbackPaths)
-		if d.Delivery != nil && *d.Delivery == rpc.UserMessageDeliverySteering {
-			it.Delivery = agentapi.DeliverySteer
-		} else if d.IsAutopilotContinuation != nil && *d.IsAutopilotContinuation {
-			if it.Text == "" && len(it.Attachments) == 0 {
-				// The CLI's nudge shows no text of its own: a note, not an
-				// empty message from the owner.
-				it.Kind, it.Text = agentapi.ItemNotice, "Autopilot continued."
-				return it, true
-			}
-			it.Delivery = agentapi.DeliveryAutopilot
-		} else if autopilotNudge(d) {
-			// The same nudge recorded without the flag, as a /goal or
-			// /autopilot run with an objective records it.
-			it.Kind, it.Text = agentapi.ItemNotice, "Autopilot continued."
-			return it, true
-		}
+		userItem(ev.ID, d, &it)
 	case *rpc.AssistantMessageData:
 		if d.Content == "" { // tool-call-only message
 			return it, false
@@ -357,18 +332,26 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 		t.streamedReasoning(it.AgentID)
 		it.ID, it.Kind, it.Text = reasoningItemID(d.ReasoningID), agentapi.ItemReasoning, d.Content
 		it.Time, it.EndedAt = t.thoughtStart(it.AgentID, ev.Timestamp), ev.Timestamp
+
+	// Tool calls.
+	case *rpc.ToolExecutionStartData:
+		ok = t.toolStarted(d, &it)
+	case *rpc.PermissionRequestedData:
+		// Recorded history only (live permissions are handled before this):
+		// a call still waiting on permission never ran, so it reads pending.
+		ok = t.permissionWait(permissionToolCallID(d.PermissionRequest), agentapi.ToolRunning, agentapi.ToolPending, &it)
+	case *rpc.PermissionCompletedData:
+		ok = t.permissionEnded(d, &it)
+	case *rpc.ToolExecutionProgressData:
+		ok = !t.isHidden(d.ToolCallID) && t.toolProgress(d, &it)
+	case *rpc.ToolShellOutputData:
+		ok = !t.isHidden(d.ToolCallID) && t.shellOutput(d, &it)
+	case *rpc.ToolExecutionCompleteData:
+		ok = t.toolCompleted(ev, d, &it)
+
+	// Notices.
 	case *rpc.SessionCompactionCompleteData:
-		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemNotice, "Compacted the conversation."
-		if d.TokensRemoved != nil && *d.TokensRemoved > 0 {
-			it.Text = "Compacted the conversation · freed " + humanize.Comma(*d.TokensRemoved) + " tokens."
-		}
-		if !d.Success {
-			it.Text = "Compacting the conversation failed."
-			if d.Error != nil {
-				text, cut := t.clip(displaytext.Sanitize(*d.Error), maxErrorText)
-				it.Text, it.Clipped = "Compacting the conversation failed: "+text, cut
-			}
-		}
+		t.compactionNotice(ev.ID, d, &it)
 	case *rpc.SessionTruncationData:
 		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemNotice, fmt.Sprintf("Conversation truncated: %d messages and %d tokens removed.", d.MessagesRemovedDuringTruncation, d.TokensRemovedDuringTruncation)
 	case *rpc.SessionTaskCompleteData:
@@ -387,99 +370,20 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 		delete(t.lastText, it.SubagentEnd.ID)
 	case *rpc.SessionErrorData:
 		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemNotice, "Error: "+displaytext.Sanitize(d.Message)
-	case *rpc.ToolExecutionStartData:
-		if d.ToolName == skillTool {
-			// Loading a skill is bookkeeping, not work: skillLoad reports it.
-			t.hidden[d.ToolCallID] = it.AgentID
-			return it, false
-		}
-		input, cut := t.clip(compactJSON(d.Arguments), maxToolText)
-		tc := &agentapi.ToolCall{Name: d.ToolName, Status: agentapi.ToolRunning, Input: input}
-		t.tools[d.ToolCallID] = tc
-		t.toolAgents[d.ToolCallID] = it.AgentID
-		delete(t.ended, d.ToolCallID) // a new call reusing an ended ID
-		delete(t.shells, d.ToolCallID)
-		if cut {
-			t.clippedInput[d.ToolCallID] = true
-		} else {
-			delete(t.clippedInput, d.ToolCallID)
-		}
-		it.ID, it.Kind, it.Tool, it.Clipped = d.ToolCallID, agentapi.ItemTool, cloneTool(tc), cut
-	case *rpc.PermissionRequestedData:
-		// Recorded history only (live permissions are handled before this):
-		// a call still waiting on permission never ran, so it reads pending.
-		if !t.permissionWait(permissionToolCallID(d.PermissionRequest), agentapi.ToolRunning, agentapi.ToolPending, &it) {
-			return it, false
-		}
-	case *rpc.PermissionCompletedData:
-		if d.ToolCallID == nil || !t.permissionWait(*d.ToolCallID, agentapi.ToolPending, agentapi.ToolRunning, &it) {
-			return it, false
-		}
-		if d.Result != nil && d.Result.Kind() == rpc.PermissionResultKindDeniedNoApprovalRuleAndCouldNotRequestFromUser {
-			// What a client closing mid-prompt (uam stopping) records; the completion keeps it.
-			t.tools[*d.ToolCallID].Unasked, it.Tool.Unasked = true, true
-		}
-	case *rpc.ToolExecutionProgressData:
-		if t.isHidden(d.ToolCallID) || !t.toolProgress(d, &it) {
-			return it, false
-		}
-	case *rpc.ToolShellOutputData:
-		if t.isHidden(d.ToolCallID) || !t.shellOutput(d, &it) {
-			return it, false
-		}
-	case *rpc.ToolExecutionCompleteData:
-		if t.isHidden(d.ToolCallID) {
-			delete(t.hidden, d.ToolCallID)
-			return it, false
-		}
-		if _, started := t.tools[d.ToolCallID]; started {
-			it.EndedAt = ev.Timestamp
-		}
-		tc := t.tool(d.ToolCallID)
-		delete(t.tools, d.ToolCallID)
-		delete(t.toolAgents, d.ToolCallID)
-		if len(t.ended) >= maxEndedTools {
-			clear(t.ended)
-		}
-		t.ended[d.ToolCallID] = struct{}{}
-		delete(t.shells, d.ToolCallID)
-		tc.Status, tc.Tail, tc.Progress = agentapi.ToolCompleted, nil, ""
-		tc.EditEventID, tc.FileEdits, tc.FileEditsTruncated = nativeFileEdits(ev.ID, d)
-		cut := false
-		if d.Result != nil {
-			tc.Output, cut = t.clip(nativeConciseResult(d, tc.FileEdits), maxToolText)
-			it.Images, tc.SavedOutput = t.images(d.Result), savedOutput(d.Result)
-			if d.Success && tc.Name == declarationToolName {
-				tc.Declaration = parseDeclarationResult(d.Result.Content)
-			}
-		}
-		if d.ShellExecution != nil {
-			code := int(d.ShellExecution.ExitCode)
-			tc.ExitCode = &code
-		}
-		if !d.Success {
-			tc.Status = agentapi.ToolFailed
-			if d.Error != nil {
-				tc.Output, cut = t.clip(d.Error.Message, maxToolText)
-			}
-		}
-		it.ID, it.Kind, it.Tool, it.Clipped = d.ToolCallID, agentapi.ItemTool, tc, cut || t.clippedInput[d.ToolCallID]
-		delete(t.clippedInput, d.ToolCallID)
-	case *rpc.SessionSkillsLoadedData:
-		t.ownSkillCut = d.Truncation != nil && d.Truncation.CharBudget == 1
-		return it, false
 	case *rpc.SessionInfoData, *rpc.SessionWarningData:
 		// The CLI warns of a cut right after the skill load that reports it
 		// (1.0.123, 1.0.124). A cut to uam's own budget is no news; any other
 		// budget is the owner's or the CLI's own, and its warning shows.
-		if w, ok := d.(*rpc.SessionWarningData); ok && w.WarningType == "skill_budget" && t.ownSkillCut {
+		if w, warning := d.(*rpc.SessionWarningData); warning && w.WarningType == "skill_budget" && t.ownSkillCut {
 			return it, false
 		}
-		text, shown := noticeText(d)
-		if !shown {
-			return it, false
-		}
-		it.ID, it.Kind, it.Text = ev.ID, agentapi.ItemNotice, text
+		it.ID, it.Kind = ev.ID, agentapi.ItemNotice
+		it.Text, ok = noticeText(d)
+
+	// No item, but a later event's item needs what they say.
+	case *rpc.SessionSkillsLoadedData:
+		t.ownSkillCut = d.Truncation != nil && d.Truncation.CharBudget == 1
+		return it, false
 	case *rpc.SessionBinaryAssetData:
 		if len(t.assets) >= maxAssets {
 			clear(t.assets)
@@ -489,7 +393,135 @@ func (t *transcript) item(ev copilot.SessionEvent) (agentapi.Item, bool) {
 	default:
 		return it, false
 	}
-	return it, true
+	return it, ok
+}
+
+// userItem fills in the item of a user message, id its event's ID: the
+// owner's prompt or steer, or a note for a continuation that has no text of
+// the owner's.
+func userItem(id string, d *rpc.UserMessageData, it *agentapi.Item) {
+	it.ID, it.Kind, it.Text = id, agentapi.ItemUser, d.Content
+	if strings.TrimSpace(it.Text) == "" {
+		it.Text = "" // the space an attachment-only Send carries
+	}
+	if d.MessageID != nil && *d.MessageID != "" {
+		it.ID = *d.MessageID
+	}
+	if stallContinuation(d) {
+		// uam's continuation of a stalled request reads as its note.
+		it.Kind = agentapi.ItemNotice
+		return
+	}
+	it.Attachments = blobAttachments(d.Attachments, d.SupportedNativeDocumentMIMETypes, d.NativeDocumentPathFallbackPaths)
+	if d.Delivery != nil && *d.Delivery == rpc.UserMessageDeliverySteering {
+		it.Delivery = agentapi.DeliverySteer
+	} else if d.IsAutopilotContinuation != nil && *d.IsAutopilotContinuation {
+		if it.Text == "" && len(it.Attachments) == 0 {
+			// The CLI's nudge shows no text of its own: a note, not an
+			// empty message from the owner.
+			it.Kind, it.Text = agentapi.ItemNotice, "Autopilot continued."
+			return
+		}
+		it.Delivery = agentapi.DeliveryAutopilot
+	} else if autopilotNudge(d) {
+		// The same nudge recorded without the flag, as a /goal or
+		// /autopilot run with an objective records it.
+		it.Kind, it.Text = agentapi.ItemNotice, "Autopilot continued."
+	}
+}
+
+// compactionNotice fills in the note of a compaction's end, id its event's ID.
+func (t *transcript) compactionNotice(id string, d *rpc.SessionCompactionCompleteData, it *agentapi.Item) {
+	it.ID, it.Kind, it.Text = id, agentapi.ItemNotice, "Compacted the conversation."
+	if d.TokensRemoved != nil && *d.TokensRemoved > 0 {
+		it.Text = "Compacted the conversation · freed " + humanize.Comma(*d.TokensRemoved) + " tokens."
+	}
+	if !d.Success {
+		it.Text = "Compacting the conversation failed."
+		if d.Error != nil {
+			text, cut := t.clip(displaytext.Sanitize(*d.Error), maxErrorText)
+			it.Text, it.Clipped = "Compacting the conversation failed: "+text, cut
+		}
+	}
+}
+
+// toolStarted fills in the item of a tool call that starts and keeps the call
+// until its end; false for a skill's.
+func (t *transcript) toolStarted(d *rpc.ToolExecutionStartData, it *agentapi.Item) bool {
+	if d.ToolName == skillTool {
+		// Loading a skill is bookkeeping, not work: skillLoad reports it.
+		t.hidden[d.ToolCallID] = it.AgentID
+		return false
+	}
+	input, cut := t.clip(compactJSON(d.Arguments), maxToolText)
+	tc := &agentapi.ToolCall{Name: d.ToolName, Status: agentapi.ToolRunning, Input: input}
+	t.tools[d.ToolCallID] = tc
+	t.toolAgents[d.ToolCallID] = it.AgentID
+	delete(t.ended, d.ToolCallID) // a new call reusing an ended ID
+	delete(t.shells, d.ToolCallID)
+	if cut {
+		t.clippedInput[d.ToolCallID] = true
+	} else {
+		delete(t.clippedInput, d.ToolCallID)
+	}
+	it.ID, it.Kind, it.Tool, it.Clipped = d.ToolCallID, agentapi.ItemTool, cloneTool(tc), cut
+	return true
+}
+
+// permissionEnded fills in the item of a call whose permission request ended:
+// it runs, or its completion says why not. False when no call waited.
+func (t *transcript) permissionEnded(d *rpc.PermissionCompletedData, it *agentapi.Item) bool {
+	if d.ToolCallID == nil || !t.permissionWait(*d.ToolCallID, agentapi.ToolPending, agentapi.ToolRunning, it) {
+		return false
+	}
+	if d.Result != nil && d.Result.Kind() == rpc.PermissionResultKindDeniedNoApprovalRuleAndCouldNotRequestFromUser {
+		// What a client closing mid-prompt (uam stopping) records; the completion keeps it.
+		t.tools[*d.ToolCallID].Unasked, it.Tool.Unasked = true, true
+	}
+	return true
+}
+
+// toolCompleted fills in the item of a tool call that ended, with its result,
+// and forgets the call; false for a skill's.
+func (t *transcript) toolCompleted(ev copilot.SessionEvent, d *rpc.ToolExecutionCompleteData, it *agentapi.Item) bool {
+	if t.isHidden(d.ToolCallID) {
+		delete(t.hidden, d.ToolCallID)
+		return false
+	}
+	if _, started := t.tools[d.ToolCallID]; started {
+		it.EndedAt = ev.Timestamp
+	}
+	tc := t.tool(d.ToolCallID)
+	delete(t.tools, d.ToolCallID)
+	delete(t.toolAgents, d.ToolCallID)
+	if len(t.ended) >= maxEndedTools {
+		clear(t.ended)
+	}
+	t.ended[d.ToolCallID] = struct{}{}
+	delete(t.shells, d.ToolCallID)
+	tc.Status, tc.Tail, tc.Progress = agentapi.ToolCompleted, nil, ""
+	tc.EditEventID, tc.FileEdits, tc.FileEditsTruncated = nativeFileEdits(ev.ID, d)
+	cut := false
+	if d.Result != nil {
+		tc.Output, cut = t.clip(nativeConciseResult(d, tc.FileEdits), maxToolText)
+		it.Images, tc.SavedOutput = t.images(d.Result), savedOutput(d.Result)
+		if d.Success && tc.Name == declarationToolName {
+			tc.Declaration = parseDeclarationResult(d.Result.Content)
+		}
+	}
+	if d.ShellExecution != nil {
+		code := int(d.ShellExecution.ExitCode)
+		tc.ExitCode = &code
+	}
+	if !d.Success {
+		tc.Status = agentapi.ToolFailed
+		if d.Error != nil {
+			tc.Output, cut = t.clip(d.Error.Message, maxToolText)
+		}
+	}
+	it.ID, it.Kind, it.Tool, it.Clipped = d.ToolCallID, agentapi.ItemTool, tc, cut || t.clippedInput[d.ToolCallID]
+	delete(t.clippedInput, d.ToolCallID)
+	return true
 }
 
 const (

@@ -96,6 +96,17 @@ func (t *completionTrace) observe(ev copilot.SessionEvent) (completionContext, b
 	return ctx, true
 }
 
+// taskCompletedLocked notes the main agent's receipt. The lifecycle signal
+// follows the receipt itself, matched to a turn or not: only an explicit
+// request to continue keeps an autopilot run going. Matching gates the
+// completion facts only.
+func (c *conversation) taskCompletedLocked(ev copilot.SessionEvent, d *rpc.SessionTaskCompleteData, completionCtx completionContext, fresh bool) {
+	c.taskCompleted = completionDecision(d) != agentapi.CompletionRejected
+	if fresh && c.completionReady && c.turnRunning && completionCtx.generation != 0 && completionCtx.generation == c.tr.completions.generation {
+		c.completion = c.tr.completion(ev, d)
+	}
+}
+
 func completionDecision(d *rpc.SessionTaskCompleteData) agentapi.CompletionDecision {
 	if d.Outcome != nil {
 		switch *d.Outcome {

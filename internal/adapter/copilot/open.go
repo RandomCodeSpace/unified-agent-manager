@@ -44,6 +44,8 @@ For work with more than two steps, keep a todo list in the session's ` + "`todos
 
 Narrow broad shell output with grep, head or tail, or a command's own filters, before it reaches you. Output over 8 KB is saved to a file and you get a preview and the file's path; read that file in parts rather than all at once.`
 
+// Open starts a session, or resumes the one req names, and returns once the
+// conversation is as req asks: nothing is sent before.
 func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agentapi.Conversation, error) {
 	if req.Events == nil {
 		return nil, errors.New("copilot: OpenRequest.Events is required")
@@ -57,6 +59,38 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if err != nil {
 		return nil, err
 	}
+	c, err := p.newConversation(client, req)
+	if err != nil {
+		return nil, err
+	}
+	options, err := c.sessionOptions(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	sess, err := c.startSession(ctx, req, options)
+	if err != nil {
+		return nil, err
+	}
+	c.attachSession(ctx, req, sess)
+	if !p.track(c) {
+		return nil, errors.Join(agentapi.ErrClosed, c.Close(ctx))
+	}
+	if err := c.applyOpenRequest(ctx, req); err != nil {
+		p.abandonOpen(ctx, client, c, req.ConversationID == "")
+		return nil, err
+	}
+	c.mu.Lock()
+	if _, ok := sess.(mcpSession); ok {
+		snapshot := copyMCPStatus(c.mcpStatus)
+		snapshot.Supported = true
+		c.publishMCPStatusLocked(snapshot)
+	}
+	c.mu.Unlock()
+	return c, nil
+}
+
+// newConversation is the conversation of an open, which has no session yet.
+func (p *webProvider) newConversation(client sdkClient, req agentapi.OpenRequest) (*conversation, error) {
 	c := &conversation{
 		p: p, client: client, id: req.ConversationID, sink: req.Events, hooks: req.Hooks, skillDirs: req.SkillDirectories, pending: map[string]*interaction{}, tr: newTranscript(), subs: newSubagentLog(),
 		seen: map[string]bool{}, watch: map[string]time.Time{},
@@ -77,32 +111,35 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if req.Model != "" {
 		c.selection = &modelSelection{model: req.Model, effort: req.Effort, contextSize: cmp.Or(req.ContextSize, "default")}
 	}
+	return c, nil
+}
+
+// sessionOptions is what the CLI is told about a new session. resumeOptions
+// takes the part a resumed one is told again.
+func (c *conversation) sessionOptions(ctx context.Context, req agentapi.OpenRequest) (*copilot.CreateSessionOptions, error) {
 	// A resumed session keeps its selected model but not its custom
 	// models, so every open supplies them.
-	custom := p.customModels()
+	custom := c.p.customModels()
 	providers, models := byom(custom)
 	c.byom = newRegistered(custom)
-	experiments, recovery := p.autoModeRecovery()
+	experiments, recovery := c.p.autoModeRecovery()
 	// Permission requests are answered through the pending-permission RPC
 	// with the request id from the permission.requested event; the SDK
 	// callback only registers this client as the one that decides.
 	deferPermission := func(copilot.PermissionRequest, copilot.PermissionInvocation) (rpc.PermissionDecision, error) {
 		return &rpc.PermissionDecisionNoResult{}, nil
 	}
-	compaction := infiniteSessions(req.CompactionThreshold)
-	rules, coauthor := p.git()
+	rules, coauthor := c.p.git()
 	system := taskSystem + "\n\n" + rules
-	skills := p.discoverSkills(ctx, req)
-	skillsOff := disabledSkills(skills, req)
-	tools := slices.Concat(uamTools, skillSearch(skills, skillsOff))
 	if req.Instructions != "" {
 		system += "\n\n" + req.Instructions
 	}
+	skills := c.p.discoverSkills(ctx, req)
+	skillsOff := disabledSkills(skills, req)
 	var shellAuth copilot.ShellAuthenticationHandler
 	if req.SecretPrompts {
 		shellAuth = c.shellAuth
 	}
-	var sess sdkSession
 	// Fusion takes its level apart from the reasoning effort, which it rejects.
 	effort, capi := req.Effort, (*copilot.CapiSessionOptions)(nil)
 	level, fusion, err := fusionLevel(req.Model, req.Effort)
@@ -115,80 +152,86 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	if level != "" {
 		capi = &copilot.CapiSessionOptions{FusionTier: copilot.FusionTier(level)}
 	}
+	return &copilot.CreateSessionOptions{
+		SessionID:        req.SessionID,
+		WorkingDirectory: req.Workdir,
+		Model:            req.Model,
+		Inference: copilot.SessionInferenceOptions{
+			ReasoningEffort: effort,
+			ContextTier:     copilot.ContextTier(req.ContextSize),
+			Providers:       providers,
+			Models:          models,
+		},
+		GitHub:        copilot.SessionGitHubOptions{Capi: capi},
+		Tools:         copilot.SessionToolOptions{Definitions: slices.Concat(c.uamTools, skillSearch(skills, skillsOff)), LargeOutput: largeOutput(), Search: toolSearch()},
+		SystemMessage: systemMessage(system, req.OutputStyle),
+		Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
+		Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
+		Filesystem:    copilot.CreateSessionFilesystemOptions{TrackFileChanges: copilot.Bool(true), AdditionalDirectories: req.AdditionalDirectories},
+		Permissions:   copilot.SessionPermissionOptions{OnRequest: deferPermission},
+		Interaction: copilot.SessionInteractionOptions{
+			OnAttributedUserInputRequest:    c.askUser,
+			OnAutoModeSwitchRequest:         c.confirmAuto,
+			AutoModeRecovery:                recovery,
+			AskUserVariant:                  copilot.AskUserVariantElicitation, // ask_user asks with a form, answered like an MCP server's (elicitation.go)
+			OnAttributedElicitationRequest:  c.elicitAttributed,
+			OnAttributedExitPlanModeRequest: c.reviewPlan,
+			OnShellAuthenticationRequest:    shellAuth,
+		},
+		Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: c.p.subagentStart}},
+		// Discovery loads what the terminal CLI loads for this directory:
+		// skills, project agents, custom instructions, MCP servers and
+		// hooks. The owner turned it on for web Tasks (#176).
+		EnableConfigDiscovery: copilot.Bool(true),
+		Skills:                copilot.SessionSkillOptions{Directories: req.SkillDirectories, DisabledSkills: skillsOff},
+		MCP:                   copilot.SessionMCPOptions{DisabledServers: disabledMCPServers},
+		State:                 copilot.SessionStateOptions{InfiniteSessions: infiniteSessions(req.CompactionThreshold)},
+		Experiments:           experiments,
+	}, nil
+}
+
+// resumeOptions is what the CLI is told about a session it resumes: all of o
+// but what the session has kept, its ID, model, effort, context size and
+// Fusion level.
+func resumeOptions(o *copilot.CreateSessionOptions) *copilot.ResumeSessionOptions {
+	return &copilot.ResumeSessionOptions{
+		WorkingDirectory: o.WorkingDirectory,
+		Inference:        copilot.SessionInferenceOptions{Providers: o.Inference.Providers, Models: o.Inference.Models},
+		Tools:            o.Tools,
+		SystemMessage:    o.SystemMessage,
+		Git:              o.Git,
+		Events:           o.Events,
+		// Native capture survives only when the resumed session has a valid
+		// baseline; this option cannot reconstruct earlier untracked edits.
+		Filesystem: copilot.SessionFilesystemOptions{TrackFileChanges: o.Filesystem.TrackFileChanges, AdditionalDirectories: o.Filesystem.AdditionalDirectories},
+		// Explicit false: nil keeps the runtime default, false treats tool
+		// calls and prompts pending at the last suspend as interrupted.
+		// Keep false in every mode, Yolo included: a 2026-11-04 probe
+		// (CLI 1.0.105) with true after a kill -9 did not bring back the
+		// pending permission, left the session busy and swallowed the
+		// next prompt until Cancel. With false, a new prompt works.
+		ContinuePendingWork:   copilot.Bool(false),
+		Permissions:           o.Permissions,
+		Interaction:           o.Interaction,
+		Hooks:                 o.Hooks,
+		EnableConfigDiscovery: o.EnableConfigDiscovery,
+		Skills:                o.Skills,
+		MCP:                   o.MCP,
+		State:                 o.State,
+		Experiments:           o.Experiments,
+	}
+}
+
+// startSession creates the session, or resumes the one req names in req's
+// folder. The conversation has ended when it fails.
+func (c *conversation) startSession(ctx context.Context, req agentapi.OpenRequest, options *copilot.CreateSessionOptions) (sdkSession, error) {
+	var sess sdkSession
+	var err error
 	if req.ConversationID == "" {
-		sess, err = client.CreateSession(ctx, &copilot.CreateSessionOptions{
-			SessionID:        req.SessionID,
-			WorkingDirectory: req.Workdir,
-			Model:            req.Model,
-			Inference: copilot.SessionInferenceOptions{
-				ReasoningEffort: effort,
-				ContextTier:     copilot.ContextTier(req.ContextSize),
-				Providers:       providers,
-				Models:          models,
-			},
-			GitHub:        copilot.SessionGitHubOptions{Capi: capi},
-			Tools:         copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: toolSearch()},
-			SystemMessage: systemMessage(system, req.OutputStyle),
-			Git:           copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
-			Events:        copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
-			Filesystem:    copilot.CreateSessionFilesystemOptions{TrackFileChanges: copilot.Bool(true), AdditionalDirectories: req.AdditionalDirectories},
-			Permissions:   copilot.SessionPermissionOptions{OnRequest: deferPermission},
-			Interaction: copilot.SessionInteractionOptions{
-				OnAttributedUserInputRequest:    c.askUser,
-				OnAutoModeSwitchRequest:         c.confirmAuto,
-				AutoModeRecovery:                recovery,
-				AskUserVariant:                  copilot.AskUserVariantElicitation, // ask_user asks with a form, answered like an MCP server's (elicitation.go)
-				OnAttributedElicitationRequest:  c.elicitAttributed,
-				OnAttributedExitPlanModeRequest: c.reviewPlan,
-				OnShellAuthenticationRequest:    shellAuth,
-			},
-			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
-			// Discovery loads what the terminal CLI loads for this directory:
-			// skills, project agents, custom instructions, MCP servers and
-			// hooks. The owner turned it on for web Tasks (#176).
-			EnableConfigDiscovery: copilot.Bool(true),
-			Skills:                copilot.SessionSkillOptions{Directories: req.SkillDirectories, DisabledSkills: skillsOff},
-			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabledMCPServers},
-			State:                 copilot.SessionStateOptions{InfiniteSessions: compaction},
-			Experiments:           experiments,
-		})
+		sess, err = c.client.CreateSession(ctx, options)
 	} else {
-		p.awaitDetach(ctx, req.ConversationID)
-		sess, err = client.ResumeSession(ctx, req.ConversationID, &copilot.ResumeSessionOptions{
-			WorkingDirectory: req.Workdir,
-			Inference:        copilot.SessionInferenceOptions{Providers: providers, Models: models},
-			Tools:            copilot.SessionToolOptions{Definitions: tools, LargeOutput: largeOutput(), Search: toolSearch()},
-			SystemMessage:    systemMessage(system, req.OutputStyle),
-			Git:              copilot.SessionGitOptions{CoauthorEnabled: copilot.Bool(coauthor)},
-			Events:           copilot.SessionEventOptions{Streaming: copilot.Bool(true), OnEvent: c.onEvent},
-			// Native capture survives only when the resumed session has a valid
-			// baseline; this option cannot reconstruct earlier untracked edits.
-			Filesystem: copilot.SessionFilesystemOptions{TrackFileChanges: copilot.Bool(true), AdditionalDirectories: req.AdditionalDirectories},
-			// Explicit false: nil keeps the runtime default, false treats tool
-			// calls and prompts pending at the last suspend as interrupted.
-			// Keep false in every mode, Yolo included: a 2026-11-04 probe
-			// (CLI 1.0.105) with true after a kill -9 did not bring back the
-			// pending permission, left the session busy and swallowed the
-			// next prompt until Cancel. With false, a new prompt works.
-			ContinuePendingWork: copilot.Bool(false),
-			Permissions:         copilot.SessionPermissionOptions{OnRequest: deferPermission},
-			Interaction: copilot.SessionInteractionOptions{
-				OnAttributedUserInputRequest:    c.askUser,
-				AskUserVariant:                  copilot.AskUserVariantElicitation,
-				OnAttributedElicitationRequest:  c.elicitAttributed,
-				OnAutoModeSwitchRequest:         c.confirmAuto,
-				AutoModeRecovery:                recovery,
-				OnAttributedExitPlanModeRequest: c.reviewPlan,
-				OnShellAuthenticationRequest:    shellAuth,
-			},
-			Hooks: copilot.SessionHookOptions{Handlers: &copilot.SessionHooks{OnPreToolUse: c.preToolUse, OnPostToolUse: c.succeededToolUse, OnPostToolUseFailure: c.failedToolUse, OnUserPromptSubmitted: c.userPromptSubmitted, OnSubagentStart: p.subagentStart}},
-			// Resumed Tasks discover the same configuration as new ones.
-			EnableConfigDiscovery: copilot.Bool(true),
-			Skills:                copilot.SessionSkillOptions{Directories: req.SkillDirectories, DisabledSkills: skillsOff},
-			MCP:                   copilot.SessionMCPOptions{DisabledServers: disabledMCPServers},
-			State:                 copilot.SessionStateOptions{InfiniteSessions: compaction},
-			Experiments:           experiments,
-		})
+		c.p.awaitDetach(ctx, req.ConversationID)
+		sess, err = c.client.ResumeSession(ctx, req.ConversationID, resumeOptions(options))
 	}
 	if err != nil {
 		c.mu.Lock()
@@ -197,21 +240,28 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 		if req.ConversationID != "" && strings.Contains(err.Error(), "Session not found") {
 			return nil, fmt.Errorf("%w: %s", agentapi.ErrConversationNotFound, req.ConversationID)
 		}
-		p.poke()
+		c.p.poke()
 		return nil, fmt.Errorf("open copilot conversation: %s", errText(err))
 	}
-	if err := p.recordUsageSession(client, sess.ID(), true); err != nil {
+	if err := c.p.recordUsageSession(c.client, sess.ID(), true); err != nil {
 		c.mu.Lock()
 		c.endLocked(nil)
 		c.mu.Unlock()
-		p.disconnectBounded(ctx, sess)
+		c.p.disconnectBounded(ctx, sess)
 		return nil, fmt.Errorf("record copilot usage ownership: %w", err)
 	}
 	if req.ConversationID != "" {
 		moveWorkdir(ctx, sess, req.Workdir)
 	}
+	return sess, nil
+}
+
+// attachSession gives the conversation its session and starts the reads of
+// what the runtime knows about it.
+func (c *conversation) attachSession(ctx context.Context, req agentapi.OpenRequest, sess sdkSession) {
 	// Under mu: a subagent event may already start a task-list read.
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.sess, c.id = sess, sess.ID()
 	if r, ok := sess.(interface {
 		TranscriptRecovery() *copilot.TranscriptRecoveryReport
@@ -229,21 +279,21 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	}
 	if req.ConversationID != "" {
 		c.checkTodosLocked()
-		if fusion {
+		if req.Model == fusionModel {
 			c.readStandardPickLocked()
 		}
 	}
 	c.checkPlanLocked()
-	c.mu.Unlock()
-	if !p.track(c) {
-		return nil, errors.Join(agentapi.ErrClosed, c.Close(ctx))
-	}
+}
+
+// applyOpenRequest brings the open session to what req asks for: permissions,
+// agent, MCP servers and mode, in this order.
+func (c *conversation) applyOpenRequest(ctx context.Context, req agentapi.OpenRequest) error {
 	c.readAssistedPolicy(ctx)
 	// Before anything is sent, so no request is decided under another mode.
 	if req.AssistedApprovalModel != "" {
 		if err := c.SetAssistedPermissions(ctx, req.AssistedApprovalModel); err != nil {
-			p.abandonOpen(ctx, client, c, req.ConversationID == "")
-			return nil, fmt.Errorf("apply assisted permissions: %w", err)
+			return fmt.Errorf("apply assisted permissions: %w", err)
 		}
 	}
 	// The Task's custom agent is selected, with the Task's model kept,
@@ -251,8 +301,7 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	// proves the tools it has.
 	if req.Agent != "" {
 		if err := c.selectAgentKeepingModel(ctx, req.Agent); err != nil {
-			p.abandonOpen(ctx, client, c, req.ConversationID == "")
-			return nil, err
+			return err
 		}
 	}
 	// The open after the owner applies current settings turns the GitHub
@@ -265,27 +314,15 @@ func (p *webProvider) Open(ctx context.Context, req agentapi.OpenRequest) (agent
 	// a second on CLI 1.0.93), so the open does not wait for it. The tools
 	// refuse calls until it passes, and a message waits for it.
 	if c.tools != nil {
-		c.tools.proveFirst(sess, uamTools)
+		c.tools.proveFirst(c.sess, c.uamTools)
 	}
 	c.control.Lock()
+	defer c.control.Unlock()
 	c.refreshExecution(ctx)
-	var modeErr error
 	if req.LeaveAutopilot {
-		modeErr = c.leaveAutopilotOnOpen(ctx)
+		return c.leaveAutopilotOnOpen(ctx)
 	}
-	c.control.Unlock()
-	if modeErr != nil {
-		p.abandonOpen(ctx, client, c, req.ConversationID == "")
-		return nil, modeErr
-	}
-	c.mu.Lock()
-	if _, ok := sess.(mcpSession); ok {
-		snapshot := copyMCPStatus(c.mcpStatus)
-		snapshot.Supported = true
-		c.publishMCPStatusLocked(snapshot)
-	}
-	c.mu.Unlock()
-	return c, nil
+	return nil
 }
 
 // transcriptRecoveredLocked tells the owner that the resume repaired a damaged
