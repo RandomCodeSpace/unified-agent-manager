@@ -20,7 +20,7 @@ func gitLabLimitsTask(t *testing.T, responses func(string) map[string]codehostte
 	gate.api.now = clock.Now
 	g := newGitTask(t, repo)
 	g.m.now = clock.Now
-	g.m.useGitLab(gate.api)
+	g.m.useGitLab(t, gate.api)
 	if err := g.m.recordGitLabCommit(t.Context(), g.id, sha, "main"); err != nil {
 		t.Fatal(err)
 	}

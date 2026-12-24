@@ -325,7 +325,15 @@ func TestGitLabAuthRedirectStaysOnHost(t *testing.T) {
 	t.Cleanup(other.Close)
 	srv := httptest.NewServer(http.RedirectHandler(other.URL+"/api/v4/user", http.StatusFound))
 	t.Cleanup(srv.Close)
-	err := authRead(t.Context(), authClient(srv, &codehosttest.Credentials{}, map[string]string{"GITLAB_TOKEN": "glpat-abc"}))
+	c := authClient(srv, &codehosttest.Credentials{}, map[string]string{"GITLAB_TOKEN": "glpat-abc"})
+	at, first, second := strings.TrimPrefix(other.URL, "http://"), codehosttest.To(srv), codehosttest.To(other)
+	c.http.Transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == at {
+			return second.RoundTrip(r)
+		}
+		return first.RoundTrip(r)
+	})
+	err := authRead(t.Context(), c)
 	if err == nil || leaked.Load() {
 		t.Fatalf("err=%v leaked=%v", err, leaked.Load())
 	}

@@ -88,7 +88,11 @@ func TestGitLabSite(t *testing.T) {
 			var runs atomic.Int32
 			c := glabConfigClient(srv, tc.config, &runs)
 			dir := glabTestRepo(t, tc.remote)
-			gate, err := c.Repo(t.Context(), dir)
+			origin := func() (Repo, error) {
+				r, err := c.Repo(t.Context(), dir)
+				return r.Placed(t.Context()), err
+			}
+			gate, err := origin()
 			if err != nil || gate.Path != tc.path || gate.SignIn() != tc.glab || gate.base != tc.base || gate.Arg() != tc.repo {
 				t.Fatalf("origin = %+v, %v (glab host %s, --repo %s)", gate, err, gate.SignIn(), gate.Arg())
 			}
@@ -96,11 +100,11 @@ func TestGitLabSite(t *testing.T) {
 				t.Fatalf("web address = %s", gate.URL())
 			}
 			read := runs.Load()
-			if _, err := c.Repo(t.Context(), dir); err != nil || runs.Load() != read {
+			if _, err := origin(); err != nil || runs.Load() != read {
 				t.Fatalf("glab ran again: %d after %d", runs.Load(), read)
 			}
 			c.Recheck()
-			if _, err := c.Repo(t.Context(), dir); err != nil || runs.Load() == read {
+			if _, err := origin(); err != nil || runs.Load() == read {
 				t.Fatal("glab was not asked again")
 			}
 		})
@@ -183,7 +187,7 @@ func TestGitLabSignInStaysOnItsPort(t *testing.T) {
 				setup(c, tc.signedIn)
 				gate, _ := c.repoAt(t.TempDir(), tc.remote)
 				var got any
-				err := gate.placed(t.Context()).Get(t.Context(), "user", &got, Ask{})
+				err := gate.Placed(t.Context()).Get(t.Context(), "user", &got, Ask{})
 				if tc.refused == "" {
 					if err != nil || len(asked) != 1 {
 						t.Errorf("signed in to %s, %s: %v, asked %q", tc.signedIn, tc.remote, err, asked)

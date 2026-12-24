@@ -1,6 +1,7 @@
 package codehost
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/store"
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/codehost/codehosttest"
 )
 
@@ -60,5 +62,30 @@ func TestKeyringEnv(t *testing.T) {
 	_, session := os.Stat(fmt.Sprintf("/run/user/%d/dbus-session", os.Getuid()))
 	if got := keyringEnv(); (bus != nil && session != nil) != slices.Equal(got, []string{"DBUS_SESSION_BUS_ADDRESS=disabled:"}) {
 		t.Fatalf("keyringEnv() = %q with bus %v, session %v", got, bus, session)
+	}
+}
+
+// A command that waits runs with the sign-in that was decided as it was made, also when
+// the owner adds its host to the settings in the meantime.
+func TestCommandsKeepTheirSignIn(t *testing.T) {
+	t.Parallel()
+	var hosts []store.WebGitLabHost
+	var env []string
+	c := New(Options{
+		Hosts:  func() []store.WebGitLabHost { return hosts },
+		Getenv: func(name string) string { return map[string]string{"GITLAB_HOST": "gitlab.com"}[name] },
+		Glab: func(_ context.Context, _ string, with []string, _ ...string) (string, error) {
+			env = with
+			return "", nil
+		},
+	})
+	r := Repo{Host: "git.corp.example", Path: "team/app", c: c}
+	run := r.Commands()
+	hosts = []store.WebGitLabHost{{Host: r.Host}}
+	if _, err := run(t.Context(), "mr", "merge", "5"); err != nil || !slices.Equal(env, noTokens()) {
+		t.Fatalf("the waiting command got %q, %v", env, err)
+	}
+	if _, err := r.CLI(t.Context(), "mr", "merge", "5"); err != nil || len(env) != 0 {
+		t.Fatalf("a new command got %q, %v", env, err)
 	}
 }

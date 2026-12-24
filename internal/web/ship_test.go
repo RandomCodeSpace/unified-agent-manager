@@ -152,13 +152,13 @@ func (h *shipHost) start(st *store.Store, prov *agenttest.Provider) {
 	m.now = h.clock
 	m.review.git = h.git
 	h.m = m
-	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) { return h.gh(args) })
-	m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
+	m.useGH(h.t, func(_ context.Context, _ string, args ...string) (string, error) { return h.gh(args) })
+	m.useGlab(h.t, func(_ context.Context, _ string, _ []string, args ...string) (string, error) { return h.glab(args) })
 	srv := httptest.NewServer(http.HandlerFunc(h.gitLab))
 	h.t.Cleanup(srv.Close)
 	api := gitLabTestClient(srv)
 	api.now = h.clock
-	m.useGitLab(api)
+	m.useGitLab(h.t, api)
 	noErr(h.t, m.Start(context.Background()))
 	h.t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 }
@@ -1940,14 +1940,14 @@ func TestReadGitHubShipStates(t *testing.T) {
 		`{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"context":"ci/x","state":"SUCCESS"}]}`:                                                                                                {state: "open", checks: checksRunning},
 	} {
 		body = strings.ReplaceAll(body, "AT}", `"startedAt":"2026-01-01T00:00:00Z"}`)
-		m.useGH(func(context.Context, string, ...string) (string, error) { return body, nil })
+		m.useGH(t, func(context.Context, string, ...string) (string, error) { return body, nil })
 		got, err := m.readGitHubShip(t.Context(), shipPlace{repo: "o/r", github: true}, "12")
 		noErr(t, err)
 		if got.state != want.state || got.hold != want.hold || got.checks != want.checks || !slices.Equal(got.failed, want.failed) {
 			t.Errorf("%s = %+v, want %+v", body, got, want)
 		}
 	}
-	m.useGH(func(context.Context, string, ...string) (string, error) { return "no", nil })
+	m.useGH(t, func(context.Context, string, ...string) (string, error) { return "no", nil })
 	if _, err := m.readGitHubShip(t.Context(), shipPlace{}, "12"); err == nil {
 		t.Error("an answer that is not JSON was read")
 	}

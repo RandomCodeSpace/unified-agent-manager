@@ -56,7 +56,7 @@ func glabStatusClient(t *testing.T, routes map[string]string) *gitLabClient {
 func glabStatusManager(t *testing.T, api *gitLabClient) *Manager {
 	t.Helper()
 	m := NewManager(openTestStore(t), nil)
-	m.useGitLab(api)
+	m.useGitLab(t, api)
 	return m
 }
 
@@ -280,7 +280,7 @@ func TestGlabStatusUnavailable(t *testing.T) {
 func TestGlabStatusRoute(t *testing.T) {
 	t.Parallel()
 	ts := newTestServer(t, ServerConfig{Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
-	ts.m.useGitLab(glabStatusClient(t, glabStatusFixture))
+	ts.m.useGitLab(t, glabStatusClient(t, glabStatusFixture))
 	if w := ts.do(http.MethodGet, "/api/glab", ""); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated route = %d", w.Code)
 	}

@@ -366,7 +366,7 @@ func TestAnEventRoutineFiresAfterTheBackup(t *testing.T) {
 	e := newEventRoutine(t, openTestStore(t))
 	e.gh.set(4, 3)
 	reading, read := make(chan struct{}), make(chan struct{})
-	e.m.useGH(func(ctx context.Context, dir string, args ...string) (string, error) {
+	e.m.useGH(t, func(ctx context.Context, dir string, args ...string) (string, error) {
 		if args[0] == "issue" {
 			close(reading)
 			<-read

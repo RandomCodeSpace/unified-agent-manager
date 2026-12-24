@@ -197,7 +197,7 @@ func TestSubfolderIsFoundWithoutRegardToCase(t *testing.T) {
 	c := New(Options{})
 	tools(map[string]string{"glab config get subfolder --host git.corp.example": "gitlab\n"})(c)
 	gate, _ := c.repoAt(t.TempDir(), "https://git.corp.example/GitLab/group/project.git")
-	if gate = gate.placed(t.Context()); gate.base != "https://git.corp.example/gitlab" || gate.Path != "group/project" {
+	if gate = gate.Placed(t.Context()); gate.base != "https://git.corp.example/gitlab" || gate.Path != "group/project" {
 		t.Fatalf("placed = %+v", gate)
 	}
 }

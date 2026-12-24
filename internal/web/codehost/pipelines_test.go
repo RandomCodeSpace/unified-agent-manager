@@ -485,8 +485,17 @@ func TestMovesOfAProject(t *testing.T) {
 	if want := url.QueryEscape(gate.Since(since).Format(time.RFC3339)); !strings.Contains(gitLabCalls(gate), "updated_after="+want) || gate.Since(since).After(since) {
 		t.Fatalf("not asked from %s: %s", want, gitLabCalls(gate))
 	}
-	if p, err := gate.Newest(t.Context(), codehosttest.SHA, "main"); err != nil || p == nil || p.ID != 91 {
+	if p, err := (Moves{}).NewestAlone(t.Context(), gate, codehosttest.SHA, "main"); err != nil || p == nil || p.ID != 91 {
 		t.Fatalf("newest = %+v, %v", p, err)
+	}
+	// What the moves do not say is asked in the same project, without another read of it.
+	gate.Forget()
+	before := gitLabCalls(gate)
+	if p, err := moves.NewestAlone(t.Context(), gate, codehosttest.SHA, "main"); err != nil || p == nil || p.ID != 91 {
+		t.Fatalf("newest alone = %+v, %v", p, err)
+	}
+	if asked := strings.TrimPrefix(gitLabCalls(gate), before); strings.Count(asked, "\n") != 1 || !strings.Contains(asked, "projects/42/pipelines?") {
+		t.Fatalf("asked %q", asked)
 	}
 	if branch, err := gate.DefaultBranch(t.Context()); err != nil || branch != "main" {
 		t.Fatalf("default branch = %q, %v", branch, err)
@@ -504,7 +513,7 @@ func TestMovesOfAProject(t *testing.T) {
 	answers["projects/group%2Fsub%2Frepo"] = codehosttest.Answer{Body: `{"id":42,"path_with_namespace":"group/other"}`}
 	gate = gitLabClientFake(t, answers)
 	_, moved := gate.Moves(t.Context(), since)
-	_, newest := gate.Newest(t.Context(), codehosttest.SHA, "main")
+	_, newest := (Moves{}).NewestAlone(t.Context(), gate, codehosttest.SHA, "main")
 	if moved == nil || newest == nil {
 		t.Fatalf("another project was read: %v, %v", moved, newest)
 	}

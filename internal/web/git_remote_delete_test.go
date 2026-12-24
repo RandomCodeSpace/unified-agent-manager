@@ -377,7 +377,7 @@ func TestRemoteDeletionEndsWithAllowAll(t *testing.T) {
 	h := newShipHost(t, true)
 	mergedOnHost(t, h)
 	f := h.yolo()
-	h.m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+	h.m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
 		setSession(h.m, h.id, func(s *webSession) { s.mode = store.ModeSafe })
 		return h.gh(args)
 	})

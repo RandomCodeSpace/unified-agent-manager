@@ -42,6 +42,9 @@ type Ask struct {
 // the API, into into. It is only for the readers that are still in internal/web,
 // and goes from the face of the package with the last of them.
 func (r Repo) Get(ctx context.Context, endpoint string, into any, how Ask) error {
+	if r.c == nil {
+		return ErrNoHost
+	}
 	keep := how.Keep
 	if how.Rarely {
 		keep = keepRarely(ctx)
@@ -93,6 +96,9 @@ func keepRarely(ctx context.Context) time.Duration {
 
 // Shown notes that GitLab shows r's project, whatever it said before.
 func (r Repo) Shown() {
+	if r.c == nil {
+		return
+	}
 	r.c.mu.Lock()
 	defer r.c.mu.Unlock()
 	delete(r.c.refused, r.knownKey(r.Endpoint()))
@@ -203,6 +209,9 @@ func (r Repo) knownKey(endpoint string) string {
 
 // Forget has r's project read again: a request about it failed.
 func (r Repo) Forget() {
+	if r.c == nil {
+		return
+	}
 	r.c.mu.Lock()
 	defer r.c.mu.Unlock()
 	delete(r.c.known, r.knownKey(r.Endpoint()))

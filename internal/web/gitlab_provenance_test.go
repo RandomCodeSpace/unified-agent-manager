@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
@@ -192,5 +194,50 @@ func TestGitLabProvenanceRequiresGitLab(t *testing.T) {
 	gitIn(t, repo, "remote", "set-url", "origin", "https://gitlab.example.com/group/repo.git")
 	if got := gitLabProvenanceAction(t.Context(), repo, receiptTask); got == "" {
 		t.Fatal("GitLab commit not marked")
+	}
+}
+
+// The origin can change as a receipt is saved. The commit is kept for the project that
+// the receipt is of, or not at all.
+func TestGitLabReceiptWhenTheOriginChanges(t *testing.T) {
+	t.Parallel()
+	const owned, other = "https://gitlab.example.com/group/repo.git", "https://gitlab.example.com/group/other.git"
+	m, _, st := newTestManager(t)
+	var before, after atomic.Pointer[string] // what the origin becomes at the next read of it
+	api := newGitLabClient()
+	api.git = func(ctx context.Context, dir string, args ...string) (string, error) {
+		if to := before.Swap(nil); to != nil {
+			gitIn(t, dir, "remote", "set-url", "origin", *to)
+		}
+		out, err := gitText(ctx, dir, args...)
+		if to := after.Swap(nil); to != nil {
+			gitIn(t, dir, "remote", "set-url", "origin", *to)
+		}
+		return out, err
+	}
+	m.useGitLab(t, api)
+	repo := receiptRepo(t)
+	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo)})
+	noErr(t, err)
+	sha := gitOutput(t, repo, "rev-parse", "HEAD")
+	kept := func() (paths []string) {
+		t.Helper()
+		noErr(t, m.recordGitLabCommit(t.Context(), sum.ID, sha, "main", receiptOrigin))
+		cfg, err := st.Load()
+		noErr(t, err)
+		for _, rec := range cfg.WebGitLab {
+			paths = append(paths, rec.Path)
+		}
+		return paths
+	}
+	to := other
+	before.Store(&to)
+	if got := kept(); len(got) != 0 {
+		t.Fatalf("changed before the read: kept for %q", got)
+	}
+	gitIn(t, repo, "remote", "set-url", "origin", owned)
+	after.Store(&to)
+	if got := kept(); !slices.Equal(got, []string{"group/repo"}) {
+		t.Fatalf("changed after the read: kept for %q", got)
 	}
 }

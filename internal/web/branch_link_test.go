@@ -327,7 +327,7 @@ func TestDetectBranchLinkReadsGitLab(t *testing.T) {
 	ts := newTestServer(t, ServerConfig{})
 	api := glabStatusClient(t, map[string]string{"api/v4/projects/group%2Fproject": `{"id":3,"web_url":"https://gitlab.example.com:8443/gitlab/group/project"}`})
 	api.hosts = func() []store.WebGitLabHost { return []store.WebGitLabHost{{Host: "ssh.example.com"}} }
-	ts.m.useGitLab(api)
+	ts.m.useGitLab(t, api)
 	p, err := ts.m.AddProject(dir, "")
 	if want := "https://gitlab.example.com:8443/gitlab/group/project/-/tree/{branch}"; err != nil || p.BranchLink == nil || *p.BranchLink != want {
 		t.Fatalf("AddProject = %+v, %v", p, err)
@@ -335,5 +335,17 @@ func TestDetectBranchLinkReadsGitLab(t *testing.T) {
 	w := ts.do(http.MethodPost, "/api/projects/"+p.ID+"/branch-link/detect", "", withCookie(ts))
 	if want := `{"branch_link":"https://gitlab.example.com:8443/gitlab/group/project/-/tree/{branch}","gitlab_url":"https://gitlab.example.com:8443/gitlab/group/project","source":"gitlab"}`; w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
 		t.Fatalf("detect = %d %s", w.Code, w.Body)
+	}
+}
+
+// An origin that is longer than uam reads for a link gives none, and GitLab is not asked.
+func TestDetectBranchLinkOfALongRemote(t *testing.T) {
+	t.Parallel()
+	dir, _ := branchLinkRepo(t, "https://"+strings.Repeat("u", 4100)+"@gitlab.example.com/group/sub/repo.git")
+	m, _, _ := newTestManager(t)
+	gate := gitLabClientFake(t, nil)
+	m.useGitLab(t, gate.api)
+	if link, _, ok := m.detectBranchLink(t.Context(), dir); ok || link != "" || gitLabCalls(gate) != "" {
+		t.Fatalf("link = %q, %v, asked %q", link, ok, gitLabCalls(gate))
 	}
 }

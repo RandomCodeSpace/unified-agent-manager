@@ -56,7 +56,7 @@ func assignedFixture(t *testing.T, more map[string]codehosttest.Answer) (*testSe
 	}
 	gate := gitLabClientFake(t, answers)
 	ts := newTestServer(t, ServerConfig{})
-	ts.m.useGitLab(gate.api)
+	ts.m.useGitLab(t, gate.api)
 	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"open_issues": true}})
 	noErr(t, err)
 	return ts, addProject(t, ts.m, glabTestRepo(t, "git@gitlab.example.com:group/sub/repo.git")), gate
@@ -368,7 +368,7 @@ func TestClaimOfAnIssueOfAnotherProject(t *testing.T) {
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
 	gate := gitLabClientFake(t, nil)
-	m.useGitLab(gate.api)
+	m.useGitLab(t, gate.api)
 	project := addProject(t, m, glabTestRepo(t, "https://gitlab.example.com/web/notes-site.git"))
 	_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"open_issues": true}})
 	noErr(t, err)
@@ -402,7 +402,7 @@ func TestClaimOfAnIssueOfAnotherProject(t *testing.T) {
 
 	noErr(t, m.Shutdown(context.Background()))
 	restarted := startManager(t, st, prov)
-	restarted.useGitLab(gate.api)
+	restarted.useGitLab(t, gate.api)
 	if kept, err := restarted.Summary(sum.ID); err != nil || kept.Issue != far {
 		t.Fatalf("after the restart: %+v, %v", kept.Issue, err)
 	}
@@ -500,7 +500,7 @@ func TestIssuesOfAGitLabInASubfolder(t *testing.T) {
 				return textAnswer(http.StatusOK, body), nil
 			})
 			ts := newTestServer(t, ServerConfig{})
-			ts.m.useGitLab(c)
+			ts.m.useGitLab(t, c)
 			_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"open_issues": true}})
 			noErr(t, err)
 			project := addProject(t, ts.m, glabTestRepo(t, remote))

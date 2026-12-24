@@ -46,7 +46,7 @@ func (mr gitLabRequest) request(gate codehost.Repo) *reviewRequest {
 	if is != requestMerged && is != requestClosed {
 		is = requestOpen
 	}
-	return &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gate.SafeURL(mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.Arg(), draft: mr.Draft, base: mr.TargetBranch, state: is, on: gate}
+	return &reviewRequest{number: strconv.FormatInt(mr.IID, 10), ref: fmt.Sprintf("merge request !%d", mr.IID), url: gate.SafeURL(mr.WebURL), head: mr.SHA, landed: cmp.Or(mr.Merge, mr.Squash), repo: gate.Arg(), draft: mr.Draft, base: mr.TargetBranch, state: is, run: gate.Commands()}
 }
 
 func readGitLabRequest(ctx context.Context, gate codehost.Repo, number string) (gitLabRequest, error) {
@@ -274,7 +274,7 @@ func (m *Manager) readGitLabReviewed(ctx context.Context, gate codehost.Repo, id
 func (r *gitLabReviewed) read(ctx context.Context, gate codehost.Repo, merges bool, now time.Time) (*reviewRequest, error) {
 	last := *r
 	due := last.due(now)
-	open, from, err := gitLabOpenRequests(ctx, gate)
+	open, whole, err := gitLabOpenRequests(ctx, gate)
 	if err != nil {
 		return nil, err
 	}
@@ -282,9 +282,9 @@ func (r *gitLabReviewed) read(ctx context.Context, gate codehost.Repo, merges bo
 	if i := slices.IndexFunc(open, func(mr gitLabRequest) bool { return mr.SourceBranch == r.branch && mr.Source == mr.Target }); i >= 0 {
 		due = due || open[i].IID != last.iid || open[i].UpdatedAt.After(last.dated)
 		r.iid, r.dated = open[i].IID, open[i].UpdatedAt
-	} else if from.IsZero() {
+	} else if whole {
 		r.iid = 0
-	} else if gate.Since(last.asked).Before(from) {
+	} else if gate.Since(last.asked).Before(open[len(open)-1].UpdatedAt) {
 		// More requests are open than the list has.
 		reqs, err := gitLabRequests(ctx, gate, requestOpen, r.branch, false)
 		if err != nil {
@@ -343,14 +343,11 @@ func (mr gitLabRequest) settles() bool {
 }
 
 // gitLabOpenRequests are the open merge requests of gate's project, the last
-// changed first. One answer is for all who ask within some minutes. When there
-// are more than one page, those that changed before from are left out.
-func gitLabOpenRequests(ctx context.Context, gate codehost.Repo) (mrs []gitLabRequest, from time.Time, err error) {
+// changed first. One answer is for all who ask within some minutes. whole is false
+// when there can be more of them than the one page.
+func gitLabOpenRequests(ctx context.Context, gate codehost.Repo) (mrs []gitLabRequest, whole bool, err error) {
 	err = gate.Get(ctx, gate.Endpoint()+"/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page="+strconv.Itoa(gitLabPageSize), &mrs, codehost.Ask{Keep: routineEventPoll, Refused: true})
-	if len(mrs) >= gitLabPageSize {
-		from = mrs[len(mrs)-1].UpdatedAt
-	}
-	return mrs, from, err
+	return mrs, len(mrs) < gitLabPageSize, err
 }
 
 // gitLabMerged are those of asks, all of one project on GitLab, that the host

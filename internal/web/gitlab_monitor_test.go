@@ -55,7 +55,7 @@ func newGitLabWorkflowFixture(t *testing.T, customize ...func(map[string]codehos
 	prov.SetModels(selectionModels(), nil)
 	st := openTestStore(t)
 	m := startManager(t, st, prov)
-	m.useGitLab(gate.api)
+	m.useGitLab(t, gate.api)
 	off := false
 	if _, err := m.UpdateSettings(SettingsPatch{TitleModel: map[string]string{"fake": "b"}, SuggestReplies: &off}); err != nil {
 		t.Fatal(err)
@@ -209,7 +209,7 @@ func TestGitLabInvestigationConcurrentAutoManualAndRestart(t *testing.T) {
 	conv.EmitTurn(agentapi.TurnCompleted, "")
 	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
-	again.useGitLab(f.gate.api)
+	again.useGitLab(t, f.gate.api)
 	before := len(f.prov.Opens())
 	got, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
 	if err != nil || got != investigation || len(f.prov.Opens()) != before {
@@ -275,7 +275,7 @@ func TestGitLabInvestigationReservationSurvivesFailedOpen(t *testing.T) {
 	noErr(t, f.m.Shutdown(context.Background()))
 	f.prov.SetOpenError(nil)
 	again := startManager(t, f.st, f.prov)
-	again.useGitLab(f.gate.api)
+	again.useGitLab(t, f.gate.api)
 	id, err := again.investigateGitLab(t.Context(), f.source.ID, f.sha, 91)
 	if err != nil || id != reserved.TaskID {
 		t.Fatalf("reservation was not reused after restart: %s, %v", id, err)
@@ -459,7 +459,7 @@ func TestGitLabInvestigationRechecksScopeAfterProviderOpen(t *testing.T) {
 			noErr(t, f.m.Shutdown(context.Background()))
 			prov := &scriptedProvider{Provider: f.prov}
 			m := startManager(t, f.st, prov)
-			m.useGitLab(f.gate.api)
+			m.useGitLab(t, f.gate.api)
 			if change == "Auto disabled" {
 				on := true
 				if _, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}}); err != nil {
@@ -571,7 +571,7 @@ func TestGitLabInvestigationShowsSourcePipeline(t *testing.T) {
 	}
 	noErr(t, f.m.Shutdown(context.Background()))
 	again := startManager(t, f.st, f.prov)
-	again.useGitLab(f.gate.api)
+	again.useGitLab(t, f.gate.api)
 	assertSource(again, true)
 	srv, err := NewServer(ServerConfig{Manager: again, Token: testToken, Version: "test", Assets: fstest.MapFS{"index.html": {Data: []byte("test")}}})
 	noErr(t, err)

@@ -11,7 +11,8 @@
 // by itself, and not for a click of the owner, has a context of ByItself.
 //
 // Client.mu guards all that a Client remembers. It is held for no request, no
-// program and no function of Options but Count, which must not use the Client.
+// program and no function of Options but Now and Count: these two must be fast and
+// must not use the Client.
 package codehost
 
 import (
@@ -31,13 +32,15 @@ type Options struct {
 	// Hosts are the saved GitLab hosts with their tokens, read when a credential
 	// is resolved.
 	Hosts func() []store.WebGitLabHost
-	// Count adds one to the number name of the session stats.
+	// Count adds one to the number name of the session stats. It must be fast and must
+	// not use the Client, whose lock can be held.
 	Count func(name string)
 	// Git runs a git command in dir that only reads, and gives its output.
 	Git func(ctx context.Context, dir string, args ...string) (string, error)
 
 	// The rest is the machine's own when it is nil or 0. Tests give it.
 
+	// Now is under the same rule as Count.
 	Now func() time.Time
 	// GH and Glab run a command of gh and glab in dir, Glab with env added to the
 	// service's environment.
@@ -179,21 +182,21 @@ func (c *Client) LacksSignIn(host string) bool {
 }
 
 // NoteNoSignIn has uam by itself leave host, that of a sign-in (Repo.SignIn),
-// alone for signInWait, unless it does already.
-func (c *Client) NoteNoSignIn(host string) {
+// alone for signInWait, unless it does already. at is when the search for the sign-in
+// began.
+func (c *Client) NoteNoSignIn(host string, at time.Time) {
 	if host == "" {
 		return
 	}
-	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.signInWaits[host].After(now) {
+	if c.signInWaits[host].After(at) {
 		return
 	}
 	if c.signInWaits == nil {
 		c.signInWaits = make(map[string]time.Time)
 	}
-	c.signInWaits[host] = now.Add(signInWait)
+	c.signInWaits[host] = at.Add(signInWait)
 }
 
 // RetrySignIn ends the wait of host, or with "" that of each host.

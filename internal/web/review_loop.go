@@ -89,8 +89,9 @@ type reviewRequest struct {
 	// requested (read only for a merge).
 	green bool
 
-	// on is the project that the request is of (GitLab).
-	on codehost.Repo
+	// run runs glab for the request, with the sign-in that was right as it was read
+	// (GitLab).
+	run func(ctx context.Context, args ...string) (string, error)
 }
 
 type reviewNote struct {
@@ -358,7 +359,7 @@ func (m *Manager) mergeRequest(ctx context.Context, dir string, github bool, req
 	if github {
 		_, err = m.host.GH(ctx, dir, "pr", "merge", req.number, "--repo", req.repo, "--squash", "--match-head-commit", req.head)
 	} else {
-		_, err = req.on.CLI(ctx, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
+		_, err = req.run(ctx, "mr", "merge", req.number, "--repo", req.repo, "--squash", "--sha", req.head, "--auto-merge", "--yes")
 	}
 	return err
 }

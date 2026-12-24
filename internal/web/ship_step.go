@@ -172,7 +172,7 @@ func (m *Manager) shipBringUpToDate(ctx context.Context, id string, ship *store.
 	if at.github {
 		_, err = m.host.GH(ctx, at.dir, "api", "--method", "PUT", "repos/"+at.repo+"/pulls/"+req.number+"/update-branch", "-f", "expected_head_sha="+ship.Head)
 	} else {
-		_, err = req.on.CLI(ctx, "mr", "rebase", req.number, "--repo", req.repo)
+		_, err = req.run(ctx, "mr", "rebase", req.number, "--repo", req.repo)
 	}
 	m.logThread(id, "ship: branch updated from its base", "merge_request", req.ref, "error", err)
 	if err == nil {

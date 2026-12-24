@@ -203,19 +203,6 @@ func (r Repo) DefaultBranch(ctx context.Context) (string, error) {
 	return project.DefaultBranch, err
 }
 
-// Newest is the newest pipeline of the commit sha on branch, nil for none.
-func (r Repo) Newest(ctx context.Context, sha, branch string) (*Pipeline, error) {
-	project, err := r.project(ctx)
-	if err != nil {
-		return nil, err
-	}
-	p, err := r.newest(ctx, project, sha, branch)
-	if p != nil {
-		p.WebURL = r.SafeURL(p.WebURL)
-	}
-	return p, err
-}
-
 func (r Repo) newest(ctx context.Context, project ownProject, sha, branch string) (*Pipeline, error) {
 	if project.Builds == "disabled" {
 		return nil, nil // CI/CD is off: GitLab answers 403 to the question
@@ -272,6 +259,24 @@ func (m Moves) Newest(sha, branch string) *Pipeline {
 		newest.WebURL = m.repo.SafeURL(newest.WebURL)
 	}
 	return newest
+}
+
+// NewestAlone asks r for the newest pipeline of the commit sha on branch, which m does
+// not say, nil for none. It takes the project that m was read for, and reads it only
+// for the zero Moves.
+func (m Moves) NewestAlone(ctx context.Context, r Repo, sha, branch string) (*Pipeline, error) {
+	project := m.project
+	if project.ID == 0 {
+		var err error
+		if project, err = r.project(ctx); err != nil {
+			return nil, err
+		}
+	}
+	p, err := r.newest(ctx, project, sha, branch)
+	if p != nil {
+		p.WebURL = r.SafeURL(p.WebURL)
+	}
+	return p, err
 }
 
 // matchingPipeline reports whether p is of the exact commit and branch. A

@@ -30,24 +30,24 @@ type Repo struct {
 	// base is the address its API is under (apiBase, then placed), and signIn the
 	// host, with its port, that has the sign-in for it when that is not Host.
 	base, signIn string
+	placed       bool // glab's settings are in Path, base and signIn (Placed)
 	c            *Client
 }
 
-// ErrNoHost is a folder whose origin is on no host that a Repo can ask.
+// ErrNoHost is a folder whose origin is on no host that a Repo can ask. The zero Repo
+// answers each question with it.
 var ErrNoHost = errors.New("origin is not a GitHub or GitLab address")
 
-// Repo is the repository that the origin of the checkout in dir names. Each host but
-// github.com counts as a GitLab.
+// Repo is the repository that the origin of the checkout in dir names, as that says it.
+// Each host but github.com counts as a GitLab. It reads the origin and nothing else:
+// Placed, and Find, which begins with it, can run glab.
 func (c *Client) Repo(ctx context.Context, dir string) (Repo, error) {
 	remote, err := c.git(ctx, dir, "remote", "get-url", "origin")
 	r, ok := c.repoAt(dir, remote)
 	if err != nil || !ok {
 		return Repo{}, ErrNoHost
 	}
-	if r.GitHub() {
-		return r, nil
-	}
-	return r.placed(ctx), nil
+	return r, nil
 }
 
 // repoAt is the repository at the address remote, as that says it.
@@ -177,5 +177,5 @@ func (c *Client) DefaultHost(ctx context.Context) string {
 func (c *Client) At(ctx context.Context, host string) Repo {
 	at := "https://" + host
 	name, _ := splitHost(host)
-	return Repo{Host: name, Remote: at, base: at, c: c}.placed(ctx)
+	return Repo{Host: name, Remote: at, base: at, c: c}.Placed(ctx)
 }

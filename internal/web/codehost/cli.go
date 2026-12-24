@@ -38,10 +38,20 @@ func (c *Client) GH(ctx context.Context, dir string, args ...string) (string, er
 // CLI runs the program of r's host, gh or glab, in r's folder. glab gets the
 // token of the service's environment only for the host it is for.
 func (r Repo) CLI(ctx context.Context, args ...string) (string, error) {
-	if r.GitHub() {
-		return r.c.gh(ctx, r.Dir, args...)
+	return r.Commands()(ctx, args...)
+}
+
+// Commands gives CLI for later. Whether glab gets the token is decided now: a change of
+// the settings before the run does not give it another one.
+func (r Repo) Commands() func(ctx context.Context, args ...string) (string, error) {
+	if r.c == nil {
+		return func(context.Context, ...string) (string, error) { return "", ErrNoHost }
 	}
-	return r.c.glab(ctx, r.Dir, r.c.glabTokenEnv(r.SignIn()), args...)
+	if r.GitHub() {
+		return func(ctx context.Context, args ...string) (string, error) { return r.c.gh(ctx, r.Dir, args...) }
+	}
+	env := r.c.glabTokenEnv(r.SignIn())
+	return func(ctx context.Context, args ...string) (string, error) { return r.c.glab(ctx, r.Dir, env, args...) }
 }
 
 func runGH(ctx context.Context, dir string, args ...string) (string, error) {

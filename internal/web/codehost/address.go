@@ -229,11 +229,16 @@ func (r Repo) place() string {
 	return r.Host
 }
 
-// placed is r with what glab's configuration says of its GitLab
+// Placed is r with what glab's configuration says of its GitLab
 // (site): the API's own address, which an SSH remote does not name, and the
 // folder GitLab is below, which is then no part of the project's path. An
-// address in clear is taken for a loopback host only, as apiBase does.
-func (r Repo) placed(ctx context.Context) Repo {
+// address in clear is taken for a loopback host only, as apiBase does. It can run
+// glab: check first what needs no program.
+func (r Repo) Placed(ctx context.Context) Repo {
+	if r.placed || r.c == nil || r.GitHub() {
+		return r
+	}
+	r.placed = true
 	site := r.c.site(ctx, r.place(), r.Dir)
 	if r.signIn = site.host; site.host == r.Host {
 		r.signIn = ""

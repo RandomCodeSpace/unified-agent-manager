@@ -75,7 +75,7 @@ func branchLinkFromRemote(remote string) (string, bool) {
 // (fromGitLab), else from the remote.
 func (m *Manager) detectBranchLink(ctx context.Context, dir string) (link string, fromGitLab, ok bool) {
 	repo, err := m.host.Repo(ctx, dir)
-	if err != nil {
+	if err != nil || len(repo.Remote) >= 4096 { // originRemoteURL reads no longer one
 		return "", false, false
 	}
 	if !repo.GitHub() {

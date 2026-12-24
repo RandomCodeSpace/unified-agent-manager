@@ -171,8 +171,8 @@ func newPaced(t *testing.T) *paced {
 	api.count = p.m.count
 	api.now = p.clock
 	p.m.now = p.clock
-	p.m.useGitLab(api)
-	p.m.useGlab(func(_ context.Context, _ string, _ []string, args ...string) (string, error) {
+	p.m.useGitLab(t, api)
+	p.m.useGlab(t, func(_ context.Context, _ string, _ []string, args ...string) (string, error) {
 		if strings.HasPrefix(strings.Join(args, " "), "mr merge") {
 			p.merged.Add(1)
 		}
@@ -973,6 +973,58 @@ func TestGitLabReadsOfABusyProject(t *testing.T) {
 	}
 }
 
+// A full page of requests is not all of them, also when GitLab gives them no date: the
+// request that uam follows stays.
+func TestGitLabRequestThatIsNotOnThePageStays(t *testing.T) {
+	t.Parallel()
+	for rows, want := range map[int]int64{gitLabPageSize: 1, gitLabPageSize - 1: 0} {
+		gate := gitLabClientFake(t, map[string]codehosttest.Answer{"projects/group%2Fsub%2Frepo/merge_requests?changed": {Body: "[" + strings.Repeat(`{"iid":7,"source_branch":"other"},`, rows-1) + `{"iid":8,"source_branch":"other"}]`}})
+		now := time.Now()
+		r := gitLabReviewed{branch: "work", iid: 1, asked: now, gitLabWatch: gitLabWatch{next: now.Add(time.Hour)}}
+		if req, err := r.read(t.Context(), gate.Repo, false, now); req != nil || err != nil || r.iid != want {
+			t.Errorf("%d rows: follows %d, %v, want %d", rows, r.iid, err, want)
+		}
+	}
+}
+
+// Where one page does not have all that changed, uam asks for each due commit alone, in
+// the project that the page was read for: with the last request of the hour, too, after
+// GitLab refused the one before.
+func TestGitLabReadsOfTheLastRequest(t *testing.T) {
+	t.Parallel()
+	p := newPaced(t)
+	p.settings("ci_fix_loop")
+	p.thread("one")
+	p.thread("two")
+	for i := range 120 {
+		p.pipeline(int64(i+100), strings.Repeat("a", 40), "other", "success")
+	}
+	gate, ok := p.m.gitLabRepo(t.Context(), p.repo)
+	if !ok {
+		t.Fatal("no GitLab")
+	}
+	const left = 3 // what changed, and each commit
+	for range 120 - left {
+		noErr(t, gate.Get(codehost.ByItself(t.Context()), "user", new(any), codehost.Ask{}))
+	}
+	p.git.take()
+	refused := false
+	p.git.mu.Lock()
+	p.git.answer = func(w http.ResponseWriter, what string) bool {
+		if what != "/pipelines by sha" || refused {
+			return false
+		}
+		refused = true
+		w.WriteHeader(http.StatusForbidden)
+		return true
+	}
+	p.git.mu.Unlock()
+	asked := p.run(2 * gitLabTick)
+	if want := []string{"10s/pipelines by updated_after", "10s/pipelines by sha", "10s/pipelines by sha"}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %q, want %q", asked, want)
+	}
+}
+
 // A lost connection is no opening: only a page that shows the Thread anew has it
 // read again. What a page asks for stays in uam's own limit. A page that is
 // hidden asks nothing, and shown again it starts another day.
@@ -1173,7 +1225,7 @@ func TestGitLabRefreshWaitsForNobody(t *testing.T) {
 	other, _ := p.thread("other")
 	p.pipeline(1, sha, "work", "running")
 	p.run(time.Minute)
-	api := p.m.testClient()
+	api := p.m.testClient(t)
 	next, asks, hold := api.transport, make(chan struct{}, 1), make(chan struct{})
 	api.transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
 		if codehost.IsByItself(r.Context()) {

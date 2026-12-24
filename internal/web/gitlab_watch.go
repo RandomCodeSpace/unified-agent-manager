@@ -250,7 +250,7 @@ func (m *Manager) planGitLab(ctx context.Context, id, key string, gate codehost.
 		switch {
 		case errors.Is(err, codehost.ErrNoCredentials):
 			if f.gitLabWatch = (gitLabWatch{what: gitLabNoSignIn}); !owner {
-				m.host.NoteNoSignIn(gate.SignIn())
+				m.host.NoteNoSignIn(gate.SignIn(), now)
 			}
 		case err != nil && !until.IsZero():
 			f.next = until
@@ -483,7 +483,7 @@ func (m *Manager) gitLabMoved(ctx context.Context, t gitLabDue, moves codehost.M
 		if p == nil && due && (!moves.All || old == nil && !now.Before(last) && t.follow.seen.Before(last)) {
 			// It changed among too many others, or before the push was seen here,
 			// which is asked once.
-			p, err = t.gate.Newest(ctx, t.rec.SHA, state.Commit.Branch)
+			p, err = moves.NewestAlone(ctx, t.gate, t.rec.SHA, state.Commit.Branch)
 		}
 	}
 	news := p != nil && (old == nil || p.ID > old.ID || p.ID == old.ID && p.Status != old.Status)

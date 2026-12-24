@@ -116,7 +116,7 @@ func newGitLabBackoffFixture(t *testing.T, accept func(r *http.Request) bool) *g
 		}
 		return f.creds.Run(ctx, dir, stdin, env, name, args...)
 	}
-	m.useGitLab(api)
+	m.useGitLab(t, api)
 	noErr(t, m.Start(context.Background()))
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 

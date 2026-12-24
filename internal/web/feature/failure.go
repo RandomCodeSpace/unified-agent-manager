@@ -53,8 +53,10 @@ var goTopFailRE = regexp.MustCompile(`(?m)^--- FAIL: `)
 
 // failedTests counts failed tests: Go's top-level --- FAIL lines, else
 // the failed count of Jest, Vitest, pytest, cargo or TAP output. A Go
-// package that failed to build or timed out counts none.
+// package that failed to build or timed out counts none. A runner that printed the
+// log of another one gave its lines a second stamp.
 func failedTests(tail string) int {
+	tail = runnerStampRE.ReplaceAllString(tail, "")
 	if n := len(goTopFailRE.FindAllString(tail, -1)); n > 0 || goFailPkgRE.MatchString(tail) {
 		return n
 	}

@@ -368,17 +368,19 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 	}
 	m.mu.Unlock()
 	slices.Sort(dirs)
-	var hosts, first []string
+	var hosts []string
+	var first []codehost.Repo // of each host
 	for _, dir := range dirs {
 		if gate, ok := m.gitLabRepo(ctx, dir); ok && !slices.Contains(hosts, gate.SignIn()) {
-			hosts, first = append(hosts, gate.SignIn()), append(first, dir)
+			hosts, first = append(hosts, gate.SignIn()), append(first, gate)
 		}
 	}
 	checks := make([]HealthCheck, len(hosts))
 	var wg sync.WaitGroup
 	for i, host := range hosts {
 		wg.Go(func() {
-			st := m.glabStatus(ctx, first[i])
+			gate := first[i]
+			st := m.glabStatus(ctx, gate.Dir)
 			c := HealthCheck{Name: "GitLab", State: healthOK, Text: "Signed in.", Detail: host}
 			switch {
 			case st.Authenticated:
@@ -393,7 +395,6 @@ func (m *Manager) checkGitLab(ctx context.Context) []HealthCheck {
 			} else {
 				c.Text += " glab is not installed. UAM does not need it."
 			}
-			gate, _ := m.gitLabRepo(ctx, first[i])
 			c.Text += " " + gate.Known().Usage()
 			checks[i] = c
 		})

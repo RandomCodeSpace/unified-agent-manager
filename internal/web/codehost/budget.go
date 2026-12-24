@@ -107,6 +107,9 @@ func (c *Client) useLocked(address string) *use {
 // Waits is when uam's own requests to r's GitLab go on, zero for now.
 func (r Repo) Waits() time.Time {
 	c := r.c
+	if c == nil {
+		return time.Time{}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.useLocked(r.api()).until(c.now())
@@ -116,6 +119,9 @@ func (r Repo) Waits() time.Time {
 // moment later: what changed after at has no earlier date than this.
 func (r Repo) Since(at time.Time) time.Time {
 	c := r.c
+	if c == nil {
+		return at
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return at.Add(c.useLocked(r.api()).clock - clockRoom)
@@ -224,6 +230,9 @@ func (u *use) limits(h http.Header, now time.Time) {
 // Usage says for Health how often uam asked r's GitLab, and what went wrong last.
 func (r Repo) Usage() string {
 	c := r.c
+	if c == nil {
+		return ""
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	use, now := c.useLocked(r.api()), c.now()

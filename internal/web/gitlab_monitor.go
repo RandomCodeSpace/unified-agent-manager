@@ -122,13 +122,12 @@ func (m *Manager) recordGitLabCommit(ctx context.Context, taskID, sha, branch st
 	if err != nil {
 		return err
 	}
-	if len(expectedOrigin) > 0 && expectedOrigin[0] != gitLabOriginFingerprint(ctx, t.workdir) {
+	// The origin is read once: the commit is kept for the one that was compared.
+	gate, err := m.host.Repo(ctx, t.workdir)
+	if err != nil || gate.GitHub() || len(expectedOrigin) > 0 && expectedOrigin[0] != gitLabFingerprint(gate.Host, gate.Path) {
 		return nil
 	}
-	gate, ok := m.gitLabRepo(ctx, t.workdir)
-	if !ok {
-		return nil
-	}
+	gate = gate.Placed(ctx)
 	key := gitLabCommitKey(gate.Host, gate.Path, sha)
 	// Replaying old reflog receipts must preserve both ordering and ownership.
 	cfg, err := m.store.Load()
@@ -257,11 +256,11 @@ func (m *Manager) gitLabSelection(ctx context.Context, id string) (string, store
 	return key, selected, gate.Known(), out, nil
 }
 
-// gitLabRepo is the repository on a GitLab that the origin of dir names; ok is false
-// when it names none.
-func (m *Manager) gitLabRepo(ctx context.Context, dir string) (codehost.Repo, bool) {
+// gitLabRepo is the repository on a GitLab that the origin of dir names, at the place
+// that glab's settings say; ok is false when it names none.
+func (m *Manager) gitLabRepo(ctx context.Context, dir string) (repo codehost.Repo, ok bool) {
 	repo, err := m.host.Repo(ctx, dir)
-	return repo, err == nil && !repo.GitHub()
+	return repo.Placed(ctx), err == nil && !repo.GitHub()
 }
 
 // gitLabHead is the checked-out commit and its commit time.

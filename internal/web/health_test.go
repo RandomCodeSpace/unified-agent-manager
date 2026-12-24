@@ -58,8 +58,8 @@ func newHealthServer(t *testing.T) (*testServer, *healthProvider) {
 func healthServer(t *testing.T, p agentapi.Provider) *testServer {
 	t.Helper()
 	m := startManager(t, openTestStore(t), p)
-	m.useGH(func(context.Context, string, ...string) (string, error) { return "gh version 2.63.1", nil })
-	m.useGitLab(glabStatusClient(t, glabStatusFixture))
+	m.useGH(t, func(context.Context, string, ...string) (string, error) { return "gh version 2.63.1", nil })
+	m.useGitLab(t, glabStatusClient(t, glabStatusFixture))
 	srv, err := NewServer(ServerConfig{Manager: m, Token: testToken, Version: "v1.2.3"})
 	noErr(t, err)
 	t.Cleanup(srv.Close)
@@ -187,7 +187,7 @@ func TestHealthOfGitAndGH(t *testing.T) {
 	var calls []string
 	answer := func(version string, tokenErr error) {
 		calls = nil
-		ts.m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+		ts.m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
 			calls = append(calls, strings.Join(args, " "))
 			switch {
 			case args[0] == "--version" && version == "":
@@ -248,7 +248,7 @@ func TestHealthOfEachGitLabHost(t *testing.T) {
 			return map[string]string{"GITLAB_HOST": "gitlab.example.test", "GITLAB_TOKEN": tc.token}[env]
 		}
 		api.lookPath = func(string) (string, error) { return "/usr/bin/glab", nil }
-		ts.m.useGitLab(api)
+		ts.m.useGitLab(t, api)
 		ts.m.checkGitLab(t.Context())[0].is(t, name, tc.state, tc.text, "glab is installed", "gitlab")
 	}
 }
@@ -266,7 +266,7 @@ func TestHealthCountsTheQuestionsBehindAnSSHHost(t *testing.T) {
 		body := `{"id":7,"username":"alex","web_url":"https://web.example/a/project","ssh_url_to_repo":"git@ssh.example:a/project.git"}`
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	})
-	ts.m.useGitLab(c)
+	ts.m.useGitLab(t, c)
 	addProject(t, ts.m, glabTestRepo(t, "git@ssh.example:a/project.git"))
 	got := ts.m.checkGitLab(t.Context())
 	if len(got) != 1 || !strings.Contains(got[0].Text, "UAM asked it") || strings.Contains(got[0].Text, "asked it 0 times") {
@@ -539,6 +539,25 @@ func (p *watchedProvider) Models(ctx context.Context) ([]agentapi.Model, error) 
 	return p.healthProvider.Models(ctx)
 }
 
+// The time of the checks can end while GitLab is asked. Then the check says so, and uam
+// goes on.
+func TestHealthOfAGitLabThatIsTooSlow(t *testing.T) {
+	t.Parallel()
+	ts := healthServer(t, newHealthProvider())
+	addProject(t, ts.m, glabTestRepo(t, "git@gitlab.example.test:group/repo.git"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ts.m.testClient(t).transport = codehosttest.RoundTrip(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, r.Context().Err()
+	})
+	got := ts.m.checkGitLab(ctx)
+	if len(got) != 1 {
+		t.Fatalf("checks = %+v", got)
+	}
+	got[0].is(t, "GitLab", healthBroken, "did not answer", "UAM asked it")
+}
+
 // A health check changes nothing: it starts no runtime, restarts none, leaves
 // the known sign-in and the GitLab backoff as they are, and saves nothing.
 func TestHealthChangesNothing(t *testing.T) {
@@ -553,7 +572,7 @@ func TestHealthChangesNothing(t *testing.T) {
 			p := &watchedProvider{healthProvider: newHealthProvider()}
 			ts := healthServer(t, p)
 			addProject(t, ts.m, glabTestRepo(t, "git@gitlab.example.test:group/repo.git"))
-			ts.m.host.NoteNoSignIn("gitlab.example.test")
+			ts.m.host.NoteNoSignIn("gitlab.example.test", time.Now())
 			set(p.healthProvider)
 			known := func() ProviderInfo { ts.m.mu.Lock(); defer ts.m.mu.Unlock(); return ts.m.infos["fake"] }
 			before := known()

@@ -34,6 +34,11 @@ func gitLabOriginFingerprint(ctx context.Context, dir string) string {
 	if err != nil || !ok || host == "github.com" {
 		return ""
 	}
+	return gitLabFingerprint(host, path)
+}
+
+// gitLabFingerprint is gitLabOriginFingerprint of an origin that is on host at path.
+func gitLabFingerprint(host, path string) string {
 	origin := sha256.Sum256([]byte(host + "\n" + path))
 	return hex.EncodeToString(origin[:])
 }

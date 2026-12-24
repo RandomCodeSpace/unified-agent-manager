@@ -55,7 +55,7 @@ func issuesFixture(t *testing.T) (*testServer, string, *issuesGH) {
 	repo := branchRepo(t)
 	gitIn(t, repo, "remote", "add", "origin", "https://github.com/o/r.git")
 	gh := &issuesGH{out: "[]"}
-	ts.m.useGH(gh.run)
+	ts.m.useGH(t, gh.run)
 	_, err := ts.m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"open_issues": true}})
 	noErr(t, err)
 	return ts, addProject(t, ts.m, repo), gh
@@ -167,6 +167,25 @@ func TestIssueRepoRemotes(t *testing.T) {
 	}
 }
 
+// The path counts as the remote says it, before glab says which part of it is a folder.
+func TestIssueRepoBelowAFolder(t *testing.T) {
+	t.Parallel()
+	ts, project, _ := issuesFixture(t)
+	ts.m.mu.Lock()
+	dir := ts.m.projects[project].Dir
+	ts.m.mu.Unlock()
+	runs := countGlab(t, ts.m, "git~lab")
+	gitIn(t, dir, "remote", "set-url", "origin", "https://git.example/git~lab/team/app.git")
+	if repo, ok, err := ts.m.issueRepo(t.Context(), project); ok || err != nil || runs.Load() != 0 {
+		t.Fatalf("repo = %+v, %v, %v, after %d runs of glab", repo, ok, err, runs.Load())
+	}
+	countGlab(t, ts.m, "lab")
+	gitIn(t, dir, "remote", "set-url", "origin", "https://git.example/lab/team/app.git")
+	if repo, ok, err := ts.m.issueRepo(t.Context(), project); !ok || err != nil || repo.IssueURL(12) != "https://git.example/lab/team/app/-/issues/12" {
+		t.Fatalf("repo = %+v, %v, %v", repo, ok, err)
+	}
+}
+
 // issuesGlab is a glab stand-in on PATH that logs each run as fakeGlab does.
 // The file mode in its folder picks what the list answers.
 const issuesGlab = `#!/bin/sh
@@ -263,13 +282,13 @@ func TestOpenIssuesFailures(t *testing.T) {
 	}
 
 	// gh that outlives its limit is named so.
-	ts.m.useGH(func(ctx context.Context, _ string, _ ...string) (string, error) {
+	ts.m.useGH(t, func(ctx context.Context, _ string, _ ...string) (string, error) {
 		<-ctx.Done()
 		return "", errors.New("gh issue: signal: killed: ")
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
-	ts.m.useGlab(func(ctx context.Context, _ string, _ []string, _ ...string) (string, error) {
+	ts.m.useGlab(t, func(ctx context.Context, _ string, _ []string, _ ...string) (string, error) {
 		<-ctx.Done()
 		return "", errors.New("glab issue: signal: killed: ")
 	})

@@ -94,7 +94,7 @@ func startEventRoutine(t *testing.T, st *store.Store) *eventRoutine {
 	e := &eventRoutine{t: t, prov: agenttest.NewProvider("fake", allCaps), gh: &fakeIssues{issues: []int{3}, roles: map[string]string{"maint": "write"}}}
 	e.prov.SetModels(routineModels, nil)
 	e.m, e.later = startLater(t, st, e.prov)
-	e.m.useGH(e.gh.gh)
+	e.m.useGH(t, e.gh.gh)
 	return e
 }
 
@@ -298,7 +298,7 @@ func TestRoutineEventsSetting(t *testing.T) {
 func TestRoutineGitHubPullRequestsSkipForks(t *testing.T) {
 	t.Parallel()
 	m, _, _, _ := newRoutineManager(t)
-	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+	m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
 		return `[{"number":9,"title":"From a fork","url":"https://github.com/o/r/pull/9","isCrossRepository":true},{"number":8,"title":"Here","url":"https://github.com/o/r/pull/8","isCrossRepository":false}]`, nil
 	})
 	got, err := m.readGitHubEvents(t.Context(), t.TempDir(), "o/r", store.RoutineSchedule{Kind: store.ScheduleRequestOpened})
@@ -343,7 +343,7 @@ func TestRoutineIssueLabelNeedsTriageAccess(t *testing.T) {
 func TestRoutineGitHubPipelinesSkipPullRequestRuns(t *testing.T) {
 	t.Parallel()
 	m, _, _, _ := newRoutineManager(t)
-	m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+	m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
 		if args[0] == "repo" {
 			return `{"defaultBranchRef":{"name":"main"}}`, nil
 		}

@@ -25,6 +25,7 @@ func TestFailureOf(t *testing.T) {
 		// Runners that stamp each line put a timestamp and a stream mark before it.
 		{"stamped go tests", "2026-12-15T05:13:32.905536Z 01O --- FAIL: TestGreet (0.00s)\n2026-12-15T05:13:32.905537Z 01O --- FAIL: TestFarewell (0.00s)\n2026-12-15T05:13:32.905538Z 01O FAIL\n2026-12-15T05:13:33.333453Z 00O ERROR: Job failed: exit code 1\n", "tests", 2},
 		{"stamped pytest", "2026-12-15T05:13:32.905536Z 01E+==== 1 failed, 4 passed in 0.31s ====\n", "tests", 1},
+		{"stamped by two runners", "2026-12-15T05:13:32.905536Z 01O 2026-12-15T05:13:32.805536Z 01O --- FAIL: TestGreet (0.00s)\n", "tests", 1},
 		{"a date is not a runner stamp", "2026-12-15 --- FAIL: TestA (0.00s)\n", "", 0},
 	} {
 		if got := FailureOf(tc.tail); got != (Failure{Kind: tc.kind, Tests: tc.tests}) {

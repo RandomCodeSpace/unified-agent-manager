@@ -1,8 +1,12 @@
 package codehost
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +22,7 @@ func TestAHostWithoutASignInWaits(t *testing.T) {
 	c.now = clock.Now
 	token := c.getenv
 	c.getenv = func(string) string { return "" }
-	c.NoteNoSignIn("")
+	c.NoteNoSignIn("", clock.Now())
 	if _, err := gate.FindSignedIn(t.Context()); !errors.Is(err, ErrNoCredentials) || c.LacksSignIn(host) || c.LacksSignIn("") {
 		t.Fatalf("a click began the wait: %v", err)
 	}
@@ -27,7 +31,7 @@ func TestAHostWithoutASignInWaits(t *testing.T) {
 	}
 	c.getenv = token
 	clock.Later(signInWait - time.Second)
-	c.NoteNoSignIn(host) // which makes it no longer
+	c.NoteNoSignIn(host, clock.Now()) // which makes it no longer
 	if _, err := gate.FindSignedIn(ByItself(t.Context())); !errors.Is(err, ErrNoCredentials) || gitLabCalls(gate) != "" {
 		t.Fatalf("asked in the wait: %v", err)
 	}
@@ -38,7 +42,7 @@ func TestAHostWithoutASignInWaits(t *testing.T) {
 	for name, end := range map[string]func(){
 		"the host": func() { c.RetrySignIn(host) }, "each host": func() { c.RetrySignIn("") }, "Recheck": c.Recheck, "Forget": c.Forget,
 	} {
-		c.NoteNoSignIn(host)
+		c.NoteNoSignIn(host, clock.Now())
 		if end(); c.LacksSignIn(host) {
 			t.Errorf("%s does not end the wait", name)
 		}
@@ -84,33 +88,96 @@ func TestARefusalCountsForAnHour(t *testing.T) {
 // A kept answer counts by its age, and Get gives the headers of one that is not kept.
 func TestGetKeepsAsItIsAsked(t *testing.T) {
 	t.Parallel()
-	gate := gitLabClientFake(t, map[string]codehosttest.Answer{"projects/group%2Fsub%2Frepo": {Body: `{"id":42}`}, "/version": {Body: "{}"}})
+	var asked atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":%d}`, asked.Add(1)) // each answer has the next number
+	}))
+	t.Cleanup(srv.Close)
 	clock := newClock()
+	gate := Repo{Host: codehosttest.Host, Path: codehosttest.Path, Dir: t.TempDir(), c: gitLabTestClient(srv)}
 	gate.c.now = clock.Now
-	asks := func(how Ask) bool {
-		t.Helper()
-		before := gitLabCalls(gate)
-		var project struct{ ID int64 }
-		if err := gate.Get(t.Context(), gate.Endpoint(), &project, how); err != nil || project.ID != 42 {
-			t.Fatalf("project = %+v, %v", project, err)
-		}
-		return gitLabCalls(gate) != before
-	}
 	var header http.Header
-	if !asks(Ask{Header: &header}) || header.Get("Content-Type") != "application/json" || !asks(Ask{}) {
-		t.Fatal("an answer was kept for an Ask that keeps none")
+	for _, step := range []struct {
+		name  string
+		first func()
+		how   Ask
+		want  int64
+	}{
+		{"with the headers", nil, Ask{Header: &header}, 1},
+		{"without Keep", nil, Ask{}, 2},
+		{"nothing is kept yet", nil, Ask{Keep: time.Minute}, 3},
+		{"kept", nil, Ask{Keep: time.Minute}, 3},
+		{"a negative Keep", nil, Ask{Keep: -1}, 4},
+		{"its answer is kept", nil, Ask{Rarely: true}, 4},
+		{"after Forget", gate.Forget, Ask{Rarely: true}, 5},
+		{"too old", func() { clock.Later(time.Minute) }, Ask{Keep: time.Minute}, 6},
+	} {
+		if step.first != nil {
+			step.first()
+		}
+		var project struct{ ID int64 }
+		if err := gate.Get(t.Context(), gate.Endpoint(), &project, step.how); err != nil || project.ID != step.want {
+			t.Fatalf("%s: answer %d, %v, want %d", step.name, project.ID, err, step.want)
+		}
 	}
-	if !asks(Ask{Keep: time.Minute}) || asks(Ask{Keep: time.Minute}) || !asks(Ask{Keep: -1}) || asks(Ask{Rarely: true}) {
-		t.Fatal("the kept answer does not count as asked")
-	}
-	if gate.Forget(); !asks(Ask{Rarely: true}) {
-		t.Fatal("the answer counts after Forget")
-	}
-	clock.Later(time.Minute)
-	if !asks(Ask{Keep: time.Minute}) {
-		t.Fatal("an old answer counts")
+	if header.Get("Content-Type") != "application/json" {
+		t.Fatalf("headers = %v", header)
 	}
 	if err := gate.Get(t.Context(), "/version", new(any), Ask{}); err != nil {
 		t.Fatalf("an address beside the API: %v", err)
+	}
+}
+
+// The wait for a sign-in counts from the begin of the search for it, however long that
+// takes.
+func TestTheWaitForASignInBeginsWithTheSearch(t *testing.T) {
+	t.Parallel()
+	gate := gitLabClientFake(t, nil)
+	c, clock := gate.c, newClock()
+	c.now, c.getenv = clock.Now, func(string) string { return "" }
+	c.helper = func(context.Context, string, string, []string, string, ...string) (string, error) {
+		clock.Later(15 * time.Second)
+		return "", errors.New("no credential helper")
+	}
+	began := clock.Now()
+	if _, err := gate.FindSignedIn(ByItself(t.Context())); !errors.Is(err, ErrNoCredentials) || !clock.Now().After(began) {
+		t.Fatalf("err = %v", err)
+	}
+	clock.Later(began.Add(signInWait - time.Second).Sub(clock.Now()))
+	if !c.LacksSignIn(gate.SignIn()) {
+		t.Fatal("the wait ends too early")
+	}
+	clock.Later(time.Second)
+	if c.LacksSignIn(gate.SignIn()) {
+		t.Fatal("the wait is longer than signInWait")
+	}
+}
+
+// The zero Repo, as of a folder whose origin could not be read, asks nothing and stops
+// nobody.
+func TestTheZeroRepo(t *testing.T) {
+	t.Parallel()
+	var none Repo
+	ctx, at := t.Context(), newClock().Now()
+	_, find := none.Find(ctx)
+	_, signedIn := none.FindSignedIn(ctx)
+	_, cli := none.CLI(ctx, "version")
+	_, branch := none.DefaultBranch(ctx)
+	_, moves := none.Moves(ctx, at)
+	for name, err := range map[string]error{"Find": find, "FindSignedIn": signedIn, "CLI": cli, "DefaultBranch": branch, "Moves": moves, "Get": none.Get(ctx, "user", new(any), Ask{Rarely: true})} {
+		if !errors.Is(err, ErrNoHost) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	_, pipeline := none.Pipeline(ctx, codehosttest.SHA, "main")
+	_, log := none.JobLog(ctx, 1, 1)
+	if pipeline == nil || log == nil {
+		t.Errorf("Pipeline = %v, JobLog = %v", pipeline, log)
+	}
+	none.Forget()
+	none.Shown()
+	if none.Known() != none || none.Placed(ctx) != none || !none.Waits().IsZero() || none.Since(at) != at || none.Usage() != "" || none.Source(ctx) != SourceNone {
+		t.Error("the zero Repo has an answer")
 	}
 }

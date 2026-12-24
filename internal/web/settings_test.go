@@ -614,7 +614,7 @@ func TestInvestigateSwitchEndsTheWaitForASignIn(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestManager(t)
 	for _, on := range []bool{false, true} {
-		m.host.NoteNoSignIn("gitlab.example.com")
+		m.host.NoteNoSignIn("gitlab.example.com", m.now())
 		_, err := m.UpdateSettings(SettingsPatch{Switches: map[string]bool{"gitlab_auto_investigate": on}})
 		noErr(t, err)
 		if m.host.LacksSignIn("gitlab.example.com") {

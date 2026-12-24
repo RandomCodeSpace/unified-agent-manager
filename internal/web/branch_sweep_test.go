@@ -382,7 +382,7 @@ func TestCleanUpRunsBesideTheLoop(t *testing.T) {
 	h := newShipHost(t, true)
 	mergedOnHost(t, h)
 	asked, answer := make(chan struct{}, 10), make(chan struct{})
-	h.m.useGH(func(_ context.Context, _ string, args ...string) (string, error) {
+	h.m.useGH(t, func(_ context.Context, _ string, args ...string) (string, error) {
 		asked <- struct{}{}
 		<-answer
 		return h.gh(args)

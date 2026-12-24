@@ -79,7 +79,7 @@ func TestCIFixLoopGitLab(t *testing.T) {
 	prov := agenttest.NewProvider("fake", utilityCaps)
 	prov.SetModels(selectionModels(), nil)
 	again := startManager(t, f.st, prov)
-	again.useGitLab(f.gate.api)
+	again.useGitLab(t, f.gate.api)
 	if _, err := again.gitLabState(codehost.ByItself(t.Context()), f.source.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func githubThread(t *testing.T) (*Manager, *agenttest.Conversation, SessionSumma
 	gitIn(t, repo, "branch", "--set-upstream-to=origin/feat")
 	m, prov, _ := newTestManager(t)
 	gh := &fakeGH{run: 77, status: "completed"}
-	m.useGH(gh.gh)
+	m.useGH(t, gh.gh)
 	sum, err := m.Create(CreateRequest{Provider: "fake", ProjectID: addProject(t, m, repo), Name: "push"})
 	noErr(t, err)
 	return m, prov.Last(), sum, repo, gh

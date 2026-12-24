@@ -239,7 +239,7 @@ released. "Lines" is code plus tests.
 | 12 | Agent cards (done) | `cards/` | 1,568 + 1,203 | surface, conformance and fork tests | 1 |
 | 13 | Ship, the part without a Thread (done, see "Ship") | `ship/` | 750 + 830 | the tests of `ship/`, all Ship tests of the core | - |
 | 14 | Routines (done, see "Routines") | `routines/`, `routine_core.go`, `repo_events.go` | 1,786 + 2,001 | schedule, run and event tests, routine tests with the real core | 1 |
-| 15 | GitLab and `gh` clients (done, see "Step 6") | `codehost/`, `gitlab_hosts.go` | 2,470 + 2,500 | client, credential, budget and address tests | - |
+| 15 | GitLab and `gh` clients (done, see "Step 6") | `codehost/`, `gitlab_hosts.go` | 2,602 + 2,693 | client, credential, budget and address tests | - |
 
 **In parallel.** After step 1 there are four lanes: settings (2, 3), provider (7, 8), types (9) and features
 (4, 6, 10, 11, 12). Two builders can move different features at the same time. They meet only in single
@@ -280,7 +280,8 @@ Look at this decision again when one of these is true:
 
 All that asks GitLab or GitHub is the library `codehost/` since 2026-12-24. It has no `Core`, no route and no saved state, and it
 never takes `m.mu`. The Manager has one `Client`. `Client.Repo` gives the `Repo` that the origin of a folder names, on
-either host, and a `Repo` answers the questions.
+either host, and a `Repo` answers the questions. `Client.Repo` only reads the origin. `Repo.Placed` asks glab where that
+GitLab is, which can take long: a caller makes its checks of the folder and of the names first.
 
 **Why the decision changed.** Before, this document said that the clients stay: each reader made its own request to an
 address in the API of GitLab, so a move of the files gave a face as large as the code. That is still true for the
@@ -290,7 +291,7 @@ result, such as the requests of a branch, and the names that only addresses need
 | Measured without tests | Names that the core uses, fields included | Names of the core that it uses |
 |---|---|---|
 | The files before the change | 142 | 53 |
-| The library | 109 | 0 |
+| The library | 111 | 0 |
 
 | What the library needs | How it gets it |
 |---|---|
@@ -309,8 +310,8 @@ Only for these readers the face has `Repo.Get` with `Ask` and `Endpoint`, `SafeU
 `DefaultBranch`, `IssueURL`, `Client.GH`, `Client.RetryRefused`, `Timeout`, `ErrPage`, `ErrNoCLI` and `Error`. They go from it with the
 last reader.
 
-`Client.mu` guards all that the client remembers. It is held for no request and no program, and the only function of
-the core that is called under it is `Count`. The core can hold `m.mu` for nothing that asks: see "The lock".
+`Client.mu` guards all that the client remembers. It is held for no request and no program. The only functions of
+`Options` that are called under it are `Count` and `Now`: they must be fast and must not use the client. The core can hold `m.mu` for nothing that asks: see "The lock".
 
 Patterns that also read the output of a local command are in `feature`: the counts of a test run (`CountTests`) and the
 kind of a failure (`FailureOf`). `codehost/codehosttest` is a GitLab for the tests of the library and of its users.

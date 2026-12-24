@@ -136,6 +136,7 @@ func TestRepoOfEachHost(t *testing.T) {
 	} {
 		dir := glabTestRepo(t, tc.remote)
 		r, err := c.Repo(t.Context(), dir)
+		r = r.Placed(t.Context())
 		if err != nil || r.Arg() != tc.arg || r.URL() != tc.url || r.IssueURL(12) != tc.issue || r.Key() != tc.key || r.GitHub() != strings.HasPrefix(tc.arg, "github.com") {
 			t.Errorf("%s = %+v, %v: %s, %s, %s, %q", tc.remote, r, err, r.Arg(), r.URL(), r.IssueURL(12), r.Key())
 		}
@@ -210,5 +211,29 @@ func TestDefaultHost(t *testing.T) {
 	c.getenv = func(string) string { return "" }
 	if got := c.DefaultHost(t.Context()); got != "glab.example" || !c.GlabInstalled() {
 		t.Fatalf("glab's default host = %q", got)
+	}
+}
+
+// Repo says what the origin says and runs no glab. Placed asks glab where that GitLab is,
+// and once only.
+func TestRepoIsPlacedLater(t *testing.T) {
+	t.Parallel()
+	c := New(Options{Git: runGit})
+	tools(map[string]string{"glab config get subfolder --host git.corp.example": "git~lab\n"})(c)
+	helper, runs := c.helper, 0
+	c.helper = func(ctx context.Context, dir, stdin string, env []string, name string, args ...string) (string, error) {
+		runs++
+		return helper(ctx, dir, stdin, env, name, args...)
+	}
+	r, err := c.Repo(t.Context(), glabTestRepo(t, "https://git.corp.example/git~lab/team/app.git"))
+	if err != nil || r.Path != "git~lab/team/app" || runs != 0 {
+		t.Fatalf("Repo = %+v, %v, after %d runs", r, err, runs)
+	}
+	placed := r.Placed(t.Context())
+	if placed.Path != "team/app" || placed.URL() != "https://git.corp.example/git~lab/team/app" || runs == 0 {
+		t.Fatalf("placed = %+v after %d runs", placed, runs)
+	}
+	if again := placed.Placed(t.Context()); again != placed {
+		t.Fatalf("placed again = %+v", again)
 	}
 }

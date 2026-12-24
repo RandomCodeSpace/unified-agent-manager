@@ -39,6 +39,10 @@ func (r Repo) Find(ctx context.Context) (Repo, error) {
 	if r.GitHub() {
 		return r, nil
 	}
+	if r.c == nil {
+		return r, ErrNoHost
+	}
+	r = r.Placed(ctx)
 	c := r.c
 	now, own := c.now(), IsByItself(ctx)
 	c.mu.Lock()
@@ -92,19 +96,26 @@ func (r Repo) FindSignedIn(ctx context.Context) (Repo, error) {
 	if r.GitHub() {
 		return r, nil
 	}
-	host := r.SignIn()
+	if r.c == nil {
+		return r, ErrNoHost
+	}
+	r = r.Placed(ctx)
+	host, now := r.SignIn(), r.c.now()
 	if r.c.LacksSignIn(host) {
 		return r, noCredentials{host}
 	}
 	r, err := r.Find(ctx)
 	if IsByItself(ctx) && errors.Is(err, ErrNoCredentials) {
-		r.c.NoteNoSignIn(host)
+		r.c.NoteNoSignIn(host, now)
 	}
 	return r, err
 }
 
 // Known is r as Find found it before, without a question.
 func (r Repo) Known() Repo {
+	if r.c == nil {
+		return r
+	}
 	r.c.mu.Lock()
 	defer r.c.mu.Unlock()
 	if found := r.c.found[r.Remote].found; found.Host != "" {
@@ -212,7 +223,7 @@ type place struct {
 // places are the places where r's project may be besides the
 // address its origin gives: for a web address, a GitLab in a subfolder of the
 // host; for an ssh one, the host behind an alias of the owner's ssh settings,
-// and the GitLab hosts uam knows, each at the address glab is told (placed). A
+// and the GitLab hosts uam knows, each at the address glab is told (Placed). A
 // token only goes to the host it was saved for.
 func places(ctx context.Context, r Repo) []place {
 	c := r.c
@@ -245,8 +256,8 @@ func places(ctx context.Context, r Repo) []place {
 		}
 		next := r
 		next.Host, _ = splitHost(host)
-		next.base = "https://" + host
-		add(next.placed(ctx), next.Host == r.Host || next.Host == at || strings.HasSuffix(at, "."+next.Host), ssh...)
+		next.base, next.placed = "https://"+host, false
+		add(next.Placed(ctx), next.Host == r.Host || next.Host == at || strings.HasSuffix(at, "."+next.Host), ssh...)
 	}
 	return out
 }

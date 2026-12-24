@@ -138,7 +138,7 @@ func newOwnGitLab(t *testing.T, g *ownGitLab, remote string, setup func(c *gitLa
 	if setup != nil {
 		setup(api)
 	}
-	h.m.useGitLab(api)
+	h.m.useGitLab(t, api)
 	gitIn(t, h.repo, "remote", "set-url", "origin", strings.Replace(remote, "HOST", at, 1))
 	return h
 }

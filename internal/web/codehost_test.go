@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +48,7 @@ type gitLabClient struct {
 	now       func() time.Time
 	getenv    func(name string) string
 	lookPath  func(name string) (string, error)
+	git       func(ctx context.Context, dir string, args ...string) (string, error)
 	run       func(ctx context.Context, dir, stdin string, env []string, name string, args ...string) (string, error)
 	transport http.RoundTripper
 
@@ -63,6 +65,7 @@ func newGitLabClient() *gitLabClient {
 		now:       time.Now,
 		getenv:    func(string) string { return "" },
 		lookPath:  func(string) (string, error) { return "", errors.New("not installed") },
+		git:       gitText,
 		transport: http.DefaultTransport,
 	}
 	a.run = func(context.Context, string, string, []string, string, ...string) (string, error) {
@@ -71,7 +74,7 @@ func newGitLabClient() *gitLabClient {
 	a.Client = codehost.New(codehost.Options{
 		Hosts:    func() []store.WebGitLabHost { return a.hosts() },
 		Count:    func(name string) { a.count(name) },
-		Git:      gitText,
+		Git:      func(ctx context.Context, dir string, args ...string) (string, error) { return a.git(ctx, dir, args...) },
 		Now:      func() time.Time { return a.now() },
 		Getenv:   func(name string) string { return a.getenv(name) },
 		LookPath: func(name string) (string, error) { return a.lookPath(name) },
@@ -113,12 +116,12 @@ func gitLabTestClient(srv *httptest.Server) *gitLabClient {
 	return a
 }
 
-// gitLabClients are the clients that the tests gave to a Manager.
+// gitLabClients are the clients that the tests gave to a Manager, until each test ends.
 var gitLabClients sync.Map // *Manager -> *gitLabClient
 
 // useGitLab has m ask GitLab and GitHub through a. It keeps the programs that a test
 // gave m before.
-func (m *Manager) useGitLab(a *gitLabClient) {
+func (m *Manager) useGitLab(t testing.TB, a *gitLabClient) {
 	if old, ok := gitLabClients.Load(m); ok {
 		old := old.(*gitLabClient)
 		old.mu.Lock()
@@ -134,31 +137,32 @@ func (m *Manager) useGitLab(a *gitLabClient) {
 		a.mu.Unlock()
 	}
 	gitLabClients.Store(m, a)
+	t.Cleanup(func() { gitLabClients.Delete(m) })
 	m.host = a.Client
 }
 
 // testClient is m's client that a test can change, made when m has its own.
-func (m *Manager) testClient() *gitLabClient {
+func (m *Manager) testClient(t testing.TB) *gitLabClient {
 	if a, ok := gitLabClients.Load(m); ok {
 		return a.(*gitLabClient)
 	}
 	a := newGitLabClient()
 	a.hosts, a.count, a.now = m.gitLabHostSettings, m.count, m.now
-	m.useGitLab(a)
+	m.useGitLab(t, a)
 	return a
 }
 
 // useGH replaces the gh that m runs.
-func (m *Manager) useGH(run func(ctx context.Context, dir string, args ...string) (string, error)) {
-	a := m.testClient()
+func (m *Manager) useGH(t testing.TB, run func(ctx context.Context, dir string, args ...string) (string, error)) {
+	a := m.testClient(t)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.gh = run
 }
 
 // useGlab replaces the glab that m runs.
-func (m *Manager) useGlab(run func(ctx context.Context, dir string, env []string, args ...string) (string, error)) {
-	a := m.testClient()
+func (m *Manager) useGlab(t testing.TB, run func(ctx context.Context, dir string, env []string, args ...string) (string, error)) {
+	a := m.testClient(t)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.glab = run
@@ -203,4 +207,25 @@ func glabTestRepo(t *testing.T, remote string) string {
 	glabTestGit(t, dir, "config", "user.name", "Fixture")
 	glabTestGit(t, dir, "remote", "add", "origin", remote)
 	return dir
+}
+
+// countGlab gives m's machine a glab whose configuration has every GitLab below the
+// folder subfolder, and counts its runs.
+func countGlab(t *testing.T, m *Manager, subfolder string) *atomic.Int32 {
+	t.Helper()
+	var runs atomic.Int32
+	api := newGitLabClient()
+	api.lookPath = func(name string) (string, error) { return name, nil }
+	api.run = func(_ context.Context, _, _ string, _ []string, name string, args ...string) (string, error) {
+		if name != "glab" {
+			return "", errors.New("no credential helper")
+		}
+		runs.Add(1)
+		if len(args) > 2 && args[2] == "subfolder" {
+			return subfolder, nil
+		}
+		return "", nil
+	}
+	m.useGitLab(t, api)
+	return &runs
 }
