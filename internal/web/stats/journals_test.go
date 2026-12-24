@@ -287,6 +287,52 @@ func TestCostCounts(t *testing.T) {
 	assertExcludes(t, text(got), "blocked.test")
 }
 
+// The main agent's model calls that did nothing but keep the todo list, or
+// but read a subagent: a call beside other work, another table, a subagent's
+// call and one without a tool are not among them. No query reaches the file.
+func TestLoneCalls(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	var lines []string
+	// step is one model call of agent and the tools it asked for.
+	step := func(agent string, tools ...string) {
+		event := func(kind, data string) {
+			lines = append(lines, fmt.Sprintf(`{"type":%q,"agentId":%q,"timestamp":"2026-10-05T10:00:%02dZ","data":{%s}}`, kind, agent, len(lines), data))
+		}
+		event("assistant.turn_start", "")
+		for _, tool := range tools {
+			event("tool.execution_start", tool)
+		}
+		event("assistant.turn_end", "")
+	}
+	sql := func(query string) string {
+		return fmt.Sprintf(`"toolName":"sql","arguments":{"description":"d","query":%q}`, query)
+	}
+	done := sql("UPDATE todos SET status = 'done' WHERE id = 'secret'; UPDATE todos SET status = 'in_progress' WHERE id = 'b'")
+	read, view := `"toolName":"read_agent","arguments":{"agent_id":"secret"}`, `"toolName":"view"`
+	step("", done)
+	step("", sql("INSERT INTO Todos (id) VALUES ('a')"), sql("INSERT INTO todo_deps VALUES ('b', 'a')"))
+	step("", read, read)
+	step("", done, view)
+	step("", read, view)
+	step("", done, read)
+	step("", sql("CREATE TABLE my_todos_list (id TEXT)"))
+	step("", `"toolName":"sql","arguments":"todos"`)
+	step("", `"toolName":"read_agent","mcpServerName":"other"`)
+	step("", view)
+	step("")
+	step("a1", done)
+	step("a1", read)
+	journal(t, home, "a", lines...)
+	got := count(t, home, time.Now())
+	assertRows(t, rowMap(got.All), map[string]string{
+		"scan.skipped":               "0",
+		"main.calls_only_todos":      "2",
+		"main.calls_only_read_agent": "1",
+	})
+	assertExcludes(t, text(got), "secret")
+}
+
 func TestPrefixToolSkillAndViewFailureCounts(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

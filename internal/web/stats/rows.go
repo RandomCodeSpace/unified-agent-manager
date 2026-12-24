@@ -191,6 +191,8 @@ func (t *tally) mainRows(out *rows) {
 	out.addF("main.model_calls_per_prompt_p90", quantile(t.MainPerPrompt, 0.9), 0)
 	out.add("main.calls_with_tools", t.MainWithTools)
 	out.add("main.multi_tool_calls_pct", pct(t.MainMulti, t.MainWithTools))
+	out.add("main.calls_only_todos", t.MainOnlyTodos)
+	out.add("main.calls_only_read_agent", t.MainOnlyReads)
 	out.add("main.tool_calls", sum(t.MainTools))
 	out.add("main.tool_calls_pct", pct(sum(t.MainTools), t.Events["tool.execution_start"]))
 	for _, kv := range ranked(t.MainTools, 0) {
