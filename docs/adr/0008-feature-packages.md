@@ -8,6 +8,7 @@ covers:
   - internal/web/features.go
   - internal/web/charts/
   - internal/web/feature/
+  - internal/web/stats/
   - internal/web/search/
   - internal/web/cards/
   - internal/web/alerts/
@@ -110,6 +111,7 @@ of `webSession` fields that it uses.
 | GitLab and `gh` clients | 1,694 | 12 | 0 | 76 | Stays. It has no Thread state, but the core uses most of it. See "Step 6" |
 | Charts | 1,240 | 15 | 2 | 16 | Leaves. No test uses its internals |
 | Spec set-up, extensions, issue | 2,092 | 21 | 8 | 13 | Leaves. 8 of the 13 are HTTP handlers |
+| Session statistics, the calculation | 1,544 | 0 | 0 | 4 | Leaves as a library. See "Statistics" |
 | Agent cards | 1,568 | 7 | 2 | 16 | Leaves. `fork.go` reads its file, so that needs one method |
 | Routines | 1,478 | 32 | 15 | 21 | Stays. It already has its own lock, so a move gives little |
 | Spec steps and auto-run | 2,051 | 37 | 43 | 49 | Stays. It is part of the turn: 20 files call it |
@@ -312,6 +314,18 @@ The last three parts are about 970 lines. They need a `Core` of about 12 methods
 `Settings`, `Project`, `Projects`, `Threads`, `SpecsRepo`, `State`, `OfferSetup`, `ChangeSuggest`,
 `RemoteHost` and `AskUtility`. Eleven of them copy a value or do one whole action. `AskUtility` is a new part of
 the boundary, and other users of the Utility model can use it too. Decide on it first.
+
+## Statistics
+
+The calculation of Session stats and the reader of Claude Code's usage are the library `stats/`. It is not a feature:
+it has no route, no `Core` and no state. Files go in and numbers come out, so its tests need no Manager. The core
+uses four names: `Count`, its `Counts.SaveCache`, `NewClaudeUsage` and `ShellPoll`.
+
+The background scan, the file with the summary, uam's own counts and the configuration stay in
+`internal/web/session_stats.go` and `uam_counts.go`: they read the Threads and the settings.
+
+The saved counts of each journal (`session-stats.cache`) name the Go types of the counts. The package is a part of
+these names, so the first scan after this change counts each journal again, as after each change of the counts.
 
 ## What the proof showed
 

@@ -1,4 +1,4 @@
-package web
+package stats
 
 import (
 	"bufio"
@@ -31,10 +31,14 @@ import (
 // library's rules for a record (TestClaudeUsageMatchesTheLibrary).
 type claudeUsage struct {
 	adapter.Adapter
-	pace *harnessPace
+	rest func(context.Context)
 }
 
-func newClaudeUsage(pace *harnessPace) adapter.Adapter { return claudeUsage{claudecode.New(), pace} }
+// NewClaudeUsage is the reader of Claude Code's usage. It calls rest between two
+// pieces of work, so that a long reading gives way to other work; rest is not nil.
+func NewClaudeUsage(rest func(context.Context)) adapter.Adapter {
+	return claudeUsage{claudecode.New(), rest}
+}
 
 // claudeFile is what the source's checkpoint holds of a transcript. The
 // library's own checkpoint has only the first two: such a file is read whole
@@ -78,7 +82,7 @@ func (a claudeUsage) CollectIncremental(ctx context.Context, src adapter.Source,
 			if err := ctx.Err(); err != nil {
 				return adapter.Observation{}, err // nothing kept: the next read finds the same
 			}
-			a.pace.rest(ctx)
+			a.rest(ctx)
 			if last, err = a.readFile(ctx, path, file, last, &found); err != nil {
 				// It is read again next time, like a file never seen.
 				failed = errors.Join(failed, err)
@@ -202,7 +206,7 @@ func (a claudeUsage) readFile(ctx context.Context, path string, now, last claude
 			break
 		}
 		if now.Offset += int64(size); now.Offset-rested > claudePiece {
-			a.pace.rest(ctx)
+			a.rest(ctx)
 			rested = now.Offset
 		}
 	}

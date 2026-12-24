@@ -8,6 +8,7 @@ import (
 	"github.com/RandomCodeSpace/aiusage-core/adapter"
 	"github.com/RandomCodeSpace/aiusage-core/adapter/all"
 	coremodel "github.com/RandomCodeSpace/aiusage-core/model"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/stats"
 )
 
 // harnessAdapters are the library's readers of the local tools, with uam's own
@@ -17,7 +18,7 @@ func (m *Manager) harnessAdapters() *adapter.Registry {
 	for i, a := range adapters {
 		switch a.ID() {
 		case coremodel.ToolClaudeCode:
-			adapters[i] = newClaudeUsage(m.harness.pace)
+			adapters[i] = stats.NewClaudeUsage(m.harness.pace.rest)
 		case coremodel.ToolCopilot:
 			adapters[i] = copilotUsage{a, m}
 		}

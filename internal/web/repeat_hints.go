@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/RandomCodeSpace/unified-agent-manager/internal/agentapi"
+	"github.com/RandomCodeSpace/unified-agent-manager/internal/web/stats"
 )
 
 const (
@@ -44,7 +45,7 @@ func (m *Manager) repeatHint(s *webSession, use agentapi.ToolUse) string {
 		if s.readUnchanged(use, info) {
 			hint = repeatedReadHint
 		}
-	case commandTools[use.Tool] && command != "" && !shellPoll.MatchString(command):
+	case commandTools[use.Tool] && command != "" && !stats.ShellPoll.MatchString(command):
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if s.failedTwice(use, command) {
