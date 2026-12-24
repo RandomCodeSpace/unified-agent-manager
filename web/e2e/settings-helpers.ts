@@ -28,6 +28,7 @@ const UNSET: Record<string, unknown> = {
   autopilot: false,
   spec_kit: false,
   secret_input: false,
+  token_warning: false,
   check_gate: false,
   routine_events: false,
   ci_fix_loop: false,

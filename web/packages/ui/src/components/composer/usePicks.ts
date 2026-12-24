@@ -136,6 +136,10 @@ export function usePicks({
     if (!answeringId) return;
     setPicks((p) => (p.id === answeringId ? { ...p, choices: put(p.choices, tab, choices, NO_CHOICES) } : p));
   }
+  /** Changes the text typed for each question but the open one, which the textarea holds. */
+  function retype(change: (text: string) => string) {
+    if (own) setPicks((p) => ({ ...p, typed: p.typed.map(change) }));
+  }
   /** When the open question opened: an Enter right after it was not meant for it. */
   const openedAt = useRef(-Infinity);
   /** Opens question `i`: the textarea gives up the open question's text and takes `i`'s. */
@@ -206,6 +210,7 @@ export function usePicks({
     askedNow: () => askedId.current,
     staged,
     choose,
+    retype,
     tab,
     /** The question the composer shows: a form's open tab. */
     asked: answering?.kind === 'question' ? answering.questions[tab] : undefined,

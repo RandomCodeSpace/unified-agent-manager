@@ -1,10 +1,12 @@
 import { ComposerSecret } from '../ComposerSecret';
 import { ComposerPlan, ComposerQuestion } from '../Interactions';
 import { Button } from '../ui/button';
+import { Tip } from '../ui/tooltip';
 import type { Answering, ComposerTask } from './shared';
 import type { ComposerAnswer } from './useAnswer';
 import type { KeptDraft } from './useKeptDraft';
 import type { AnswerPicks } from './usePicks';
+import { useTokenNames } from './useTokens';
 
 /**
  * Answer mode (DESIGN.md Composer): the question, the plan or the secret's field is the composer's extension, above what
@@ -88,24 +90,31 @@ function KeptDraftLine({
   busy,
   disabled,
 }: Readonly<{ kept: KeptDraft; busy: string | null; disabled: boolean }>) {
+  const tokens = useTokenNames(parked?.text ?? '');
   if (!parked || parked.id.startsWith('edit:')) return null;
   const text = parked.text.trim();
   if (!text && !parked.files.length && !parked.uploads.length) return null;
+  // The draft is in the box again after the answer: there the token note has the ways on.
+  const off = tokens && `${tokens} in the draft. Send it after your answer`;
   return (
     <div className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5 text-caption text-muted">
       <span className="min-w-0 truncate" title={parked.text}>
         Draft kept{text ? `: ${text.split('\n')[0]}` : ''}
       </span>
-      <Button
-        size="xs"
-        variant="secondary"
-        className="shrink-0"
-        loading={busy === 'queue'}
-        disabled={disabled}
-        onClick={() => void queueParked()}
-      >
-        Queue it
-      </Button>
+      <Tip label={off} disabled={!off} openOnClick>
+        <Button
+          size="xs"
+          variant="secondary"
+          className="shrink-0"
+          aria-label={off ? `Queue it. ${off}` : undefined}
+          aria-disabled={off ? true : undefined}
+          loading={busy === 'queue'}
+          disabled={disabled}
+          onClick={() => !off && void queueParked()}
+        >
+          Queue it
+        </Button>
+      </Tip>
     </div>
   );
 }

@@ -977,6 +977,8 @@ export interface Settings {
   resume_turns?: 'never' | 'allow_all' | 'always';
   /** Whether the owner can give a command a password or a token the agent does not see (`Interaction.secret`); absent while off, the default. It changes for conversations opened or reopened afterwards. */
   secret_input?: boolean;
+  /** Whether the composer holds a message with a token of a known form (`lib/tokens.ts`) until the owner takes it out or sends it anyway; absent while off, the default. Only the browser reads the text. */
+  token_warning?: boolean;
   /** Whether a Thread's failed pipeline (GitHub Actions through gh, GitLab through the GitLab monitor) is sent back to it as a uam turn, at most twice before the owner's next message; absent while off, the default. */
   ci_fix_loop?: boolean;
   /** Whether new comments of unresolved review threads on a Thread's open pull or merge request are sent back to it as a uam turn, each comment once; absent while off, the default. */

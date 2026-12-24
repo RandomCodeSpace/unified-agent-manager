@@ -1,5 +1,5 @@
 import { ChevronDown, ListEnd, Pencil, X } from 'lucide-react';
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../ApiContext';
 import { LIVE, modelName, type Meta, type QueuedPrompt, type SessionDetail } from '../../api';
 import { isConstitution, splitSpecKit } from '../../lib/specKit';
@@ -15,7 +15,9 @@ import { Popover } from '../ui/popover';
 import { Textarea } from '../ui/textarea';
 import { Tip } from '../ui/tooltip';
 import { ownQueued, queuedFrom, queuedLabel, queuedWords, sizeWords } from './shared';
+import { TokenNote } from './TokenNote';
 import { QueuedText } from './UamMentions';
+import { takeOutOf, useTokenNames } from './useTokens';
 
 /** Such a message waits for the owner: sending it again may repeat it. */
 const UNCHECKED = 'UAM could not check if this message arrived.';
@@ -54,6 +56,70 @@ function SendNow({
         Send now
       </Button>
     </Tip>
+  );
+}
+
+/** A waiting message's words, edited where it waits: its place, files and settings stay. */
+function QueuedEdit({
+  q,
+  text,
+  busy,
+  locked,
+  onText,
+  onCancel,
+  onSave,
+}: Readonly<{
+  q: QueuedPrompt;
+  text: string;
+  busy: string | null;
+  locked: boolean;
+  onText: (text: string) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}>) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const tokens = useTokenNames(text);
+  const cannotSave = !!busy || locked || (!text.trim() && !q.files?.length && !q.attachments?.length);
+  return (
+    <>
+      {tokens && (
+        <TokenNote
+          names={tokens}
+          text="message"
+          warning="The agent and the model can read it, and it stays in the history."
+          send="Save anyway"
+          busy={!!busy}
+          cannotSend={cannotSave}
+          onTakeOut={() => field.current && takeOutOf(field.current, onText)}
+          onSend={onSave}
+        />
+      )}
+      <Textarea
+        ref={field}
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- The owner just pressed Edit on this row.
+        autoFocus
+        rows={2}
+        aria-label="Edit waiting message"
+        data-draft={text === queuedWords(q) ? undefined : ''}
+        value={text}
+        readOnly={!!busy}
+        onChange={(e) => onText(e.target.value)}
+      />
+      <span className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" disabled={!!busy} onClick={onCancel}>
+          Cancel edit
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy === 'queue-edit'}
+          disabled={cannotSave || !!tokens}
+          onClick={onSave}
+        >
+          Save
+        </Button>
+      </span>
+    </>
   );
 }
 
@@ -193,7 +259,6 @@ function ComposerQueueView({
                 >
                   <span className="mt-0.5 w-4 shrink-0 text-right text-caption tabular-nums text-muted">{i + 1}</span>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    {/* Edited where it waits: its place, files and settings stay; only the words change. */}
                     {q.from ? (
                       <details>
                         <Summary className="text-caption text-muted">
@@ -204,39 +269,20 @@ function ComposerQueueView({
                         </div>
                       </details>
                     ) : queueEdit?.id === q.request_id ? (
-                      <>
-                        <Textarea
-                          // eslint-disable-next-line jsx-a11y/no-autofocus -- The owner just pressed Edit on this row.
-                          autoFocus
-                          rows={2}
-                          aria-label="Edit waiting message"
-                          data-draft={queueEdit.text === queuedWords(q) ? undefined : ''}
-                          value={queueEdit.text}
-                          readOnly={!!busy}
-                          onChange={(e) => setQueueEdit({ id: q.request_id, text: e.target.value })}
-                        />
-                        <span className="flex justify-end gap-2">
-                          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setQueueEdit(null)}>
-                            Cancel edit
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            loading={busy === 'queue-edit'}
-                            disabled={
-                              !!busy || locked || (!queueEdit.text.trim() && !q.files?.length && !q.attachments?.length)
-                            }
-                            onClick={() =>
-                              void action('queue-edit', async () => {
-                                await api.editQueued(session.id, q.request_id, queueEdit.text);
-                                setQueueEdit(null);
-                              })
-                            }
-                          >
-                            Save
-                          </Button>
-                        </span>
-                      </>
+                      <QueuedEdit
+                        q={q}
+                        text={queueEdit.text}
+                        busy={busy}
+                        locked={locked}
+                        onText={(text) => setQueueEdit({ id: q.request_id, text })}
+                        onCancel={() => setQueueEdit(null)}
+                        onSave={() =>
+                          void action('queue-edit', async () => {
+                            await api.editQueued(session.id, q.request_id, queueEdit.text);
+                            setQueueEdit(null);
+                          })
+                        }
+                      />
                     ) : (
                       q.text && (
                         <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">

@@ -9,6 +9,8 @@ covers:
   - internal/adapter/copilot/git_rules.go
   - internal/web/own_api.go
   - internal/web/terminal/
+  - web/packages/ui/src/lib/tokens.ts
+  - web/e2e/composer-token-note.spec.ts
   - web/e2e/act-permissions.spec.ts
   - web/e2e/act-autopilot-setting.spec.ts
   - web/e2e/workspace-terminal.spec.ts
@@ -83,6 +85,12 @@ save it. **This does not make the command safe:**
 Use a token that ends soon and has only the rights that the command needs. A
 command that the agent proposes stops after 30 minutes, and its value needs at
 least four characters.
+
+**Warn before you send a token**, on the same page and also off by default, checks the
+text in the message box. It holds a token, a private key or a password in a URL until you
+choose **Take it out** or **Send anyway**. It finds known forms only, not plain passwords
+or the secret part of an AWS key. It does not check attached files, the prompt of a
+routine, a form in the conversation or a comment in **Changes**.
 
 ## Native planning
 

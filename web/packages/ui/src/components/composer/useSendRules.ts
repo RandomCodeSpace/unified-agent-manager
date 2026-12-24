@@ -24,6 +24,7 @@ export function useSendRules({
   answerEmpty,
   atBudget,
   asidePending,
+  tokens,
 }: {
   task: ComposerTask;
   box: MessageBoxState;
@@ -37,6 +38,8 @@ export function useSendRules({
   answerEmpty: boolean;
   atBudget: boolean;
   asidePending: boolean;
+  /** The tokens in what Send would send, by name; '' for none. */
+  tokens: string;
 }) {
   const appSettings = useSettings();
   const [steerUnavailable, setSteerUnavailable] = useState('');
@@ -80,8 +83,10 @@ export function useSendRules({
   const empty = answering
     ? answerEmpty
     : !issues && !text.trim() && !files.length && !attachments.uploads.some((u) => u.status === 'done');
-  const cannotSubmit =
+  /** Nothing can go, also not with the token note's Send anyway. */
+  const notReady =
     !!busy || shut || (session.state === 'starting' && !settingUp) || empty || !!blocked || (editing && !edit.preview);
+  const cannotSubmit = notReady || !!tokens;
   // Enter does the setting's action, Ctrl/Cmd+Enter the other (issue #183); when a steer is impossible both queue.
   const { enter, modified } = enterActions(live, appSettings.send_default, !!steerBlocked);
   const primary: 'steer' | 'queue' = enter === 'steer' ? 'steer' : 'queue';
@@ -94,6 +99,8 @@ export function useSendRules({
     settingUp,
     steerBlocked,
     empty,
+    tokens,
+    notReady,
     cannotSubmit,
     // Offered once the prompt cache has expired, for a plain message to a quiet Thread (the service leaves the time out otherwise).
     compactOffered:

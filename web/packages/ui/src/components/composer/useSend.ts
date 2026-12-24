@@ -60,7 +60,7 @@ export function useSend(parts: {
   const specKit = parts.command.cmd ? null : parts.specKit;
   const { attachmentIds, extras } = attachments;
   const { selection, mode, autopilot, autopilotOffered } = settings;
-  const { cannotSubmit, steerBlocked, compactOffered } = rules;
+  const { steerBlocked, compactOffered } = rules;
   const { cmd } = parts.command;
   const { setBusy, setError, setNotice } = request;
   const api = useApi();
@@ -114,9 +114,11 @@ export function useSend(parts: {
 
   /**
    * `compact`: while Compact first is offered, whether the conversation is compacted before the message goes; on unless
-   * the Send menu's Send without compacting sent it.
+   * the Send menu's Send without compacting sent it. `withToken`: the owner chose Send anyway in the token note, for
+   * this once.
    */
-  return async function send(promptMode: PromptMode, confirmed = false, compact = true) {
+  return async function send(promptMode: PromptMode, confirmed = false, compact = true, withToken = false) {
+    const cannotSubmit = withToken ? rules.notReady : rules.cannotSubmit;
     if (answering) return answer.send(cannotSubmit);
     if (editing) return parts.sendEdited(cannotSubmit);
     const t = text.trim();
@@ -134,7 +136,7 @@ export function useSend(parts: {
       !confirmed &&
       entersRiskiest(cmd.name, cmd.args, { yolo: mode === 'yolo', autopilot, offered: autopilotOffered })
     ) {
-      parts.confirmRisk(() => void send(promptMode, true));
+      parts.confirmRisk(() => void send(promptMode, true, compact, withToken));
       return;
     }
     const compacts = compactOffered && compact;

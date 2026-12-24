@@ -6,6 +6,7 @@ import { cn } from '../../lib/cn';
 import { Button, coarseHit } from '../ui/button';
 import { Tip } from '../ui/tooltip';
 import { sizeWords, type ComposerTask } from './shared';
+import { TokenNote } from './TokenNote';
 import { memo } from 'react';
 import { type FailedTurn } from './useFailedTurn';
 import { type SendRules } from './useSendRules';
@@ -29,6 +30,10 @@ interface NoticesProps {
   commandsError: string | null;
   /** The next message's settings are not the ones the turn runs on. */
   selectionChanged: boolean;
+  /** A request of the composer runs. */
+  busy: boolean;
+  onTakeTokensOut: () => void;
+  onSendAnyway: () => void;
   onThread?: () => void;
   onOpenUsage: () => void;
   onRetryCommands: () => void;
@@ -41,7 +46,7 @@ export const ComposerNotices = memo(ComposerNoticesView, (a, b) =>
 
 function ComposerNoticesView({
   task: { session, subagent, live, locked, answering },
-  rules: { steerUnavailable, settingsSteerReason, steerBlocked },
+  rules: { steerUnavailable, settingsSteerReason, steerBlocked, tokens, notReady },
   budgetWarning,
   atBudget,
   failed: { accountLabel, resendable, openAccount, resend },
@@ -52,6 +57,9 @@ function ComposerNoticesView({
   commandBlocked,
   commandsError,
   selectionChanged,
+  busy,
+  onTakeTokensOut,
+  onSendAnyway,
   onThread,
   onOpenUsage,
   onRetryCommands,
@@ -166,6 +174,20 @@ function ComposerNoticesView({
             )}
           </div>
         )}
+      {tokens && (
+        <div className="px-2 pt-2">
+          <TokenNote
+            names={tokens}
+            text={answering ? 'answer' : 'message'}
+            warning="The agent and the model can read it, and it stays in the history. Enter does not send it."
+            send="Send anyway"
+            busy={busy}
+            cannotSend={notReady}
+            onTakeOut={onTakeTokensOut}
+            onSend={onSendAnyway}
+          />
+        </div>
+      )}
     </>
   );
 }
